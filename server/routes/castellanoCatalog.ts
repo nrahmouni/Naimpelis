@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { areTitlesStrictlyEqual, normalizeTitleForMatch } from '../extractors/httpHelpers.ts';
 import { scrapeGnulaCatalog } from '../extractors/gnulaHdExtractor.ts';
-import { STREAMING_PROVIDER_MAP } from '../data/catalogDataBundle.ts';
+import { STREAMING_PROVIDER_MAP } from '../data/vodConstants.ts';
 import { scrapeMovidyCatalog } from '../services/movidyCatalogService.ts';
 import { listVestCatalogEntries } from '../services/vestMirrorService.ts';
 import {

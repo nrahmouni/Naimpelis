@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CHALLENGES_CATALOG, PLAYBOOKS, validateReactLabContent } from '../src/features/react-lab/data';
+import { CHALLENGES_CATALOG } from '../src/features/react-lab/data/challengesPart2';
+import { PLAYBOOKS } from '../src/features/react-lab/data/learnContent';
 import { auditProjectAst } from '../src/features/react-lab/engine/astAuditor';
 import { compileVirtualProjectSync } from '../src/features/react-lab/engine/labCompilerWorker';
 import { createInitialLabState, labExecutionReducer } from '../src/features/react-lab/engine/labReducer';
-import { reviewFlashcardSm2 } from '../src/features/react-lab/utils';
+import { reviewFlashcardSm2 } from '../src/features/react-lab/utils/sm2';
+import { validateReactLabContent } from '../src/features/react-lab/data/validateContent';
 import {
   createEmptyLabState,
   mergeReactLabStates,

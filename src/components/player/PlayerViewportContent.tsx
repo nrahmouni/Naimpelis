@@ -30,6 +30,7 @@ import { IdleStandbyStage } from './IdleStandbyStage';
 import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { MiniPlayerHud } from './MiniPlayerHud';
 import { WebGlVideoEnhancerCanvas } from './WebGlVideoEnhancerCanvas';
+import { LiveAntiGreenFreezeOverlay } from './antiGreenScreenGuard';
 import { PlayerStageOverlays } from './PlayerStageOverlays';
 import { PlayerTopHudBar } from './PlayerTopHudBar';
 import { PlayerTransportBar, type GoalTimelinePin } from './PlayerTransportBar';
@@ -475,6 +476,8 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
               splitView={enhancerSplitView}
               splitPercent={enhancerSplitPercent}
               pausedByThermal={p.batterySaverTvMode || p.isMinimized}
+              streamRefreshPhase={p.streamRefreshPhase}
+              channelTitle={p.videoState.title}
               onEngineReady={() => setWebglActiveReady(true)}
               onEngineFallback={() => {
                 setWebglActiveReady(false);
@@ -482,6 +485,21 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
               }}
             />
           )}
+
+          {p.videoState.isLive &&
+            isNativePlayable &&
+            !p.isMinimized &&
+            !isMultiGrid &&
+            !canMountWebGl && (
+              <LiveAntiGreenFreezeOverlay
+                videoRef={p.videoRef}
+                streamUrl={p.videoState.url}
+                title={p.videoState.title}
+                streamRefreshPhase={p.streamRefreshPhase}
+                aspectMode={p.tvAspectMode}
+                pausedByThermal={p.batterySaverTvMode || p.isMinimized}
+              />
+            )}
 
           {!canMountWebGl &&
             enhancerParams.enabled &&

@@ -6,7 +6,8 @@ import {
   normalizeTitleForMatch,
 } from '../extractors/httpHelpers.ts';
 import { resolveDailymotionVideoToM3u8 } from '../extractors/dailymotionExtractor.ts';
-import { SPANISH_TDT_CHANNELS, type SpanishTdtChannelDef } from '../data/catalogDataBundle.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import type { SpanishTdtChannelDef } from '../data/tdtTypes.ts';
 import { loadSpanishEpgSchedule } from './epgService.ts';
 import { fetchTmdbItemsByIds } from './tmdbCatalogHelpers.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';

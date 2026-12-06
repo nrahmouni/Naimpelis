@@ -29,7 +29,8 @@ app.use(
         p.endsWith('.ts') ||
         p.endsWith('.m4s') ||
         p.startsWith('/api/ts-proxy') ||
-        p.startsWith('/api/dvb-live/')
+        p.startsWith('/api/dvb-live/') ||
+        p.startsWith('/api/live/ring/')
       ) {
         return false;
       }

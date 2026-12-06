@@ -20,6 +20,10 @@ import {
 } from './liveManifestWarmCache.ts';
 import { verifyMediaProxyRequest } from '../../services/mediaTokenService.ts';
 import { providerCircuitRegistry } from '../../services/liveSignalOrchestrator.ts';
+import {
+  applyIdrGateToTsBuffer,
+  codecFingerprintStore,
+} from '../../services/mpegtsNalParser.ts';
 
 const SEGMENT_FETCH_TIMEOUT_MS = Math.max(
   2_500,
@@ -187,7 +191,21 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     if (req.destroyed || res.writableEnded) return;
     if (warmSeg && warmSeg.buffer.length > 0) {
       const stripOffset = findDisguisedTsOffset(warmSeg.buffer);
-      const outBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      const alignedBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      const shouldStripOrphans = req.query.idr === '1' || req.query.seq === '0';
+      const idrRes = applyIdrGateToTsBuffer(alignedBuf, {
+        stripLeadingOrphans: shouldStripOrphans,
+      });
+      if (idrRes.inspection.validTs && idrRes.inspection.hasVideo) {
+        codecFingerprintStore.set(targetUrl, {
+          videoCodec: idrRes.inspection.videoCodec,
+          audioCodec: idrRes.inspection.audioCodec,
+          needsAacRemux: idrRes.inspection.needsAacRemux,
+          needsVideoNormalize: idrRes.inspection.videoCodec === 'mpeg2video',
+          mseCompatible: idrRes.inspection.mseCompatible,
+        });
+      }
+      const outBuf = idrRes.inspection.validTs ? idrRes.gatedBuffer : alignedBuf;
       applyProxyCorsHeaders(res, reqId, req);
       applyImmutableSegmentCacheHeaders(res, false);
       res.status(200);

@@ -24,13 +24,13 @@ import {
 import { buildShortInviteUrl } from '../utils/shortLink';
 import { triggerHaptic } from '../utils/haptics';
 import { EffectiveViewMode } from './MobileViewportGuard';
-import { PartyChatTab } from './party/partyBundle';
-import { PartyFriendsTab } from './party/partyBundle';
-import { PartyModerationSheets } from './party/partyBundle';
-import { PartyQueuePanel } from './party/partyBundle';
-import { PartyRoomTab } from './party/partyBundle';
-import { PartySalaOptionsSheet } from './party/partyBundle';
-import { PartySidebarHeader } from './party/partyBundle';
+import { PartyQueuePanel } from './party/PartyQueuePanel';
+import { PartyModerationSheets } from './party/PartyModerationSheets';
+import { PartyChatTab } from './party/PartyChatTab';
+import { PartyFriendsTab } from './party/PartyFriendsTab';
+import { PartyRoomTab } from './party/PartyRoomTab';
+import { PartySalaOptionsSheet } from './party/PartySalaOptionsSheet';
+import { PartySidebarHeader } from './party/PartySidebarHeader';
 
 interface PartySidebarProps {
   roomId: string;

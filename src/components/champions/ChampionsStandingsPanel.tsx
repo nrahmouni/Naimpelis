@@ -2,7 +2,7 @@ import React from 'react';
 import { Trophy } from 'lucide-react';
 import type { AppLanguage, FootballStandingsData } from '../../types';
 import { pickLang } from '../../utils/i18n';
-import { TeamCrestImg } from '../sports/sportsBundle';
+import { TeamCrestImg } from '../sports/FootballMatchboardParts';
 
 interface ChampionsStandingsPanelProps {
   lang: AppLanguage;

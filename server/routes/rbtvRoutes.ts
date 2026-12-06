@@ -1,6 +1,6 @@
 import type { Express } from 'express';
-import { parseRbtvInventory } from '../services/serverServicesCompatBundle.ts';
-import { getCuratedRbtvChannels } from '../services/serverServicesCompatBundle.ts';
+import { parseRbtvInventory } from '../services/rbtv/rbtvParser.ts';
+import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
   decodeRbtvInput,
   getRbtvLiveOverview,

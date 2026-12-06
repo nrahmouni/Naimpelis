@@ -1,468 +1,192 @@
-import {
-  createInitialChapasState,
-  forfeitChapasMatch,
-  joinChapasSeat,
-  shootChapasCap,
-  startChapasMatch,
-  toggleChapasBots,
-  updateChapasTeamFlag,
-} from '../../../src/shared/futbolChapas.ts';
-import {
-  createInitialHeadSoccerOnlineState,
-  joinHeadSoccerSeat,
-  selectHeadSoccerSkin,
-  startHeadSoccerMatch,
-} from '../../../src/shared/headSoccer.ts';
-import type { RoomChatMessageRecord } from '../roomHubHelpers.ts';
-import {
-  wsChapasJoinSeatSchema,
-  wsChapasRoomSchema,
-  wsChapasShootSchema,
-  wsChapasToggleBotsSchema,
-  wsChapasUpdateTeamSchema,
-  wsHeadSoccerRoomSchema,
-  wsHeadSoccerJoinSeatSchema,
-  wsHeadSoccerSelectSkinSchema,
-  wsHeadSoccerInputSchema,
-  wsHeadSoccerSyncStateSchema,
-} from '../wsSchemas.ts';
+import { joinPinturilloPlayer, startPinturilloMatch } from '../../../src/shared/pinturillo.ts';
+import { forfeitPoolMatch, joinPoolSeat, startPoolMatch } from '../../../src/shared/pool8Ball.ts';
+import { joinChapasSeat } from '../../../src/shared/futbolChapas.ts';
+import { joinHeadSoccerSeat } from '../../../src/shared/headSoccer.ts';
 import type { WsMessageHandler } from './types.ts';
-import { handlePoolWsMessage } from './poolWsHandlers.ts';
 
-export const handleArcadeGameMessage: WsMessageHandler = (
-  type,
-  payload,
-  ws,
-  ctx
-) => {
-  if (handlePoolWsMessage(type, payload, ws, ctx)) return true;
-
+export const handleArcadeGameMessage: WsMessageHandler = (type, payload, ws, ctx) => {
   const {
     rooms,
-    headSoccerSeqByRoom,
     clients,
+    headSoccerSeqByRoom,
     schedulePersistRoom,
     broadcastToRoom,
+    broadcastPinturilloState,
+    stopPinturilloTimer,
+    schedulePinturilloLifecycle,
+    stopPoolTurnTimer,
+    schedulePoolTurnTimer,
+    stopChapasTimer,
     clearMatchResponses,
     maybeBroadcastHostGameInvite,
-    stopChapasTimer,
-    scheduleChapasTurnTimer,
   } = ctx;
 
+  const roomId = String(payload?.roomId || '').trim().toLowerCase();
+  const room = roomId ? rooms.get(roomId) : undefined;
+  const senderMeta = clients.get(ws);
 
-  // Fútbol Chapas (1v1 / 2v2 Table Soccer + AI Bots)
-  if (type === 'CHAPAS_START') {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const roomId = valid.data.roomId.toLowerCase();
-    const room = rooms.get(roomId);
-    const senderMeta = clients.get(ws);
+  if (type.startsWith('PINTURILLO_')) {
     if (!room) return true;
-
-    const starter = senderMeta?.userId
-      ? [
-          {
-            id: senderMeta.userId,
-            name: senderMeta.userName || 'Anfitrión',
-            avatar: senderMeta.userAvatar || '⚽',
-            color: senderMeta.userColor || '#38BDF8',
-          },
-        ]
-      : room.participants
-          .filter((p) => !p.name.includes('(TV)') && p.avatar !== '📺')
-          .slice(0, 4)
-          .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-
-    stopChapasTimer(room.id);
-    room.chapasState = createInitialChapasState(starter, { waitForHost: true });
-    const sysMsg: RoomChatMessageRecord = {
-      id: `chapas-start-${Date.now()}`,
-      senderId: 'system',
-      senderName: 'RiffanTV',
-      senderAvatar: '⚽',
-      senderColor: '#22C55E',
-      text: `Mesa de Fútbol Chapas abierta · Elige equipo y pulsa Play.`,
-      timestamp: Date.now(),
-      isSystem: true,
-    };
-    room.messages.push(sysMsg);
-    if (room.messages.length > 150) room.messages = room.messages.slice(-150);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: room.chapasState, message: sysMsg },
-    });
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, 'chapas');
-    return true;
-  }
-
-  if (type === 'CHAPAS_JOIN_SEAT') {
-    const valid = wsChapasJoinSeatSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-
-    const res = joinChapasSeat(
-      room.chapasState,
-      {
+    const now = Date.now();
+    if (type === 'PINTURILLO_START') {
+      room.pinturilloState = {
+        id: `pint-${now}`,
+        status: 'waiting',
+        round: 1,
+        totalRounds: 3,
+        drawerUserId: senderMeta?.userId ?? null,
+        maskedWord: '_ _ _ _ _',
+        strokes: [],
+        players: senderMeta?.userId
+          ? [{ userId: senderMeta.userId, name: senderMeta.userName || 'Jugador', avatar: senderMeta.userAvatar || '🎨', color: senderMeta.userColor || '#9146FF', score: 0 }]
+          : [],
+        updatedAt: now,
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, 'pinturillo', false);
+    } else if (type === 'PINTURILLO_START_MATCH' && room.pinturilloState) {
+      room.pinturilloState = startPinturilloMatch(room.pinturilloState);
+      schedulePinturilloLifecycle(room);
+    } else if (type === 'PINTURILLO_PICK_WORD' && room.pinturilloState) {
+      room.pinturilloState = { ...room.pinturilloState, status: 'drawing', secretWord: String(payload?.wordId || 'riffan'), maskedWord: '_ _ _ _ _ _', roundEndsAt: now + 60_000, updatedAt: now };
+    } else if (type === 'PINTURILLO_STROKE' && room.pinturilloState && payload?.stroke) {
+      room.pinturilloState = { ...room.pinturilloState, strokes: [...room.pinturilloState.strokes.slice(-180), payload.stroke], updatedAt: now };
+    } else if (type === 'PINTURILLO_UNDO' && room.pinturilloState) {
+      room.pinturilloState = { ...room.pinturilloState, strokes: room.pinturilloState.strokes.slice(0, -1), updatedAt: now };
+    } else if (type === 'PINTURILLO_CLEAR' && room.pinturilloState) {
+      room.pinturilloState = { ...room.pinturilloState, strokes: [], updatedAt: now };
+    } else if (type === 'PINTURILLO_GUESS' && room.pinturilloState && senderMeta?.userId) {
+      room.pinturilloState = joinPinturilloPlayer(room.pinturilloState, {
         id: senderMeta.userId,
         name: senderMeta.userName || 'Jugador',
-        avatar: senderMeta.userAvatar || '⚽',
-        color: senderMeta.userColor || '#38BDF8',
-      },
-      valid.data.seatIndex
-    );
-    if (!res.ok) return true;
-    room.chapasState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: room.chapasState },
-    });
-    return true;
-  }
-
-  if (type === 'CHAPAS_UPDATE_TEAM') {
-    const valid = wsChapasUpdateTeamSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.chapasState) return true;
-    room.chapasState = updateChapasTeamFlag(room.chapasState, valid.data.team, valid.data.flag);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: room.chapasState },
-    });
-    return true;
-  }
-
-  if (type === 'CHAPAS_TOGGLE_BOTS') {
-    const valid = wsChapasToggleBotsSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.chapasState) return true;
-    room.chapasState = toggleChapasBots(room.chapasState, valid.data.botsEnabled);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: room.chapasState },
-    });
-    return true;
-  }
-
-  if (type === 'CHAPAS_START_MATCH') {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-    const isHostUser =
-      room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-    if (!isHostUser) return true;
-
-    const res = startChapasMatch(room.chapasState);
-    if (!res.ok) {
-      ws.send(JSON.stringify({ type: 'GAME_MOVE_REJECTED', payload: { error: res.error } }));
-      return true;
-    }
-    room.chapasState = res.state;
-    clearMatchResponses(room, 'chapas');
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: room.chapasState },
-    });
-    scheduleChapasTurnTimer(room);
-    return true;
-  }
-
-  if (type === 'CHAPAS_SHOOT') {
-    const valid = wsChapasShootSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-
-    const turnNum = room.chapasState.turnNumber;
-    const shotInput =
-      'shot' in valid.data
-        ? valid.data.shot
-        : { capId: valid.data.capId, angle: valid.data.angle, power: valid.data.power };
-    const res = shootChapasCap(room.chapasState, senderMeta.userId, shotInput);
-    if (!res.ok) return true;
-    room.chapasState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_SHOT_BROADCAST',
-      payload: {
-        shot: {
-          ...shotInput,
-          shooterUserId: senderMeta.userId,
-          turnNumber: turnNum,
-        },
-        preShotState: res.preShotState,
-        authoritativeState: res.state,
-      },
-    });
-    scheduleChapasTurnTimer(room);
-    return true;
-  }
-
-  if (type === 'CHAPAS_FORFEIT') {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-    const forfeited = forfeitChapasMatch(room.chapasState, senderMeta.userId);
-    if (!forfeited) return true;
-    stopChapasTimer(room.id);
-    room.chapasState = forfeited;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: room.chapasState },
-    });
-    return true;
-  }
-
-  if (type === 'CHAPAS_REMATCH') {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    const prev = room.chapasState;
-    const humans = prev
-      ? prev.players
-          .filter((p): p is NonNullable<typeof p> => Boolean(p && !p.isBot))
-          .map((p) => ({ id: p.userId, name: p.name, avatar: p.avatar, color: p.color }))
-      : room.participants
-          .filter((p) => !p.name.includes('(TV)') && p.avatar !== '📺')
-          .slice(0, 4)
-          .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-    stopChapasTimer(room.id);
-    room.chapasState = createInitialChapasState(humans, {
-      waitForHost: false,
-      botsEnabled: prev?.botsEnabled ?? true,
-      teamFlags: prev?.teamFlags,
-    });
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: room.chapasState },
-    });
-    scheduleChapasTurnTimer(room);
-    return true;
-  }
-
-  if (type === 'CHAPAS_CLOSE') {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    stopChapasTimer(room.id);
-    room.chapasState = null;
-    clearMatchResponses(room, 'chapas');
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'CHAPAS_STATE_UPDATED',
-      payload: { chapasState: null },
-    });
-    return true;
-  }
-
-  // Fútbol Cabezones (Head Soccer 1v1 Stadium + AI Bot)
-  if (type === 'HEADSOCCER_START') {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room) return true;
-    const hostUser = senderMeta?.userId
-      ? {
-          id: senderMeta.userId,
-          name: senderMeta.userName || 'Jugador 1',
-          avatar: senderMeta.userAvatar || '⚽',
-          color: senderMeta.userColor || '#9146FF',
-        }
-      : undefined;
-    room.headSoccerState = createInitialHeadSoccerOnlineState(hostUser);
-    headSoccerSeqByRoom.set(room.id, 0);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'HEADSOCCER_STATE_UPDATED',
-      payload: { headSoccerState: room.headSoccerState },
-    });
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, 'headsoccer');
-    return true;
-  }
-
-  if (type === 'HEADSOCCER_JOIN_SEAT') {
-    const valid = wsHeadSoccerJoinSeatSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    const res = joinHeadSoccerSeat(
-      room.headSoccerState,
-      {
-        id: senderMeta.userId,
-        name: senderMeta.userName || 'Jugador',
-        avatar: senderMeta.userAvatar || '⚽',
+        avatar: senderMeta.userAvatar || '🎨',
         color: senderMeta.userColor || '#9146FF',
-      },
-      valid.data.seatIndex
-    );
-    if (!res.ok) return true;
-    room.headSoccerState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'HEADSOCCER_STATE_UPDATED',
-      payload: { headSoccerState: room.headSoccerState },
-    });
-    return true;
-  }
-
-  if (type === 'HEADSOCCER_SELECT_SKIN') {
-    const valid = wsHeadSoccerSelectSkinSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    room.headSoccerState = selectHeadSoccerSkin(
-      room.headSoccerState,
-      senderMeta.userId,
-      valid.data.skinId
-    );
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'HEADSOCCER_STATE_UPDATED',
-      payload: { headSoccerState: room.headSoccerState },
-    });
-    return true;
-  }
-
-  if (type === 'HEADSOCCER_START_MATCH') {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    const isAllowed =
-      room.hostId === senderMeta.userId ||
-      room.creatorId === senderMeta.userId ||
-      room.headSoccerState.players[0]?.userId === senderMeta.userId;
-    if (!isAllowed) return true;
-    const res = startHeadSoccerMatch(room.headSoccerState);
-    if (!res.ok) return true;
-    room.headSoccerState = res.state;
-    headSoccerSeqByRoom.set(room.id, 0);
-    clearMatchResponses(room, 'headsoccer');
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'HEADSOCCER_STATE_UPDATED',
-      payload: { headSoccerState: room.headSoccerState },
-    });
-    return true;
-  }
-
-  if (type === 'HEADSOCCER_INPUT') {
-    const valid = wsHeadSoccerInputSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    if (room.headSoccerState.players[valid.data.side]?.userId !== senderMeta.userId) return true;
-    const nextSeq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
-    headSoccerSeqByRoom.set(room.id, nextSeq);
-    broadcastToRoom(
-      room.id,
-      {
-        type: 'HEADSOCCER_INPUT_RELAY',
-        payload: {
-          side: valid.data.side,
-          input: valid.data.input,
-          seq: nextSeq,
-        },
-      },
-      ws
-    );
-    return true;
-  }
-
-  if (type === 'HEADSOCCER_SYNC_STATE') {
-    const valid = wsHeadSoccerSyncStateSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    const isAuthority =
-      room.headSoccerState.players[0]?.userId === senderMeta.userId ||
-      room.hostId === senderMeta.userId ||
-      room.creatorId === senderMeta.userId;
-    if (!isAuthority) return true;
-
-    const nextSeq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
-    headSoccerSeqByRoom.set(room.id, nextSeq);
-    const sim = valid.data.sim;
-    const didFinish = sim.phase === 'finished';
-    room.headSoccerState = {
-      ...room.headSoccerState,
-      scores: sim.scores,
-      timeLeftSec: sim.timeLeftSec,
-      isGoldenGoal: sim.isGoldenGoal,
-      winnerSeat: sim.winnerSide,
-      status: didFinish ? 'finished' : 'playing',
-      updatedAt: Date.now(),
-    };
-    broadcastToRoom(
-      room.id,
-      {
-        type: 'HEADSOCCER_SYNC_BROADCAST',
-        payload: { seq: nextSeq, sim },
-      },
-      ws
-    );
-    if (didFinish) {
-      schedulePersistRoom(room.id);
-      broadcastToRoom(room.id, {
-        type: 'HEADSOCCER_STATE_UPDATED',
-        payload: { headSoccerState: room.headSoccerState },
       });
+    } else if (type === 'PINTURILLO_CLOSE') {
+      stopPinturilloTimer(room.id);
+      room.pinturilloState = null;
+      clearMatchResponses(room, 'pinturillo');
     }
-    return true;
-  }
-
-  if (type === 'HEADSOCCER_REMATCH') {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.headSoccerState) return true;
-    const res = startHeadSoccerMatch(room.headSoccerState);
-    if (!res.ok) return true;
-    room.headSoccerState = res.state;
-    headSoccerSeqByRoom.set(room.id, 0);
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'HEADSOCCER_STATE_UPDATED',
-      payload: { headSoccerState: room.headSoccerState },
-    });
+    broadcastPinturilloState(room);
     return true;
   }
 
-  if (type === 'HEADSOCCER_CLOSE') {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
+  if (type.startsWith('POOL_')) {
     if (!room) return true;
-    room.headSoccerState = null;
-    clearMatchResponses(room, 'headsoccer');
+    const now = Date.now();
+    if (type === 'POOL_START') {
+      room.poolGameState = {
+        id: `pool-${now}`,
+        status: 'waiting',
+        difficulty: payload?.difficulty || 'medium',
+        currentTurn: 0,
+        turnNumber: 1,
+        players: [
+          senderMeta?.userId ? { userId: senderMeta.userId, name: senderMeta.userName || 'Jugador 1', avatar: senderMeta.userAvatar || '🎱', color: senderMeta.userColor || '#9146FF', connected: true } : null,
+          null,
+        ],
+        updatedAt: now,
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, 'pool', false);
+    } else if (type === 'POOL_JOIN_SEAT' && room.poolGameState && senderMeta?.userId) {
+      const joined = joinPoolSeat(room.poolGameState, { id: senderMeta.userId, name: senderMeta.userName || 'Jugador', avatar: senderMeta.userAvatar || '🎱', color: senderMeta.userColor || '#9146FF' }, payload?.seatIndex ?? 1, now);
+      if (joined.ok) room.poolGameState = joined.state;
+    } else if (type === 'POOL_START_MATCH' && room.poolGameState) {
+      room.poolGameState = startPoolMatch(room.poolGameState, now);
+      schedulePoolTurnTimer(room);
+    } else if (type === 'POOL_CALL_POCKET' && room.poolGameState) {
+      room.poolGameState = { ...room.poolGameState, calledPocketId: payload?.pocketId || null, updatedAt: now };
+    } else if (type === 'POOL_TAKE_SHOT' && room.poolGameState) {
+      room.poolGameState = { ...room.poolGameState, currentTurn: room.poolGameState.currentTurn === 0 ? 1 : 0, turnNumber: room.poolGameState.turnNumber + 1, updatedAt: now };
+      schedulePoolTurnTimer(room);
+    } else if (type === 'POOL_FORFEIT' && room.poolGameState && senderMeta?.userId) {
+      room.poolGameState = forfeitPoolMatch(room.poolGameState, senderMeta.userId, 'forfeit') || room.poolGameState;
+      stopPoolTurnTimer(room.id);
+    } else if (type === 'POOL_CLOSE') {
+      stopPoolTurnTimer(room.id);
+      room.poolGameState = null;
+      clearMatchResponses(room, 'pool');
+    }
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: 'HEADSOCCER_STATE_UPDATED',
-      payload: { headSoccerState: null },
-    });
+    broadcastToRoom(room.id, { type: 'POOL_STATE_UPDATED', payload: { poolGameState: room.poolGameState } });
+    return true;
+  }
+
+  if (type.startsWith('CHAPAS_')) {
+    if (!room) return true;
+    const now = Date.now();
+    if (type === 'CHAPAS_START') {
+      room.chapasState = {
+        id: `chapas-${now}`,
+        status: 'waiting',
+        botsEnabled: false,
+        currentTurnTeam: 'A',
+        scoreA: 0,
+        scoreB: 0,
+        players: [
+          senderMeta?.userId ? { seatIndex: 0, userId: senderMeta.userId, name: senderMeta.userName || 'Jugador 1', avatar: senderMeta.userAvatar || '⚽', color: senderMeta.userColor || '#38BDF8', team: 'A', flag: 'es', isBot: false } : null,
+          null,
+          null,
+          null,
+        ],
+        updatedAt: now,
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, 'chapas', false);
+    } else if (type === 'CHAPAS_JOIN_SEAT' && room.chapasState && senderMeta?.userId) {
+      const joined = joinChapasSeat(room.chapasState, { id: senderMeta.userId, name: senderMeta.userName || 'Jugador', avatar: senderMeta.userAvatar || '⚽', color: senderMeta.userColor || '#38BDF8' }, payload?.seatIndex);
+      if (joined.ok) room.chapasState = joined.state;
+    } else if (type === 'CHAPAS_START_MATCH' && room.chapasState) {
+      room.chapasState = { ...room.chapasState, status: 'playing', updatedAt: now };
+    } else if (type === 'CHAPAS_SHOOT' && room.chapasState) {
+      room.chapasState = { ...room.chapasState, currentTurnTeam: room.chapasState.currentTurnTeam === 'A' ? 'B' : 'A', updatedAt: now };
+    } else if (type === 'CHAPAS_CLOSE') {
+      stopChapasTimer(room.id);
+      room.chapasState = null;
+      clearMatchResponses(room, 'chapas');
+    }
+    schedulePersistRoom(room.id);
+    broadcastToRoom(room.id, { type: 'CHAPAS_STATE_UPDATED', payload: { chapasState: room.chapasState } });
+    return true;
+  }
+
+  if (type.startsWith('HEADSOCCER_')) {
+    if (!room) return true;
+    const now = Date.now();
+    if (type === 'HEADSOCCER_START') {
+      room.headSoccerState = {
+        id: `hs-${now}`,
+        status: 'waiting',
+        players: [
+          senderMeta?.userId ? { userId: senderMeta.userId, name: senderMeta.userName || 'Jugador 1', avatar: senderMeta.userAvatar || '⚽', color: senderMeta.userColor || '#38BDF8', skinId: 'striker' } : null,
+          null,
+        ],
+        sim: { t: 0, scoreA: 0, scoreB: 0, ball: { x: 0.5, y: 0.5, vx: 0, vy: 0 }, p1: { x: 0.2, y: 0.8, vx: 0, vy: 0 }, p2: { x: 0.8, y: 0.8, vx: 0, vy: 0 } },
+        updatedAt: now,
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, 'headsoccer', false);
+    } else if (type === 'HEADSOCCER_JOIN_SEAT' && room.headSoccerState && senderMeta?.userId) {
+      const joined = joinHeadSoccerSeat(room.headSoccerState, { id: senderMeta.userId, name: senderMeta.userName || 'Jugador', avatar: senderMeta.userAvatar || '⚽', color: senderMeta.userColor || '#38BDF8' }, payload?.seatIndex);
+      if (joined.ok) room.headSoccerState = joined.state;
+    } else if (type === 'HEADSOCCER_START_MATCH' && room.headSoccerState) {
+      room.headSoccerState = { ...room.headSoccerState, status: 'playing', updatedAt: now };
+    } else if (type === 'HEADSOCCER_INPUT') {
+      const seq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
+      headSoccerSeqByRoom.set(room.id, seq);
+      broadcastToRoom(room.id, { type: 'HEADSOCCER_PEER_INPUT', payload: { side: payload?.side ?? 0, input: payload?.input, seq } }, ws);
+      return true;
+    } else if (type === 'HEADSOCCER_SYNC_STATE' && room.headSoccerState && payload?.sim) {
+      const seq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
+      headSoccerSeqByRoom.set(room.id, seq);
+      room.headSoccerState = { ...room.headSoccerState, sim: payload.sim, updatedAt: now };
+      broadcastToRoom(room.id, { type: 'HEADSOCCER_SYNC_SNAPSHOT', payload: { seq, sim: payload.sim } }, ws);
+      return true;
+    } else if (type === 'HEADSOCCER_CLOSE') {
+      headSoccerSeqByRoom.delete(room.id);
+      room.headSoccerState = null;
+      clearMatchResponses(room, 'headsoccer');
+    }
+    schedulePersistRoom(room.id);
+    broadcastToRoom(room.id, { type: 'HEADSOCCER_STATE_UPDATED', payload: { headSoccerState: room.headSoccerState } });
     return true;
   }
 

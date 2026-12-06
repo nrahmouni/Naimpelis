@@ -42,6 +42,10 @@ import {
   loadDistributedKey,
   saveDistributedKey,
 } from './distributedStore.ts';
+import {
+  isTrackMatchingChannelSeal,
+  type CanonicalChannelSeal,
+} from '../../src/shared/canonicalChannelSeal.ts';
 
 export interface ProviderCircuitSnapshot {
   providerKey: string;
@@ -458,6 +462,7 @@ export function selectDiverseLiveTracks<T extends OrchestratorTrackLike>(
     minDistinctProviders?: number;
     preserveOrder?: boolean;
     now?: number;
+    channelSeal?: CanonicalChannelSeal | null;
   }
 ): T[] {
   if (!Array.isArray(tracks) || tracks.length === 0) return [];
@@ -468,11 +473,17 @@ export function selectDiverseLiveTracks<T extends OrchestratorTrackLike>(
   const now = opts?.now ?? Date.now();
   const isStrictH264Platform = platform === 'tizen' || platform === 'webos' || platform === 'mobile';
 
+  // Strict Canonical Channel Seal guard: never allow cross-channel or wrong-multiplex failover
+  const sealedPool = opts?.channelSeal
+    ? tracks.filter((tr) => isTrackMatchingChannelSeal(opts.channelSeal, tr))
+    : tracks;
+  if (sealedPool.length === 0) return [];
+
   // Filter out incompatible DRM-protected tracks whenever non-DRM alternatives exist
-  const compatiblePool = tracks.filter(
+  const compatiblePool = sealedPool.filter(
     (tr) => !isTrackDrmIncompatible(detectTrackDrmType(tr), platform)
   );
-  const activePool = compatiblePool.length > 0 ? compatiblePool : tracks;
+  const activePool = compatiblePool.length > 0 ? compatiblePool : sealedPool;
 
   const annotated = activePool.map((track, idx) => {
     const providerKey = getProviderDiversityKey(track);

@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  SVG_ENHANCER_FILTER_ID,
+  buildNormalizedConvolveKernel,
+  createDefaultImageEnhancerByCategory,
+  resolveEffectiveEnhancerParams,
+  resolveEffectiveProfile,
+  resolveEnhancerCategory,
+} from '../src/utils/videoImageEnhancer';
+import { useAppStore } from '../src/store/useAppStore';
+
+test('resolveEnhancerCategory separates futbol, tv, and cine accurately', () => {
+  assert.equal(
+    resolveEnhancerCategory({ isLive: true, hasMatchContext: true, activeWorld: 'futbol' }),
+    'futbol'
+  );
+  assert.equal(
+    resolveEnhancerCategory({
+      isLive: true,
+      hasMatchContext: false,
+      activeWorld: 'tv',
+      title: 'La 1 HD',
+    }),
+    'tv'
+  );
+  assert.equal(
+    resolveEnhancerCategory({
+      isLive: true,
+      hasMatchContext: false,
+      activeWorld: 'tv',
+      title: 'Real Madrid vs Barcelona · LaLiga',
+    }),
+    'futbol'
+  );
+  assert.equal(
+    resolveEnhancerCategory({
+      isLive: false,
+      hasMatchContext: false,
+      activeWorld: 'cine',
+      title: 'Dune: Parte Dos',
+    }),
+    'cine'
+  );
+  for (const sportTitle of [
+    'DAZN 1 HD',
+    'Movistar LaLiga',
+    'Teledeporte',
+    'Eurosport 1',
+    'GOL PLAY',
+    'Esport3',
+    'Real Madrid TV',
+  ]) {
+    assert.equal(
+      resolveEnhancerCategory({
+        isLive: true,
+        hasMatchContext: false,
+        activeWorld: 'tv',
+        title: sportTitle,
+      }),
+      'futbol',
+      `Expected ${sportTitle} to resolve to futbol`
+    );
+  }
+  for (const generalTitle of ['Antena 3 · TV en Directo', 'laSexta · TV en Directo']) {
+    assert.equal(
+      resolveEnhancerCategory({
+        isLive: true,
+        hasMatchContext: false,
+        activeWorld: 'tv',
+        title: generalTitle,
+      }),
+      'tv',
+      `Expected ${generalTitle} to remain tv`
+    );
+  }
+});
+
+test('resolveEffectiveProfile upgrades auto profile to sd_rescue on low resolution streams', () => {
+  assert.equal(resolveEffectiveProfile('auto', 'cine', 480), 'sd_rescue');
+  assert.equal(resolveEffectiveProfile('auto', 'futbol', 576), 'sd_rescue');
+  assert.equal(resolveEffectiveProfile('auto', 'cine', 1080), 'cinema_hdr');
+  assert.equal(resolveEffectiveProfile('auto', 'futbol', 1080), 'sports_hdr');
+  assert.equal(resolveEffectiveProfile('cinema_hdr', 'cine', 480), 'cinema_hdr');
+});
+
+test('buildNormalizedConvolveKernel always preserves brightness sum = 1', () => {
+  for (const strength of [0, 0.25, 0.5, 0.9, 1.35]) {
+    const kernel = buildNormalizedConvolveKernel(strength);
+    const nums = kernel.split(/\s+/).map(Number);
+    assert.equal(nums.length, 9);
+    const sum = nums.reduce((acc, v) => acc + v, 0);
+    assert.ok(Math.abs(sum - 1) < 0.002, `Expected kernel sum ~1, got ${sum}`);
+  }
+});
+
+test('resolveEffectiveEnhancerParams scales intensity, protects bounds, and emits SVG + CSS filters', () => {
+  const defaults = createDefaultImageEnhancerByCategory();
+  assert.equal(defaults.cine.enabled, true);
+  assert.equal(defaults.cine.profile, 'auto');
+  assert.equal(defaults.tv.enabled, true);
+  assert.equal(defaults.futbol.enabled, false);
+
+  const offParams = resolveEffectiveEnhancerParams({
+    config: { ...defaults.cine, enabled: false },
+    category: 'cine',
+  });
+  assert.equal(offParams.enabled, false);
+  assert.equal(offParams.cssOnlyFilter, 'none');
+
+  const softCine = resolveEffectiveEnhancerParams({
+    config: { ...defaults.cine, enabled: true, profile: 'cinema_hdr', intensity: 'soft' },
+    category: 'cine',
+  });
+  const proCine = resolveEffectiveEnhancerParams({
+    config: { ...defaults.cine, enabled: true, profile: 'cinema_hdr', intensity: 'pro' },
+    category: 'cine',
+  });
+  const maxCine = resolveEffectiveEnhancerParams({
+    config: { ...defaults.cine, enabled: true, profile: 'cinema_hdr', intensity: 'max' },
+    category: 'cine',
+  });
+
+  assert.ok(softCine.sharpen < proCine.sharpen && proCine.sharpen < maxCine.sharpen);
+  assert.ok(softCine.hdrTone < proCine.hdrTone && proCine.hdrTone < maxCine.hdrTone);
+  assert.ok(proCine.svgFilterCss.includes(`url(#${SVG_ENHANCER_FILTER_ID})`));
+  assert.ok(!proCine.cssOnlyFilter.includes('url('));
+  assert.ok(Number.isFinite(maxCine.contrast) && maxCine.contrast <= 1.35);
+});
+
+test('useAppStore keeps per-category HDR+ settings isolated and clamps split percentage', () => {
+  const store = useAppStore.getState();
+  store.setCategoryImageEnhancer('futbol', {
+    enabled: true,
+    profile: 'sports_hdr',
+    intensity: 'max',
+    sharpnessOffset: 0.99, // should clamp to 0.35
+  });
+  store.setCategoryImageEnhancer('cine', {
+    enabled: false,
+  });
+
+  const next = useAppStore.getState();
+  assert.equal(next.imageEnhancerByCategory.futbol.enabled, true);
+  assert.equal(next.imageEnhancerByCategory.futbol.profile, 'sports_hdr');
+  assert.equal(next.imageEnhancerByCategory.futbol.sharpnessOffset, 0.35);
+  assert.equal(next.imageEnhancerByCategory.cine.enabled, false);
+  assert.equal(next.imageEnhancerByCategory.tv.enabled, true);
+  assert.equal(next.imageEnhancerByCategory.tv.profile, 'auto');
+
+  store.setEnhancerSplitPercent(2);
+  assert.equal(useAppStore.getState().enhancerSplitPercent, 8);
+  store.setEnhancerSplitPercent(99);
+  assert.equal(useAppStore.getState().enhancerSplitPercent, 92);
+
+  store.resetCategoryImageEnhancer('futbol');
+  const afterReset = useAppStore.getState().imageEnhancerByCategory.futbol;
+  assert.equal(afterReset.enabled, true);
+  assert.equal(afterReset.profile, 'sports_hdr');
+  assert.equal(afterReset.intensity, 'pro');
+  assert.equal(afterReset.sharpnessOffset, 0);
+});

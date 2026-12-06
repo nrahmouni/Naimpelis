@@ -4,16 +4,16 @@ import {
   CompetencyMatrixList,
   ImprovementAreaCallout,
   STAGE_STATUS_META,
-} from '../reactLabCoreBundle';
+} from '../components/AcademyWidgets';
 import {
   AcademyButton,
   AcademyCard,
   EmptyStatePanel,
   ProgressBar,
   StatusLabel,
-} from '../reactLabCoreBundle';
-import { BOOTCAMP_SESSIONS } from '../reactLabCoreBundle';
-import { FLASHCARDS_30 } from '../reactLabCoreBundle';
+} from '../components/ui';
+import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
+import { FLASHCARDS_30 } from '../data/learnContent';
 import { computeRealAnalyticsSummary } from '../engine/analyticsAggregator';
 import { buildHomeGuidance } from '../engine/guidanceEngine';
 import { stripBootcampSessionPrefix, type BootcampStageSlug } from '../engine/navigationModel';

@@ -5,7 +5,6 @@ import {
   sanitizeItemKey,
   stripMediaPrefix,
 } from './storageHistoryAndFriends';
-import { mirrorFavoritesToOfflineDb } from './riffanOfflineDb';
 
 export {
   sanitizeItemKey,
@@ -384,7 +383,6 @@ export function saveWatchlist(items: CatalogMovie[]): CatalogMovie[] {
   } catch {
     // ignore
   }
-  void mirrorFavoritesToOfflineDb('movie', deduped as unknown as Array<Record<string, unknown>>);
   return deduped;
 }
 
@@ -456,7 +454,6 @@ export function saveFavoriteChannels(
   } catch {
     // ignore
   }
-  void mirrorFavoritesToOfflineDb('channel', trimmed as unknown as Array<Record<string, unknown>>);
   return trimmed;
 }
 

@@ -12,8 +12,8 @@ import {
 } from '../services/famelackIptvService.ts';
 import { fetchElahmadCategoryDirectory } from '../extractors/elahmadExtractor.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
-import { getBelixLiveChannels } from '../services/serverServicesCompatBundle.ts';
-import { getCuratedRbtvChannels } from '../services/serverServicesCompatBundle.ts';
+import { getBelixLiveChannels } from '../services/belix/belixXtreamClient.ts';
+import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import { EXCLUDED_NON_ASIAN_NOW_RE } from '../services/providers/asianSportsBroadcasters.ts';
 
 export function registerWorldTvRoutes(app: Express): void {

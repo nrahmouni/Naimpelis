@@ -1,6 +1,6 @@
 import { curlGetText, type TrackRecord } from '../extractors/httpHelpers.ts';
 import { logger } from '../utils/logger.ts';
-import { isAnyBelixConnected } from './serverServicesCompatBundle.ts';
+import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 
 async function fetchSyncTextSafe(url: string, timeoutMs = 7000): Promise<string> {
   try {

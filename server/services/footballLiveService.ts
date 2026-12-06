@@ -5,18 +5,22 @@ import type {
 } from '../../src/types.ts';
 import {
   FOTMOB_HEADERS,
-  fetchFotmobLiveCommentary,
-  fetchLeagueStandings,
-  findMatchingEspnGlobalFixture,
   findMatchingFotmobFixture,
-  findMatchingLiveScoreFixture,
-  parseEspnSummaryFallback,
+} from './footballHelpers/teamMatchingAndFotmobDay.ts';
+import { parseEspnSummaryFallback } from './footballHelpers/espnSummaryFallback.ts';
+import {
+  fetchFotmobLiveCommentary,
   parseFotmobEvents,
   parseFotmobLineupTeam,
   parseFotmobPeriodStats,
-} from './serverServicesCompatBundle.ts';
+} from './footballHelpers/fotmobDetailsParsers.ts';
+import { fetchLeagueStandings } from './footballHelpers/standingsParser.ts';
+import {
+  findMatchingEspnGlobalFixture,
+  findMatchingLiveScoreFixture,
+} from './footballHelpers/liveScoreFallback.ts';
 
-export * from './serverServicesCompatBundle.ts';
+export * from './footballHelpers/teamMatchingAndFotmobDay.ts';
 
 const fotmobDetailsCache = new Map<string, { details: FootballMatchDetails; ts: number }>();
 

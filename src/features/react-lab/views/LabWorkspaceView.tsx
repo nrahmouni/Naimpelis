@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { LabLevel, ReactLabPersistedState } from '../../../shared/reactLabMerge';
-import { AcademyButton, AcademyCard, StatusLabel } from '../reactLabCoreBundle';
-import { DependencyGraphSvg } from '../reactLabCoreBundle';
-import { PanelErrorBoundary } from '../reactLabCoreBundle';
-import { UnslopWcagContext7Panel } from '../components/AntiSlopAndArchitectureTools';
+import { AcademyButton, AcademyCard, StatusLabel } from '../components/ui';
+import { DependencyGraphSvg } from '../components/DependencyGraphSvg';
+import { PanelErrorBoundary } from '../components/PanelErrorBoundary';
 import type {
   AstAuditReport,
   ChallengeScenario,
@@ -12,53 +11,10 @@ import type {
   NetworkSimulationMode,
   RightPanelTab,
 } from '../types';
-async function warmReactLabOfflineCache(): Promise<{ vendorCached: boolean }> {
-  return { vendorCached: typeof window !== 'undefined' && 'caches' in window };
-}
-
-function usePerfTelemetry(): { longTaskCount: number } {
-  return { longTaskCount: 0 };
-}
-
-function buildLightAstPreview(files: Map<string, string>): AstAuditReport {
-  const blockers: AstAuditReport['blockers'] = [];
-  for (const [file, content] of files.entries()) {
-    const lines = content.split('\n');
-    lines.forEach((line, idx) => {
-      if (/\b:\s*any\b/.test(line)) {
-        blockers.push({
-          rule: 'no-explicit-any',
-          file,
-          line: idx + 1,
-          column: Math.max(1, line.indexOf('any') + 1),
-          message: 'Evita usar tipo any explícito.',
-        });
-      }
-      if (/@ts-ignore/.test(line)) {
-        blockers.push({
-          rule: 'no-ts-ignore',
-          file,
-          line: idx + 1,
-          column: 1,
-          message: 'Evita @ts-ignore; resuelve el tipo explícitamente.',
-        });
-      }
-    });
-  }
-  return { passed: blockers.length === 0, blockers, warnings: [], score: Math.max(0, 100 - blockers.length * 15) } as AstAuditReport;
-}
-
-function buildProjectZipBlob(files: Record<string, string>): Blob {
-  return new Blob([JSON.stringify(files, null, 2)], { type: 'application/json' });
-}
-
-function encodeProjectShareHash(payload: { challengeId: string; files: Record<string, string> }): string {
-  try {
-    return `#rl=${btoa(encodeURIComponent(JSON.stringify(payload)))}`;
-  } catch {
-    return '';
-  }
-}
+import { warmReactLabOfflineCache } from '../utils/offlineCache';
+import { usePerfTelemetry } from '../utils/perfTelemetry';
+import { buildLightAstPreview } from '../utils/syntaxLite';
+import { buildProjectZipBlob, encodeProjectShareHash } from '../utils/zipExporter';
 
 type LeftPanelTab = 'brief' | 'feedback' | 'ast-graph' | 'commits';
 type MobilePanelKey = 'left' | 'editor' | 'right';
@@ -1309,12 +1265,6 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
                           </button>
                         ))
                       )}
-
-                      <UnslopWcagContext7Panel
-                        activeFile={execState.activeFile}
-                        code={activeContent}
-                        onApplyCleanedCode={(cleaned) => pushFileChange(cleaned)}
-                      />
                     </div>
                   )}
                 </div>

@@ -10,6 +10,7 @@ import { createVodManifestHandler, registerVodManifest } from './proxies/vodMani
 import { registerEmbedProxyRoutes } from './proxies/embedProxyRoutes.ts';
 import { createHlsProxyHandler } from './proxies/hlsProxyHandler.ts';
 import { handleTsProxy } from './proxies/tsProxyHandler.ts';
+import { registerLiveEngineRoutes } from '../services/preWarmScheduler.ts';
 
 export {
   registerVodManifest,
@@ -92,4 +93,6 @@ export function registerProxyRoutes(app: express.Express, deps: RegisterProxyRou
 
   app.get(['/api/ts-proxy', '/api/ts-proxy/:filename'], handleTsProxy);
   app.head(['/api/ts-proxy', '/api/ts-proxy/:filename'], handleTsProxy);
+
+  registerLiveEngineRoutes(app, { getPublicOrigin });
 }

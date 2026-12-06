@@ -14,15 +14,15 @@ import { pickLang } from '../utils/i18n';
 import { CLIENT_APP_VERSION } from '../utils/versionSync';
 import { triggerHaptic } from '../utils/haptics';
 import { PosterImage } from './ui/PosterImage';
-import { BarcaMadridDirectBanner } from './home/homeBundle';
-import { HomeHeroSpotlight } from './home/homeBundle';
+import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
+import { CinePosterCard } from './catalog/CinePosterCard';
+import { ChannelLogoBadge, getChannelRegionMeta } from './ui/ChannelLogoBadge';
+import { ServersPortalHub } from './providers/ServersPortalHub';
+import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
 import {
   getBarcaMadridHomeMatches,
   hasPendingBarcaMadridMatchToday,
-} from './home/homeBundle';
-import { CinePosterCard } from './catalog/CinePosterCard';
-import { ChannelLogoBadge } from './ui/ChannelLogoBadge';
-import { ServersPortalHub } from './providers/ServersPortalHub';
+} from './home/barcaMadridHomeHelper';
 
 interface EntryHomeScreenProps {
   lang: AppLanguage;

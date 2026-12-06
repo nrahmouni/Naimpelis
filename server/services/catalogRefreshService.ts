@@ -17,14 +17,16 @@ import {
   searchIndexedCatalog,
   sourceMetrics,
   upsertIndexedEntry,
+} from './catalogRefreshHelpers/catalogIndexAndScoring.ts';
+import {
   fetchTmdbSpanishAltTitles,
   refreshBingetrixAndTmdb,
   refreshGnulaAndSeriesKao,
   refreshMovidySource,
   refreshVestMirrors,
-} from './serverServicesCompatBundle.ts';
+} from './catalogRefreshHelpers/catalogSourceScrapers.ts';
 
-export * from './serverServicesCompatBundle.ts';
+export * from './catalogRefreshHelpers/catalogIndexAndScoring.ts';
 export { fetchTmdbSpanishAltTitles };
 
 const DEFAULT_REFRESH_INTERVAL_MS = 15 * 60 * 1000;

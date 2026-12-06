@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { EnhancerTuningParams } from '../../utils/videoImageEnhancer';
+import type { StreamRefreshPhase } from './playerTypes';
+import {
+  evaluateVideoElementFrameHealth,
+  reportClientGreenFrameBlocked,
+} from './antiGreenScreenGuard';
 
 interface WebGlVideoEnhancerCanvasProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -8,8 +13,11 @@ interface WebGlVideoEnhancerCanvasProps {
   splitView: boolean;
   splitPercent: number;
   pausedByThermal?: boolean;
+  streamRefreshPhase?: StreamRefreshPhase;
+  channelTitle?: string;
   onEngineReady: () => void;
   onEngineFallback: (reason: 'cors_tainted' | 'webgl_unsupported' | 'low_fps' | 'context_lost') => void;
+  onCorruptFrameDetected?: (reason: 'green_frame' | 'flat_grey') => void;
 }
 
 const VERTEX_SHADER_SRC = `#version 300 es
@@ -150,8 +158,11 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
   splitView,
   splitPercent,
   pausedByThermal = false,
+  streamRefreshPhase = 'idle',
+  channelTitle,
   onEngineReady,
   onEngineFallback,
+  onCorruptFrameDetected,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hasRenderedFrame, setHasRenderedFrame] = useState(false);
@@ -162,8 +173,11 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
     splitView,
     splitPercent,
     pausedByThermal,
+    streamRefreshPhase,
+    channelTitle,
     onEngineReady,
     onEngineFallback,
+    onCorruptFrameDetected,
   });
   latestPropsRef.current = {
     params,
@@ -171,8 +185,11 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
     splitView,
     splitPercent,
     pausedByThermal,
+    streamRefreshPhase,
+    channelTitle,
     onEngineReady,
     onEngineFallback,
+    onCorruptFrameDetected,
   };
 
   const renderOnceRef = useRef<(() => void) | null>(null);
@@ -301,6 +318,11 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
 
     syncCanvasBackingSize();
 
+    let lastHealthSampleAt = 0;
+    let lastCorruptReason: 'green_frame' | 'flat_grey' | null = null;
+    let hasUploadedCleanTexture = false;
+    let lastGreenReportAt = 0;
+
     const drawFrame = () => {
       if (disposed) return;
       const vid = videoRef.current;
@@ -313,18 +335,51 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
         aspectMode: mode,
         splitView: isSplit,
         splitPercent: splitPct,
+        streamRefreshPhase: refreshPhase,
+        channelTitle: chTitle,
+        onCorruptFrameDetected: onCorrupt,
       } = latestPropsRef.current;
 
       syncCanvasBackingSize();
 
-      try {
+      const nowMs = Date.now();
+      if (nowMs - lastHealthSampleAt >= 180) {
+        lastHealthSampleAt = nowMs;
+        const sample = evaluateVideoElementFrameHealth(vid);
+        lastCorruptReason = sample.corrupt ? sample.reason || 'green_frame' : null;
+        if (sample.corrupt) {
+          if (nowMs - lastGreenReportAt > 4_000) {
+            lastGreenReportAt = nowMs;
+            reportClientGreenFrameBlocked(chTitle);
+          }
+          onCorrupt?.(lastCorruptReason!);
+        }
+      }
+
+      const freezeHoldActive =
+        hasUploadedCleanTexture &&
+        (lastCorruptReason !== null ||
+          refreshPhase === 'switching' ||
+          refreshPhase === 'reconnecting');
+
+      if (!freezeHoldActive) {
+        if (lastCorruptReason !== null && !hasUploadedCleanTexture) {
+          // Never upload initial #005200 green frame to GPU before any clean frame exists
+          return;
+        }
+        try {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, vid);
+          hasUploadedCleanTexture = true;
+        } catch {
+          disposed = true;
+          latestPropsRef.current.onEngineFallback('cors_tainted');
+          return;
+        }
+      } else {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, vid);
-      } catch {
-        disposed = true;
-        latestPropsRef.current.onEngineFallback('cors_tainted');
-        return;
       }
 
       const canvasAspect = cssWidth / Math.max(1, cssHeight);

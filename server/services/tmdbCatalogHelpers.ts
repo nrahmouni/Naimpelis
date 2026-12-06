@@ -10,7 +10,7 @@ import {
   MOVIE_GENRE_MAP,
   STREAMING_PROVIDER_MAP,
   resolveEffectiveProviderAndQuery,
-} from '../data/catalogDataBundle.ts';
+} from '../data/vodConstants.ts';
 import {
   areTitlesStrictlyEqual,
   normalizeTitleForMatch,

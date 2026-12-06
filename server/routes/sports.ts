@@ -18,7 +18,7 @@ import {
   findEspnGlobalMatchInPool,
   findLiveScoreMatchInPool,
   normalizeSpanishLiveStatusLabel,
-} from '../services/serverServicesCompatBundle.ts';
+} from '../services/footballHelpers/liveScoreFallback.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import {
   dispatchFootballBoardAlerts,
@@ -54,11 +54,9 @@ import {
   translateFootballStatusLabel,
 } from './sportsHelpers/upcomingCalendarHelper.ts';
 import { ensureEpgScheduleReady, extractEspnCompBroadcastNames, runWithConcurrency, verifySingleFixtureTvSchedule } from '../services/tvScheduleVerifier.ts';
-import { fetchLeagueStandings } from '../services/serverServicesCompatBundle.ts';
-import {
-  TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
-  TDT_NATIONAL_AND_PAY_CHANNELS,
-} from '../data/catalogDataBundle.ts';
+import { fetchLeagueStandings } from '../services/footballHelpers/standingsParser.ts';
+import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from '../data/tdtDaznSportsChannels.ts';
+import { TDT_NATIONAL_AND_PAY_CHANNELS } from '../data/tdtNationalAndPayChannels.ts';
 import { registerChiringuitoRoutes } from './chiringuitoRoutes.ts';
 import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 import { livePushHub } from '../services/livePushHub.ts';

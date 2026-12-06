@@ -15,7 +15,7 @@ import { getPublicProviderSummaryById } from '../config/publicProviderSummaries'
 import { useAppStore } from '../store/useAppStore';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
-import { MusicLanguageDropdown } from './music/musicBundle';
+import { MusicLanguageDropdown } from './music/MusicLanguageDropdown';
 import { MediaCatalogHub } from './MediaCatalogHub';
 import type { useAppController } from '../hooks/useAppController';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
@@ -42,7 +42,7 @@ const DaznMovistarWorldView = lazyWithRetry(() =>
   }))
 );
 const RiffanMusicWorldView = lazyWithRetry(() =>
-  import('./music/musicBundle').then((m) => ({
+  import('./music/RiffanMusicWorldView').then((m) => ({
     default: m.RiffanMusicWorldView,
   }))
 );

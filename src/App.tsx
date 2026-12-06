@@ -19,12 +19,10 @@ import { PartySidebar } from './components/PartySidebar';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { PreviewAutoEscapeBanner } from './components/player/PreviewAutoEscapeBanner';
 import type { RoomGameInvite } from './shared/protocol';
-import { useSmartTvSpatialNav } from './hooks/useSmartTvSpatialNav';
 
 export default function App() {
   const c = useAppController();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  useSmartTvSpatialNav({ isTvMode: c.isTvMode });
 
   const shouldRenderEarlyRoute = Boolean(
     c.isCastPage ||

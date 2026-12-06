@@ -1,48 +1,51 @@
-export class LruTtlCache<K = string, V = any> {
+export class LruTtlCache<K = string, V = unknown> {
+  private readonly cache = new Map<K, { value: V; expiresAt: number }>();
+  private readonly maxSize: number;
+  private readonly defaultTtlMs: number;
+  private hits = 0;
+  private misses = 0;
 
-  cache = /* @__PURE__ */ new Map();
-  maxSize;
-  defaultTtlMs;
-  hits = 0;
-  misses = 0;
-  constructor(maxSize = 250, defaultTtlMs = 5 * 60 * 1e3) {
+  constructor(maxSize = 250, defaultTtlMs = 5 * 60 * 1000) {
     this.maxSize = Math.max(1, maxSize);
-    this.defaultTtlMs = Math.max(1e3, defaultTtlMs);
+    this.defaultTtlMs = Math.max(1000, defaultTtlMs);
   }
-  get(key) {
+
+  get(key: K): V | undefined {
     const entry = this.cache.get(key);
     if (!entry) {
       this.misses += 1;
-      return void 0;
+      return undefined;
     }
     if (Date.now() > entry.expiresAt) {
       this.cache.delete(key);
       this.misses += 1;
-      return void 0;
+      return undefined;
     }
     this.hits += 1;
     this.cache.delete(key);
     this.cache.set(key, entry);
     return entry.value;
   }
-  set(key, value, ttlMs) {
+
+  set(key: K, value: V, ttlMs?: number): void {
     if (this.cache.has(key)) {
       this.cache.delete(key);
     } else if (this.cache.size >= this.maxSize) {
       const pruned = this.pruneExpired();
       if (pruned === 0) {
         const oldestKey = this.cache.keys().next().value;
-        if (oldestKey !== void 0) {
+        if (oldestKey !== undefined) {
           this.cache.delete(oldestKey);
         }
       }
     }
     this.cache.set(key, {
       value,
-      expiresAt: Date.now() + (ttlMs ?? this.defaultTtlMs)
+      expiresAt: Date.now() + (ttlMs ?? this.defaultTtlMs),
     });
   }
-  pruneExpired(now = Date.now()) {
+
+  pruneExpired(now = Date.now()): number {
     let removed = 0;
     for (const [k, entry] of this.cache.entries()) {
       if (now > entry.expiresAt) {
@@ -52,18 +55,22 @@ export class LruTtlCache<K = string, V = any> {
     }
     return removed;
   }
-  has(key) {
-    return this.get(key) !== void 0;
+
+  has(key: K): boolean {
+    return this.get(key) !== undefined;
   }
-  delete(key) {
+
+  delete(key: K): boolean {
     return this.cache.delete(key);
   }
-  clear() {
+
+  clear(): void {
     this.cache.clear();
     this.hits = 0;
     this.misses = 0;
   }
-  *entries() {
+
+  *entries(): IterableIterator<[K, V]> {
     const now = Date.now();
     for (const [k, entry] of this.cache.entries()) {
       if (now > entry.expiresAt) {
@@ -73,17 +80,25 @@ export class LruTtlCache<K = string, V = any> {
       yield [k, entry.value];
     }
   }
-  getStats() {
+
+  getStats(): {
+    size: number;
+    maxSize: number;
+    hits: number;
+    misses: number;
+    hitRate: number;
+  } {
     const total = this.hits + this.misses;
     return {
       size: this.cache.size,
       maxSize: this.maxSize,
       hits: this.hits,
       misses: this.misses,
-      hitRate: total > 0 ? Number((this.hits / total).toFixed(3)) : 0
+      hitRate: total > 0 ? Number((this.hits / total).toFixed(3)) : 0,
     };
   }
-  get size() {
+
+  get size(): number {
     return this.cache.size;
   }
 }

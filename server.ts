@@ -39,9 +39,9 @@ import {
   destroyAllLiveDvbSessions,
   getActiveDvbSessionCount,
 } from './server/routes/proxies/dvbTranscoder.ts';
-import { SPANISH_TDT_CHANNELS } from './server/data/catalogDataBundle.ts';
-import { CATALA_LIVE_CHANNELS } from './server/data/catalogDataBundle.ts';
-import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from './server/data/catalogDataBundle.ts';
+import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
+import { CATALA_LIVE_CHANNELS } from './server/data/catalaMoviesAndChannels.ts';
+import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from './server/data/tdtDaznSportsChannels.ts';
 import { getPermanent247SportsMatches } from './server/routes/sportsHelpers/sportsChannels247.ts';
 import {
   getCachedSportsMatches,
@@ -82,7 +82,7 @@ import { registerReactLabRoutes } from './server/routes/reactLabRoutes.ts';
 import { registerVoiceAssistantRoutes } from './server/routes/voice/voiceRoutes.ts';
 import { registerAiMediaRoutes } from './server/routes/aiStudio/aiMediaRoutes.ts';
 import { setupGeminiLiveWebSocket } from './server/routes/geminiLive.ts';
-import { sendApkPackageResponse } from './server/routes/routeHelpersBundle.ts';
+import { sendApkPackageResponse } from './server/routes/catalog/apkDownloadHelper.ts';
 import { registerVodCatalogRoutes } from './server/routes/vodCatalogRoutes.ts';
 import {
   getAiMovieRequestJob,
@@ -91,8 +91,8 @@ import {
 import {
   handleSeriesCatalogRequest,
   seriesCatalogStaleCache,
-} from './server/routes/routeHelpersBundle.ts';
-import { handleTvDetailsRequest } from './server/routes/routeHelpersBundle.ts';
+} from './server/routes/catalog/seriesCatalogHandler.ts';
+import { handleTvDetailsRequest } from './server/routes/catalog/tvDetailsHandler.ts';
 import { fetchTmdbUrlJson } from './server/services/tmdbService.ts';
 import { registerStreamExtractRoute } from './server/routes/streamExtractRoutes.ts';
 import { rankCandidateTracks } from './server/services/trackRankingService.ts';
@@ -107,6 +107,7 @@ import { registerMagicCamRoutes } from './server/routes/magicCamRoutes.ts';
 import { registerCouchPlayRoutes } from './server/routes/couchPlayRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
+import { registerArcadeReposRoutes } from './server/routes/arcadeReposRoutes.ts';
 import { getImprovementsSummary } from './server/services/improvementsRegistry.ts';
 import { getLatestActiveGyroRoom } from './server/ws/handlers/racingGyroHandlers.ts';
 import { mountSpaFrontend } from './server/routes/spaFrontendMount.ts';
@@ -129,7 +130,7 @@ import {
   stopServerGoogleDriveSync,
 } from './server/services/serverGoogleDriveSync.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
-import { initBelixFromEnv } from './server/services/serverServicesCompatBundle.ts';
+import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
   startCatalogRefreshScheduler,
   stopCatalogRefreshScheduler,
@@ -137,12 +138,13 @@ import {
 import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
 import { shutdownAllStudioRecordings } from './server/services/creatorStudioService.ts';
 import { resolveOfficialChannelLogoUrl } from './src/shared/channelLogos.ts';
+import { startPreWarmDaemon, stopPreWarmDaemon } from './server/services/preWarmScheduler.ts';
 import {
   CURATED_4K_MOVIE_IDS,
   CURATED_4K_MOVIE_SET,
   CURATED_4K_SERIES_IDS,
   CURATED_4K_SERIES_SET,
-} from './server/data/catalogDataBundle.ts';
+} from './server/data/vodConstants.ts';
 
 dns.setDefaultResultOrder('ipv4first');
 
@@ -236,6 +238,7 @@ app.use((req, res, next) => {
     p.startsWith('/api/hls-proxy') ||
     p.startsWith('/api/ts-proxy') ||
     p.startsWith('/api/dvb-live') ||
+    p.startsWith('/api/live/ring') ||
     p.startsWith('/api/providers/') ||
     p.startsWith('/api/belix/') ||
     p.startsWith('/api/iptv/') ||
@@ -267,6 +270,7 @@ app.use(
         p.startsWith('/api/ts-proxy') ||
         p.startsWith('/api/hls-proxy') ||
         p.startsWith('/api/dvb-live/') ||
+        p.startsWith('/api/live/ring/') ||
         p.startsWith('/api/belix/stream') ||
         p.startsWith('/api/belix/sub') ||
         p.startsWith('/api/belix/seg') ||
@@ -384,6 +388,7 @@ const musicMatchRateLimit = createSlidingWindowRateLimiter({
 app.use('/api/extract/stream', extractStreamRateLimit);
 app.use('/api/hls-proxy', mediaProxyRateLimit);
 app.use('/api/ts-proxy', mediaProxyRateLimit);
+app.use('/api/live/ring', mediaProxyRateLimit);
 app.use('/api/admin', adminRateLimit);
 app.use('/api/music/match-tracks', musicMatchRateLimit);
 
@@ -631,6 +636,7 @@ registerMagicCamRoutes(app, __dirname);
 registerCouchPlayRoutes(app);
 registerWebOsRoutes(app, __dirname);
 registerCastRoutes(app);
+registerArcadeReposRoutes(app, __dirname);
 
 app.get('/api/audit/100-points', (_req, res) => {
   const auditPath = path.resolve(__dirname, 'auditoria-riffantv-100-puntos.md');
@@ -837,6 +843,7 @@ async function startServer() {
             topTdtWarmupInterval.unref?.();
 
             startCatalogRefreshScheduler(15 * 60 * 1000);
+            startPreWarmDaemon();
           } catch (err) {
             logger.error({ err }, 'background_scheduler_init_error');
           }
@@ -886,6 +893,7 @@ const shutdownHandler = createGracefulShutdownHandler({
       }
     },
     () => channelHealthMonitor.stopScheduler(),
+    () => stopPreWarmDaemon(),
     () => stopCatalogRefreshScheduler(),
     () => livePushHub.stop(),
     () => workerBridge.stop(),

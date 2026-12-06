@@ -31,14 +31,15 @@ import {
 } from './liveManifestWarmCache.ts';
 import { verifyMediaProxyRequest } from '../../services/mediaTokenService.ts';
 import { providerCircuitRegistry } from '../../services/liveSignalOrchestrator.ts';
+import { deriveNextPredictedSegmentUrl } from './liveSegmentCache.ts';
 
 type RawManifestFetchResult =
   | { ok: true; baseUrl: string; manifestText: string }
   | { ok: false; status: number; reason: string; failover?: boolean };
 
 const MANIFEST_ORIGIN_BUDGET_MS = Math.max(
-  1_000,
-  Number(process.env.HLS_MANIFEST_TIMEOUT_MS || 1_800)
+  900,
+  Number(process.env.HLS_MANIFEST_TIMEOUT_MS || 1_500)
 );
 const DVB_FAST_WAIT_BUDGET_MS = 1_800;
 
@@ -53,7 +54,7 @@ function getHostCircuitKey(targetUrl: string): string {
 }
 
 /**
- * Single persistent HTTP keep-alive fetch with strict fail-fast 1800ms budget.
+ * Single persistent HTTP keep-alive fetch with strict fail-fast 1500ms budget.
  * Eliminates OS `curl` subprocess spawning and 18.8s serialized timeout waterfalls.
  */
 async function fetchUpstreamHlsManifestFailFast(
@@ -84,10 +85,11 @@ async function fetchUpstreamHlsManifestFailFast(
       void upstream.body?.cancel?.().catch(() => {});
       const noOriginHeaders: Record<string, string> = { ...headers };
       delete noOriginHeaders['Origin'];
+      const retryBudgetMs = Math.min(950, MANIFEST_ORIGIN_BUDGET_MS);
       upstream = await streamingFetch(targetUrl, {
         headers: noOriginHeaders,
-        signal: AbortSignal.timeout(MANIFEST_ORIGIN_BUDGET_MS),
-        timeoutMs: MANIFEST_ORIGIN_BUDGET_MS,
+        signal: AbortSignal.timeout(retryBudgetMs),
+        timeoutMs: retryBudgetMs,
       });
     }
 
@@ -435,6 +437,10 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
         if (latestSeg) {
           prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {});
+          const predictedNextSeg = deriveNextPredictedSegmentUrl(latestSeg);
+          if (predictedNextSeg) {
+            prefetchSegmentToWarmCache(predictedNextSeg, effectiveReferer).catch(() => {});
+          }
         }
       }
 

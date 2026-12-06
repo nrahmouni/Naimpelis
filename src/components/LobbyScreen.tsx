@@ -39,7 +39,7 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
 
 const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/musicBundle').then((m) => ({ default: m.SpotifyYtmImportModal }))
+  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
 );
 
 interface LobbyScreenProps {

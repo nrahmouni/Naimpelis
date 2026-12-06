@@ -1,25 +1,10 @@
 /**
  * @module server/services/providerCircuitBreaker
- * @description Real per-provider Circuit Breaker, Bulkhead, Retry & EWMA latency scoring
- * powered by `cockatiel` (connor4312/cockatiel) for resilient upstream media/API isolation.
+ * @description Real per-provider Circuit Breaker & EWMA latency scoring
+ * - 3 consecutive failures -> OPEN (5 min cooldown)
+ * - HALF_OPEN probe on expiry
+ * - EWMA latency tracking for dynamic health-based steering
  */
-import {
-  BrokenCircuitError,
-  BulkheadRejectedError,
-  ConsecutiveBreaker,
-  ExponentialBackoff,
-  TaskCancelledError,
-  TimeoutStrategy,
-  bulkhead,
-  circuitBreaker,
-  handleAll,
-  retry,
-  timeout,
-  wrap,
-  type IPolicy,
-} from 'cockatiel';
-
-export { BrokenCircuitError, BulkheadRejectedError, TaskCancelledError };
 
 export interface ProviderCircuitBucket {
   bucket: string;
@@ -34,33 +19,11 @@ export interface ProviderCircuitBucket {
   lastError?: string;
 }
 
-export interface ResilienceExecutionOptions {
-  maxAttempts?: number;
-  timeoutMs?: number;
-  maxConcurrent?: number;
-  maxQueue?: number;
-  breakerThreshold?: number;
-  halfOpenAfterMs?: number;
-  enableRetry?: boolean;
-}
-
-interface CockatielHostPolicy {
-  bucket: string;
-  policy: IPolicy;
-  retriesTriggered: number;
-  breakerTrips: number;
-  bulkheadRejections: number;
-  lastState: 'closed' | 'open' | 'half_open';
-  updatedAt: number;
-}
-
 const DEFAULT_OPEN_COOLDOWN_MS = 5 * 60 * 1000;
 const FAILURE_THRESHOLD = 3;
 const EWMA_ALPHA = 0.25;
-const MAX_COCKATIEL_POLICIES = 250;
 
 const circuitStore = new Map<string, ProviderCircuitBucket>();
-const cockatielPolicies = new Map<string, CockatielHostPolicy>();
 
 function getOrCreateBucket(bucketName: string): ProviderCircuitBucket {
   const norm = String(bucketName || 'default').trim().toLowerCase();
@@ -80,120 +43,6 @@ function getOrCreateBucket(bucketName: string): ProviderCircuitBucket {
     circuitStore.set(norm, b);
   }
   return b;
-}
-
-export function getProviderResiliencePolicy(
-  bucketName: string,
-  opts: ResilienceExecutionOptions = {}
-): CockatielHostPolicy {
-  const norm = String(bucketName || 'default').trim().toLowerCase();
-  const existing = cockatielPolicies.get(norm);
-  if (existing) {
-    existing.updatedAt = Date.now();
-    return existing;
-  }
-
-  // Bound memory for dynamic upstream hosts
-  if (cockatielPolicies.size >= MAX_COCKATIEL_POLICIES) {
-    const oldestKey = cockatielPolicies.keys().next().value;
-    if (oldestKey) cockatielPolicies.delete(oldestKey);
-  }
-
-  const breakerPolicy = circuitBreaker(handleAll, {
-    halfOpenAfter: opts.halfOpenAfterMs ?? 30_000,
-    breaker: new ConsecutiveBreaker(opts.breakerThreshold ?? 5),
-  });
-
-  const bulkheadPolicy = bulkhead(opts.maxConcurrent ?? 16, opts.maxQueue ?? 24);
-  const timeoutPolicy = timeout(opts.timeoutMs ?? 15_000, TimeoutStrategy.Cooperative);
-
-  const entry: CockatielHostPolicy = {
-    bucket: norm,
-    policy: breakerPolicy,
-    retriesTriggered: 0,
-    breakerTrips: 0,
-    bulkheadRejections: 0,
-    lastState: 'closed',
-    updatedAt: Date.now(),
-  };
-
-  breakerPolicy.onBreak(() => {
-    entry.breakerTrips += 1;
-    entry.lastState = 'open';
-    const b = getOrCreateBucket(norm);
-    b.state = 'open';
-    b.openUntil = Date.now() + (opts.halfOpenAfterMs ?? 30_000);
-  });
-  breakerPolicy.onHalfOpen(() => {
-    entry.lastState = 'half_open';
-    const b = getOrCreateBucket(norm);
-    b.state = 'half_open';
-  });
-  breakerPolicy.onReset(() => {
-    entry.lastState = 'closed';
-    const b = getOrCreateBucket(norm);
-    b.state = 'closed';
-    b.consecutiveFailures = 0;
-  });
-  bulkheadPolicy.onReject(() => {
-    entry.bulkheadRejections += 1;
-  });
-
-  if (opts.enableRetry !== false && (opts.maxAttempts ?? 2) > 1) {
-    const retryPolicy = retry(handleAll, {
-      maxAttempts: Math.min(4, Math.max(1, opts.maxAttempts ?? 2)),
-      backoff: new ExponentialBackoff({ initialDelay: 180, maxDelay: 2_500 }),
-    });
-    retryPolicy.onRetry(() => {
-      entry.retriesTriggered += 1;
-    });
-    entry.policy = wrap(retryPolicy, breakerPolicy, bulkheadPolicy, timeoutPolicy);
-  } else {
-    entry.policy = wrap(breakerPolicy, bulkheadPolicy, timeoutPolicy);
-  }
-
-  cockatielPolicies.set(norm, entry);
-  return entry;
-}
-
-/**
- * Executes an async upstream operation protected by Cockatiel's
- * Retry + Circuit Breaker + Bulkhead + Timeout pipeline and records EWMA telemetry.
- */
-export async function executeWithResilience<T>(
-  bucketName: string,
-  fn: (ctx: { signal: AbortSignal }) => Promise<T>,
-  opts: ResilienceExecutionOptions = {}
-): Promise<T> {
-  const hostPolicy = getProviderResiliencePolicy(bucketName, opts);
-  const startedAt = Date.now();
-  try {
-    const result = await hostPolicy.policy.execute(({ signal }) => fn({ signal }));
-    recordProviderOutcome(bucketName, true, Math.max(1, Date.now() - startedAt));
-    return result;
-  } catch (err) {
-    const reason = err instanceof Error ? err.message.slice(0, 140) : String(err);
-    recordProviderOutcome(bucketName, false, Math.max(1, Date.now() - startedAt), reason);
-    throw err;
-  }
-}
-
-export function getCockatielResilienceSnapshot(): Array<{
-  bucket: string;
-  state: 'closed' | 'open' | 'half_open';
-  retriesTriggered: number;
-  breakerTrips: number;
-  bulkheadRejections: number;
-  ewmaLatencyMs: number;
-}> {
-  return Array.from(cockatielPolicies.values()).map((entry) => ({
-    bucket: entry.bucket,
-    state: entry.lastState,
-    retriesTriggered: entry.retriesTriggered,
-    breakerTrips: entry.breakerTrips,
-    bulkheadRejections: entry.bulkheadRejections,
-    ewmaLatencyMs: getProviderEwmaLatency(entry.bucket),
-  }));
 }
 
 export function recordProviderOutcome(
@@ -288,7 +137,6 @@ export function importProviderCircuitBuckets(buckets: ProviderCircuitBucket[]): 
 
 export function clearProviderCircuits(): void {
   circuitStore.clear();
-  cockatielPolicies.clear();
   historicalModeScores.clear();
 }
 

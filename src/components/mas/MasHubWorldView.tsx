@@ -19,7 +19,7 @@ import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { RiffanMusicLogo } from '../music/musicBundle';
+import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { ServersPortalHub } from '../providers/ServersPortalHub';
 
 interface MasHubWorldViewProps {

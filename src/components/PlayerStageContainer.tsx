@@ -35,7 +35,7 @@ const NativeCinemaPlayer = lazyWithRetry(() =>
   import('./NativeCinemaPlayer').then((m) => ({ default: m.NativeCinemaPlayer }))
 );
 const QuickAddMatchSheet = lazyWithRetry(() =>
-  import('./sports/sportsBundle').then((m) => ({ default: m.QuickAddMatchSheet }))
+  import('./sports/QuickAddMatchSheet').then((m) => ({ default: m.QuickAddMatchSheet }))
 );
 
 interface PlayerStageContainerProps {

@@ -6,7 +6,7 @@ import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { CHROME_UA, fetchTextWithCurlFallback } from '../extractors/httpHelpers.ts';
 import { MOVIDY_ORIGIN, normalizeMovidyUrl } from '../extractors/bingetrixMovidy.ts';
-import { MOVIDY_GENRE_SLUGS } from '../data/catalogDataBundle.ts';
+import { MOVIDY_GENRE_SLUGS } from '../data/vodConstants.ts';
 
 const movidyCatalogCache = new LruTtlCache<string, { movies: any[]; hasMore: boolean }>(
   150,

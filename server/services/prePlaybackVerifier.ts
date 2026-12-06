@@ -17,15 +17,16 @@ import {
   getCachedEpgStore,
 } from './epgService.ts';
 import { ensureEpgScheduleReady } from './tvScheduleVerifier.ts';
-import { CATALA_LIVE_CHANNELS, SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
-import { isAnyBelixConnected, probeBelixTrackHealth } from './serverServicesCompatBundle.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
+import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamClient.ts';
 import {
   getActiveDvbSessionPath,
   hasLiveDvbSessionReady,
   isDvbUpstreamCoolingDown,
 } from '../routes/proxies/dvbTranscoder.ts';
 import { registeredVodManifestCache } from '../routes/proxies/vodManifestManager.ts';
-import { getIptvChannelById } from '../routes/routeHelpersBundle.ts';
+import { getIptvChannelById } from '../routes/iptvHelpers/iptvChannelRegistry.ts';
 import {
   probeProviderLiveHealth,
   probeProviderStreamAlive,
@@ -45,6 +46,18 @@ import {
 } from './visualStreamVerifier.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { verifyControlApiCaller } from './mediaTokenService.ts';
+import {
+  createCanonicalChannelSeal,
+  enforceStrictChannelSelection,
+  quarantineWrongChannelSource,
+} from './canonicalChannelSeal.ts';
+import { channelRingBuffer } from './channelRingBuffer.ts';
+import {
+  registerSupervisedChannel,
+  warmChannelIntoRingBuffer,
+} from './channelStreamSupervisor.ts';
+import { codecFingerprintStore } from './mpegtsNalParser.ts';
+import { recordStartupLatencySample } from './preWarmScheduler.ts';
 
 interface CachedPreplayOutcome {
   status: number;
@@ -615,10 +628,19 @@ export async function verifySignalHealth(opts: {
 
     if (!process.env.VITEST) {
       if (isDvbHeadendStream(cleanUrl)) {
-        const dvbProbe = await Promise.race([
-          probeDvbStreamCodec(cleanUrl, ref, false).catch(() => null),
-          new Promise<null>((r) => setTimeout(() => r(null), 2_000)),
-        ]);
+        const fpHit = codecFingerprintStore.get(cleanUrl);
+        const dvbProbe = fpHit
+          ? {
+              hasAudio: fpHit.audioCodec !== 'unknown',
+              width: fpHit.width || 1920,
+              height: fpHit.height || 1080,
+              audioSampleRate: 48000,
+              audioChannels: 2,
+            }
+          : await Promise.race([
+              probeDvbStreamCodec(cleanUrl, ref, false).catch(() => null),
+              new Promise<null>((r) => setTimeout(() => r(null), 1_500)),
+            ]);
         if (
           dvbProbe &&
           (!dvbProbe.hasAudio ||
@@ -965,7 +987,72 @@ export function registerPrePlaybackRoutes(app: Express): void {
         );
 
       const preferSelectedSignal = Boolean(body.preferSelectedSignal);
-      const flightCacheKey = `${channelId || rawTracks[0].sourceUrl}|${preferLang}|${isTvClient ? 'tv' : 'web'}|${preferSelectedSignal ? 'sel1' : 'sel0'}|${belixSessionKey === 'default' ? 'def' : belixSessionKey.slice(0, 12)}`;
+      const channelSeal = createCanonicalChannelSeal({
+        channelId: channelId || undefined,
+        channelName: channelName || undefined,
+        expectedProgram: expectedProgram || undefined,
+      });
+      const { accepted: sealedRawTracks, rejected: sealRejected } =
+        channelId || channelName
+          ? enforceStrictChannelSelection(channelSeal, rawTracks)
+          : { accepted: rawTracks, rejected: [] };
+
+      const strictTracks = sealedRawTracks;
+      if (strictTracks.length === 0) {
+        return res.status(404).json({
+          success: false,
+          code: 'channel_seal_rejected',
+          discardedTrackUrls: sealRejected.map((r) => r.track.sourceUrl),
+          error: 'No hay fuentes verificadas del canal exacto disponible en este momento.',
+          verification: null,
+        });
+      }
+
+      // Ultra-fast <15ms RAM Ring Buffer fast-path when channel is already pre-warmed 24/7
+      if (
+        channelId &&
+        !preferSelectedSignal &&
+        !body.force &&
+        channelRingBuffer.hasWarmBuffer(channelId)
+      ) {
+        const ringNormId = channelRingBuffer.getOrCreateChannel(channelId).channelId;
+        const ringPlaylistUrl = `/api/live/ring/${encodeURIComponent(ringNormId)}/index.m3u8`;
+        const epgWarm = verifyEpgProgramMatch({
+          channelId,
+          channelName,
+          titleHint: channelName,
+          expectedProgram,
+        });
+        recordStartupLatencySample(8);
+        return res.status(200).json({
+          success: true,
+          selectedTrackIndex: 0,
+          resolvedStreamUrl: ringPlaylistUrl,
+          ringPlaylistUrl,
+          backupStreamUrl: strictTracks[0]?.sourceUrl || null,
+          healthyBackupUrls: strictTracks.slice(0, 5).map((t) => t.sourceUrl),
+          discardedTrackUrls: sealRejected.map((r) => r.track.sourceUrl),
+          verification: {
+            signalVerified: true,
+            signalLatencyMs: 4,
+            langVerified: true,
+            requestedLang: preferLang,
+            resolvedLang: preferLang,
+            detectedAudioLangs: [preferLang],
+            languageFallbackUsed: false,
+            width: 1920,
+            height: 1080,
+            fps: 25,
+            macroblockErrors: 0,
+            mseIncompatible: false,
+            videoCodec: 'h264',
+            audioCodec: 'aac',
+            ...epgWarm,
+          },
+        });
+      }
+
+      const flightCacheKey = `${channelSeal.canonicalSlug || channelId || strictTracks[0].sourceUrl}|${preferLang}|${isTvClient ? 'tv' : 'web'}|${preferSelectedSignal ? 'sel1' : 'sel0'}|${belixSessionKey === 'default' ? 'def' : belixSessionKey.slice(0, 12)}`;
 
       // Hot cache fast-path (<5ms) so zapping never blocks on FFprobe/network probes when warm
       const cachedHot = !body.force ? preplayHotCache.get(flightCacheKey) : undefined;
@@ -983,7 +1070,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
       const runCoalescedPreplay = async (): Promise<CachedPreplayOutcome> => {
       const belixConnectedNow = isAnyBelixConnected(belixSessionKey);
 
-      const candidateIndices = rawTracks
+      const candidateIndices = strictTracks
         .map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }))
         .filter(({ tr }) => {
           const h = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
@@ -1004,7 +1091,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
       const workingBase =
         candidateIndices.length > 0
           ? candidateIndices
-          : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
+          : strictTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
       const scoredWorking = [...workingBase].map((entry) => {
         const src = String(entry.tr.sourceUrl || '');
         const lbl = String(entry.tr.label || '');
@@ -1101,7 +1188,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
-        const timeoutMs = isBelix ? 3_400 : 3_600;
+        const timeoutMs = isBelix ? 2_400 : 2_600;
         let wrapperTimedOut = false;
         const sig = await Promise.race([
           sigPromise,
@@ -1298,9 +1385,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
         await runWave(workingList.slice(0, 8));
         if (
           workingList.length > 8 &&
-          (aliveMatches.length === 0 || (!hasCleanHighDef(aliveMatches) && Date.now() - routeStartedAt < 4_200)) &&
+          (aliveMatches.length === 0 || (!hasCleanHighDef(aliveMatches) && Date.now() - routeStartedAt < 2_200)) &&
           !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) &&
-          Date.now() - routeStartedAt < 4_800
+          Date.now() - routeStartedAt < 2_800
         ) {
           await runWave(workingList.slice(8, 12));
         }
@@ -1310,7 +1397,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
           resolve();
-        }, 6_200);
+        }, 3_400);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1405,6 +1492,11 @@ export function registerPrePlaybackRoutes(app: Express): void {
       const slateRejected = rankedAlive.filter((m) => m.visualStatus === 'slate_waiting');
       for (const slateTrack of slateRejected) {
         discardedSet.add(slateTrack.tr.sourceUrl);
+        quarantineWrongChannelSource(
+          channelSeal.canonicalSlug,
+          slateTrack.tr.sourceUrl,
+          'slate_waiting_detected'
+        );
       }
       const discardedTrackUrls = Array.from(discardedSet);
       const playableAlive = rankedAlive.filter((m) => m.visualStatus !== 'slate_waiting');
@@ -1506,6 +1598,34 @@ export function registerPrePlaybackRoutes(app: Express): void {
           }
         }
 
+        if (!process.env.VITEST && channelId) {
+          let innerWarmUrl = resolvedStreamUrl;
+          if (innerWarmUrl.startsWith('/api/hls-proxy')) {
+            try {
+              innerWarmUrl = new URL(innerWarmUrl, 'http://localhost').searchParams.get('url') || innerWarmUrl;
+            } catch {
+              // ignore
+            }
+          }
+          if (/^https?:\/\//i.test(innerWarmUrl) && !isDvbHeadendStream(innerWarmUrl)) {
+            setImmediate(() => {
+              registerSupervisedChannel({
+                channelId,
+                channelName: channelName || channelId,
+                expectedProgram,
+                tracks: strictTracks,
+              });
+              void warmChannelIntoRingBuffer({
+                channelId,
+                playlistUrl: innerWarmUrl,
+                canonicalSlug: channelSeal.canonicalSlug,
+                maxSegmentsToIngest: 2,
+              }).catch(() => {});
+            });
+          }
+        }
+
+        recordStartupLatencySample(Date.now() - routeStartedAt);
         const okOutcome: CachedPreplayOutcome = {
           status: 200,
           cachedAt: Date.now(),

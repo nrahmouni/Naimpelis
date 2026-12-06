@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Pac-Man HTML5</title>
+    <style type="text/css">
+      @font-face {
+        font-family: 'BDCartoonShoutRegular';
+        src: url('BD_Cartoon_Shout-webfont.ttf') format('truetype');
+        font-weight: normal;
+        font-style: normal;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        background: #000000;
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        user-select: none;
+        touch-action: none;
+      }
+      #shim { 
+        font-family: BDCartoonShoutRegular; 
+        position: absolute;
+        visibility: hidden;
+      }
+      #pacman {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        max-width: 100%;
+        max-height: 82vh;
+      }
+      #pacman canvas {
+        display: block;
+        max-width: 95vw;
+        max-height: 80vh;
+        height: auto;
+        border-radius: 12px;
+        box-shadow: 0 0 28px rgba(250, 204, 21, 0.22);
+        cursor: pointer;
+      }
+      .controls-hint {
+        margin-top: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #facc15;
+        text-align: center;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="shim">shim for font face</div>
+    <div id="pacman"></div>
+    <div class="controls-hint">Toca o pulsa OK para Empezar · Desliza o usa Flechas para mover</div>
+    <script src="pacman.js"></script>
+    <script src="modernizr-1.5.min.js"></script>
+    <script>
+      var el = document.getElementById("pacman");
+      window.setTimeout(function () { PACMAN.init(el, "./"); }, 0);
+    </script>
+  </body>
+</html>

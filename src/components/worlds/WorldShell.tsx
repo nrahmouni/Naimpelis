@@ -10,7 +10,7 @@ import {
   tryConsumeBackInterceptor,
   useBackInterceptor,
 } from '../../lib/backInterceptor';
-import { RiffanMusicLogo } from '../music/musicBundle';
+import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { AppErrorBoundary } from '../AppErrorBoundary';
 import { SkeletonPosterGrid } from '../ui/DesignSystem';
 import { RiffanBackIcon, RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';

@@ -6,7 +6,7 @@ import {
 } from '../services/distributedStore.ts';
 import { canUserControlRoom } from '../services/roomSync.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
-import { isAnyBelixConnected } from '../services/serverServicesCompatBundle.ts';
+import { isAnyBelixConnected } from '../services/belix/belixXtreamClient.ts';
 import type { TvPairingSession } from './roomHubHelpers.ts';
 import type { RoomHubContext } from './handlers/types.ts';
 

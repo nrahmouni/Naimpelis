@@ -15,7 +15,7 @@ import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanVoiceMicIcon } from '../ui/RiffanIcons';
-import type { ConversationMessage } from './voiceCoreBundle';
+import type { ConversationMessage } from './voiceAudioHelpers';
 
 interface VoiceHeaderBarProps {
   lang: AppLanguage;
@@ -174,9 +174,6 @@ interface VoiceOrbAndThreadProps {
   interimText: string;
   messages: ConversationMessage[];
   micNotice: string | null;
-  pttActive?: boolean;
-  onPttStart?: () => void;
-  onPttEnd?: () => void;
   onMicTap: () => void;
 }
 
@@ -190,20 +187,20 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
   interimText,
   messages,
   micNotice,
-  pttActive = false,
-  onPttStart,
-  onPttEnd,
   onMicTap,
 }) => {
   return (
     <>
       <div className="flex flex-col items-center justify-center pt-1">
         <div className="relative flex items-center justify-center">
-          {(isListening || pttActive) && (
-            <span className="absolute w-24 h-24 rounded-full border-2 border-[var(--brand-primary)]/70 opacity-75" />
+          {isListening && (
+            <>
+              <span className="absolute w-24 h-24 rounded-full bg-[var(--brand-primary)]/35 animate-ping opacity-65" />
+              <span className="absolute w-32 h-32 rounded-full bg-[var(--accent-cyan)]/18 blur-md animate-pulse" />
+            </>
           )}
           {isSpeaking && !isListening && (
-            <span className="absolute w-24 h-24 rounded-full border-2 border-[var(--brand-primary)]/50" />
+            <span className="absolute w-24 h-24 rounded-full border-2 border-[var(--brand-primary)]/60 animate-pulse" />
           )}
           {isThinking && (
             <span className="absolute w-24 h-24 rounded-full border-2 border-dashed border-[var(--brand-glow)] animate-spin opacity-85" />
@@ -212,21 +209,16 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
           <motion.button
             whileTap={{ scale: 0.94 }}
             type="button"
-            onPointerDown={onPttStart}
-            onPointerUp={onPttEnd}
-            onPointerCancel={onPttEnd}
             onClick={onMicTap}
             aria-label={
               isRecordingAudio
                 ? 'Enviar audio'
                 : isListening
                 ? 'Detener micrófono'
-                : 'Iniciar micrófono (mantener para Push-to-Talk)'
+                : 'Iniciar micrófono'
             }
-            className={`relative z-10 w-18 h-18 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer ${
-              pttActive
-                ? 'bg-gradient-to-tr from-emerald-500 to-[var(--accent-cyan)] text-white shadow-[0_0_28px_rgba(16,185,129,0.55)] scale-105'
-                : isRecordingAudio
+            className={`relative z-10 w-18 h-18 rounded-full flex items-center justify-center transition-all duration-300 cursor-pointer ${
+              isRecordingAudio
                 ? 'bg-gradient-to-tr from-rose-500 to-[var(--brand-primary)] text-white shadow-[0_0_32px_rgba(244,63,94,0.65)] scale-105'
                 : isListening
                 ? 'bg-gradient-to-tr from-[var(--brand-primary)] to-[var(--accent-cyan)] text-white shadow-[0_0_32px_rgba(145,70,255,0.7)] scale-105'
@@ -241,7 +233,7 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
               <Loader2 className="w-7 h-7 animate-spin" />
             ) : isRecordingAudio ? (
               <Square className="w-6 h-6 fill-current" />
-            ) : isListening || pttActive ? (
+            ) : isListening ? (
               <Mic className="w-7 h-7" />
             ) : (
               <MicOff className="w-7 h-7 text-zinc-300" />
@@ -250,9 +242,7 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
         </div>
 
         <p className="text-[11px] font-semibold text-zinc-400 tracking-wider uppercase mt-2.5 text-center">
-          {pttActive
-            ? pickLang(lang, { es: 'Push-to-Talk activo · Suelta para enviar', ca: 'Push-to-Talk actiu · Deixa anar', en: 'Push-to-Talk active · Release to send', zh: '对讲激活中 · 松开发送' })
-            : liveStatus === 'live'
+          {liveStatus === 'live'
             ? isSpeaking
               ? pickLang(lang, { es: 'Gemini Live hablando · Interrumpe al hablar', ca: 'Gemini Live parlant', en: 'Gemini Live speaking · Speak to interrupt', zh: 'Gemini Live 正在回复 · 说话可随时打断' })
               : pickLang(lang, { es: 'Gemini Live conectado · Habla natural', ca: 'Gemini Live connectat · Parla natural', en: 'Gemini Live connected · Speak naturally', zh: 'Gemini Live 已连接 · 请自然说话' })
@@ -263,8 +253,8 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
             : isListening
             ? pickLang(lang, { es: 'Escuchando... Habla ahora', ca: 'Escoltant... Parla ara', en: 'Listening... Speak now', zh: '正在聆听 · 请说话' })
             : isSpeaking
-            ? pickLang(lang, { es: 'Hablando · Pulsa micro o Espacio (Barge-In)', ca: 'Parlant · Prem micro o Espai', en: 'Speaking · Tap mic or Space (Barge-In)', zh: '正在回复 · 点击麦克风或空格打断' })
-            : pickLang(lang, { es: 'Pulsa o mantén Espacio · Push-to-Talk + Barge-In', ca: 'Prem o mantén Espai · Push-to-Talk', en: 'Tap or hold Space · Push-to-Talk + Barge-In', zh: '点击或按住空格 · 对讲与打断' })}
+            ? pickLang(lang, { es: 'Hablando... Pulsa el micro para interrumpir', ca: 'Parlant... Prem per parlar', en: 'Speaking... Tap mic to interrupt', zh: '正在回复 · 点击麦克风可打断' })
+            : pickLang(lang, { es: 'Pulsa el micro para conversación natural', ca: 'Prem el micro per parlar', en: 'Tap mic for natural voice', zh: '点击麦克风开始自然对话' })}
         </p>
       </div>
 

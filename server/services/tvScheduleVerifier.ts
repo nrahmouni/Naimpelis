@@ -5,7 +5,7 @@ import {
   loadSpanishEpgSchedule,
   type EpgVerifiedBroadcast,
 } from './epgService.ts';
-import { FOTMOB_HEADERS } from './serverServicesCompatBundle.ts';
+import { FOTMOB_HEADERS } from './footballHelpers/teamMatchingAndFotmobDay.ts';
 
 export interface VerifiedMatchTvSchedule {
   checked: boolean;

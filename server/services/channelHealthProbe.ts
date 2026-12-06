@@ -1,5 +1,5 @@
 import { streamingFetch } from '../utils/tlsFetch.ts';
-import { isAnyBelixConnected } from './serverServicesCompatBundle.ts';
+import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 import { resolveProviderLiveManifest } from './providers/xtreamMultiProviderService.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';

@@ -10,7 +10,7 @@ import {
   type BootcampActivitySpec,
   type BootcampSessionSpec,
   type BootcampTopicLesson,
-} from '../reactLabCoreBundle';
+} from '../data/bootcampCurriculum';
 import {
   buildBootcampFinalReport,
   computeBootcampSessionScores,
@@ -23,145 +23,13 @@ import { stripBootcampSessionPrefix } from '../engine/navigationModel';
 import type { LabExecutionController } from '../engine/sandboxRunner';
 import type { CompilerDiagnostic, ConsoleLogEntry, TestCaseResult } from '../types';
 import { withLearningActivity, withStudyTimeAdded } from '../hooks/useReactLabSync';
-type BootcampStageId = 'theory' | 'practice' | 'exam' | 'review';
-
-const BootcampOverview: React.FC<Record<string, unknown>> = ({ onSelectDay }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-    {BOOTCAMP_SESSIONS.map((s) => (
-      <button
-        key={s.day}
-        type="button"
-        onClick={() => typeof onSelectDay === 'function' && (onSelectDay as (d: 1 | 2 | 3 | 4 | 5 | 6) => void)(s.day)}
-        className="rl-card rounded-xl p-4 text-left hover:border-cyan-400/50 transition-colors cursor-pointer space-y-1.5"
-      >
-        <p className="font-mono text-[11px] text-cyan-300">DÍA {s.day}</p>
-        <h3 className="text-sm font-bold text-white">{s.title}</h3>
-        <p className="text-xs text-zinc-400 line-clamp-2">{s.objective}</p>
-      </button>
-    ))}
-  </div>
-);
-
-const BootcampSessionHeader: React.FC<Record<string, unknown>> = ({ sessionSpec, onBackOverview }) => {
-  const spec = sessionSpec as BootcampSessionSpec | undefined;
-  return (
-    <div className="rl-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <p className="font-mono text-[11px] text-cyan-300">BOOTCAMP · DÍA {spec?.day ?? 1}</p>
-        <h2 className="text-base font-bold text-white">{spec?.title || 'Sesión Bootcamp'}</h2>
-      </div>
-      {typeof onBackOverview === 'function' && (
-        <button
-          type="button"
-          onClick={() => (onBackOverview as () => void)()}
-          className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs text-zinc-200 cursor-pointer"
-        >
-          Ver todos los días
-        </button>
-      )}
-    </div>
-  );
-};
-
-const BootcampTheoryStage: React.FC<Record<string, unknown>> = ({ allLessons, lessonIndex, onSetLessonIndex, onSwitchStage }) => {
-  const lessons = (Array.isArray(allLessons) ? allLessons : []) as BootcampTopicLesson[];
-  const idx = typeof lessonIndex === 'number' ? lessonIndex : 0;
-  const lesson = lessons[idx] || lessons[0];
-  return (
-    <div className="rl-card rounded-2xl p-5 space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-base font-bold text-white">{lesson?.title || 'Lección teórica'}</h3>
-        <span className="font-mono text-xs text-zinc-400">{idx + 1}/{Math.max(1, lessons.length)}</span>
-      </div>
-      <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
-        {lesson?.summary || 'Revisa los fundamentos clave antes de pasar al laboratorio práctico.'}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {typeof onSetLessonIndex === 'function' && idx > 0 && (
-          <button type="button" onClick={() => (onSetLessonIndex as (n: number) => void)(idx - 1)} className="h-8 px-3 rounded-lg bg-white/[0.06] text-xs text-zinc-200 cursor-pointer">
-            Anterior
-          </button>
-        )}
-        {typeof onSetLessonIndex === 'function' && idx < lessons.length - 1 && (
-          <button type="button" onClick={() => (onSetLessonIndex as (n: number) => void)(idx + 1)} className="h-8 px-3 rounded-lg bg-violet-600 text-xs font-semibold text-white cursor-pointer">
-            Siguiente lección
-          </button>
-        )}
-        {typeof onSwitchStage === 'function' && (
-          <button type="button" onClick={() => (onSwitchStage as (s: BootcampStageId) => void)('practice')} className="h-8 px-3 rounded-lg bg-cyan-500 text-zinc-950 text-xs font-bold cursor-pointer">
-            Ir a Práctica
-          </button>
-        )}
-      </div>
-    </div>
-  );
-};
-
-const BootcampPracticeStage: React.FC<Record<string, unknown>> = ({ activeActivity, onRunCoding, onSwitchStage }) => {
-  const act = activeActivity as BootcampActivitySpec | undefined;
-  return (
-    <div className="rl-card rounded-2xl p-5 space-y-3">
-      <h3 className="text-base font-bold text-white">{act?.title || 'Práctica guiada'}</h3>
-      <p className="text-xs text-zinc-300">{act?.prompt || 'Completa el ejercicio y ejecuta el validador.'}</p>
-      <div className="flex gap-2">
-        {typeof onRunCoding === 'function' && (
-          <button type="button" onClick={() => (onRunCoding as () => void)()} className="h-8 px-3.5 rounded-lg bg-cyan-500 text-zinc-950 text-xs font-bold cursor-pointer">
-            Ejecutar Sandbox
-          </button>
-        )}
-        {typeof onSwitchStage === 'function' && (
-          <button type="button" onClick={() => (onSwitchStage as (s: BootcampStageId) => void)('exam')} className="h-8 px-3 rounded-lg bg-white/[0.08] text-xs text-white cursor-pointer">
-            Pasar a Examen
-          </button>
-        )}
-      </div>
-    </div>
-  );
-};
-
-const BootcampExamStage: React.FC<Record<string, unknown>> = ({ activeActivity, onSwitchStage }) => {
-  const act = activeActivity as BootcampActivitySpec | undefined;
-  return (
-    <div className="rl-card rounded-2xl p-5 space-y-3">
-      <h3 className="text-base font-bold text-white">{act?.title || 'Evaluación de sesión'}</h3>
-      <p className="text-xs text-zinc-300">{act?.prompt || 'Responde las preguntas de cierre del módulo.'}</p>
-      {typeof onSwitchStage === 'function' && (
-        <button type="button" onClick={() => (onSwitchStage as (s: BootcampStageId) => void)('review')} className="h-8 px-3.5 rounded-lg bg-violet-600 text-xs font-semibold text-white cursor-pointer">
-          Ir a Revisión
-        </button>
-      )}
-    </div>
-  );
-};
-
-const BootcampReviewStage: React.FC<Record<string, unknown>> = ({ onAdvanceNextDay, onGenerateFinalReport }) => (
-  <div className="rl-card rounded-2xl p-5 space-y-3">
-    <h3 className="text-base font-bold text-white">Revisión y Cierre</h3>
-    <div className="flex gap-2">
-      {typeof onAdvanceNextDay === 'function' && (
-        <button type="button" onClick={() => (onAdvanceNextDay as () => void)()} className="h-8 px-3.5 rounded-lg bg-cyan-500 text-zinc-950 text-xs font-bold cursor-pointer">
-          Avanzar al siguiente día
-        </button>
-      )}
-      {typeof onGenerateFinalReport === 'function' && (
-        <button type="button" onClick={() => (onGenerateFinalReport as () => void)()} className="h-8 px-3.5 rounded-lg bg-white/[0.08] text-xs text-white cursor-pointer">
-          Generar informe
-        </button>
-      )}
-    </div>
-  </div>
-);
-
-const BootcampReportView: React.FC<Record<string, unknown>> = ({ onGenerateFinalReport }) => (
-  <div className="rl-card rounded-2xl p-5 space-y-3">
-    <h3 className="text-base font-bold text-white">Informe del Bootcamp</h3>
-    {typeof onGenerateFinalReport === 'function' && (
-      <button type="button" onClick={() => (onGenerateFinalReport as () => void)()} className="h-8 px-3.5 rounded-lg bg-violet-600 text-xs font-semibold text-white cursor-pointer">
-        Actualizar informe
-      </button>
-    )}
-  </div>
-);
+import { BootcampExamStage } from './bootcamp/BootcampExamStage';
+import { BootcampOverview } from './bootcamp/BootcampOverview';
+import { BootcampPracticeStage } from './bootcamp/BootcampPracticeStage';
+import { BootcampReportView, BootcampReviewStage } from './bootcamp/BootcampReviewStage';
+import { BootcampSessionHeader } from './bootcamp/BootcampSessionHeader';
+import type { BootcampStageId } from './bootcamp/bootcampShared';
+import { BootcampTheoryStage } from './bootcamp/BootcampTheoryStage';
 
 export interface BootcampViewRouteProps {
   routeMode?: 'overview' | 'session' | 'report';

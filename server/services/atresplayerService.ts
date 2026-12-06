@@ -8,12 +8,12 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
-import { parseAtresplayerInventory } from './serverServicesCompatBundle.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import { parseAtresplayerInventory } from './atresplayer/atresplayerParser.ts';
 import type {
   AtresplayerRawHostRow,
   AtresplayerRawServiceDef,
-} from './serverServicesCompatBundle.ts';
+} from './atresplayer/atresplayerRawData.ts';
 
 export interface AtresplayerProbeResult {
   host: string;

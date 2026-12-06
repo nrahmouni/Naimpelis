@@ -1,16 +1,15 @@
-import React, { Suspense, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { domToPng } from 'modern-screenshot';
-import { ArrowLeft, BookOpen, Copy, Film, Globe, Layers, Palette, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowLeft, BookOpen, Copy, Film, Globe, Layers, Palette, Sparkles } from 'lucide-react';
 import { RiffanBrandLogo } from './NaimBrandLogo';
 import { SecondaryButton } from './ui/DesignSystem';
 import { triggerHaptic } from '../utils/haptics';
-import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import {
   WorldPortalTransition,
   type PortalOriginRect,
   type WorldPortalKind,
-} from './home/homeBundle';
+} from './home/WorldPortalTransition';
 import { DesignOverviewTab } from './design/DesignOverviewTab';
 import {
   DesignPostersTab,
@@ -19,13 +18,6 @@ import {
 } from './design/DesignPostersTab';
 import { DesignLogosTab } from './design/DesignLogosTab';
 import { DesignComponentsTab, DesignTokensTab } from './design/DesignTokensAndUiTabs';
-
-const LazyDesignSystemToolsBench = lazyWithRetry(
-  () =>
-    import('../features/react-lab/components/AntiSlopAndArchitectureTools').then((m) => ({
-      default: m.DesignSystemToolsBench,
-    }))
-);
 
 interface DesignSystemShowcaseProps {
   onClose?: () => void;
@@ -38,7 +30,7 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
     () => onClose?.(),
     { priority: 26 }
   );
-  const [activeTab, setActiveTab] = useState<'overview' | 'posters' | 'logos' | 'tokens' | 'components' | 'tools'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'posters' | 'logos' | 'tokens' | 'components'>('overview');
   const [posterLang, setPosterLang] = useState<PosterLanguage>('es');
   const [posterFormat, setPosterFormat] = useState<PosterFormat>('vertical');
   const [isExporting, setIsExporting] = useState(false);
@@ -192,14 +184,13 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
             { id: 'posters', label: 'Carteles de Publicidad', icon: Film },
             { id: 'tokens', label: 'Paleta Obsidian & Tokens', icon: Palette },
             { id: 'components', label: 'Componentes & UI Kit', icon: Layers },
-            { id: 'tools', label: 'UI Tools · Stitch · WCAG', icon: ShieldCheck },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                setActiveTab(id as 'overview' | 'posters' | 'logos' | 'tokens' | 'components' | 'tools');
+                setActiveTab(id as 'overview' | 'posters' | 'logos' | 'tokens' | 'components');
               }}
               className={`min-h-10 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-all ${
                 activeTab === id
@@ -245,18 +236,6 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
             onChangeIconAnimMode={setIconAnimMode}
             onTriggerPortalPreview={triggerPortalPreview}
           />
-        )}
-
-        {activeTab === 'tools' && (
-          <Suspense
-            fallback={
-              <div className="p-8 rounded-2xl bg-[#11131C] border border-white/[0.08] text-center text-xs text-zinc-400">
-                Cargando UI Tools, Stitch Skills y WCAG Guard...
-              </div>
-            }
-          >
-            <LazyDesignSystemToolsBench />
-          </Suspense>
         )}
       </div>
 

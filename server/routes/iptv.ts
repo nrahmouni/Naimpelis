@@ -16,7 +16,7 @@ import {
 } from '../extractors/httpHelpers.ts';
 import { extractLiveSportsHlsDirect, sniffStreamWithHeadless, verifyM3u8HasCleanVideoFrame } from '../extractors/sportsExtractor.ts';
 import { isElahmadUrl, resolveElahmadChannelToHls } from '../extractors/elahmadExtractor.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
 import {
   applySyncedStreamsToChannels,
   getIptvSyncMeta,
@@ -30,7 +30,7 @@ import {
   getIptvChannelById,
   invalidateIptvChannelCache,
   onIptvCacheInvalidated,
-} from './routeHelpersBundle.ts';
+} from './iptvHelpers/iptvChannelRegistry.ts';
 import {
   getCachedFamelackWorldChannels,
   refreshFamelackAndWorldCatalog,
@@ -39,8 +39,8 @@ import {
   getBelixLiveChannels,
   isAnyBelixConnected,
   resolveBelixManifest,
-} from '../services/serverServicesCompatBundle.ts';
-import { getCuratedRbtvChannels } from '../services/serverServicesCompatBundle.ts';
+} from '../services/belix/belixXtreamClient.ts';
+import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
   getAllWarmProviderCatalogs,
   getUnifiedBestQualityLiveChannels,
@@ -79,7 +79,13 @@ import {
   trimLiveDvrManifestForIptv,
   unwrapMasterPlaylistForIptv,
   verifyIptvMediaManifestSegments,
-} from './routeHelpersBundle.ts';
+} from './iptvHelpers/iptvMediaHelpers.ts';
+import {
+  createCanonicalChannelSeal,
+  enforceStrictChannelSelection,
+} from '../services/canonicalChannelSeal.ts';
+import { channelRingBuffer } from '../services/channelRingBuffer.ts';
+import { warmChannelIntoRingBuffer } from '../services/channelStreamSupervisor.ts';
 
 export function getLiveVoiceChannels() {
   const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
@@ -118,6 +124,7 @@ const m3uResponseCache = new LruTtlCache<
 
 const epgXmlResponseCache = new LruTtlCache<string, string>(6, 5 * 60 * 1000);
 const tdtCatalogResponseCache = new LruTtlCache<string, { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] }>(8, 120 * 1000);
+const iptvRingRefreshDebounce = new LruTtlCache<string, boolean>(200, 2_500);
 
 onIptvCacheInvalidated(() => {
   tdtCatalogResponseCache.clear();
@@ -913,6 +920,45 @@ export function registerIptvAndTdtRoutes(
       req.query.probe === '1' ||
       req.headers['x-riffan-probe'] === '1';
 
+    const channelSeal = createCanonicalChannelSeal({
+      channelId: channel.id,
+      channelName: channel.name,
+    });
+
+    if (!forceAacOverride && !isProbeReq && channelRingBuffer.hasWarmBuffer(channel.id)) {
+      const ringPlaylist = channelRingBuffer.getPlaylistM3u8(channel.id, {
+        publicOrigin: isTvLiveReq || req.query.abs === '1' ? publicOrigin : '',
+        windowSize: 4,
+      });
+      if (ringPlaylist) {
+        if (!iptvRingRefreshDebounce.get(channel.id)) {
+          iptvRingRefreshDebounce.set(channel.id, true, 2_500);
+          const cachedWarm = iptvChannelResolveCache.get(channel.id);
+          const rawRingCandidate =
+            cachedWarm?.rawM3u8Url ||
+            (Array.isArray(channel.channels)
+              ? String((channel.channels[0] as { sourceUrl?: string } | undefined)?.sourceUrl || '')
+              : '');
+          const unwrappedWarm = unwrapIptvProxyTrackUrl(rawRingCandidate).targetUrl;
+          if (/^https?:\/\//i.test(unwrappedWarm) && !isDvbHeadendStream(unwrappedWarm)) {
+            const warmReferer =
+              cachedWarm?.referer || resolveKnownUpstreamReferer(unwrappedWarm, 'https://www.google.com/');
+            setImmediate(() => {
+              void warmChannelIntoRingBuffer({
+                channelId: channel.id,
+                playlistUrl: unwrappedWarm,
+                referer: warmReferer,
+                canonicalSlug: channelSeal.canonicalSlug,
+                maxSegmentsToIngest: 2,
+              }).catch(() => undefined);
+            });
+          }
+        }
+        res.setHeader('X-Ring-Buffer-Hit', '1');
+        return sendIptvM3u8Response(res, ringPlaylist);
+      }
+    }
+
     const manifestCacheKey = `${channel.id}::${isTvLiveReq ? 'tv' : 'std'}::${forceAacOverride ? 'aac' : 'raw'}::${publicOrigin}`;
     const renderedHit = !isProbeReq ? iptvRenderedManifestCache.get(manifestCacheKey) : undefined;
     if (
@@ -1118,6 +1164,11 @@ export function registerIptvAndTdtRoutes(
     const rawTracks: SpanishTdtChannel['channels'] = Array.isArray(channel.channels)
       ? (channel.channels as SpanishTdtChannel['channels'])
       : [];
+    const strictSealed = enforceStrictChannelSelection(
+      channelSeal,
+      rawTracks as unknown as import('../../src/shared/canonicalChannelSeal.ts').SealTrackCandidate[]
+    );
+    const verifiedRawTracks = strictSealed.accepted as unknown as SpanishTdtChannel['channels'];
     const triedDvbUrls = new Set<string>();
     const belixSidMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)belix_sid=([^;]+)/);
     const belixSessionKey =
@@ -1125,7 +1176,7 @@ export function registerIptvAndTdtRoutes(
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
     const belixLiveConnected = isAnyBelixConnected(belixSessionKey);
-    const prioritizedRaw = channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels'];
+    const prioritizedRaw = channelHealthMonitor.prioritizeTracks(verifiedRawTracks) as SpanishTdtChannel['channels'];
     const sortedTracks: SpanishTdtChannel['channels'] = sortTdtTracksForProfile(
       prioritizedRaw,
       channel.id,
@@ -1475,6 +1526,27 @@ export function registerIptvAndTdtRoutes(
       if (hit) {
         if (hit.cacheEntry) {
           iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+          if (
+            !isProbeReq &&
+            !hit.isDvb &&
+            !hit.cacheEntry.providerId &&
+            /^https?:\/\//i.test(hit.cacheEntry.rawM3u8Url) &&
+            !isDvbHeadendStream(hit.cacheEntry.rawM3u8Url) &&
+            !iptvRingRefreshDebounce.get(channel.id)
+          ) {
+            iptvRingRefreshDebounce.set(channel.id, true, 2_500);
+            const warmUrl = hit.cacheEntry.rawM3u8Url;
+            const warmReferer = hit.cacheEntry.referer;
+            setImmediate(() => {
+              void warmChannelIntoRingBuffer({
+                channelId: channel.id,
+                playlistUrl: warmUrl,
+                referer: warmReferer,
+                canonicalSlug: channelSeal.canonicalSlug,
+                maxSegmentsToIngest: 2,
+              }).catch(() => undefined);
+            });
+          }
         }
         iptvRenderedManifestCache.set(manifestCacheKey, {
           body: hit.rewritten,

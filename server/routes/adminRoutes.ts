@@ -3,7 +3,8 @@ import { ENV } from '../config/env.ts';
 import { serviceMesh } from '../gateway/serviceMesh.ts';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
-import { CATALA_LIVE_CHANNELS, SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import { getQoeRingBufferSnapshot } from './health.ts';
 import { clearAiModelCooldowns } from './aiStudio/shared.ts';
 import {
@@ -28,8 +29,8 @@ import { getTelemetryStorageStatus, loadRecentAdminAuditEvents, persistAdminAudi
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
 import { roomPubSubBridge } from '../services/roomPubSubBridge.ts';
-import { getBelixLiveChannels } from '../services/serverServicesCompatBundle.ts';
-import { getCuratedRbtvChannels } from '../services/serverServicesCompatBundle.ts';
+import { getBelixLiveChannels } from '../services/belix/belixXtreamClient.ts';
+import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import { getCachedFamelackWorldChannels } from '../services/famelackIptvService.ts';
 import {
   claimInitialAdminPasscode,

@@ -11,8 +11,8 @@ import {
   mapTmdbGenreLabels,
   rankTmdbSearchResultsForQuery,
 } from '../services/tmdbCatalogHelpers.ts';
-import { fetchTvSeriesDetailsPayload } from './routeHelpersBundle.ts';
-import { getAllIptvChannels } from './routeHelpersBundle.ts';
+import { fetchTvSeriesDetailsPayload } from './catalog/tvDetailsHandler.ts';
+import { getAllIptvChannels } from './iptvHelpers/iptvChannelRegistry.ts';
 import {
   getCachedFootballBoardSnapshot,
   getCachedSportsMatches,

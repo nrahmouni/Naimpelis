@@ -18,7 +18,7 @@ import {
   type GnulaPageMetadata,
 } from '../extractors/gnulaHdExtractor.ts';
 import { fetchTmdbJson, fetchTmdbTitleLogo, resolveLocalizedTmdbTitle } from '../services/tmdbService.ts';
-import { filterTmdbValidSeasons } from './routeHelpersBundle.ts';
+import { filterTmdbValidSeasons } from './catalog/tvDetailsHandler.ts';
 
 import {
   decodeSubtitleBuffer,

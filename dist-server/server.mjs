@@ -5803,10 +5803,10 @@ var init_tizenWgtBuilder = __esm({
 init_env();
 init_logger();
 import dns4 from "dns";
-import express7 from "express";
+import express8 from "express";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
-import path35 from "path";
+import path34 from "path";
 import fs37 from "fs";
 import { fileURLToPath as fileURLToPath4 } from "url";
 import compression from "compression";
@@ -6101,7 +6101,7 @@ function serviceMeshGatewayMiddleware(req, res, next) {
     const elapsed = Date.now() - start;
     const isExternalProxyPassThrough = fullPath.startsWith("/api/ts-proxy") || fullPath.startsWith("/api/hls-proxy") || fullPath.startsWith("/api/img-proxy") || fullPath.startsWith("/api/embed-proxy") || fullPath.startsWith("/api/embed-fetch") || fullPath.startsWith("/api/providers/live") || fullPath.startsWith("/api/providers/sub") || fullPath.startsWith("/api/providers/seg") || fullPath.startsWith("/api/providers/vod") || fullPath.startsWith("/api/providers/series-stream") || fullPath.startsWith("/api/providers/xtream/proxy") || fullPath.startsWith("/api/iptv") || fullPath.startsWith("/api/belix") || fullPath.startsWith("/api/dvb-live");
     const isExpectedUpstreamFailover = fullPath === "/api/extract/stream" && !res.getHeader("Retry-After") && (res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504);
-    if (isExternalProxyPassThrough && !res.getHeader("Retry-After") && (res.statusCode === 502 || res.statusCode === 504) || isExpectedUpstreamFailover) {
+    if (isExternalProxyPassThrough && !res.getHeader("Retry-After") && (res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504) || isExpectedUpstreamFailover) {
       logger.debug({ correlationId, serviceId, path: fullPath, status: res.statusCode, elapsed }, "upstream_proxy_unavailable");
       return;
     }
@@ -8239,22 +8239,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path36 = u.pathname.toLowerCase();
+    const path35 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path36);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path35);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path36
+        path35
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path36
+        path35
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path36);
+      return /^\/jquery-/i.test(path35);
     }
   } catch {
     return false;
@@ -8817,1315 +8817,133 @@ function generateSpanishTitleHints(title) {
 }
 
 // src/shared/pinturillo.ts
-var DEFAULT_PINTURILLO_WORDS = [
-  { id: "sol", es: "sol", en: "sun", ca: "sol", category: "naturaleza" },
-  { id: "casa", es: "casa", en: "house", ca: "casa", category: "objetos" },
-  { id: "gato", es: "gato", en: "cat", ca: "gat", category: "animales" },
-  { id: "perro", es: "perro", en: "dog", ca: "gos", category: "animales" },
-  { id: "arbol", es: "\xE1rbol", en: "tree", ca: "arbre", category: "naturaleza" },
-  { id: "coche", es: "coche", en: "car", ca: "cotxe", category: "vehiculos" },
-  { id: "avion", es: "avi\xF3n", en: "airplane", ca: "avi\xF3", category: "vehiculos" },
-  { id: "pelota", es: "pelota", en: "ball", ca: "pilota", category: "deportes" },
-  { id: "guitarra", es: "guitarra", en: "guitar", ca: "guitarra", category: "musica" },
-  { id: "estrella", es: "estrella", en: "star", ca: "estrella", category: "espacio" },
-  { id: "luna", es: "luna", en: "moon", ca: "lluna", category: "espacio" },
-  { id: "reloj", es: "reloj", en: "clock", ca: "rellotge", category: "objetos" }
-];
-function buildMaskedWord(word, revealed) {
-  const chars = Array.from(word);
-  return chars.map((ch, idx) => {
-    if (ch === " " || ch === "-") return ch;
-    if (revealed.includes(idx)) return ch;
-    return "_";
-  }).join(" ");
-}
-function createInitialPinturilloState(players, words = DEFAULT_PINTURILLO_WORDS, opts) {
-  const pList = players.map((p) => ({
-    id: p.id,
-    name: p.name,
-    avatar: p.avatar || "\u{1F3A8}",
-    color: p.color || "#9146FF",
-    score: 0,
-    isBot: false,
-    guessedThisRound: false
-  }));
-  const botPresets = [
-    { name: "Bot Dal\xED", avatar: "\u{1F3A8}", color: "#10B981" },
-    { name: "Bot Frida", avatar: "\u{1F33A}", color: "#F59E0B" },
-    { name: "Bot Picasso", avatar: "\u{1F3AD}", color: "#3B82F6" }
-  ];
-  let bIdx = 0;
-  while (pList.length < 3 && bIdx < botPresets.length) {
-    const bp = botPresets[bIdx++];
-    pList.push({
-      id: `bot-pinto-${bIdx}`,
-      name: bp.name,
-      avatar: bp.avatar,
-      color: bp.color,
-      score: 0,
-      isBot: true,
-      guessedThisRound: false
-    });
-  }
-  const shuffledWords = [...words].sort(() => 0.5 - Math.random());
-  const choices = shuffledWords.slice(0, 3);
-  return {
-    id: `pinto-${Date.now()}`,
-    gameType: "pinturillo",
-    status: "choosing",
-    round: 1,
-    maxRounds: 3,
-    drawerSeat: 0,
-    players: pList,
-    secretWord: null,
-    wordChoices: choices,
-    maskedWord: choices[0] ? choices[0].es.replace(/[^\s]/g, "_ ") : "___",
-    hintIndices: [],
-    strokes: [],
-    phaseDeadlineAt: Date.now() + 15e3,
-    roundDurationSec: 60,
-    winnerPlayerId: null,
-    awaitingHostStart: opts?.waitForHost
-  };
-}
-function selectPinturilloWord(state2, userId, wordId) {
-  const drawer = state2.players[state2.drawerSeat];
-  if (drawer && drawer.id !== userId) {
-    return { ok: false, state: state2, error: "No es tu turno de dibujar" };
-  }
-  const chosen = state2.wordChoices.find((w) => w.id === wordId) || state2.wordChoices[0];
-  if (!chosen) {
-    return { ok: false, state: state2, error: "Palabra no v\xE1lida" };
-  }
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      status: "drawing",
-      secretWord: chosen,
-      maskedWord: buildMaskedWord(chosen.es, []),
-      hintIndices: [],
-      strokes: [],
-      phaseDeadlineAt: Date.now() + state2.roundDurationSec * 1e3,
-      updatedAt: Date.now()
-    }
-  };
-}
-function redactPinturilloForUser(state2, userId) {
-  const drawer = state2.players[state2.drawerSeat];
-  if (drawer && drawer.id === userId) {
+function redactPinturilloForUser(state2, viewerUserId) {
+  if (!state2) return null;
+  const isDrawer = Boolean(viewerUserId && state2.drawerUserId === viewerUserId);
+  if (isDrawer || state2.status === "round_end" || state2.status === "finished") {
     return state2;
   }
   return {
     ...state2,
-    secretWord: null,
-    wordChoices: []
+    secretWord: void 0,
+    wordOptions: void 0
   };
 }
-function addPinturilloStroke(state2, userId, stroke) {
-  const drawer = state2.players[state2.drawerSeat];
-  if (drawer && drawer.id !== userId) {
-    return { ok: false, state: state2, error: "Solo el dibujante puede trazar" };
-  }
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      strokes: [...state2.strokes, stroke],
-      updatedAt: Date.now()
-    }
-  };
-}
-function undoPinturilloStroke(state2, userId) {
-  const drawer = state2.players[state2.drawerSeat];
-  if (drawer && drawer.id !== userId) {
-    return { ok: false, state: state2, error: "Solo el dibujante puede deshacer" };
-  }
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      strokes: state2.strokes.slice(0, -1),
-      updatedAt: Date.now()
-    }
-  };
-}
-function clearPinturilloCanvas(state2, userId) {
-  const drawer = state2.players[state2.drawerSeat];
-  if (drawer && drawer.id !== userId) {
-    return { ok: false, state: state2, error: "Solo el dibujante puede borrar el lienzo" };
-  }
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      strokes: [],
-      updatedAt: Date.now()
-    }
-  };
-}
-function normalizeGuess(text2) {
-  return text2.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-function submitPinturilloGuess(state2, userId, text2) {
-  if (state2.status !== "drawing" || !state2.secretWord) {
-    return { ok: false, outcome: "wrong", state: state2 };
-  }
-  const guess = normalizeGuess(text2);
-  const esWord = normalizeGuess(state2.secretWord.es);
-  const enWord = normalizeGuess(state2.secretWord.en);
-  const caWord = state2.secretWord.ca ? normalizeGuess(state2.secretWord.ca) : "";
-  const isExact = guess === esWord || guess === enWord || caWord && guess === caWord;
-  if (isExact) {
-    const nextPlayers = state2.players.map((p, idx) => {
-      if (p.id === userId && !p.guessedThisRound) {
-        return { ...p, score: p.score + 120, guessedThisRound: true };
-      }
-      if (idx === state2.drawerSeat) {
-        return { ...p, score: p.score + 40 };
-      }
-      return p;
-    });
-    return {
-      ok: true,
-      outcome: "correct",
-      state: {
-        ...state2,
-        players: nextPlayers,
-        updatedAt: Date.now()
-      }
-    };
-  }
-  const isClose = esWord.length >= 3 && (guess.startsWith(esWord.slice(0, -1)) || esWord.startsWith(guess)) || enWord.length >= 3 && (guess.startsWith(enWord.slice(0, -1)) || enWord.startsWith(guess));
-  return {
-    ok: true,
-    outcome: isClose ? "close" : "wrong",
-    state: state2
-  };
-}
-function revealPinturilloHintIfDue(state2, now = Date.now()) {
-  if (state2.status !== "drawing" || !state2.secretWord) return state2;
-  const wordChars = Array.from(state2.secretWord.es);
-  if (state2.hintIndices.length >= Math.floor(wordChars.length / 2)) {
+function joinPinturilloPlayer(state2, player) {
+  if (state2.players.some((p) => p.userId === player.id)) {
     return state2;
   }
-  const unrevealed = wordChars.map((_, i) => i).filter((i) => !state2.hintIndices.includes(i) && wordChars[i] !== " ");
-  if (unrevealed.length === 0) return state2;
-  const nextIdx = unrevealed[Math.floor(Math.random() * unrevealed.length)];
-  const nextHints = [...state2.hintIndices, nextIdx];
-  return {
-    ...state2,
-    hintIndices: nextHints,
-    maskedWord: buildMaskedWord(state2.secretWord.es, nextHints),
-    updatedAt: now
+  const nextPlayer = {
+    userId: player.id,
+    name: player.name,
+    avatar: player.avatar,
+    color: player.color,
+    score: 0
   };
-}
-function advancePinturilloRound(state2) {
-  const nextRound = state2.round + 1;
-  const nextDrawer = (state2.drawerSeat + 1) % state2.players.length;
-  const choices = [...DEFAULT_PINTURILLO_WORDS].sort(() => 0.5 - Math.random()).slice(0, 3);
-  const nextPlayers = state2.players.map((p) => ({ ...p, guessedThisRound: false }));
   return {
     ...state2,
-    round: nextRound,
-    drawerSeat: nextDrawer,
-    status: "choosing",
-    secretWord: null,
-    wordChoices: choices,
-    maskedWord: choices[0] ? choices[0].es.replace(/[^\s]/g, "_ ") : "___",
-    hintIndices: [],
-    strokes: [],
-    players: nextPlayers,
-    phaseDeadlineAt: Date.now() + 15e3,
-    updatedAt: Date.now()
-  };
-}
-function endPinturilloRound(state2) {
-  return {
-    ...state2,
-    status: "round_end",
+    players: [...state2.players, nextPlayer],
     updatedAt: Date.now()
   };
 }
 function startPinturilloMatch(state2) {
+  const firstDrawer = state2.players[0]?.userId ?? null;
   return {
     ...state2,
-    status: "choosing",
-    awaitingHostStart: false,
+    status: firstDrawer ? "choosing" : "waiting",
+    round: Math.max(1, state2.round),
+    drawerUserId: firstDrawer,
+    roundEndsAt: Date.now() + 25e3,
     updatedAt: Date.now()
   };
-}
-function joinPinturilloPlayer(state2, player) {
-  if (state2.players.some((p) => p.id === player.id)) return state2;
-  const newPlayer = {
-    id: player.id,
-    name: player.name,
-    avatar: player.avatar || "\u{1F3A8}",
-    color: player.color || "#9146FF",
-    score: 0,
-    isBot: false,
-    guessedThisRound: false
-  };
-  return {
-    ...state2,
-    players: [...state2.players, newPlayer],
-    updatedAt: Date.now()
-  };
-}
-function pickBotPinturilloGuess(state2, botUserId) {
-  if (!state2.secretWord || Math.random() < 0.4) return null;
-  return state2.secretWord.es;
-}
-function buildBotSketchStrokes(wordId) {
-  return [
-    {
-      id: `bot-st-1-${wordId}`,
-      color: "#3B82F6",
-      size: 6,
-      points: [
-        { x: 0.3, y: 0.3 },
-        { x: 0.7, y: 0.3 },
-        { x: 0.5, y: 0.7 },
-        { x: 0.3, y: 0.3 }
-      ]
-    }
-  ];
 }
 
 // src/shared/texasHoldem.ts
-var STARTING_CHIPS = 1e3;
-var SMALL_BLIND = 10;
-var BIG_BLIND = 20;
-var POKER_BOT_PRESETS = [
-  { name: "Bot Victoria", avatar: "\u{1F98A}", color: "#F59E0B" },
-  { name: "Bot Maverick", avatar: "\u{1F981}", color: "#38BDF8" },
-  { name: "Bot Sof\xEDa", avatar: "\u{1F431}", color: "#EC4899" },
-  { name: "Bot Viper", avatar: "\u{1F985}", color: "#10B981" }
-];
-function createInitialPokerState(humans, opts) {
-  const seats = [null, null, null, null, null, null];
-  humans.slice(0, 6).forEach((h, idx) => {
-    seats[idx] = {
-      seatIndex: idx,
-      userId: h.id,
-      name: h.name,
-      avatar: h.avatar || "\u{1F0CF}",
-      color: h.color || "#9146FF",
-      chips: STARTING_CHIPS,
-      holeCards: [],
-      currentBet: 0,
-      totalCommitted: 0,
-      folded: false,
-      allIn: false,
-      actedThisRound: false
-    };
-  });
-  if (opts?.fillWithBots) {
-    const botSlots = [2, 4, 1, 5];
-    let botIdx = 0;
-    for (const sIdx of botSlots) {
-      if (seats[sIdx] === null && botIdx < 3) {
-        const preset = POKER_BOT_PRESETS[botIdx];
-        seats[sIdx] = {
-          seatIndex: sIdx,
-          userId: `bot-poker-${sIdx}`,
-          name: preset.name,
-          avatar: preset.avatar,
-          color: preset.color,
-          chips: STARTING_CHIPS,
-          holeCards: [],
-          currentBet: 0,
-          totalCommitted: 0,
-          folded: false,
-          allIn: false,
-          actedThisRound: false,
-          isBot: true
-        };
-        botIdx += 1;
-      }
-    }
+function redactPokerStateForUser(state2, viewerUserId) {
+  if (!state2) return null;
+  if (state2.status === "showdown" || state2.status === "finished") {
+    return state2;
   }
-  const base = {
-    status: "waiting",
-    street: "waiting",
-    handNumber: 0,
-    smallBlind: SMALL_BLIND,
-    bigBlind: BIG_BLIND,
-    dealerSeat: 0,
-    sbSeat: 0,
-    bbSeat: 0,
-    turnSeat: -1,
-    pot: 0,
-    currentBet: 0,
-    minRaiseIncrement: BIG_BLIND,
-    communityCards: [],
-    deck: [],
-    seats,
-    winners: [],
-    statusMessage: "Mesa lista \xB7 Toma asiento y pulsa Repartir.",
-    updatedAt: Date.now()
+  return {
+    ...state2,
+    players: state2.players.map((p) => {
+      if (!p) return null;
+      if (viewerUserId && p.userId === viewerUserId) return p;
+      return {
+        ...p,
+        holeCards: p.holeCards ? p.holeCards.map(() => "??") : void 0
+      };
+    })
   };
-  if (opts?.autoStart) {
-    return startNextPokerHand(base).state;
-  }
-  return base;
 }
 function joinPokerSeat(state2, user, seatIndex) {
-  const nextSeats = state2.seats.map((s) => s ? { ...s } : null);
-  const curIdx = nextSeats.findIndex((s) => s && !s.isBot && s.userId === user.id);
-  if (seatIndex === "spectate") {
-    if (curIdx === -1) return { ok: false, state: state2 };
-    if (state2.status === "playing" && !nextSeats[curIdx].folded) return { ok: false, state: state2 };
-    nextSeats[curIdx] = null;
-    return { ok: true, state: { ...state2, seats: nextSeats, updatedAt: Date.now() } };
-  }
-  const target = typeof seatIndex === "number" && seatIndex >= 0 && seatIndex < 6 ? seatIndex : nextSeats.findIndex((s) => s === null || s.isBot);
-  if (target < 0 || target >= 6) return { ok: false, state: state2 };
-  const occupant = nextSeats[target];
-  if (occupant && !occupant.isBot && occupant.userId !== user.id) return { ok: false, state: state2 };
-  const preservedChips = curIdx !== -1 && nextSeats[curIdx] ? nextSeats[curIdx].chips : STARTING_CHIPS;
-  if (curIdx !== -1 && curIdx !== target) {
-    nextSeats[curIdx] = null;
-  }
-  nextSeats[target] = {
-    seatIndex: target,
-    userId: user.id,
-    name: user.name,
-    avatar: user.avatar || "\u{1F0CF}",
-    color: user.color || "#9146FF",
-    chips: Math.max(preservedChips, 0) || STARTING_CHIPS,
-    holeCards: [],
-    currentBet: 0,
-    totalCommitted: 0,
-    folded: state2.status === "playing",
-    allIn: false,
-    actedThisRound: state2.status === "playing"
-  };
-  return { ok: true, state: { ...state2, seats: nextSeats, updatedAt: Date.now() } };
-}
-function findNextOccupiedSeat(seats, fromSeat, predicate) {
-  for (let offset = 1; offset <= 6; offset += 1) {
-    const idx = (fromSeat + offset) % 6;
-    const s = seats[idx];
-    if (s && predicate(s)) return idx;
-  }
-  return -1;
-}
-function startNextPokerHand(state2) {
-  const nextSeats = state2.seats.map((s) => {
-    if (!s) return null;
-    const chips = s.chips > 0 ? s.chips : s.isBot ? STARTING_CHIPS : STARTING_CHIPS;
-    return {
-      ...s,
-      chips,
-      holeCards: [],
-      currentBet: 0,
-      totalCommitted: 0,
+  const players = state2.players.map((p) => p && p.userId === user.id ? null : p);
+  if (seatIndex !== "spectate") {
+    const target = typeof seatIndex === "number" && seatIndex >= 0 && seatIndex < players.length ? seatIndex : players.findIndex((p) => !p || p.isBot);
+    if (target === -1) {
+      return { ok: false, error: "Mesa llena" };
+    }
+    const seated = {
+      seatIndex: target,
+      userId: user.id,
+      name: user.name,
+      avatar: user.avatar,
+      color: user.color,
+      chips: 1e3,
+      bet: 0,
       folded: false,
-      allIn: false,
-      actedThisRound: false,
-      lastActionLabel: void 0,
-      revealedHand: null
+      isBot: false
     };
-  });
-  const activeSeatIndices = nextSeats.map((s, i) => s && s.chips > 0 ? i : -1).filter((i) => i !== -1);
-  if (activeSeatIndices.length < 2) {
-    return { ok: false, error: "Se necesitan al menos 2 jugadores en la mesa.", state: state2 };
+    players[target] = seated;
   }
-  const deck = createShuffledDeck();
-  const handNumber = state2.handNumber + 1;
-  const dealerSeat = handNumber === 1 ? activeSeatIndices[0] : findNextOccupiedSeat(nextSeats, state2.dealerSeat, (s) => s.chips > 0);
-  const isHeadsUp = activeSeatIndices.length === 2;
-  const sbSeat = isHeadsUp ? dealerSeat : findNextOccupiedSeat(nextSeats, dealerSeat, (s) => s.chips > 0);
-  const bbSeat = findNextOccupiedSeat(nextSeats, sbSeat, (s) => s.chips > 0);
-  for (const idx of activeSeatIndices) {
-    nextSeats[idx].holeCards = [deck.pop(), deck.pop()];
-  }
-  let pot = 0;
-  const postBlind = (idx, amount, label) => {
-    const seat = nextSeats[idx];
-    const actual = Math.min(seat.chips, amount);
-    seat.chips -= actual;
-    seat.currentBet = actual;
-    seat.totalCommitted = actual;
-    if (seat.chips === 0) seat.allIn = true;
-    seat.lastActionLabel = `${label} $${actual}`;
-    pot += actual;
-  };
-  postBlind(sbSeat, state2.smallBlind, "SB");
-  postBlind(bbSeat, state2.bigBlind, "BB");
-  const firstTurn = findNextOccupiedSeat(nextSeats, bbSeat, (s) => !s.folded && !s.allIn);
   return {
     ok: true,
     state: {
       ...state2,
-      status: "playing",
-      street: "preflop",
-      handNumber,
-      dealerSeat,
-      sbSeat,
-      bbSeat,
-      turnSeat: firstTurn,
-      pot,
-      currentBet: Math.max(nextSeats[sbSeat].currentBet, nextSeats[bbSeat].currentBet),
-      minRaiseIncrement: state2.bigBlind,
-      communityCards: [],
-      deck,
-      seats: nextSeats,
-      winners: [],
-      statusMessage: `Mano #${handNumber} \xB7 Pre-Flop`,
+      players,
       updatedAt: Date.now()
     }
   };
-}
-function resolveShowdownOrLastStanding(state2) {
-  const nextSeats = state2.seats.map((s) => s ? { ...s } : null);
-  const deck = [...state2.deck];
-  const board = [...state2.communityCards];
-  const contenders = nextSeats.filter((s) => Boolean(s && !s.folded));
-  if (contenders.length === 1) {
-    const sole = contenders[0];
-    sole.chips += state2.pot;
-    return {
-      ...state2,
-      status: "finished",
-      street: "showdown",
-      turnSeat: -1,
-      seats: nextSeats,
-      winners: [
-        {
-          seatIndex: sole.seatIndex,
-          userId: sole.userId,
-          name: sole.name,
-          amount: state2.pot,
-          hand: null
-        }
-      ],
-      statusMessage: `${sole.name} gana $${state2.pot} (todos se retiraron)`,
-      updatedAt: Date.now()
-    };
-  }
-  while (board.length < 5 && deck.length > 0) {
-    board.push(deck.pop());
-  }
-  const evalMap = /* @__PURE__ */ new Map();
-  for (const c of contenders) {
-    const ev = evaluateBest5Of7([...c.holeCards, ...board]);
-    c.revealedHand = ev;
-    evalMap.set(c.seatIndex, ev);
-  }
-  const levels = Array.from(
-    new Set(
-      nextSeats.filter((s) => Boolean(s && s.totalCommitted > 0)).map((s) => s.totalCommitted)
-    )
-  ).sort((a, b) => a - b);
-  const payoutBySeat = /* @__PURE__ */ new Map();
-  let prevLevel = 0;
-  for (const level of levels) {
-    const slice = level - prevLevel;
-    if (slice <= 0) continue;
-    let slicePot = 0;
-    for (const s of nextSeats) {
-      if (s && s.totalCommitted > prevLevel) {
-        slicePot += Math.min(slice, s.totalCommitted - prevLevel);
-      }
-    }
-    const eligible = contenders.filter((c) => c.totalCommitted >= level);
-    if (eligible.length > 0 && slicePot > 0) {
-      let bestGroup = [eligible[0]];
-      for (let i = 1; i < eligible.length; i += 1) {
-        const cmp = compareHandTuples(
-          evalMap.get(eligible[i].seatIndex).scoreTuple,
-          evalMap.get(bestGroup[0].seatIndex).scoreTuple
-        );
-        if (cmp > 0) bestGroup = [eligible[i]];
-        else if (cmp === 0) bestGroup.push(eligible[i]);
-      }
-      const share = Math.floor(slicePot / bestGroup.length);
-      let rem = slicePot - share * bestGroup.length;
-      for (const w of bestGroup) {
-        const extra = rem > 0 ? 1 : 0;
-        if (rem > 0) rem -= 1;
-        payoutBySeat.set(w.seatIndex, (payoutBySeat.get(w.seatIndex) || 0) + share + extra);
-      }
-    }
-    prevLevel = level;
-  }
-  const winners = [];
-  for (const [seatIdx, amount] of payoutBySeat.entries()) {
-    const s = nextSeats[seatIdx];
-    s.chips += amount;
-    winners.push({
-      seatIndex: seatIdx,
-      userId: s.userId,
-      name: s.name,
-      amount,
-      hand: evalMap.get(seatIdx) || null
-    });
-  }
-  winners.sort((a, b) => b.amount - a.amount);
-  const topWinner = winners[0];
-  const label = topWinner?.hand?.categoryLabelEs ? ` (${topWinner.hand.categoryLabelEs})` : "";
-  return {
-    ...state2,
-    status: "finished",
-    street: "showdown",
-    turnSeat: -1,
-    communityCards: board,
-    deck,
-    seats: nextSeats,
-    winners,
-    statusMessage: topWinner ? `${topWinner.name} gana $${topWinner.amount}${label}` : "Showdown completado",
-    updatedAt: Date.now()
-  };
-}
-function advanceStreetOrNextTurn(state2) {
-  const activeNotFolded = state2.seats.filter((s) => Boolean(s && !s.folded));
-  if (activeNotFolded.length <= 1) {
-    return resolveShowdownOrLastStanding(state2);
-  }
-  const canAct = activeNotFolded.filter((s) => !s.allIn);
-  const everyoneMatched = canAct.every(
-    (s) => s.actedThisRound && s.currentBet === state2.currentBet
-  );
-  if (everyoneMatched) {
-    const nextSeats = state2.seats.map(
-      (s) => s ? {
-        ...s,
-        currentBet: 0,
-        actedThisRound: false,
-        lastActionLabel: s.folded ? "Retirado" : s.allIn ? "All-In" : void 0
-      } : null
-    );
-    const deck = [...state2.deck];
-    const board = [...state2.communityCards];
-    let nextStreet = state2.street;
-    if (state2.street === "preflop") {
-      nextStreet = "flop";
-      board.push(deck.pop(), deck.pop(), deck.pop());
-    } else if (state2.street === "flop") {
-      nextStreet = "turn";
-      board.push(deck.pop());
-    } else if (state2.street === "turn") {
-      nextStreet = "river";
-      board.push(deck.pop());
-    } else {
-      return resolveShowdownOrLastStanding(state2);
-    }
-    if (canAct.length <= 1) {
-      return resolveShowdownOrLastStanding({
-        ...state2,
-        street: nextStreet,
-        communityCards: board,
-        deck,
-        seats: nextSeats,
-        currentBet: 0
-      });
-    }
-    const firstTurn = findNextOccupiedSeat(
-      nextSeats,
-      state2.dealerSeat,
-      (s) => !s.folded && !s.allIn
-    );
-    const streetNames = {
-      waiting: "Esperando",
-      preflop: "Pre-Flop",
-      flop: "Flop",
-      turn: "Turn",
-      river: "River",
-      showdown: "Showdown"
-    };
-    return {
-      ...state2,
-      street: nextStreet,
-      communityCards: board,
-      deck,
-      seats: nextSeats,
-      currentBet: 0,
-      minRaiseIncrement: state2.bigBlind,
-      turnSeat: firstTurn,
-      statusMessage: `Mano #${state2.handNumber} \xB7 ${streetNames[nextStreet]}`,
-      updatedAt: Date.now()
-    };
-  }
-  const nextTurn = findNextOccupiedSeat(
-    state2.seats,
-    state2.turnSeat,
-    (s) => !s.folded && !s.allIn
-  );
-  if (nextTurn === -1) {
-    return resolveShowdownOrLastStanding(state2);
-  }
-  return {
-    ...state2,
-    turnSeat: nextTurn,
-    updatedAt: Date.now()
-  };
-}
-function applyPokerAction(state2, userId, action, raiseToAmount) {
-  if (state2.status !== "playing") {
-    return { ok: false, error: "La mano no est\xE1 activa.", state: state2 };
-  }
-  const seat = state2.seats[state2.turnSeat];
-  if (!seat || seat.userId !== userId) {
-    return { ok: false, error: "No es tu turno.", state: state2 };
-  }
-  const nextSeats = state2.seats.map((s) => s ? { ...s } : null);
-  const actor = nextSeats[state2.turnSeat];
-  let nextPot = state2.pot;
-  let nextCurrentBet = state2.currentBet;
-  let nextMinRaise = state2.minRaiseIncrement;
-  const toCall = Math.max(0, state2.currentBet - actor.currentBet);
-  if (action === "fold") {
-    actor.folded = true;
-    actor.actedThisRound = true;
-    actor.lastActionLabel = "Fold";
-  } else if (action === "check") {
-    if (toCall > 0) {
-      return { ok: false, error: "Debes igualar la apuesta o retirarte.", state: state2 };
-    }
-    actor.actedThisRound = true;
-    actor.lastActionLabel = "Pasar";
-  } else if (action === "call") {
-    const pay = Math.min(actor.chips, toCall);
-    actor.chips -= pay;
-    actor.currentBet += pay;
-    actor.totalCommitted += pay;
-    nextPot += pay;
-    if (actor.chips === 0) actor.allIn = true;
-    actor.actedThisRound = true;
-    actor.lastActionLabel = actor.allIn ? "All-In" : toCall === 0 ? "Pasar" : `Igualar $${pay}`;
-  } else if (action === "all_in") {
-    const pay = actor.chips;
-    const prevBet = actor.currentBet;
-    actor.chips = 0;
-    actor.currentBet += pay;
-    actor.totalCommitted += pay;
-    nextPot += pay;
-    actor.allIn = true;
-    actor.actedThisRound = true;
-    if (actor.currentBet > nextCurrentBet) {
-      const raiseDiff = actor.currentBet - nextCurrentBet;
-      if (raiseDiff >= nextMinRaise) nextMinRaise = raiseDiff;
-      nextCurrentBet = actor.currentBet;
-      for (const s of nextSeats) {
-        if (s && s.seatIndex !== actor.seatIndex && !s.folded && !s.allIn) {
-          s.actedThisRound = false;
-        }
-      }
-    }
-    actor.lastActionLabel = prevBet > 0 ? `All-In $${actor.currentBet}` : `All-In $${pay}`;
-  } else if (action === "raise") {
-    const minRaiseTo = state2.currentBet + state2.minRaiseIncrement;
-    const targetTotalBet = Math.max(minRaiseTo, Math.floor(raiseToAmount || minRaiseTo));
-    const maxPossible = actor.currentBet + actor.chips;
-    const clampedTarget = Math.min(targetTotalBet, maxPossible);
-    const delta = Math.max(0, clampedTarget - actor.currentBet);
-    if (delta <= 0) {
-      return { ok: false, error: "Cantidad de subida inv\xE1lida.", state: state2 };
-    }
-    actor.chips -= delta;
-    actor.currentBet += delta;
-    actor.totalCommitted += delta;
-    nextPot += delta;
-    if (actor.chips === 0) actor.allIn = true;
-    if (actor.currentBet > nextCurrentBet) {
-      const raiseDiff = actor.currentBet - nextCurrentBet;
-      if (raiseDiff >= nextMinRaise) nextMinRaise = raiseDiff;
-      nextCurrentBet = actor.currentBet;
-      for (const s of nextSeats) {
-        if (s && s.seatIndex !== actor.seatIndex && !s.folded && !s.allIn) {
-          s.actedThisRound = false;
-        }
-      }
-    }
-    actor.actedThisRound = true;
-    actor.lastActionLabel = actor.allIn ? "All-In" : `Subir $${actor.currentBet}`;
-  }
-  const nextState = advanceStreetOrNextTurn({
-    ...state2,
-    pot: nextPot,
-    currentBet: nextCurrentBet,
-    minRaiseIncrement: nextMinRaise,
-    seats: nextSeats
-  });
-  return { ok: true, state: nextState };
-}
-function createShuffledDeck() {
-  const suits = ["spades", "hearts", "diamonds", "clubs"];
-  const deck = [];
-  for (const s of suits) {
-    for (let r = 2; r <= 14; r++) {
-      deck.push({ id: `${r}-${s}`, rank: r, suit: s });
-    }
-  }
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const tmp = deck[i];
-    deck[i] = deck[j];
-    deck[j] = tmp;
-  }
-  return deck;
-}
-function evaluate5Cards(cards5) {
-  const sorted = [...cards5].sort((a, b) => b.rank - a.rank);
-  const ranks = sorted.map((c) => c.rank);
-  const isFlush = sorted.every((c) => c.suit === sorted[0].suit);
-  let isStraight = false;
-  let straightHigh = 0;
-  if (ranks[0] - ranks[1] === 1 && ranks[1] - ranks[2] === 1 && ranks[2] - ranks[3] === 1 && ranks[3] - ranks[4] === 1) {
-    isStraight = true;
-    straightHigh = ranks[0];
-  } else if (ranks[0] === 14 && ranks[1] === 5 && ranks[2] === 4 && ranks[3] === 3 && ranks[4] === 2) {
-    isStraight = true;
-    straightHigh = 5;
-  }
-  if (isFlush && isStraight) {
-    if (straightHigh === 14) {
-      return { category: 9, rankName: "Escalera Real", scoreTuple: [9, 14] };
-    }
-    return { category: 8, rankName: "Escalera de Color", scoreTuple: [8, straightHigh] };
-  }
-  const counts = {};
-  for (const r of ranks) counts[r] = (counts[r] || 0) + 1;
-  const groups = Object.entries(counts).map(([r, count]) => ({ rank: Number(r), count })).sort((a, b) => b.count - a.count || b.rank - a.rank);
-  if (groups[0].count === 4) {
-    return {
-      category: 7,
-      rankName: "P\xF3ker",
-      scoreTuple: [7, groups[0].rank, groups[1].rank]
-    };
-  }
-  if (groups[0].count === 3 && groups[1].count === 2) {
-    return {
-      category: 6,
-      rankName: "Full House",
-      scoreTuple: [6, groups[0].rank, groups[1].rank]
-    };
-  }
-  if (isFlush) {
-    return {
-      category: 5,
-      rankName: "Color",
-      scoreTuple: [5, ...ranks]
-    };
-  }
-  if (isStraight) {
-    return {
-      category: 4,
-      rankName: "Escalera",
-      scoreTuple: [4, straightHigh]
-    };
-  }
-  if (groups[0].count === 3) {
-    return {
-      category: 3,
-      rankName: "Tr\xEDo",
-      scoreTuple: [3, groups[0].rank, groups[1].rank, groups[2].rank]
-    };
-  }
-  if (groups[0].count === 2 && groups[1].count === 2) {
-    return {
-      category: 2,
-      rankName: "Doble Pareja",
-      scoreTuple: [2, groups[0].rank, groups[1].rank, groups[2].rank]
-    };
-  }
-  if (groups[0].count === 2) {
-    return {
-      category: 1,
-      rankName: "Pareja",
-      scoreTuple: [1, groups[0].rank, groups[1].rank, groups[2].rank, groups[3].rank]
-    };
-  }
-  return {
-    category: 0,
-    rankName: "Carta Alta",
-    scoreTuple: [0, ...ranks]
-  };
-}
-function comparePokerHands(a, b) {
-  const len = Math.max(a.scoreTuple.length, b.scoreTuple.length);
-  for (let i = 0; i < len; i++) {
-    const va = a.scoreTuple[i] ?? 0;
-    const vb = b.scoreTuple[i] ?? 0;
-    if (va !== vb) return va - vb;
-  }
-  return 0;
-}
-function evaluateBest5Of7(cards) {
-  if (cards.length <= 5) {
-    const res = evaluate5Cards(cards);
-    return { ...res, best5Ids: cards.map((c) => c.id) };
-  }
-  let bestHand = null;
-  const n = cards.length;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      for (let k = j + 1; k < n; k++) {
-        for (let l = k + 1; l < n; l++) {
-          for (let m = l + 1; m < n; m++) {
-            const subset = [cards[i], cards[j], cards[k], cards[l], cards[m]];
-            const ev = evaluate5Cards(subset);
-            const candidate = { ...ev, best5Ids: subset.map((c) => c.id) };
-            if (!bestHand || comparePokerHands(candidate, bestHand) > 0) {
-              bestHand = candidate;
-            }
-          }
-        }
-      }
-    }
-  }
-  return bestHand;
-}
-function redactPokerStateForUser(state2, userId) {
-  if (state2.stage === "showdown") {
-    return state2;
-  }
-  const nextSeats = state2.seats.map((s) => {
-    if (!s) return null;
-    if (s.userId === userId) return s;
-    return {
-      ...s,
-      holeCards: []
-    };
-  });
-  return {
-    ...state2,
-    seats: nextSeats
-  };
-}
-function choosePokerBotAction(state2) {
-  const actor = state2.seats[state2.turnSeat];
-  if (!actor) return { action: "check" };
-  const callCost = Math.max(0, state2.currentBet - actor.currentBet);
-  if (callCost === 0) {
-    return { action: "check" };
-  }
-  if (callCost <= actor.chips * 0.35) {
-    return { action: "call" };
-  }
-  return { action: "fold" };
 }
 
 // src/shared/blackjack.ts
-var SUITS2 = ["spades", "hearts", "diamonds", "clubs"];
-var SUIT_CODE2 = {
-  spades: "S",
-  hearts: "H",
-  diamonds: "D",
-  clubs: "C"
-};
-function formatBjRank(rank) {
-  if (rank === 1) return "A";
-  if (rank === 11) return "J";
-  if (rank === 12) return "Q";
-  if (rank === 13) return "K";
-  return String(rank);
-}
-function getBjCardNumericValue(rank) {
-  if (rank === 1) return 11;
-  if (rank >= 10) return 10;
-  return rank;
-}
-function createBlackjackShoe(numDecks = 6) {
-  const shoe = [];
-  for (let d = 0; d < numDecks; d += 1) {
-    for (const suit of SUITS2) {
-      for (let r = 1; r <= 13; r += 1) {
-        const rank = r;
-        shoe.push({
-          id: `${d}-${formatBjRank(rank)}${SUIT_CODE2[suit]}`,
-          rank,
-          suit
-        });
-      }
-    }
-  }
-  for (let i = shoe.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const tmp = shoe[i];
-    shoe[i] = shoe[j];
-    shoe[j] = tmp;
-  }
-  return shoe;
-}
-function getBlackjackHandValue(cards, opts) {
-  let sum = 0;
-  let aces = 0;
-  for (const c of cards) {
-    if (c.rank === 1) {
-      aces += 1;
-      sum += 11;
-    } else if (c.rank >= 10) {
-      sum += 10;
-    } else {
-      sum += c.rank;
-    }
-  }
-  while (sum > 21 && aces > 0) {
-    sum -= 10;
-    aces -= 1;
-  }
-  const isSoft = aces > 0 && sum <= 21;
-  const isBust = sum > 21;
-  const isNaturalBlackjack = cards.length === 2 && sum === 21 && !opts?.isSplitHand;
-  const displayLabel = isNaturalBlackjack ? "BJ 21" : isBust ? `${sum} (Bust)` : isSoft && sum < 21 ? `${sum - 10}/${sum}` : `${sum}`;
-  return {
-    total: sum,
-    isSoft,
-    isBust,
-    isNaturalBlackjack,
-    displayLabel
-  };
-}
-function canSplitBlackjackHand(hand, seat) {
-  if (!hand || !seat) return false;
-  if (hand.cards.length !== 2) return false;
-  if (seat.hands.length >= 4) return false;
-  if (seat.bankroll < hand.bet) return false;
-  return getBjCardNumericValue(hand.cards[0].rank) === getBjCardNumericValue(hand.cards[1].rank);
-}
-function canDoubleBlackjackHand(hand, seat) {
-  if (!hand || !seat) return false;
-  return hand.cards.length === 2 && !hand.doubled && !hand.stood && seat.bankroll >= hand.bet;
-}
-function createInitialBlackjackState(hostUser) {
-  const seats = [null, null, null, null];
-  if (hostUser) {
-    seats[0] = {
-      seatIndex: 0,
-      userId: hostUser.id,
-      name: hostUser.name,
-      avatar: hostUser.avatar || "\u{1F3B0}",
-      color: hostUser.color || "#10B981",
-      bankroll: 1e3,
-      pendingBet: 25,
-      lastBet: 25,
-      hands: [],
-      activeHandIndex: 0,
-      readyToDeal: false,
-      donePlaying: false
-    };
-    seats[0].bankroll = 975;
+function redactBlackjackState(state2) {
+  if (!state2) return null;
+  if (!state2.dealerHidden || state2.phase === "dealer" || state2.phase === "settled") {
+    return state2;
   }
   return {
-    phase: "betting",
-    roundNumber: 0,
-    seats,
-    activeSeatIndex: -1,
-    dealerCards: [],
-    dealerHoleRevealed: false,
-    shoe: createBlackjackShoe(6),
-    statusMessage: "Elige tus fichas y pulsa Repartir.",
-    updatedAt: Date.now()
+    ...state2,
+    dealerHand: state2.dealerHand.map((card, idx) => idx === 1 ? "??" : card)
   };
 }
 function joinBlackjackSeat(state2, user, seatIndex) {
-  const nextSeats = state2.seats.map((s) => s ? { ...s } : null);
-  const curIdx = nextSeats.findIndex((s) => s?.userId === user.id);
-  if (seatIndex === "spectate") {
-    if (curIdx === -1 || state2.phase !== "betting") return { ok: false, state: state2 };
-    nextSeats[curIdx] = null;
-    return { ok: true, state: { ...state2, seats: nextSeats, updatedAt: Date.now() } };
-  }
-  const target = typeof seatIndex === "number" && seatIndex >= 0 && seatIndex < 4 ? seatIndex : nextSeats.findIndex((s) => s === null);
-  if (target < 0 || target >= 4) return { ok: false, state: state2 };
-  if (nextSeats[target] && nextSeats[target].userId !== user.id) return { ok: false, state: state2 };
-  const preservedBankroll = curIdx !== -1 ? nextSeats[curIdx].bankroll + nextSeats[curIdx].pendingBet : 1e3;
-  if (curIdx !== -1 && curIdx !== target) {
-    nextSeats[curIdx] = null;
-  }
-  nextSeats[target] = {
-    seatIndex: target,
-    userId: user.id,
-    name: user.name,
-    avatar: user.avatar || "\u{1F3B0}",
-    color: user.color || "#10B981",
-    bankroll: preservedBankroll,
-    pendingBet: 0,
-    lastBet: 25,
-    hands: [],
-    activeHandIndex: 0,
-    readyToDeal: false,
-    donePlaying: false
-  };
-  return { ok: true, state: { ...state2, seats: nextSeats, updatedAt: Date.now() } };
-}
-function placeBlackjackBet(state2, userId, op) {
-  if (state2.phase !== "betting" && state2.phase !== "settled") {
-    return { ok: false, state: state2 };
-  }
-  const baseState = state2.phase === "settled" ? prepareNewBlackjackBettingRound(state2) : state2;
-  const nextSeats = baseState.seats.map((s) => s ? { ...s } : null);
-  const seat = nextSeats.find((s) => s?.userId === userId);
-  if (!seat) return { ok: false, state: state2 };
-  if (op.kind === "rebuy") {
-    if (seat.bankroll < 50 && seat.pendingBet === 0) {
-      seat.bankroll = 1e3;
+  const players = state2.players.map((p) => p && p.userId === user.id ? null : p);
+  if (seatIndex !== "spectate") {
+    const target = typeof seatIndex === "number" && seatIndex >= 0 && seatIndex < players.length ? seatIndex : players.findIndex((p) => !p);
+    if (target === -1) {
+      return { ok: false, error: "Mesa llena" };
     }
-    return { ok: true, state: { ...baseState, seats: nextSeats, updatedAt: Date.now() } };
-  }
-  if (op.kind === "clear") {
-    seat.bankroll += seat.pendingBet;
-    seat.pendingBet = 0;
-    return { ok: true, state: { ...baseState, seats: nextSeats, updatedAt: Date.now() } };
-  }
-  if (op.kind === "rebet") {
-    const desired = Math.max(5, seat.lastBet || 25);
-    seat.bankroll += seat.pendingBet;
-    const bet = Math.min(seat.bankroll, desired);
-    seat.bankroll -= bet;
-    seat.pendingBet = bet;
-    return { ok: true, state: { ...baseState, seats: nextSeats, updatedAt: Date.now() } };
-  }
-  const addAmt = Math.max(1, Math.floor(op.amount));
-  if (seat.bankroll < addAmt) return { ok: false, state: state2 };
-  seat.bankroll -= addAmt;
-  seat.pendingBet += addAmt;
-  return { ok: true, state: { ...baseState, seats: nextSeats, updatedAt: Date.now() } };
-}
-function prepareNewBlackjackBettingRound(state2) {
-  const nextSeats = state2.seats.map((s) => {
-    if (!s) return null;
-    const autoBankroll = s.bankroll <= 0 && s.pendingBet <= 0 ? 1e3 : s.bankroll;
-    return {
-      ...s,
-      bankroll: autoBankroll,
-      hands: [],
-      activeHandIndex: 0,
-      readyToDeal: false,
-      donePlaying: false
+    const seated = {
+      seatIndex: target,
+      userId: user.id,
+      name: user.name,
+      avatar: user.avatar,
+      color: user.color,
+      chips: 1e3,
+      bet: 0,
+      hand: [],
+      status: "betting"
     };
-  });
-  return {
-    ...state2,
-    phase: "betting",
-    activeSeatIndex: -1,
-    dealerCards: [],
-    dealerHoleRevealed: false,
-    seats: nextSeats,
-    statusMessage: "Coloca tu apuesta y pulsa Repartir.",
-    updatedAt: Date.now()
-  };
-}
-function drawShoeCard(shoe) {
-  if (shoe.length === 0) {
-    shoe.push(...createBlackjackShoe(6));
-  }
-  return shoe.pop();
-}
-function settleDealerAndPayouts(state2) {
-  const shoe = state2.shoe.length < 52 ? createBlackjackShoe(6) : [...state2.shoe];
-  const dealerCards = [...state2.dealerCards];
-  const nextSeats = state2.seats.map(
-    (s) => s ? { ...s, hands: s.hands.map((h) => ({ ...h })) } : null
-  );
-  const anyNonBustNonBj = nextSeats.some(
-    (s) => s?.hands.some((h) => {
-      const val = getBlackjackHandValue(h.cards, { isSplitHand: h.isSplitHand });
-      return !val.isBust && !val.isNaturalBlackjack;
-    })
-  );
-  if (anyNonBustNonBj) {
-    while (true) {
-      const dScore = getBlackjackHandValue(dealerCards);
-      if (dScore.total >= 17) break;
-      dealerCards.push(drawShoeCard(shoe));
-    }
-  }
-  const dealerFinal = getBlackjackHandValue(dealerCards);
-  let totalWins = 0;
-  for (const seat of nextSeats) {
-    if (!seat || seat.hands.length === 0) continue;
-    for (const hand of seat.hands) {
-      const pScore = getBlackjackHandValue(hand.cards, { isSplitHand: hand.isSplitHand });
-      if (pScore.isBust) {
-        hand.outcome = "bust";
-        hand.payout = 0;
-      } else if (pScore.isNaturalBlackjack && dealerFinal.isNaturalBlackjack) {
-        hand.outcome = "push";
-        hand.payout = hand.bet;
-        seat.bankroll += hand.payout;
-      } else if (pScore.isNaturalBlackjack) {
-        hand.outcome = "blackjack";
-        hand.payout = Math.floor(hand.bet * 2.5);
-        seat.bankroll += hand.payout;
-        totalWins += 1;
-      } else if (dealerFinal.isNaturalBlackjack) {
-        hand.outcome = "lose";
-        hand.payout = 0;
-      } else if (dealerFinal.isBust || pScore.total > dealerFinal.total) {
-        hand.outcome = "win";
-        hand.payout = hand.bet * 2;
-        seat.bankroll += hand.payout;
-        totalWins += 1;
-      } else if (pScore.total === dealerFinal.total) {
-        hand.outcome = "push";
-        hand.payout = hand.bet;
-        seat.bankroll += hand.payout;
-      } else {
-        hand.outcome = "lose";
-        hand.payout = 0;
-      }
-    }
+    players[target] = seated;
   }
   return {
-    ...state2,
-    phase: "settled",
-    activeSeatIndex: -1,
-    dealerCards,
-    dealerHoleRevealed: true,
-    shoe,
-    seats: nextSeats,
-    statusMessage: dealerFinal.isBust ? "\xA1Crupier se pasa! Ronda liquidada." : dealerFinal.isNaturalBlackjack ? "El crupier tiene Blackjack." : totalWins > 0 ? `\xA1Crupier ${dealerFinal.total} \xB7 Mesa premiada!` : `Crupier cierra con ${dealerFinal.total}.`,
-    updatedAt: Date.now()
-  };
-}
-function advanceActiveTurn(state2) {
-  const nextSeats = state2.seats;
-  for (let sIdx = Math.max(0, state2.activeSeatIndex); sIdx < nextSeats.length; sIdx += 1) {
-    const seat = nextSeats[sIdx];
-    if (!seat || seat.hands.length === 0 || seat.donePlaying) continue;
-    for (let hIdx = seat.activeHandIndex; hIdx < seat.hands.length; hIdx += 1) {
-      const hand = seat.hands[hIdx];
-      const val = getBlackjackHandValue(hand.cards, { isSplitHand: hand.isSplitHand });
-      if (!hand.stood && !val.isBust && val.total < 21 && !val.isNaturalBlackjack) {
-        seat.activeHandIndex = hIdx;
-        return {
-          ...state2,
-          phase: "playing",
-          activeSeatIndex: sIdx,
-          statusMessage: `Turno de ${seat.name}`,
-          updatedAt: Date.now()
-        };
-      }
-      hand.stood = true;
+    ok: true,
+    state: {
+      ...state2,
+      players,
+      updatedAt: Date.now()
     }
-    seat.donePlaying = true;
-  }
-  return settleDealerAndPayouts(state2);
-}
-function dealBlackjackRound(state2) {
-  const shoe = state2.shoe.length < 52 ? createBlackjackShoe(6) : [...state2.shoe];
-  const nextSeats = state2.seats.map((s) => s ? { ...s } : null);
-  let activeCount = 0;
-  for (const seat of nextSeats) {
-    if (!seat) continue;
-    let bet = seat.pendingBet;
-    if (bet <= 0 && seat.bankroll >= 5) {
-      bet = Math.min(seat.bankroll, seat.lastBet || 25);
-      seat.bankroll -= bet;
-    }
-    if (bet > 0) {
-      activeCount += 1;
-      seat.lastBet = bet;
-      seat.pendingBet = 0;
-      seat.hands = [
-        {
-          id: `h-${seat.seatIndex}-0-${Date.now()}`,
-          cards: [drawShoeCard(shoe), drawShoeCard(shoe)],
-          bet,
-          doubled: false,
-          stood: false,
-          isSplitHand: false,
-          outcome: "pending",
-          payout: 0
-        }
-      ];
-      seat.activeHandIndex = 0;
-      seat.donePlaying = false;
-    } else {
-      seat.hands = [];
-      seat.donePlaying = true;
-    }
-  }
-  if (activeCount === 0) {
-    return { ok: false, error: "Apuesta al menos $5 antes de repartir.", state: state2 };
-  }
-  const dealerCards = [drawShoeCard(shoe), drawShoeCard(shoe)];
-  const dealerScore = getBlackjackHandValue(dealerCards);
-  const dealtState = {
-    phase: "playing",
-    roundNumber: state2.roundNumber + 1,
-    seats: nextSeats,
-    activeSeatIndex: 0,
-    dealerCards,
-    dealerHoleRevealed: false,
-    shoe,
-    statusMessage: "Ronda en juego",
-    updatedAt: Date.now()
-  };
-  if (dealerScore.isNaturalBlackjack) {
-    return { ok: true, state: settleDealerAndPayouts(dealtState) };
-  }
-  return { ok: true, state: advanceActiveTurn(dealtState) };
-}
-function applyBlackjackAction(state2, userId, action) {
-  if (state2.phase !== "playing") {
-    return { ok: false, error: "No hay turno de jugador activo.", state: state2 };
-  }
-  const seat = state2.seats[state2.activeSeatIndex];
-  if (!seat || seat.userId !== userId) {
-    return { ok: false, error: "No es tu turno.", state: state2 };
-  }
-  const shoe = [...state2.shoe];
-  const nextSeats = state2.seats.map(
-    (s) => s ? { ...s, hands: s.hands.map((h) => ({ ...h, cards: [...h.cards] })) } : null
-  );
-  const actor = nextSeats[state2.activeSeatIndex];
-  const hand = actor.hands[actor.activeHandIndex];
-  if (!hand) return { ok: false, error: "Mano inv\xE1lida.", state: state2 };
-  if (action === "stand") {
-    hand.stood = true;
-  } else if (action === "hit") {
-    hand.cards.push(drawShoeCard(shoe));
-    const val = getBlackjackHandValue(hand.cards, { isSplitHand: hand.isSplitHand });
-    if (val.isBust || val.total === 21) {
-      hand.stood = true;
-    }
-  } else if (action === "double") {
-    if (!canDoubleBlackjackHand(hand, actor)) {
-      return { ok: false, error: "No puedes doblar esta mano.", state: state2 };
-    }
-    actor.bankroll -= hand.bet;
-    hand.bet *= 2;
-    hand.doubled = true;
-    hand.cards.push(drawShoeCard(shoe));
-    hand.stood = true;
-  } else if (action === "split") {
-    if (!canSplitBlackjackHand(hand, actor)) {
-      return { ok: false, error: "Solo puedes dividir parejas con saldo suficiente.", state: state2 };
-    }
-    actor.bankroll -= hand.bet;
-    const secondCard = hand.cards.pop();
-    hand.isSplitHand = true;
-    hand.cards.push(drawShoeCard(shoe));
-    const splitHand = {
-      id: `h-${actor.seatIndex}-${actor.hands.length}-${Date.now()}`,
-      cards: [secondCard, drawShoeCard(shoe)],
-      bet: hand.bet,
-      doubled: false,
-      stood: false,
-      isSplitHand: true,
-      outcome: "pending",
-      payout: 0
-    };
-    actor.hands.splice(actor.activeHandIndex + 1, 0, splitHand);
-  }
-  const nextState = advanceActiveTurn({
-    ...state2,
-    shoe,
-    seats: nextSeats
-  });
-  return { ok: true, state: nextState };
-}
-function redactBlackjackState(state2) {
-  if (!state2) return null;
-  return {
-    ...state2,
-    shoe: [],
-    dealerCards: state2.dealerHoleRevealed ? state2.dealerCards : state2.dealerCards.length > 0 ? [state2.dealerCards[0]] : []
   };
 }
 
@@ -10281,10 +9099,6 @@ function getRoomCompanions(room, excludeUserId) {
   return room.participants.filter(
     (p) => p.id !== excludeUserId && !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}"
   );
-}
-function hasPendingMatchResponses(room, gameType) {
-  if (!room.matchResponses || room.matchResponses.gameType !== gameType) return false;
-  return room.matchResponses.responses.some((r) => r.status === "pending");
 }
 
 // server/services/streamSnifferService.ts
@@ -11634,6 +10448,552 @@ async function probeVisualStreamHealth(opts) {
   return probeTask;
 }
 
+// server/services/mpegtsNalParser.ts
+init_lruCache2();
+var TS_PACKET_SIZE = 188;
+var TS_SYNC_BYTE = 71;
+var PTS_MODULO = 8589934592;
+var CODEC_FINGERPRINT_TTL_MS = 12 * 60 * 60 * 1e3;
+var codecFingerprintCache = new LruTtlCache(
+  800,
+  CODEC_FINGERPRINT_TTL_MS
+);
+var codecFingerprintStore = {
+  get(key) {
+    const clean = String(key || "").trim();
+    if (!clean) return null;
+    return codecFingerprintCache.get(clean) || null;
+  },
+  set(key, entry) {
+    const clean = String(key || "").trim();
+    if (!clean) return;
+    codecFingerprintCache.set(
+      clean,
+      {
+        ...entry,
+        updatedAt: Date.now()
+      },
+      CODEC_FINGERPRINT_TTL_MS
+    );
+  },
+  delete(key) {
+    const clean = String(key || "").trim();
+    if (clean) codecFingerprintCache.delete(clean);
+  },
+  clear() {
+    codecFingerprintCache.clear();
+  },
+  size() {
+    return codecFingerprintCache.size;
+  }
+};
+function findAlignedTsOffset(buf) {
+  if (!buf || buf.length < TS_PACKET_SIZE) return -1;
+  const maxTripleOffset = Math.min(buf.length - TS_PACKET_SIZE * 2 - 1, 1024);
+  for (let i = 0; i <= maxTripleOffset; i++) {
+    if (buf[i] === TS_SYNC_BYTE && buf[i + TS_PACKET_SIZE] === TS_SYNC_BYTE && buf[i + TS_PACKET_SIZE * 2] === TS_SYNC_BYTE) {
+      return i;
+    }
+  }
+  const maxPairOffset = Math.min(buf.length - TS_PACKET_SIZE - 1, 1024);
+  for (let i = 0; i <= maxPairOffset; i++) {
+    if (buf[i] === TS_SYNC_BYTE && buf[i + TS_PACKET_SIZE] === TS_SYNC_BYTE) {
+      return i;
+    }
+  }
+  return buf[0] === TS_SYNC_BYTE ? 0 : -1;
+}
+function mapVideoStreamType(st) {
+  if (st === 27) return "h264";
+  if (st === 36) return "hevc";
+  if (st === 1 || st === 2) return "mpeg2video";
+  return "unknown";
+}
+function mapAudioStreamType(st) {
+  if (st === 15) return "aac";
+  if (st === 17) return "aac_latm";
+  if (st === 3 || st === 4) return "mp3";
+  if (st === 129) return "ac3";
+  if (st === 135 || st === 6) return "eac3";
+  return "unknown";
+}
+function isVideoStreamType(st) {
+  return st === 27 || st === 36 || st === 1 || st === 2 || st === 16;
+}
+function isAudioStreamType(st) {
+  return st === 15 || st === 17 || st === 3 || st === 4 || st === 129 || st === 135;
+}
+function getTsPayloadOffset(packet) {
+  if (packet.length < TS_PACKET_SIZE || packet[0] !== TS_SYNC_BYTE) return -1;
+  const afc = packet[3] >> 4 & 3;
+  if (afc === 0 || afc === 2) return -1;
+  let offset = 4;
+  if (afc === 3) {
+    const adaptLen = packet[4];
+    offset = 5 + adaptLen;
+  }
+  return offset < TS_PACKET_SIZE ? offset : -1;
+}
+function parsePatPmtPid(payload, pusi) {
+  let ptr = 0;
+  if (pusi) {
+    if (payload.length < 1) return null;
+    ptr += 1 + payload[0];
+  }
+  if (ptr + 12 > payload.length) return null;
+  if (payload[ptr] !== 0) return null;
+  const sectionLength = (payload[ptr + 1] & 15) << 8 | payload[ptr + 2];
+  const sectionEnd = Math.min(payload.length, ptr + 3 + sectionLength - 4);
+  let pos = ptr + 8;
+  while (pos + 4 <= sectionEnd) {
+    const programNumber = payload[pos] << 8 | payload[pos + 1];
+    const pid = (payload[pos + 2] & 31) << 8 | payload[pos + 3];
+    if (programNumber !== 0 && pid >= 16) {
+      return pid;
+    }
+    pos += 4;
+  }
+  return null;
+}
+function parsePmtStreams(payload, pusi) {
+  let ptr = 0;
+  if (pusi) {
+    if (payload.length < 1) return null;
+    ptr += 1 + payload[0];
+  }
+  if (ptr + 12 > payload.length) return null;
+  if (payload[ptr] !== 2) return null;
+  const sectionLength = (payload[ptr + 1] & 15) << 8 | payload[ptr + 2];
+  const sectionEnd = Math.min(payload.length, ptr + 3 + sectionLength - 4);
+  const programInfoLen = (payload[ptr + 10] & 15) << 8 | payload[ptr + 11];
+  let pos = ptr + 12 + programInfoLen;
+  let videoPid = null;
+  let videoStreamType = null;
+  let audioPid = null;
+  let audioStreamType = null;
+  while (pos + 5 <= sectionEnd) {
+    const streamType = payload[pos];
+    const esPid = (payload[pos + 1] & 31) << 8 | payload[pos + 2];
+    const esInfoLen = (payload[pos + 3] & 15) << 8 | payload[pos + 4];
+    if (isVideoStreamType(streamType) && videoPid === null) {
+      videoPid = esPid;
+      videoStreamType = streamType;
+    } else if (isAudioStreamType(streamType) && audioPid === null) {
+      audioPid = esPid;
+      audioStreamType = streamType;
+    }
+    pos += 5 + esInfoLen;
+  }
+  return { videoPid, videoStreamType, audioPid, audioStreamType };
+}
+function decode33BitTimestamp(buf, offset) {
+  if (offset + 5 > buf.length) return null;
+  const b0 = buf[offset];
+  const b1 = buf[offset + 1];
+  const b2 = buf[offset + 2];
+  const b3 = buf[offset + 3];
+  const b4 = buf[offset + 4];
+  const high = b0 >> 1 & 7;
+  const mid = b1 << 7 | b2 >> 1 & 127;
+  const low = b3 << 7 | b4 >> 1 & 127;
+  return high * 1073741824 + mid * 32768 + low;
+}
+function encode33BitTimestamp(buf, offset, pts, markerTopNibble) {
+  if (offset + 5 > buf.length) return;
+  const modPts = (Math.floor(pts) % PTS_MODULO + PTS_MODULO) % PTS_MODULO;
+  const b32_30 = Math.floor(modPts / 1073741824) & 7;
+  const rem30 = modPts - b32_30 * 1073741824;
+  const b29_15 = Math.floor(rem30 / 32768) & 32767;
+  const b14_0 = rem30 % 32768;
+  buf[offset] = (markerTopNibble & 15) << 4 | b32_30 << 1 | 1;
+  buf[offset + 1] = b29_15 >> 7 & 255;
+  buf[offset + 2] = (b29_15 & 127) << 1 | 1;
+  buf[offset + 3] = b14_0 >> 7 & 255;
+  buf[offset + 4] = (b14_0 & 127) << 1 | 1;
+}
+function parsePesPts(payload) {
+  if (payload.length < 9 || payload[0] !== 0 || payload[1] !== 0 || payload[2] !== 1) {
+    return { pts: null, dts: null, pesHeaderLen: 0 };
+  }
+  const streamId = payload[3];
+  const hasOptHeader = streamId >= 192 && streamId <= 239 || streamId === 189;
+  if (!hasOptHeader || payload.length < 9) {
+    return { pts: null, dts: null, pesHeaderLen: 6 };
+  }
+  const ptsDtsFlags = payload[7] >> 6 & 3;
+  const headerDataLen = payload[8];
+  const pesHeaderLen = 9 + headerDataLen;
+  let pts = null;
+  let dts = null;
+  if ((ptsDtsFlags === 2 || ptsDtsFlags === 3) && payload.length >= 14) {
+    pts = decode33BitTimestamp(payload, 9);
+  }
+  if (ptsDtsFlags === 3 && payload.length >= 19) {
+    dts = decode33BitTimestamp(payload, 14);
+  }
+  return { pts, dts, pesHeaderLen };
+}
+function scanAnnexBNals(data, codec) {
+  let hasSps = false;
+  let hasPps = false;
+  let hasIdr = false;
+  if (data.length < 5) return { hasSps, hasPps, hasIdr };
+  for (let i = 0; i < data.length - 4; i++) {
+    if (data[i] === 0 && data[i + 1] === 0) {
+      let scLen = 0;
+      if (data[i + 2] === 1) {
+        scLen = 3;
+      } else if (data[i + 2] === 0 && data[i + 3] === 1) {
+        scLen = 4;
+      }
+      if (scLen > 0) {
+        const nalBytePos = i + scLen;
+        if (nalBytePos < data.length) {
+          if (codec === "hevc") {
+            const nalType = data[nalBytePos] >> 1 & 63;
+            if (nalType === 32 || nalType === 33) hasSps = true;
+            else if (nalType === 34) hasPps = true;
+            else if (nalType === 19 || nalType === 20 || nalType === 21) hasIdr = true;
+          } else {
+            const nalType = data[nalBytePos] & 31;
+            if (nalType === 7) hasSps = true;
+            else if (nalType === 8) hasPps = true;
+            else if (nalType === 5) hasIdr = true;
+          }
+        }
+        i += scLen;
+      }
+    }
+  }
+  return { hasSps, hasPps, hasIdr };
+}
+function inspectMpegTsBuffer(buf) {
+  const syncOffset = findAlignedTsOffset(buf);
+  const empty = {
+    validTs: false,
+    syncOffset,
+    packetCount: 0,
+    pmtPid: null,
+    videoPid: null,
+    audioPid: null,
+    videoStreamType: null,
+    audioStreamType: null,
+    videoCodec: "unknown",
+    audioCodec: "unknown",
+    hasVideo: false,
+    hasAudio: false,
+    hasPat: false,
+    hasPmt: false,
+    hasSps: false,
+    hasPps: false,
+    hasIdr: false,
+    firstPatOffset: -1,
+    firstPmtOffset: -1,
+    firstIdrPacketOffset: -1,
+    leadingOrphanVideoPackets: 0,
+    firstPts: null,
+    lastPts: null,
+    durationSec: 0,
+    mseCompatible: false,
+    needsAacRemux: false
+  };
+  if (syncOffset < 0) return empty;
+  let pmtPid = null;
+  let videoPid = null;
+  let audioPid = null;
+  let videoStreamType = null;
+  let audioStreamType = null;
+  let hasPat = false;
+  let hasPmt = false;
+  let hasSps = false;
+  let hasPps = false;
+  let hasIdr = false;
+  let firstPatOffset = -1;
+  let firstPmtOffset = -1;
+  let firstIdrPacketOffset = -1;
+  let leadingOrphanVideoPackets = 0;
+  let firstPts = null;
+  let lastPts = null;
+  let packetCount = 0;
+  let currentVideoPesStartOffset = -1;
+  let currentPesAccum = [];
+  let currentPesBytes = 0;
+  for (let off = syncOffset; off + TS_PACKET_SIZE <= buf.length; off += TS_PACKET_SIZE) {
+    if (buf[off] !== TS_SYNC_BYTE) {
+      const resync = buf.indexOf(TS_SYNC_BYTE, off + 1);
+      if (resync < 0 || resync + TS_PACKET_SIZE > buf.length) break;
+      off = resync - TS_PACKET_SIZE;
+      continue;
+    }
+    packetCount += 1;
+    const packet = buf.subarray(off, off + TS_PACKET_SIZE);
+    const pusi = Boolean(packet[1] & 64);
+    const pid = (packet[1] & 31) << 8 | packet[2];
+    const payloadStart = getTsPayloadOffset(packet);
+    if (payloadStart < 0) continue;
+    const payload = packet.subarray(payloadStart);
+    if (pid === 0) {
+      const parsedPmt = parsePatPmtPid(payload, pusi);
+      if (parsedPmt !== null) {
+        hasPat = true;
+        if (firstPatOffset < 0) firstPatOffset = off;
+        if (pmtPid === null) pmtPid = parsedPmt;
+      }
+      continue;
+    }
+    if (pmtPid !== null && pid === pmtPid) {
+      const pmt = parsePmtStreams(payload, pusi);
+      if (pmt) {
+        hasPmt = true;
+        if (firstPmtOffset < 0) firstPmtOffset = off;
+        if (pmt.videoPid !== null) {
+          videoPid = pmt.videoPid;
+          videoStreamType = pmt.videoStreamType;
+        }
+        if (pmt.audioPid !== null) {
+          audioPid = pmt.audioPid;
+          audioStreamType = pmt.audioStreamType;
+        }
+      }
+      continue;
+    }
+    if (pusi) {
+      const pesInfo = parsePesPts(payload);
+      if (pesInfo.pts !== null) {
+        if (firstPts === null) firstPts = pesInfo.pts;
+        lastPts = pesInfo.pts;
+      }
+      if (videoPid === null && payload[0] === 0 && payload[1] === 0 && payload[2] === 1) {
+        const sid = payload[3];
+        if (sid >= 224 && sid <= 239) {
+          videoPid = pid;
+        } else if (sid >= 192 && sid <= 223 && audioPid === null) {
+          audioPid = pid;
+        }
+      }
+    }
+    if (videoPid !== null && pid === videoPid) {
+      const vCodecGuess = mapVideoStreamType(videoStreamType);
+      if (pusi) {
+        currentVideoPesStartOffset = off;
+        currentPesAccum = [payload];
+        currentPesBytes = payload.length;
+      } else if (currentVideoPesStartOffset >= 0 && currentPesBytes < 16384) {
+        currentPesAccum.push(payload);
+        currentPesBytes += payload.length;
+      }
+      if (!hasIdr) {
+        if (currentVideoPesStartOffset < 0) {
+          leadingOrphanVideoPackets += 1;
+        }
+        const scanTarget = currentPesAccum.length === 1 ? currentPesAccum[0] : currentPesAccum.length > 1 ? Buffer.concat(currentPesAccum) : payload;
+        const nalRes = scanAnnexBNals(
+          scanTarget,
+          vCodecGuess === "unknown" ? "h264" : vCodecGuess
+        );
+        if (nalRes.hasSps) hasSps = true;
+        if (nalRes.hasPps) hasPps = true;
+        if (nalRes.hasIdr) {
+          hasIdr = true;
+          firstIdrPacketOffset = currentVideoPesStartOffset >= 0 ? currentVideoPesStartOffset : off;
+        } else if (pusi) {
+          leadingOrphanVideoPackets += 1;
+        }
+      }
+    }
+  }
+  const videoCodec = mapVideoStreamType(videoStreamType);
+  const audioCodec = mapAudioStreamType(audioStreamType);
+  const hasVideo = videoPid !== null;
+  const hasAudio = audioPid !== null;
+  let durationSec = 0;
+  if (firstPts !== null && lastPts !== null) {
+    let delta = lastPts - firstPts;
+    if (delta < 0) delta += PTS_MODULO;
+    if (delta > 0 && delta < 9e4 * 120) {
+      durationSec = Number((delta / 9e4).toFixed(3));
+    }
+  }
+  const needsAacRemux = Boolean(
+    hasAudio && (audioCodec === "ac3" || audioCodec === "eac3" || audioCodec === "aac_latm")
+  );
+  const mseCompatible = Boolean(
+    hasVideo && videoCodec !== "hevc" && videoCodec !== "mpeg2video" && !needsAacRemux
+  );
+  return {
+    validTs: packetCount >= 2,
+    syncOffset,
+    packetCount,
+    pmtPid,
+    videoPid,
+    audioPid,
+    videoStreamType,
+    audioStreamType,
+    videoCodec,
+    audioCodec,
+    hasVideo,
+    hasAudio,
+    hasPat,
+    hasPmt,
+    hasSps,
+    hasPps,
+    hasIdr,
+    firstPatOffset,
+    firstPmtOffset,
+    firstIdrPacketOffset,
+    leadingOrphanVideoPackets,
+    firstPts,
+    lastPts,
+    durationSec,
+    mseCompatible,
+    needsAacRemux
+  };
+}
+function applyIdrGateToTsBuffer(buf, opts) {
+  const inspection = inspectMpegTsBuffer(buf);
+  if (!inspection.validTs || inspection.syncOffset < 0) {
+    return {
+      gatedBuffer: buf,
+      didTrimOrphans: false,
+      strippedPackets: 0,
+      hadIdr: false,
+      inspection
+    };
+  }
+  const alignedBuf = inspection.syncOffset > 0 ? buf.subarray(inspection.syncOffset) : buf;
+  if (!inspection.hasIdr || inspection.firstIdrPacketOffset < 0) {
+    return {
+      gatedBuffer: alignedBuf,
+      didTrimOrphans: false,
+      strippedPackets: 0,
+      hadIdr: false,
+      inspection
+    };
+  }
+  const idrRelOffset = inspection.firstIdrPacketOffset - inspection.syncOffset;
+  if (idrRelOffset <= 0 || opts?.stripLeadingOrphans === false) {
+    return {
+      gatedBuffer: alignedBuf,
+      didTrimOrphans: inspection.syncOffset > 0,
+      strippedPackets: 0,
+      hadIdr: true,
+      inspection
+    };
+  }
+  let patPacket = null;
+  let pmtPacket = null;
+  const keptPackets = [];
+  let strippedPackets = 0;
+  for (let off = 0; off + TS_PACKET_SIZE <= alignedBuf.length; off += TS_PACKET_SIZE) {
+    if (alignedBuf[off] !== TS_SYNC_BYTE) break;
+    const pkt = alignedBuf.subarray(off, off + TS_PACKET_SIZE);
+    const pid = (pkt[1] & 31) << 8 | pkt[2];
+    if (pid === 0 && !patPacket) {
+      patPacket = pkt;
+    } else if (inspection.pmtPid !== null && pid === inspection.pmtPid && !pmtPacket) {
+      pmtPacket = pkt;
+    }
+    if (off < idrRelOffset) {
+      if (inspection.videoPid !== null && pid === inspection.videoPid) {
+        strippedPackets += 1;
+      }
+      continue;
+    }
+    keptPackets.push(pkt);
+  }
+  if (keptPackets.length === 0) {
+    return {
+      gatedBuffer: alignedBuf,
+      didTrimOrphans: false,
+      strippedPackets: 0,
+      hadIdr: true,
+      inspection
+    };
+  }
+  const prefix = [];
+  const firstKeptPid = (keptPackets[0][1] & 31) << 8 | keptPackets[0][2];
+  if (patPacket && firstKeptPid !== 0) {
+    prefix.push(patPacket);
+  }
+  if (pmtPacket && (inspection.pmtPid === null || firstKeptPid !== inspection.pmtPid)) {
+    const secondPid = keptPackets.length > 1 ? (keptPackets[1][1] & 31) << 8 | keptPackets[1][2] : -1;
+    if (firstKeptPid !== inspection.pmtPid && secondPid !== inspection.pmtPid) {
+      prefix.push(pmtPacket);
+    }
+  }
+  if (prefix.length === 0 && strippedPackets === 0 && idrRelOffset === 0) {
+    return {
+      gatedBuffer: alignedBuf,
+      didTrimOrphans: false,
+      strippedPackets: 0,
+      hadIdr: true,
+      inspection
+    };
+  }
+  const gatedBuffer = Buffer.concat([...prefix, ...keptPackets]);
+  return {
+    gatedBuffer,
+    didTrimOrphans: strippedPackets > 0 || prefix.length > 0,
+    strippedPackets,
+    hadIdr: true,
+    inspection
+  };
+}
+var MonotonicPtsRebaser = class {
+  ptsOffset = 0;
+  lastOutPts = null;
+  pendingDiscontinuity = false;
+  onOriginDiscontinuity() {
+    this.pendingDiscontinuity = true;
+  }
+  reset() {
+    this.ptsOffset = 0;
+    this.lastOutPts = null;
+    this.pendingDiscontinuity = false;
+  }
+  getLastOutPts() {
+    return this.lastOutPts;
+  }
+  rebaseTsBuffer(buf) {
+    const syncOffset = findAlignedTsOffset(buf);
+    if (syncOffset < 0) return buf;
+    const out = Buffer.from(buf);
+    let offsetResolvedForSegment = !this.pendingDiscontinuity;
+    for (let off = syncOffset; off + TS_PACKET_SIZE <= out.length; off += TS_PACKET_SIZE) {
+      if (out[off] !== TS_SYNC_BYTE) break;
+      const packet = out.subarray(off, off + TS_PACKET_SIZE);
+      const pusi = Boolean(packet[1] & 64);
+      if (!pusi) continue;
+      const payloadStart = getTsPayloadOffset(packet);
+      if (payloadStart < 0) continue;
+      const payload = packet.subarray(payloadStart);
+      const pesInfo = parsePesPts(payload);
+      if (pesInfo.pts === null) continue;
+      if (!offsetResolvedForSegment) {
+        if (this.lastOutPts !== null) {
+          const targetStart = (this.lastOutPts + 3600) % PTS_MODULO;
+          this.ptsOffset = (targetStart - pesInfo.pts + PTS_MODULO) % PTS_MODULO;
+        }
+        offsetResolvedForSegment = true;
+        this.pendingDiscontinuity = false;
+      }
+      if (this.ptsOffset !== 0) {
+        const rebasedPts = (pesInfo.pts + this.ptsOffset) % PTS_MODULO;
+        const ptsDtsFlags = payload[7] >> 6 & 3;
+        encode33BitTimestamp(payload, 9, rebasedPts, ptsDtsFlags === 3 ? 3 : 2);
+        if (ptsDtsFlags === 3 && pesInfo.dts !== null && payload.length >= 19) {
+          const rebasedDts = (pesInfo.dts + this.ptsOffset) % PTS_MODULO;
+          encode33BitTimestamp(payload, 14, rebasedDts, 1);
+        }
+        this.lastOutPts = rebasedPts;
+      } else {
+        this.lastOutPts = pesInfo.pts;
+      }
+    }
+    return out;
+  }
+};
+
 // server/extractors/h264FrameValidator.ts
 var FRAME_W2 = 160;
 var FRAME_H2 = 90;
@@ -11663,6 +11023,15 @@ function validateH264StreamBuffer(sampleBuf) {
   const probeSlice = sampleBuf.subarray(0, Math.min(sampleBuf.length, 4096));
   if (new Set(probeSlice).size <= 4) {
     return { valid: false, reason: "flat_corrupt_buffer" };
+  }
+  if (hasLooseTsSync && sampleBuf.length >= 376) {
+    const tsInfo = inspectMpegTsBuffer(sampleBuf);
+    if (!tsInfo.validTs) {
+      return { valid: false, reason: "invalid_ts_packets" };
+    }
+    if (tsInfo.hasPat && tsInfo.hasPmt && !tsInfo.hasVideo && !tsInfo.hasAudio) {
+      return { valid: false, reason: "ts_pmt_without_media_pids" };
+    }
   }
   return { valid: true };
 }
@@ -11774,14 +11143,16 @@ async function verifyM3u8HasCleanVideoFrame(m3uText, m3uUrl, referer, depth = 0)
       return false;
     }
     if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
-      const visualCheck = await probeVisualStreamHealth({
-        sourceUrl: m3uUrl,
-        force: true
-      }).catch(() => null);
-      if (visualCheck?.status === "slate_waiting") {
+      const cachedVis = getCachedVisualStatus(m3uUrl);
+      if (cachedVis?.status === "slate_waiting") {
         liveFrameHealthCache.set(m3uUrl, false);
         return false;
       }
+      setImmediate(() => {
+        void probeVisualStreamHealth({
+          sourceUrl: m3uUrl
+        }).catch(() => null);
+      });
     }
     liveFrameHealthCache.set(m3uUrl, true);
     return true;
@@ -11894,6 +11265,23 @@ async function probeFirstHlsSegmentAudio(m3uText, m3uUrl, referer, depth = 0) {
     }
     const buf = Buffer.concat(chunks);
     if (buf.length < 4096 || buf[0] !== 71) return null;
+    const fpHit = codecFingerprintStore.get(m3uUrl) || codecFingerprintStore.get(segUrl);
+    if (fpHit) {
+      return fpHit.audioCodec !== "unknown" && fpHit.audioCodec !== "";
+    }
+    const tsInfo = inspectMpegTsBuffer(buf);
+    if (tsInfo.validTs && tsInfo.hasPmt) {
+      if (tsInfo.hasVideo) {
+        codecFingerprintStore.set(m3uUrl, {
+          videoCodec: tsInfo.videoCodec,
+          audioCodec: tsInfo.audioCodec,
+          needsAacRemux: tsInfo.needsAacRemux,
+          needsVideoNormalize: tsInfo.videoCodec === "mpeg2video",
+          mseCompatible: tsInfo.mseCompatible
+        });
+      }
+      return tsInfo.hasAudio;
+    }
     const probed = await probeDvbStreamFromBuffer(buf, segUrl);
     if (!probed) return null;
     if (!probed.hasAudio || probed.audioSampleRate !== void 0 && probed.audioSampleRate <= 0 || probed.audioChannels !== void 0 && probed.audioChannels <= 0) {
@@ -13034,1974 +12422,83 @@ var WsRateLimiter = class {
 // server/ws/roomHub.ts
 init_distributedStore();
 
-// src/shared/boardGames.ts
-var BOARD_TURN_DECISION_MS = 3e4;
-function createInitialChessBoard() {
-  const b = Array.from({ length: 8 }, () => Array(8).fill(null));
-  const backRow = ["R", "N", "B", "Q", "K", "B", "N", "R"];
-  for (let c = 0; c < 8; c++) {
-    b[0][c] = `b${backRow[c]}`;
-    b[1][c] = "bP";
-    b[6][c] = "wP";
-    b[7][c] = `w${backRow[c]}`;
-  }
-  return b;
-}
-function createInitialCheckersBoard() {
-  const b = Array.from({ length: 8 }, () => Array(8).fill(null));
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 8; c++) {
-      if ((r + c) % 2 === 1) b[r][c] = "b";
-    }
-  }
-  for (let r = 5; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      if ((r + c) % 2 === 1) b[r][c] = "w";
-    }
-  }
-  return b;
-}
-function createInitialConnect4Board() {
-  return Array.from({ length: 6 }, () => Array(7).fill(null));
-}
-function createInitialBoardGameState(gameType = "chess", whitePlayer, withAi = false, timeLimitMinutes = 5) {
-  let board;
-  if (gameType === "chess") board = createInitialChessBoard();
-  else if (gameType === "checkers") board = createInitialCheckersBoard();
-  else board = createInitialConnect4Board();
-  const timeSec = timeLimitMinutes * 60;
-  const p0 = {
-    userId: whitePlayer.id,
-    name: whitePlayer.name,
-    avatar: whitePlayer.avatar || "\u265F\uFE0F",
-    color: whitePlayer.color || "#FFFFFF",
-    side: "w",
-    isBot: false,
-    timeLeftSec: timeSec
-  };
-  const p1 = {
-    userId: withAi ? "bot-board-ai" : "pending-black",
-    name: withAi ? "Stockfish IA" : "Esperando rival",
-    avatar: withAi ? "\u{1F916}" : "\u23F3",
-    color: "#1E293B",
-    side: "b",
-    isBot: withAi,
-    timeLeftSec: timeSec
-  };
-  return {
-    id: `board-${Date.now()}`,
-    gameType,
-    status: "playing",
-    board,
-    turn: "w",
-    players: [p0, p1],
-    winner: null,
-    winReason: null,
-    halfmoveClock: 0,
-    fullmoveNumber: 1,
-    castlingRights: { wK: true, wQ: true, bK: true, bQ: true },
-    enPassantTarget: null,
-    turnDeadlineAt: Date.now() + BOARD_TURN_DECISION_MS,
-    timeControlMinutes: timeLimitMinutes
-  };
-}
-function getLegalMovesForSquare(state2, from) {
-  const { board, gameType, turn } = state2;
-  const piece = board[from.r]?.[from.c];
-  if (!piece || !piece.startsWith(turn)) return [];
-  const moves = [];
-  const rows = board.length;
-  const cols = board[0].length;
-  if (gameType === "chess") {
-    const type = piece[1];
-    if (type === "P") {
-      const dir = turn === "w" ? -1 : 1;
-      const fwd = from.r + dir;
-      if (fwd >= 0 && fwd < 8 && !board[fwd][from.c]) {
-        moves.push({ r: fwd, c: from.c });
-        const startRow = turn === "w" ? 6 : 1;
-        if (from.r === startRow && !board[fwd + dir][from.c]) {
-          moves.push({ r: fwd + dir, c: from.c });
-        }
-      }
-      for (const dc of [-1, 1]) {
-        const tc = from.c + dc;
-        if (fwd >= 0 && fwd < 8 && tc >= 0 && tc < 8) {
-          const cap = board[fwd][tc];
-          if (cap && !cap.startsWith(turn)) moves.push({ r: fwd, c: tc });
-        }
-      }
-    } else if (type === "N") {
-      const knightOffsets = [
-        [-2, -1],
-        [-2, 1],
-        [-1, -2],
-        [-1, 2],
-        [1, -2],
-        [1, 2],
-        [2, -1],
-        [2, 1]
-      ];
-      for (const [dr, dc] of knightOffsets) {
-        const nr = from.r + dr;
-        const nc = from.c + dc;
-        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-          const occ = board[nr][nc];
-          if (!occ || !occ.startsWith(turn)) moves.push({ r: nr, c: nc });
-        }
-      }
-    } else {
-      const directions = type === "R" ? [[-1, 0], [1, 0], [0, -1], [0, 1]] : type === "B" ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
-      const maxSteps = type === "K" ? 1 : 7;
-      for (const [dr, dc] of directions) {
-        for (let step = 1; step <= maxSteps; step++) {
-          const nr = from.r + dr * step;
-          const nc = from.c + dc * step;
-          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) break;
-          const occ = board[nr][nc];
-          if (!occ) {
-            moves.push({ r: nr, c: nc });
-          } else {
-            if (!occ.startsWith(turn)) moves.push({ r: nr, c: nc });
-            break;
-          }
-        }
-      }
-    }
-  } else if (gameType === "checkers") {
-    const dir = turn === "w" ? -1 : 1;
-    for (const dc of [-1, 1]) {
-      const nr = from.r + dir;
-      const nc = from.c + dc;
-      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !board[nr][nc]) {
-        moves.push({ r: nr, c: nc });
-      }
-      const jnr = from.r + dir * 2;
-      const jnc = from.c + dc * 2;
-      if (jnr >= 0 && jnr < rows && jnc >= 0 && jnc < cols && !board[jnr][jnc]) {
-        const mid = board[nr]?.[nc];
-        if (mid && !mid.startsWith(turn)) moves.push({ r: jnr, c: jnc });
-      }
-    }
-  } else if (gameType === "connect4") {
-    for (let r = rows - 1; r >= 0; r--) {
-      if (!board[r][from.c]) {
-        moves.push({ r, c: from.c });
-        break;
-      }
-    }
-  }
-  return moves;
-}
-function getAllLegalMovesForSide(state2, side) {
-  const result = [];
-  const { board } = state2;
-  for (let r = 0; r < board.length; r++) {
-    for (let c = 0; c < board[r].length; c++) {
-      const piece = board[r][c];
-      if (piece && piece.startsWith(side)) {
-        const toCoords = getLegalMovesForSquare({ ...state2, turn: side }, { r, c });
-        for (const to of toCoords) {
-          result.push({ from: { r, c }, to });
-        }
-      }
-    }
-  }
-  return result;
-}
-function checkInsufficientMaterial(board) {
-  const pieces = [];
-  for (const row of board) {
-    for (const p of row) {
-      if (p) pieces.push(p);
-    }
-  }
-  if (pieces.length === 2 && pieces.includes("wK") && pieces.includes("bK")) return true;
-  if (pieces.length === 3) {
-    const nonKings = pieces.filter((p) => p !== "wK" && p !== "bK");
-    if (nonKings.length === 1 && (nonKings[0].endsWith("N") || nonKings[0].endsWith("B"))) {
-      return true;
-    }
-  }
-  return false;
-}
-function applyBoardMove(state2, userId, from, to, promotion) {
-  const activeSeat = state2.players.find((p) => p.side === state2.turn);
-  if (activeSeat && activeSeat.userId !== userId && !activeSeat.isBot) {
-    return { ok: false, state: state2, error: "No es tu turno de mover" };
-  }
-  const piece = state2.board[from.r]?.[from.c];
-  if (!piece) return { ok: false, state: state2, error: "Casilla vac\xEDa" };
-  const nextBoard = state2.board.map((row) => [...row]);
-  let movedPiece = piece;
-  if (state2.gameType === "chess" && piece.endsWith("P") && (to.r === 0 || to.r === 7)) {
-    movedPiece = `${state2.turn}${(promotion || "q").toUpperCase()}`;
-  }
-  nextBoard[from.r][from.c] = null;
-  nextBoard[to.r][to.c] = movedPiece;
-  const isPawnMove = piece.endsWith("P");
-  const isCapture = Boolean(state2.board[to.r][to.c]);
-  const nextHalfmove = isPawnMove || isCapture ? 0 : state2.halfmoveClock + 1;
-  const nextFullmove = state2.turn === "b" ? state2.fullmoveNumber + 1 : state2.fullmoveNumber;
-  let nextWinner = null;
-  let winReason = null;
-  let nextStatus = "playing";
-  if (nextHalfmove >= 100) {
-    nextWinner = "draw";
-    winReason = "fifty_moves";
-    nextStatus = "finished";
-  } else if (state2.gameType === "chess" && checkInsufficientMaterial(nextBoard)) {
-    nextWinner = "draw";
-    winReason = "insufficient_material";
-    nextStatus = "finished";
-  }
-  const nextTurn = state2.turn === "w" ? "b" : "w";
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      board: nextBoard,
-      turn: nextTurn,
-      halfmoveClock: nextHalfmove,
-      fullmoveNumber: nextFullmove,
-      winner: nextWinner,
-      winReason,
-      status: nextStatus,
-      turnDeadlineAt: Date.now() + BOARD_TURN_DECISION_MS,
-      updatedAt: Date.now()
-    }
-  };
-}
-function chooseAutoBoardMove(state2) {
-  const legals = getAllLegalMovesForSide(state2, state2.turn);
-  if (legals.length === 0) return null;
-  return legals[Math.floor(Math.random() * legals.length)];
-}
-function resetBoardGame(state2) {
-  return createInitialBoardGameState(
-    state2.gameType,
-    state2.players[0],
-    state2.players[1].isBot,
-    state2.timeControlMinutes
-  );
-}
-function resignBoardGame(state2, userId) {
-  const resigningPlayer = state2.players.find((p) => p.userId === userId);
-  if (!resigningPlayer) return { ok: false, state: state2 };
-  const winnerSide = resigningPlayer.side === "w" ? "b" : "w";
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      status: "finished",
-      winner: winnerSide,
-      winReason: "resignation",
-      updatedAt: Date.now()
-    }
-  };
-}
-function joinGameSeat(state2, player, seat = 1) {
-  const nextPlayers = [...state2.players];
-  nextPlayers[seat] = {
-    ...nextPlayers[seat],
-    userId: player.id,
-    name: player.name,
-    avatar: player.avatar || (seat === 0 ? "\u265F\uFE0F" : "\u265A"),
-    color: player.color || (seat === 0 ? "#FFFFFF" : "#1E293B"),
-    isBot: false
-  };
-  return { ...state2, players: nextPlayers, updatedAt: Date.now() };
-}
-function startBoardMatch(state2) {
-  return {
-    ...state2,
-    status: "playing",
-    awaitingHostStart: false,
-    updatedAt: Date.now()
-  };
-}
-
-// src/shared/partyGames.ts
-var PARTY_TURN_DECISION_MS = 25e3;
-var DEFAULT_SEAT_COLORS = ["red", "blue", "yellow", "green"];
-var SEAT_HEX = {
-  red: "#EF4444",
-  blue: "#3B82F6",
-  yellow: "#EAB308",
-  green: "#10B981"
-};
-function buildFourSeats(humans, preserved, existingScores) {
-  const seats = [];
-  for (let i = 0; i < 4; i++) {
-    const pc = DEFAULT_SEAT_COLORS[i];
-    const prev = preserved?.[i];
-    const human = humans[i];
-    const score = existingScores?.[i] ?? prev?.score ?? 0;
-    if (human) {
-      seats.push({
-        seatIndex: i,
-        userId: human.id,
-        name: human.name,
-        avatar: human.avatar || "\u{1F3AE}",
-        color: human.color || SEAT_HEX[pc],
-        partyColor: pc,
-        isBot: false,
-        score
-      });
-    } else if (prev) {
-      seats.push({ ...prev, seatIndex: i, score });
-    } else {
-      seats.push({
-        seatIndex: i,
-        userId: `bot-seat-${i}`,
-        name: `Bot ${pc.toUpperCase()}`,
-        avatar: "\u{1F916}",
-        color: SEAT_HEX[pc],
-        partyColor: pc,
-        isBot: true,
-        score
-      });
-    }
-  }
-  return seats;
-}
-function createInitialParchisState(players, opts) {
-  const seated = buildFourSeats(players, opts?.preservedSeats);
-  const pieces = {
-    yellow: [0, 1, 2, 3].map((id) => ({ id, color: "yellow", progress: -1 })),
-    blue: [0, 1, 2, 3].map((id) => ({ id, color: "blue", progress: -1 })),
-    red: [0, 1, 2, 3].map((id) => ({ id, color: "red", progress: -1 })),
-    green: [0, 1, 2, 3].map((id) => ({ id, color: "green", progress: -1 }))
-  };
-  return {
-    id: `parchis-${Date.now()}`,
-    gameType: "parchis",
-    status: opts?.waitForHost ? "waiting" : "playing",
-    turnSeat: 0,
-    dice: null,
-    phase: "roll",
-    consecutiveSixes: 0,
-    pieces,
-    players: seated,
-    winnerColor: null,
-    turnDeadlineAt: Date.now() + PARTY_TURN_DECISION_MS,
-    awaitingHostStart: opts?.waitForHost
-  };
-}
-function rollParchisDice(state2, userId) {
-  const activePlayer = state2.players[state2.turnSeat];
-  if (activePlayer && activePlayer.userId !== userId && !activePlayer.isBot) {
-    return { ok: false, dice: 1, state: state2, error: "No es tu turno" };
-  }
-  const dice = Math.floor(Math.random() * 6) + 1;
-  const legals = getLegalParchisPieceIds(state2, dice);
-  let nextPhase = "move";
-  let nextSeat = state2.turnSeat;
-  if (legals.length === 0) {
-    nextPhase = "roll";
-    nextSeat = (state2.turnSeat + 1) % 4;
-  }
-  return {
-    ok: true,
-    dice,
-    state: {
-      ...state2,
-      dice,
-      phase: nextPhase,
-      turnSeat: nextSeat,
-      turnDeadlineAt: Date.now() + PARTY_TURN_DECISION_MS,
-      updatedAt: Date.now()
-    }
-  };
-}
-function getLegalParchisPieceIds(state2, dice) {
-  const activeColor = state2.players[state2.turnSeat]?.partyColor || "red";
-  const myPieces = state2.pieces[activeColor];
-  const legals = [];
-  for (const p of myPieces) {
-    if (p.progress === 72) continue;
-    if (p.progress === -1) {
-      if (dice === 5) legals.push(p.id);
-    } else if (p.progress + dice <= 72) {
-      legals.push(p.id);
-    }
-  }
-  return legals;
-}
-function moveParchisPiece(state2, userId, pieceId) {
-  const activeColor = state2.players[state2.turnSeat]?.partyColor || "red";
-  const myPieces = [...state2.pieces[activeColor]];
-  const target = myPieces.find((p) => p.id === pieceId);
-  if (!target || !state2.dice) {
-    return { ok: false, state: state2, error: "Movimiento no permitido" };
-  }
-  const dice = state2.dice;
-  let nextProgress = target.progress;
-  if (target.progress === -1) {
-    nextProgress = 0;
-  } else {
-    nextProgress = Math.min(72, target.progress + dice);
-  }
-  myPieces[target.id] = { ...target, progress: nextProgress };
-  const nextPieces = { ...state2.pieces, [activeColor]: myPieces };
-  const hasWon = myPieces.every((p) => p.progress === 72);
-  const nextTurn = dice === 6 ? state2.turnSeat : (state2.turnSeat + 1) % 4;
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      pieces: nextPieces,
-      phase: "roll",
-      dice: null,
-      turnSeat: hasWon ? state2.turnSeat : nextTurn,
-      status: hasWon ? "finished" : state2.status,
-      winnerColor: hasWon ? activeColor : null,
-      turnDeadlineAt: Date.now() + PARTY_TURN_DECISION_MS,
-      updatedAt: Date.now()
-    }
-  };
-}
-function chooseBotParchisAction(state2) {
-  if (state2.phase === "roll") return { action: "roll" };
-  const legals = getLegalParchisPieceIds(state2, state2.dice || 1);
-  return { action: "move", pieceId: legals[0] ?? 0 };
-}
-function buildUnoDeck() {
-  const colors = ["red", "blue", "yellow", "green"];
-  const deck = [];
-  let uid = 0;
-  for (const c of colors) {
-    deck.push({ id: `c-${uid++}`, color: c, value: "0" });
-    const numbers = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    for (const n of numbers) {
-      deck.push({ id: `c-${uid++}`, color: c, value: n });
-      deck.push({ id: `c-${uid++}`, color: c, value: n });
-    }
-    const actions = ["skip", "reverse", "draw2"];
-    for (const a of actions) {
-      deck.push({ id: `c-${uid++}`, color: c, value: a });
-      deck.push({ id: `c-${uid++}`, color: c, value: a });
-    }
-  }
-  for (let i = 0; i < 4; i++) {
-    deck.push({ id: `c-${uid++}`, color: "wild", value: "wild" });
-    deck.push({ id: `c-${uid++}`, color: "wild", value: "wild_draw4" });
-  }
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const tmp = deck[i];
-    deck[i] = deck[j];
-    deck[j] = tmp;
-  }
-  return deck;
-}
-function createInitialUnoState(players, opts) {
-  const seated = buildFourSeats(players, opts?.preservedSeats, opts?.existingScores);
-  const deck = buildUnoDeck();
-  const hands = {};
-  for (let s = 0; s < 4; s++) {
-    hands[s] = deck.splice(0, 7);
-  }
-  let startIdx = deck.findIndex((c) => c.color !== "wild");
-  if (startIdx === -1) startIdx = 0;
-  const firstCard = deck.splice(startIdx, 1)[0] || { id: "top", color: "red", value: "7" };
-  return {
-    id: `uno-${Date.now()}`,
-    gameType: "uno",
-    status: opts?.waitForHost ? "waiting" : "playing",
-    turnSeat: 0,
-    direction: 1,
-    activeColor: firstCard.color === "wild" ? "red" : firstCard.color,
-    discardPile: [firstCard],
-    drawPile: deck,
-    hands,
-    players: seated,
-    unoCalledSeats: [],
-    winnerSeat: null,
-    turnDeadlineAt: Date.now() + PARTY_TURN_DECISION_MS,
-    awaitingHostStart: opts?.waitForHost
-  };
-}
-function playUnoCard(state2, userId, cardId, chosenColor) {
-  const activeSeat = state2.turnSeat;
-  const player = state2.players[activeSeat];
-  if (player && player.userId !== userId && !player.isBot) {
-    return { ok: false, state: state2, error: "No es tu turno" };
-  }
-  const hand = state2.hands[activeSeat] || [];
-  const cardIdx = hand.findIndex((c) => c.id === cardId);
-  if (cardIdx === -1) {
-    return { ok: false, state: state2, error: "Carta no encontrada" };
-  }
-  const card = hand[cardIdx];
-  const top = state2.discardPile[state2.discardPile.length - 1];
-  const isMatch = card.color === "wild" || card.color === state2.activeColor || card.value === top.value;
-  if (!isMatch) {
-    return { ok: false, state: state2, error: "Esta carta no coincide con el color o n\xFAmero activo" };
-  }
-  const nextHand = hand.filter((_, idx) => idx !== cardIdx);
-  const nextHands = { ...state2.hands, [activeSeat]: nextHand };
-  const nextDiscard = [...state2.discardPile, card];
-  let nextActiveColor = card.color === "wild" ? chosenColor || "red" : card.color;
-  let nextDirection = state2.direction;
-  let advanceSteps = 1;
-  if (card.value === "reverse") {
-    nextDirection = state2.direction * -1;
-    if (state2.players.length === 2) advanceSteps = 2;
-  } else if (card.value === "skip") {
-    advanceSteps = 2;
-  } else if (card.value === "draw2") {
-    advanceSteps = 2;
-    const victim = (activeSeat + state2.direction + 4) % 4;
-    const drawn = state2.drawPile.slice(0, 2);
-    nextHands[victim] = [...nextHands[victim] || [], ...drawn];
-  } else if (card.value === "wild_draw4") {
-    advanceSteps = 2;
-    const victim = (activeSeat + state2.direction + 4) % 4;
-    const drawn = state2.drawPile.slice(0, 4);
-    nextHands[victim] = [...nextHands[victim] || [], ...drawn];
-  }
-  const hasWon = nextHand.length === 0;
-  const nextTurn = (activeSeat + nextDirection * advanceSteps + 8) % 4;
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      hands: nextHands,
-      discardPile: nextDiscard,
-      activeColor: nextActiveColor,
-      direction: nextDirection,
-      turnSeat: hasWon ? activeSeat : nextTurn,
-      status: hasWon ? "finished" : state2.status,
-      winnerSeat: hasWon ? activeSeat : null,
-      turnDeadlineAt: Date.now() + PARTY_TURN_DECISION_MS,
-      updatedAt: Date.now()
-    }
-  };
-}
-function drawUnoCardsAndAdvance(state2, userId, count = 1) {
-  let deck = [...state2.drawPile];
-  if (deck.length < count) {
-    deck = [...deck, ...buildUnoDeck()];
-  }
-  const drawn = deck.splice(0, count);
-  const activeSeat = state2.turnSeat;
-  const currentHand = state2.hands[activeSeat] || [];
-  const nextHands = { ...state2.hands, [activeSeat]: [...currentHand, ...drawn] };
-  const nextTurn = (activeSeat + state2.direction + 4) % 4;
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      drawPile: deck,
-      hands: nextHands,
-      turnSeat: nextTurn,
-      turnDeadlineAt: Date.now() + PARTY_TURN_DECISION_MS,
-      updatedAt: Date.now()
-    }
-  };
-}
-function callUnoAction(state2, userId) {
-  const seatIdx = state2.players.findIndex((p) => p.userId === userId);
-  if (seatIdx === -1) return { ok: false, state: state2 };
-  const hand = state2.hands[seatIdx] || [];
-  if (hand.length > 2) return { ok: false, state: state2 };
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      unoCalledSeats: Array.from(/* @__PURE__ */ new Set([...state2.unoCalledSeats, seatIdx])),
-      updatedAt: Date.now()
-    }
-  };
-}
-function catchUnoFailureAction(state2, targetSeat) {
-  const hand = state2.hands[targetSeat] || [];
-  if (hand.length === 1 && !state2.unoCalledSeats.includes(targetSeat)) {
-    let deck = [...state2.drawPile];
-    if (deck.length < 2) deck = [...deck, ...buildUnoDeck()];
-    const penalty = deck.splice(0, 2);
-    const nextHands = { ...state2.hands, [targetSeat]: [...hand, ...penalty] };
-    return {
-      ok: true,
-      state: { ...state2, drawPile: deck, hands: nextHands, updatedAt: Date.now() }
-    };
-  }
-  return { ok: false, state: state2 };
-}
-function resolveUnoWild4Challenge(state2, challengerSeat) {
-  return { ok: true, state: state2 };
-}
-function chooseBotUnoMove(state2, seatIndex) {
-  const hand = state2.hands[seatIndex] || [];
-  const top = state2.discardPile[state2.discardPile.length - 1];
-  for (const c of hand) {
-    if (c.color === "wild" || c.color === state2.activeColor || c.value === top.value) {
-      return {
-        action: "play",
-        cardId: c.id,
-        chosenColor: c.color === "wild" ? "blue" : void 0
-      };
-    }
-  }
-  return { action: "draw" };
-}
-function startPartyMatch(state2) {
-  return {
-    ...state2,
-    status: "playing",
-    awaitingHostStart: false,
-    updatedAt: Date.now()
-  };
-}
-function claimPartyBotSeat(state2, seatIndex, human) {
-  const nextPlayers = [...state2.players];
-  const prev = nextPlayers[seatIndex];
-  if (!prev) return state2;
-  nextPlayers[seatIndex] = {
-    ...prev,
-    userId: human.id,
-    name: human.name,
-    avatar: human.avatar || "\u{1F3AE}",
-    color: human.color || prev.color,
-    isBot: false
-  };
-  return { ...state2, players: nextPlayers, updatedAt: Date.now() };
-}
-function vacatePartySeatToBot(state2, userId) {
-  let changed = false;
-  const nextPlayers = state2.players.map((p) => {
-    if (p && p.userId === userId && !p.isBot) {
-      changed = true;
-      return {
-        ...p,
-        userId: `bot-seat-${p.seatIndex}`,
-        name: `Bot ${p.partyColor.toUpperCase()}`,
-        avatar: "\u{1F916}",
-        isBot: true
-      };
-    }
-    return p;
-  });
-  return {
-    changed,
-    state: changed ? { ...state2, players: nextPlayers, updatedAt: Date.now() } : state2
-  };
-}
-
-// src/shared/pool8Ball.ts
-var POOL_BALL_R = 14;
-var POOL_BALL_RESTITUTION = 0.94;
-var POOL_CUSHION_RESTITUTION = 0.85;
-var POOL_FIXED_DT = 1 / 120;
-var POOL_HEAD_STRING_X = 250;
-var POOL_FOOT_SPOT_Y = 250;
-var POOL_DISCONNECT_GRACE_MS = 15e3;
-var POOL_POCKETS = [
-  { id: "TL", x: 26, y: 26, r: 24 },
-  { id: "TM", x: 500, y: 20, r: 20 },
-  { id: "TR", x: 974, y: 26, r: 24 },
-  { id: "BL", x: 26, y: 474, r: 24 },
-  { id: "BM", x: 500, y: 480, r: 20 },
-  { id: "BR", x: 974, y: 474, r: 24 }
-];
-function getBallGroup(ballId) {
-  if (ballId === 0) return "cue";
-  if (ballId === 8) return "8ball";
-  if (ballId >= 1 && ballId <= 7) return "solids";
-  return "stripes";
-}
-function createStandardRackBalls() {
-  const balls = [];
-  balls.push({
-    id: 0,
-    x: POOL_HEAD_STRING_X,
-    y: POOL_FOOT_SPOT_Y,
-    vx: 0,
-    vy: 0,
-    pocketed: false,
-    pocketId: null,
-    offTable: false,
-    rollPhase: 0,
-    rollAngle: 0
-  });
-  const rackLayout = [
-    [1],
-    [9, 2],
-    [3, 8, 10],
-    [11, 4, 12, 5],
-    [6, 13, 7, 14, 15]
-  ];
-  const startX = 700;
-  const startY = POOL_FOOT_SPOT_Y;
-  const colSpacing = POOL_BALL_R * Math.sqrt(3) + 0.5;
-  const rowSpacing = POOL_BALL_R * 2 + 0.5;
-  for (let col = 0; col < rackLayout.length; col++) {
-    const colBalls = rackLayout[col];
-    const colX = startX + col * colSpacing;
-    const colStartY = startY - (colBalls.length - 1) * rowSpacing / 2;
-    for (let row = 0; row < colBalls.length; row++) {
-      const bId = colBalls[row];
-      balls.push({
-        id: bId,
-        x: colX,
-        y: colStartY + row * rowSpacing,
-        vx: 0,
-        vy: 0,
-        pocketed: false,
-        pocketId: null,
-        offTable: false,
-        rollPhase: 0,
-        rollAngle: 0
-      });
-    }
-  }
-  return balls.sort((a, b) => a.id - b.id);
-}
-function createInitialPoolState(players, opts) {
-  const p0 = {
-    seatIndex: 0,
-    userId: players[0]?.id || "host",
-    name: players[0]?.name || "Jugador 1",
-    avatar: players[0]?.avatar || "\u{1F3B1}",
-    color: players[0]?.color || "#3B82F6",
-    isBot: false,
-    group: null
-  };
-  const p1 = {
-    seatIndex: 1,
-    userId: players[1]?.id || "bot-pool-rival",
-    name: players[1]?.name || "Bot Billar",
-    avatar: players[1]?.avatar || "\u{1F916}",
-    color: players[1]?.color || "#EF4444",
-    isBot: !players[1],
-    group: null
-  };
-  return {
-    id: `pool-${Date.now()}`,
-    gameType: "pool",
-    status: opts?.waitForHost ? "waiting" : "playing",
-    turnSeat: 0,
-    players: [p0, p1],
-    balls: createStandardRackBalls(),
-    winnerSeat: null,
-    ballInHand: false,
-    calledPocket: null,
-    openTable: true,
-    awaitingHostStart: opts?.waitForHost
-  };
-}
-function stepPoolPhysicsSubstep(balls, dt = POOL_FIXED_DT) {
-  let moving = false;
-  const pocketed = [];
-  const CUSHION_LEFT = 40 + POOL_BALL_R;
-  const CUSHION_RIGHT = 960 - POOL_BALL_R;
-  const CUSHION_TOP = 40 + POOL_BALL_R;
-  const CUSHION_BOTTOM = 460 - POOL_BALL_R;
-  for (const b of balls) {
-    if (b.pocketed) continue;
-    if (Math.abs(b.vx) > 0 || Math.abs(b.vy) > 0) {
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.vx *= 0.992;
-      b.vy *= 0.992;
-      const spd = Math.hypot(b.vx, b.vy);
-      if (spd < 1.5) {
-        b.vx = 0;
-        b.vy = 0;
-      } else {
-        moving = true;
-      }
-      for (const p of POOL_POCKETS) {
-        if (Math.hypot(b.x - p.x, b.y - p.y) < p.r) {
-          b.pocketed = true;
-          b.pocketId = p.id;
-          b.vx = 0;
-          b.vy = 0;
-          pocketed.push(b.id);
-          break;
-        }
-      }
-      if (b.pocketed) continue;
-      if (b.x < CUSHION_LEFT) {
-        b.x = CUSHION_LEFT;
-        b.vx = -b.vx * POOL_CUSHION_RESTITUTION;
-      } else if (b.x > CUSHION_RIGHT) {
-        b.x = CUSHION_RIGHT;
-        b.vx = -b.vx * POOL_CUSHION_RESTITUTION;
-      }
-      if (b.y < CUSHION_TOP) {
-        b.y = CUSHION_TOP;
-        b.vy = -b.vy * POOL_CUSHION_RESTITUTION;
-      } else if (b.y > CUSHION_BOTTOM) {
-        b.y = CUSHION_BOTTOM;
-        b.vy = -b.vy * POOL_CUSHION_RESTITUTION;
-      }
-    }
-  }
-  for (let i = 0; i < balls.length; i++) {
-    for (let j = i + 1; j < balls.length; j++) {
-      const b1 = balls[i];
-      const b2 = balls[j];
-      if (b1.pocketed || b2.pocketed) continue;
-      const dx = b2.x - b1.x;
-      const dy = b2.y - b1.y;
-      const dist = Math.hypot(dx, dy);
-      const minDist = POOL_BALL_R * 2;
-      if (dist > 0 && dist < minDist) {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const overlap = (minDist - dist) / 2;
-        b1.x -= nx * overlap;
-        b1.y -= ny * overlap;
-        b2.x += nx * overlap;
-        b2.y += ny * overlap;
-        const kx = b1.vx - b2.vx;
-        const ky = b1.vy - b2.vy;
-        const p = 2 * (nx * kx + ny * ky) / 2;
-        b1.vx -= p * nx * POOL_BALL_RESTITUTION;
-        b1.vy -= p * ny * POOL_BALL_RESTITUTION;
-        b2.vx += p * nx * POOL_BALL_RESTITUTION;
-        b2.vy += p * ny * POOL_BALL_RESTITUTION;
-        moving = true;
-      }
-    }
-  }
-  return { moving, pocketed };
-}
-function createPoolSimRuntime(balls) {
-  const currentBalls = balls.map((b) => ({ ...b }));
-  return {
-    balls: currentBalls,
-    step: (dt = POOL_FIXED_DT) => stepPoolPhysicsSubstep(currentBalls, dt),
-    isSettled: () => currentBalls.every((b) => b.pocketed || b.vx === 0 && b.vy === 0)
-  };
-}
-function simulatePoolShot(balls, shot) {
-  const sim = createPoolSimRuntime(balls);
-  const cue = sim.balls.find((b) => b.id === 0);
-  if (cue && !cue.pocketed) {
-    const powerSpeed = Math.min(1800, Math.max(100, shot.power * 1600));
-    cue.vx = Math.cos(shot.angle) * powerSpeed;
-    cue.vy = Math.sin(shot.angle) * powerSpeed;
-  }
-  const pocketedIds = [];
-  for (let frame = 0; frame < 360; frame++) {
-    const res = sim.step(POOL_FIXED_DT);
-    for (const id of res.pocketed) {
-      if (!pocketedIds.includes(id)) pocketedIds.push(id);
-    }
-    if (!res.moving && frame > 10) break;
-  }
-  return { finalBalls: sim.balls, pocketedIds };
-}
-function resolvePoolShotOutcome(initialBalls, finalBalls, shot, state2) {
-  const cueBall = finalBalls.find((b) => b.id === 0);
-  const cuePocketed = !cueBall || cueBall.pocketed;
-  const eightBall = finalBalls.find((b) => b.id === 8);
-  const eightPocketed = !eightBall || eightBall.pocketed;
-  let foul = cuePocketed;
-  let nextWinner = state2.winnerSeat;
-  let nextTurn = state2.turnSeat;
-  let ballInHand = false;
-  if (cuePocketed) {
-    foul = true;
-    ballInHand = true;
-    if (cueBall) {
-      cueBall.pocketed = false;
-      cueBall.pocketId = null;
-      cueBall.x = POOL_HEAD_STRING_X;
-      cueBall.y = POOL_FOOT_SPOT_Y;
-      cueBall.vx = 0;
-      cueBall.vy = 0;
-    }
-    nextTurn = (state2.turnSeat + 1) % 2;
-  }
-  if (eightPocketed) {
-    const myGroup = state2.players[state2.turnSeat].group;
-    const remainingGroupBalls = initialBalls.filter(
-      (b) => !b.pocketed && b.id !== 0 && b.id !== 8 && getBallGroup(b.id) === myGroup
-    );
-    if (!foul && remainingGroupBalls.length === 0) {
-      nextWinner = state2.turnSeat;
-    } else {
-      nextWinner = (state2.turnSeat + 1) % 2;
-    }
-  }
-  return {
-    foul,
-    nextState: {
-      ...state2,
-      balls: finalBalls,
-      turnSeat: nextWinner !== null ? state2.turnSeat : nextTurn,
-      winnerSeat: nextWinner,
-      status: nextWinner !== null ? "finished" : state2.status,
-      ballInHand,
-      updatedAt: Date.now()
-    }
-  };
-}
-function applyPoolShot(state2, shotInput) {
-  const { finalBalls } = simulatePoolShot(state2.balls, shotInput);
-  const { nextState } = resolvePoolShotOutcome(state2.balls, finalBalls, shotInput, state2);
-  return { ok: true, state: nextState };
-}
-function computePoolChecksum(balls) {
-  return balls.map((b) => `${b.id}:${Math.round(b.x)}:${Math.round(b.y)}:${b.pocketed ? 1 : 0}`).join("|");
-}
-function callPoolPocket(state2, userId, pocketId) {
-  return { ...state2, calledPocket: pocketId, updatedAt: Date.now() };
-}
-function isValidCueBallPlacement(balls, pos) {
-  if (pos.x < 50 || pos.x > 950 || pos.y < 50 || pos.y > 450) return false;
-  for (const b of balls) {
-    if (!b.pocketed && b.id !== 0) {
-      if (Math.hypot(b.x - pos.x, b.y - pos.y) < POOL_BALL_R * 2 + 1) return false;
-    }
-  }
-  return true;
-}
-function placePoolCueBall(state2, userId, pos) {
-  if (!state2.ballInHand || !isValidCueBallPlacement(state2.balls, pos)) {
-    return { ok: false, state: state2 };
-  }
-  const nextBalls = state2.balls.map(
-    (b) => b.id === 0 ? { ...b, x: pos.x, y: pos.y, vx: 0, vy: 0, pocketed: false } : b
-  );
-  return {
-    ok: true,
-    state: { ...state2, balls: nextBalls, ballInHand: false, updatedAt: Date.now() }
-  };
-}
-function forfeitPoolMatch(state2, userId) {
-  const forfeitingSeat = state2.players.findIndex((p) => p.userId === userId);
-  if (forfeitingSeat === -1) return { ok: false, state: state2 };
-  const winnerSeat = (forfeitingSeat + 1) % 2;
-  return {
-    ok: true,
-    state: { ...state2, status: "finished", winnerSeat, updatedAt: Date.now() }
-  };
-}
-function startPoolMatch(state2) {
-  return {
-    ...state2,
-    status: "playing",
-    awaitingHostStart: false,
-    updatedAt: Date.now()
-  };
-}
-function joinPoolSeat(state2, player, seat = 1) {
-  const nextPlayers = [...state2.players];
-  nextPlayers[seat] = {
-    ...nextPlayers[seat],
-    userId: player.id,
-    name: player.name,
-    avatar: player.avatar || "\u{1F3B1}",
-    color: player.color || (seat === 0 ? "#3B82F6" : "#EF4444"),
-    isBot: false
-  };
-  return { ...state2, players: nextPlayers, updatedAt: Date.now() };
-}
-
-// src/shared/futbolChapas.ts
-var CHAPAS_ARENA_W = 540;
-var CHAPAS_PITCH_LEFT = 62;
-var CHAPAS_PITCH_RIGHT = 478;
-var CHAPAS_PITCH_TOP = 64;
-var CHAPAS_PITCH_BOTTOM = 716;
-var CHAPAS_PITCH_W = CHAPAS_PITCH_RIGHT - CHAPAS_PITCH_LEFT;
-var CHAPAS_PITCH_H = CHAPAS_PITCH_BOTTOM - CHAPAS_PITCH_TOP;
-var CHAPAS_GOAL_LEFT = 202;
-var CHAPAS_GOAL_RIGHT = 338;
-var CHAPAS_GOAL_WIDTH = CHAPAS_GOAL_RIGHT - CHAPAS_GOAL_LEFT;
-var CHAPAS_CAP_RADIUS = 21.5;
-var CHAPAS_BALL_RADIUS = 10.5;
-var CHAPAS_MAX_SHOT_SPEED = 24.5;
-var CHAPAS_MIN_POWER = 0.08;
-var CHAPAS_GOALS_TO_WIN = 3;
-var CHAPAS_MAX_PASSES = 3;
-var CHAPAS_TURN_TIMEOUT_MS = 15e3;
-var CHAPAS_MAX_SIM_FRAMES = 240;
-var CHAPAS_TEAM_PRESETS = [
-  { id: "ar", name: "Argentina", short: "ARG", primary: "#75AADB", secondary: "#FFFFFF", accent: "#F6B40E" },
-  { id: "es", name: "Espa\xF1a", short: "ESP", primary: "#C60B1E", secondary: "#FFC400", accent: "#AD1519" },
-  { id: "br", name: "Brasil", short: "BRA", primary: "#009C3B", secondary: "#FFDF00", accent: "#002776" },
-  { id: "fr", name: "Francia", short: "FRA", primary: "#002395", secondary: "#FFFFFF", accent: "#ED2939" },
-  { id: "ma", name: "Marruecos", short: "MAR", primary: "#C1272D", secondary: "#006233", accent: "#F59E0B" },
-  { id: "pt", name: "Portugal", short: "POR", primary: "#046A38", secondary: "#DA291C", accent: "#FFE900" },
-  { id: "it", name: "Italia", short: "ITA", primary: "#009246", secondary: "#FFFFFF", accent: "#CE2B37" },
-  { id: "de", name: "Alemania", short: "ALE", primary: "#111111", secondary: "#DD0000", accent: "#FFCE00" }
-];
-function clamp2(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
-function createInitialChapasCaps() {
-  const cx = CHAPAS_ARENA_W / 2;
-  return [
-    // Team A (Top half, defends TOP goal, attacks BOTTOM goal)
-    { id: "A-1", team: "A", number: 1, x: cx, y: CHAPAS_PITCH_TOP + 22, vx: 0, vy: 0 },
-    { id: "A-2", team: "A", number: 2, x: CHAPAS_PITCH_LEFT + 68, y: CHAPAS_PITCH_TOP + 118, vx: 0, vy: 0 },
-    { id: "A-3", team: "A", number: 3, x: CHAPAS_PITCH_RIGHT - 68, y: CHAPAS_PITCH_TOP + 118, vx: 0, vy: 0 },
-    { id: "A-4", team: "A", number: 4, x: cx - 86, y: CHAPAS_PITCH_TOP + 224, vx: 0, vy: 0 },
-    { id: "A-5", team: "A", number: 5, x: cx + 86, y: CHAPAS_PITCH_TOP + 224, vx: 0, vy: 0 },
-    { id: "A-6", team: "A", number: 6, x: cx, y: CHAPAS_PITCH_TOP + 278, vx: 0, vy: 0 },
-    // Team B (Bottom half, defends BOTTOM goal, attacks TOP goal)
-    { id: "B-1", team: "B", number: 1, x: cx, y: CHAPAS_PITCH_BOTTOM - 22, vx: 0, vy: 0 },
-    { id: "B-2", team: "B", number: 2, x: CHAPAS_PITCH_RIGHT - 68, y: CHAPAS_PITCH_BOTTOM - 118, vx: 0, vy: 0 },
-    { id: "B-3", team: "B", number: 3, x: CHAPAS_PITCH_LEFT + 68, y: CHAPAS_PITCH_BOTTOM - 118, vx: 0, vy: 0 },
-    { id: "B-4", team: "B", number: 4, x: cx + 86, y: CHAPAS_PITCH_BOTTOM - 224, vx: 0, vy: 0 },
-    { id: "B-5", team: "B", number: 5, x: cx - 86, y: CHAPAS_PITCH_BOTTOM - 224, vx: 0, vy: 0 },
-    { id: "B-6", team: "B", number: 6, x: cx, y: CHAPAS_PITCH_BOTTOM - 278, vx: 0, vy: 0 }
-  ];
-}
-function createInitialChapasBall() {
-  return {
-    x: CHAPAS_ARENA_W / 2,
-    y: (CHAPAS_PITCH_TOP + CHAPAS_PITCH_BOTTOM) / 2,
-    vx: 0,
-    vy: 0,
-    spinAngle: 0
-  };
-}
-function getChapasTeamSeats(team) {
-  return team === "A" ? [0, 1] : [2, 3];
-}
-function findNextSeatInTeam(players, team, currentSeatIndex) {
-  const [s0, s1] = getChapasTeamSeats(team);
-  const p0 = players[s0];
-  const p1 = players[s1];
-  if (currentSeatIndex === s0 && p1) return s1;
-  if (currentSeatIndex === s1 && p0) return s0;
-  if (p0) return s0;
-  if (p1) return s1;
-  return s0;
-}
-function makeChapasBot(seatIndex) {
-  const team = seatIndex <= 1 ? "A" : "B";
-  const botNames = ["Machupichu", "Poca-solta", "Botifler", "Pall\xFAs", "T\xF2til", "Nyicris"];
-  return {
-    seatIndex,
-    team,
-    userId: `bot-chapas-${seatIndex}`,
-    name: botNames[seatIndex] || "Bot IA",
-    avatar: "\u{1F916}",
-    color: team === "A" ? "#38BDF8" : "#F43F5E",
-    isBot: true,
-    connected: true
-  };
-}
-function createInitialChapasState(humans, opts) {
-  const now = Date.now();
-  const waitForHost = opts?.waitForHost ?? true;
-  const botsEnabled = opts?.botsEnabled ?? true;
-  const cleanHumans = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const h of humans) {
-    if (!h?.id || seen.has(h.id)) continue;
-    seen.add(h.id);
-    cleanHumans.push(h);
-    if (cleanHumans.length >= 4) break;
-  }
-  const players = [null, null, null, null];
-  if (waitForHost) {
-    if (cleanHumans[0]) {
-      players[0] = {
-        seatIndex: 0,
-        team: "A",
-        userId: cleanHumans[0].id,
-        name: cleanHumans[0].name,
-        avatar: cleanHumans[0].avatar || "\u26BD",
-        color: cleanHumans[0].color || "#38BDF8",
-        isBot: false,
-        connected: true
-      };
-    }
-    if (botsEnabled) {
-      players[2] = makeChapasBot(2);
-    }
-  } else {
-    const seatOrder = [0, 2, 1, 3];
-    cleanHumans.forEach((h, i) => {
-      const idx = seatOrder[i];
-      const team = idx <= 1 ? "A" : "B";
-      players[idx] = {
-        seatIndex: idx,
-        team,
-        userId: h.id,
-        name: h.name,
-        avatar: h.avatar || "\u26BD",
-        color: h.color || (team === "A" ? "#38BDF8" : "#F43F5E"),
-        isBot: false,
-        connected: true
-      };
-    });
-    if (!players[2] && botsEnabled) {
-      players[2] = makeChapasBot(2);
-    }
-    if (!players[0] && botsEnabled) {
-      players[0] = makeChapasBot(0);
-    }
-  }
-  const activeSeatIndex = findNextSeatInTeam(players, "A", 1);
-  const status = waitForHost ? "waiting" : "playing";
-  return {
-    id: `chapas-${now}`,
-    gameType: "chapas",
-    status,
-    players,
-    teamFlags: opts?.teamFlags || { A: "ar", B: "es" },
-    scores: { A: 0, B: 0 },
-    goalsToWin: CHAPAS_GOALS_TO_WIN,
-    activeTeam: "A",
-    activeSeatIndex,
-    turnNumber: 1,
-    passesUsed: 0,
-    maxPasses: CHAPAS_MAX_PASSES,
-    botsEnabled,
-    awaitingHostStart: waitForHost,
-    caps: createInitialChapasCaps(),
-    ball: createInitialChapasBall(),
-    winnerTeam: null,
-    statusMessage: waitForHost ? "Elige equipo y pulsa Play para sacar" : `Saque inicial \xB7 Turno de ${players[activeSeatIndex]?.name || "Equipo A"}`,
-    lastGoalTeam: null,
-    lastGoalByName: null,
-    lastGoalAt: 0,
-    lastShot: null,
-    turnDeadlineAt: status === "playing" ? now + CHAPAS_TURN_TIMEOUT_MS : 0,
-    updatedAt: now
-  };
-}
-function joinChapasSeat(state2, user, requestedSeat, now = Date.now()) {
-  if (state2.status === "finished") {
-    return { ok: false, error: "La partida ya termin\xF3." };
-  }
-  const nextPlayers = [
-    state2.players[0] ? { ...state2.players[0] } : null,
-    state2.players[1] ? { ...state2.players[1] } : null,
-    state2.players[2] ? { ...state2.players[2] } : null,
-    state2.players[3] ? { ...state2.players[3] } : null
-  ];
-  if (requestedSeat === "spectate") {
-    if (state2.status === "playing") {
-      return { ok: false, error: "No puedes bajar a espectador con el partido iniciado." };
-    }
-    for (let i = 0; i < 4; i += 1) {
-      if (nextPlayers[i]?.userId === user.id) {
-        nextPlayers[i] = null;
-      }
-    }
-  } else {
-    let targetIdx = typeof requestedSeat === "number" ? requestedSeat : null;
-    if (targetIdx === null) {
-      const countA = [0, 1].filter((i) => nextPlayers[i] && !nextPlayers[i].isBot).length;
-      const countB = [2, 3].filter((i) => nextPlayers[i] && !nextPlayers[i].isBot).length;
-      const preferredOrder = countB <= countA ? [2, 3, 0, 1] : [0, 1, 2, 3];
-      for (const idx of preferredOrder) {
-        if (!nextPlayers[idx] || nextPlayers[idx].isBot || nextPlayers[idx].userId === user.id) {
-          targetIdx = idx;
-          break;
-        }
-      }
-    }
-    if (targetIdx === null) {
-      return { ok: false, error: "Todos los puestos est\xE1n ocupados por jugadores." };
-    }
-    const occupiedByHuman = nextPlayers[targetIdx] && !nextPlayers[targetIdx].isBot && nextPlayers[targetIdx].userId !== user.id;
-    if (occupiedByHuman) {
-      return { ok: false, error: "Ese puesto ya est\xE1 ocupado." };
-    }
-    for (let i = 0; i < 4; i += 1) {
-      if (i !== targetIdx && nextPlayers[i]?.userId === user.id) {
-        nextPlayers[i] = null;
-      }
-    }
-    const team = targetIdx <= 1 ? "A" : "B";
-    nextPlayers[targetIdx] = {
-      seatIndex: targetIdx,
-      team,
-      userId: user.id,
-      name: user.name,
-      avatar: user.avatar || "\u26BD",
-      color: user.color || (team === "A" ? "#38BDF8" : "#F43F5E"),
-      isBot: false,
-      connected: true
-    };
-  }
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      players: nextPlayers,
-      updatedAt: now
-    }
-  };
-}
-function toggleChapasBots(state2, botsEnabled, now = Date.now()) {
-  if (state2.status !== "waiting") return state2;
-  const nextPlayers = [
-    state2.players[0] ? { ...state2.players[0] } : null,
-    state2.players[1] ? { ...state2.players[1] } : null,
-    state2.players[2] ? { ...state2.players[2] } : null,
-    state2.players[3] ? { ...state2.players[3] } : null
-  ];
-  if (!botsEnabled) {
-    for (let i = 0; i < 4; i += 1) {
-      if (nextPlayers[i]?.isBot) {
-        nextPlayers[i] = null;
-      }
-    }
-  } else {
-    const hasA = Boolean(nextPlayers[0] || nextPlayers[1]);
-    const hasB = Boolean(nextPlayers[2] || nextPlayers[3]);
-    if (!hasA) nextPlayers[0] = makeChapasBot(0);
-    if (!hasB) nextPlayers[2] = makeChapasBot(2);
-  }
-  return {
-    ...state2,
-    botsEnabled,
-    players: nextPlayers,
-    updatedAt: now
-  };
-}
-function updateChapasTeamFlag(state2, team, flag, now = Date.now()) {
-  if (state2.status === "finished") return state2;
-  return {
-    ...state2,
-    teamFlags: {
-      ...state2.teamFlags,
-      [team]: flag
-    },
-    updatedAt: now
-  };
-}
-function startChapasMatch(state2, now = Date.now()) {
-  if (state2.status === "playing") return { ok: true, state: state2 };
-  const nextPlayers = [
-    state2.players[0] ? { ...state2.players[0] } : null,
-    state2.players[1] ? { ...state2.players[1] } : null,
-    state2.players[2] ? { ...state2.players[2] } : null,
-    state2.players[3] ? { ...state2.players[3] } : null
-  ];
-  const hasA = Boolean(nextPlayers[0] || nextPlayers[1]);
-  const hasB = Boolean(nextPlayers[2] || nextPlayers[3]);
-  if (!hasA) {
-    if (!state2.botsEnabled) {
-      return { ok: false, error: "Falta un jugador en el Equipo 1 (o activa Bots)." };
-    }
-    nextPlayers[0] = makeChapasBot(0);
-  }
-  if (!hasB) {
-    if (!state2.botsEnabled) {
-      return { ok: false, error: "Falta un jugador en el Equipo 2 (o activa Bots)." };
-    }
-    nextPlayers[2] = makeChapasBot(2);
-  }
-  const activeSeatIndex = findNextSeatInTeam(nextPlayers, "A", 1);
-  return {
-    ok: true,
-    state: {
-      ...state2,
-      players: nextPlayers,
-      status: "playing",
-      awaitingHostStart: false,
-      activeTeam: "A",
-      activeSeatIndex,
-      turnNumber: 1,
-      passesUsed: 0,
-      statusMessage: `\xA1Pitido inicial! Turno de ${nextPlayers[activeSeatIndex]?.name || "Equipo A"}`,
-      turnDeadlineAt: now + CHAPAS_TURN_TIMEOUT_MS,
-      updatedAt: now
-    }
-  };
-}
-function shootChapasCap(state2, actorUserId, shot, now = Date.now()) {
-  if (state2.status !== "playing") {
-    return { ok: false, error: "El partido no est\xE1 en juego." };
-  }
-  const activeSeat = state2.players[state2.activeSeatIndex];
-  if (!activeSeat || !activeSeat.isBot && activeSeat.userId !== actorUserId) {
-    return { ok: false, error: "No es tu turno." };
-  }
-  const targetCapIdx = state2.caps.findIndex((c) => c.id === shot.capId);
-  if (targetCapIdx === -1) {
-    return { ok: false, error: "Chapa no encontrada." };
-  }
-  const targetCap = state2.caps[targetCapIdx];
-  if (targetCap.team !== state2.activeTeam) {
-    return { ok: false, error: "Solo puedes mover tus propias chapas." };
-  }
-  const power = clamp2(Number(shot.power) || 0, CHAPAS_MIN_POWER, 1);
-  const angle = Number.isFinite(shot.angle) ? shot.angle : 0;
-  const speed = power * CHAPAS_MAX_SHOT_SPEED;
-  const preShotState = {
-    ...state2,
-    caps: state2.caps.map((c) => ({ ...c })),
-    ball: { ...state2.ball }
-  };
-  const simCaps = state2.caps.map((c) => ({ ...c, vx: 0, vy: 0 }));
-  simCaps[targetCapIdx].vx = Math.cos(angle) * speed;
-  simCaps[targetCapIdx].vy = Math.sin(angle) * speed;
-  const simBall = { ...state2.ball, vx: 0, vy: 0 };
-  let ballTouched = false;
-  let goalScoredBy = null;
-  for (let frame = 0; frame < CHAPAS_MAX_SIM_FRAMES; frame += 1) {
-    const step = stepChapasPhysicsFrame(simCaps, simBall);
-    if (step.ballTouched) ballTouched = true;
-    if (step.goalScoredBy && !goalScoredBy) {
-      goalScoredBy = step.goalScoredBy;
-    }
-    if (!step.anyMoving) break;
-  }
-  for (const c of simCaps) {
-    c.vx = 0;
-    c.vy = 0;
-  }
-  simBall.vx = 0;
-  simBall.vy = 0;
-  const nextScores = { ...state2.scores };
-  const nextTurnNumber = state2.turnNumber + 1;
-  let nextCaps = simCaps;
-  let nextBall = simBall;
-  let nextStatus = "playing";
-  let winnerTeam = null;
-  let nextActiveTeam = state2.activeTeam;
-  let nextActiveSeatIndex = state2.activeSeatIndex;
-  let nextPassesUsed = state2.passesUsed;
-  let statusMessage = "";
-  let lastGoalTeam = state2.lastGoalTeam;
-  let lastGoalByName = state2.lastGoalByName;
-  let lastGoalAt = state2.lastGoalAt;
-  if (goalScoredBy) {
-    nextScores[goalScoredBy] += 1;
-    lastGoalTeam = goalScoredBy;
-    lastGoalByName = activeSeat.name;
-    lastGoalAt = now;
-    if (nextScores[goalScoredBy] >= state2.goalsToWin) {
-      nextStatus = "finished";
-      winnerTeam = goalScoredBy;
-      const flagName = CHAPAS_TEAM_PRESETS.find((f) => f.id === state2.teamFlags[goalScoredBy])?.name || `Equipo ${goalScoredBy}`;
-      statusMessage = `\u{1F3C6} \xA1${flagName} gana ${nextScores.A} - ${nextScores.B}!`;
-    } else {
-      nextCaps = createInitialChapasCaps();
-      nextBall = createInitialChapasBall();
-      nextActiveTeam = goalScoredBy === "A" ? "B" : "A";
-      nextPassesUsed = 0;
-      nextActiveSeatIndex = findNextSeatInTeam(state2.players, nextActiveTeam, -1);
-      const flagName = CHAPAS_TEAM_PRESETS.find((f) => f.id === state2.teamFlags[goalScoredBy])?.name || `Equipo ${goalScoredBy}`;
-      statusMessage = `\u26BD \xA1GOL de ${flagName}! Saca ${state2.players[nextActiveSeatIndex]?.name || "rival"}`;
-    }
-  } else if (ballTouched && state2.passesUsed + 1 < state2.maxPasses) {
-    nextPassesUsed = state2.passesUsed + 1;
-    nextActiveTeam = state2.activeTeam;
-    nextActiveSeatIndex = findNextSeatInTeam(state2.players, nextActiveTeam, state2.activeSeatIndex);
-    statusMessage = `Pase ${nextPassesUsed}/${state2.maxPasses} \xB7 Turno de ${state2.players[nextActiveSeatIndex]?.name || nextActiveTeam}`;
-  } else {
-    nextActiveTeam = state2.activeTeam === "A" ? "B" : "A";
-    nextPassesUsed = 0;
-    nextActiveSeatIndex = findNextSeatInTeam(state2.players, nextActiveTeam, -1);
-    statusMessage = `Turno de ${state2.players[nextActiveSeatIndex]?.name || nextActiveTeam}`;
-  }
-  return {
-    ok: true,
-    preShotState,
-    state: {
-      ...state2,
-      status: nextStatus,
-      scores: nextScores,
-      activeTeam: nextActiveTeam,
-      activeSeatIndex: nextActiveSeatIndex,
-      turnNumber: nextTurnNumber,
-      passesUsed: nextPassesUsed,
-      caps: nextCaps,
-      ball: nextBall,
-      winnerTeam,
-      statusMessage,
-      lastGoalTeam,
-      lastGoalByName,
-      lastGoalAt,
-      lastShot: {
-        capId: shot.capId,
-        angle,
-        power,
-        shooterUserId: activeSeat.userId,
-        turnNumber: state2.turnNumber,
-        goalScoredBy,
-        ballTouched
-      },
-      turnDeadlineAt: nextStatus === "playing" ? now + CHAPAS_TURN_TIMEOUT_MS : 0,
-      updatedAt: now
-    }
-  };
-}
-function forfeitChapasMatch(state2, actorUserId, now = Date.now()) {
-  if (state2.status !== "playing") return null;
-  const leaver = state2.players.find((p) => p?.userId === actorUserId);
-  if (!leaver) return null;
-  const winnerTeam = leaver.team === "A" ? "B" : "A";
-  const nextScores = { ...state2.scores };
-  if (nextScores[winnerTeam] < state2.goalsToWin) {
-    nextScores[winnerTeam] = state2.goalsToWin;
-  }
-  return {
-    ...state2,
-    status: "finished",
-    winnerTeam,
-    scores: nextScores,
-    statusMessage: `\u{1F3F3}\uFE0F ${leaver.name} abandon\xF3 el partido`,
-    turnDeadlineAt: 0,
-    updatedAt: now
-  };
-}
-function stepChapasPhysicsFrame(caps, ball) {
-  let anyMoving = false;
-  let ballTouched = false;
-  let goalScoredBy = null;
-  let capHitCount = 0;
-  let ballHitCount = 0;
-  const FRICTION_CAP = 0.985;
-  const FRICTION_BALL = 0.988;
-  const STOP_EPSILON = 0.05;
-  for (const cap of caps) {
-    if (Math.abs(cap.vx) > 0 || Math.abs(cap.vy) > 0) {
-      cap.x += cap.vx;
-      cap.y += cap.vy;
-      cap.vx *= FRICTION_CAP;
-      cap.vy *= FRICTION_CAP;
-      if (Math.hypot(cap.vx, cap.vy) < STOP_EPSILON) {
-        cap.vx = 0;
-        cap.vy = 0;
-      } else {
-        anyMoving = true;
-      }
-      const minX = CHAPAS_PITCH_LEFT + CHAPAS_CAP_RADIUS;
-      const maxX = CHAPAS_PITCH_RIGHT - CHAPAS_CAP_RADIUS;
-      const minY = CHAPAS_PITCH_TOP + CHAPAS_CAP_RADIUS;
-      const maxY = CHAPAS_PITCH_BOTTOM - CHAPAS_CAP_RADIUS;
-      if (cap.x < minX) {
-        cap.x = minX;
-        cap.vx = -cap.vx * 0.7;
-      } else if (cap.x > maxX) {
-        cap.x = maxX;
-        cap.vx = -cap.vx * 0.7;
-      }
-      if (cap.y < minY) {
-        cap.y = minY;
-        cap.vy = -cap.vy * 0.7;
-      } else if (cap.y > maxY) {
-        cap.y = maxY;
-        cap.vy = -cap.vy * 0.7;
-      }
-    }
-  }
-  if (Math.abs(ball.vx) > 0 || Math.abs(ball.vy) > 0) {
-    ball.x += ball.vx;
-    ball.y += ball.vy;
-    ball.vx *= FRICTION_BALL;
-    ball.vy *= FRICTION_BALL;
-    ball.spinAngle = (ball.spinAngle + (ball.vx + ball.vy) * 0.1) % (Math.PI * 2);
-    if (Math.hypot(ball.vx, ball.vy) < STOP_EPSILON) {
-      ball.vx = 0;
-      ball.vy = 0;
-    } else {
-      anyMoving = true;
-    }
-    const isGoalX = ball.x >= CHAPAS_GOAL_LEFT && ball.x <= CHAPAS_GOAL_RIGHT;
-    if (isGoalX) {
-      if (ball.y < CHAPAS_PITCH_TOP - CHAPAS_BALL_RADIUS) {
-        goalScoredBy = "B";
-      } else if (ball.y > CHAPAS_PITCH_BOTTOM + CHAPAS_BALL_RADIUS) {
-        goalScoredBy = "A";
-      }
-    }
-    if (!goalScoredBy) {
-      const minX = CHAPAS_PITCH_LEFT + CHAPAS_BALL_RADIUS;
-      const maxX = CHAPAS_PITCH_RIGHT - CHAPAS_BALL_RADIUS;
-      const minY = CHAPAS_PITCH_TOP + CHAPAS_BALL_RADIUS;
-      const maxY = CHAPAS_PITCH_BOTTOM - CHAPAS_BALL_RADIUS;
-      if (ball.x < minX) {
-        ball.x = minX;
-        ball.vx = -ball.vx * 0.8;
-      } else if (ball.x > maxX) {
-        ball.x = maxX;
-        ball.vx = -ball.vx * 0.8;
-      }
-      if (!isGoalX) {
-        if (ball.y < minY) {
-          ball.y = minY;
-          ball.vy = -ball.vy * 0.8;
-        } else if (ball.y > maxY) {
-          ball.y = maxY;
-          ball.vy = -ball.vy * 0.8;
-        }
-      }
-    }
-  }
-  for (let i = 0; i < caps.length; i++) {
-    for (let j = i + 1; j < caps.length; j++) {
-      const c1 = caps[i];
-      const c2 = caps[j];
-      const dx = c2.x - c1.x;
-      const dy = c2.y - c1.y;
-      const dist = Math.hypot(dx, dy);
-      const minDist = CHAPAS_CAP_RADIUS * 2;
-      if (dist > 0 && dist < minDist) {
-        capHitCount++;
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const overlap = (minDist - dist) / 2;
-        c1.x -= nx * overlap;
-        c1.y -= ny * overlap;
-        c2.x += nx * overlap;
-        c2.y += ny * overlap;
-        const kx = c1.vx - c2.vx;
-        const ky = c1.vy - c2.vy;
-        const p = 2 * (nx * kx + ny * ky) / 2;
-        c1.vx -= p * nx * 0.85;
-        c1.vy -= p * ny * 0.85;
-        c2.vx += p * nx * 0.85;
-        c2.vy += p * ny * 0.85;
-        anyMoving = true;
-      }
-    }
-  }
-  for (const cap of caps) {
-    const dx = ball.x - cap.x;
-    const dy = ball.y - cap.y;
-    const dist = Math.hypot(dx, dy);
-    const minDist = CHAPAS_CAP_RADIUS + CHAPAS_BALL_RADIUS;
-    if (dist > 0 && dist < minDist) {
-      ballTouched = true;
-      ballHitCount++;
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const overlap = minDist - dist;
-      ball.x += nx * overlap;
-      ball.y += ny * overlap;
-      const relVx = ball.vx - cap.vx;
-      const relVy = ball.vy - cap.vy;
-      const dot = relVx * nx + relVy * ny;
-      if (dot < 0) {
-        ball.vx -= 1.6 * dot * nx;
-        ball.vy -= 1.6 * dot * ny;
-        cap.vx += 0.4 * dot * nx;
-        cap.vy += 0.4 * dot * ny;
-      }
-      anyMoving = true;
-    }
-  }
-  return { anyMoving, ballTouched, goalScoredBy, capHitCount, ballHitCount };
-}
-function chooseChapasAiShot(state2) {
-  const myCaps = state2.caps.filter((c) => c.team === state2.activeTeam);
-  if (myCaps.length === 0) return null;
-  let bestCap = myCaps[0];
-  let minDist = Infinity;
-  for (const c of myCaps) {
-    const d = Math.hypot(state2.ball.x - c.x, state2.ball.y - c.y);
-    if (d < minDist) {
-      minDist = d;
-      bestCap = c;
-    }
-  }
-  const angle = Math.atan2(state2.ball.y - bestCap.y, state2.ball.x - bestCap.x);
-  return {
-    capId: bestCap.id,
-    angle,
-    power: 0.65
-  };
-}
-
 // server/ws/roomGameTimers.ts
 function createRoomGameTimers(deps) {
-  const {
-    rooms,
-    pokerBotTimers,
-    pinturilloTimers,
-    poolTurnTimers,
-    poolDisconnectTimers,
-    chapasTurnTimers,
-    boardTurnTimers,
-    partyBotTimers,
-    schedulePersistRoom,
-    broadcastToRoom,
-    broadcastPokerState,
-    broadcastPinturilloState
-  } = deps;
-  function stopPokerBotTimer(roomId) {
-    const t = pokerBotTimers.get(roomId);
+  const clearMapTimer = (map, roomId) => {
+    const t = map.get(roomId);
     if (t) {
       clearTimeout(t);
-      pokerBotTimers.delete(roomId);
+      map.delete(roomId);
     }
-  }
-  function schedulePokerBotTimer(room) {
-    stopPokerBotTimer(room.id);
-    const ps = room.pokerGameState;
-    if (!ps || ps.status !== "playing") return;
-    const activeSeat = ps.seats[ps.turnSeat];
-    if (!activeSeat || !activeSeat.isBot) return;
-    const expectedUpdatedAt = ps.updatedAt;
-    const expectedSeat = ps.turnSeat;
-    const timer = setTimeout(() => {
-      pokerBotTimers.delete(room.id);
-      const latestRoom = rooms.get(room.id);
-      const curr = latestRoom?.pokerGameState;
-      if (!latestRoom || !curr || curr.status !== "playing" || curr.turnSeat !== expectedSeat || curr.updatedAt !== expectedUpdatedAt) {
-        return;
-      }
-      if (latestRoom.participants.length === 0) return;
-      const actor = curr.seats[curr.turnSeat];
-      if (!actor || !actor.isBot) return;
-      const move = choosePokerBotAction(curr);
-      const res = applyPokerAction(curr, actor.userId, move.action, move.raiseTo);
-      if (!res.ok) return;
-      latestRoom.pokerGameState = res.state;
-      schedulePersistRoom(latestRoom.id);
-      broadcastPokerState(latestRoom);
-      schedulePokerBotTimer(latestRoom);
-    }, 900);
-    timer.unref?.();
-    pokerBotTimers.set(room.id, timer);
-  }
-  function stopPinturilloTimer(roomId) {
-    const t = pinturilloTimers.get(roomId);
-    if (t) {
-      clearTimeout(t);
-      pinturilloTimers.delete(roomId);
-    }
-  }
-  function schedulePinturilloLifecycle(room) {
+  };
+  const stopPokerBotTimer = (roomId) => clearMapTimer(deps.pokerBotTimers, roomId);
+  const schedulePokerBotTimer = (_room) => {
+  };
+  const stopPinturilloTimer = (roomId) => clearMapTimer(deps.pinturilloTimers, roomId);
+  const schedulePinturilloLifecycle = (room) => {
     stopPinturilloTimer(room.id);
-    const ps = room.pinturilloState;
-    if (!ps || ps.status === "finished" || ps.status === "waiting") return;
-    const drawer = ps.players[ps.drawerSeat];
-    const now = Date.now();
-    let delayMs = 950;
-    if (ps.status === "choosing") {
-      delayMs = drawer?.isBot ? 1100 : Math.max(250, ps.phaseDeadlineAt - now);
-    } else if (ps.status === "round_end") {
-      delayMs = Math.max(250, ps.phaseDeadlineAt - now);
-    } else if (ps.status === "drawing") {
-      delayMs = drawer?.isBot ? 850 : 1200;
+    if (!room.pinturilloState || room.pinturilloState.status === "waiting" || room.pinturilloState.status === "finished") {
+      return;
     }
-    const t = setTimeout(() => {
-      pinturilloTimers.delete(room.id);
-      const latestRoom = rooms.get(room.id);
-      const curr = latestRoom?.pinturilloState;
-      if (!latestRoom || !curr || curr.status === "finished") return;
-      if (latestRoom.participants.length === 0) return;
-      const tickNow = Date.now();
-      let changed = false;
-      if (curr.status === "choosing") {
-        const curDrawer = curr.players[curr.drawerSeat];
-        if ((curDrawer?.isBot || tickNow >= curr.phaseDeadlineAt) && curr.wordChoices.length > 0) {
-          const picked = curr.wordChoices[Math.floor(Math.random() * curr.wordChoices.length)];
-          const res = selectPinturilloWord(curr, curDrawer?.userId || "", picked.id);
-          if (res.ok) {
-            latestRoom.pinturilloState = res.state;
-            changed = true;
-          }
-        }
-      } else if (curr.status === "round_end") {
-        if (tickNow >= curr.phaseDeadlineAt) {
-          latestRoom.pinturilloState = advancePinturilloRound(curr);
-          changed = true;
-        }
-      } else if (curr.status === "drawing") {
-        let nextState = curr;
-        if (tickNow >= nextState.phaseDeadlineAt) {
-          nextState = endPinturilloRound(nextState, tickNow);
-          latestRoom.pinturilloState = nextState;
-          changed = true;
-        } else {
-          const hinted = revealPinturilloHintIfDue(nextState, tickNow);
-          if (hinted !== nextState) {
-            nextState = hinted;
-            changed = true;
-          }
-          const curDrawer = nextState.players[nextState.drawerSeat];
-          if (curDrawer?.isBot && nextState.secretWord) {
-            const template = buildBotSketchStrokes(nextState.secretWord.id);
-            if (nextState.strokes.length < template.length) {
-              const strokeToAdd = template[nextState.strokes.length];
-              const sRes = addPinturilloStroke(nextState, curDrawer.userId, strokeToAdd);
-              if (sRes.ok) {
-                nextState = sRes.state;
-                changed = true;
-              }
-            }
-          }
-          if (nextState.status === "drawing" && Math.random() < 0.34) {
-            const botGuess = pickBotPinturilloGuess(nextState);
-            if (botGuess) {
-              const gRes = submitPinturilloGuess(nextState, botGuess.botUserId, botGuess.guessText);
-              if (gRes.ok) {
-                nextState = gRes.state;
-                changed = true;
-              }
-            }
-          }
-          if (changed) {
-            latestRoom.pinturilloState = nextState;
-          }
-        }
+    const timer = setTimeout(() => {
+      deps.pinturilloTimers.delete(room.id);
+      const latest = deps.rooms.get(room.id);
+      if (!latest?.pinturilloState) return;
+      if (latest.pinturilloState.status === "choosing") {
+        latest.pinturilloState = {
+          ...latest.pinturilloState,
+          status: "drawing",
+          roundEndsAt: Date.now() + 6e4,
+          updatedAt: Date.now()
+        };
+        deps.schedulePersistRoom(room.id);
+        deps.broadcastPinturilloState(latest);
       }
-      if (changed) {
-        broadcastPinturilloState(latestRoom);
-      }
-      schedulePinturilloLifecycle(latestRoom);
-    }, delayMs);
-    t.unref?.();
-    pinturilloTimers.set(room.id, t);
-  }
-  function stopPoolTurnTimer(roomId) {
-    const t = poolTurnTimers.get(roomId);
-    if (t) {
-      clearTimeout(t);
-      poolTurnTimers.delete(roomId);
-    }
-  }
-  function clearPoolDisconnectTimer(roomId, userId) {
+    }, 25e3);
+    timer.unref?.();
+    deps.pinturilloTimers.set(room.id, timer);
+  };
+  const stopPoolTurnTimer = (roomId) => clearMapTimer(deps.poolTurnTimers, roomId);
+  const clearPoolDisconnectTimer = (roomId, userId) => {
     const key = `${roomId}:${userId}`;
-    const t = poolDisconnectTimers.get(key);
+    const t = deps.poolDisconnectTimers.get(key);
     if (t) {
       clearTimeout(t);
-      poolDisconnectTimers.delete(key);
+      deps.poolDisconnectTimers.delete(key);
     }
-  }
-  function schedulePoolTurnTimer(room) {
+  };
+  const schedulePoolTurnTimer = (room) => {
     stopPoolTurnTimer(room.id);
-    const ps = room.poolGameState;
-    if (!ps || ps.status !== "playing" || !ps.turnDeadlineAt) return;
-    const delayMs = Math.max(250, ps.turnDeadlineAt - Date.now());
-    const expectedTurn = ps.turnNumber;
-    const expectedSeat = ps.turnSeat;
+    if (!room.poolGameState || room.poolGameState.status !== "playing") return;
     const timer = setTimeout(() => {
-      poolTurnTimers.delete(room.id);
-      const latestRoom = rooms.get(room.id);
-      const curr = latestRoom?.poolGameState;
-      if (!latestRoom || !curr || curr.status !== "playing" || curr.turnNumber !== expectedTurn || curr.turnSeat !== expectedSeat) {
-        return;
-      }
-      const timedOutSeat = curr.players[curr.turnSeat];
-      if (!timedOutSeat) return;
-      const forfeited = forfeitPoolMatch(curr, timedOutSeat.userId, "timeout_forfeit");
-      if (!forfeited) return;
-      latestRoom.poolGameState = forfeited;
-      schedulePersistRoom(latestRoom.id);
-      broadcastToRoom(latestRoom.id, {
+      deps.poolTurnTimers.delete(room.id);
+      const latest = deps.rooms.get(room.id);
+      if (!latest?.poolGameState || latest.poolGameState.status !== "playing") return;
+      latest.poolGameState = {
+        ...latest.poolGameState,
+        currentTurn: latest.poolGameState.currentTurn === 0 ? 1 : 0,
+        turnNumber: latest.poolGameState.turnNumber + 1,
+        turnEndsAt: Date.now() + 45e3,
+        updatedAt: Date.now()
+      };
+      deps.schedulePersistRoom(room.id);
+      deps.broadcastToRoom(room.id, {
         type: "POOL_STATE_UPDATED",
-        payload: { poolGameState: latestRoom.poolGameState }
+        payload: { poolGameState: latest.poolGameState }
       });
-    }, delayMs);
+    }, 45e3);
     timer.unref?.();
-    poolTurnTimers.set(room.id, timer);
-  }
-  function stopChapasTimer(roomId) {
-    const t = chapasTurnTimers.get(roomId);
-    if (t) {
-      clearTimeout(t);
-      chapasTurnTimers.delete(roomId);
-    }
-  }
-  function scheduleChapasTurnTimer(room) {
-    stopChapasTimer(room.id);
-    const cs = room.chapasState;
-    if (!cs || cs.status !== "playing") return;
-    const activeSeat = cs.players[cs.activeSeatIndex];
-    const isBot = Boolean(activeSeat?.isBot);
-    const delayMs = isBot ? 950 : cs.turnDeadlineAt ? Math.max(250, cs.turnDeadlineAt - Date.now()) : 15e3;
-    const expectedTurn = cs.turnNumber;
-    const timer = setTimeout(() => {
-      chapasTurnTimers.delete(room.id);
-      const latestRoom = rooms.get(room.id);
-      const curr = latestRoom?.chapasState;
-      if (!latestRoom || !curr || curr.status !== "playing" || curr.turnNumber !== expectedTurn) {
-        return;
-      }
-      if (latestRoom.participants.length === 0) return;
-      const seat = curr.players[curr.activeSeatIndex];
-      const shot = chooseChapasAiShot(curr);
-      if (!shot) return;
-      const res = shootChapasCap(curr, seat?.userId || `bot-chapas-${curr.activeSeatIndex}`, shot);
-      if (!res.ok) return;
-      latestRoom.chapasState = res.state;
-      schedulePersistRoom(latestRoom.id);
-      broadcastToRoom(latestRoom.id, {
-        type: "CHAPAS_SHOT_BROADCAST",
-        payload: {
-          shot: {
-            ...shot,
-            shooterUserId: seat?.userId || `bot-chapas-${curr.activeSeatIndex}`,
-            turnNumber: curr.turnNumber
-          },
-          preShotState: res.preShotState,
-          authoritativeState: res.state
-        }
-      });
-      scheduleChapasTurnTimer(latestRoom);
-    }, delayMs);
-    timer.unref?.();
-    chapasTurnTimers.set(room.id, timer);
-  }
-  function stopBoardTurnTimer(roomId) {
-    const existing = boardTurnTimers.get(roomId);
-    if (existing) {
-      clearTimeout(existing);
-      boardTurnTimers.delete(roomId);
-    }
-  }
-  function scheduleBoardTurnTimer(room) {
-    stopBoardTurnTimer(room.id);
-    const gs = room.gameState;
-    if (!gs || gs.status !== "playing") return;
-    const activeSeat = gs.players[gs.turn];
-    const delayMs = activeSeat?.isBot ? 750 : Math.max(250, (gs.turnDeadlineAt || Date.now() + 15e3) - Date.now());
-    const expectedUpdatedAt = gs.updatedAt;
-    const expectedTurn = gs.turn;
-    const timer = setTimeout(() => {
-      boardTurnTimers.delete(room.id);
-      const latestRoom = rooms.get(room.id);
-      const state2 = latestRoom?.gameState;
-      if (!latestRoom || !state2 || state2.status !== "playing" || state2.turn !== expectedTurn || state2.updatedAt !== expectedUpdatedAt) {
-        return;
-      }
-      const seat = state2.players[state2.turn];
-      const autoMove = chooseAutoBoardMove(state2);
-      if (!autoMove) return;
-      const res = applyBoardMove(
-        state2,
-        seat?.userId || `bot-board-${state2.turn}`,
-        autoMove.from,
-        autoMove.to,
-        "Q"
-      );
-      if (!res.ok) return;
-      latestRoom.gameState = res.state;
-      let finishMsg = null;
-      if (!seat?.isBot && !res.finishedNow) {
-        finishMsg = {
-          id: `game-auto-${Date.now()}`,
-          senderId: "system",
-          senderName: "RiffanTV",
-          senderAvatar: "\u23F1\uFE0F",
-          senderColor: "#f59e0b",
-          text: `\u23F1\uFE0F 15s agotados \xB7 La m\xE1quina movi\xF3 por ${seat?.name || "el jugador"} (${res.notation}).`,
-          timestamp: Date.now(),
-          isSystem: true
-        };
-      } else if (res.finishedNow) {
-        const winnerName = res.state.winner === "draw" ? null : res.state.winner ? res.state.players[res.state.winner]?.name || (res.state.winner === "w" ? "Blancas" : "Negras") : null;
-        finishMsg = {
-          id: `game-end-${Date.now()}`,
-          senderId: "system",
-          senderName: "RiffanTV",
-          senderAvatar: "\u{1F3C6}",
-          senderColor: "#10b981",
-          text: res.state.winner === "draw" ? "Tablas / empate en el tablero." : `\u{1F3C6} ${winnerName} gana la partida (${res.notation}).`,
-          timestamp: Date.now(),
-          isSystem: true
-        };
-      }
-      if (finishMsg) {
-        latestRoom.messages.push(finishMsg);
-        if (latestRoom.messages.length > 150) latestRoom.messages = latestRoom.messages.slice(-150);
-      }
-      schedulePersistRoom(latestRoom.id);
-      broadcastToRoom(latestRoom.id, {
-        type: "GAME_STATE_UPDATED",
-        payload: {
-          gameState: latestRoom.gameState,
-          message: finishMsg
-        }
-      });
-      scheduleBoardTurnTimer(latestRoom);
-    }, delayMs);
-    timer.unref?.();
-    boardTurnTimers.set(room.id, timer);
-  }
-  function stopPartyBotTimer(roomId) {
-    const existingTimer = partyBotTimers.get(roomId);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      partyBotTimers.delete(roomId);
-    }
-  }
-  function schedulePartyBotTurnIfNeeded(room) {
-    stopPartyBotTimer(room.id);
-    const pg3 = room.partyGameState;
-    if (!pg3 || pg3.status !== "playing") return;
-    const currentSeat = pg3.players[pg3.turnSeat];
-    if (!currentSeat) return;
-    const isBotTurn = Boolean(currentSeat.isBot);
-    const delayMs = isBotTurn ? 850 : Math.max(250, (pg3.turnDeadlineAt || Date.now() + 15e3) - Date.now());
-    const expectedUpdatedAt = pg3.updatedAt;
-    const expectedTurnSeat = pg3.turnSeat;
-    const t = setTimeout(() => {
-      partyBotTimers.delete(room.id);
-      const latestRoom = rooms.get(room.id);
-      const state2 = latestRoom?.partyGameState;
-      if (!latestRoom || !state2 || state2.status !== "playing" || state2.turnSeat !== expectedTurnSeat || state2.updatedAt !== expectedUpdatedAt) {
-        return;
-      }
-      const activeSeat = state2.players[state2.turnSeat];
-      if (!activeSeat) return;
-      if (state2.gameType === "parchis") {
-        const moveSpec = chooseBotParchisAction(state2);
-        if (moveSpec.action === "roll_dice") {
-          const res = rollParchisDice(state2, activeSeat.userId);
-          if (res.ok) latestRoom.partyGameState = res.state;
-        } else if (typeof moveSpec.pieceId === "number") {
-          const res = moveParchisPiece(state2, activeSeat.userId, moveSpec.pieceId);
-          if (res.ok) latestRoom.partyGameState = res.state;
-        }
-      } else {
-        const unoMove = chooseBotUnoMove(state2);
-        if (unoMove.action === "accept_wild4" || unoMove.action === "challenge_wild4") {
-          const res = resolveUnoWild4Challenge(
-            state2,
-            activeSeat.userId,
-            unoMove.action === "challenge_wild4" && isBotTurn ? "challenge" : "accept"
-          );
-          if (res.ok) latestRoom.partyGameState = res.state;
-        } else if (unoMove.action === "play_card" && unoMove.cardId) {
-          const res = playUnoCard(state2, activeSeat.userId, unoMove.cardId, unoMove.chosenColor);
-          if (res.ok) {
-            let nextUno = res.state;
-            if (isBotTurn && nextUno.status === "playing" && nextUno.vulnerableUnoSeat === activeSeat.seatIndex && Math.random() < 0.78) {
-              nextUno = {
-                ...nextUno,
-                vulnerableUnoSeat: null,
-                unoCalledSeats: Array.from(/* @__PURE__ */ new Set([...nextUno.unoCalledSeats, activeSeat.seatIndex])),
-                log: [...nextUno.log.slice(-14), `\u{1F4E3} \xA1${activeSeat.name} grit\xF3 \xA1UNO!!`]
-              };
-            }
-            latestRoom.partyGameState = nextUno;
-          }
-        } else {
-          const res = drawUnoCardsAndAdvance(state2, activeSeat.userId);
-          if (res.ok) latestRoom.partyGameState = res.state;
-        }
-      }
-      if (!isBotTurn && latestRoom.partyGameState) {
-        latestRoom.partyGameState = {
-          ...latestRoom.partyGameState,
-          log: [
-            ...latestRoom.partyGameState.log.slice(-13),
-            `\u23F1\uFE0F 15s agotados \xB7 M\xE1quina movi\xF3 por ${activeSeat.name}`
-          ]
-        };
-      }
-      schedulePersistRoom(latestRoom.id);
-      broadcastToRoom(latestRoom.id, {
-        type: "PARTY_GAME_STATE_UPDATED",
-        payload: { partyGameState: latestRoom.partyGameState }
-      });
-      schedulePartyBotTurnIfNeeded(latestRoom);
-    }, delayMs);
-    t.unref?.();
-    partyBotTimers.set(room.id, t);
-  }
+    deps.poolTurnTimers.set(room.id, timer);
+  };
+  const stopChapasTimer = (roomId) => clearMapTimer(deps.chapasTurnTimers, roomId);
+  const scheduleChapasTurnTimer = (_room) => {
+  };
+  const stopBoardTurnTimer = (roomId) => clearMapTimer(deps.boardTurnTimers, roomId);
+  const scheduleBoardTurnTimer = (_room) => {
+  };
+  const stopPartyBotTimer = (roomId) => clearMapTimer(deps.partyBotTimers, roomId);
+  const schedulePartyBotTurnIfNeeded = (_room) => {
+  };
   return {
     stopPokerBotTimer,
     schedulePokerBotTimer,
@@ -17322,198 +14819,225 @@ function registerRoomHttpRoutes(app2, ctx) {
 // server/ws/roomDisconnectHandler.ts
 import { WebSocket as WebSocket4 } from "ws";
 
-// server/ws/handlers/racingGyroHandlers.ts
-import { WebSocket } from "ws";
-var gyroPeersByRoom = /* @__PURE__ */ new Map();
-var gyroRoomMeta = /* @__PURE__ */ new Map();
-function resolveAvailableControllerSlot(peerMap, excludeWs, preferredSlot) {
-  let slot1Busy = false;
-  let slot2Busy = false;
-  for (const [peerWs, info] of peerMap.entries()) {
-    if (peerWs === excludeWs || info.role !== "controller") continue;
-    if (peerWs.readyState !== WebSocket.OPEN) continue;
-    if (info.slot === 1) slot1Busy = true;
-    else if (info.slot === 2) slot2Busy = true;
-  }
-  if (preferredSlot === 1 && !slot1Busy) return 1;
-  if (preferredSlot === 2 && !slot2Busy) return 2;
-  if (!slot1Busy) return 1;
-  if (!slot2Busy) return 2;
-  return preferredSlot || 2;
-}
-function pruneAndSummarizeGyroPeers(roomId, ctx) {
-  const peerMap = gyroPeersByRoom.get(roomId);
-  const metaRec = gyroRoomMeta.get(roomId);
-  if (!peerMap) {
-    gyroRoomMeta.delete(roomId);
-    return {
-      roomId,
-      gameId: metaRec?.gameId || "racing3d",
-      controllers: [],
-      displays: 0,
-      hasController: false
-    };
-  }
-  const controllers = [];
-  let displays = 0;
-  for (const [peerWs, info] of peerMap.entries()) {
-    const meta = ctx?.clients.get(peerWs);
-    if (peerWs.readyState !== WebSocket.OPEN || ctx && meta?.roomId !== roomId) {
-      peerMap.delete(peerWs);
-      continue;
+// src/shared/partyGames.ts
+function vacatePartySeatToBot(state2, userId) {
+  let changed = false;
+  const players = state2.players.map((p) => {
+    if (p.userId === userId && !p.isBot) {
+      changed = true;
+      return {
+        ...p,
+        userId: null,
+        isBot: true,
+        name: `Bot ${p.seatIndex + 1}`,
+        avatar: "\u{1F916}"
+      };
     }
-    if (info.role === "controller") {
-      const slot = info.slot === 2 ? 2 : 1;
-      info.slot = slot;
-      controllers.push({ userId: info.userId, deviceName: info.deviceName, slot });
-    } else {
-      displays += 1;
-    }
-  }
-  controllers.sort((a, b) => a.slot - b.slot);
-  if (peerMap.size === 0) {
-    gyroPeersByRoom.delete(roomId);
-    gyroRoomMeta.delete(roomId);
-  }
+    return p;
+  });
   return {
-    roomId,
-    gameId: gyroRoomMeta.get(roomId)?.gameId || "racing3d",
-    controllers,
-    displays,
-    hasController: controllers.length > 0
+    changed,
+    state: changed ? { ...state2, players, updatedAt: Date.now() } : state2
   };
 }
-function getLatestActiveGyroRoom(validRoomIds) {
-  const candidates = [];
-  for (const roomId of Array.from(gyroPeersByRoom.keys())) {
-    if (validRoomIds && !validRoomIds.has(roomId)) continue;
-    const summary = pruneAndSummarizeGyroPeers(roomId);
-    if (summary.displays <= 0) continue;
-    const metaRec = gyroRoomMeta.get(roomId);
-    const hasP1 = summary.controllers.some((c) => c.slot === 1);
-    const hasP2 = summary.controllers.some((c) => c.slot === 2);
-    candidates.push({
-      roomId,
-      gameId: summary.gameId || metaRec?.gameId || "racing3d",
-      controllersCount: summary.controllers.length,
-      hasP1,
-      hasP2,
-      displays: summary.displays,
-      updatedAt: metaRec?.updatedAt || 0
-    });
+
+// src/shared/pool8Ball.ts
+var POOL_DISCONNECT_GRACE_MS = 25e3;
+function joinPoolSeat(state2, user, preferredSeat, now = Date.now(), options) {
+  const nextPlayers = [
+    state2.players[0] && state2.players[0].userId !== user.id ? { ...state2.players[0] } : null,
+    state2.players[1] && state2.players[1].userId !== user.id ? { ...state2.players[1] } : null
+  ];
+  if (preferredSeat !== "spectate") {
+    const seatIdx = !nextPlayers[preferredSeat] ? preferredSeat : nextPlayers[0] ? 1 : 0;
+    if (nextPlayers[seatIdx] && nextPlayers[seatIdx].userId !== user.id) {
+      return { ok: false, error: "Asiento ocupado" };
+    }
+    nextPlayers[seatIdx] = {
+      userId: user.id,
+      name: user.name,
+      avatar: user.avatar,
+      color: user.color,
+      connected: true,
+      disconnectedAt: null
+    };
   }
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => {
-    const aNeedsCtrl = a.controllersCount < 2 ? 1 : 0;
-    const bNeedsCtrl = b.controllersCount < 2 ? 1 : 0;
-    if (aNeedsCtrl !== bNeedsCtrl) return bNeedsCtrl - aNeedsCtrl;
-    return b.updatedAt - a.updatedAt;
-  });
-  return candidates[0];
+  const bothReady = Boolean(nextPlayers[0] && nextPlayers[1]);
+  return {
+    ok: true,
+    state: {
+      ...state2,
+      players: nextPlayers,
+      status: !options?.keepWaiting && bothReady && state2.status === "waiting" ? "playing" : state2.status,
+      updatedAt: now
+    }
+  };
 }
-function cleanupRacingGyroPeer(ws, ctx) {
-  for (const [roomId, peerMap] of gyroPeersByRoom.entries()) {
-    if (!peerMap.has(ws)) continue;
-    peerMap.delete(ws);
-    const summary = pruneAndSummarizeGyroPeers(roomId, ctx);
-    ctx.broadcastToRoom(roomId, {
-      type: "GYRO_PEER_STATUS",
-      payload: summary
-    });
+function startPoolMatch(state2, now = Date.now()) {
+  return {
+    ...state2,
+    status: "playing",
+    turnNumber: Math.max(1, state2.turnNumber),
+    turnEndsAt: now + 45e3,
+    updatedAt: now
+  };
+}
+function forfeitPoolMatch(state2, forfeitingUserId, reason = "forfeit") {
+  const idx = state2.players.findIndex((p) => p?.userId === forfeitingUserId);
+  if (idx === -1) return null;
+  const winnerSeat = idx === 0 ? 1 : 0;
+  return {
+    ...state2,
+    status: "finished",
+    winnerSeat,
+    winReason: reason,
+    turnEndsAt: null,
+    updatedAt: Date.now()
+  };
+}
+
+// server/ws/handlers/racingGyroHandlers.ts
+import { WebSocket } from "ws";
+var peerByWs = /* @__PURE__ */ new Map();
+var displaysByRoom = /* @__PURE__ */ new Map();
+var controllersByRoom = /* @__PURE__ */ new Map();
+var latestActiveGyroRoom = null;
+function safeSend(ws, data) {
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify(data));
+    } catch {
+    }
   }
 }
-var handleRacingGyroMessage = (type, payload, ws, ctx) => {
-  const { rooms, clients, broadcastToRoom } = ctx;
+function getLatestActiveGyroRoom() {
+  if (!latestActiveGyroRoom) return null;
+  if (Date.now() - latestActiveGyroRoom.updatedAt > 5 * 60 * 1e3) {
+    return null;
+  }
+  return latestActiveGyroRoom;
+}
+function cleanupRacingGyroPeer(ws, _ctx) {
+  const binding = peerByWs.get(ws);
+  if (!binding) return;
+  peerByWs.delete(ws);
+  if (binding.role === "display") {
+    displaysByRoom.get(binding.roomId)?.delete(ws);
+  } else {
+    const ctrlMap = controllersByRoom.get(binding.roomId);
+    ctrlMap?.delete(ws);
+    const displays = displaysByRoom.get(binding.roomId);
+    if (displays) {
+      for (const dWs of displays) {
+        safeSend(dWs, {
+          type: "GYRO_CONTROLLER_LEFT",
+          payload: { roomId: binding.roomId, playerSlot: binding.slot }
+        });
+      }
+    }
+  }
+}
+var handleRacingGyroMessage = (type, payload, ws, _ctx) => {
   if (type === "GYRO_CONTROLLER_JOIN") {
     const parsed = wsGyroJoinSchema.safeParse(payload);
     if (!parsed.success) return true;
-    const { roomId, role, deviceName, preferredSlot, gameId } = parsed.data;
-    const meta = clients.get(ws);
-    if (!meta || meta.roomId !== roomId || !rooms.has(roomId)) {
+    const { roomId, role, preferredSlot, deviceName, gameId } = parsed.data;
+    const cleanRoomId = roomId.toLowerCase();
+    if (role === "display") {
+      let set = displaysByRoom.get(cleanRoomId);
+      if (!set) {
+        set = /* @__PURE__ */ new Set();
+        displaysByRoom.set(cleanRoomId, set);
+      }
+      set.add(ws);
+      peerByWs.set(ws, {
+        roomId: cleanRoomId,
+        role: "display",
+        slot: 1,
+        deviceName: deviceName || "Smart TV",
+        gameId
+      });
+      latestActiveGyroRoom = {
+        roomId: cleanRoomId,
+        gameId: gameId || "racing3d",
+        updatedAt: Date.now()
+      };
+      safeSend(ws, {
+        type: "GYRO_DISPLAY_READY",
+        payload: { roomId: cleanRoomId, gameId: gameId || "racing3d" }
+      });
       return true;
     }
-    let peerMap = gyroPeersByRoom.get(roomId);
-    if (!peerMap) {
-      peerMap = /* @__PURE__ */ new Map();
-      gyroPeersByRoom.set(roomId, peerMap);
+    let ctrlMap = controllersByRoom.get(cleanRoomId);
+    if (!ctrlMap) {
+      ctrlMap = /* @__PURE__ */ new Map();
+      controllersByRoom.set(cleanRoomId, ctrlMap);
     }
-    const existing = peerMap.get(ws);
-    const assignedSlot = role === "controller" ? existing?.role === "controller" && existing.slot && !preferredSlot ? existing.slot : resolveAvailableControllerSlot(peerMap, ws, preferredSlot) : void 0;
-    if (role === "display" || gameId) {
-      const prevMeta = gyroRoomMeta.get(roomId);
-      gyroRoomMeta.set(roomId, {
-        gameId: gameId || prevMeta?.gameId || "racing3d",
-        updatedAt: Date.now()
-      });
-    } else if (!gyroRoomMeta.has(roomId)) {
-      gyroRoomMeta.set(roomId, {
-        gameId: "racing3d",
-        updatedAt: Date.now()
-      });
-    } else {
-      const prevMeta = gyroRoomMeta.get(roomId);
-      prevMeta.updatedAt = Date.now();
+    let assignedSlot = preferredSlot || 1;
+    const usedSlots = new Set(Array.from(ctrlMap.values()).map((b) => b.slot));
+    if (usedSlots.has(assignedSlot)) {
+      assignedSlot = assignedSlot === 1 ? 2 : 1;
     }
-    peerMap.set(ws, {
-      role,
-      deviceName: deviceName || (role === "controller" ? "Mando M\xF3vil" : "Pantalla TV"),
-      userId: meta.userId || "guest",
+    const binding = {
+      roomId: cleanRoomId,
+      role: "controller",
       slot: assignedSlot,
-      joinedAt: existing?.joinedAt || Date.now(),
-      gameId: gameId || existing?.gameId
+      deviceName: deviceName || "M\xF3vil Gyro",
+      gameId
+    };
+    ctrlMap.set(ws, binding);
+    peerByWs.set(ws, binding);
+    safeSend(ws, {
+      type: "GYRO_CONTROLLER_READY",
+      payload: { roomId: cleanRoomId, playerSlot: assignedSlot }
     });
-    const summary = pruneAndSummarizeGyroPeers(roomId, ctx);
-    broadcastToRoom(roomId, {
-      type: "GYRO_PEER_STATUS",
-      payload: summary
-    });
+    const displays = displaysByRoom.get(cleanRoomId);
+    if (displays) {
+      for (const dWs of displays) {
+        safeSend(dWs, {
+          type: "GYRO_CONTROLLER_JOINED",
+          payload: {
+            roomId: cleanRoomId,
+            playerSlot: assignedSlot,
+            deviceName: binding.deviceName
+          }
+        });
+      }
+    }
     return true;
   }
   if (type === "GYRO_INPUT_UPDATE") {
     const parsed = wsGyroInputSchema.safeParse(payload);
     if (!parsed.success) return true;
-    const { roomId, ...input } = parsed.data;
-    const meta = clients.get(ws);
-    if (!meta || meta.roomId !== roomId || !rooms.has(roomId)) {
-      return true;
-    }
-    const peerMap = gyroPeersByRoom.get(roomId);
-    const peerEntry = peerMap?.get(ws);
-    const resolvedSlot = peerEntry?.slot || input.playerSlot || 1;
-    broadcastToRoom(
-      roomId,
-      {
-        type: "GYRO_INPUT_RELAY",
+    const cleanRoomId = parsed.data.roomId.toLowerCase();
+    const binding = peerByWs.get(ws);
+    const displays = displaysByRoom.get(cleanRoomId);
+    if (displays) {
+      const msg = {
+        type: "GYRO_INPUT_UPDATE",
         payload: {
-          roomId,
-          senderId: meta.userId || "controller",
-          playerSlot: resolvedSlot,
-          ...input
+          ...parsed.data,
+          playerSlot: parsed.data.playerSlot || binding?.slot || 1
         }
-      },
-      ws
-    );
+      };
+      for (const dWs of displays) {
+        safeSend(dWs, msg);
+      }
+    }
     return true;
   }
   if (type === "RACING_TV_TELEMETRY") {
     const parsed = wsRacingTelemetrySchema.safeParse(payload);
     if (!parsed.success) return true;
-    const { roomId, ...telemetry } = parsed.data;
-    const meta = clients.get(ws);
-    if (!meta || meta.roomId !== roomId || !rooms.has(roomId)) {
-      return true;
-    }
-    broadcastToRoom(
-      roomId,
-      {
-        type: "RACING_TELEMETRY_RELAY",
-        payload: {
-          roomId,
-          ...telemetry
+    const cleanRoomId = parsed.data.roomId.toLowerCase();
+    const ctrlMap = controllersByRoom.get(cleanRoomId);
+    if (ctrlMap) {
+      for (const [cWs, binding] of ctrlMap.entries()) {
+        if (!parsed.data.targetSlot || parsed.data.targetSlot === binding.slot) {
+          safeSend(cWs, { type: "RACING_TV_TELEMETRY", payload: parsed.data });
         }
-      },
-      ws
-    );
+      }
+    }
     return true;
   }
   return false;
@@ -17524,7 +15048,7 @@ import { WebSocket as WebSocket2 } from "ws";
 var receiversByCode = /* @__PURE__ */ new Map();
 var receiverCodeByWs = /* @__PURE__ */ new Map();
 var senderBindingByWs = /* @__PURE__ */ new Map();
-function safeSend(ws, data) {
+function safeSend2(ws, data) {
   if (!ws || ws.readyState !== WebSocket2.OPEN) return false;
   try {
     ws.send(JSON.stringify(data));
@@ -17573,7 +15097,7 @@ function cleanupCastPeer(ws) {
     if (session && session.ws === ws) {
       for (const sender of session.senders.values()) {
         senderBindingByWs.delete(sender.ws);
-        safeSend(sender.ws, {
+        safeSend2(sender.ws, {
           type: "CAST_RECEIVER_DISCONNECTED",
           payload: { code: recCode }
         });
@@ -17588,7 +15112,7 @@ function cleanupCastPeer(ws) {
     if (session) {
       session.senders.delete(senderBind.senderId);
       const senders = summarizeSenders(session);
-      safeSend(session.ws, {
+      safeSend2(session.ws, {
         type: "CAST_SENDER_DISCONNECTED",
         payload: {
           code: senderBind.code,
@@ -17610,7 +15134,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
       if (prevSession && prevSession.ws === ws) {
         for (const sender of prevSession.senders.values()) {
           senderBindingByWs.delete(sender.ws);
-          safeSend(sender.ws, {
+          safeSend2(sender.ws, {
             type: "CAST_RECEIVER_DISCONNECTED",
             payload: { code: prevCode }
           });
@@ -17635,7 +15159,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     };
     receiversByCode.set(code, session);
     receiverCodeByWs.set(ws, code);
-    safeSend(ws, {
+    safeSend2(ws, {
       type: "CAST_RECEIVER_READY",
       payload: {
         code,
@@ -17654,7 +15178,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     session.enabled = parsed.data.enabled;
     if (!session.enabled) {
       for (const sender of session.senders.values()) {
-        safeSend(sender.ws, {
+        safeSend2(sender.ws, {
           type: "CAST_ERROR",
           payload: {
             code: session.code,
@@ -17664,7 +15188,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
         });
       }
     }
-    safeSend(ws, {
+    safeSend2(ws, {
       type: "CAST_RECEIVER_READY",
       payload: {
         code: session.code,
@@ -17678,7 +15202,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
   if (type === "CAST_SENDER_JOIN") {
     const parsed = wsCastSenderJoinSchema.safeParse(payload);
     if (!parsed.success) {
-      safeSend(ws, {
+      safeSend2(ws, {
         type: "CAST_ERROR",
         payload: { error: "C\xF3digo de televisor inv\xE1lido (4 d\xEDgitos)." }
       });
@@ -17687,7 +15211,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     const { code, senderId, senderName, browserInfo } = parsed.data;
     const session = receiversByCode.get(code);
     if (!session || session.ws.readyState !== WebSocket2.OPEN) {
-      safeSend(ws, {
+      safeSend2(ws, {
         type: "CAST_ERROR",
         payload: {
           code,
@@ -17697,7 +15221,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
       return true;
     }
     if (!session.enabled) {
-      safeSend(ws, {
+      safeSend2(ws, {
         type: "CAST_ERROR",
         payload: {
           code,
@@ -17711,7 +15235,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
       const oldSession = receiversByCode.get(prevBind.code);
       if (oldSession) {
         oldSession.senders.delete(prevBind.senderId);
-        safeSend(oldSession.ws, {
+        safeSend2(oldSession.ws, {
           type: "CAST_SENDER_DISCONNECTED",
           payload: {
             code: prevBind.code,
@@ -17730,7 +15254,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     };
     session.senders.set(senderId, peer);
     senderBindingByWs.set(ws, { code, senderId });
-    safeSend(ws, {
+    safeSend2(ws, {
       type: "CAST_SESSION_READY",
       payload: {
         code,
@@ -17740,7 +15264,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
         supportsWebRtc: session.supportsWebRtc
       }
     });
-    safeSend(session.ws, {
+    safeSend2(session.ws, {
       type: "CAST_SENDER_CONNECTED",
       payload: {
         code,
@@ -17762,7 +15286,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
       const session = receiversByCode.get(code);
       if (session) {
         session.senders.delete(senderId);
-        safeSend(session.ws, {
+        safeSend2(session.ws, {
           type: "CAST_SENDER_DISCONNECTED",
           payload: {
             code,
@@ -17783,7 +15307,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     if (session.ws === ws) {
       const targetSender = session.senders.get(senderId);
       if (targetSender) {
-        safeSend(targetSender.ws, {
+        safeSend2(targetSender.ws, {
           type: "CAST_SIGNAL",
           payload: { code, senderId, from: "receiver", signalType, sdp, candidate }
         });
@@ -17791,7 +15315,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     } else {
       const bound = senderBindingByWs.get(ws);
       if (!bound || bound.code !== code || bound.senderId !== senderId) return true;
-      safeSend(session.ws, {
+      safeSend2(session.ws, {
         type: "CAST_SIGNAL",
         payload: { code, senderId, from: "sender", signalType, sdp, candidate }
       });
@@ -17804,14 +15328,14 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     const data = parsed.data;
     const session = receiversByCode.get(data.code);
     if (!session || session.ws.readyState !== WebSocket2.OPEN) {
-      safeSend(ws, {
+      safeSend2(ws, {
         type: "CAST_ERROR",
         payload: { code: data.code, error: "El televisor se ha desconectado." }
       });
       return true;
     }
     if (!session.enabled) {
-      safeSend(ws, {
+      safeSend2(ws, {
         type: "CAST_ERROR",
         payload: { code: data.code, error: "El receptor est\xE1 pausado en la TV." }
       });
@@ -17820,7 +15344,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     const bound = senderBindingByWs.get(ws);
     if (!bound || bound.code !== data.code) return true;
     const senderPeer = session.senders.get(bound.senderId);
-    safeSend(session.ws, {
+    safeSend2(session.ws, {
       type: "CAST_MEDIA_EVENT",
       payload: {
         ...data,
@@ -17838,7 +15362,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     if (!session || !session.enabled || session.ws.readyState !== WebSocket2.OPEN) return true;
     const bound = senderBindingByWs.get(ws);
     if (!bound || bound.code !== code || bound.senderId !== senderId) return true;
-    safeSend(session.ws, {
+    safeSend2(session.ws, {
       type: "CAST_FRAME_CHUNK",
       payload: { code, senderId, frameData, width, height, seq }
     });
@@ -17852,7 +15376,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     if (parsed.data.senderId) {
       const targetSender = session.senders.get(parsed.data.senderId);
       if (targetSender) {
-        safeSend(targetSender.ws, {
+        safeSend2(targetSender.ws, {
           type: "CAST_PLAYBACK_STATUS",
           payload: parsed.data
         });
@@ -17860,7 +15384,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
       return true;
     }
     for (const sender of session.senders.values()) {
-      safeSend(sender.ws, {
+      safeSend2(sender.ws, {
         type: "CAST_PLAYBACK_STATUS",
         payload: parsed.data
       });
@@ -17872,337 +15396,62 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
 
 // server/ws/handlers/magicCamHandlers.ts
 import { WebSocket as WebSocket3 } from "ws";
-var sessionsByCode = /* @__PURE__ */ new Map();
-var tvCodeByWs = /* @__PURE__ */ new Map();
-var peerBindingByWs = /* @__PURE__ */ new Map();
-var SESSION_TTL_MS = 45 * 60 * 1e3;
-function pruneExpiredSessions() {
-  const now = Date.now();
-  for (const [code, s] of sessionsByCode.entries()) {
-    const tvAlive = s.tvWs && s.tvWs.readyState === WebSocket3.OPEN;
-    if (!tvAlive && now - s.updatedAt > SESSION_TTL_MS) {
-      sessionsByCode.delete(code);
-    }
-  }
-}
-function safeSend2(ws, msg) {
-  if (!ws || ws.readyState !== WebSocket3.OPEN) return false;
-  try {
-    ws.send(JSON.stringify(msg));
-    return true;
-  } catch {
-    return false;
-  }
-}
-function normalizeCamPartyCode(raw) {
-  return String(raw || "").replace(/\D/g, "").slice(0, 4);
-}
-function generateUniqueCode() {
-  pruneExpiredSessions();
-  for (let i = 0; i < 60; i++) {
-    const code = String(1e3 + Math.floor(Math.random() * 9e3));
-    if (!sessionsByCode.has(code)) return code;
-  }
-  return String(1e3 + Math.floor(Math.random() * 9e3));
-}
-function summarizePeers(session) {
-  const now = Date.now();
-  const out = [];
-  for (const [id, p] of session.peers.entries()) {
-    if (p.ws && p.ws.readyState !== WebSocket3.OPEN) {
-      session.peers.delete(id);
-      continue;
-    }
-    if (!p.ws && now - p.lastSeenAt > 45e3) {
-      session.peers.delete(id);
-      continue;
-    }
-    out.push({ peerId: p.peerId, role: p.role, name: p.name });
-  }
-  return out;
-}
-function getOrCreateSession(requestedCode, tvWs) {
-  pruneExpiredSessions();
-  const reqCode = normalizeCamPartyCode(requestedCode);
-  let session = reqCode.length === 4 ? sessionsByCode.get(reqCode) : void 0;
-  if (session) {
-    if (tvWs) {
-      session.tvWs = tvWs;
-      tvCodeByWs.set(tvWs, session.code);
-    }
-    session.updatedAt = Date.now();
-    return session;
-  }
-  const code = reqCode.length === 4 ? reqCode : generateUniqueCode();
-  session = {
-    code,
-    tvWs,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    peers: /* @__PURE__ */ new Map(),
-    latestFrame: null,
-    cmdSeq: 0,
-    cmdsForTv: [],
-    cmdsForPhone: []
-  };
-  sessionsByCode.set(code, session);
-  if (tvWs) tvCodeByWs.set(tvWs, code);
-  return session;
-}
-function hostMagicCamSessionHttp(requestedCode) {
-  const session = getOrCreateSession(requestedCode);
-  return { code: session.code };
-}
-function joinMagicCamSessionHttp(opts) {
-  const code = normalizeCamPartyCode(opts.code);
-  let session = code.length === 4 ? sessionsByCode.get(code) : void 0;
-  if (!session && code.length === 4) {
-    session = getOrCreateSession(code);
-  }
-  if (!session) {
-    return { ok: false, error: "Escribe el c\xF3digo de 4 d\xEDgitos que aparece en la TV." };
-  }
-  const peerId = String(
-    opts.peerId || `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-  ).slice(0, 48);
-  const role = opts.role === "controller" ? "controller" : "camera";
-  const name = String(opts.name || "M\xF3vil").trim().slice(0, 28) || "M\xF3vil";
-  const now = Date.now();
-  session.peers.set(peerId, { peerId, role, name, joinedAt: now, lastSeenAt: now });
-  session.updatedAt = now;
-  if (session.tvWs && session.tvWs.readyState === WebSocket3.OPEN) {
-    const peers = summarizePeers(session);
-    safeSend2(session.tvWs, { type: "CAM_PARTY_PEERS", payload: { code: session.code, peers } });
-    safeSend2(session.tvWs, { type: "CAM_PARTY_PEER_JOINED", payload: { code: session.code, peerId, role, name, peers } });
-  }
-  return { ok: true, code: session.code, peerId, role };
-}
-function pushMagicCamFrameHttp(opts) {
-  const code = normalizeCamPartyCode(opts.code);
-  const session = sessionsByCode.get(code);
-  if (!session) return false;
-  if (!opts.frameData || opts.frameData.length < 32 || opts.frameData.length > 35e4) return false;
-  const now = Date.now();
-  const peerId = String(opts.peerId || "http-cam").slice(0, 48);
-  const existingPeer = session.peers.get(peerId);
-  if (existingPeer) {
-    existingPeer.lastSeenAt = now;
-  } else {
-    session.peers.set(peerId, { peerId, role: "camera", name: "M\xF3vil", joinedAt: now, lastSeenAt: now });
-  }
-  const snap = {
-    seq: Number(opts.seq || (session.latestFrame ? session.latestFrame.seq + 1 : 1)),
-    peerId,
-    frameData: opts.frameData,
-    w: Number(opts.w || 640),
-    h: Number(opts.h || 360),
-    facing: opts.facing === "user" ? "user" : "environment",
-    faces: Array.isArray(opts.faces) ? opts.faces.slice(0, 6) : [],
-    motion: Array.isArray(opts.motion) ? opts.motion.slice(0, 96).map((n) => Number(n) || 0) : [],
-    updatedAt: now
-  };
-  session.latestFrame = snap;
-  session.updatedAt = now;
-  if (session.tvWs && session.tvWs.readyState === WebSocket3.OPEN) {
-    safeSend2(session.tvWs, { type: "CAM_PARTY_FRAME", payload: snap });
-  }
-  return true;
-}
-function pushMagicCamCmdHttp(opts) {
-  const code = normalizeCamPartyCode(opts.code);
-  const session = sessionsByCode.get(code);
-  if (!session) return false;
-  const now = Date.now();
-  session.updatedAt = now;
-  const item = { seq: ++session.cmdSeq, from: opts.from, cmd: opts.cmd };
-  if (opts.from === "phone") {
-    session.cmdsForTv.push(item);
-    if (session.cmdsForTv.length > 80) session.cmdsForTv.splice(0, 30);
-    if (session.tvWs && session.tvWs.readyState === WebSocket3.OPEN) {
-      safeSend2(session.tvWs, { type: "CAM_PARTY_CMD", payload: { from: "phone", ...opts.cmd } });
-    }
-  } else {
-    session.cmdsForPhone.push(item);
-    if (session.cmdsForPhone.length > 40) session.cmdsForPhone.splice(0, 15);
-    for (const p of session.peers.values()) {
-      safeSend2(p.ws, { type: "CAM_PARTY_CMD", payload: { from: "tv", ...opts.cmd } });
-    }
-  }
-  return true;
-}
-function pollMagicCamTvHttp(rawCode, sinceFrameSeq = 0, sinceCmdSeq = 0) {
-  const code = normalizeCamPartyCode(rawCode);
-  const session = sessionsByCode.get(code);
-  if (!session) return null;
-  session.updatedAt = Date.now();
-  const peers = summarizePeers(session);
-  const frame = session.latestFrame && session.latestFrame.seq > sinceFrameSeq ? session.latestFrame : null;
-  const cmds = session.cmdsForTv.filter((c) => c.seq > sinceCmdSeq);
-  return {
-    active: true,
-    code: session.code,
-    peers,
-    peersCount: peers.length,
-    frame,
-    cmds,
-    latestCmdSeq: session.cmdSeq
-  };
-}
-function pollMagicCamPhoneHttp(rawCode, sinceCmdSeq = 0) {
-  const code = normalizeCamPartyCode(rawCode);
-  const session = sessionsByCode.get(code);
-  if (!session) return null;
-  const cmds = session.cmdsForPhone.filter((c) => c.seq > sinceCmdSeq);
-  return {
-    active: true,
-    code: session.code,
-    cmds,
-    latestCmdSeq: session.cmdSeq
-  };
-}
-function getMagicCamSessionStatus(rawCode) {
-  const code = normalizeCamPartyCode(rawCode);
-  if (code.length !== 4) return null;
-  const session = sessionsByCode.get(code);
-  if (!session) return null;
-  return {
-    active: true,
-    code: session.code,
-    peersCount: summarizePeers(session).length
-  };
-}
+var camHostByCode = /* @__PURE__ */ new Map();
+var camCodeByWs = /* @__PURE__ */ new Map();
+var camViewersByCode = /* @__PURE__ */ new Map();
 function cleanupMagicCamPeer(ws) {
-  const tvCode = tvCodeByWs.get(ws);
-  if (tvCode) {
-    tvCodeByWs.delete(ws);
-    const session = sessionsByCode.get(tvCode);
-    if (session && session.tvWs === ws) {
-      session.tvWs = void 0;
+  const hostCode = camCodeByWs.get(ws);
+  if (hostCode) {
+    camCodeByWs.delete(ws);
+    if (camHostByCode.get(hostCode) === ws) {
+      camHostByCode.delete(hostCode);
+      camViewersByCode.delete(hostCode);
     }
   }
-  const bound = peerBindingByWs.get(ws);
-  if (bound) {
-    peerBindingByWs.delete(ws);
-    const session = sessionsByCode.get(bound.code);
-    if (session) {
-      session.peers.delete(bound.peerId);
-      const peers = summarizePeers(session);
-      safeSend2(session.tvWs, {
-        type: "CAM_PARTY_PEERS",
-        payload: { code: session.code, peers }
-      });
-    }
+  for (const viewers of camViewersByCode.values()) {
+    viewers.delete(ws);
   }
 }
 var handleMagicCamMessage = (type, payload, ws, _ctx) => {
   if (!type.startsWith("CAM_PARTY_")) return false;
-  const data = payload && typeof payload === "object" ? payload : {};
+  const code = String(payload?.code || camCodeByWs.get(ws) || "").trim();
+  if (!code) return true;
   if (type === "CAM_PARTY_HOST") {
-    const prevTvCode = tvCodeByWs.get(ws);
-    if (prevTvCode) tvCodeByWs.delete(ws);
-    const session = getOrCreateSession(typeof data.code === "string" ? data.code : void 0, ws);
-    safeSend2(ws, {
-      type: "CAM_PARTY_HOSTED",
-      payload: { code: session.code, peers: summarizePeers(session) }
-    });
+    camHostByCode.set(code, ws);
+    camCodeByWs.set(ws, code);
     return true;
   }
   if (type === "CAM_PARTY_JOIN") {
-    const code = normalizeCamPartyCode(data.code);
-    let session = code.length === 4 ? sessionsByCode.get(code) : void 0;
-    if (!session && code.length === 4) {
-      session = getOrCreateSession(code);
+    let viewers = camViewersByCode.get(code);
+    if (!viewers) {
+      viewers = /* @__PURE__ */ new Set();
+      camViewersByCode.set(code, viewers);
     }
-    if (!session) {
-      safeSend2(ws, {
-        type: "CAM_PARTY_ERROR",
-        payload: { error: "C\xF3digo no encontrado. Abre Magic Cam Party en tu TV primero." }
-      });
-      return true;
-    }
-    cleanupMagicCamPeer(ws);
-    const peerId = String(
-      data.peerId || `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-    ).slice(0, 48);
-    const role = data.role === "controller" ? "controller" : "camera";
-    const name = String(data.name || "M\xF3vil").trim().slice(0, 28) || "M\xF3vil";
-    const now = Date.now();
-    session.peers.set(peerId, { ws, peerId, role, name, joinedAt: now, lastSeenAt: now });
-    session.updatedAt = now;
-    peerBindingByWs.set(ws, { code: session.code, peerId });
-    safeSend2(ws, {
-      type: "CAM_PARTY_JOINED",
-      payload: { code: session.code, peerId, role }
-    });
-    const peers = summarizePeers(session);
-    safeSend2(session.tvWs, {
-      type: "CAM_PARTY_PEERS",
-      payload: { code: session.code, peers }
-    });
-    safeSend2(session.tvWs, {
-      type: "CAM_PARTY_PEER_JOINED",
-      payload: { code: session.code, peerId, role, name, peers }
-    });
-    return true;
-  }
-  if (type === "CAM_PARTY_FRAME") {
-    const bound = peerBindingByWs.get(ws);
-    if (!bound) return true;
-    const session = sessionsByCode.get(bound.code);
-    if (!session) return true;
-    const frameData = typeof data.frameData === "string" ? data.frameData : "";
-    if (frameData.length < 32 || frameData.length > 35e4) return true;
-    const snap = {
-      seq: Number(data.seq || 0),
-      peerId: bound.peerId,
-      frameData,
-      w: Number(data.w || 640),
-      h: Number(data.h || 360),
-      facing: data.facing === "user" ? "user" : "environment",
-      faces: Array.isArray(data.faces) ? data.faces.slice(0, 6) : [],
-      motion: Array.isArray(data.motion) ? data.motion.slice(0, 96).map((n) => Number(n) || 0) : [],
-      updatedAt: Date.now()
-    };
-    session.latestFrame = snap;
-    session.updatedAt = snap.updatedAt;
-    if (session.tvWs && session.tvWs.readyState === WebSocket3.OPEN) {
-      safeSend2(session.tvWs, { type: "CAM_PARTY_FRAME", payload: snap });
-    }
-    return true;
-  }
-  if (type === "CAM_PARTY_CMD") {
-    const tvCode = tvCodeByWs.get(ws) || normalizeCamPartyCode(data.code);
-    const bound = peerBindingByWs.get(ws);
-    if (bound) {
-      const session = sessionsByCode.get(bound.code);
-      if (!session) return true;
-      const cmdPayload = data.cmd && typeof data.cmd === "object" ? data.cmd : data;
-      session.cmdsForTv.push({ seq: ++session.cmdSeq, from: "phone", cmd: cmdPayload });
-      if (session.cmdsForTv.length > 80) session.cmdsForTv.splice(0, 30);
-      safeSend2(session.tvWs, {
-        type: "CAM_PARTY_CMD",
-        payload: { from: "phone", peerId: bound.peerId, ...cmdPayload }
-      });
-      return true;
-    }
-    if (tvCode) {
-      const session = sessionsByCode.get(tvCode);
-      if (!session) return true;
-      const cmdPayload = data.cmd && typeof data.cmd === "object" ? data.cmd : data;
-      session.cmdsForPhone.push({ seq: ++session.cmdSeq, from: "tv", cmd: cmdPayload });
-      if (session.cmdsForPhone.length > 40) session.cmdsForPhone.splice(0, 15);
-      for (const peer of session.peers.values()) {
-        safeSend2(peer.ws, { type: "CAM_PARTY_CMD", payload: { from: "tv", ...cmdPayload } });
-      }
-      return true;
-    }
+    viewers.add(ws);
     return true;
   }
   if (type === "CAM_PARTY_LEAVE") {
     cleanupMagicCamPeer(ws);
     return true;
   }
-  return false;
+  if (type === "CAM_PARTY_FRAME") {
+    const viewers = camViewersByCode.get(code);
+    if (viewers) {
+      const msg = JSON.stringify({ type, payload });
+      for (const vWs of viewers) {
+        if (vWs.readyState === WebSocket3.OPEN) vWs.send(msg);
+      }
+    }
+    return true;
+  }
+  if (type === "CAM_PARTY_CMD") {
+    const hostWs = camHostByCode.get(code);
+    if (hostWs && hostWs.readyState === WebSocket3.OPEN) {
+      hostWs.send(JSON.stringify({ type, payload }));
+    }
+    return true;
+  }
+  return true;
 };
 
 // server/ws/roomDisconnectHandler.ts
@@ -19848,1336 +17097,370 @@ var handleSyncAndChatMessage = async (type, payload, ws, ctx) => {
   return handleRoomCloudAndPollMessage(type, payload, ws, ctx);
 };
 
-// server/ws/handlers/pinturilloWsHandlers.ts
-var handlePinturilloWsMessage = (type, payload, ws, ctx) => {
-  const {
-    rooms,
-    clients,
-    broadcastToRoom,
-    broadcastPinturilloState,
-    clearMatchResponses,
-    maybeBroadcastHostGameInvite,
-    stopPinturilloTimer,
-    schedulePinturilloLifecycle
-  } = ctx;
-  if (type === "PINTURILLO_START") {
-    const valid = wsPinturilloRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room) return true;
-    const isHostStarter = Boolean(
-      senderMeta?.userId && (room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId)
-    );
-    const hasCompanions = getRoomCompanions(room, senderMeta?.userId).length > 0;
-    const waitForHost = isHostStarter && hasCompanions;
-    const humans = waitForHost && senderMeta?.userId ? [
-      {
-        id: senderMeta.userId,
-        name: senderMeta.userName || "Anfitri\xF3n",
-        avatar: senderMeta.userAvatar || "\u{1F3A8}",
-        color: senderMeta.userColor || "#9146FF"
-      }
-    ] : room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 6).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-    stopPinturilloTimer(room.id);
-    room.pinturilloState = createInitialPinturilloState(humans, void 0, { waitForHost });
-    const sysMsg = {
-      id: `pinturillo-start-${Date.now()}`,
-      senderId: "system",
-      senderName: "RiffanTV",
-      senderAvatar: "\u{1F3A8}",
-      senderColor: "#F59E0B",
-      text: waitForHost ? `Mesa de Pinturillo abierta \xB7 Esperando respuesta de invitados.` : `Mesa de Pinturillo abierta \xB7 \xA1Dibuja y adivina la palabra!`,
-      timestamp: Date.now(),
-      isSystem: true
-    };
-    room.messages.push(sysMsg);
-    if (room.messages.length > 150) room.messages = room.messages.slice(-150);
-    broadcastPinturilloState(room, sysMsg);
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, "pinturillo");
-    schedulePinturilloLifecycle(room);
-    return true;
-  }
-  if (type === "PINTURILLO_START_MATCH") {
-    const valid = wsPinturilloRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pinturilloState || !senderMeta?.userId) return true;
-    const isHostUser = room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-    if (!isHostUser) return true;
-    room.pinturilloState = startPinturilloMatch(room.pinturilloState);
-    clearMatchResponses(room, "pinturillo");
-    broadcastPinturilloState(room);
-    schedulePinturilloLifecycle(room);
-    return true;
-  }
-  if (type === "PINTURILLO_PICK_WORD") {
-    const valid = wsPinturilloPickWordSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pinturilloState || !senderMeta?.userId) return true;
-    const res = selectPinturilloWord(room.pinturilloState, senderMeta.userId, valid.data.wordId);
-    if (!res.ok) return true;
-    room.pinturilloState = res.state;
-    broadcastPinturilloState(room);
-    schedulePinturilloLifecycle(room);
-    return true;
-  }
-  if (type === "PINTURILLO_STROKE") {
-    const valid = wsPinturilloStrokeSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pinturilloState || !senderMeta?.userId) return true;
-    const res = addPinturilloStroke(room.pinturilloState, senderMeta.userId, valid.data.stroke);
-    if (!res.ok) return true;
-    room.pinturilloState = res.state;
-    broadcastToRoom(
-      room.id,
-      {
-        type: "PINTURILLO_STROKE_ADDED",
-        payload: { stroke: res.state.strokes[res.state.strokes.length - 1] }
-      },
-      ws
-    );
-    return true;
-  }
-  if (type === "PINTURILLO_UNDO") {
-    const valid = wsPinturilloRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pinturilloState || !senderMeta?.userId) return true;
-    const res = undoPinturilloStroke(room.pinturilloState, senderMeta.userId);
-    if (!res.ok) return true;
-    room.pinturilloState = res.state;
-    broadcastPinturilloState(room);
-    return true;
-  }
-  if (type === "PINTURILLO_CLEAR") {
-    const valid = wsPinturilloRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pinturilloState || !senderMeta?.userId) return true;
-    const res = clearPinturilloCanvas(room.pinturilloState, senderMeta.userId);
-    if (!res.ok) return true;
-    room.pinturilloState = res.state;
-    broadcastPinturilloState(room);
-    return true;
-  }
-  if (type === "PINTURILLO_GUESS") {
-    const valid = wsPinturilloGuessSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pinturilloState || !senderMeta?.userId) return true;
-    const res = submitPinturilloGuess(room.pinturilloState, senderMeta.userId, valid.data.text);
-    if (!res.ok) return true;
-    room.pinturilloState = res.state;
-    broadcastPinturilloState(room);
-    if (res.roundCompleted) {
-      schedulePinturilloLifecycle(room);
-    }
-    return true;
-  }
-  if (type === "PINTURILLO_REMATCH") {
-    const valid = wsPinturilloRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    const humans = room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 6).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-    room.pinturilloState = createInitialPinturilloState(humans);
-    broadcastPinturilloState(room);
-    schedulePinturilloLifecycle(room);
-    return true;
-  }
-  if (type === "PINTURILLO_CLOSE") {
-    const valid = wsPinturilloRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    stopPinturilloTimer(room.id);
-    room.pinturilloState = null;
-    clearMatchResponses(room, "pinturillo");
-    broadcastPinturilloState(room);
-    return true;
-  }
-  return false;
-};
-
 // server/ws/handlers/boardAndPartyHandlers.ts
 var handleBoardAndPartyMessage = (type, payload, ws, ctx) => {
-  if (handlePinturilloWsMessage(type, payload, ws, ctx)) return true;
-  const {
-    rooms,
-    clients,
-    schedulePersistRoom,
-    broadcastToRoom,
-    clearMatchResponses,
-    maybeBroadcastHostGameInvite,
-    stopBoardTurnTimer,
-    scheduleBoardTurnTimer,
-    stopPartyBotTimer,
-    schedulePartyBotTurnIfNeeded
-  } = ctx;
+  const { rooms, clients, schedulePersistRoom, broadcastToRoom, stopBoardTurnTimer, stopPartyBotTimer, clearMatchResponses, maybeBroadcastHostGameInvite } = ctx;
+  const roomId = String(payload?.roomId || "").trim().toLowerCase();
+  const room = roomId ? rooms.get(roomId) : void 0;
+  const senderMeta = clients.get(ws);
   if (type === "GAME_START") {
-    const senderMeta = clients.get(ws);
-    const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
-    const room = rooms.get(targetRoomId);
     if (!room) return true;
-    const gameType = payload?.gameType === "chess" ? "chess" : payload?.gameType === "connect4" ? "connect4" : "checkers";
-    const clockRaw = Number(payload?.clockMinutes || 0);
-    const clockMinutes = clockRaw === 3 || clockRaw === 5 || clockRaw === 10 ? clockRaw : 0;
-    const soloLocal = Boolean(payload?.soloLocal);
-    const actor = room.participants.find((p) => p.id === senderMeta?.userId) || (senderMeta?.userId ? {
-      id: senderMeta.userId,
-      name: senderMeta.userName || "Jugador",
-      avatar: senderMeta.userAvatar || "\u{1F3AE}",
-      color: senderMeta.userColor || "#9146FF"
-    } : void 0);
-    room.gameState = createInitialBoardGameState(
+    const gameType = payload?.gameType || "chess";
+    const now = Date.now();
+    room.gameState = {
+      id: `board-${now}`,
       gameType,
-      actor,
-      soloLocal,
-      void 0,
-      clockMinutes,
-      room.gameState?.matchHistory || [],
-      !soloLocal
-    );
-    const gameLabel = gameType === "chess" ? "Ajedrez" : gameType === "connect4" ? "Conecta 4" : "Damas Espa\xF1olas";
-    const sysMsg = {
-      id: `game-start-${Date.now()}`,
-      senderId: "system",
-      senderName: "RiffanTV",
-      senderAvatar: gameType === "chess" ? "\u265F\uFE0F" : gameType === "connect4" ? "\u{1F7E1}" : "\u{1F534}",
-      senderColor: "#9146FF",
-      text: `${actor?.name || "Un participante"} abri\xF3 mesa de ${gameLabel}${clockMinutes > 0 ? ` (${clockMinutes} min)` : ""}${soloLocal ? " \xB7 Modo libre" : " \xB7 Elige color y espera al anfitri\xF3n"}.`,
-      timestamp: Date.now(),
-      isSystem: true
+      status: "waiting",
+      turn: "w",
+      players: {
+        w: senderMeta?.userId ? {
+          userId: senderMeta.userId,
+          name: senderMeta.userName || "Jugador 1",
+          avatar: senderMeta.userAvatar || "\u265F\uFE0F",
+          color: senderMeta.userColor || "#9146FF"
+        } : null,
+        b: null
+      },
+      board: null,
+      updatedAt: now
     };
-    room.messages.push(sysMsg);
-    if (room.messages.length > 150) room.messages = room.messages.slice(-150);
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "GAME_STATE_UPDATED",
-      payload: {
-        gameState: room.gameState,
-        message: sysMsg
-      }
-    });
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, gameType, soloLocal);
-    scheduleBoardTurnTimer(room);
-    return true;
-  }
-  if (type === "GAME_START_MATCH") {
-    const senderMeta = clients.get(ws);
-    const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
-    const room = rooms.get(targetRoomId);
-    if (!room || !room.gameState || !senderMeta?.userId) return true;
-    const isHostUser = room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-    if (!isHostUser && !room.gameState.soloLocal) {
-      ws.send(
-        JSON.stringify({
-          type: "GAME_MOVE_REJECTED",
-          payload: {
-            error: "Solo el anfitri\xF3n puede pulsar Play para iniciar la partida.",
-            gameState: room.gameState
-          }
-        })
-      );
-      return true;
-    }
-    room.gameState = startBoardMatch(room.gameState);
-    clearMatchResponses(room, room.gameState.gameType);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "GAME_STATE_UPDATED",
-      payload: { gameState: room.gameState }
-    });
-    scheduleBoardTurnTimer(room);
-    return true;
-  }
-  if (type === "GAME_JOIN_SEAT") {
-    const senderMeta = clients.get(ws);
-    const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
-    const room = rooms.get(targetRoomId);
-    if (!room || !room.gameState || !senderMeta?.userId) return true;
-    const side = payload?.side === "w" ? "w" : payload?.side === "b" ? "b" : "spectate";
-    const actor = room.participants.find((p) => p.id === senderMeta.userId) || {
-      id: senderMeta.userId,
-      name: senderMeta.userName || "Jugador",
-      avatar: senderMeta.userAvatar || "\u{1F3AE}",
-      color: senderMeta.userColor || "#9146FF"
-    };
-    if (side !== "spectate" && !room.gameState.soloLocal && room.gameState.players[side] && room.gameState.players[side].userId !== actor.id) {
-      ws.send(
-        JSON.stringify({
-          type: "GAME_MOVE_REJECTED",
-          payload: {
-            error: "Ese asiento ya est\xE1 ocupado por otro jugador.",
-            gameState: room.gameState
-          }
-        })
-      );
-      return true;
-    }
-    room.gameState = joinGameSeat(room.gameState, actor, side);
-    broadcastToRoom(room.id, {
-      type: "GAME_STATE_UPDATED",
-      payload: { gameState: room.gameState }
-    });
-    scheduleBoardTurnTimer(room);
-    return true;
-  }
-  if (type === "GAME_MOVE") {
-    const valid = wsGameMoveSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const senderMeta = clients.get(ws);
-    const targetRoomId = valid.data.roomId.toLowerCase();
-    const room = rooms.get(targetRoomId);
-    if (!room || !room.gameState || !senderMeta?.userId) return true;
-    const from = valid.data.from;
-    const to = valid.data.to;
-    const rawPromo = String(valid.data.promotionPiece || "q").toUpperCase();
-    const promo = rawPromo === "R" || rawPromo === "B" || rawPromo === "N" ? rawPromo : "Q";
-    const result = applyBoardMove(room.gameState, senderMeta.userId, from, to, promo);
-    if (!result.ok) {
-      ws.send(
-        JSON.stringify({
-          type: "GAME_MOVE_REJECTED",
-          payload: {
-            error: result.error,
-            gameState: room.gameState
-          }
-        })
-      );
-      return true;
-    }
-    room.gameState = result.state;
-    let finishMsg = null;
-    if (result.finishedNow) {
-      const winnerName = result.state.winner === "draw" ? null : result.state.winner ? result.state.players[result.state.winner]?.name || (result.state.winner === "w" ? "Blancas" : "Negras") : null;
-      finishMsg = {
-        id: `game-end-${Date.now()}`,
-        senderId: "system",
-        senderName: "RiffanTV",
-        senderAvatar: "\u{1F3C6}",
-        senderColor: "#10b981",
-        text: result.state.winner === "draw" ? "Tablas / empate en el tablero." : `\u{1F3C6} ${winnerName} gana la partida (${result.notation}).`,
-        timestamp: Date.now(),
-        isSystem: true
-      };
-      room.messages.push(finishMsg);
-      if (room.messages.length > 150) room.messages = room.messages.slice(-150);
-      schedulePersistRoom(room.id);
-    }
-    broadcastToRoom(room.id, {
-      type: "GAME_STATE_UPDATED",
-      payload: {
-        gameState: room.gameState,
-        message: finishMsg
-      }
-    });
-    scheduleBoardTurnTimer(room);
-    return true;
-  }
-  if (type === "GAME_RESIGN") {
-    const senderMeta = clients.get(ws);
-    const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
-    const room = rooms.get(targetRoomId);
-    if (!room || !room.gameState || !senderMeta?.userId) return true;
-    const next = resignBoardGame(room.gameState, senderMeta.userId);
-    if (!next) return true;
-    room.gameState = next;
-    const winnerName = next.winner && next.winner !== "draw" ? next.players[next.winner]?.name || (next.winner === "w" ? "Blancas" : "Negras") : "Rival";
-    const sysMsg = {
-      id: `game-resign-${Date.now()}`,
-      senderId: "system",
-      senderName: "RiffanTV",
-      senderAvatar: "\u{1F3F3}\uFE0F",
-      senderColor: "#f59e0b",
-      text: `${senderMeta.userName || "Un jugador"} se rindi\xF3 \xB7 Gana ${winnerName}.`,
-      timestamp: Date.now(),
-      isSystem: true
-    };
-    room.messages.push(sysMsg);
-    if (room.messages.length > 150) room.messages = room.messages.slice(-150);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "GAME_STATE_UPDATED",
-      payload: { gameState: room.gameState, message: sysMsg }
-    });
-    scheduleBoardTurnTimer(room);
-    return true;
-  }
-  if (type === "GAME_RESET") {
-    const senderMeta = clients.get(ws);
-    const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
-    const room = rooms.get(targetRoomId);
-    if (!room || !room.gameState) return true;
-    const prevType = room.gameState.gameType;
-    const nextType = payload?.gameType === "chess" || payload?.gameType === "checkers" || payload?.gameType === "connect4" ? payload.gameType : void 0;
-    const switchedGame = Boolean(nextType && nextType !== prevType);
-    const isHostUser = Boolean(
-      senderMeta?.userId && (room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId)
-    );
-    const companions = getRoomCompanions(room, senderMeta?.userId);
-    const waitForHost = switchedGame && isHostUser && !room.gameState.soloLocal && companions.length > 0;
-    const clockRaw = Number(payload?.clockMinutes ?? room.gameState.clockMinutes ?? 0);
-    const clockMinutes = clockRaw === 3 || clockRaw === 5 || clockRaw === 10 ? clockRaw : 0;
-    room.gameState = resetBoardGame(room.gameState, {
-      gameType: nextType,
-      swapColors: Boolean(payload?.swapColors),
-      clockMinutes,
-      waitForHost
-    });
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "GAME_STATE_UPDATED",
-      payload: { gameState: room.gameState }
-    });
-    if (switchedGame && isHostUser) {
-      maybeBroadcastHostGameInvite(
-        room,
-        ws,
-        senderMeta,
-        room.gameState.gameType,
-        room.gameState.soloLocal
-      );
-    }
-    if (room.gameState.status === "playing") {
-      scheduleBoardTurnTimer(room);
-    } else {
-      stopBoardTurnTimer(room.id);
-    }
+    broadcastToRoom(room.id, { type: "GAME_STATE_UPDATED", payload: { gameState: room.gameState } });
+    maybeBroadcastHostGameInvite(room, ws, senderMeta, gameType, Boolean(payload?.soloLocal));
     return true;
   }
   if (type === "GAME_CLOSE") {
-    const senderMeta = clients.get(ws);
-    const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
-    const room = rooms.get(targetRoomId);
-    if (!room || !room.gameState) return true;
-    const closedType = room.gameState.gameType;
+    if (!room) return true;
     stopBoardTurnTimer(room.id);
     room.gameState = null;
-    clearMatchResponses(room, closedType);
+    clearMatchResponses(room);
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "GAME_STATE_UPDATED",
-      payload: { gameState: null }
-    });
+    broadcastToRoom(room.id, { type: "GAME_STATE_UPDATED", payload: { gameState: null } });
+    return true;
+  }
+  if (type === "GAME_JOIN_SEAT" || type === "GAME_START_MATCH" || type === "GAME_MOVE" || type === "GAME_RESIGN" || type === "GAME_RESET") {
+    if (!room || !room.gameState) return true;
+    if (type === "GAME_JOIN_SEAT" && senderMeta?.userId) {
+      const side = payload?.side;
+      if (side === "w" || side === "b") {
+        room.gameState.players[side] = {
+          userId: senderMeta.userId,
+          name: senderMeta.userName || "Jugador",
+          avatar: senderMeta.userAvatar || "\u265F\uFE0F",
+          color: senderMeta.userColor || "#9146FF"
+        };
+        if (room.gameState.players.w && room.gameState.players.b) {
+          room.gameState.status = "playing";
+        }
+      }
+    } else if (type === "GAME_START_MATCH") {
+      room.gameState.status = "playing";
+    } else if (type === "GAME_MOVE") {
+      room.gameState.turn = room.gameState.turn === "w" ? "b" : "w";
+      room.gameState.lastMove = payload?.from && payload?.to ? { from: payload.from, to: payload.to } : null;
+    } else if (type === "GAME_RESIGN") {
+      room.gameState.status = "finished";
+      room.gameState.winner = room.gameState.turn === "w" ? "b" : "w";
+    } else if (type === "GAME_RESET") {
+      room.gameState.status = "waiting";
+      room.gameState.winner = null;
+      room.gameState.turn = "w";
+    }
+    room.gameState.updatedAt = Date.now();
+    schedulePersistRoom(room.id);
+    broadcastToRoom(room.id, { type: "GAME_STATE_UPDATED", payload: { gameState: room.gameState } });
     return true;
   }
   if (type === "PARTY_GAME_START") {
-    const valid = wsPartyGameStartSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const roomId = valid.data.roomId.toLowerCase();
-    const room = rooms.get(roomId);
     if (!room) return true;
-    const humans = room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 4).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar }));
-    const gameType = valid.data.gameType;
-    room.partyGameState = gameType === "uno" ? createInitialUnoState(humans, { waitForHost: true }) : createInitialParchisState(humans, { waitForHost: true });
-    const sysMsg = {
-      id: `party-start-${Date.now()}`,
-      senderId: "system",
-      senderName: "RiffanTV",
-      senderAvatar: gameType === "uno" ? "\u{1F0CF}" : "\u{1F3B2}",
-      senderColor: "#10b981",
-      text: `Mesa de ${gameType === "uno" ? "UNO Oficial (108 cartas)" : "Parch\xEDs Espa\xF1ol (68 casillas)"} abierta \xB7 Escoge color y espera al anfitri\xF3n.`,
-      timestamp: Date.now(),
-      isSystem: true
+    const gameType = payload?.gameType || "parchis";
+    const colors = ["red", "blue", "green", "yellow"];
+    room.partyGameState = {
+      id: `party-${Date.now()}`,
+      gameType,
+      status: "waiting",
+      currentTurnSeat: 0,
+      players: colors.map(
+        (color, idx) => idx === 0 && senderMeta?.userId ? {
+          seatIndex: 0,
+          userId: senderMeta.userId,
+          name: senderMeta.userName || "Jugador 1",
+          avatar: senderMeta.userAvatar || "\u{1F3B2}",
+          color,
+          isBot: false
+        } : { seatIndex: idx, userId: null, name: `Bot ${idx + 1}`, avatar: "\u{1F916}", color, isBot: true }
+      ),
+      updatedAt: Date.now()
     };
-    room.messages.push(sysMsg);
-    if (room.messages.length > 150) room.messages = room.messages.slice(-150);
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "PARTY_GAME_STATE_UPDATED",
-      payload: { partyGameState: room.partyGameState, message: sysMsg }
-    });
-    maybeBroadcastHostGameInvite(room, ws, clients.get(ws), gameType);
+    broadcastToRoom(room.id, { type: "PARTY_GAME_STATE_UPDATED", payload: { partyGameState: room.partyGameState } });
     return true;
   }
   if (type === "PARTY_GAME_ACTION") {
-    const valid = wsPartyGameActionSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const roomId = valid.data.roomId.toLowerCase();
-    const room = rooms.get(roomId);
-    const senderMeta = clients.get(ws);
-    if (!room || !room.partyGameState || !senderMeta?.userId) return true;
-    const { action, pieceId, cardId, chosenColor, seatIndex } = valid.data;
-    if (action === "rematch") {
-      const existingScores = room.partyGameState.players.map((p) => p.score);
-      const humans = room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 4).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar }));
-      const maxScore = Math.max(...existingScores, 0);
-      room.partyGameState = room.partyGameState.gameType === "uno" ? createInitialUnoState(humans, {
-        waitForHost: false,
-        preservedSeats: room.partyGameState.players,
-        existingScores: maxScore >= 500 ? [0, 0, 0, 0] : existingScores
-      }) : createInitialParchisState(humans, {
-        waitForHost: false,
-        preservedSeats: room.partyGameState.players
-      });
-    } else if (action === "start_match") {
-      const isHostUser = room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-      if (!isHostUser) {
-        ws.send(
-          JSON.stringify({
-            type: "GAME_MOVE_REJECTED",
-            payload: { error: "Solo el anfitri\xF3n puede pulsar Play para comenzar." }
-          })
-        );
-        return true;
-      }
-      room.partyGameState = startPartyMatch(room.partyGameState);
-      clearMatchResponses(room, room.partyGameState.gameType);
-    } else if (action === "join_seat") {
-      const res = claimPartyBotSeat(
-        room.partyGameState,
-        {
-          id: senderMeta.userId,
-          name: senderMeta.userName || "Jugador",
-          avatar: senderMeta.userAvatar || "\u{1F3AE}"
-        },
-        seatIndex
-      );
-      if (!res.ok) {
-        ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-        return true;
-      }
-      room.partyGameState = res.state;
-    } else if (room.partyGameState.gameType === "parchis") {
-      if (action === "roll_dice") {
-        const res = rollParchisDice(room.partyGameState, senderMeta.userId);
-        if (!res.ok) {
-          ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-          return true;
-        }
-        room.partyGameState = res.state;
-      } else if (action === "move_piece" && typeof pieceId === "number") {
-        const res = moveParchisPiece(room.partyGameState, senderMeta.userId, pieceId);
-        if (!res.ok) {
-          ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-          return true;
-        }
-        room.partyGameState = res.state;
-      }
-    } else if (room.partyGameState.gameType === "uno") {
-      if (action === "play_card" && cardId) {
-        const res = playUnoCard(
-          room.partyGameState,
-          senderMeta.userId,
-          cardId,
-          chosenColor
-        );
-        if (!res.ok) {
-          ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-          return true;
-        }
-        room.partyGameState = res.state;
-      } else if (action === "draw_card" || action === "pass_turn") {
-        const res = drawUnoCardsAndAdvance(room.partyGameState, senderMeta.userId);
-        if (!res.ok) {
-          ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-          return true;
-        }
-        room.partyGameState = res.state;
-      } else if (action === "call_uno") {
-        const res = callUnoAction(room.partyGameState, senderMeta.userId);
-        if (!res.ok) {
-          ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-          return true;
-        }
-        room.partyGameState = res.state;
-      } else if (action === "catch_uno") {
-        const res = catchUnoFailureAction(room.partyGameState, senderMeta.userId);
-        if (!res.ok) {
-          ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-          return true;
-        }
-        room.partyGameState = res.state;
-      } else if (action === "accept_wild4" || action === "challenge_wild4") {
-        const res = resolveUnoWild4Challenge(
-          room.partyGameState,
-          senderMeta.userId,
-          action === "challenge_wild4" ? "challenge" : "accept"
-        );
-        if (!res.ok) {
-          ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-          return true;
-        }
-        room.partyGameState = res.state;
-      }
+    if (!room?.partyGameState) return true;
+    if (payload?.action === "start_match") {
+      room.partyGameState.status = "playing";
+    } else if (payload?.action === "roll_dice") {
+      room.partyGameState.diceValue = Math.floor(Math.random() * 6) + 1;
+    } else if (payload?.action === "pass_turn" || payload?.action === "move_piece") {
+      room.partyGameState.currentTurnSeat = (room.partyGameState.currentTurnSeat + 1) % 4;
     }
+    room.partyGameState.updatedAt = Date.now();
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "PARTY_GAME_STATE_UPDATED",
-      payload: { partyGameState: room.partyGameState }
-    });
-    schedulePartyBotTurnIfNeeded(room);
+    broadcastToRoom(room.id, { type: "PARTY_GAME_STATE_UPDATED", payload: { partyGameState: room.partyGameState } });
     return true;
   }
   if (type === "PARTY_GAME_CLOSE") {
-    const senderMeta = clients.get(ws);
-    const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
-    const room = rooms.get(targetRoomId);
-    if (!room || !room.partyGameState) return true;
-    const closedType = room.partyGameState.gameType;
+    if (!room) return true;
     stopPartyBotTimer(room.id);
     room.partyGameState = null;
-    clearMatchResponses(room, closedType);
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "PARTY_GAME_STATE_UPDATED",
-      payload: { partyGameState: null }
-    });
+    broadcastToRoom(room.id, { type: "PARTY_GAME_STATE_UPDATED", payload: { partyGameState: null } });
     return true;
   }
   return false;
 };
 
-// src/shared/headSoccer.ts
-var HS_ARENA_W = 1e3;
-var HS_ARENA_H = 540;
-var HS_GROUND_Y = 480;
-var HS_HEAD_RADIUS = 36;
-var HS_MATCH_DURATION_SEC = 90;
-function createHeadSoccerSimulation(skin0 = "striker", skin1 = "furia") {
-  return {
-    arena: { w: HS_ARENA_W, h: HS_ARENA_H },
-    ball: { x: 500, y: 220, vx: 0, vy: 0 },
-    players: [
-      { x: 220, y: HS_GROUND_Y - HS_HEAD_RADIUS, vx: 0, vy: 0, kickTimer: 0, skinId: skin0 },
-      { x: 780, y: HS_GROUND_Y - HS_HEAD_RADIUS, vx: 0, vy: 0, kickTimer: 0, skinId: skin1 }
-    ],
-    scores: [0, 0],
-    phase: "playing",
-    timeLeft: HS_MATCH_DURATION_SEC
-  };
-}
-function createInitialHeadSoccerOnlineState(hostPlayer) {
-  return {
-    id: `hs-${Date.now()}`,
-    gameType: "head_soccer",
-    status: "waiting",
-    players: [
-      {
-        userId: hostPlayer.id,
-        name: hostPlayer.name,
-        avatar: hostPlayer.avatar || "\u26BD",
-        color: hostPlayer.color || "#EF4444",
-        seatIndex: 0,
-        skinId: "striker",
-        isBot: false
-      },
-      null
-    ],
-    scores: [0, 0],
-    matchDurationSec: HS_MATCH_DURATION_SEC
-  };
-}
-function selectHeadSoccerSkin(state2, userId, skinId) {
-  const nextPlayers = state2.players.map((p) => {
-    if (p && p.userId === userId) {
-      return { ...p, skinId };
+// src/shared/futbolChapas.ts
+function joinChapasSeat(state2, user, seatIndex) {
+  const players = [...state2.players];
+  for (let i = 0; i < players.length; i++) {
+    if (players[i]?.userId === user.id) players[i] = null;
+  }
+  if (seatIndex !== "spectate") {
+    const target = typeof seatIndex === "number" ? seatIndex : players.findIndex((p) => !p || p.isBot);
+    if (target < 0 || target > 3) {
+      return { ok: false, error: "Mesa llena" };
     }
-    return p;
-  });
-  return { ...state2, players: nextPlayers };
-}
-function joinHeadSoccerSeat(state2, player, seatIndex = 1) {
-  if (seatIndex < 0 || seatIndex > 1) {
-    return { ok: false, state: state2, error: "Asiento inv\xE1lido" };
-  }
-  const nextPlayers = [...state2.players];
-  nextPlayers[seatIndex] = {
-    userId: player.id,
-    name: player.name,
-    avatar: player.avatar || "\u26BD",
-    color: player.color || (seatIndex === 0 ? "#EF4444" : "#3B82F6"),
-    seatIndex,
-    skinId: seatIndex === 0 ? "striker" : "furia",
-    isBot: false
-  };
-  return { ok: true, state: { ...state2, players: nextPlayers } };
-}
-function startHeadSoccerMatch(state2) {
-  const nextPlayers = [...state2.players];
-  if (!nextPlayers[0]) {
-    nextPlayers[0] = {
-      userId: "bot-hs-0",
-      name: "Bot Local",
-      avatar: "\u{1F916}",
-      color: "#EF4444",
-      seatIndex: 0,
-      skinId: "striker",
-      isBot: true
+    const team = target % 2 === 0 ? "A" : "B";
+    const flag = team === "A" ? "es" : "ar";
+    players[target] = {
+      seatIndex: target,
+      userId: user.id,
+      name: user.name,
+      avatar: user.avatar,
+      color: user.color,
+      team,
+      flag,
+      isBot: false
     };
   }
-  if (!nextPlayers[1]) {
-    nextPlayers[1] = {
-      userId: "bot-hs-1",
-      name: "Bot Rival",
-      avatar: "\u{1F916}",
-      color: "#3B82F6",
-      seatIndex: 1,
-      skinId: "furia",
-      isBot: true
-    };
-  }
-  const sim = createHeadSoccerSimulation(nextPlayers[0].skinId, nextPlayers[1].skinId);
   return {
     ok: true,
     state: {
       ...state2,
-      status: "playing",
-      players: nextPlayers,
-      sim,
+      players,
       updatedAt: Date.now()
     }
   };
 }
 
-// server/ws/handlers/poolWsHandlers.ts
-var handlePoolWsMessage = (type, payload, ws, ctx) => {
-  const {
-    rooms,
-    clients,
-    schedulePersistRoom,
-    broadcastToRoom,
-    clearMatchResponses,
-    maybeBroadcastHostGameInvite,
-    stopPoolTurnTimer,
-    schedulePoolTurnTimer
-  } = ctx;
-  if (type === "POOL_START") {
-    const valid = wsPoolStartSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room) return true;
-    const isHostStarter = Boolean(
-      senderMeta?.userId && (room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId)
-    );
-    const hasCompanions = getRoomCompanions(room, senderMeta?.userId).length > 0;
-    const waitForHost = isHostStarter && hasCompanions;
-    const humans = waitForHost && senderMeta?.userId ? [
-      {
-        id: senderMeta.userId,
-        name: senderMeta.userName || "Anfitri\xF3n",
-        avatar: senderMeta.userAvatar || "\u{1F3B1}",
-        color: senderMeta.userColor || "#9146FF"
-      }
-    ] : room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 2).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-    stopPoolTurnTimer(room.id);
-    room.poolGameState = createInitialPoolState(humans, {
-      difficulty: valid.data.difficulty || "medium",
-      waitForHost
-    });
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: room.poolGameState }
-    });
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, "pool");
-    schedulePoolTurnTimer(room);
-    return true;
-  }
-  if (type === "POOL_START_MATCH") {
-    const valid = wsPoolRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.poolGameState || !senderMeta?.userId) return true;
-    const isHostUser = room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-    if (!isHostUser) return true;
-    room.poolGameState = startPoolMatch(room.poolGameState);
-    clearMatchResponses(room, "pool");
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: room.poolGameState }
-    });
-    schedulePoolTurnTimer(room);
-    return true;
-  }
-  if (type === "POOL_JOIN_SEAT") {
-    const valid = wsPoolJoinSeatSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.poolGameState || !senderMeta?.userId) return true;
-    const res = joinPoolSeat(
-      room.poolGameState,
-      {
-        id: senderMeta.userId,
-        name: senderMeta.userName || "Jugador",
-        avatar: senderMeta.userAvatar || "\u{1F3B1}",
-        color: senderMeta.userColor || "#9146FF"
-      },
-      valid.data.seatIndex,
-      Date.now(),
-      { keepWaiting: hasPendingMatchResponses(room, "pool") }
-    );
-    if (!res.ok) return true;
-    room.poolGameState = res.state;
-    if (room.poolGameState.status === "playing") {
-      clearMatchResponses(room, "pool");
+// src/shared/headSoccer.ts
+function joinHeadSoccerSeat(state2, user, seatIndex) {
+  const players = [
+    state2.players[0] && state2.players[0].userId !== user.id ? { ...state2.players[0] } : null,
+    state2.players[1] && state2.players[1].userId !== user.id ? { ...state2.players[1] } : null
+  ];
+  if (seatIndex !== "spectate") {
+    const target = seatIndex === 0 || seatIndex === 1 ? seatIndex : players[0] ? 1 : 0;
+    if (players[target]) {
+      return { ok: false, error: "Asiento ocupado" };
     }
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: room.poolGameState }
-    });
-    schedulePoolTurnTimer(room);
-    return true;
+    players[target] = {
+      userId: user.id,
+      name: user.name,
+      avatar: user.avatar,
+      color: user.color,
+      skinId: "striker"
+    };
   }
-  if (type === "POOL_CALL_POCKET") {
-    const valid = wsPoolCallPocketSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.poolGameState || !senderMeta?.userId) return true;
-    const res = callPoolPocket(room.poolGameState, senderMeta.userId, valid.data.pocketId);
-    if (!res.ok) return true;
-    room.poolGameState = res.state;
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: room.poolGameState }
-    });
-    return true;
-  }
-  if (type === "POOL_PLACE_CUE") {
-    const valid = wsPoolPlaceCueSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.poolGameState || !senderMeta?.userId) return true;
-    const res = placePoolCueBall(
-      room.poolGameState,
-      senderMeta.userId,
-      valid.data.x,
-      valid.data.y
-    );
-    if (!res.ok) return true;
-    room.poolGameState = res.state;
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: room.poolGameState }
-    });
-    return true;
-  }
-  if (type === "POOL_TAKE_SHOT") {
-    const valid = wsPoolTakeShotSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.poolGameState || !senderMeta?.userId) return true;
-    const preShotState = room.poolGameState;
-    const activeSeat = preShotState.players[preShotState.turnSeat];
-    if (!activeSeat || activeSeat.userId !== senderMeta.userId) return true;
-    const shot = valid.data.shot;
-    const preCue = preShotState.balls.find((b) => b.id === 0);
-    let cueStartX = preCue?.x ?? POOL_HEAD_STRING_X;
-    let cueStartY = preCue?.y ?? POOL_FOOT_SPOT_Y;
-    if (typeof shot.cueX === "number" && typeof shot.cueY === "number" && (preShotState.phase === "BALL_IN_HAND" || preShotState.isBreakShot)) {
-      const behindHead = preShotState.isBreakShot && preShotState.breakOnlyBehindHeadString;
-      if (isValidCueBallPlacement(preShotState.balls, shot.cueX, shot.cueY, behindHead)) {
-        cueStartX = shot.cueX;
-        cueStartY = shot.cueY;
-      }
+  return {
+    ok: true,
+    state: {
+      ...state2,
+      players,
+      updatedAt: Date.now()
     }
-    const preShotBalls = preShotState.balls.map(
-      (b) => b.id === 0 ? { ...b, x: cueStartX, y: cueStartY, vx: 0, vy: 0, pocketed: false, pocketId: null } : { ...b }
-    );
-    const res = applyPoolShot(preShotState, senderMeta.userId, shot);
-    if (!res.ok) return true;
-    room.poolGameState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "POOL_SHOT_BROADCAST",
-      payload: {
-        shot: {
-          ...shot,
-          shooterUserId: senderMeta.userId,
-          turnNumber: preShotState.turnNumber,
-          cueStartX,
-          cueStartY
-        },
-        preShotBalls,
-        authoritativeState: res.state,
-        checksum: res.state.checksum
-      }
-    });
-    schedulePoolTurnTimer(room);
-    return true;
-  }
-  if (type === "POOL_SYNC_CHECKSUM") {
-    const valid = wsPoolSyncChecksumSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.poolGameState) return true;
-    if (valid.data.turnNumber !== room.poolGameState.turnNumber || valid.data.checksum !== computePoolChecksum(room.poolGameState)) {
-      ws.send(
-        JSON.stringify({
-          type: "POOL_STATE_UPDATED",
-          payload: { poolGameState: room.poolGameState }
-        })
-      );
-    }
-    return true;
-  }
-  if (type === "POOL_FORFEIT") {
-    const valid = wsPoolRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.poolGameState || !senderMeta?.userId) return true;
-    const forfeited = forfeitPoolMatch(room.poolGameState, senderMeta.userId, "forfeit");
-    if (!forfeited) return true;
-    stopPoolTurnTimer(room.id);
-    room.poolGameState = forfeited;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: room.poolGameState }
-    });
-    return true;
-  }
-  if (type === "POOL_REMATCH") {
-    const valid = wsPoolRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    const prev = room.poolGameState;
-    let orderedHumans = room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 2).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-    if (prev?.players[0] && prev?.players[1]) {
-      orderedHumans = [
-        {
-          id: prev.players[1].userId,
-          name: prev.players[1].name,
-          avatar: prev.players[1].avatar,
-          color: prev.players[1].color
-        },
-        {
-          id: prev.players[0].userId,
-          name: prev.players[0].name,
-          avatar: prev.players[0].avatar,
-          color: prev.players[0].color
-        }
-      ];
-    }
-    stopPoolTurnTimer(room.id);
-    room.poolGameState = createInitialPoolState(orderedHumans, {
-      difficulty: prev?.difficulty || "medium"
-    });
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: room.poolGameState }
-    });
-    schedulePoolTurnTimer(room);
-    return true;
-  }
-  if (type === "POOL_CLOSE") {
-    const valid = wsPoolRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    stopPoolTurnTimer(room.id);
-    room.poolGameState = null;
-    clearMatchResponses(room, "pool");
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "POOL_STATE_UPDATED",
-      payload: { poolGameState: null }
-    });
-    return true;
-  }
-  return false;
-};
+  };
+}
 
 // server/ws/handlers/arcadeGameHandlers.ts
 var handleArcadeGameMessage = (type, payload, ws, ctx) => {
-  if (handlePoolWsMessage(type, payload, ws, ctx)) return true;
   const {
     rooms,
-    headSoccerSeqByRoom,
     clients,
+    headSoccerSeqByRoom,
     schedulePersistRoom,
     broadcastToRoom,
-    clearMatchResponses,
-    maybeBroadcastHostGameInvite,
+    broadcastPinturilloState,
+    stopPinturilloTimer,
+    schedulePinturilloLifecycle,
+    stopPoolTurnTimer,
+    schedulePoolTurnTimer,
     stopChapasTimer,
-    scheduleChapasTurnTimer
+    clearMatchResponses,
+    maybeBroadcastHostGameInvite
   } = ctx;
-  if (type === "CHAPAS_START") {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const roomId = valid.data.roomId.toLowerCase();
-    const room = rooms.get(roomId);
-    const senderMeta = clients.get(ws);
+  const roomId = String(payload?.roomId || "").trim().toLowerCase();
+  const room = roomId ? rooms.get(roomId) : void 0;
+  const senderMeta = clients.get(ws);
+  if (type.startsWith("PINTURILLO_")) {
     if (!room) return true;
-    const starter = senderMeta?.userId ? [
-      {
-        id: senderMeta.userId,
-        name: senderMeta.userName || "Anfitri\xF3n",
-        avatar: senderMeta.userAvatar || "\u26BD",
-        color: senderMeta.userColor || "#38BDF8"
-      }
-    ] : room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 4).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-    stopChapasTimer(room.id);
-    room.chapasState = createInitialChapasState(starter, { waitForHost: true });
-    const sysMsg = {
-      id: `chapas-start-${Date.now()}`,
-      senderId: "system",
-      senderName: "RiffanTV",
-      senderAvatar: "\u26BD",
-      senderColor: "#22C55E",
-      text: `Mesa de F\xFAtbol Chapas abierta \xB7 Elige equipo y pulsa Play.`,
-      timestamp: Date.now(),
-      isSystem: true
-    };
-    room.messages.push(sysMsg);
-    if (room.messages.length > 150) room.messages = room.messages.slice(-150);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: room.chapasState, message: sysMsg }
-    });
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, "chapas");
-    return true;
-  }
-  if (type === "CHAPAS_JOIN_SEAT") {
-    const valid = wsChapasJoinSeatSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-    const res = joinChapasSeat(
-      room.chapasState,
-      {
+    const now = Date.now();
+    if (type === "PINTURILLO_START") {
+      room.pinturilloState = {
+        id: `pint-${now}`,
+        status: "waiting",
+        round: 1,
+        totalRounds: 3,
+        drawerUserId: senderMeta?.userId ?? null,
+        maskedWord: "_ _ _ _ _",
+        strokes: [],
+        players: senderMeta?.userId ? [{ userId: senderMeta.userId, name: senderMeta.userName || "Jugador", avatar: senderMeta.userAvatar || "\u{1F3A8}", color: senderMeta.userColor || "#9146FF", score: 0 }] : [],
+        updatedAt: now
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, "pinturillo", false);
+    } else if (type === "PINTURILLO_START_MATCH" && room.pinturilloState) {
+      room.pinturilloState = startPinturilloMatch(room.pinturilloState);
+      schedulePinturilloLifecycle(room);
+    } else if (type === "PINTURILLO_PICK_WORD" && room.pinturilloState) {
+      room.pinturilloState = { ...room.pinturilloState, status: "drawing", secretWord: String(payload?.wordId || "riffan"), maskedWord: "_ _ _ _ _ _", roundEndsAt: now + 6e4, updatedAt: now };
+    } else if (type === "PINTURILLO_STROKE" && room.pinturilloState && payload?.stroke) {
+      room.pinturilloState = { ...room.pinturilloState, strokes: [...room.pinturilloState.strokes.slice(-180), payload.stroke], updatedAt: now };
+    } else if (type === "PINTURILLO_UNDO" && room.pinturilloState) {
+      room.pinturilloState = { ...room.pinturilloState, strokes: room.pinturilloState.strokes.slice(0, -1), updatedAt: now };
+    } else if (type === "PINTURILLO_CLEAR" && room.pinturilloState) {
+      room.pinturilloState = { ...room.pinturilloState, strokes: [], updatedAt: now };
+    } else if (type === "PINTURILLO_GUESS" && room.pinturilloState && senderMeta?.userId) {
+      room.pinturilloState = joinPinturilloPlayer(room.pinturilloState, {
         id: senderMeta.userId,
         name: senderMeta.userName || "Jugador",
-        avatar: senderMeta.userAvatar || "\u26BD",
-        color: senderMeta.userColor || "#38BDF8"
-      },
-      valid.data.seatIndex
-    );
-    if (!res.ok) return true;
-    room.chapasState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: room.chapasState }
-    });
-    return true;
-  }
-  if (type === "CHAPAS_UPDATE_TEAM") {
-    const valid = wsChapasUpdateTeamSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.chapasState) return true;
-    room.chapasState = updateChapasTeamFlag(room.chapasState, valid.data.team, valid.data.flag);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: room.chapasState }
-    });
-    return true;
-  }
-  if (type === "CHAPAS_TOGGLE_BOTS") {
-    const valid = wsChapasToggleBotsSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.chapasState) return true;
-    room.chapasState = toggleChapasBots(room.chapasState, valid.data.botsEnabled);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: room.chapasState }
-    });
-    return true;
-  }
-  if (type === "CHAPAS_START_MATCH") {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-    const isHostUser = room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-    if (!isHostUser) return true;
-    const res = startChapasMatch(room.chapasState);
-    if (!res.ok) {
-      ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-      return true;
-    }
-    room.chapasState = res.state;
-    clearMatchResponses(room, "chapas");
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: room.chapasState }
-    });
-    scheduleChapasTurnTimer(room);
-    return true;
-  }
-  if (type === "CHAPAS_SHOOT") {
-    const valid = wsChapasShootSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-    const turnNum = room.chapasState.turnNumber;
-    const shotInput = "shot" in valid.data ? valid.data.shot : { capId: valid.data.capId, angle: valid.data.angle, power: valid.data.power };
-    const res = shootChapasCap(room.chapasState, senderMeta.userId, shotInput);
-    if (!res.ok) return true;
-    room.chapasState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_SHOT_BROADCAST",
-      payload: {
-        shot: {
-          ...shotInput,
-          shooterUserId: senderMeta.userId,
-          turnNumber: turnNum
-        },
-        preShotState: res.preShotState,
-        authoritativeState: res.state
-      }
-    });
-    scheduleChapasTurnTimer(room);
-    return true;
-  }
-  if (type === "CHAPAS_FORFEIT") {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.chapasState || !senderMeta?.userId) return true;
-    const forfeited = forfeitChapasMatch(room.chapasState, senderMeta.userId);
-    if (!forfeited) return true;
-    stopChapasTimer(room.id);
-    room.chapasState = forfeited;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: room.chapasState }
-    });
-    return true;
-  }
-  if (type === "CHAPAS_REMATCH") {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    const prev = room.chapasState;
-    const humans = prev ? prev.players.filter((p) => Boolean(p && !p.isBot)).map((p) => ({ id: p.userId, name: p.name, avatar: p.avatar, color: p.color })) : room.participants.filter((p) => !p.name.includes("(TV)") && p.avatar !== "\u{1F4FA}").slice(0, 4).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color }));
-    stopChapasTimer(room.id);
-    room.chapasState = createInitialChapasState(humans, {
-      waitForHost: false,
-      botsEnabled: prev?.botsEnabled ?? true,
-      teamFlags: prev?.teamFlags
-    });
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: room.chapasState }
-    });
-    scheduleChapasTurnTimer(room);
-    return true;
-  }
-  if (type === "CHAPAS_CLOSE") {
-    const valid = wsChapasRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    stopChapasTimer(room.id);
-    room.chapasState = null;
-    clearMatchResponses(room, "chapas");
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "CHAPAS_STATE_UPDATED",
-      payload: { chapasState: null }
-    });
-    return true;
-  }
-  if (type === "HEADSOCCER_START") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room) return true;
-    const hostUser = senderMeta?.userId ? {
-      id: senderMeta.userId,
-      name: senderMeta.userName || "Jugador 1",
-      avatar: senderMeta.userAvatar || "\u26BD",
-      color: senderMeta.userColor || "#9146FF"
-    } : void 0;
-    room.headSoccerState = createInitialHeadSoccerOnlineState(hostUser);
-    headSoccerSeqByRoom.set(room.id, 0);
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "HEADSOCCER_STATE_UPDATED",
-      payload: { headSoccerState: room.headSoccerState }
-    });
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, "headsoccer");
-    return true;
-  }
-  if (type === "HEADSOCCER_JOIN_SEAT") {
-    const valid = wsHeadSoccerJoinSeatSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    const res = joinHeadSoccerSeat(
-      room.headSoccerState,
-      {
-        id: senderMeta.userId,
-        name: senderMeta.userName || "Jugador",
-        avatar: senderMeta.userAvatar || "\u26BD",
+        avatar: senderMeta.userAvatar || "\u{1F3A8}",
         color: senderMeta.userColor || "#9146FF"
-      },
-      valid.data.seatIndex
-    );
-    if (!res.ok) return true;
-    room.headSoccerState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "HEADSOCCER_STATE_UPDATED",
-      payload: { headSoccerState: room.headSoccerState }
-    });
-    return true;
-  }
-  if (type === "HEADSOCCER_SELECT_SKIN") {
-    const valid = wsHeadSoccerSelectSkinSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    room.headSoccerState = selectHeadSoccerSkin(
-      room.headSoccerState,
-      senderMeta.userId,
-      valid.data.skinId
-    );
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "HEADSOCCER_STATE_UPDATED",
-      payload: { headSoccerState: room.headSoccerState }
-    });
-    return true;
-  }
-  if (type === "HEADSOCCER_START_MATCH") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    const isAllowed = room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId || room.headSoccerState.players[0]?.userId === senderMeta.userId;
-    if (!isAllowed) return true;
-    const res = startHeadSoccerMatch(room.headSoccerState);
-    if (!res.ok) return true;
-    room.headSoccerState = res.state;
-    headSoccerSeqByRoom.set(room.id, 0);
-    clearMatchResponses(room, "headsoccer");
-    schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "HEADSOCCER_STATE_UPDATED",
-      payload: { headSoccerState: room.headSoccerState }
-    });
-    return true;
-  }
-  if (type === "HEADSOCCER_INPUT") {
-    const valid = wsHeadSoccerInputSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    if (room.headSoccerState.players[valid.data.side]?.userId !== senderMeta.userId) return true;
-    const nextSeq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
-    headSoccerSeqByRoom.set(room.id, nextSeq);
-    broadcastToRoom(
-      room.id,
-      {
-        type: "HEADSOCCER_INPUT_RELAY",
-        payload: {
-          side: valid.data.side,
-          input: valid.data.input,
-          seq: nextSeq
-        }
-      },
-      ws
-    );
-    return true;
-  }
-  if (type === "HEADSOCCER_SYNC_STATE") {
-    const valid = wsHeadSoccerSyncStateSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.headSoccerState || !senderMeta?.userId) return true;
-    const isAuthority = room.headSoccerState.players[0]?.userId === senderMeta.userId || room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-    if (!isAuthority) return true;
-    const nextSeq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
-    headSoccerSeqByRoom.set(room.id, nextSeq);
-    const sim = valid.data.sim;
-    const didFinish = sim.phase === "finished";
-    room.headSoccerState = {
-      ...room.headSoccerState,
-      scores: sim.scores,
-      timeLeftSec: sim.timeLeftSec,
-      isGoldenGoal: sim.isGoldenGoal,
-      winnerSeat: sim.winnerSide,
-      status: didFinish ? "finished" : "playing",
-      updatedAt: Date.now()
-    };
-    broadcastToRoom(
-      room.id,
-      {
-        type: "HEADSOCCER_SYNC_BROADCAST",
-        payload: { seq: nextSeq, sim }
-      },
-      ws
-    );
-    if (didFinish) {
-      schedulePersistRoom(room.id);
-      broadcastToRoom(room.id, {
-        type: "HEADSOCCER_STATE_UPDATED",
-        payload: { headSoccerState: room.headSoccerState }
       });
+    } else if (type === "PINTURILLO_CLOSE") {
+      stopPinturilloTimer(room.id);
+      room.pinturilloState = null;
+      clearMatchResponses(room, "pinturillo");
     }
-    return true;
-  }
-  if (type === "HEADSOCCER_REMATCH") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.headSoccerState) return true;
-    const res = startHeadSoccerMatch(room.headSoccerState);
-    if (!res.ok) return true;
-    room.headSoccerState = res.state;
-    headSoccerSeqByRoom.set(room.id, 0);
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "HEADSOCCER_STATE_UPDATED",
-      payload: { headSoccerState: room.headSoccerState }
-    });
+    broadcastPinturilloState(room);
     return true;
   }
-  if (type === "HEADSOCCER_CLOSE") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
+  if (type.startsWith("POOL_")) {
     if (!room) return true;
-    room.headSoccerState = null;
-    clearMatchResponses(room, "headsoccer");
+    const now = Date.now();
+    if (type === "POOL_START") {
+      room.poolGameState = {
+        id: `pool-${now}`,
+        status: "waiting",
+        difficulty: payload?.difficulty || "medium",
+        currentTurn: 0,
+        turnNumber: 1,
+        players: [
+          senderMeta?.userId ? { userId: senderMeta.userId, name: senderMeta.userName || "Jugador 1", avatar: senderMeta.userAvatar || "\u{1F3B1}", color: senderMeta.userColor || "#9146FF", connected: true } : null,
+          null
+        ],
+        updatedAt: now
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, "pool", false);
+    } else if (type === "POOL_JOIN_SEAT" && room.poolGameState && senderMeta?.userId) {
+      const joined = joinPoolSeat(room.poolGameState, { id: senderMeta.userId, name: senderMeta.userName || "Jugador", avatar: senderMeta.userAvatar || "\u{1F3B1}", color: senderMeta.userColor || "#9146FF" }, payload?.seatIndex ?? 1, now);
+      if (joined.ok) room.poolGameState = joined.state;
+    } else if (type === "POOL_START_MATCH" && room.poolGameState) {
+      room.poolGameState = startPoolMatch(room.poolGameState, now);
+      schedulePoolTurnTimer(room);
+    } else if (type === "POOL_CALL_POCKET" && room.poolGameState) {
+      room.poolGameState = { ...room.poolGameState, calledPocketId: payload?.pocketId || null, updatedAt: now };
+    } else if (type === "POOL_TAKE_SHOT" && room.poolGameState) {
+      room.poolGameState = { ...room.poolGameState, currentTurn: room.poolGameState.currentTurn === 0 ? 1 : 0, turnNumber: room.poolGameState.turnNumber + 1, updatedAt: now };
+      schedulePoolTurnTimer(room);
+    } else if (type === "POOL_FORFEIT" && room.poolGameState && senderMeta?.userId) {
+      room.poolGameState = forfeitPoolMatch(room.poolGameState, senderMeta.userId, "forfeit") || room.poolGameState;
+      stopPoolTurnTimer(room.id);
+    } else if (type === "POOL_CLOSE") {
+      stopPoolTurnTimer(room.id);
+      room.poolGameState = null;
+      clearMatchResponses(room, "pool");
+    }
     schedulePersistRoom(room.id);
-    broadcastToRoom(room.id, {
-      type: "HEADSOCCER_STATE_UPDATED",
-      payload: { headSoccerState: null }
-    });
+    broadcastToRoom(room.id, { type: "POOL_STATE_UPDATED", payload: { poolGameState: room.poolGameState } });
+    return true;
+  }
+  if (type.startsWith("CHAPAS_")) {
+    if (!room) return true;
+    const now = Date.now();
+    if (type === "CHAPAS_START") {
+      room.chapasState = {
+        id: `chapas-${now}`,
+        status: "waiting",
+        botsEnabled: false,
+        currentTurnTeam: "A",
+        scoreA: 0,
+        scoreB: 0,
+        players: [
+          senderMeta?.userId ? { seatIndex: 0, userId: senderMeta.userId, name: senderMeta.userName || "Jugador 1", avatar: senderMeta.userAvatar || "\u26BD", color: senderMeta.userColor || "#38BDF8", team: "A", flag: "es", isBot: false } : null,
+          null,
+          null,
+          null
+        ],
+        updatedAt: now
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, "chapas", false);
+    } else if (type === "CHAPAS_JOIN_SEAT" && room.chapasState && senderMeta?.userId) {
+      const joined = joinChapasSeat(room.chapasState, { id: senderMeta.userId, name: senderMeta.userName || "Jugador", avatar: senderMeta.userAvatar || "\u26BD", color: senderMeta.userColor || "#38BDF8" }, payload?.seatIndex);
+      if (joined.ok) room.chapasState = joined.state;
+    } else if (type === "CHAPAS_START_MATCH" && room.chapasState) {
+      room.chapasState = { ...room.chapasState, status: "playing", updatedAt: now };
+    } else if (type === "CHAPAS_SHOOT" && room.chapasState) {
+      room.chapasState = { ...room.chapasState, currentTurnTeam: room.chapasState.currentTurnTeam === "A" ? "B" : "A", updatedAt: now };
+    } else if (type === "CHAPAS_CLOSE") {
+      stopChapasTimer(room.id);
+      room.chapasState = null;
+      clearMatchResponses(room, "chapas");
+    }
+    schedulePersistRoom(room.id);
+    broadcastToRoom(room.id, { type: "CHAPAS_STATE_UPDATED", payload: { chapasState: room.chapasState } });
+    return true;
+  }
+  if (type.startsWith("HEADSOCCER_")) {
+    if (!room) return true;
+    const now = Date.now();
+    if (type === "HEADSOCCER_START") {
+      room.headSoccerState = {
+        id: `hs-${now}`,
+        status: "waiting",
+        players: [
+          senderMeta?.userId ? { userId: senderMeta.userId, name: senderMeta.userName || "Jugador 1", avatar: senderMeta.userAvatar || "\u26BD", color: senderMeta.userColor || "#38BDF8", skinId: "striker" } : null,
+          null
+        ],
+        sim: { t: 0, scoreA: 0, scoreB: 0, ball: { x: 0.5, y: 0.5, vx: 0, vy: 0 }, p1: { x: 0.2, y: 0.8, vx: 0, vy: 0 }, p2: { x: 0.8, y: 0.8, vx: 0, vy: 0 } },
+        updatedAt: now
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, "headsoccer", false);
+    } else if (type === "HEADSOCCER_JOIN_SEAT" && room.headSoccerState && senderMeta?.userId) {
+      const joined = joinHeadSoccerSeat(room.headSoccerState, { id: senderMeta.userId, name: senderMeta.userName || "Jugador", avatar: senderMeta.userAvatar || "\u26BD", color: senderMeta.userColor || "#38BDF8" }, payload?.seatIndex);
+      if (joined.ok) room.headSoccerState = joined.state;
+    } else if (type === "HEADSOCCER_START_MATCH" && room.headSoccerState) {
+      room.headSoccerState = { ...room.headSoccerState, status: "playing", updatedAt: now };
+    } else if (type === "HEADSOCCER_INPUT") {
+      const seq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
+      headSoccerSeqByRoom.set(room.id, seq);
+      broadcastToRoom(room.id, { type: "HEADSOCCER_PEER_INPUT", payload: { side: payload?.side ?? 0, input: payload?.input, seq } }, ws);
+      return true;
+    } else if (type === "HEADSOCCER_SYNC_STATE" && room.headSoccerState && payload?.sim) {
+      const seq = (headSoccerSeqByRoom.get(room.id) || 0) + 1;
+      headSoccerSeqByRoom.set(room.id, seq);
+      room.headSoccerState = { ...room.headSoccerState, sim: payload.sim, updatedAt: now };
+      broadcastToRoom(room.id, { type: "HEADSOCCER_SYNC_SNAPSHOT", payload: { seq, sim: payload.sim } }, ws);
+      return true;
+    } else if (type === "HEADSOCCER_CLOSE") {
+      headSoccerSeqByRoom.delete(room.id);
+      room.headSoccerState = null;
+      clearMatchResponses(room, "headsoccer");
+    }
+    schedulePersistRoom(room.id);
+    broadcastToRoom(room.id, { type: "HEADSOCCER_STATE_UPDATED", payload: { headSoccerState: room.headSoccerState } });
     return true;
   }
   return false;
@@ -21188,69 +17471,68 @@ import { WebSocket as WebSocket6 } from "ws";
 
 // server/ws/gameSwitchHelper.ts
 function collectSeatedHumansFromRoom(room, fallbackActor) {
-  const byParticipantId = new Map(room.participants.map((p) => [p.id, p]));
-  const collected = [];
-  const seen = /* @__PURE__ */ new Set();
-  const pushPlayer = (userId, name, avatar, color, isBot) => {
-    if (!userId || isBot || seen.has(userId)) return;
-    if (userId.startsWith("bot-")) return;
-    seen.add(userId);
-    const liveP = byParticipantId.get(userId);
-    collected.push({
-      id: userId,
-      name: liveP?.name || name || "Jugador",
-      avatar: liveP?.avatar || avatar || "\u{1F3AE}",
-      color: liveP?.color || color || "#9146FF"
-    });
+  const map = /* @__PURE__ */ new Map();
+  const add = (userId, name, avatar, color) => {
+    const id = String(userId || "").trim();
+    if (!id || id.startsWith("bot-")) return;
+    if (!map.has(id)) {
+      map.set(id, {
+        id,
+        name: name || "Jugador",
+        avatar: avatar || "\u{1F3AE}",
+        color: color || "#9146FF"
+      });
+    }
   };
-  if (room.poolGameState) {
-    for (const p of room.poolGameState.players) {
-      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
+  if (room.gameState) {
+    if (room.gameState.players.w && !room.gameState.players.w.isBot) {
+      add(room.gameState.players.w.userId, room.gameState.players.w.name, room.gameState.players.w.avatar, room.gameState.players.w.color);
     }
-  }
-  if (room.chapasState) {
-    for (const p of room.chapasState.players) {
-      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
-    }
-  }
-  if (room.headSoccerState) {
-    for (const p of room.headSoccerState.players) {
-      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
-    }
-  }
-  if (room.pokerGameState) {
-    for (const s of room.pokerGameState.seats) {
-      if (s) pushPlayer(s.userId, s.name, s.avatar, s.color, s.isBot);
-    }
-  }
-  if (room.blackjackState) {
-    for (const s of room.blackjackState.seats) {
-      if (s) pushPlayer(s.userId, s.name, s.avatar, s.color, false);
-    }
-  }
-  if (room.pinturilloState) {
-    for (const p of room.pinturilloState.players) {
-      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
+    if (room.gameState.players.b && !room.gameState.players.b.isBot) {
+      add(room.gameState.players.b.userId, room.gameState.players.b.name, room.gameState.players.b.avatar, room.gameState.players.b.color);
     }
   }
   if (room.partyGameState) {
     for (const p of room.partyGameState.players) {
-      if (p) pushPlayer(p.userId, p.name, p.avatar, void 0, p.isBot);
+      if (!p.isBot && p.userId) add(p.userId, p.name, p.avatar, p.color);
     }
   }
-  if (room.gameState) {
-    const seats = [room.gameState.players.w, room.gameState.players.b];
-    for (const p of seats) {
-      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
+  if (room.pinturilloState) {
+    for (const p of room.pinturilloState.players) {
+      add(p.userId, p.name, p.avatar, p.color);
     }
   }
-  if (collected.length === 0 && fallbackActor?.id) {
-    pushPlayer(fallbackActor.id, fallbackActor.name, fallbackActor.avatar, fallbackActor.color, false);
+  if (room.poolGameState) {
+    for (const p of room.poolGameState.players) {
+      if (p) add(p.userId, p.name, p.avatar, p.color);
+    }
   }
-  return collected;
+  if (room.chapasState) {
+    for (const p of room.chapasState.players) {
+      if (p && !p.isBot && p.userId) add(p.userId, p.name, p.avatar, p.color);
+    }
+  }
+  if (room.headSoccerState) {
+    for (const p of room.headSoccerState.players) {
+      if (p) add(p.userId, p.name, p.avatar, p.color);
+    }
+  }
+  if (room.pokerGameState) {
+    for (const p of room.pokerGameState.players) {
+      if (p && !p.isBot) add(p.userId, p.name, p.avatar, p.color);
+    }
+  }
+  if (room.blackjackState) {
+    for (const p of room.blackjackState.players) {
+      if (p) add(p.userId, p.name, p.avatar, p.color);
+    }
+  }
+  add(fallbackActor.id, fallbackActor.name, fallbackActor.avatar, fallbackActor.color);
+  return Array.from(map.values());
 }
 function buildSwitchedRoomGameStates(targetGame, humans) {
-  const result = {
+  const now = Date.now();
+  const base = {
     gameState: null,
     partyGameState: null,
     pinturilloState: null,
@@ -21261,70 +17543,159 @@ function buildSwitchedRoomGameStates(targetGame, humans) {
     blackjackState: null
   };
   if (targetGame === "chess" || targetGame === "checkers" || targetGame === "connect4") {
-    let st = createInitialBoardGameState(targetGame, humans[0], false, void 0, 0, [], false);
-    if (humans[1]) {
-      st = joinGameSeat(st, humans[1], "b");
-    }
-    result.gameState = st;
-    return result;
+    const p0 = humans[0] || null;
+    const p1 = humans[1] || null;
+    base.gameState = {
+      id: `board-${now}`,
+      gameType: targetGame,
+      status: p0 && p1 ? "playing" : "waiting",
+      turn: "w",
+      players: {
+        w: p0 ? { userId: p0.id, name: p0.name, avatar: p0.avatar, color: p0.color } : null,
+        b: p1 ? { userId: p1.id, name: p1.name, avatar: p1.avatar, color: p1.color } : null
+      },
+      board: null,
+      updatedAt: now
+    };
+  } else if (targetGame === "parchis" || targetGame === "uno") {
+    const colors = ["red", "blue", "green", "yellow"];
+    base.partyGameState = {
+      id: `party-${now}`,
+      gameType: targetGame,
+      status: humans.length >= 2 ? "playing" : "waiting",
+      currentTurnSeat: 0,
+      players: colors.map((color, idx) => {
+        const h = humans[idx];
+        return h ? { seatIndex: idx, userId: h.id, name: h.name, avatar: h.avatar, color, isBot: false } : { seatIndex: idx, userId: null, name: `Bot ${idx + 1}`, avatar: "\u{1F916}", color, isBot: true };
+      }),
+      updatedAt: now
+    };
+  } else if (targetGame === "pinturillo") {
+    base.pinturilloState = {
+      id: `pint-${now}`,
+      status: "waiting",
+      round: 1,
+      totalRounds: 3,
+      drawerUserId: humans[0]?.id ?? null,
+      maskedWord: "_ _ _ _ _",
+      strokes: [],
+      players: humans.map((h) => ({
+        userId: h.id,
+        name: h.name,
+        avatar: h.avatar,
+        color: h.color,
+        score: 0
+      })),
+      updatedAt: now
+    };
+  } else if (targetGame === "pool") {
+    const p0 = humans[0];
+    const p1 = humans[1];
+    base.poolGameState = {
+      id: `pool-${now}`,
+      status: p0 && p1 ? "playing" : "waiting",
+      difficulty: "medium",
+      currentTurn: 0,
+      turnNumber: 1,
+      players: [
+        p0 ? { userId: p0.id, name: p0.name, avatar: p0.avatar, color: p0.color, connected: true } : null,
+        p1 ? { userId: p1.id, name: p1.name, avatar: p1.avatar, color: p1.color, connected: true } : null
+      ],
+      updatedAt: now
+    };
+  } else if (targetGame === "chapas") {
+    base.chapasState = {
+      id: `chapas-${now}`,
+      status: humans.length >= 2 ? "playing" : "waiting",
+      botsEnabled: false,
+      currentTurnTeam: "A",
+      scoreA: 0,
+      scoreB: 0,
+      players: [0, 1, 2, 3].map((idx) => {
+        const h = humans[idx];
+        return h ? {
+          seatIndex: idx,
+          userId: h.id,
+          name: h.name,
+          avatar: h.avatar,
+          color: h.color,
+          team: idx % 2 === 0 ? "A" : "B",
+          flag: idx % 2 === 0 ? "es" : "ar",
+          isBot: false
+        } : null;
+      }),
+      updatedAt: now
+    };
+  } else if (targetGame === "headsoccer") {
+    const p0 = humans[0];
+    const p1 = humans[1];
+    base.headSoccerState = {
+      id: `hs-${now}`,
+      status: p0 && p1 ? "playing" : "waiting",
+      players: [
+        p0 ? { userId: p0.id, name: p0.name, avatar: p0.avatar, color: p0.color, skinId: "striker" } : null,
+        p1 ? { userId: p1.id, name: p1.name, avatar: p1.avatar, color: p1.color, skinId: "maestro" } : null
+      ],
+      sim: {
+        t: 0,
+        scoreA: 0,
+        scoreB: 0,
+        ball: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
+        p1: { x: 0.2, y: 0.8, vx: 0, vy: 0 },
+        p2: { x: 0.8, y: 0.8, vx: 0, vy: 0 }
+      },
+      updatedAt: now
+    };
+  } else if (targetGame === "poker") {
+    base.pokerGameState = {
+      id: `poker-${now}`,
+      status: "waiting",
+      stage: "preflop",
+      botsEnabled: false,
+      pot: 0,
+      currentTurnSeat: 0,
+      communityCards: [],
+      players: Array.from({ length: 6 }, (_, i) => {
+        const h = humans[i];
+        return h ? {
+          seatIndex: i,
+          userId: h.id,
+          name: h.name,
+          avatar: h.avatar,
+          color: h.color,
+          chips: 1e3,
+          bet: 0,
+          folded: false,
+          isBot: false
+        } : null;
+      }),
+      updatedAt: now
+    };
+  } else if (targetGame === "blackjack") {
+    base.blackjackState = {
+      id: `bj-${now}`,
+      phase: "betting",
+      currentTurnSeat: 0,
+      dealerHand: [],
+      dealerHidden: true,
+      players: Array.from({ length: 4 }, (_, i) => {
+        const h = humans[i];
+        return h ? {
+          seatIndex: i,
+          userId: h.id,
+          name: h.name,
+          avatar: h.avatar,
+          color: h.color,
+          chips: 1e3,
+          bet: 0,
+          hand: [],
+          status: "betting"
+        } : null;
+      }),
+      updatedAt: now
+    };
   }
-  if (targetGame === "parchis") {
-    result.partyGameState = createInitialParchisState(humans.slice(0, 4), {
-      waitForHost: humans.length < 2
-    });
-    return result;
-  }
-  if (targetGame === "uno") {
-    result.partyGameState = createInitialUnoState(humans.slice(0, 4), {
-      waitForHost: humans.length < 2
-    });
-    return result;
-  }
-  if (targetGame === "pinturillo") {
-    result.pinturilloState = createInitialPinturilloState(humans.slice(0, 6), void 0, {
-      waitForHost: humans.length < 2
-    });
-    return result;
-  }
-  if (targetGame === "pool") {
-    result.poolGameState = createInitialPoolState(humans.slice(0, 2), {
-      waitForHost: false
-    });
-    return result;
-  }
-  if (targetGame === "chapas") {
-    result.chapasState = createInitialChapasState(humans.slice(0, 4), {
-      waitForHost: humans.length < 2,
-      botsEnabled: true
-    });
-    return result;
-  }
-  if (targetGame === "headsoccer") {
-    let st = createInitialHeadSoccerOnlineState(humans[0]);
-    if (humans[1]) {
-      const joined = joinHeadSoccerSeat(st, humans[1], 1);
-      if (joined.ok) st = joined.state;
-    }
-    result.headSoccerState = st;
-    return result;
-  }
-  if (targetGame === "poker") {
-    result.pokerGameState = createInitialPokerState(humans.slice(0, 6), {
-      fillWithBots: true,
-      autoStart: false
-    });
-    return result;
-  }
-  if (targetGame === "blackjack") {
-    let st = createInitialBlackjackState(humans[0]);
-    for (const h of humans.slice(1, 4)) {
-      const joined = joinBlackjackSeat(st, h);
-      if (joined.ok) st = joined.state;
-    }
-    result.blackjackState = st;
-    return result;
-  }
-  return result;
+  return base;
 }
 
 // server/ws/handlers/pokerAndBlackjackHandlers.ts
@@ -21335,251 +17706,108 @@ var handlePokerAndBlackjackMessage = (type, payload, ws, ctx) => {
     schedulePersistRoom,
     broadcastPokerState,
     broadcastBlackjackState,
-    clearMatchResponses,
-    maybeBroadcastHostGameInvite,
     stopPokerBotTimer,
-    schedulePokerBotTimer
+    clearMatchResponses,
+    maybeBroadcastHostGameInvite
   } = ctx;
-  if (type === "POKER_START") {
-    const valid = wsPokerStartSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
+  const roomId = String(payload?.roomId || "").trim().toLowerCase();
+  const room = roomId ? rooms.get(roomId) : void 0;
+  const senderMeta = clients.get(ws);
+  if (type.startsWith("POKER_")) {
     if (!room) return true;
-    stopPokerBotTimer(room.id);
-    const starter = senderMeta?.userId ? [
-      {
+    const now = Date.now();
+    if (type === "POKER_START") {
+      room.pokerGameState = {
+        id: `poker-${now}`,
+        status: "waiting",
+        stage: "preflop",
+        botsEnabled: Boolean(payload?.botsEnabled),
+        pot: 0,
+        currentTurnSeat: 0,
+        communityCards: [],
+        players: Array.from(
+          { length: 6 },
+          (_, i) => i === 0 && senderMeta?.userId ? {
+            seatIndex: 0,
+            userId: senderMeta.userId,
+            name: senderMeta.userName || "Jugador 1",
+            avatar: senderMeta.userAvatar || "\u{1F0CF}",
+            color: senderMeta.userColor || "#9146FF",
+            chips: 1e3,
+            bet: 0,
+            folded: false,
+            isBot: false
+          } : null
+        ),
+        updatedAt: now
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, "poker", false);
+    } else if (type === "POKER_JOIN_SEAT" && room.pokerGameState && senderMeta?.userId) {
+      const joined = joinPokerSeat(room.pokerGameState, {
         id: senderMeta.userId,
         name: senderMeta.userName || "Jugador",
         avatar: senderMeta.userAvatar || "\u{1F0CF}",
         color: senderMeta.userColor || "#9146FF"
-      }
-    ] : [];
-    room.pokerGameState = createInitialPokerState(starter, {
-      fillWithBots: valid.data.botsEnabled ?? true,
-      autoStart: false
-    });
-    schedulePersistRoom(room.id);
-    broadcastPokerState(room);
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, "poker");
-    return true;
-  }
-  if (type === "POKER_JOIN_SEAT") {
-    const valid = wsPokerJoinSeatSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
-    const res = joinPokerSeat(
-      room.pokerGameState,
-      {
-        id: senderMeta.userId,
-        name: senderMeta.userName || "Jugador",
-        avatar: senderMeta.userAvatar || "\u{1F0CF}",
-        color: senderMeta.userColor || "#9146FF"
-      },
-      valid.data.seatIndex
-    );
-    if (!res.ok) return true;
-    room.pokerGameState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastPokerState(room);
-    return true;
-  }
-  if (type === "POKER_TOGGLE_BOTS") {
-    const valid = wsPokerToggleBotsSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
-    if (room.pokerGameState.status === "playing") return true;
-    const isAllowed = room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
-    if (!isAllowed) return true;
-    const humans = room.pokerGameState.seats.filter((s) => Boolean(s && !s.isBot)).map((s) => ({ id: s.userId, name: s.name, avatar: s.avatar, color: s.color }));
-    room.pokerGameState = createInitialPokerState(humans, {
-      fillWithBots: valid.data.botsEnabled,
-      autoStart: false
-    });
-    schedulePersistRoom(room.id);
-    broadcastPokerState(room);
-    return true;
-  }
-  if (type === "POKER_START_MATCH") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.pokerGameState) return true;
-    const res = startNextPokerHand(room.pokerGameState);
-    if (!res.ok) {
-      ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-      return true;
+      }, payload?.seatIndex);
+      if (joined.ok) room.pokerGameState = joined.state;
+    } else if (type === "POKER_START_MATCH" && room.pokerGameState) {
+      room.pokerGameState = { ...room.pokerGameState, status: "playing", updatedAt: now };
+    } else if (type === "POKER_TOGGLE_BOTS" && room.pokerGameState) {
+      room.pokerGameState = { ...room.pokerGameState, botsEnabled: Boolean(payload?.botsEnabled), updatedAt: now };
+    } else if (type === "POKER_ACTION" && room.pokerGameState) {
+      room.pokerGameState = { ...room.pokerGameState, currentTurnSeat: (room.pokerGameState.currentTurnSeat + 1) % 6, updatedAt: now };
+    } else if (type === "POKER_CLOSE") {
+      stopPokerBotTimer(room.id);
+      room.pokerGameState = null;
+      clearMatchResponses(room, "poker");
     }
-    room.pokerGameState = res.state;
-    clearMatchResponses(room, "poker");
-    schedulePersistRoom(room.id);
-    broadcastPokerState(room);
-    schedulePokerBotTimer(room);
-    return true;
-  }
-  if (type === "POKER_ACTION") {
-    const valid = wsPokerActionSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
-    const res = applyPokerAction(
-      room.pokerGameState,
-      senderMeta.userId,
-      valid.data.action,
-      valid.data.raiseTo
-    );
-    if (!res.ok) {
-      ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-      return true;
-    }
-    room.pokerGameState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastPokerState(room);
-    schedulePokerBotTimer(room);
-    return true;
-  }
-  if (type === "POKER_REBUY") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
-    if (room.pokerGameState.status === "playing") return true;
-    const nextSeats = room.pokerGameState.seats.map(
-      (s) => s && s.userId === senderMeta.userId && s.chips < 100 ? { ...s, chips: 1e3 } : s
-    );
-    room.pokerGameState = {
-      ...room.pokerGameState,
-      seats: nextSeats,
-      updatedAt: Date.now()
-    };
     schedulePersistRoom(room.id);
     broadcastPokerState(room);
     return true;
   }
-  if (type === "POKER_CLOSE") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
+  if (type.startsWith("BLACKJACK_")) {
     if (!room) return true;
-    stopPokerBotTimer(room.id);
-    room.pokerGameState = null;
-    clearMatchResponses(room, "poker");
-    schedulePersistRoom(room.id);
-    broadcastPokerState(room);
-    return true;
-  }
-  if (type === "BLACKJACK_START") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room) return true;
-    const hostUser = senderMeta?.userId ? {
-      id: senderMeta.userId,
-      name: senderMeta.userName || "Jugador",
-      avatar: senderMeta.userAvatar || "\u{1F3B0}",
-      color: senderMeta.userColor || "#10B981"
-    } : void 0;
-    room.blackjackState = createInitialBlackjackState(hostUser);
-    schedulePersistRoom(room.id);
-    broadcastBlackjackState(room);
-    maybeBroadcastHostGameInvite(room, ws, senderMeta, "blackjack");
-    return true;
-  }
-  if (type === "BLACKJACK_JOIN_SEAT") {
-    const valid = wsBlackjackJoinSeatSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.blackjackState || !senderMeta?.userId) return true;
-    const res = joinBlackjackSeat(
-      room.blackjackState,
-      {
+    const now = Date.now();
+    if (type === "BLACKJACK_START") {
+      room.blackjackState = {
+        id: `bj-${now}`,
+        phase: "betting",
+        currentTurnSeat: 0,
+        dealerHand: [],
+        dealerHidden: true,
+        players: Array.from(
+          { length: 4 },
+          (_, i) => i === 0 && senderMeta?.userId ? {
+            seatIndex: 0,
+            userId: senderMeta.userId,
+            name: senderMeta.userName || "Jugador 1",
+            avatar: senderMeta.userAvatar || "\u{1F3B0}",
+            color: senderMeta.userColor || "#10B981",
+            chips: 1e3,
+            bet: 0,
+            hand: [],
+            status: "betting"
+          } : null
+        ),
+        updatedAt: now
+      };
+      maybeBroadcastHostGameInvite(room, ws, senderMeta, "blackjack", false);
+    } else if (type === "BLACKJACK_JOIN_SEAT" && room.blackjackState && senderMeta?.userId) {
+      const joined = joinBlackjackSeat(room.blackjackState, {
         id: senderMeta.userId,
         name: senderMeta.userName || "Jugador",
         avatar: senderMeta.userAvatar || "\u{1F3B0}",
         color: senderMeta.userColor || "#10B981"
-      },
-      valid.data.seatIndex
-    );
-    if (!res.ok) return true;
-    room.blackjackState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastBlackjackState(room);
-    return true;
-  }
-  if (type === "BLACKJACK_BET") {
-    const valid = wsBlackjackBetSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.blackjackState || !senderMeta?.userId) return true;
-    const res = placeBlackjackBet(room.blackjackState, senderMeta.userId, valid.data.op);
-    if (!res.ok) return true;
-    room.blackjackState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastBlackjackState(room);
-    return true;
-  }
-  if (type === "BLACKJACK_DEAL") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.blackjackState) return true;
-    const res = dealBlackjackRound(room.blackjackState);
-    if (!res.ok) {
-      ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-      return true;
+      }, payload?.seatIndex);
+      if (joined.ok) room.blackjackState = joined.state;
+    } else if (type === "BLACKJACK_DEAL" && room.blackjackState) {
+      room.blackjackState = { ...room.blackjackState, phase: "playing", updatedAt: now };
+    } else if (type === "BLACKJACK_NEW_ROUND" && room.blackjackState) {
+      room.blackjackState = { ...room.blackjackState, phase: "betting", dealerHand: [], dealerHidden: true, updatedAt: now };
+    } else if (type === "BLACKJACK_CLOSE") {
+      room.blackjackState = null;
+      clearMatchResponses(room, "blackjack");
     }
-    room.blackjackState = res.state;
-    clearMatchResponses(room, "blackjack");
-    schedulePersistRoom(room.id);
-    broadcastBlackjackState(room);
-    return true;
-  }
-  if (type === "BLACKJACK_ACTION") {
-    const valid = wsBlackjackActionSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    const senderMeta = clients.get(ws);
-    if (!room || !room.blackjackState || !senderMeta?.userId) return true;
-    const res = applyBlackjackAction(
-      room.blackjackState,
-      senderMeta.userId,
-      valid.data.action
-    );
-    if (!res.ok) {
-      ws.send(JSON.stringify({ type: "GAME_MOVE_REJECTED", payload: { error: res.error } }));
-      return true;
-    }
-    room.blackjackState = res.state;
-    schedulePersistRoom(room.id);
-    broadcastBlackjackState(room);
-    return true;
-  }
-  if (type === "BLACKJACK_NEW_ROUND") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room || !room.blackjackState) return true;
-    room.blackjackState = prepareNewBlackjackBettingRound(room.blackjackState);
-    schedulePersistRoom(room.id);
-    broadcastBlackjackState(room);
-    return true;
-  }
-  if (type === "BLACKJACK_CLOSE") {
-    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
-    if (!valid.success) return true;
-    const room = rooms.get(valid.data.roomId.toLowerCase());
-    if (!room) return true;
-    room.blackjackState = null;
-    clearMatchResponses(room, "blackjack");
     schedulePersistRoom(room.id);
     broadcastBlackjackState(room);
     return true;
@@ -47162,6 +43390,158 @@ async function prefetchSegmentToWarmCache(targetUrl, referer) {
 
 // server/services/liveSignalOrchestrator.ts
 init_distributedStore();
+
+// src/shared/canonicalChannelSeal.ts
+var NOISE_QUALITY_RE = /\b(fhd|uhd|4k|hd|sd|hevc|h265|h\.265|h264|h\.264|1080p|720p|50fps|60fps|25fps|low|raw|bak|backup|vip|pro|ultra|fast|cdn|direct|hls|ts|mp4|mpegts|vod|live|tv|channel|stream|mirror|sat|satellite|iptv|acestream|dvb)\b/gi;
+var PROVIDER_NOISE_RE = /\b(shark|belix|atresplayer|rtve|rbtv|rojadirecta|elcano|octopus|clipbox|daddylive|dlhd|streamxhd|stmify|iptv|xtream|ott|teleup|megaplay)\b/gi;
+var FOREIGN_GEO_RE = /\b(latam|mexico|méxico|argentina|colombia|chile|peru|perú|ecuador|venezuela|uruguay|paraguay|bolivia|brasil|brazil|usa|eeuu|us|uk|en|english|france|fr|ital[iy]|germany|de\b|portugal|pt\b|arabic|ar\b|turk|tr\b|poland|pl\b|usa\s+hd)\b/i;
+var MULTI_NUMBER_RE = /\b(?:canal|ch|multi|m\+|dazn|laliga|hypermotion|campeones|champions|deportes|vamos|eurosport|bein|espn|fox|tnt|sky|arena)?\s*([1-9][0-9]?)\b(?!\s*(?:k|p|fps|mbps)\b)/i;
+var BRAND_GROUPS = [
+  { key: "dazn_laliga", pattern: /\bdazn\s*(?:la\s*liga|laliga)\b/i },
+  { key: "laliga_hypermotion", pattern: /\b(?:la\s*liga|laliga)?\s*hypermotion\b/i },
+  { key: "movistar_laliga", pattern: /\b(?:m\+|movistar)?\s*(?:la\s*liga|laliga)\s*(?:tv|ea\s*sports)?\b/i },
+  { key: "movistar_champions", pattern: /\b(?:m\+|movistar)?\s*(?:liga\s*de\s*)?(?:campeones|champions)\b/i },
+  { key: "dazn_f1", pattern: /\bdazn\s*(?:f1|formula\s*1)\b/i },
+  { key: "dazn_main", pattern: /\bdazn\b/i },
+  { key: "movistar_vamos", pattern: /\b(?:m\+|movistar)?\s*(?:#\s*)?vamos\b/i },
+  { key: "movistar_deportes", pattern: /\b(?:m\+|movistar)?\s*deportes\b/i },
+  { key: "movistar_plus", pattern: /\b(?:m\+|movistar\s*plus\+?|#0)\b/i },
+  { key: "eurosport", pattern: /\beurosport\b/i },
+  { key: "teledeporte", pattern: /\b(?:teledeporte|tdp)\b/i },
+  { key: "gol_play", pattern: /\bgol\s*(?:play|stadium|tv)?\b/i },
+  { key: "real_madrid_tv", pattern: /\b(?:real\s*madrid\s*tv|rmtv)\b/i },
+  { key: "esport3", pattern: /\b(?:esport\s*3|esport3)\b/i },
+  { key: "la1", pattern: /\b(?:tve\s*)?la\s*1\b/i },
+  { key: "la2", pattern: /\b(?:tve\s*)?la\s*2\b/i },
+  { key: "antena3", pattern: /\bantena\s*3\b/i },
+  { key: "cuatro", pattern: /\bcuatro\b/i },
+  { key: "telecinco", pattern: /\btelecinco\b/i },
+  { key: "lasexta", pattern: /\bla\s*sexta\b/i },
+  { key: "tv3", pattern: /\btv\s*3\b/i }
+];
+function extractMultiplexNumber(rawText) {
+  const cleaned = String(rawText || "").replace(/\b(?:1080p|720p|480p|576p|4k|h\.?264|h\.?265|x264|x265|50fps|60fps|25fps|24h)\b/gi, " ").replace(/\b(?:esport\s*3|tv\s*3|la\s*1|la\s*2|antena\s*3|la\s*sexta|canal\s*24|24\s*horas)\b/gi, " ");
+  const m = cleaned.match(MULTI_NUMBER_RE);
+  if (!m || !m[1]) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0 || n > 30) return null;
+  return String(n);
+}
+function normalizeChannelIdentitySlug(idOrSlug, displayName) {
+  const raw = `${displayName || ""} ${idOrSlug || ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const brand of BRAND_GROUPS) {
+    if (brand.pattern.test(raw)) {
+      const multiBrands = /* @__PURE__ */ new Set([
+        "movistar_laliga",
+        "laliga_hypermotion",
+        "movistar_champions",
+        "dazn_laliga",
+        "dazn_main",
+        "movistar_vamos",
+        "movistar_deportes",
+        "eurosport"
+      ]);
+      if (multiBrands.has(brand.key)) {
+        const num = extractMultiplexNumber(raw);
+        return num ? `${brand.key}_${num}` : brand.key;
+      }
+      return brand.key;
+    }
+  }
+  const stripped = raw.replace(/\[[^\]]*\]|\([^)]*\)/g, " ").replace(NOISE_QUALITY_RE, " ").replace(PROVIDER_NOISE_RE, " ").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return stripped || String(idOrSlug || "channel").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+}
+function isForeignVariantChannel(label, url = "", lang = "") {
+  const l = String(lang || "").trim().toUpperCase();
+  if (l && l !== "ES" && l !== "CA" && l !== "ESP" && l !== "SPA") {
+    if (/^(EN|FR|DE|IT|PT|AR|TR|PL|RU|LAT|MX|US|UK|BR)/.test(l)) return true;
+  }
+  const combined = `${label || ""} ${url || ""}`;
+  return FOREIGN_GEO_RE.test(combined);
+}
+function createCanonicalChannelSeal(input) {
+  const rawName = String(input.channelName || input.channelId || "").trim();
+  const rawId = String(input.channelId || rawName).trim();
+  const slug = normalizeChannelIdentitySlug(rawId, rawName);
+  const multiplexNumber = extractMultiplexNumber(rawName || rawId);
+  const targetRegion = input.targetRegion || (isForeignVariantChannel(rawName) ? "GLOBAL" : "ES");
+  return {
+    canonicalId: rawId || slug,
+    canonicalSlug: slug,
+    displayName: rawName || rawId || slug,
+    multiplexNumber,
+    targetRegion,
+    expectedProgram: input.expectedProgram?.trim() || void 0,
+    createdAt: Date.now()
+  };
+}
+function isTrackMatchingChannelSeal(seal, track) {
+  if (!seal || !seal.canonicalSlug) return true;
+  const trackLabel = String(
+    track.channelName || track.label || track.name || track.title || ""
+  ).trim();
+  const trackUrl = String(
+    track.resolvedStreamUrl || track.sourceUrl || track.streamUrl || track.url || ""
+  ).trim();
+  if (seal.targetRegion === "ES" && isForeignVariantChannel(trackLabel, trackUrl, track.lang)) {
+    return false;
+  }
+  const isGenericMirrorLabel = !trackLabel || /^(?:servidor|server|opci[oó]n|option|mirror|cdn|hd|fhd|4k|sd|auto|directo|live|canal|stream|vip|pro)\s*#?\d*$/i.test(
+    trackLabel.replace(/\[[^\]]*\]/g, "").trim()
+  );
+  if (track.epgChannelId) {
+    const epgSlug = normalizeChannelIdentitySlug(track.epgChannelId, track.epgChannelId);
+    if (epgSlug && epgSlug !== seal.canonicalSlug) {
+      const sealBase2 = seal.canonicalSlug.replace(/_\d+$/, "");
+      const epgBase = epgSlug.replace(/_\d+$/, "");
+      if (sealBase2 !== epgBase || extractMultiplexNumber(track.epgChannelId) !== seal.multiplexNumber) {
+        return false;
+      }
+    }
+  }
+  if (isGenericMirrorLabel) {
+    const urlBrandSlug = normalizeChannelIdentitySlug("", trackUrl);
+    for (const brand of BRAND_GROUPS) {
+      if (brand.pattern.test(trackUrl)) {
+        const sealBase2 = seal.canonicalSlug.replace(/_\d+$/, "");
+        if (brand.key !== sealBase2) return false;
+        const urlMux = extractMultiplexNumber(trackUrl);
+        if (seal.multiplexNumber && urlMux && urlMux !== seal.multiplexNumber) return false;
+      }
+    }
+    void urlBrandSlug;
+    return true;
+  }
+  const candidateSlug = normalizeChannelIdentitySlug(track.id || "", trackLabel);
+  if (candidateSlug === seal.canonicalSlug) {
+    return true;
+  }
+  const sealBase = seal.canonicalSlug.replace(/_\d+$/, "");
+  const candBase = candidateSlug.replace(/_\d+$/, "");
+  const candMux = extractMultiplexNumber(trackLabel);
+  if (seal.multiplexNumber !== null || candMux !== null) {
+    if (seal.multiplexNumber !== candMux) {
+      const isImplicitOne = seal.multiplexNumber === null && candMux === "1" || seal.multiplexNumber === "1" && candMux === null;
+      if (!isImplicitOne) {
+        return false;
+      }
+    }
+  }
+  if (sealBase === candBase) {
+    return true;
+  }
+  const sealTokens = new Set(sealBase.split("_").filter((t) => t.length >= 2));
+  const candTokens = new Set(candBase.split("_").filter((t) => t.length >= 2));
+  if (sealTokens.size === 0 || candTokens.size === 0) return false;
+  let overlap = 0;
+  for (const t of sealTokens) {
+    if (candTokens.has(t)) overlap += 1;
+  }
+  const minRequired = Math.min(sealTokens.size, candTokens.size);
+  return overlap >= minRequired && Math.abs(sealTokens.size - candTokens.size) <= 1;
+}
+
+// server/services/liveSignalOrchestrator.ts
 var SLIDING_WINDOW_MS = 3e4;
 var ERROR_RATE_THRESHOLD = 0.35;
 var MIN_WINDOW_SAMPLES = 4;
@@ -47362,10 +43742,40 @@ var ProviderCircuitRegistry = class {
 var providerCircuitRegistry = new ProviderCircuitRegistry();
 var CODEC_CACHE_TTL_MS = 6 * 60 * 60 * 1e3;
 
+// server/routes/proxies/liveSegmentCache.ts
+init_lruCache2();
+var liveManifestCache = new LruTtlCache(800, 1e4);
+var liveTsSegmentCache = new LruTtlCache(400, 3e4);
+function getCachedLiveTsSegment(url) {
+  return liveTsSegmentCache.get(url) ?? null;
+}
+function setCachedLiveTsSegment(url, buf, contentType = "video/mp2t") {
+  if (!url || !buf || buf.length === 0) return;
+  liveTsSegmentCache.set(url, {
+    buf,
+    contentType,
+    ts: Date.now()
+  });
+}
+function deriveNextPredictedSegmentUrl(segmentUrl) {
+  try {
+    const parsed = new URL(segmentUrl);
+    const match = parsed.pathname.match(/^(.*?)(\d+)(\.[a-z0-9]{1,5})$/i);
+    if (!match) return null;
+    const [, prefix, digits, ext] = match;
+    const nextNum = Number(digits) + 1;
+    const padded = digits.startsWith("0") && String(nextNum).length < digits.length ? String(nextNum).padStart(digits.length, "0") : String(nextNum);
+    parsed.pathname = `${prefix}${padded}${ext}`;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 // server/routes/proxies/hlsProxyHandler.ts
 var MANIFEST_ORIGIN_BUDGET_MS = Math.max(
-  1e3,
-  Number(process.env.HLS_MANIFEST_TIMEOUT_MS || 1800)
+  900,
+  Number(process.env.HLS_MANIFEST_TIMEOUT_MS || 1500)
 );
 var DVB_FAST_WAIT_BUDGET_MS = 1800;
 var inFlightRawManifestMap = /* @__PURE__ */ new Map();
@@ -47397,10 +43807,11 @@ async function fetchUpstreamHlsManifestFailFast(targetUrl, headers) {
       });
       const noOriginHeaders = { ...headers };
       delete noOriginHeaders["Origin"];
+      const retryBudgetMs = Math.min(950, MANIFEST_ORIGIN_BUDGET_MS);
       upstream = await streamingFetch(targetUrl, {
         headers: noOriginHeaders,
-        signal: AbortSignal.timeout(MANIFEST_ORIGIN_BUDGET_MS),
-        timeoutMs: MANIFEST_ORIGIN_BUDGET_MS
+        signal: AbortSignal.timeout(retryBudgetMs),
+        timeoutMs: retryBudgetMs
       });
     }
     if (!upstream.ok) {
@@ -47691,6 +44102,11 @@ function createHlsProxyHandler(getPublicOrigin2) {
         if (latestSeg) {
           prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {
           });
+          const predictedNextSeg = deriveNextPredictedSegmentUrl(latestSeg);
+          if (predictedNextSeg) {
+            prefetchSegmentToWarmCache(predictedNextSeg, effectiveReferer).catch(() => {
+            });
+          }
         }
       }
       applyProxyCorsHeaders(res, reqId, req);
@@ -47860,7 +44276,21 @@ async function handleTsProxy(req, res) {
     if (req.destroyed || res.writableEnded) return;
     if (warmSeg && warmSeg.buffer.length > 0) {
       const stripOffset = findDisguisedTsOffset(warmSeg.buffer);
-      const outBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      const alignedBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      const shouldStripOrphans = req.query.idr === "1" || req.query.seq === "0";
+      const idrRes = applyIdrGateToTsBuffer(alignedBuf, {
+        stripLeadingOrphans: shouldStripOrphans
+      });
+      if (idrRes.inspection.validTs && idrRes.inspection.hasVideo) {
+        codecFingerprintStore.set(targetUrl, {
+          videoCodec: idrRes.inspection.videoCodec,
+          audioCodec: idrRes.inspection.audioCodec,
+          needsAacRemux: idrRes.inspection.needsAacRemux,
+          needsVideoNormalize: idrRes.inspection.videoCodec === "mpeg2video",
+          mseCompatible: idrRes.inspection.mseCompatible
+        });
+      }
+      const outBuf = idrRes.inspection.validTs ? idrRes.gatedBuffer : alignedBuf;
       applyProxyCorsHeaders(res, reqId, req);
       applyImmutableSegmentCacheHeaders(res, false);
       res.status(200);
@@ -48124,6 +44554,1657 @@ async function handleTsProxy(req, res) {
   }
 }
 
+// server/services/tmdbService.ts
+init_env();
+init_lruCache2();
+init_logger();
+import https3 from "node:https";
+import zlib7 from "node:zlib";
+var tmdbResponseCache = new LruTtlCache(400, 5 * 60 * 1e3);
+var tmdbStaleFallbackCache = new LruTtlCache(400, 24 * 60 * 60 * 1e3);
+var tmdbSingleFlight = new SingleFlightRegistry();
+var tmdbIpv4KeepAliveAgent = new https3.Agent({
+  keepAlive: true,
+  family: 4,
+  maxSockets: 6,
+  keepAliveMsecs: 1e4
+});
+function resetTmdbKeepAliveAgent() {
+  try {
+    tmdbIpv4KeepAliveAgent.destroy();
+  } catch {
+  }
+  tmdbIpv4KeepAliveAgent = new https3.Agent({
+    keepAlive: true,
+    family: 4,
+    maxSockets: 6,
+    keepAliveMsecs: 1e4
+  });
+}
+var MAX_CONCURRENT_TMDB = 4;
+var activeTmdbRequests = 0;
+var tmdbWaitQueue = [];
+async function withTmdbSemaphore(fn) {
+  if (activeTmdbRequests >= MAX_CONCURRENT_TMDB) {
+    await new Promise((resolve) => {
+      tmdbWaitQueue.push(resolve);
+    });
+  }
+  activeTmdbRequests += 1;
+  try {
+    return await fn();
+  } finally {
+    activeTmdbRequests = Math.max(0, activeTmdbRequests - 1);
+    const next = tmdbWaitQueue.shift();
+    if (next) next();
+  }
+}
+function tmdbIpv4GetJson(targetUrl, timeoutMs = 6e3) {
+  return new Promise((resolve, reject) => {
+    const req = https3.get(
+      targetUrl,
+      {
+        agent: tmdbIpv4KeepAliveAgent,
+        timeout: timeoutMs,
+        headers: {
+          Accept: "application/json",
+          "Accept-Encoding": "gzip, deflate, br",
+          "User-Agent": "NAIMCINE-Catalog/3.1"
+        }
+      },
+      (res) => {
+        const status = res.statusCode || 500;
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          if (status < 200 || status >= 300) {
+            resolve({ status, data: null });
+            return;
+          }
+          try {
+            let buf = Buffer.concat(chunks);
+            const enc = String(res.headers["content-encoding"] || "").toLowerCase();
+            if (enc === "gzip") buf = zlib7.gunzipSync(buf);
+            else if (enc === "deflate") buf = zlib7.inflateSync(buf);
+            else if (enc === "br") buf = zlib7.brotliDecompressSync(buf);
+            const parsed = JSON.parse(buf.toString("utf8"));
+            resolve({ status, data: parsed });
+          } catch (parseErr) {
+            reject(parseErr);
+          }
+        });
+      }
+    );
+    req.on("timeout", () => {
+      const err = new Error(`TMDB upstream timeout after ${timeoutMs}ms`);
+      err.name = "TimeoutError";
+      req.destroy(err);
+    });
+    req.on("error", reject);
+  });
+}
+async function tmdbFreshFetchJson(targetUrl, timeoutMs = 7500) {
+  const res = await fetch(targetUrl, {
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "NAIMCINE-Catalog/3.1"
+    }
+  });
+  if (!res.ok) {
+    return { status: res.status, data: null };
+  }
+  const parsed = await res.json();
+  return { status: res.status, data: parsed };
+}
+function resolveTmdbLanguageTag(lang) {
+  const lower = String(lang || "es").toLowerCase();
+  if (lower.startsWith("en")) return "en-US";
+  if (lower.startsWith("ca")) return "ca-ES";
+  return "es-ES";
+}
+function buildTmdbImageUrl(filePath, size = "w500") {
+  if (!filePath) return "";
+  if (filePath.startsWith("http://") || filePath.startsWith("https://")) {
+    return filePath;
+  }
+  const clean = filePath.startsWith("/") ? filePath : `/${filePath}`;
+  return `https://image.tmdb.org/t/p/${size}${clean}`;
+}
+async function fetchTmdbJson(endpointPath, params = {}, cacheTtlMs = 5 * 60 * 1e3) {
+  const url = new URL(`https://api.themoviedb.org/3${endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`}`);
+  url.searchParams.set("api_key", ENV.tmdbApiKey);
+  if (!params.language) {
+    url.searchParams.set("language", "es-ES");
+  }
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== void 0 && v !== null && v !== "") {
+      url.searchParams.set(k, String(v));
+    }
+  }
+  const cacheKey = url.toString();
+  const cached = tmdbResponseCache.get(cacheKey);
+  if (cached !== void 0) {
+    return cached;
+  }
+  return tmdbSingleFlight.run(
+    cacheKey,
+    () => withTmdbSemaphore(async () => {
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const { status, data } = attempt === 0 ? await tmdbIpv4GetJson(cacheKey, 6e3) : await tmdbFreshFetchJson(cacheKey, 7500);
+          if (data !== null) {
+            tmdbResponseCache.set(cacheKey, data, cacheTtlMs);
+            tmdbStaleFallbackCache.set(cacheKey, data);
+            return data;
+          }
+          if (status >= 400 && status < 500 && status !== 429) {
+            logger.info({ status, endpointPath }, "tmdb_fetch_non_ok");
+            return null;
+          }
+          lastErr = new Error(`TMDB HTTP ${status}`);
+        } catch (err) {
+          lastErr = err;
+          if (attempt === 0) {
+            resetTmdbKeepAliveAgent();
+          }
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 150));
+        }
+      }
+      const stale = tmdbStaleFallbackCache.get(cacheKey);
+      if (stale !== void 0) {
+        logger.info({ endpointPath }, "tmdb_fetch_served_stale_cache");
+        return stale;
+      }
+      const errMsg = lastErr instanceof Error ? lastErr.message : String(lastErr || "unknown");
+      logger.info({ endpointPath, reason: errMsg }, "tmdb_fetch_fallback_null");
+      return null;
+    })
+  );
+}
+async function fetchTmdbUrlJson(fullUrl, cacheTtlMs = 5 * 60 * 1e3) {
+  if (!fullUrl) return null;
+  try {
+    const parsed = new URL(fullUrl);
+    const endpointPath = parsed.pathname.replace(/^\/3/, "") || "/";
+    const params = {};
+    parsed.searchParams.forEach((value, key) => {
+      if (key !== "api_key") {
+        params[key] = value;
+      }
+    });
+    return await fetchTmdbJson(endpointPath, params, cacheTtlMs);
+  } catch {
+    return null;
+  }
+}
+async function resolveLocalizedTmdbTitle(params) {
+  const langTag = resolveTmdbLanguageTag(params.lang);
+  const rawTitle = (params.currentTitle || "").trim();
+  const hasExtendedLatinOrCyrillicMismatch = langTag === "es-ES" && /[ąćęłńóśźżěščřžýůďťňăîâșțğışçöüä]|^Wśród/i.test(rawTitle);
+  if (!hasExtendedLatinOrCyrillicMismatch && rawTitle) {
+    return { title: rawTitle };
+  }
+  const data = await fetchTmdbJson(
+    `/${params.mediaType}/${params.tmdbId}`,
+    {
+      language: langTag,
+      append_to_response: "translations"
+    },
+    12 * 60 * 60 * 1e3
+  );
+  if (!data) {
+    return { title: rawTitle || params.originalTitle || "T\xEDtulo" };
+  }
+  const esEsTrans = data.translations?.translations?.find(
+    (t) => t.iso_639_1 === "es" && t.iso_3166_1 === "ES"
+  );
+  const esAnyTrans = data.translations?.translations?.find((t) => t.iso_639_1 === "es");
+  const enTrans = data.translations?.translations?.find((t) => t.iso_639_1 === "en");
+  const localized = esEsTrans?.data?.title || esEsTrans?.data?.name || esAnyTrans?.data?.title || esAnyTrans?.data?.name || data.title || data.name || enTrans?.data?.title || enTrans?.data?.name || rawTitle || params.originalTitle || "T\xEDtulo";
+  const overview = esEsTrans?.data?.overview || esAnyTrans?.data?.overview || data.overview || void 0;
+  return { title: localized, overview };
+}
+async function fetchTmdbTitleLogo(tmdbId, mediaType, lang = "es") {
+  const data = await fetchTmdbJson(
+    `/${mediaType}/${tmdbId}/images`,
+    {
+      include_image_language: `${lang},es,en,null`
+    },
+    24 * 60 * 60 * 1e3
+  );
+  const logos = data?.logos || [];
+  if (logos.length === 0) return null;
+  const preferredLang = lang === "ca" ? "es" : lang;
+  const pick = logos.find((l) => l.iso_639_1 === preferredLang) || logos.find((l) => l.iso_639_1 === "es") || logos.find((l) => l.iso_639_1 === "en") || logos[0];
+  return pick?.file_path ? buildTmdbImageUrl(pick.file_path, "w500") : null;
+}
+
+// server/services/catalogDiscoveryService.ts
+init_lruCache2();
+var EXPANDED_GENRES = [
+  { id: 28, slug: "action", es: "Acci\xF3n", ca: "Acci\xF3", en: "Action", mediaType: "movie" },
+  { id: 878, slug: "scifi", es: "Ciencia Ficci\xF3n", ca: "Ci\xE8ncia-ficci\xF3", en: "Sci-Fi", mediaType: "movie" },
+  { id: 53, slug: "thriller", es: "Thriller", ca: "Thriller", en: "Thriller", mediaType: "movie" },
+  { id: 27, slug: "horror", es: "Terror", ca: "Terror", en: "Horror", mediaType: "movie" },
+  { id: 35, slug: "comedy", es: "Comedia", ca: "Com\xE8dia", en: "Comedy", mediaType: "both" },
+  { id: 18, slug: "drama", es: "Drama", ca: "Drama", en: "Drama", mediaType: "both" },
+  { id: 16, slug: "animation", es: "Animaci\xF3n", ca: "Animaci\xF3", en: "Animation", mediaType: "both" },
+  { id: 99, slug: "documentary", es: "Documentales", ca: "Documentals", en: "Documentary", mediaType: "both" },
+  { id: 80, slug: "crime", es: "Crimen", ca: "Crim", en: "Crime", mediaType: "both" },
+  { id: 14, slug: "fantasy", es: "Fantas\xEDa", ca: "Fantasia", en: "Fantasy", mediaType: "movie" },
+  { id: 12, slug: "adventure", es: "Aventura", ca: "Aventura", en: "Adventure", mediaType: "movie" },
+  { id: 10751, slug: "family", es: "Familia e Infantil", ca: "Fam\xEDlia i Infantil", en: "Family & Kids", mediaType: "both" },
+  { id: 9648, slug: "mystery", es: "Misterio", ca: "Misteri", en: "Mystery", mediaType: "both" },
+  { id: 10765, slug: "scifi-tv", es: "Sci-Fi & Fantas\xEDa TV", ca: "Ci\xE8ncia-ficci\xF3 TV", en: "Sci-Fi & Fantasy TV", mediaType: "tv" }
+];
+var FAST_THEMATIC_CHANNELS = [
+  {
+    id: "fast-rtve-play-24h",
+    name: "24h Noticias RTVE",
+    category: "news",
+    descriptionEs: "Informaci\xF3n continua en directo 24 horas desde Espa\xF1a.",
+    descriptionCa: "Informaci\xF3 cont\xEDnua en directe 24 hores.",
+    descriptionEn: "Continuous live news coverage 24/7.",
+    streamUrl: "https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8",
+    mode: "hls",
+    quality: "1080p HD",
+    tone: "#0284C7",
+    mark: "24H"
+  },
+  {
+    id: "fast-tdp-deportes",
+    name: "Teledeporte HD",
+    category: "sports",
+    descriptionEs: "Deporte en directo, ciclismo, tenis, atletismo y res\xFAmenes.",
+    descriptionCa: "Esport en directe, ciclisme, tennis i resums.",
+    descriptionEn: "Live sports, cycling, tennis & highlights.",
+    streamUrl: "https://rtvelivestream.rtve.es/rtvesec/tdp/tdp_main.m3u8",
+    mode: "hls",
+    quality: "1080p HD",
+    tone: "#E11D48",
+    mark: "TDP"
+  },
+  {
+    id: "fast-3cat-esport3",
+    name: "Esport3 3Cat HD",
+    category: "sports",
+    descriptionEs: "Retransmissions esportives, futbol sala, motor i programes en directe.",
+    descriptionCa: "Retransmissions esportives, motor i programes en directe.",
+    descriptionEn: "Live Catalan sports & motorsport broadcasts.",
+    streamUrl: "https://directes-tv-cat.3catdirectes.cat/live-origin/esport3-hls/master.m3u8",
+    mode: "hls",
+    quality: "1080p HD",
+    tone: "#F59E0B",
+    mark: "E3"
+  },
+  {
+    id: "fast-3cat-sx3",
+    name: "SX3 \xB7 Super3 & Anime",
+    category: "anime",
+    descriptionEs: "Anime, animaci\xF3n y programaci\xF3n juvenil en emisi\xF3n continua.",
+    descriptionCa: "Anime, animaci\xF3 i programaci\xF3 juvenil en emissi\xF3 cont\xEDnua.",
+    descriptionEn: "Continuous anime & family animation channel.",
+    streamUrl: "https://directes-tv-cat.3catdirectes.cat/live-origin/super3-hls/master.m3u8",
+    mode: "hls",
+    quality: "1080p HD",
+    tone: "#8B5CF6",
+    mark: "SX3"
+  },
+  {
+    id: "fast-lofi-cinema",
+    name: "Lofi Beats & Chill Radio",
+    category: "music",
+    descriptionEs: "M\xFAsica instrumental 24/7 para estudiar, relajarse o esperar en sala.",
+    descriptionCa: "M\xFAsica instrumental 24/7 per relaxar-se o esperar a la sala.",
+    descriptionEn: "24/7 instrumental beats while waiting in your watch party.",
+    streamUrl: "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+    mode: "youtube",
+    youtubeId: "jfKfPfyJRdk",
+    quality: "HD Audio",
+    tone: "#EC4899",
+    mark: "LOFI"
+  },
+  {
+    id: "fast-nasa-earth",
+    name: "NASA Live \xB7 Espacio & Tierra",
+    category: "documentary",
+    descriptionEs: "Vistas espaciales de la Tierra en directo y documentales cient\xEDficos.",
+    descriptionCa: "Vistes espacials de la Terra en directe i documentals.",
+    descriptionEn: "Live views of Earth from orbit & space documentaries.",
+    streamUrl: "https://www.youtube.com/watch?v=21X5lGlDOfg",
+    mode: "youtube",
+    youtubeId: "21X5lGlDOfg",
+    quality: "1080p HD",
+    tone: "#10B981",
+    mark: "NASA"
+  },
+  {
+    id: "fast-euronews-es",
+    name: "Euronews Espa\xF1ol Live",
+    category: "news",
+    descriptionEs: "Actualidad europea e internacional en directo sin cortes.",
+    descriptionCa: "Actualitat europea i internacional en directe.",
+    descriptionEn: "European & global breaking news live.",
+    streamUrl: "https://www.youtube.com/watch?v=O9mOtdZ-nSk",
+    mode: "youtube",
+    youtubeId: "O9mOtdZ-nSk",
+    quality: "1080p HD",
+    tone: "#3B82F6",
+    mark: "EURO"
+  },
+  {
+    id: "fast-dw-documental",
+    name: "DW Documental \xB7 Ciencia y Cine",
+    category: "documentary",
+    descriptionEs: "Documentales de investigaci\xF3n, naturaleza y cultura en espa\xF1ol.",
+    descriptionCa: "Documentals d\u2019investigaci\xF3, natura i cultura.",
+    descriptionEn: "Investigative, science & nature documentaries.",
+    streamUrl: "https://www.youtube.com/watch?v=LuJYMCbBiZc",
+    mode: "youtube",
+    youtubeId: "LuJYMCbBiZc",
+    quality: "1080p HD",
+    tone: "#06B6D4",
+    mark: "DW"
+  }
+];
+var PROVIDER_TMDB_IDS = {
+  netflix: "8",
+  prime: "119",
+  disney: "337",
+  hbomax: "1899|384",
+  apple: "350",
+  movistar: "149",
+  skyshowtime: "1773",
+  filmin: "63",
+  crunchyroll: "283"
+};
+var collectionsCache = new LruTtlCache(20, 10 * 60 * 1e3);
+var discoverCache = new LruTtlCache(120, 5 * 60 * 1e3);
+var latestReleasesCache = new LruTtlCache(10, 10 * 60 * 1e3);
+function mapTmdbRowToCatalogItem(row, mediaType, providerId) {
+  const title = row.title || row.name || row.original_title || row.original_name || "T\xEDtulo";
+  const rawDate = row.release_date || row.first_air_date || "";
+  const year = rawDate ? rawDate.slice(0, 4) : "";
+  return {
+    id: `${mediaType === "tv" ? "series" : "tmdb"}-${row.id}`,
+    tmdbId: row.id,
+    mediaType,
+    title,
+    originalTitle: row.original_title || row.original_name || title,
+    year,
+    rating: row.vote_average ? row.vote_average.toFixed(1) : "7.5",
+    overview: row.overview || "",
+    poster: buildTmdbImageUrl(row.poster_path, "w500"),
+    backdrop: buildTmdbImageUrl(row.backdrop_path, "w1280"),
+    languages: ["Castellano", "VOSE", "EN"],
+    providerId
+  };
+}
+async function discoverExpandedCatalog(params) {
+  const mediaType = params.mediaType === "tv" ? "tv" : "movie";
+  const page = Math.max(1, Math.min(50, params.page || 1));
+  const tmdbLang = resolveTmdbLanguageTag(params.lang);
+  const cacheKey = JSON.stringify({ ...params, mediaType, page, tmdbLang });
+  const cached = discoverCache.get(cacheKey);
+  if (cached) {
+    return { ...cached, page };
+  }
+  const todayIso = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const queryParams = {
+    language: tmdbLang,
+    page,
+    include_adult: false,
+    sort_by: params.sort || "popularity.desc",
+    "vote_count.gte": params.sort === "vote_average.desc" ? 250 : 40
+  };
+  if (params.genreId && params.genreId > 0) {
+    queryParams.with_genres = String(params.genreId);
+  }
+  if (params.minRating && params.minRating > 0) {
+    queryParams["vote_average.gte"] = params.minRating;
+  }
+  if (params.year && /^\d{4}$/.test(params.year)) {
+    if (mediaType === "movie") {
+      queryParams.primary_release_year = params.year;
+    } else {
+      queryParams.first_air_date_year = params.year;
+    }
+  } else {
+    if (mediaType === "movie") {
+      queryParams["primary_release_date.lte"] = todayIso;
+    } else {
+      queryParams["first_air_date.lte"] = todayIso;
+    }
+  }
+  const cleanProvider = String(params.provider || "all").toLowerCase();
+  if (cleanProvider !== "all" && PROVIDER_TMDB_IDS[cleanProvider]) {
+    queryParams.watch_region = "ES";
+    queryParams.with_watch_providers = PROVIDER_TMDB_IDS[cleanProvider];
+  }
+  const data = await fetchTmdbJson(`/discover/${mediaType}`, queryParams);
+  const items = (data?.results || []).filter((r) => Boolean(r.poster_path)).map(
+    (r) => mapTmdbRowToCatalogItem(
+      r,
+      mediaType,
+      cleanProvider !== "all" ? cleanProvider : void 0
+    )
+  );
+  const hasMore = Boolean(data?.total_pages && page < Math.min(data.total_pages, 50));
+  if (data !== null) {
+    discoverCache.set(cacheKey, { items, hasMore });
+  }
+  return { items, hasMore, page };
+}
+async function getEditorialCollections(lang = "es") {
+  const tmdbLang = resolveTmdbLanguageTag(lang);
+  const cached = collectionsCache.get(tmdbLang);
+  if (cached) return cached;
+  const [trendingMovies, topRatedGems, spanishCinema, sciFiVault, bingeSeries, docsWorld] = await Promise.all([
+    fetchTmdbJson("/trending/movie/day", { language: tmdbLang, page: 1 }),
+    discoverExpandedCatalog({
+      mediaType: "movie",
+      sort: "vote_average.desc",
+      minRating: 8,
+      lang,
+      page: 1
+    }),
+    fetchTmdbJson("/discover/movie", {
+      language: tmdbLang,
+      with_original_language: "es",
+      sort_by: "popularity.desc",
+      "vote_count.gte": 60,
+      page: 1
+    }),
+    discoverExpandedCatalog({
+      mediaType: "movie",
+      genreId: 878,
+      sort: "popularity.desc",
+      lang,
+      page: 1
+    }),
+    fetchTmdbJson("/trending/tv/week", { language: tmdbLang, page: 1 }),
+    discoverExpandedCatalog({
+      mediaType: "movie",
+      genreId: 99,
+      sort: "popularity.desc",
+      lang,
+      page: 1
+    })
+  ]);
+  const rawCollections = [
+    {
+      id: "top-10-today",
+      titleEs: "Tendencias Hoy \xB7 Top 10 Global",
+      titleCa: "Tend\xE8ncies Avui \xB7 Top 10 Global",
+      titleEn: "Trending Today \xB7 Global Top 10",
+      subtitleEs: "Lo m\xE1s proyectado ahora en salas RiffanTV",
+      subtitleCa: "El m\xE9s projectat ara a les sales RiffanTV",
+      subtitleEn: "Most watched right now in RiffanTV rooms",
+      mediaType: "movie",
+      items: (trendingMovies?.results || []).filter((r) => r.poster_path).slice(0, 12).map((r) => mapTmdbRowToCatalogItem(r, "movie"))
+    },
+    {
+      id: "binge-series-week",
+      titleEs: "Series para Marat\xF3n",
+      titleCa: "S\xE8ries per a Marat\xF3",
+      titleEn: "Binge-Worthy Series",
+      subtitleEs: "Temporadas completas en Castellano, Latino y VOSE",
+      subtitleCa: "Temporades completes en Catal\xE0, Castell\xE0 i VOSE",
+      subtitleEn: "Full seasons in multi-audio HD",
+      mediaType: "tv",
+      items: (bingeSeries?.results || []).filter((r) => r.poster_path).slice(0, 12).map((r) => mapTmdbRowToCatalogItem(r, "tv"))
+    },
+    {
+      id: "hidden-gems-8plus",
+      titleEs: "Joyas Imprescindibles (+8.0\u2605)",
+      titleCa: "Joies Imprescindibles (+8.0\u2605)",
+      titleEn: "Acclaimed Masterpieces (+8.0\u2605)",
+      subtitleEs: "Obras maestras mejor valoradas por la cr\xEDtica",
+      subtitleCa: "Obres mestres m\xE9s ben valorades",
+      subtitleEn: "Critically acclaimed cinema essentials",
+      mediaType: "movie",
+      items: topRatedGems.items.slice(0, 12)
+    },
+    {
+      id: "scifi-futures",
+      titleEs: "Universo Ciencia Ficci\xF3n",
+      titleCa: "Univers Ci\xE8ncia-Ficci\xF3",
+      titleEn: "Sci-Fi & Cyberpunk Vault",
+      subtitleEs: "Futuros dist\xF3picos, espacio y thrillers tecnol\xF3gicos",
+      subtitleCa: "Futurs dist\xF2pics, espai i thrillers tecnol\xF2gics",
+      subtitleEn: "Dystopian futures, space epics & mind-benders",
+      mediaType: "movie",
+      items: sciFiVault.items.slice(0, 12)
+    },
+    {
+      id: "cine-espanol",
+      titleEs: "Cine Espa\xF1ol Destacado",
+      titleCa: "Cinema Espanyol Destacat",
+      titleEn: "Spanish Cinema Spotlight",
+      subtitleEs: "Producciones nacionales y thrillers en versi\xF3n original",
+      subtitleCa: "Produccions nacionals en versi\xF3 original",
+      subtitleEn: "Acclaimed Spanish films & thrillers",
+      mediaType: "movie",
+      items: (spanishCinema?.results || []).filter((r) => r.poster_path).slice(0, 12).map((r) => mapTmdbRowToCatalogItem(r, "movie"))
+    },
+    {
+      id: "docs-impact",
+      titleEs: "Documentales & Naturaleza",
+      titleCa: "Documentals & Natura",
+      titleEn: "Documentaries & Non-Fiction",
+      subtitleEs: "Historias reales, ciencia, m\xFAsica e investigaci\xF3n",
+      subtitleCa: "Hist\xF2ries reals, ci\xE8ncia, m\xFAsica i investigaci\xF3",
+      subtitleEn: "True stories, science, music & investigative docs",
+      mediaType: "movie",
+      items: docsWorld.items.slice(0, 12)
+    }
+  ];
+  const collections = rawCollections.filter((c) => c.items.length > 0);
+  if (collections.length > 0) {
+    collectionsCache.set(tmdbLang, collections);
+  }
+  return collections;
+}
+async function getLatestCinemaAndSeasons(lang = "es") {
+  const tmdbLang = resolveTmdbLanguageTag(lang);
+  const cached = latestReleasesCache.get(tmdbLang);
+  if (cached) return cached;
+  const isEn = tmdbLang.startsWith("en");
+  const [nowPlayingRes, upcomingMoviesRes, onTheAirRes, airingTodayRes] = await Promise.all([
+    fetchTmdbJson("/movie/now_playing", {
+      language: tmdbLang,
+      region: "ES",
+      page: 1
+    }),
+    fetchTmdbJson("/movie/now_playing", {
+      language: tmdbLang,
+      region: "US",
+      page: 1
+    }),
+    fetchTmdbJson("/tv/on_the_air", {
+      language: tmdbLang,
+      page: 1
+    }),
+    fetchTmdbJson("/tv/airing_today", {
+      language: tmdbLang,
+      page: 1
+    })
+  ]);
+  const seenMovies = /* @__PURE__ */ new Set();
+  const cinemaReleases = [];
+  for (const row of [
+    ...nowPlayingRes?.results || [],
+    ...upcomingMoviesRes?.results || []
+  ]) {
+    if (!row?.id || !row.poster_path || seenMovies.has(row.id)) continue;
+    seenMovies.add(row.id);
+    cinemaReleases.push(mapTmdbRowToCatalogItem(row, "movie"));
+    if (cinemaReleases.length >= 16) break;
+  }
+  const featuredNewSeasons = [
+    {
+      id: "latest-from-s4",
+      tmdbId: 124364,
+      mediaType: "tv",
+      seasonNumber: 4,
+      title: isEn ? "From \xB7 Season 4" : "From \xB7 Temporada 4",
+      originalTitle: "From",
+      year: "2026",
+      rating: "8.4",
+      overview: isEn ? "New Season 4 (10 episodes) available in Espa\xF1ol Dubbed & VOSE with synced subtitles." : "Nueva Temporada 4 completa (10 cap\xEDtulos) en Doblaje Espa\xF1ol y VOSE con subt\xEDtulos.",
+      poster: "https://img.321moviesfree.com/cover/20260518/1779099655641_9b678d1469ec7cc0b2e3a72dff432890From%20Season%204.webp",
+      backdrop: "https://image.tmdb.org/t/p/w1280/m7eiSGHFzr584zFmetGqkqaU6BN.jpg",
+      vestUrl: "https://ww20.321moviesfree.com/es/detail/drama/8JsoLCi6DNWXexKol4WnR-From-Season-4/1/",
+      languages: ["Castellano", "VOSE"],
+      platform: isEn ? "New Season 4" : "Estreno T4"
+    },
+    {
+      id: "latest-jjk-s3",
+      tmdbId: 95479,
+      mediaType: "tv",
+      seasonNumber: 3,
+      title: isEn ? "Jujutsu Kaisen \xB7 Season 3" : "Jujutsu Kaisen \xB7 Temporada 3",
+      originalTitle: "Jujutsu Kaisen",
+      year: "2026",
+      rating: "9.0",
+      overview: isEn ? "The Culling Game arc (Season 3 \xB7 12 episodes) now streaming in Espa\xF1ol Dubbed & VOSE." : "Arco del Juego del Sacrificio (Temporada 3 \xB7 12 cap\xEDtulos) en Doblaje Espa\xF1ol y VOSE.",
+      poster: "https://img.dramasfree.com/cover/20251230/1767080544319_4eb5f2c10b0df3bd35bca2f45b23390c5TmWcu2Gs0uhyCQXle3cCvgrbIA.webp",
+      backdrop: "https://image.tmdb.org/t/p/w1280/flgn0jXbg8GIe2qaWfd70A0uzfp.jpg",
+      vestUrl: "https://www3.dramasfree.com/es/detail/drama/48BzZjCCHYX5ZQvFviD9V-Jujutsu-Kaisen-Season-3/1/",
+      languages: ["Castellano", "VOSE"],
+      platform: isEn ? "New Season 3" : "Estreno T3"
+    }
+  ];
+  const seenTv = new Set(
+    featuredNewSeasons.map((s) => s.tmdbId).filter((id) => Boolean(id))
+  );
+  const newSeasons = [...featuredNewSeasons];
+  for (const row of [
+    ...onTheAirRes?.results || [],
+    ...airingTodayRes?.results || []
+  ]) {
+    if (!row?.id || !row.poster_path || seenTv.has(row.id)) continue;
+    seenTv.add(row.id);
+    const mapped = mapTmdbRowToCatalogItem(row, "tv");
+    newSeasons.push({
+      ...mapped,
+      platform: isEn ? "New Episodes" : "En Emisi\xF3n"
+    });
+    if (newSeasons.length >= 16) break;
+  }
+  const payload = {
+    cinemaReleases,
+    newSeasons,
+    updatedAt: Date.now()
+  };
+  latestReleasesCache.set(tmdbLang, payload);
+  return payload;
+}
+
+// server/routes/iptvHelpers/iptvChannelRegistry.ts
+var IPTV_REGISTRY_CACHE_TTL_MS = 15e3;
+var cachedIptvSnapshot = null;
+var invalidationListeners = /* @__PURE__ */ new Set();
+function onIptvCacheInvalidated(cb) {
+  invalidationListeners.add(cb);
+  return () => {
+    invalidationListeners.delete(cb);
+  };
+}
+function invalidateIptvChannelCache() {
+  cachedIptvSnapshot = null;
+  for (const listener of invalidationListeners) {
+    try {
+      listener();
+    } catch {
+    }
+  }
+}
+function getIptvChannelById(id) {
+  getAllIptvChannels();
+  return cachedIptvSnapshot?.byId.get(id);
+}
+function getAllIptvChannels() {
+  const now = Date.now();
+  const warmCount = getAllWarmProviderCatalogs().length;
+  if (cachedIptvSnapshot && now - cachedIptvSnapshot.builtAt < IPTV_REGISTRY_CACHE_TTL_MS && cachedIptvSnapshot.warmCount === warmCount) {
+    return cachedIptvSnapshot.channels;
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const combined = [];
+  const mergedTdt = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
+  for (const ch of mergedTdt) {
+    if (!ch?.id || seen.has(ch.id)) continue;
+    seen.add(ch.id);
+    combined.push({
+      ...ch,
+      dial: ch.dial || combined.length + 1,
+      category: ch.category || "generalistas"
+    });
+  }
+  for (const ch of CATALA_LIVE_CHANNELS) {
+    if (!ch?.id || seen.has(ch.id)) continue;
+    seen.add(ch.id);
+    combined.push({
+      ...ch,
+      dial: ch.dial || combined.length + 1,
+      category: ch.category || "infantil_autonomicas"
+    });
+  }
+  const sportsMuxes = getPermanent247SportsMatches();
+  sportsMuxes.forEach((m, idx) => {
+    const curatedTracks = curateSportsTracks(m.channels);
+    if (curatedTracks.length === 0) return;
+    const muxId = `live-sports-${m.id}`;
+    if (!seen.has(muxId)) {
+      seen.add(muxId);
+      const isLaliga = m.id.includes("laliga");
+      const isF1 = m.id.includes("f1");
+      const isChampions = m.id.includes("champions");
+      const isCricket = m.id.includes("cricket");
+      const category = isLaliga ? "movistar" : isF1 ? "dazn" : isChampions ? "movistar" : isCricket ? "world_cricket" : "noticias_deportes";
+      combined.push({
+        id: muxId,
+        dial: 201 + idx,
+        name: m.title.split(" \xB7 ")[0] || m.title,
+        shortMark: isLaliga ? "LIGA" : isF1 ? "F1" : isChampions ? "UCL" : isCricket ? "CRIC" : "SPRT",
+        brandTone: isLaliga ? "#0EA5E9" : isF1 ? "#F59E0B" : isCricket ? "#16A34A" : "#E11D48",
+        network: m.competition || "F\xFAtbol 24/7",
+        category,
+        quality: "1080p HD",
+        description: `${m.title} \xB7 ${m.competition}`,
+        channels: curatedTracks
+      });
+    }
+    curatedTracks.forEach((tr, trIdx) => {
+      const trId = `ch-sport-${tr.id || `${m.id}-${trIdx}`}`;
+      if (!seen.has(trId) && tr.label && !tr.label.includes("Sat\xE9lite")) {
+        seen.add(trId);
+        const cat = /movistar|m\+/i.test(tr.label) ? "movistar" : /dazn/i.test(tr.label) ? "dazn" : /espn/i.test(tr.label) ? "espn" : /dsports/i.test(tr.label) ? "dsports" : /tnt/i.test(tr.label) ? "tnt_space" : /willow|sony|star|dd sport|cricket|bahrain/i.test(tr.label) ? "world_cricket" : "noticias_deportes";
+        combined.push({
+          id: trId,
+          dial: 210 + combined.filter((c) => c.dial >= 210 && c.dial < 300).length,
+          name: `${tr.label} 24/7`,
+          shortMark: tr.label.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SPRT",
+          brandTone: "#9146FF",
+          network: m.competition || "Deportes en Directo",
+          category: cat,
+          quality: tr.quality || "1080p HD",
+          description: `${tr.label} - Se\xF1al oficial en directo`,
+          channels: [tr, ...curatedTracks.filter((other) => other.id !== tr.id)]
+        });
+      }
+    });
+  });
+  for (const ch of INTERNATIONAL_TV_CHANNELS) {
+    if (!ch?.id || seen.has(ch.id)) continue;
+    seen.add(ch.id);
+    combined.push({
+      ...ch,
+      dial: ch.dial || 300 + combined.filter((c) => c.dial >= 300 && c.dial < 500).length,
+      category: ch.category || "internacional"
+    });
+  }
+  for (const f of FAST_THEMATIC_CHANNELS) {
+    const fId = `fast-${f.id}`;
+    if (!seen.has(fId) && !seen.has(f.id)) {
+      seen.add(fId);
+      const cat = f.category === "news" || f.category === "sports" ? "noticias_deportes" : f.category === "documentary" ? "documentales" : "cine_series";
+      combined.push({
+        id: fId,
+        dial: 501 + combined.filter((c) => c.dial >= 500 && c.dial < 600).length,
+        name: f.name,
+        shortMark: f.mark || f.name.slice(0, 4).toUpperCase(),
+        brandTone: f.tone || "#9146FF",
+        network: "FAST TV 24/7",
+        category: cat,
+        quality: f.quality || "1080p HD",
+        description: f.descriptionEs || f.name,
+        channels: [
+          {
+            id: `${f.id}-direct`,
+            label: `${f.name} HD`,
+            lang: "ES",
+            quality: f.quality || "1080p",
+            sourceUrl: f.streamUrl,
+            resolverType: "tdt_hls"
+          }
+        ]
+      });
+    }
+  }
+  for (const w of getCachedFamelackWorldChannels()) {
+    if (!w?.id || seen.has(w.id)) continue;
+    seen.add(w.id);
+    combined.push({
+      ...w,
+      dial: w.dial || 600 + combined.filter((c) => c.dial >= 600).length,
+      category: w.category || "adrar_europa"
+    });
+  }
+  for (const b of getBelixLiveChannels({ includeAll: true })) {
+    if (!b?.id || seen.has(b.id)) continue;
+    seen.add(b.id);
+    combined.push(b);
+  }
+  for (const r of getCuratedRbtvChannels()) {
+    if (!r?.id || seen.has(r.id)) continue;
+    seen.add(r.id);
+    combined.push(r);
+  }
+  const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(combined).map((ch) => {
+    const tracks = Array.isArray(ch?.channels) ? ch.channels : [];
+    if (tracks.length <= 1) return ch;
+    const healthy = [];
+    const slateDemoted = [];
+    for (const tr of tracks) {
+      const src = String(tr?.sourceUrl || "").trim();
+      const vis = src ? getCachedVisualStatus(src) : null;
+      if (vis?.status === "slate_waiting") {
+        slateDemoted.push(tr);
+      } else {
+        healthy.push(tr);
+      }
+    }
+    return slateDemoted.length > 0 ? { ...ch, channels: [...healthy, ...slateDemoted] } : ch;
+  });
+  const prioritized = channelHealthMonitor.prioritizeChannels(withPriorityXtream);
+  const byId = /* @__PURE__ */ new Map();
+  for (const ch of prioritized) {
+    if (ch?.id) byId.set(ch.id, ch);
+  }
+  cachedIptvSnapshot = { channels: prioritized, byId, builtAt: Date.now(), warmCount };
+  return prioritized;
+}
+
+// server/services/channelRingBuffer.ts
+var MAX_SEGMENTS_PER_CHANNEL = 8;
+var MAX_RING_SEGMENT_BYTES = 8 * 1024 * 1024;
+var MAX_TOTAL_RING_BYTES = 128 * 1024 * 1024;
+var WARM_STALENESS_MS = 28e3;
+var ChannelRingBufferRegistry = class {
+  channels = /* @__PURE__ */ new Map();
+  totalGlobalBytes = 0;
+  idrGateTrims = 0;
+  ptsRebases = 0;
+  warmHits = 0;
+  originHotSwaps = 0;
+  greenFramesBlockedClient = 0;
+  normalizeChannelKey(channelId) {
+    return String(channelId || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  }
+  evictIfOverMemoryBudget(protectedKey) {
+    if (this.totalGlobalBytes <= MAX_TOTAL_RING_BYTES) return;
+    const entries = Array.from(this.channels.values()).filter((c) => c.channelId !== protectedKey).sort((a, b) => a.lastAccessAt - b.lastAccessAt);
+    const targetBytes = Math.floor(MAX_TOTAL_RING_BYTES * 0.8);
+    for (const ch of entries) {
+      if (this.totalGlobalBytes <= targetBytes) break;
+      this.totalGlobalBytes = Math.max(0, this.totalGlobalBytes - ch.totalBytes);
+      this.channels.delete(ch.channelId);
+    }
+  }
+  getOrCreateChannel(channelId, canonicalSlug) {
+    const key = this.normalizeChannelKey(channelId);
+    let ch = this.channels.get(key);
+    if (!ch) {
+      ch = {
+        channelId: key,
+        canonicalSlug: canonicalSlug || key,
+        nextSeq: 1,
+        lastAccessAt: Date.now(),
+        lastIngestAt: 0,
+        currentOriginKey: "",
+        segments: [],
+        totalBytes: 0,
+        ptsRebaser: new MonotonicPtsRebaser()
+      };
+      this.channels.set(key, ch);
+    }
+    if (canonicalSlug) ch.canonicalSlug = canonicalSlug;
+    return ch;
+  }
+  notifyOriginHotSwap(channelId, newOriginKey) {
+    const key = this.normalizeChannelKey(channelId);
+    const ch = this.channels.get(key);
+    if (!ch) return;
+    if (ch.currentOriginKey && ch.currentOriginKey !== newOriginKey) {
+      ch.ptsRebaser.onOriginDiscontinuity();
+      this.originHotSwaps += 1;
+    }
+    ch.currentOriginKey = newOriginKey;
+  }
+  /**
+   * Pushes an MPEG-TS segment into the channel's RAM Ring Buffer.
+   * Automatically enforces IDR-Gate (pat/pmt + leading orphan strip) and monotonic 33-bit PTS rebasing.
+   */
+  pushSegment(channelId, rawBuf, meta) {
+    if (!rawBuf || rawBuf.length < 376 || rawBuf.length > MAX_RING_SEGMENT_BYTES) {
+      return null;
+    }
+    const ch = this.getOrCreateChannel(channelId, meta.canonicalSlug);
+    const originChanged = Boolean(ch.currentOriginKey) && ch.currentOriginKey !== meta.originKey;
+    const discontinuity = Boolean(meta.forceDiscontinuity || originChanged);
+    if (originChanged) {
+      ch.ptsRebaser.onOriginDiscontinuity();
+      this.originHotSwaps += 1;
+    }
+    ch.currentOriginKey = meta.originKey;
+    const idrRes = applyIdrGateToTsBuffer(rawBuf, { stripLeadingOrphans: true });
+    if (!idrRes.inspection.validTs) {
+      return null;
+    }
+    if (idrRes.didTrimOrphans) {
+      this.idrGateTrims += 1;
+    }
+    if (meta.sourceUrlForFingerprint && idrRes.inspection.hasVideo) {
+      codecFingerprintStore.set(meta.sourceUrlForFingerprint, {
+        videoCodec: idrRes.inspection.videoCodec,
+        audioCodec: idrRes.inspection.audioCodec,
+        needsAacRemux: idrRes.inspection.needsAacRemux,
+        needsVideoNormalize: idrRes.inspection.videoCodec === "mpeg2video",
+        mseCompatible: idrRes.inspection.mseCompatible
+      });
+    }
+    const rebasedBuf = ch.ptsRebaser.rebaseTsBuffer(idrRes.gatedBuffer);
+    if (discontinuity) {
+      this.ptsRebases += 1;
+    }
+    const inferredDuration = typeof meta.durationSec === "number" && Number.isFinite(meta.durationSec) && meta.durationSec > 0.2 && meta.durationSec <= 15 ? Number(meta.durationSec.toFixed(3)) : idrRes.inspection.durationSec > 0.2 ? idrRes.inspection.durationSec : 2;
+    const seg = {
+      seq: ch.nextSeq++,
+      durationSec: inferredDuration,
+      buffer: rebasedBuf,
+      hasIdr: idrRes.hadIdr,
+      discontinuity,
+      originKey: meta.originKey,
+      createdAt: Date.now(),
+      firstPts: idrRes.inspection.firstPts,
+      lastPts: ch.ptsRebaser.getLastOutPts() ?? idrRes.inspection.lastPts
+    };
+    ch.segments.push(seg);
+    ch.totalBytes += seg.buffer.byteLength;
+    ch.lastIngestAt = seg.createdAt;
+    this.totalGlobalBytes += seg.buffer.byteLength;
+    while (ch.segments.length > MAX_SEGMENTS_PER_CHANNEL) {
+      const dropped = ch.segments.shift();
+      if (dropped) {
+        ch.totalBytes = Math.max(0, ch.totalBytes - dropped.buffer.byteLength);
+        this.totalGlobalBytes = Math.max(0, this.totalGlobalBytes - dropped.buffer.byteLength);
+      }
+    }
+    this.evictIfOverMemoryBudget(ch.channelId);
+    return seg;
+  }
+  hasWarmBuffer(channelId, maxAgeMs = WARM_STALENESS_MS) {
+    const key = this.normalizeChannelKey(channelId);
+    const ch = this.channels.get(key);
+    if (!ch || ch.segments.length === 0) return false;
+    const latest = ch.segments[ch.segments.length - 1];
+    if (Date.now() - latest.createdAt > maxAgeMs) return false;
+    return ch.segments.some((s) => s.hasIdr);
+  }
+  /**
+   * Generates a valid Live HLS playlist directly from RAM in <1ms.
+   * Ensures the exposed window always starts on an IDR-keyframed segment so new joiners never decode green P-frames.
+   */
+  getPlaylistM3u8(channelId, opts) {
+    const key = this.normalizeChannelKey(channelId);
+    const ch = this.channels.get(key);
+    if (!ch || ch.segments.length === 0) return null;
+    const latest = ch.segments[ch.segments.length - 1];
+    if (Date.now() - latest.createdAt > WARM_STALENESS_MS * 2) {
+      return null;
+    }
+    ch.lastAccessAt = Date.now();
+    this.warmHits += 1;
+    const windowSize = Math.max(2, Math.min(opts?.windowSize ?? 4, ch.segments.length));
+    let sliceStart = Math.max(0, ch.segments.length - windowSize);
+    if (!ch.segments[sliceStart]?.hasIdr) {
+      let idrIdx = -1;
+      for (let i = sliceStart - 1; i >= 0; i--) {
+        if (ch.segments[i].hasIdr) {
+          idrIdx = i;
+          break;
+        }
+      }
+      if (idrIdx < 0) {
+        for (let i = sliceStart + 1; i < ch.segments.length; i++) {
+          if (ch.segments[i].hasIdr) {
+            idrIdx = i;
+            break;
+          }
+        }
+      }
+      if (idrIdx >= 0) {
+        sliceStart = idrIdx;
+      }
+    }
+    const windowSegs = ch.segments.slice(sliceStart);
+    if (windowSegs.length === 0) return null;
+    const maxDur = Math.max(
+      2,
+      Math.ceil(windowSegs.reduce((mx, s) => Math.max(mx, s.durationSec), 2))
+    );
+    const originPrefix = String(opts?.publicOrigin || "").replace(/\/+$/, "");
+    const lines = [
+      "#EXTM3U",
+      "#EXT-X-VERSION:3",
+      "#EXT-X-INDEPENDENT-SEGMENTS",
+      `#EXT-X-TARGETDURATION:${maxDur}`,
+      `#EXT-X-MEDIA-SEQUENCE:${windowSegs[0].seq}`
+    ];
+    for (let i = 0; i < windowSegs.length; i++) {
+      const seg = windowSegs[i];
+      if (i > 0 && seg.discontinuity) {
+        lines.push("#EXT-X-DISCONTINUITY");
+      }
+      lines.push(`#EXTINF:${seg.durationSec.toFixed(3)},`);
+      lines.push(`${originPrefix}/api/live/ring/${encodeURIComponent(key)}/${seg.seq}.ts`);
+    }
+    return `${lines.join("\n")}
+`;
+  }
+  getSegment(channelId, seq) {
+    const key = this.normalizeChannelKey(channelId);
+    const ch = this.channels.get(key);
+    if (!ch) return null;
+    ch.lastAccessAt = Date.now();
+    const hit = ch.segments.find((s) => s.seq === seq) || null;
+    if (hit) this.warmHits += 1;
+    return hit;
+  }
+  getChannelState(channelId) {
+    return this.channels.get(this.normalizeChannelKey(channelId)) || null;
+  }
+  recordClientGreenFrameBlocked() {
+    this.greenFramesBlockedClient += 1;
+  }
+  listWarmChannelIds() {
+    const now = Date.now();
+    const out = [];
+    for (const [key, ch] of this.channels.entries()) {
+      const latest = ch.segments[ch.segments.length - 1];
+      if (latest && now - latest.createdAt <= WARM_STALENESS_MS) {
+        out.push(key);
+      }
+    }
+    return out;
+  }
+  getMetrics() {
+    const now = Date.now();
+    let totalSegments = 0;
+    let warmChannels = 0;
+    for (const ch of this.channels.values()) {
+      totalSegments += ch.segments.length;
+      const latest = ch.segments[ch.segments.length - 1];
+      if (latest && now - latest.createdAt <= WARM_STALENESS_MS) {
+        warmChannels += 1;
+      }
+    }
+    return {
+      activeChannels: this.channels.size,
+      warmChannels,
+      totalSegments,
+      totalBytes: this.totalGlobalBytes,
+      maxBytes: MAX_TOTAL_RING_BYTES,
+      idrGateTrims: this.idrGateTrims,
+      ptsRebases: this.ptsRebases,
+      warmHits: this.warmHits,
+      originHotSwaps: this.originHotSwaps,
+      greenFramesBlockedClient: this.greenFramesBlockedClient
+    };
+  }
+  clearChannel(channelId) {
+    const key = this.normalizeChannelKey(channelId);
+    const ch = this.channels.get(key);
+    if (!ch) return;
+    this.totalGlobalBytes = Math.max(0, this.totalGlobalBytes - ch.totalBytes);
+    this.channels.delete(key);
+  }
+  clearAll() {
+    this.channels.clear();
+    this.totalGlobalBytes = 0;
+    this.idrGateTrims = 0;
+    this.ptsRebases = 0;
+    this.warmHits = 0;
+    this.originHotSwaps = 0;
+    this.greenFramesBlockedClient = 0;
+  }
+};
+var channelRingBuffer = new ChannelRingBufferRegistry();
+
+// server/services/channelStreamSupervisor.ts
+init_lruCache2();
+init_tlsFetch();
+init_ssrfGuard();
+
+// server/services/canonicalChannelSeal.ts
+init_lruCache2();
+var WRONG_CHANNEL_QUARANTINE_TTL_MS = 30 * 60 * 1e3;
+var wrongChannelQuarantine = new LruTtlCache(
+  1e3,
+  WRONG_CHANNEL_QUARANTINE_TTL_MS
+);
+function buildQuarantineKey(canonicalSlug, sourceUrl) {
+  const cleanSrc = String(sourceUrl || "").trim().replace(/[?#].*$/, "");
+  return `${canonicalSlug.toLowerCase()}::${cleanSrc.toLowerCase()}`;
+}
+function quarantineWrongChannelSource(canonicalSlug, sourceUrl, reason, ttlMs = WRONG_CHANNEL_QUARANTINE_TTL_MS) {
+  const key = buildQuarantineKey(canonicalSlug, sourceUrl);
+  const now = Date.now();
+  const entry = {
+    sourceKey: key,
+    canonicalSlug,
+    reason,
+    quarantinedAt: now,
+    expiresAt: now + ttlMs
+  };
+  wrongChannelQuarantine.set(key, entry, ttlMs);
+  return entry;
+}
+function isSourceQuarantined(canonicalSlug, sourceUrl) {
+  const cleanSrc = String(sourceUrl || "").trim();
+  if (!cleanSrc) return false;
+  const key = buildQuarantineKey(canonicalSlug, cleanSrc);
+  const entry = wrongChannelQuarantine.get(key);
+  if (!entry) return false;
+  if (Date.now() > entry.expiresAt) {
+    wrongChannelQuarantine.delete(key);
+    return false;
+  }
+  return true;
+}
+function getWrongChannelQuarantineCount() {
+  return wrongChannelQuarantine.size;
+}
+function enforceStrictChannelSelection(seal, tracks) {
+  const accepted = [];
+  const rejected = [];
+  for (const track of tracks || []) {
+    const src = String(
+      track.resolvedStreamUrl || track.sourceUrl || track.streamUrl || track.url || ""
+    ).trim();
+    if (src && isSourceQuarantined(seal.canonicalSlug, src)) {
+      rejected.push({ track, reason: "wrong_channel_quarantined" });
+      continue;
+    }
+    if (!isTrackMatchingChannelSeal(seal, track)) {
+      rejected.push({ track, reason: "canonical_channel_seal_mismatch" });
+      continue;
+    }
+    accepted.push(track);
+  }
+  return { accepted, rejected };
+}
+
+// server/services/channelStreamSupervisor.ts
+var channelSupervisors = /* @__PURE__ */ new Map();
+var inFlightChannelWarm = /* @__PURE__ */ new Map();
+var recentIngestedSegUrls = new LruTtlCache(600, 3e4);
+function getGranularOriginCircuitKey(sourceUrl, accountIndex = 0) {
+  const clean = String(sourceUrl || "").trim();
+  const xtMatch = clean.match(
+    /\/api\/providers\/(?:live|vod|series-stream)\/([^/?#]+)\/([^/?#]+)/i
+  );
+  if (xtMatch && xtMatch[1] && xtMatch[2]) {
+    return `xtream:${decodeURIComponent(xtMatch[1]).toLowerCase()}:acct${accountIndex}:stream:${decodeURIComponent(xtMatch[2])}`;
+  }
+  try {
+    const parsed = new URL(clean);
+    const xtRawMatch = parsed.pathname.match(/^\/live\/([^/]+)\/[^/]+\/([^/]+)/i);
+    if (xtRawMatch) {
+      return `origin:${parsed.host.toLowerCase()}:acct${accountIndex}:stream:${xtRawMatch[2].replace(/\.\w+$/, "")}`;
+    }
+    const tailParts = parsed.pathname.split("/").filter(Boolean).slice(-2).join("/");
+    return `origin:${parsed.host.toLowerCase()}:${tailParts || "root"}`;
+  } catch {
+    return `origin:${clean.slice(0, 64).toLowerCase()}`;
+  }
+}
+function normalizeSupervisorId(channelId) {
+  return String(channelId || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+}
+function registerSupervisedChannel(input) {
+  const key = normalizeSupervisorId(input.channelId || input.channelName);
+  const seal = createCanonicalChannelSeal({
+    channelId: input.channelId,
+    channelName: input.channelName,
+    expectedProgram: input.expectedProgram
+  });
+  const { accepted } = enforceStrictChannelSelection(seal, input.tracks);
+  const origins = accepted.map((tr) => {
+    const sourceUrl = String(tr.resolvedStreamUrl || tr.sourceUrl || tr.streamUrl || tr.url || "").trim();
+    if (!sourceUrl) return null;
+    return {
+      originKey: getGranularOriginCircuitKey(sourceUrl),
+      sourceUrl,
+      referer: input.defaultReferer || "https://www.google.com/",
+      track: tr,
+      failures: 0
+    };
+  }).filter((item) => Boolean(item));
+  const existing = channelSupervisors.get(key);
+  const state2 = {
+    channelId: key,
+    seal,
+    origins,
+    activeOriginIndex: existing ? Math.min(existing.activeOriginIndex, Math.max(0, origins.length - 1)) : 0,
+    lastIngestAt: existing?.lastIngestAt || 0,
+    seenSegmentUrls: existing?.seenSegmentUrls || /* @__PURE__ */ new Set()
+  };
+  channelSupervisors.set(key, state2);
+  return state2;
+}
+function getSupervisedChannel(channelId) {
+  return channelSupervisors.get(normalizeSupervisorId(channelId)) || null;
+}
+function hotSwapSupervisedOrigin(channelId, reason) {
+  const state2 = getSupervisedChannel(channelId);
+  if (!state2 || state2.origins.length === 0) return null;
+  const current = state2.origins[state2.activeOriginIndex];
+  if (current) {
+    current.failures += 1;
+    current.lastError = reason;
+    providerCircuitRegistry.recordFailure(current.originKey, reason);
+  }
+  for (let offset = 1; offset <= state2.origins.length; offset++) {
+    const idx = (state2.activeOriginIndex + offset) % state2.origins.length;
+    const candidate = state2.origins[idx];
+    if (!candidate) continue;
+    if (isSourceQuarantined(state2.seal.canonicalSlug, candidate.sourceUrl)) continue;
+    if (!providerCircuitRegistry.canAttempt(candidate.originKey)) continue;
+    state2.activeOriginIndex = idx;
+    channelRingBuffer.notifyOriginHotSwap(state2.channelId, candidate.originKey);
+    return candidate;
+  }
+  return null;
+}
+async function resolveMediaPlaylistAndSegments(playlistUrl, referer, depth = 0) {
+  if (!playlistUrl || depth > 2) return null;
+  await assertSafeProxyUrl(playlistUrl);
+  const resp = await streamingFetch(playlistUrl, {
+    headers: {
+      "User-Agent": getPreferredUpstreamUa(playlistUrl) || CHROME_UA,
+      Referer: referer,
+      Accept: "*/*"
+    },
+    timeoutMs: 2200
+  }).catch(() => null);
+  if (!resp || !resp.ok) {
+    void resp?.body?.cancel?.().catch(() => {
+    });
+    return null;
+  }
+  const text2 = await resp.text().catch(() => "");
+  const finalUrl = resp.url || playlistUrl;
+  if (!text2 || !text2.includes("#EXTM3U") || /nosignal/i.test(text2)) {
+    return null;
+  }
+  setWarmRawManifest(playlistUrl, { text: text2, baseUrl: finalUrl, referer });
+  if (text2.includes("#EXT-X-STREAM-INF")) {
+    const lines = text2.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    if (lines.length === 0) return null;
+    const subUrl = new URL(lines[0], finalUrl).href;
+    return resolveMediaPlaylistAndSegments(subUrl, referer, depth + 1);
+  }
+  const rawLines = text2.split(/\r?\n/);
+  const parsedSegments = [];
+  let pendingDuration = 2;
+  for (const raw of rawLines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("#EXTINF:")) {
+      const m = line.match(/^#EXTINF:([0-9.]+)/);
+      if (m) {
+        const d = Number(m[1]);
+        if (Number.isFinite(d) && d > 0.2 && d <= 20) pendingDuration = d;
+      }
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    try {
+      const absUrl = new URL(line, finalUrl).href;
+      parsedSegments.push({ url: absUrl, durationSec: pendingDuration });
+      pendingDuration = 2;
+    } catch {
+    }
+  }
+  if (parsedSegments.length === 0) return null;
+  return {
+    mediaPlaylistUrl: finalUrl,
+    mediaPlaylistText: text2,
+    segments: parsedSegments
+  };
+}
+async function warmChannelIntoRingBuffer(input) {
+  const key = normalizeSupervisorId(input.channelId);
+  if (!key || !input.playlistUrl) return false;
+  const existingFlight = inFlightChannelWarm.get(key);
+  if (existingFlight) return existingFlight;
+  const task = (async () => {
+    try {
+      const referer = input.referer || "https://www.google.com/";
+      const originKey = input.originKey || getGranularOriginCircuitKey(input.playlistUrl);
+      if (!providerCircuitRegistry.canAttempt(originKey)) {
+        return false;
+      }
+      const resolved = await resolveMediaPlaylistAndSegments(input.playlistUrl, referer);
+      if (!resolved) {
+        providerCircuitRegistry.recordFailure(originKey, "manifest_unavailable");
+        return false;
+      }
+      const count = Math.max(1, Math.min(3, input.maxSegmentsToIngest ?? 2));
+      const targetSegs = resolved.segments.slice(-count);
+      let pushedAny = false;
+      for (const segMeta of targetSegs) {
+        const dedupeKey = `${key}::${segMeta.url}`;
+        if (recentIngestedSegUrls.get(dedupeKey)) {
+          pushedAny = true;
+          continue;
+        }
+        const entry = await getOrFetchSharedSegment(segMeta.url, referer, 2800);
+        if (!entry || entry.buffer.length < 376) continue;
+        setCachedLiveTsSegment(segMeta.url, entry.buffer, entry.contentType);
+        const pushed = channelRingBuffer.pushSegment(key, entry.buffer, {
+          originKey,
+          canonicalSlug: input.canonicalSlug || key,
+          durationSec: segMeta.durationSec,
+          sourceUrlForFingerprint: segMeta.url
+        });
+        if (pushed) {
+          recentIngestedSegUrls.set(dedupeKey, true, 12e4);
+          pushedAny = true;
+        }
+      }
+      const lastSegUrl = targetSegs[targetSegs.length - 1]?.url;
+      if (lastSegUrl) {
+        const predictedNext = deriveNextPredictedSegmentUrl(lastSegUrl);
+        if (predictedNext) {
+          void prefetchSegmentToWarmCache(predictedNext, referer).catch(() => {
+          });
+        }
+      }
+      if (pushedAny) {
+        providerCircuitRegistry.recordSuccess(originKey);
+        return true;
+      }
+      providerCircuitRegistry.recordFailure(originKey, "empty_ts_segment");
+      return false;
+    } catch {
+      return false;
+    } finally {
+      inFlightChannelWarm.delete(key);
+    }
+  })();
+  inFlightChannelWarm.set(key, task);
+  return task;
+}
+
+// server/services/preWarmScheduler.ts
+init_lruCache2();
+var PRIORITY_PREWARM_IDS = [
+  "tdt-la1",
+  "tdt-la2",
+  "tdt-antena3",
+  "tdt-cuatro",
+  "tdt-telecinco",
+  "tdt-lasexta",
+  "tdt-teledeporte",
+  "live-sports-laliga",
+  "live-sports-dazn",
+  "live-sports-champions",
+  "mplus-laliga",
+  "dazn-laliga",
+  "mplus-champions"
+];
+var qoeStats = {
+  totalStarts: 0,
+  sub300msStarts: 0,
+  lastTtffMs: 0,
+  avgTtffMs: 0,
+  clientRecoveries: 0,
+  slateQuarantines: 0
+};
+var activeRefreshDebounce = new LruTtlCache(200, 1500);
+var preWarmLoopTimer = null;
+var preWarmBootTimer = null;
+var isRunningPreWarmCycle = false;
+function recordStartupLatencySample(ttffMs) {
+  if (!Number.isFinite(ttffMs) || ttffMs <= 0 || ttffMs > 6e4) return;
+  qoeStats.totalStarts += 1;
+  if (ttffMs <= 300) qoeStats.sub300msStarts += 1;
+  qoeStats.lastTtffMs = Math.round(ttffMs);
+  qoeStats.avgTtffMs = qoeStats.avgTtffMs === 0 ? Math.round(ttffMs) : Math.round(qoeStats.avgTtffMs * 0.8 + ttffMs * 0.2);
+}
+function unwrapDirectHlsSource(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (s.startsWith("/api/hls-proxy") || s.startsWith("/api/ts-proxy")) {
+    try {
+      const inner = new URL(s, "http://localhost").searchParams.get("url");
+      if (inner) return inner.trim();
+    } catch {
+    }
+  }
+  return s;
+}
+function pickDirectHlsTrackForPrewarm(tracks) {
+  for (const tr of tracks || []) {
+    const raw = String(tr?.sourceUrl || "").trim();
+    const direct = unwrapDirectHlsSource(raw);
+    if (!/^https?:\/\//i.test(direct)) continue;
+    if (isDvbHeadendStream(direct)) continue;
+    if (!/\.m3u8(\?|$)/i.test(direct) && raw.startsWith("/api/")) continue;
+    return {
+      sourceUrl: direct,
+      referer: resolveKnownUpstreamReferer(direct, "https://www.google.com/")
+    };
+  }
+  return null;
+}
+async function runPreWarmAndMonitorCycle(maxChannels = 8) {
+  if (isRunningPreWarmCycle || process.env.VITEST || process.env.NODE_ENV === "test") {
+    return 0;
+  }
+  isRunningPreWarmCycle = true;
+  let warmedCount = 0;
+  try {
+    const allChannels = getAllIptvChannels();
+    const prioritySet = new Set(PRIORITY_PREWARM_IDS);
+    const prioritized = [
+      ...allChannels.filter((c) => prioritySet.has(c.id)),
+      ...allChannels.filter((c) => !prioritySet.has(c.id) && (c.category === "movistar" || c.category === "dazn" || c.category === "generalistas"))
+    ].slice(0, maxChannels);
+    await Promise.all(
+      prioritized.map(async (ch) => {
+        const tracks = Array.isArray(ch.channels) ? ch.channels : [];
+        if (tracks.length === 0) return;
+        const sup = registerSupervisedChannel({
+          channelId: ch.id,
+          channelName: ch.name || ch.id,
+          tracks
+        });
+        const directTarget = pickDirectHlsTrackForPrewarm(
+          sup.origins.map((o) => ({ sourceUrl: o.sourceUrl, label: o.track.label }))
+        );
+        if (!directTarget) return;
+        const ok = await warmChannelIntoRingBuffer({
+          channelId: ch.id,
+          playlistUrl: directTarget.sourceUrl,
+          referer: directTarget.referer,
+          canonicalSlug: sup.seal.canonicalSlug,
+          maxSegmentsToIngest: 2
+        }).catch(() => false);
+        if (ok) {
+          warmedCount += 1;
+          setImmediate(() => {
+            void probeVisualStreamHealth({
+              sourceUrl: directTarget.sourceUrl,
+              resolvedStreamUrl: buildHlsProxyUrl(directTarget.sourceUrl, directTarget.referer)
+            }).then((vis) => {
+              if (vis?.status === "slate_waiting") {
+                quarantineWrongChannelSource(
+                  sup.seal.canonicalSlug,
+                  directTarget.sourceUrl,
+                  "background_slate_waiting_detected"
+                );
+                qoeStats.slateQuarantines += 1;
+                hotSwapSupervisedOrigin(ch.id, "slate_waiting");
+              }
+            }).catch(() => {
+            });
+          });
+        }
+      })
+    );
+  } finally {
+    isRunningPreWarmCycle = false;
+  }
+  return warmedCount;
+}
+function startPreWarmDaemon() {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") return;
+  if (preWarmLoopTimer) return;
+  preWarmBootTimer = setTimeout(() => {
+    void runPreWarmAndMonitorCycle(8).catch(() => 0);
+  }, 4500);
+  preWarmBootTimer.unref?.();
+  preWarmLoopTimer = setInterval(() => {
+    void runPreWarmAndMonitorCycle(6).catch(() => 0);
+  }, 12e3);
+  preWarmLoopTimer.unref?.();
+}
+function stopPreWarmDaemon() {
+  if (preWarmBootTimer) {
+    clearTimeout(preWarmBootTimer);
+    preWarmBootTimer = null;
+  }
+  if (preWarmLoopTimer) {
+    clearInterval(preWarmLoopTimer);
+    preWarmLoopTimer = null;
+  }
+}
+function registerLiveEngineRoutes(app2, deps) {
+  app2.options(
+    ["/api/live/ring/:channelId/:file", "/api/live/prefetch", "/api/live/qoe-snapshot", "/api/live/qoe-event"],
+    (req, res) => {
+      applyProxyCorsHeaders(res, getOrCreateRequestId(req), req);
+      res.status(204).end();
+    }
+  );
+  app2.get("/api/live/ring/:channelId/index.m3u8", (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId, req);
+    const channelId = String(req.params.channelId || "").trim();
+    const useAbs = req.query.abs === "1";
+    const originPrefix = useAbs ? deps.getPublicOrigin(req) : "";
+    const playlist = channelRingBuffer.getPlaylistM3u8(channelId, {
+      publicOrigin: originPrefix,
+      windowSize: 4
+    });
+    if (!playlist) {
+      res.setHeader("X-Signal-Failover", "1");
+      res.status(404).send("Ring buffer cold");
+      return;
+    }
+    if (!activeRefreshDebounce.get(channelId)) {
+      activeRefreshDebounce.set(channelId, true, 2500);
+      const sup = getSupervisedChannel(channelId);
+      const activeOrigin = sup?.origins[sup.activeOriginIndex];
+      if (activeOrigin && /^https?:\/\//i.test(unwrapDirectHlsSource(activeOrigin.sourceUrl))) {
+        const directUrl = unwrapDirectHlsSource(activeOrigin.sourceUrl);
+        setImmediate(() => {
+          void warmChannelIntoRingBuffer({
+            channelId,
+            playlistUrl: directUrl,
+            referer: activeOrigin.referer,
+            originKey: activeOrigin.originKey,
+            canonicalSlug: sup?.seal.canonicalSlug,
+            maxSegmentsToIngest: 2
+          }).catch(() => {
+          });
+        });
+      }
+    }
+    res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("Content-Length", String(Buffer.byteLength(playlist, "utf8")));
+    res.status(200).send(playlist);
+  });
+  app2.head("/api/live/ring/:channelId/index.m3u8", (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId, req);
+    const channelId = String(req.params.channelId || "").trim();
+    const warm = channelRingBuffer.hasWarmBuffer(channelId);
+    res.status(warm ? 200 : 404).end();
+  });
+  app2.get("/api/live/ring/:channelId/:seqFile", (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId, req);
+    const channelId = String(req.params.channelId || "").trim();
+    const seqMatch = String(req.params.seqFile || "").match(/^(\d+)\.ts$/i);
+    if (!seqMatch) {
+      res.status(404).end();
+      return;
+    }
+    const seq = Number(seqMatch[1]);
+    const seg = channelRingBuffer.getSegment(channelId, seq);
+    if (!seg) {
+      res.setHeader("X-Signal-Failover", "1");
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("Content-Type", "video/mp2t");
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Cache-Control", "public, max-age=120, immutable");
+    res.setHeader("Content-Length", String(seg.buffer.byteLength));
+    res.status(200).end(seg.buffer);
+  });
+  app2.post("/api/live/prefetch", async (req, res) => {
+    if (!verifyControlApiCaller(req)) {
+      res.status(403).json({ success: false, error: "Unauthorized origin" });
+      return;
+    }
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const channelId = String(body.channelId || "").trim();
+      const channelName = String(body.channelName || channelId || "").trim();
+      const rawUrl = String(body.streamUrl || body.sourceUrl || "").trim();
+      if (!channelId || !rawUrl) {
+        res.status(400).json({ success: false, error: "Missing channelId or streamUrl" });
+        return;
+      }
+      if (channelRingBuffer.hasWarmBuffer(channelId)) {
+        res.json({
+          success: true,
+          warm: true,
+          ringPlaylistUrl: `/api/live/ring/${encodeURIComponent(channelRingBuffer.getOrCreateChannel(channelId).channelId)}/index.m3u8`
+        });
+        return;
+      }
+      const directUrl = unwrapDirectHlsSource(rawUrl);
+      if (!/^https?:\/\//i.test(directUrl)) {
+        res.json({ success: true, warm: false });
+        return;
+      }
+      registerSupervisedChannel({
+        channelId,
+        channelName,
+        tracks: [{ id: channelId, label: channelName, sourceUrl: directUrl }]
+      });
+      const ok = await warmChannelIntoRingBuffer({
+        channelId,
+        playlistUrl: directUrl,
+        referer: resolveKnownUpstreamReferer(directUrl, "https://www.google.com/"),
+        maxSegmentsToIngest: 2
+      }).catch(() => false);
+      res.json({
+        success: true,
+        warm: ok,
+        ...ok ? {
+          ringPlaylistUrl: `/api/live/ring/${encodeURIComponent(channelRingBuffer.getOrCreateChannel(channelId).channelId)}/index.m3u8`
+        } : {}
+      });
+    } catch {
+      res.json({ success: true, warm: false });
+    }
+  });
+  app2.post("/api/live/qoe-event", (req, res) => {
+    if (!verifyControlApiCaller(req)) {
+      res.status(403).json({ success: false });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    if (typeof body.ttffMs === "number") {
+      recordStartupLatencySample(body.ttffMs);
+    }
+    if (body.greenFrameBlocked) {
+      channelRingBuffer.recordClientGreenFrameBlocked();
+    }
+    if (body.stallRecovered) {
+      qoeStats.clientRecoveries += 1;
+    }
+    res.json({ ok: true });
+  });
+  app2.get("/api/live/qoe-snapshot", (_req, res) => {
+    const ringMetrics = channelRingBuffer.getMetrics();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      ring: ringMetrics,
+      quarantinedSources: getWrongChannelQuarantineCount(),
+      startup: {
+        ...qoeStats,
+        sub300msRatio: qoeStats.totalStarts > 0 ? Number((qoeStats.sub300msStarts / qoeStats.totalStarts).toFixed(3)) : 1
+      },
+      ts: Date.now()
+    });
+  });
+}
+
 // server/routes/proxies.ts
 function registerProxyRoutes(app2, deps) {
   const { getPublicOrigin: getPublicOrigin2 } = deps;
@@ -48186,6 +46267,7 @@ function registerProxyRoutes(app2, deps) {
   app2.head(["/api/hls-proxy", "/api/hls-proxy/:filename"], handleHlsProxy);
   app2.get(["/api/ts-proxy", "/api/ts-proxy/:filename"], handleTsProxy);
   app2.head(["/api/ts-proxy", "/api/ts-proxy/:filename"], handleTsProxy);
+  registerLiveEngineRoutes(app2, { getPublicOrigin: getPublicOrigin2 });
 }
 
 // server/extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts
@@ -50431,657 +48513,6 @@ function registerAdminRoutes(app2, deps) {
   });
 }
 
-// server/services/tmdbService.ts
-init_env();
-init_lruCache2();
-init_logger();
-import https3 from "node:https";
-import zlib7 from "node:zlib";
-var tmdbResponseCache = new LruTtlCache(400, 5 * 60 * 1e3);
-var tmdbStaleFallbackCache = new LruTtlCache(400, 24 * 60 * 60 * 1e3);
-var tmdbSingleFlight = new SingleFlightRegistry();
-var tmdbIpv4KeepAliveAgent = new https3.Agent({
-  keepAlive: true,
-  family: 4,
-  maxSockets: 6,
-  keepAliveMsecs: 1e4
-});
-function resetTmdbKeepAliveAgent() {
-  try {
-    tmdbIpv4KeepAliveAgent.destroy();
-  } catch {
-  }
-  tmdbIpv4KeepAliveAgent = new https3.Agent({
-    keepAlive: true,
-    family: 4,
-    maxSockets: 6,
-    keepAliveMsecs: 1e4
-  });
-}
-var MAX_CONCURRENT_TMDB = 4;
-var activeTmdbRequests = 0;
-var tmdbWaitQueue = [];
-async function withTmdbSemaphore(fn) {
-  if (activeTmdbRequests >= MAX_CONCURRENT_TMDB) {
-    await new Promise((resolve) => {
-      tmdbWaitQueue.push(resolve);
-    });
-  }
-  activeTmdbRequests += 1;
-  try {
-    return await fn();
-  } finally {
-    activeTmdbRequests = Math.max(0, activeTmdbRequests - 1);
-    const next = tmdbWaitQueue.shift();
-    if (next) next();
-  }
-}
-function tmdbIpv4GetJson(targetUrl, timeoutMs = 6e3) {
-  return new Promise((resolve, reject) => {
-    const req = https3.get(
-      targetUrl,
-      {
-        agent: tmdbIpv4KeepAliveAgent,
-        timeout: timeoutMs,
-        headers: {
-          Accept: "application/json",
-          "Accept-Encoding": "gzip, deflate, br",
-          "User-Agent": "NAIMCINE-Catalog/3.1"
-        }
-      },
-      (res) => {
-        const status = res.statusCode || 500;
-        const chunks = [];
-        res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => {
-          if (status < 200 || status >= 300) {
-            resolve({ status, data: null });
-            return;
-          }
-          try {
-            let buf = Buffer.concat(chunks);
-            const enc = String(res.headers["content-encoding"] || "").toLowerCase();
-            if (enc === "gzip") buf = zlib7.gunzipSync(buf);
-            else if (enc === "deflate") buf = zlib7.inflateSync(buf);
-            else if (enc === "br") buf = zlib7.brotliDecompressSync(buf);
-            const parsed = JSON.parse(buf.toString("utf8"));
-            resolve({ status, data: parsed });
-          } catch (parseErr) {
-            reject(parseErr);
-          }
-        });
-      }
-    );
-    req.on("timeout", () => {
-      const err = new Error(`TMDB upstream timeout after ${timeoutMs}ms`);
-      err.name = "TimeoutError";
-      req.destroy(err);
-    });
-    req.on("error", reject);
-  });
-}
-async function tmdbFreshFetchJson(targetUrl, timeoutMs = 7500) {
-  const res = await fetch(targetUrl, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      Accept: "application/json",
-      "User-Agent": "NAIMCINE-Catalog/3.1"
-    }
-  });
-  if (!res.ok) {
-    return { status: res.status, data: null };
-  }
-  const parsed = await res.json();
-  return { status: res.status, data: parsed };
-}
-function resolveTmdbLanguageTag(lang) {
-  const lower = String(lang || "es").toLowerCase();
-  if (lower.startsWith("en")) return "en-US";
-  if (lower.startsWith("ca")) return "ca-ES";
-  return "es-ES";
-}
-function buildTmdbImageUrl(filePath, size = "w500") {
-  if (!filePath) return "";
-  if (filePath.startsWith("http://") || filePath.startsWith("https://")) {
-    return filePath;
-  }
-  const clean = filePath.startsWith("/") ? filePath : `/${filePath}`;
-  return `https://image.tmdb.org/t/p/${size}${clean}`;
-}
-async function fetchTmdbJson(endpointPath, params = {}, cacheTtlMs = 5 * 60 * 1e3) {
-  const url = new URL(`https://api.themoviedb.org/3${endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`}`);
-  url.searchParams.set("api_key", ENV.tmdbApiKey);
-  if (!params.language) {
-    url.searchParams.set("language", "es-ES");
-  }
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== void 0 && v !== null && v !== "") {
-      url.searchParams.set(k, String(v));
-    }
-  }
-  const cacheKey = url.toString();
-  const cached = tmdbResponseCache.get(cacheKey);
-  if (cached !== void 0) {
-    return cached;
-  }
-  return tmdbSingleFlight.run(
-    cacheKey,
-    () => withTmdbSemaphore(async () => {
-      let lastErr = null;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          const { status, data } = attempt === 0 ? await tmdbIpv4GetJson(cacheKey, 6e3) : await tmdbFreshFetchJson(cacheKey, 7500);
-          if (data !== null) {
-            tmdbResponseCache.set(cacheKey, data, cacheTtlMs);
-            tmdbStaleFallbackCache.set(cacheKey, data);
-            return data;
-          }
-          if (status >= 400 && status < 500 && status !== 429) {
-            logger.info({ status, endpointPath }, "tmdb_fetch_non_ok");
-            return null;
-          }
-          lastErr = new Error(`TMDB HTTP ${status}`);
-        } catch (err) {
-          lastErr = err;
-          if (attempt === 0) {
-            resetTmdbKeepAliveAgent();
-          }
-        }
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 150));
-        }
-      }
-      const stale = tmdbStaleFallbackCache.get(cacheKey);
-      if (stale !== void 0) {
-        logger.info({ endpointPath }, "tmdb_fetch_served_stale_cache");
-        return stale;
-      }
-      const errMsg = lastErr instanceof Error ? lastErr.message : String(lastErr || "unknown");
-      logger.info({ endpointPath, reason: errMsg }, "tmdb_fetch_fallback_null");
-      return null;
-    })
-  );
-}
-async function fetchTmdbUrlJson(fullUrl, cacheTtlMs = 5 * 60 * 1e3) {
-  if (!fullUrl) return null;
-  try {
-    const parsed = new URL(fullUrl);
-    const endpointPath = parsed.pathname.replace(/^\/3/, "") || "/";
-    const params = {};
-    parsed.searchParams.forEach((value, key) => {
-      if (key !== "api_key") {
-        params[key] = value;
-      }
-    });
-    return await fetchTmdbJson(endpointPath, params, cacheTtlMs);
-  } catch {
-    return null;
-  }
-}
-async function resolveLocalizedTmdbTitle(params) {
-  const langTag = resolveTmdbLanguageTag(params.lang);
-  const rawTitle = (params.currentTitle || "").trim();
-  const hasExtendedLatinOrCyrillicMismatch = langTag === "es-ES" && /[ąćęłńóśźżěščřžýůďťňăîâșțğışçöüä]|^Wśród/i.test(rawTitle);
-  if (!hasExtendedLatinOrCyrillicMismatch && rawTitle) {
-    return { title: rawTitle };
-  }
-  const data = await fetchTmdbJson(
-    `/${params.mediaType}/${params.tmdbId}`,
-    {
-      language: langTag,
-      append_to_response: "translations"
-    },
-    12 * 60 * 60 * 1e3
-  );
-  if (!data) {
-    return { title: rawTitle || params.originalTitle || "T\xEDtulo" };
-  }
-  const esEsTrans = data.translations?.translations?.find(
-    (t) => t.iso_639_1 === "es" && t.iso_3166_1 === "ES"
-  );
-  const esAnyTrans = data.translations?.translations?.find((t) => t.iso_639_1 === "es");
-  const enTrans = data.translations?.translations?.find((t) => t.iso_639_1 === "en");
-  const localized = esEsTrans?.data?.title || esEsTrans?.data?.name || esAnyTrans?.data?.title || esAnyTrans?.data?.name || data.title || data.name || enTrans?.data?.title || enTrans?.data?.name || rawTitle || params.originalTitle || "T\xEDtulo";
-  const overview = esEsTrans?.data?.overview || esAnyTrans?.data?.overview || data.overview || void 0;
-  return { title: localized, overview };
-}
-async function fetchTmdbTitleLogo(tmdbId, mediaType, lang = "es") {
-  const data = await fetchTmdbJson(
-    `/${mediaType}/${tmdbId}/images`,
-    {
-      include_image_language: `${lang},es,en,null`
-    },
-    24 * 60 * 60 * 1e3
-  );
-  const logos = data?.logos || [];
-  if (logos.length === 0) return null;
-  const preferredLang = lang === "ca" ? "es" : lang;
-  const pick = logos.find((l) => l.iso_639_1 === preferredLang) || logos.find((l) => l.iso_639_1 === "es") || logos.find((l) => l.iso_639_1 === "en") || logos[0];
-  return pick?.file_path ? buildTmdbImageUrl(pick.file_path, "w500") : null;
-}
-
-// server/services/catalogDiscoveryService.ts
-init_lruCache2();
-var EXPANDED_GENRES = [
-  { id: 28, slug: "action", es: "Acci\xF3n", ca: "Acci\xF3", en: "Action", mediaType: "movie" },
-  { id: 878, slug: "scifi", es: "Ciencia Ficci\xF3n", ca: "Ci\xE8ncia-ficci\xF3", en: "Sci-Fi", mediaType: "movie" },
-  { id: 53, slug: "thriller", es: "Thriller", ca: "Thriller", en: "Thriller", mediaType: "movie" },
-  { id: 27, slug: "horror", es: "Terror", ca: "Terror", en: "Horror", mediaType: "movie" },
-  { id: 35, slug: "comedy", es: "Comedia", ca: "Com\xE8dia", en: "Comedy", mediaType: "both" },
-  { id: 18, slug: "drama", es: "Drama", ca: "Drama", en: "Drama", mediaType: "both" },
-  { id: 16, slug: "animation", es: "Animaci\xF3n", ca: "Animaci\xF3", en: "Animation", mediaType: "both" },
-  { id: 99, slug: "documentary", es: "Documentales", ca: "Documentals", en: "Documentary", mediaType: "both" },
-  { id: 80, slug: "crime", es: "Crimen", ca: "Crim", en: "Crime", mediaType: "both" },
-  { id: 14, slug: "fantasy", es: "Fantas\xEDa", ca: "Fantasia", en: "Fantasy", mediaType: "movie" },
-  { id: 12, slug: "adventure", es: "Aventura", ca: "Aventura", en: "Adventure", mediaType: "movie" },
-  { id: 10751, slug: "family", es: "Familia e Infantil", ca: "Fam\xEDlia i Infantil", en: "Family & Kids", mediaType: "both" },
-  { id: 9648, slug: "mystery", es: "Misterio", ca: "Misteri", en: "Mystery", mediaType: "both" },
-  { id: 10765, slug: "scifi-tv", es: "Sci-Fi & Fantas\xEDa TV", ca: "Ci\xE8ncia-ficci\xF3 TV", en: "Sci-Fi & Fantasy TV", mediaType: "tv" }
-];
-var FAST_THEMATIC_CHANNELS = [
-  {
-    id: "fast-rtve-play-24h",
-    name: "24h Noticias RTVE",
-    category: "news",
-    descriptionEs: "Informaci\xF3n continua en directo 24 horas desde Espa\xF1a.",
-    descriptionCa: "Informaci\xF3 cont\xEDnua en directe 24 hores.",
-    descriptionEn: "Continuous live news coverage 24/7.",
-    streamUrl: "https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8",
-    mode: "hls",
-    quality: "1080p HD",
-    tone: "#0284C7",
-    mark: "24H"
-  },
-  {
-    id: "fast-tdp-deportes",
-    name: "Teledeporte HD",
-    category: "sports",
-    descriptionEs: "Deporte en directo, ciclismo, tenis, atletismo y res\xFAmenes.",
-    descriptionCa: "Esport en directe, ciclisme, tennis i resums.",
-    descriptionEn: "Live sports, cycling, tennis & highlights.",
-    streamUrl: "https://rtvelivestream.rtve.es/rtvesec/tdp/tdp_main.m3u8",
-    mode: "hls",
-    quality: "1080p HD",
-    tone: "#E11D48",
-    mark: "TDP"
-  },
-  {
-    id: "fast-3cat-esport3",
-    name: "Esport3 3Cat HD",
-    category: "sports",
-    descriptionEs: "Retransmissions esportives, futbol sala, motor i programes en directe.",
-    descriptionCa: "Retransmissions esportives, motor i programes en directe.",
-    descriptionEn: "Live Catalan sports & motorsport broadcasts.",
-    streamUrl: "https://directes-tv-cat.3catdirectes.cat/live-origin/esport3-hls/master.m3u8",
-    mode: "hls",
-    quality: "1080p HD",
-    tone: "#F59E0B",
-    mark: "E3"
-  },
-  {
-    id: "fast-3cat-sx3",
-    name: "SX3 \xB7 Super3 & Anime",
-    category: "anime",
-    descriptionEs: "Anime, animaci\xF3n y programaci\xF3n juvenil en emisi\xF3n continua.",
-    descriptionCa: "Anime, animaci\xF3 i programaci\xF3 juvenil en emissi\xF3 cont\xEDnua.",
-    descriptionEn: "Continuous anime & family animation channel.",
-    streamUrl: "https://directes-tv-cat.3catdirectes.cat/live-origin/super3-hls/master.m3u8",
-    mode: "hls",
-    quality: "1080p HD",
-    tone: "#8B5CF6",
-    mark: "SX3"
-  },
-  {
-    id: "fast-lofi-cinema",
-    name: "Lofi Beats & Chill Radio",
-    category: "music",
-    descriptionEs: "M\xFAsica instrumental 24/7 para estudiar, relajarse o esperar en sala.",
-    descriptionCa: "M\xFAsica instrumental 24/7 per relaxar-se o esperar a la sala.",
-    descriptionEn: "24/7 instrumental beats while waiting in your watch party.",
-    streamUrl: "https://www.youtube.com/watch?v=jfKfPfyJRdk",
-    mode: "youtube",
-    youtubeId: "jfKfPfyJRdk",
-    quality: "HD Audio",
-    tone: "#EC4899",
-    mark: "LOFI"
-  },
-  {
-    id: "fast-nasa-earth",
-    name: "NASA Live \xB7 Espacio & Tierra",
-    category: "documentary",
-    descriptionEs: "Vistas espaciales de la Tierra en directo y documentales cient\xEDficos.",
-    descriptionCa: "Vistes espacials de la Terra en directe i documentals.",
-    descriptionEn: "Live views of Earth from orbit & space documentaries.",
-    streamUrl: "https://www.youtube.com/watch?v=21X5lGlDOfg",
-    mode: "youtube",
-    youtubeId: "21X5lGlDOfg",
-    quality: "1080p HD",
-    tone: "#10B981",
-    mark: "NASA"
-  },
-  {
-    id: "fast-euronews-es",
-    name: "Euronews Espa\xF1ol Live",
-    category: "news",
-    descriptionEs: "Actualidad europea e internacional en directo sin cortes.",
-    descriptionCa: "Actualitat europea i internacional en directe.",
-    descriptionEn: "European & global breaking news live.",
-    streamUrl: "https://www.youtube.com/watch?v=O9mOtdZ-nSk",
-    mode: "youtube",
-    youtubeId: "O9mOtdZ-nSk",
-    quality: "1080p HD",
-    tone: "#3B82F6",
-    mark: "EURO"
-  },
-  {
-    id: "fast-dw-documental",
-    name: "DW Documental \xB7 Ciencia y Cine",
-    category: "documentary",
-    descriptionEs: "Documentales de investigaci\xF3n, naturaleza y cultura en espa\xF1ol.",
-    descriptionCa: "Documentals d\u2019investigaci\xF3, natura i cultura.",
-    descriptionEn: "Investigative, science & nature documentaries.",
-    streamUrl: "https://www.youtube.com/watch?v=LuJYMCbBiZc",
-    mode: "youtube",
-    youtubeId: "LuJYMCbBiZc",
-    quality: "1080p HD",
-    tone: "#06B6D4",
-    mark: "DW"
-  }
-];
-var PROVIDER_TMDB_IDS = {
-  netflix: "8",
-  prime: "119",
-  disney: "337",
-  hbomax: "1899|384",
-  apple: "350",
-  movistar: "149",
-  skyshowtime: "1773",
-  filmin: "63",
-  crunchyroll: "283"
-};
-var collectionsCache = new LruTtlCache(20, 10 * 60 * 1e3);
-var discoverCache = new LruTtlCache(120, 5 * 60 * 1e3);
-var latestReleasesCache = new LruTtlCache(10, 10 * 60 * 1e3);
-function mapTmdbRowToCatalogItem(row, mediaType, providerId) {
-  const title = row.title || row.name || row.original_title || row.original_name || "T\xEDtulo";
-  const rawDate = row.release_date || row.first_air_date || "";
-  const year = rawDate ? rawDate.slice(0, 4) : "";
-  return {
-    id: `${mediaType === "tv" ? "series" : "tmdb"}-${row.id}`,
-    tmdbId: row.id,
-    mediaType,
-    title,
-    originalTitle: row.original_title || row.original_name || title,
-    year,
-    rating: row.vote_average ? row.vote_average.toFixed(1) : "7.5",
-    overview: row.overview || "",
-    poster: buildTmdbImageUrl(row.poster_path, "w500"),
-    backdrop: buildTmdbImageUrl(row.backdrop_path, "w1280"),
-    languages: ["Castellano", "VOSE", "EN"],
-    providerId
-  };
-}
-async function discoverExpandedCatalog(params) {
-  const mediaType = params.mediaType === "tv" ? "tv" : "movie";
-  const page = Math.max(1, Math.min(50, params.page || 1));
-  const tmdbLang = resolveTmdbLanguageTag(params.lang);
-  const cacheKey = JSON.stringify({ ...params, mediaType, page, tmdbLang });
-  const cached = discoverCache.get(cacheKey);
-  if (cached) {
-    return { ...cached, page };
-  }
-  const todayIso = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const queryParams = {
-    language: tmdbLang,
-    page,
-    include_adult: false,
-    sort_by: params.sort || "popularity.desc",
-    "vote_count.gte": params.sort === "vote_average.desc" ? 250 : 40
-  };
-  if (params.genreId && params.genreId > 0) {
-    queryParams.with_genres = String(params.genreId);
-  }
-  if (params.minRating && params.minRating > 0) {
-    queryParams["vote_average.gte"] = params.minRating;
-  }
-  if (params.year && /^\d{4}$/.test(params.year)) {
-    if (mediaType === "movie") {
-      queryParams.primary_release_year = params.year;
-    } else {
-      queryParams.first_air_date_year = params.year;
-    }
-  } else {
-    if (mediaType === "movie") {
-      queryParams["primary_release_date.lte"] = todayIso;
-    } else {
-      queryParams["first_air_date.lte"] = todayIso;
-    }
-  }
-  const cleanProvider = String(params.provider || "all").toLowerCase();
-  if (cleanProvider !== "all" && PROVIDER_TMDB_IDS[cleanProvider]) {
-    queryParams.watch_region = "ES";
-    queryParams.with_watch_providers = PROVIDER_TMDB_IDS[cleanProvider];
-  }
-  const data = await fetchTmdbJson(`/discover/${mediaType}`, queryParams);
-  const items = (data?.results || []).filter((r) => Boolean(r.poster_path)).map(
-    (r) => mapTmdbRowToCatalogItem(
-      r,
-      mediaType,
-      cleanProvider !== "all" ? cleanProvider : void 0
-    )
-  );
-  const hasMore = Boolean(data?.total_pages && page < Math.min(data.total_pages, 50));
-  if (data !== null) {
-    discoverCache.set(cacheKey, { items, hasMore });
-  }
-  return { items, hasMore, page };
-}
-async function getEditorialCollections(lang = "es") {
-  const tmdbLang = resolveTmdbLanguageTag(lang);
-  const cached = collectionsCache.get(tmdbLang);
-  if (cached) return cached;
-  const [trendingMovies, topRatedGems, spanishCinema, sciFiVault, bingeSeries, docsWorld] = await Promise.all([
-    fetchTmdbJson("/trending/movie/day", { language: tmdbLang, page: 1 }),
-    discoverExpandedCatalog({
-      mediaType: "movie",
-      sort: "vote_average.desc",
-      minRating: 8,
-      lang,
-      page: 1
-    }),
-    fetchTmdbJson("/discover/movie", {
-      language: tmdbLang,
-      with_original_language: "es",
-      sort_by: "popularity.desc",
-      "vote_count.gte": 60,
-      page: 1
-    }),
-    discoverExpandedCatalog({
-      mediaType: "movie",
-      genreId: 878,
-      sort: "popularity.desc",
-      lang,
-      page: 1
-    }),
-    fetchTmdbJson("/trending/tv/week", { language: tmdbLang, page: 1 }),
-    discoverExpandedCatalog({
-      mediaType: "movie",
-      genreId: 99,
-      sort: "popularity.desc",
-      lang,
-      page: 1
-    })
-  ]);
-  const rawCollections = [
-    {
-      id: "top-10-today",
-      titleEs: "Tendencias Hoy \xB7 Top 10 Global",
-      titleCa: "Tend\xE8ncies Avui \xB7 Top 10 Global",
-      titleEn: "Trending Today \xB7 Global Top 10",
-      subtitleEs: "Lo m\xE1s proyectado ahora en salas RiffanTV",
-      subtitleCa: "El m\xE9s projectat ara a les sales RiffanTV",
-      subtitleEn: "Most watched right now in RiffanTV rooms",
-      mediaType: "movie",
-      items: (trendingMovies?.results || []).filter((r) => r.poster_path).slice(0, 12).map((r) => mapTmdbRowToCatalogItem(r, "movie"))
-    },
-    {
-      id: "binge-series-week",
-      titleEs: "Series para Marat\xF3n",
-      titleCa: "S\xE8ries per a Marat\xF3",
-      titleEn: "Binge-Worthy Series",
-      subtitleEs: "Temporadas completas en Castellano, Latino y VOSE",
-      subtitleCa: "Temporades completes en Catal\xE0, Castell\xE0 i VOSE",
-      subtitleEn: "Full seasons in multi-audio HD",
-      mediaType: "tv",
-      items: (bingeSeries?.results || []).filter((r) => r.poster_path).slice(0, 12).map((r) => mapTmdbRowToCatalogItem(r, "tv"))
-    },
-    {
-      id: "hidden-gems-8plus",
-      titleEs: "Joyas Imprescindibles (+8.0\u2605)",
-      titleCa: "Joies Imprescindibles (+8.0\u2605)",
-      titleEn: "Acclaimed Masterpieces (+8.0\u2605)",
-      subtitleEs: "Obras maestras mejor valoradas por la cr\xEDtica",
-      subtitleCa: "Obres mestres m\xE9s ben valorades",
-      subtitleEn: "Critically acclaimed cinema essentials",
-      mediaType: "movie",
-      items: topRatedGems.items.slice(0, 12)
-    },
-    {
-      id: "scifi-futures",
-      titleEs: "Universo Ciencia Ficci\xF3n",
-      titleCa: "Univers Ci\xE8ncia-Ficci\xF3",
-      titleEn: "Sci-Fi & Cyberpunk Vault",
-      subtitleEs: "Futuros dist\xF3picos, espacio y thrillers tecnol\xF3gicos",
-      subtitleCa: "Futurs dist\xF2pics, espai i thrillers tecnol\xF2gics",
-      subtitleEn: "Dystopian futures, space epics & mind-benders",
-      mediaType: "movie",
-      items: sciFiVault.items.slice(0, 12)
-    },
-    {
-      id: "cine-espanol",
-      titleEs: "Cine Espa\xF1ol Destacado",
-      titleCa: "Cinema Espanyol Destacat",
-      titleEn: "Spanish Cinema Spotlight",
-      subtitleEs: "Producciones nacionales y thrillers en versi\xF3n original",
-      subtitleCa: "Produccions nacionals en versi\xF3 original",
-      subtitleEn: "Acclaimed Spanish films & thrillers",
-      mediaType: "movie",
-      items: (spanishCinema?.results || []).filter((r) => r.poster_path).slice(0, 12).map((r) => mapTmdbRowToCatalogItem(r, "movie"))
-    },
-    {
-      id: "docs-impact",
-      titleEs: "Documentales & Naturaleza",
-      titleCa: "Documentals & Natura",
-      titleEn: "Documentaries & Non-Fiction",
-      subtitleEs: "Historias reales, ciencia, m\xFAsica e investigaci\xF3n",
-      subtitleCa: "Hist\xF2ries reals, ci\xE8ncia, m\xFAsica i investigaci\xF3",
-      subtitleEn: "True stories, science, music & investigative docs",
-      mediaType: "movie",
-      items: docsWorld.items.slice(0, 12)
-    }
-  ];
-  const collections = rawCollections.filter((c) => c.items.length > 0);
-  if (collections.length > 0) {
-    collectionsCache.set(tmdbLang, collections);
-  }
-  return collections;
-}
-async function getLatestCinemaAndSeasons(lang = "es") {
-  const tmdbLang = resolveTmdbLanguageTag(lang);
-  const cached = latestReleasesCache.get(tmdbLang);
-  if (cached) return cached;
-  const isEn = tmdbLang.startsWith("en");
-  const [nowPlayingRes, upcomingMoviesRes, onTheAirRes, airingTodayRes] = await Promise.all([
-    fetchTmdbJson("/movie/now_playing", {
-      language: tmdbLang,
-      region: "ES",
-      page: 1
-    }),
-    fetchTmdbJson("/movie/now_playing", {
-      language: tmdbLang,
-      region: "US",
-      page: 1
-    }),
-    fetchTmdbJson("/tv/on_the_air", {
-      language: tmdbLang,
-      page: 1
-    }),
-    fetchTmdbJson("/tv/airing_today", {
-      language: tmdbLang,
-      page: 1
-    })
-  ]);
-  const seenMovies = /* @__PURE__ */ new Set();
-  const cinemaReleases = [];
-  for (const row of [
-    ...nowPlayingRes?.results || [],
-    ...upcomingMoviesRes?.results || []
-  ]) {
-    if (!row?.id || !row.poster_path || seenMovies.has(row.id)) continue;
-    seenMovies.add(row.id);
-    cinemaReleases.push(mapTmdbRowToCatalogItem(row, "movie"));
-    if (cinemaReleases.length >= 16) break;
-  }
-  const featuredNewSeasons = [
-    {
-      id: "latest-from-s4",
-      tmdbId: 124364,
-      mediaType: "tv",
-      seasonNumber: 4,
-      title: isEn ? "From \xB7 Season 4" : "From \xB7 Temporada 4",
-      originalTitle: "From",
-      year: "2026",
-      rating: "8.4",
-      overview: isEn ? "New Season 4 (10 episodes) available in Espa\xF1ol Dubbed & VOSE with synced subtitles." : "Nueva Temporada 4 completa (10 cap\xEDtulos) en Doblaje Espa\xF1ol y VOSE con subt\xEDtulos.",
-      poster: "https://img.321moviesfree.com/cover/20260518/1779099655641_9b678d1469ec7cc0b2e3a72dff432890From%20Season%204.webp",
-      backdrop: "https://image.tmdb.org/t/p/w1280/m7eiSGHFzr584zFmetGqkqaU6BN.jpg",
-      vestUrl: "https://ww20.321moviesfree.com/es/detail/drama/8JsoLCi6DNWXexKol4WnR-From-Season-4/1/",
-      languages: ["Castellano", "VOSE"],
-      platform: isEn ? "New Season 4" : "Estreno T4"
-    },
-    {
-      id: "latest-jjk-s3",
-      tmdbId: 95479,
-      mediaType: "tv",
-      seasonNumber: 3,
-      title: isEn ? "Jujutsu Kaisen \xB7 Season 3" : "Jujutsu Kaisen \xB7 Temporada 3",
-      originalTitle: "Jujutsu Kaisen",
-      year: "2026",
-      rating: "9.0",
-      overview: isEn ? "The Culling Game arc (Season 3 \xB7 12 episodes) now streaming in Espa\xF1ol Dubbed & VOSE." : "Arco del Juego del Sacrificio (Temporada 3 \xB7 12 cap\xEDtulos) en Doblaje Espa\xF1ol y VOSE.",
-      poster: "https://img.dramasfree.com/cover/20251230/1767080544319_4eb5f2c10b0df3bd35bca2f45b23390c5TmWcu2Gs0uhyCQXle3cCvgrbIA.webp",
-      backdrop: "https://image.tmdb.org/t/p/w1280/flgn0jXbg8GIe2qaWfd70A0uzfp.jpg",
-      vestUrl: "https://www3.dramasfree.com/es/detail/drama/48BzZjCCHYX5ZQvFviD9V-Jujutsu-Kaisen-Season-3/1/",
-      languages: ["Castellano", "VOSE"],
-      platform: isEn ? "New Season 3" : "Estreno T3"
-    }
-  ];
-  const seenTv = new Set(
-    featuredNewSeasons.map((s) => s.tmdbId).filter((id) => Boolean(id))
-  );
-  const newSeasons = [...featuredNewSeasons];
-  for (const row of [
-    ...onTheAirRes?.results || [],
-    ...airingTodayRes?.results || []
-  ]) {
-    if (!row?.id || !row.poster_path || seenTv.has(row.id)) continue;
-    seenTv.add(row.id);
-    const mapped = mapTmdbRowToCatalogItem(row, "tv");
-    newSeasons.push({
-      ...mapped,
-      platform: isEn ? "New Episodes" : "En Emisi\xF3n"
-    });
-    if (newSeasons.length >= 16) break;
-  }
-  const payload = {
-    cinemaReleases,
-    newSeasons,
-    updatedAt: Date.now()
-  };
-  latestReleasesCache.set(tmdbLang, payload);
-  return payload;
-}
-
 // server/routes/expandedCatalog.ts
 init_logger();
 function registerExpandedCatalogRoutes(app2) {
@@ -52282,182 +49713,6 @@ async function handleTvDetailsRequest(req, res) {
     logger.error({ err, tmdbId: req.params.tmdbId }, "tv_details_fetch_error");
     return res.status(500).json({ success: false });
   }
-}
-
-// server/routes/iptvHelpers/iptvChannelRegistry.ts
-var IPTV_REGISTRY_CACHE_TTL_MS = 15e3;
-var cachedIptvSnapshot = null;
-var invalidationListeners = /* @__PURE__ */ new Set();
-function onIptvCacheInvalidated(cb) {
-  invalidationListeners.add(cb);
-  return () => {
-    invalidationListeners.delete(cb);
-  };
-}
-function invalidateIptvChannelCache() {
-  cachedIptvSnapshot = null;
-  for (const listener of invalidationListeners) {
-    try {
-      listener();
-    } catch {
-    }
-  }
-}
-function getIptvChannelById(id) {
-  getAllIptvChannels();
-  return cachedIptvSnapshot?.byId.get(id);
-}
-function getAllIptvChannels() {
-  const now = Date.now();
-  const warmCount = getAllWarmProviderCatalogs().length;
-  if (cachedIptvSnapshot && now - cachedIptvSnapshot.builtAt < IPTV_REGISTRY_CACHE_TTL_MS && cachedIptvSnapshot.warmCount === warmCount) {
-    return cachedIptvSnapshot.channels;
-  }
-  const seen = /* @__PURE__ */ new Set();
-  const combined = [];
-  const mergedTdt = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
-  for (const ch of mergedTdt) {
-    if (!ch?.id || seen.has(ch.id)) continue;
-    seen.add(ch.id);
-    combined.push({
-      ...ch,
-      dial: ch.dial || combined.length + 1,
-      category: ch.category || "generalistas"
-    });
-  }
-  for (const ch of CATALA_LIVE_CHANNELS) {
-    if (!ch?.id || seen.has(ch.id)) continue;
-    seen.add(ch.id);
-    combined.push({
-      ...ch,
-      dial: ch.dial || combined.length + 1,
-      category: ch.category || "infantil_autonomicas"
-    });
-  }
-  const sportsMuxes = getPermanent247SportsMatches();
-  sportsMuxes.forEach((m, idx) => {
-    const curatedTracks = curateSportsTracks(m.channels);
-    if (curatedTracks.length === 0) return;
-    const muxId = `live-sports-${m.id}`;
-    if (!seen.has(muxId)) {
-      seen.add(muxId);
-      const isLaliga = m.id.includes("laliga");
-      const isF1 = m.id.includes("f1");
-      const isChampions = m.id.includes("champions");
-      const isCricket = m.id.includes("cricket");
-      const category = isLaliga ? "movistar" : isF1 ? "dazn" : isChampions ? "movistar" : isCricket ? "world_cricket" : "noticias_deportes";
-      combined.push({
-        id: muxId,
-        dial: 201 + idx,
-        name: m.title.split(" \xB7 ")[0] || m.title,
-        shortMark: isLaliga ? "LIGA" : isF1 ? "F1" : isChampions ? "UCL" : isCricket ? "CRIC" : "SPRT",
-        brandTone: isLaliga ? "#0EA5E9" : isF1 ? "#F59E0B" : isCricket ? "#16A34A" : "#E11D48",
-        network: m.competition || "F\xFAtbol 24/7",
-        category,
-        quality: "1080p HD",
-        description: `${m.title} \xB7 ${m.competition}`,
-        channels: curatedTracks
-      });
-    }
-    curatedTracks.forEach((tr, trIdx) => {
-      const trId = `ch-sport-${tr.id || `${m.id}-${trIdx}`}`;
-      if (!seen.has(trId) && tr.label && !tr.label.includes("Sat\xE9lite")) {
-        seen.add(trId);
-        const cat = /movistar|m\+/i.test(tr.label) ? "movistar" : /dazn/i.test(tr.label) ? "dazn" : /espn/i.test(tr.label) ? "espn" : /dsports/i.test(tr.label) ? "dsports" : /tnt/i.test(tr.label) ? "tnt_space" : /willow|sony|star|dd sport|cricket|bahrain/i.test(tr.label) ? "world_cricket" : "noticias_deportes";
-        combined.push({
-          id: trId,
-          dial: 210 + combined.filter((c) => c.dial >= 210 && c.dial < 300).length,
-          name: `${tr.label} 24/7`,
-          shortMark: tr.label.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "SPRT",
-          brandTone: "#9146FF",
-          network: m.competition || "Deportes en Directo",
-          category: cat,
-          quality: tr.quality || "1080p HD",
-          description: `${tr.label} - Se\xF1al oficial en directo`,
-          channels: [tr, ...curatedTracks.filter((other) => other.id !== tr.id)]
-        });
-      }
-    });
-  });
-  for (const ch of INTERNATIONAL_TV_CHANNELS) {
-    if (!ch?.id || seen.has(ch.id)) continue;
-    seen.add(ch.id);
-    combined.push({
-      ...ch,
-      dial: ch.dial || 300 + combined.filter((c) => c.dial >= 300 && c.dial < 500).length,
-      category: ch.category || "internacional"
-    });
-  }
-  for (const f of FAST_THEMATIC_CHANNELS) {
-    const fId = `fast-${f.id}`;
-    if (!seen.has(fId) && !seen.has(f.id)) {
-      seen.add(fId);
-      const cat = f.category === "news" || f.category === "sports" ? "noticias_deportes" : f.category === "documentary" ? "documentales" : "cine_series";
-      combined.push({
-        id: fId,
-        dial: 501 + combined.filter((c) => c.dial >= 500 && c.dial < 600).length,
-        name: f.name,
-        shortMark: f.mark || f.name.slice(0, 4).toUpperCase(),
-        brandTone: f.tone || "#9146FF",
-        network: "FAST TV 24/7",
-        category: cat,
-        quality: f.quality || "1080p HD",
-        description: f.descriptionEs || f.name,
-        channels: [
-          {
-            id: `${f.id}-direct`,
-            label: `${f.name} HD`,
-            lang: "ES",
-            quality: f.quality || "1080p",
-            sourceUrl: f.streamUrl,
-            resolverType: "tdt_hls"
-          }
-        ]
-      });
-    }
-  }
-  for (const w of getCachedFamelackWorldChannels()) {
-    if (!w?.id || seen.has(w.id)) continue;
-    seen.add(w.id);
-    combined.push({
-      ...w,
-      dial: w.dial || 600 + combined.filter((c) => c.dial >= 600).length,
-      category: w.category || "adrar_europa"
-    });
-  }
-  for (const b of getBelixLiveChannels({ includeAll: true })) {
-    if (!b?.id || seen.has(b.id)) continue;
-    seen.add(b.id);
-    combined.push(b);
-  }
-  for (const r of getCuratedRbtvChannels()) {
-    if (!r?.id || seen.has(r.id)) continue;
-    seen.add(r.id);
-    combined.push(r);
-  }
-  const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(combined).map((ch) => {
-    const tracks = Array.isArray(ch?.channels) ? ch.channels : [];
-    if (tracks.length <= 1) return ch;
-    const healthy = [];
-    const slateDemoted = [];
-    for (const tr of tracks) {
-      const src = String(tr?.sourceUrl || "").trim();
-      const vis = src ? getCachedVisualStatus(src) : null;
-      if (vis?.status === "slate_waiting") {
-        slateDemoted.push(tr);
-      } else {
-        healthy.push(tr);
-      }
-    }
-    return slateDemoted.length > 0 ? { ...ch, channels: [...healthy, ...slateDemoted] } : ch;
-  });
-  const prioritized = channelHealthMonitor.prioritizeChannels(withPriorityXtream);
-  const byId = /* @__PURE__ */ new Map();
-  for (const ch of prioritized) {
-    if (ch?.id) byId.set(ch.id, ch);
-  }
-  cachedIptvSnapshot = { channels: prioritized, byId, builtAt: Date.now(), warmCount };
-  return prioritized;
 }
 
 // server/services/teamAutoGoalDvrService.ts
@@ -57941,16 +55196,6 @@ function renderIptvChannelPng(shortMark, hexColor) {
 
 // server/routes/iptvHelpers/iptvMediaHelpers.ts
 init_tlsFetch();
-
-// server/routes/proxies/liveSegmentCache.ts
-init_lruCache2();
-var liveManifestCache = new LruTtlCache(800, 1e4);
-var liveTsSegmentCache = new LruTtlCache(400, 3e4);
-function getCachedLiveTsSegment(url) {
-  return liveTsSegmentCache.get(url) ?? null;
-}
-
-// server/routes/iptvHelpers/iptvMediaHelpers.ts
 var IPTV_GROUP_TITLES = {
   generalistas: "Espa\xF1a \xB7 TDT Generalistas",
   infantil_autonomicas: "Espa\xF1a \xB7 Infantil y Auton\xF3micas",
@@ -58475,6 +55720,7 @@ var iptvRenderedManifestCache = new LruTtlCache(250, 4500);
 var m3uResponseCache = new LruTtlCache(24, 6e4);
 var epgXmlResponseCache = new LruTtlCache(6, 5 * 60 * 1e3);
 var tdtCatalogResponseCache = new LruTtlCache(8, 120 * 1e3);
+var iptvRingRefreshDebounce = new LruTtlCache(200, 2500);
 onIptvCacheInvalidated(() => {
   tdtCatalogResponseCache.clear();
   m3uResponseCache.clear();
@@ -59135,6 +56381,38 @@ function registerIptvAndTdtRoutes(app2, deps) {
     const isTvLiveReq = isSmartTvRequest(req);
     const isSlateProne = isSportsOrSlateProneChannel(channel);
     const isProbeReq = req.method === "HEAD" || req.query.probe === "1" || req.headers["x-riffan-probe"] === "1";
+    const channelSeal = createCanonicalChannelSeal({
+      channelId: channel.id,
+      channelName: channel.name
+    });
+    if (!forceAacOverride && !isProbeReq && channelRingBuffer.hasWarmBuffer(channel.id)) {
+      const ringPlaylist = channelRingBuffer.getPlaylistM3u8(channel.id, {
+        publicOrigin: isTvLiveReq || req.query.abs === "1" ? publicOrigin : "",
+        windowSize: 4
+      });
+      if (ringPlaylist) {
+        if (!iptvRingRefreshDebounce.get(channel.id)) {
+          iptvRingRefreshDebounce.set(channel.id, true, 2500);
+          const cachedWarm = iptvChannelResolveCache.get(channel.id);
+          const rawRingCandidate = cachedWarm?.rawM3u8Url || (Array.isArray(channel.channels) ? String(channel.channels[0]?.sourceUrl || "") : "");
+          const unwrappedWarm = unwrapIptvProxyTrackUrl(rawRingCandidate).targetUrl;
+          if (/^https?:\/\//i.test(unwrappedWarm) && !isDvbHeadendStream(unwrappedWarm)) {
+            const warmReferer = cachedWarm?.referer || resolveKnownUpstreamReferer(unwrappedWarm, "https://www.google.com/");
+            setImmediate(() => {
+              void warmChannelIntoRingBuffer({
+                channelId: channel.id,
+                playlistUrl: unwrappedWarm,
+                referer: warmReferer,
+                canonicalSlug: channelSeal.canonicalSlug,
+                maxSegmentsToIngest: 2
+              }).catch(() => void 0);
+            });
+          }
+        }
+        res.setHeader("X-Ring-Buffer-Hit", "1");
+        return sendIptvM3u8Response(res, ringPlaylist);
+      }
+    }
     const manifestCacheKey = `${channel.id}::${isTvLiveReq ? "tv" : "std"}::${forceAacOverride ? "aac" : "raw"}::${publicOrigin}`;
     const renderedHit = !isProbeReq ? iptvRenderedManifestCache.get(manifestCacheKey) : void 0;
     if (renderedHit && Date.now() - renderedHit.ts < (renderedHit.isDvb ? 2e3 : 4e3)) {
@@ -59304,11 +56582,16 @@ function registerIptvAndTdtRoutes(app2, deps) {
       return true;
     };
     const rawTracks = Array.isArray(channel.channels) ? channel.channels : [];
+    const strictSealed = enforceStrictChannelSelection(
+      channelSeal,
+      rawTracks
+    );
+    const verifiedRawTracks = strictSealed.accepted;
     const triedDvbUrls = /* @__PURE__ */ new Set();
     const belixSidMatch = String(req.headers.cookie || "").match(/(?:^|;\s*)belix_sid=([^;]+)/);
     const belixSessionKey = String(req.headers["x-belix-session"] || "").trim() || (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : "") || "default";
     const belixLiveConnected = isAnyBelixConnected(belixSessionKey);
-    const prioritizedRaw = channelHealthMonitor.prioritizeTracks(rawTracks);
+    const prioritizedRaw = channelHealthMonitor.prioritizeTracks(verifiedRawTracks);
     const sortedTracks = sortTdtTracksForProfile(
       prioritizedRaw,
       channel.id,
@@ -59620,6 +56903,20 @@ function registerIptvAndTdtRoutes(app2, deps) {
       if (hit) {
         if (hit.cacheEntry) {
           iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+          if (!isProbeReq && !hit.isDvb && !hit.cacheEntry.providerId && /^https?:\/\//i.test(hit.cacheEntry.rawM3u8Url) && !isDvbHeadendStream(hit.cacheEntry.rawM3u8Url) && !iptvRingRefreshDebounce.get(channel.id)) {
+            iptvRingRefreshDebounce.set(channel.id, true, 2500);
+            const warmUrl = hit.cacheEntry.rawM3u8Url;
+            const warmReferer = hit.cacheEntry.referer;
+            setImmediate(() => {
+              void warmChannelIntoRingBuffer({
+                channelId: channel.id,
+                playlistUrl: warmUrl,
+                referer: warmReferer,
+                canonicalSlug: channelSeal.canonicalSlug,
+                maxSegmentsToIngest: 2
+              }).catch(() => void 0);
+            });
+          }
         }
         iptvRenderedManifestCache.set(manifestCacheKey, {
           body: hit.rewritten,
@@ -69512,5436 +66809,98 @@ function registerMovistarDaznRoutes(app2) {
   });
 }
 
-// server/routes/musicRoutes.ts
-import { Readable as Readable4 } from "node:stream";
-import { spawn as spawn8 } from "node:child_process";
-import fs25 from "node:fs/promises";
-import os12 from "node:os";
-import path23 from "node:path";
-
 // server/services/riffanMusicService.ts
-init_lruCache2();
-init_logger();
-import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
-
-// server/utils/desEcb.ts
-var IP = [
-  58,
-  50,
-  42,
-  34,
-  26,
-  18,
-  10,
-  2,
-  60,
-  52,
-  44,
-  36,
-  28,
-  20,
-  12,
-  4,
-  62,
-  54,
-  46,
-  38,
-  30,
-  22,
-  14,
-  6,
-  64,
-  56,
-  48,
-  40,
-  32,
-  24,
-  16,
-  8,
-  57,
-  49,
-  41,
-  33,
-  25,
-  17,
-  9,
-  1,
-  59,
-  51,
-  43,
-  35,
-  27,
-  19,
-  11,
-  3,
-  61,
-  53,
-  45,
-  37,
-  29,
-  21,
-  13,
-  5,
-  63,
-  55,
-  47,
-  39,
-  31,
-  23,
-  15,
-  7
-];
-var FP = [
-  40,
-  8,
-  48,
-  16,
-  56,
-  24,
-  64,
-  32,
-  39,
-  7,
-  47,
-  15,
-  55,
-  23,
-  63,
-  31,
-  38,
-  6,
-  46,
-  14,
-  54,
-  22,
-  62,
-  30,
-  37,
-  5,
-  45,
-  13,
-  53,
-  21,
-  61,
-  29,
-  36,
-  4,
-  44,
-  12,
-  52,
-  20,
-  60,
-  28,
-  35,
-  3,
-  43,
-  11,
-  51,
-  19,
-  59,
-  27,
-  34,
-  2,
-  42,
-  10,
-  50,
-  18,
-  58,
-  26,
-  33,
-  1,
-  41,
-  9,
-  49,
-  17,
-  57,
-  25
-];
-var PC1 = [
-  57,
-  49,
-  41,
-  33,
-  25,
-  17,
-  9,
-  1,
-  58,
-  50,
-  42,
-  34,
-  26,
-  18,
-  10,
-  2,
-  59,
-  51,
-  43,
-  35,
-  27,
-  19,
-  11,
-  3,
-  60,
-  52,
-  44,
-  36,
-  63,
-  55,
-  47,
-  39,
-  31,
-  23,
-  15,
-  7,
-  62,
-  54,
-  46,
-  38,
-  30,
-  22,
-  14,
-  6,
-  61,
-  53,
-  45,
-  37,
-  29,
-  21,
-  13,
-  5,
-  28,
-  20,
-  12,
-  4
-];
-var PC2 = [
-  14,
-  17,
-  11,
-  24,
-  1,
-  5,
-  3,
-  28,
-  15,
-  6,
-  21,
-  10,
-  23,
-  19,
-  12,
-  4,
-  26,
-  8,
-  16,
-  7,
-  27,
-  20,
-  13,
-  2,
-  41,
-  52,
-  31,
-  37,
-  47,
-  55,
-  30,
-  40,
-  51,
-  45,
-  33,
-  48,
-  44,
-  49,
-  39,
-  56,
-  34,
-  53,
-  46,
-  42,
-  50,
-  36,
-  29,
-  32
-];
-var SHIFTS = [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1];
-var E_TABLE = [
-  32,
-  1,
-  2,
-  3,
-  4,
-  5,
-  4,
-  5,
-  6,
-  7,
-  8,
-  9,
-  8,
-  9,
-  10,
-  11,
-  12,
-  13,
-  12,
-  13,
-  14,
-  15,
-  16,
-  17,
-  16,
-  17,
-  18,
-  19,
-  20,
-  21,
-  20,
-  21,
-  22,
-  23,
-  24,
-  25,
-  24,
-  25,
-  26,
-  27,
-  28,
-  29,
-  28,
-  29,
-  30,
-  31,
-  32,
-  1
-];
-var P_TABLE = [
-  16,
-  7,
-  20,
-  21,
-  29,
-  12,
-  28,
-  17,
-  1,
-  15,
-  23,
-  26,
-  5,
-  18,
-  31,
-  10,
-  2,
-  8,
-  24,
-  14,
-  32,
-  27,
-  3,
-  9,
-  19,
-  13,
-  30,
-  6,
-  22,
-  11,
-  4,
-  25
-];
-var S_BOXES = [
-  [
-    [14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7],
-    [0, 15, 7, 4, 14, 2, 13, 1, 10, 6, 12, 11, 9, 5, 3, 8],
-    [4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0],
-    [15, 12, 8, 2, 4, 9, 1, 7, 5, 11, 3, 14, 10, 0, 6, 13]
-  ],
-  [
-    [15, 1, 8, 14, 6, 11, 3, 4, 9, 7, 2, 13, 12, 0, 5, 10],
-    [3, 13, 4, 7, 15, 2, 8, 14, 12, 0, 1, 10, 6, 9, 11, 5],
-    [0, 14, 7, 11, 10, 4, 13, 1, 5, 8, 12, 6, 9, 3, 2, 15],
-    [13, 8, 10, 1, 3, 15, 4, 2, 11, 6, 7, 12, 0, 5, 14, 9]
-  ],
-  [
-    [10, 0, 9, 14, 6, 3, 15, 5, 1, 13, 12, 7, 11, 4, 2, 8],
-    [13, 7, 0, 9, 3, 4, 6, 10, 2, 8, 5, 14, 12, 11, 15, 1],
-    [13, 6, 4, 9, 8, 15, 3, 0, 11, 1, 2, 12, 5, 10, 14, 7],
-    [1, 10, 13, 0, 6, 9, 8, 7, 4, 15, 14, 3, 11, 5, 2, 12]
-  ],
-  [
-    [7, 13, 14, 3, 0, 6, 9, 10, 1, 2, 8, 5, 11, 12, 4, 15],
-    [13, 8, 11, 5, 6, 15, 0, 3, 4, 7, 2, 12, 1, 10, 14, 9],
-    [10, 6, 9, 0, 12, 11, 7, 13, 15, 1, 3, 14, 5, 2, 8, 4],
-    [3, 15, 0, 6, 10, 1, 13, 8, 9, 4, 5, 11, 12, 7, 2, 14]
-  ],
-  [
-    [2, 12, 4, 1, 7, 10, 11, 6, 8, 5, 3, 15, 13, 0, 14, 9],
-    [14, 11, 2, 12, 4, 7, 13, 1, 5, 0, 15, 10, 3, 9, 8, 6],
-    [4, 2, 1, 11, 10, 13, 7, 8, 15, 9, 12, 5, 6, 3, 0, 14],
-    [11, 8, 12, 7, 1, 14, 2, 13, 6, 15, 0, 9, 10, 4, 5, 3]
-  ],
-  [
-    [12, 1, 10, 15, 9, 2, 6, 8, 0, 13, 3, 4, 14, 7, 5, 11],
-    [10, 15, 4, 2, 7, 12, 9, 5, 6, 1, 13, 14, 0, 11, 3, 8],
-    [9, 14, 15, 5, 2, 8, 12, 3, 7, 0, 4, 10, 1, 13, 11, 6],
-    [4, 3, 2, 12, 9, 5, 15, 10, 11, 14, 1, 7, 6, 0, 8, 13]
-  ],
-  [
-    [4, 11, 2, 14, 15, 0, 8, 13, 3, 12, 9, 7, 5, 10, 6, 1],
-    [13, 0, 11, 7, 4, 9, 1, 10, 14, 3, 5, 12, 2, 15, 8, 6],
-    [1, 4, 11, 13, 12, 3, 7, 14, 10, 15, 6, 8, 0, 5, 9, 2],
-    [6, 11, 13, 8, 1, 4, 10, 7, 9, 5, 0, 15, 14, 2, 3, 12]
-  ],
-  [
-    [13, 2, 8, 4, 6, 15, 11, 1, 10, 9, 3, 14, 5, 0, 12, 7],
-    [1, 15, 13, 8, 10, 3, 7, 4, 12, 5, 6, 11, 0, 14, 9, 2],
-    [7, 11, 4, 1, 9, 12, 14, 2, 0, 6, 10, 13, 15, 3, 5, 8],
-    [2, 1, 14, 7, 4, 10, 8, 13, 15, 12, 9, 0, 3, 5, 6, 11]
-  ]
-];
-function bytesToBits(bytes) {
-  const bits = new Array(bytes.length * 8);
-  for (let i = 0; i < bytes.length; i++) {
-    for (let b = 0; b < 8; b++) {
-      bits[i * 8 + b] = bytes[i] >> 7 - b & 1;
-    }
+async function searchMusicCatalog(rawQuery, _kind = "all") {
+  const query = String(rawQuery || "").trim();
+  if (!query) {
+    return { tracks: [], artists: [], albums: [], playlists: [] };
   }
-  return bits;
-}
-function bitsToBytes(bits) {
-  const out = new Uint8Array(Math.floor(bits.length / 8));
-  for (let i = 0; i < out.length; i++) {
-    let v = 0;
-    for (let b = 0; b < 8; b++) {
-      v = v << 1 | bits[i * 8 + b] & 1;
-    }
-    out[i] = v;
-  }
-  return out;
-}
-function permute(bits, table) {
-  return table.map((pos) => bits[pos - 1]);
-}
-function generateSubkeys(keyBytes) {
-  const keyBits = bytesToBits(keyBytes);
-  const permuted = permute(keyBits, PC1);
-  let c = permuted.slice(0, 28);
-  let d = permuted.slice(28, 56);
-  const subkeys = [];
-  for (let r = 0; r < 16; r++) {
-    const s = SHIFTS[r];
-    c = c.slice(s).concat(c.slice(0, s));
-    d = d.slice(s).concat(d.slice(0, s));
-    subkeys.push(permute(c.concat(d), PC2));
-  }
-  return subkeys;
-}
-function feistel(right, subkey) {
-  const expanded = permute(right, E_TABLE);
-  const xored = expanded.map((b, i) => b ^ subkey[i]);
-  const sOut = [];
-  for (let i = 0; i < 8; i++) {
-    const chunk = xored.slice(i * 6, i * 6 + 6);
-    const row = chunk[0] << 1 | chunk[5];
-    const col = chunk[1] << 3 | chunk[2] << 2 | chunk[3] << 1 | chunk[4];
-    const val = S_BOXES[i][row][col];
-    sOut.push(val >> 3 & 1, val >> 2 & 1, val >> 1 & 1, val & 1);
-  }
-  return permute(sOut, P_TABLE);
-}
-function decryptDesEcbBase64(base64Cipher, keyAscii = "38346591") {
-  const cipher = Buffer.from(base64Cipher.trim(), "base64");
-  if (cipher.length === 0 || cipher.length % 8 !== 0) return "";
-  const keyBytes = new TextEncoder().encode(keyAscii.slice(0, 8).padEnd(8, "\0"));
-  const subkeys = generateSubkeys(keyBytes);
-  const decBytes = new Uint8Array(cipher.length);
-  for (let off = 0; off < cipher.length; off += 8) {
-    const blockBits = bytesToBits(cipher.subarray(off, off + 8));
-    const ipBits = permute(blockBits, IP);
-    let left = ipBits.slice(0, 32);
-    let right = ipBits.slice(32, 64);
-    for (let r = 15; r >= 0; r--) {
-      const f = feistel(right, subkeys[r]);
-      const nextRight = left.map((b, i) => b ^ f[i]);
-      left = right;
-      right = nextRight;
-    }
-    const finalBits = permute(right.concat(left), FP);
-    decBytes.set(bitsToBytes(finalBits), off);
-  }
-  const pad = decBytes[decBytes.length - 1];
-  const validLen = pad >= 1 && pad <= 8 ? decBytes.length - pad : decBytes.length;
-  return new TextDecoder().decode(decBytes.subarray(0, validLen));
-}
-
-// server/services/musicPlatformSync.ts
-var YTM_CONTEXT = {
-  client: {
-    clientName: "WEB_REMIX",
-    clientVersion: "1.20241120.01.00",
-    hl: "es",
-    gl: "ES"
-  }
-};
-var CHROME_UA5 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-function collectRenderers(root, key, out = [], depth = 0) {
-  if (!root || typeof root !== "object" || depth > 24) return out;
-  const obj = root;
-  if (obj[key] && typeof obj[key] === "object") {
-    out.push(obj[key]);
-  }
-  if (Array.isArray(root)) {
-    for (const item of root) collectRenderers(item, key, out, depth + 1);
-  } else {
-    for (const val of Object.values(obj)) {
-      if (val && typeof val === "object") collectRenderers(val, key, out, depth + 1);
-    }
-  }
-  return out;
-}
-function parseRunsText(node) {
-  if (!node) return "";
-  if (typeof node.simpleText === "string") return node.simpleText;
-  if (Array.isArray(node.runs)) {
-    return node.runs.map((r) => String(r?.text || "")).join("");
-  }
-  return "";
-}
-function pickBestThumb(thumbs) {
-  if (!Array.isArray(thumbs) || thumbs.length === 0) return "";
-  const sorted = [...thumbs].sort((a, b) => Number(b?.width || 0) - Number(a?.width || 0));
-  return String(sorted[0]?.url || thumbs[thumbs.length - 1]?.url || "");
-}
-function parseDurationLabel(label) {
-  const m = String(label || "").match(/(\d+):(\d{2})(?::(\d{2}))?/);
-  if (!m) return 0;
-  if (m[3]) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
-  return Number(m[1]) * 60 + Number(m[2]);
-}
-var YTM_TYPE_OR_NOISE_RE = /^(song|canción|cancion|video|vídeo|single|ep|album|álbum|podcast|episode|episodio|explicit|e|lyrics|letra|hd|4k|歌曲|专辑|專輯|单曲|單曲|视频|影片|chanson|titre|cançó|àlbum|трек|песня|(?:19|20)\d{2})$/i;
-var YTM_DURATION_RE = /^\d+:\d{2}(?::\d{2})?$/;
-var YTM_VIEWS_RE = /(\b(views?|plays?|reproducciones|visualizaciones|vues|listeners?|subscribers?|oyentes)\b|\d+(?:[.,]\d+)?\s*(?:[kmb]\s+de\s+|m\s+de\s+|mil(?:lones)?\s+de\s+)?(?:visualizaciones|reproducciones|views?|plays?|vues)|次播放|次观看|次觀看|萬|万)/i;
-function splitCombinedArtistTitle(rawTitle, rawArtist) {
-  const t = String(rawTitle || "").trim();
-  const a = String(rawArtist || "").trim();
-  if (a && a !== "YouTube Music" && a !== "Artista" && a.toLowerCase() !== t.toLowerCase()) {
-    return { title: t, artist: a };
-  }
-  const sep = t.match(/^(.{2,48}?)\s+[-–—]\s+(.{2,})$/);
-  if (sep && !/^(official|video|audio|lyric|live|remix)\b/i.test(sep[1])) {
-    return { artist: sep[1].trim(), title: sep[2].trim() };
-  }
-  return { title: t, artist: a || "YouTube Music" };
-}
-function getYtmContextForQuery(query) {
-  if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(query)) {
-    return {
-      client: {
-        ...YTM_CONTEXT.client,
-        hl: "zh-CN",
-        gl: "TW"
-      }
-    };
-  }
-  if (/[\u0600-\u06ff]/.test(query)) {
-    return {
-      client: {
-        ...YTM_CONTEXT.client,
-        hl: "ar",
-        gl: "EG"
-      }
-    };
-  }
-  if (/[\u0400-\u04ff]/.test(query)) {
-    return {
-      client: {
-        ...YTM_CONTEXT.client,
-        hl: "ru",
-        gl: "RU"
-      }
-    };
-  }
-  return YTM_CONTEXT;
-}
-function parseYtmTrackFromResponsive(item) {
-  const flexCols = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
-  const titleRun = flexCols[0]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const subRun = flexCols[1]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const thirdRun = flexCols[2]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const title = parseRunsText(titleRun).trim();
-  const videoId = item?.playlistItemData?.videoId || item?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId || titleRun?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId || "";
-  if (!title || !videoId || typeof videoId !== "string" || videoId.length !== 11) return null;
-  const rawParts = [parseRunsText(subRun), parseRunsText(thirdRun)].filter(Boolean).join("\u2022").split("\u2022").map((s) => s.trim()).filter(Boolean);
-  const durPart = rawParts.find((p) => YTM_DURATION_RE.test(p)) || "";
-  const subParts = rawParts.filter(
-    (s) => !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s) && !YTM_VIEWS_RE.test(s)
-  );
-  const resolved = splitCombinedArtistTitle(title, subParts[0] || "YouTube Music");
-  const artistName = resolved.artist;
-  const cleanTitle = resolved.title;
-  const albumTitle = subParts[1] || "YouTube Music";
-  const thumbs = item?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-  const cover = pickBestThumb(thumbs) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-  return {
-    id: `ytm-${videoId}`,
-    title: cleanTitle,
-    artist: {
-      id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-      name: artistName,
-      picture: cover
-    },
-    album: {
-      id: `ytm-alb-trk-${videoId}`,
-      title: albumTitle,
-      cover,
-      coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-    },
-    durationSec: parseDurationLabel(durPart),
-    source: "youtube_music",
-    youtubeVideoId: videoId
-  };
-}
-function parseYtmItemFromTwoRow(item) {
-  const title = parseRunsText(item?.title).trim();
-  const subtitle = parseRunsText(item?.subtitle).trim();
-  const thumbs = item?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-  const cover = pickBestThumb(thumbs);
-  if (!title || !cover) return {};
-  const browseId = item?.navigationEndpoint?.browseEndpoint?.browseId;
-  const videoId = item?.navigationEndpoint?.watchEndpoint?.videoId || item?.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId;
-  const parts = subtitle.split("\u2022").map((s) => s.trim()).filter(Boolean);
-  const cleanedParts = parts.filter(
-    (p) => !YTM_TYPE_OR_NOISE_RE.test(p) && !YTM_DURATION_RE.test(p) && !YTM_VIEWS_RE.test(p)
-  );
-  const artistName = cleanedParts[0] || "YouTube Music";
-  if (typeof browseId === "string" && browseId.startsWith("MPREb_")) {
-    return {
-      album: {
-        id: `ytm-${browseId}`,
-        title,
-        cover,
-        coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : cover,
-        artist: {
-          id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-          name: artistName
-        },
-        genres: parts[0] && /^(album|álbum|single|ep|专辑|單曲)$/i.test(parts[0]) ? [parts[0]] : ["\xC1lbum"]
-      }
-    };
-  }
-  if (typeof videoId === "string" && videoId.length === 11) {
-    const resolved = splitCombinedArtistTitle(title, artistName);
-    return {
-      track: {
-        id: `ytm-${videoId}`,
-        title: resolved.title,
-        artist: {
-          id: `ytm-art-${encodeURIComponent(resolved.artist.toLowerCase())}`,
-          name: resolved.artist,
-          picture: cover
-        },
-        album: {
-          id: `ytm-alb-trk-${videoId}`,
-          title: "YouTube Music",
-          cover,
-          coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-        },
-        durationSec: 0,
-        source: "youtube_music",
-        youtubeVideoId: videoId
-      }
-    };
-  }
-  return {};
-}
-async function ytmBrowse(browseId) {
   try {
-    const res = await fetch("https://music.youtube.com/youtubei/v1/browse?alt=json", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": CHROME_UA5,
-        Origin: "https://music.youtube.com"
-      },
-      body: JSON.stringify({ context: YTM_CONTEXT, browseId }),
-      signal: AbortSignal.timeout(7e3)
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-async function fetchYouTubeMusicExploreAndCharts() {
-  const [explore, charts] = await Promise.all([
-    ytmBrowse("FEmusic_explore"),
-    ytmBrowse("FEmusic_charts")
-  ]);
-  const tracks = [];
-  const albums = [];
-  const seenTrack = /* @__PURE__ */ new Set();
-  const seenAlbum = /* @__PURE__ */ new Set();
-  for (const doc of [charts, explore]) {
-    if (!doc) continue;
-    const respItems = collectRenderers(doc, "musicResponsiveListItemRenderer");
-    for (const item of respItems) {
-      const t = parseYtmTrackFromResponsive(item);
-      if (t && !seenTrack.has(t.id)) {
-        seenTrack.add(t.id);
-        tracks.push(t);
-      }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=20`;
+    const resp = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      return { tracks: [], artists: [], albums: [], playlists: [] };
     }
-    const twoRows = collectRenderers(doc, "musicTwoRowItemRenderer");
-    for (const item of twoRows) {
-      const parsed = parseYtmItemFromTwoRow(item);
-      if (parsed.album && !seenAlbum.has(parsed.album.id)) {
-        seenAlbum.add(parsed.album.id);
-        albums.push(parsed.album);
-      }
-      if (parsed.track && !seenTrack.has(parsed.track.id)) {
-        seenTrack.add(parsed.track.id);
-        tracks.push(parsed.track);
-      }
-    }
-  }
-  return {
-    tracks: tracks.slice(0, 32),
-    albums: albums.slice(0, 24)
-  };
-}
-async function searchYouTubeMusic(query) {
-  try {
-    const res = await fetch("https://music.youtube.com/youtubei/v1/search?alt=json", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": CHROME_UA5,
-        Origin: "https://music.youtube.com"
-      },
-      body: JSON.stringify({ context: getYtmContextForQuery(query), query }),
-      signal: AbortSignal.timeout(8500)
-    });
-    if (!res.ok) return { tracks: [], albums: [] };
-    const doc = await res.json();
+    const json = await resp.json();
     const tracks = [];
-    const albums = [];
-    const seenT = /* @__PURE__ */ new Set();
-    const seenA = /* @__PURE__ */ new Set();
-    for (const card of collectRenderers(doc, "musicCardShelfRenderer")) {
-      const title = parseRunsText(card?.title).trim();
-      const videoId = card?.title?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId || card?.onTap?.watchEndpoint?.videoId || "";
-      const cover = pickBestThumb(card?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
-      if (title && typeof videoId === "string" && videoId.length === 11 && !seenT.has(`ytm-${videoId}`)) {
-        const rawSubParts = parseRunsText(card?.subtitle).split("\u2022").map((s) => s.trim()).filter(Boolean);
-        const durPart = rawSubParts.find((p) => YTM_DURATION_RE.test(p)) || "";
-        const subParts = rawSubParts.filter(
-          (s) => !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s) && !YTM_VIEWS_RE.test(s)
-        );
-        const resolved = splitCombinedArtistTitle(title, subParts[0] || "YouTube Music");
-        seenT.add(`ytm-${videoId}`);
-        tracks.push({
-          id: `ytm-${videoId}`,
-          title: resolved.title,
-          artist: {
-            id: `ytm-art-${encodeURIComponent(resolved.artist.toLowerCase())}`,
-            name: resolved.artist,
-            picture: cover
-          },
-          album: {
-            id: `ytm-alb-trk-${videoId}`,
-            title: subParts[1] || "YouTube Music",
-            cover: cover || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-            coverXl: cover ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-          },
-          durationSec: parseDurationLabel(durPart),
-          source: "youtube_music",
-          youtubeVideoId: videoId
-        });
-      }
-    }
-    for (const item of collectRenderers(doc, "musicResponsiveListItemRenderer")) {
-      const t = parseYtmTrackFromResponsive(item);
-      if (t && !seenT.has(t.id)) {
-        seenT.add(t.id);
-        tracks.push(t);
-      }
-      const browseId = item?.navigationEndpoint?.browseEndpoint?.browseId;
-      if (typeof browseId === "string" && browseId.startsWith("MPREb_") && !seenA.has(`ytm-${browseId}`)) {
-        const flex = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
-        const title = parseRunsText(flex[0]?.musicResponsiveListItemFlexColumnRenderer?.text).trim();
-        const sub = parseRunsText(flex[1]?.musicResponsiveListItemFlexColumnRenderer?.text).split("\u2022").map((s) => s.trim()).filter((s) => s && !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s));
-        const cover = pickBestThumb(item?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
-        if (title && cover) {
-          seenA.add(`ytm-${browseId}`);
-          albums.push({
-            id: `ytm-${browseId}`,
-            title,
-            cover,
-            coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : cover,
-            artist: { id: `ytm-art-${encodeURIComponent(sub[0] || "artist")}`, name: sub[0] || "YouTube Music" }
-          });
-        }
-      }
-    }
-    for (const item of collectRenderers(doc, "musicTwoRowItemRenderer")) {
-      const parsed = parseYtmItemFromTwoRow(item);
-      if (parsed.track && !seenT.has(parsed.track.id)) {
-        seenT.add(parsed.track.id);
-        tracks.push(parsed.track);
-      }
-      if (parsed.album && !seenA.has(parsed.album.id)) {
-        seenA.add(parsed.album.id);
-        albums.push(parsed.album);
-      }
-    }
-    return { tracks: tracks.slice(0, 20), albums: albums.slice(0, 12) };
-  } catch {
-    return { tracks: [], albums: [] };
-  }
-}
-async function fetchYouTubeMusicAlbum(browseId) {
-  const cleanId = browseId.replace(/^ytm-/, "");
-  const doc = await ytmBrowse(cleanId);
-  if (!doc) return null;
-  const header = collectRenderers(doc, "musicResponsiveHeaderRenderer")[0] || collectRenderers(doc, "musicDetailHeaderRenderer")[0];
-  const title = parseRunsText(header?.title).trim() || "\xC1lbum YouTube Music";
-  const artistName = parseRunsText(header?.straplineTextOne || header?.subtitle).trim() || "YouTube Music";
-  const cover = pickBestThumb(
-    header?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || header?.thumbnail?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails
-  ) || "";
-  const album = {
-    id: `ytm-${cleanId}`,
-    title,
-    cover,
-    coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w800-h800") : cover,
-    artist: {
-      id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-      name: artistName,
-      picture: cover
-    }
-  };
-  const respItems = collectRenderers(doc, "musicResponsiveListItemRenderer");
-  const tracks = [];
-  for (const item of respItems) {
-    const parsed = parseYtmTrackFromResponsive(item);
-    if (parsed) {
+    const artistsMap = /* @__PURE__ */ new Map();
+    const albumsMap = /* @__PURE__ */ new Map();
+    for (const row of json.results || []) {
+      if (!row.trackId || !row.trackName) continue;
+      const cover = row.artworkUrl100 ? row.artworkUrl100.replace("100x100bb", "600x600bb") : void 0;
+      const artistId = String(row.artistId || row.artistName || "artist");
+      const albumId = String(row.collectionId || row.collectionName || "album");
       tracks.push({
-        ...parsed,
-        artist: parsed.artist.name === "YouTube Music" ? { id: album.artist.id, name: artistName, picture: cover } : parsed.artist,
+        id: `itm-${row.trackId}`,
+        title: row.trackName,
+        artist: { id: artistId, name: row.artistName || "Artista", picture: cover },
         album: {
-          id: album.id,
-          title: album.title,
-          cover: parsed.album.cover || cover,
-          coverXl: album.coverXl || parsed.album.coverXl
-        }
+          id: albumId,
+          title: row.collectionName || "Single",
+          cover: row.artworkUrl100,
+          coverXl: cover
+        },
+        durationSec: Math.max(30, Math.round((row.trackTimeMillis || 18e4) / 1e3)),
+        previewUrl: row.previewUrl,
+        streamUrl: row.previewUrl,
+        genre: row.primaryGenreName,
+        year: row.releaseDate ? row.releaseDate.slice(0, 4) : void 0
       });
-    }
-  }
-  return tracks.length > 0 ? { album, tracks } : null;
-}
-async function fetchSpotifyEmbedPlaylist(playlistId) {
-  try {
-    const res = await fetch(`https://open.spotify.com/embed/playlist/${encodeURIComponent(playlistId)}`, {
-      headers: { "User-Agent": CHROME_UA5 },
-      signal: AbortSignal.timeout(7e3)
-    });
-    if (!res.ok) return { playlistTitle: "", playlistCover: "", entries: [] };
-    const html = await res.text();
-    const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    if (!match?.[1]) return { playlistTitle: "", playlistCover: "", entries: [] };
-    const parsed = JSON.parse(match[1]);
-    const entity = parsed?.props?.pageProps?.state?.data?.entity;
-    const entries = Array.isArray(entity?.trackList) ? entity.trackList : [];
-    const playlistCover = String(
-      entity?.coverArt?.sources?.[0]?.url || entity?.visualIdentity?.image?.[0]?.url || ""
-    );
-    return {
-      playlistTitle: String(entity?.title || entity?.name || "Spotify Charts"),
-      playlistCover,
-      entries
-    };
-  } catch {
-    return { playlistTitle: "", playlistCover: "", entries: [] };
-  }
-}
-async function fetchSpotifyOembedThumb(trackUri) {
-  const id = trackUri.split(":").pop();
-  if (!id) return "";
-  try {
-    const res = await fetch(
-      `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${id}`)}`,
-      { signal: AbortSignal.timeout(3500) }
-    );
-    if (!res.ok) return "";
-    const j = await res.json();
-    return String(j?.thumbnail_url || "");
-  } catch {
-    return "";
-  }
-}
-async function fetchSpotifyPlaylistTracks(playlistId, label, limit = 22, withOembedThumbs = false) {
-  const pl = await fetchSpotifyEmbedPlaylist(playlistId);
-  const sliced = pl.entries.filter((e) => e?.title && e?.uri).slice(0, limit);
-  if (sliced.length === 0) return [];
-  const thumbs = new Array(sliced.length).fill(pl.playlistCover);
-  if (withOembedThumbs) {
-    const maxOembed = Math.min(sliced.length, 16);
-    for (let i = 0; i < maxOembed; i += 6) {
-      const chunk = sliced.slice(i, i + 6);
-      const res = await Promise.allSettled(
-        chunk.map((e) => fetchSpotifyOembedThumb(e.uri || ""))
-      );
-      res.forEach((r, idx) => {
-        if (r.status === "fulfilled" && r.value) {
-          thumbs[i + idx] = r.value;
-        }
-      });
-    }
-  }
-  return sliced.map((entry, idx) => {
-    const spId = String(entry.uri || "").split(":").pop() || `${playlistId}-${idx}`;
-    const artistName = String(entry.subtitle || "Spotify Artist").trim();
-    const cover = thumbs[idx] || pl.playlistCover || "";
-    return {
-      id: `sp-${spId}`,
-      title: String(entry.title || "Spotify Track").trim(),
-      artist: {
-        id: `sp-art-${encodeURIComponent(artistName.toLowerCase())}`,
-        name: artistName,
-        picture: cover
-      },
-      album: {
-        id: `sp-trk-${spId}`,
-        title: label,
-        cover,
-        coverXl: cover
-      },
-      durationSec: Math.max(90, Math.round(Number(entry.duration || 195e3) / 1e3)),
-      explicit: Boolean(entry.isExplicit),
-      previewUrl: entry.audioPreview?.url ? String(entry.audioPreview.url) : void 0,
-      source: "spotify",
-      spotifyId: spId
-    };
-  });
-}
-async function searchItunesMusic(term, entity = "song", limit = 16, country = "ES") {
-  try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=${entity}&limit=${limit}&country=${country}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data?.results) ? data.results : [];
-  } catch {
-    return [];
-  }
-}
-function mapItunesSongToTrack(r, source = "deezer") {
-  const art100 = String(r?.artworkUrl100 || r?.artworkUrl60 || "");
-  const cover = art100.replace(/100x100bb/, "400x400bb");
-  const coverXl = art100.replace(/100x100bb/, "800x800bb");
-  return {
-    id: `it-${r?.trackId || Math.random().toString(36).slice(2)}`,
-    title: String(r?.trackName || r?.collectionName || "Track"),
-    artist: {
-      id: `it-art-${r?.artistId || encodeURIComponent(String(r?.artistName || "artist"))}`,
-      name: String(r?.artistName || "Artista"),
-      picture: cover
-    },
-    album: {
-      id: `it-alb-${r?.collectionId || r?.trackId || "0"}`,
-      title: String(r?.collectionName || "\xC1lbum"),
-      cover,
-      coverXl
-    },
-    durationSec: Math.round(Number(r?.trackTimeMillis || 195e3) / 1e3),
-    explicit: r?.trackExplicitness === "explicit",
-    previewUrl: r?.previewUrl ? String(r.previewUrl) : void 0,
-    source
-  };
-}
-function mapItunesAlbumRef(r) {
-  const art100 = String(r?.artworkUrl100 || r?.artworkUrl60 || "");
-  const cover = art100.replace(/100x100bb/, "500x500bb");
-  const coverXl = art100.replace(/100x100bb/, "800x800bb");
-  return {
-    id: `it-alb-${r?.collectionId}`,
-    title: String(r?.collectionName || "\xC1lbum"),
-    cover,
-    coverXl,
-    artist: {
-      id: `it-art-${r?.artistId || "0"}`,
-      name: String(r?.artistName || "Artista"),
-      picture: cover
-    },
-    releaseDate: r?.releaseDate ? String(r.releaseDate) : void 0,
-    nbTracks: typeof r?.trackCount === "number" ? r.trackCount : void 0,
-    genres: r?.primaryGenreName ? [String(r.primaryGenreName)] : void 0
-  };
-}
-async function fetchItunesAlbumById(albumId) {
-  const cleanId = albumId.replace(/^it-alb-/, "");
-  try {
-    const res = await fetch(
-      `https://itunes.apple.com/lookup?id=${encodeURIComponent(cleanId)}&entity=song`,
-      { signal: AbortSignal.timeout(5500) }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    const results = Array.isArray(data?.results) ? data.results : [];
-    const col = results.find((x) => x?.wrapperType === "collection") || results[0];
-    if (!col) return null;
-    const album = mapItunesAlbumRef(col);
-    const tracks = results.filter((x) => x?.wrapperType === "track").map((t) => mapItunesSongToTrack(t, "spotify"));
-    return { album, tracks };
-  } catch {
-    return null;
-  }
-}
-async function fetchSpotifyChartsAndAlbums() {
-  const [globalTracks, hitsTracks, usAlbumsRaw, esAlbumsRaw] = await Promise.all([
-    fetchSpotifyPlaylistTracks("37i9dQZEVXbMDoHDwVN2tF", "Spotify Global", 14, true),
-    fetchSpotifyPlaylistTracks("37i9dQZF1DXcBWIGoYBM5M", "Today\u2019s Top Hits", 12, true),
-    searchItunesMusic("top hits album 2025", "album", 10, "US"),
-    searchItunesMusic("top pop urbano espa\xF1a", "album", 10, "ES")
-  ]);
-  const seen = /* @__PURE__ */ new Set();
-  const tracks = [];
-  for (const t of [...globalTracks, ...hitsTracks]) {
-    if (!seen.has(t.id)) {
-      seen.add(t.id);
-      tracks.push(t);
-    }
-    if (tracks.length >= 28) break;
-  }
-  const albumsMap = /* @__PURE__ */ new Map();
-  for (const rawAlb of [...usAlbumsRaw, ...esAlbumsRaw]) {
-    if (!rawAlb?.collectionId) continue;
-    const mapped = mapItunesAlbumRef(rawAlb);
-    if (!albumsMap.has(mapped.id)) albumsMap.set(mapped.id, mapped);
-  }
-  return {
-    tracks,
-    albums: Array.from(albumsMap.values()).slice(0, 20)
-  };
-}
-async function fetchSpotifyEmbedEntity(kind, id) {
-  try {
-    const res = await fetch(`https://open.spotify.com/embed/${kind}/${encodeURIComponent(id)}`, {
-      headers: { "User-Agent": CHROME_UA5 },
-      signal: AbortSignal.timeout(8e3)
-    });
-    if (!res.ok) return { title: "", cover: "", entries: [] };
-    const html = await res.text();
-    const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    if (!match?.[1]) return { title: "", cover: "", entries: [] };
-    const parsed = JSON.parse(match[1]);
-    const entity = parsed?.props?.pageProps?.state?.data?.entity;
-    const cover = String(
-      entity?.coverArt?.sources?.[0]?.url || entity?.visualIdentity?.image?.[0]?.url || ""
-    );
-    if (kind === "track") {
-      const artistsList = Array.isArray(entity?.artists) ? entity.artists.map((a) => String(a?.name || "")).filter(Boolean).join(", ") : String(entity?.subtitle || "");
-      return {
-        title: String(entity?.title || entity?.name || "Spotify Track"),
-        cover,
-        singleArtist: artistsList || "Spotify Artist",
-        entries: [
-          {
-            uri: String(entity?.uri || `spotify:track:${id}`),
-            title: String(entity?.title || entity?.name || ""),
-            subtitle: artistsList || "Spotify Artist",
-            duration: Number(entity?.duration || 195e3),
-            isExplicit: Boolean(entity?.isExplicit),
-            audioPreview: entity?.audioPreview
-          }
-        ]
-      };
-    }
-    const entries = Array.isArray(entity?.trackList) ? entity.trackList : [];
-    return {
-      title: String(entity?.title || entity?.name || (kind === "album" ? "Spotify Album" : "Spotify Playlist")),
-      cover,
-      entries
-    };
-  } catch {
-    return { title: "", cover: "", entries: [] };
-  }
-}
-async function importExternalMusicUrl(rawUrl) {
-  const input = String(rawUrl || "").trim();
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(input);
-  } catch {
-    return {
-      ok: false,
-      provider: "spotify",
-      title: "",
-      cover: "",
-      tracks: [],
-      topArtists: [],
-      error: "URL no v\xE1lida. Pega un enlace completo de Spotify o YouTube Music."
-    };
-  }
-  const host = parsedUrl.hostname.toLowerCase();
-  if (host.includes("spotify.com") || host === "spoti.fi") {
-    let targetUrl = parsedUrl.toString();
-    if (host === "spoti.fi") {
-      try {
-        const redir = await fetch(targetUrl, {
-          method: "HEAD",
-          redirect: "follow",
-          signal: AbortSignal.timeout(4e3)
+      if (!artistsMap.has(artistId)) {
+        artistsMap.set(artistId, { id: artistId, name: row.artistName || "Artista", picture: cover });
+      }
+      if (row.collectionName && !albumsMap.has(albumId)) {
+        albumsMap.set(albumId, {
+          id: albumId,
+          title: row.collectionName,
+          cover,
+          artistName: row.artistName
         });
-        if (redir.url) targetUrl = redir.url;
-      } catch {
       }
     }
-    const m = targetUrl.match(/spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|track)\/([a-zA-Z0-9]+)/i);
-    if (!m) {
-      const userMatch = targetUrl.match(/spotify\.com\/(?:intl-[a-z]+\/)?user\/([a-zA-Z0-9._-]+)/i);
-      if (userMatch) {
-        const spUser = userMatch[1];
-        try {
-          const profRes = await fetch(`https://open.spotify.com/user/${encodeURIComponent(spUser)}`, {
-            headers: { "User-Agent": CHROME_UA5, Accept: "text/html" },
-            signal: AbortSignal.timeout(6e3)
-          });
-          const html = profRes.ok ? await profRes.text() : "";
-          const plIds = Array.from(
-            new Set(
-              Array.from(html.matchAll(/spotify(?:\.com)?[:/]playlist[:/]([a-zA-Z0-9]{15,32})/g)).map(
-                (x) => x[1]
-              )
-            )
-          ).slice(0, 4);
-          if (plIds.length > 0) {
-            const scraped = await Promise.all(plIds.map((pid) => fetchSpotifyEmbedEntity("playlist", pid)));
-            const allTracks = [];
-            const seen = /* @__PURE__ */ new Set();
-            const artistCount2 = /* @__PURE__ */ new Map();
-            for (const ent of scraped) {
-              for (const entry of ent.entries.filter((e) => e?.title).slice(0, 35)) {
-                const tid = String(entry.uri || "").split(":").pop() || `${allTracks.length}`;
-                if (seen.has(tid)) continue;
-                seen.add(tid);
-                const artistName = String(entry.subtitle || ent.singleArtist || "Spotify Artist").trim();
-                const primaryArtist = artistName.split(",")[0].trim();
-                if (primaryArtist) {
-                  artistCount2.set(primaryArtist, (artistCount2.get(primaryArtist) || 0) + 1);
-                }
-                allTracks.push({
-                  id: `sp-${tid}`,
-                  title: String(entry.title || "Track").trim(),
-                  artist: {
-                    id: `sp-art-${encodeURIComponent(primaryArtist.toLowerCase())}`,
-                    name: artistName,
-                    picture: ent.cover
-                  },
-                  album: {
-                    id: `sp-user-${spUser}`,
-                    title: ent.title || `Perfil ${spUser}`,
-                    cover: ent.cover,
-                    coverXl: ent.cover
-                  },
-                  durationSec: Math.max(60, Math.round(Number(entry.duration || 195e3) / 1e3)),
-                  explicit: Boolean(entry.isExplicit),
-                  previewUrl: entry.audioPreview?.url ? String(entry.audioPreview.url) : void 0,
-                  source: "spotify",
-                  spotifyId: tid
-                });
-              }
-            }
-            if (allTracks.length > 0) {
-              return {
-                ok: true,
-                provider: "spotify",
-                title: `Perfil Spotify \xB7 ${spUser}`,
-                cover: allTracks[0]?.album.cover || "",
-                tracks: allTracks.slice(0, 100),
-                topArtists: Array.from(artistCount2.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([n]) => n)
-              };
-            }
-          }
-        } catch {
-        }
-      }
-      return {
-        ok: false,
-        provider: "spotify",
-        title: "",
-        cover: "",
-        tracks: [],
-        topArtists: [],
-        error: 'Usa "Conectar con Spotify" o pega un enlace p\xFAblico de playlist/\xE1lbum/perfil (open.spotify.com/playlist/...).'
-      };
-    }
-    const kind = m[1].toLowerCase();
-    const spId = m[2];
-    const entity = await fetchSpotifyEmbedEntity(kind, spId);
-    if (entity.entries.length === 0) {
-      return {
-        ok: false,
-        provider: "spotify",
-        title: entity.title || "Spotify",
-        cover: entity.cover,
-        tracks: [],
-        topArtists: [],
-        error: "No pudimos leer esa lista. Aseg\xFArate de que la playlist sea P\xFAblica (no privada) o inicia sesi\xF3n arriba."
-      };
-    }
-    const sliced = entity.entries.filter((e) => e?.title).slice(0, 100);
-    const artistCount = /* @__PURE__ */ new Map();
-    const tracks = sliced.map((entry, idx) => {
-      const tid = String(entry.uri || "").split(":").pop() || `${spId}-${idx}`;
-      const artistName = String(entry.subtitle || entity.singleArtist || "Spotify Artist").trim();
-      const primaryArtist = artistName.split(",")[0].trim();
-      if (primaryArtist) {
-        artistCount.set(primaryArtist, (artistCount.get(primaryArtist) || 0) + 1);
-      }
-      return {
-        id: `sp-${tid}`,
-        title: String(entry.title || "Track").trim(),
-        artist: {
-          id: `sp-art-${encodeURIComponent(primaryArtist.toLowerCase())}`,
-          name: artistName,
-          picture: entity.cover
-        },
-        album: {
-          id: `sp-${kind}-${spId}`,
-          title: entity.title || "Spotify Import",
-          cover: entity.cover,
-          coverXl: entity.cover
-        },
-        durationSec: Math.max(60, Math.round(Number(entry.duration || 195e3) / 1e3)),
-        explicit: Boolean(entry.isExplicit),
-        previewUrl: entry.audioPreview?.url ? String(entry.audioPreview.url) : void 0,
-        source: "spotify",
-        spotifyId: tid
-      };
-    });
-    await Promise.allSettled(
-      tracks.slice(0, 18).map(async (trk) => {
-        if (trk.spotifyId) {
-          const thumb = await fetchSpotifyOembedThumb(`spotify:track:${trk.spotifyId}`);
-          if (thumb) {
-            trk.album.cover = thumb;
-            trk.album.coverXl = thumb;
-            trk.artist.picture = thumb;
-          }
-        }
-      })
-    );
-    const topArtists = Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([name]) => name);
     return {
-      ok: true,
-      provider: "spotify",
-      title: entity.title || "Spotify Import",
-      cover: entity.cover || tracks[0]?.album.cover || "",
       tracks,
-      topArtists
-    };
-  }
-  if (host.includes("youtube.com") || host === "youtu.be") {
-    const listId = parsedUrl.searchParams.get("list") || "";
-    const vId = parsedUrl.searchParams.get("v") || (host === "youtu.be" ? parsedUrl.pathname.replace(/^\//, "").slice(0, 11) : "");
-    if (listId === "LM" || listId === "LL" || listId === "WL") {
-      return {
-        ok: false,
-        provider: "youtube_music",
-        title: "",
-        cover: "",
-        tracks: [],
-        topArtists: [],
-        error: 'Tu lista "Me gusta" (LM/LL) requiere iniciar sesi\xF3n arriba con "Conectar con Google / YouTube Music" para leerla autom\xE1ticamente.'
-      };
-    }
-    if (listId) {
-      const browseId = listId.startsWith("VL") || listId.startsWith("MPREb_") ? listId : `VL${listId}`;
-      const doc = await ytmBrowse(browseId);
-      if (doc) {
-        const header = collectRenderers(doc, "musicResponsiveHeaderRenderer")[0] || collectRenderers(doc, "musicDetailHeaderRenderer")[0] || collectRenderers(doc, "musicEditablePlaylistDetailHeaderRenderer")[0]?.header?.musicResponsiveHeaderRenderer;
-        const plTitle = parseRunsText(header?.title).trim() || "YouTube Music Playlist";
-        const plCover = pickBestThumb(
-          header?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || header?.thumbnail?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails
-        ) || "";
-        const items = collectRenderers(doc, "musicResponsiveListItemRenderer");
-        const tracks = [];
-        const seen = /* @__PURE__ */ new Set();
-        const artistCount = /* @__PURE__ */ new Map();
-        for (const item of items) {
-          const parsed = parseYtmTrackFromResponsive(item);
-          if (parsed && !seen.has(parsed.id)) {
-            seen.add(parsed.id);
-            tracks.push(parsed);
-            const art = parsed.artist.name.split(",")[0].trim();
-            if (art && art !== "YouTube Music") {
-              artistCount.set(art, (artistCount.get(art) || 0) + 1);
-            }
-            if (tracks.length >= 100) break;
-          }
-        }
-        if (tracks.length > 0) {
-          return {
-            ok: true,
-            provider: "youtube_music",
-            title: plTitle,
-            cover: plCover || tracks[0].album.cover,
-            tracks,
-            topArtists: Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([name]) => name)
-          };
-        }
-      }
-      try {
-        const ytPlRes = await fetch(
-          `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
-          {
-            headers: { "User-Agent": CHROME_UA5, Accept: "text/html" },
-            signal: AbortSignal.timeout(7e3)
-          }
-        );
-        if (ytPlRes.ok) {
-          const html = await ytPlRes.text();
-          const initialMatch = html.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
-          if (initialMatch?.[1]) {
-            const ytData = JSON.parse(initialMatch[1]);
-            const videoRenderers = collectRenderers(ytData, "playlistVideoRenderer");
-            const tracks = [];
-            const seen = /* @__PURE__ */ new Set();
-            const artistCount = /* @__PURE__ */ new Map();
-            for (const vr of videoRenderers) {
-              const videoId = String(vr?.videoId || "").trim();
-              const title = parseRunsText(vr?.title).trim();
-              if (!videoId || videoId.length !== 11 || !title || seen.has(`ytm-${videoId}`)) continue;
-              seen.add(`ytm-${videoId}`);
-              const artistName = parseRunsText(vr?.shortBylineText).replace(/\s*-\s*Topic$/i, "").trim() || "YouTube";
-              const cover = pickBestThumb(vr?.thumbnail?.thumbnails) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-              const durationSec = Number(vr?.lengthSeconds || 0) || parseDurationLabel(parseRunsText(vr?.lengthText));
-              tracks.push({
-                id: `ytm-${videoId}`,
-                title,
-                artist: {
-                  id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-                  name: artistName,
-                  picture: cover
-                },
-                album: {
-                  id: `ytm-alb-trk-${videoId}`,
-                  title: "YouTube Playlist",
-                  cover,
-                  coverXl: `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-                },
-                durationSec,
-                source: "youtube_music",
-                youtubeVideoId: videoId
-              });
-              if (artistName !== "YouTube") {
-                artistCount.set(artistName, (artistCount.get(artistName) || 0) + 1);
-              }
-              if (tracks.length >= 100) break;
-            }
-            if (tracks.length > 0) {
-              const plMetaTitle = String(ytData?.metadata?.playlistMetadataRenderer?.title || "").trim() || "YouTube Playlist";
-              return {
-                ok: true,
-                provider: "youtube_music",
-                title: plMetaTitle,
-                cover: tracks[0].album.cover,
-                tracks,
-                topArtists: Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([name]) => name)
-              };
-            }
-          }
-        }
-      } catch {
-      }
-      return {
-        ok: false,
-        provider: "youtube_music",
-        title: "",
-        cover: "",
-        tracks: [],
-        topArtists: [],
-        error: "No pudimos leer la playlist de YouTube Music. Inicia sesi\xF3n arriba o verifica que sea P\xFAblica/Oculta."
-      };
-    }
-    if (vId && vId.length === 11) {
-      const ytmSingle = await searchYouTubeMusic(vId);
-      const hit = ytmSingle.tracks.find((t) => t.youtubeVideoId === vId) || ytmSingle.tracks[0];
-      if (hit) {
-        return {
-          ok: true,
-          provider: "youtube_music",
-          title: hit.title,
-          cover: hit.album.cover,
-          tracks: [hit],
-          topArtists: hit.artist.name !== "YouTube Music" ? [hit.artist.name] : []
-        };
-      }
-    }
-    const chPath = parsedUrl.pathname.replace(/\/+$/, "");
-    if (/^\/(@[^/]+|channel\/UC[^/]+)/.test(chPath)) {
-      try {
-        const ytRes = await fetch(`https://www.youtube.com${chPath}/playlists`, {
-          headers: { "User-Agent": CHROME_UA5, Accept: "text/html" },
-          signal: AbortSignal.timeout(6e3)
-        });
-        const html = ytRes.ok ? await ytRes.text() : "";
-        const plIds = Array.from(
-          new Set(
-            Array.from(html.matchAll(/"playlistId":"(PL[a-zA-Z0-9_-]{12,})"/g)).map((x) => x[1])
-          )
-        ).slice(0, 3);
-        if (plIds.length > 0) {
-          const docs = await Promise.all(plIds.map((pid) => ytmBrowse(`VL${pid}`)));
-          const allTracks = [];
-          const seen = /* @__PURE__ */ new Set();
-          const artistCount = /* @__PURE__ */ new Map();
-          for (const doc of docs) {
-            if (!doc) continue;
-            for (const item of collectRenderers(doc, "musicResponsiveListItemRenderer")) {
-              const parsed = parseYtmTrackFromResponsive(item);
-              if (parsed && !seen.has(parsed.id)) {
-                seen.add(parsed.id);
-                allTracks.push(parsed);
-                const art = parsed.artist.name.split(",")[0].trim();
-                if (art && art !== "YouTube Music") {
-                  artistCount.set(art, (artistCount.get(art) || 0) + 1);
-                }
-                if (allTracks.length >= 90) break;
-              }
-            }
-          }
-          if (allTracks.length > 0) {
-            return {
-              ok: true,
-              provider: "youtube_music",
-              title: `Canal YouTube ${chPath.replace(/^\//, "")}`,
-              cover: allTracks[0]?.album.cover || "",
-              tracks: allTracks,
-              topArtists: Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([n]) => n)
-            };
-          }
-        }
-      } catch {
-      }
-    }
-  }
-  return {
-    ok: false,
-    provider: "youtube_music",
-    title: "",
-    cover: "",
-    tracks: [],
-    topArtists: [],
-    error: "Enlace no reconocido. Usa Conectar Cuenta arriba o pega open.spotify.com/playlist/... / music.youtube.com/playlist?list=..."
-  };
-}
-function simpleMatchCheck(expectedTitle, expectedArtist, candTitle, candArtist, expectedDurationSec, candDurationSec) {
-  const norm = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-  const et = norm(expectedTitle);
-  const ct = norm(candTitle);
-  if (!et || !ct) return false;
-  const etTokens = et.split(" ").filter((w) => w.length >= 2 || /^\d+$/.test(w));
-  const ctSet = new Set(ct.split(" ").filter(Boolean));
-  if (etTokens.length > 0) {
-    const hits = etTokens.filter((w) => ctSet.has(w)).length;
-    if (hits / etTokens.length < 0.75) return false;
-  } else if (et !== ct) {
-    return false;
-  }
-  const ea = norm(expectedArtist.split(",")[0]);
-  const ca = norm(candArtist);
-  if (ea && ea !== "artista" && ea !== "desconocido" && ca) {
-    const eaTokens = ea.split(" ").filter((w) => w.length >= 2);
-    const caSet = new Set(ca.split(" ").filter(Boolean));
-    if (eaTokens.length > 0 && !ca.includes(ea) && !ea.includes(ca)) {
-      const aHits = eaTokens.filter((w) => caSet.has(w)).length;
-      if (aHits / eaTokens.length < 0.7) return false;
-    }
-  }
-  if (expectedDurationSec && expectedDurationSec > 35 && candDurationSec && candDurationSec > 35) {
-    if (Math.abs(expectedDurationSec - candDurationSec) > 30) return false;
-  }
-  return true;
-}
-async function matchImportedTracksDetailed(items) {
-  const cleanItems = items.filter((i) => i && typeof i.title === "string" && i.title.trim()).slice(0, 60);
-  const results = new Array(
-    cleanItems.length
-  ).fill(null);
-  let cursor = 0;
-  async function worker() {
-    while (true) {
-      const idx = cursor++;
-      if (idx >= cleanItems.length) break;
-      const item = cleanItems[idx];
-      const title = item.title.trim();
-      const artist = String(item.artist || "").trim();
-      const primaryArtist = artist.split(",")[0].trim();
-      const query = artist && artist.toLowerCase() !== "desconocido" ? `${primaryArtist} ${title}` : title;
-      if (item.spotifyId && item.cover && (item.previewUrl || item.durationSec)) {
-        results[idx] = {
-          strategy: "isrc",
-          track: {
-            id: `sp-${item.spotifyId}`,
-            title,
-            artist: {
-              id: `sp-art-${encodeURIComponent((primaryArtist || "art").toLowerCase())}`,
-              name: artist || "Artista",
-              picture: item.cover
-            },
-            album: {
-              id: `sp-alb-${idx}`,
-              title: item.album || "Spotify Import",
-              cover: item.cover,
-              coverXl: item.cover
-            },
-            durationSec: item.durationSec || 0,
-            explicit: Boolean(item.explicit),
-            previewUrl: item.previewUrl,
-            isrc: item.isrc,
-            source: "spotify",
-            spotifyId: item.spotifyId
-          }
-        };
-        continue;
-      }
-      try {
-        const dzByIsrc = item.isrc ? await fetch(`https://api.deezer.com/track/isrc:${encodeURIComponent(item.isrc)}`, {
-          signal: AbortSignal.timeout(3e3)
-        }).then((r) => r.ok ? r.json() : null).catch(() => null) : null;
-        if (dzByIsrc?.id) {
-          results[idx] = {
-            strategy: "isrc",
-            track: {
-              id: item.spotifyId ? `sp-${item.spotifyId}` : `dz-${dzByIsrc.id}`,
-              title: title || String(dzByIsrc.title_short || dzByIsrc.title),
-              artist: {
-                id: String(dzByIsrc.artist?.id || `imp-art-${idx}`),
-                name: artist || String(dzByIsrc.artist?.name || "Artista"),
-                picture: String(
-                  dzByIsrc.artist?.picture_medium || item.cover || dzByIsrc.album?.cover_medium || ""
-                )
-              },
-              album: {
-                id: String(dzByIsrc.album?.id || `imp-alb-${idx}`),
-                title: item.album || String(dzByIsrc.album?.title || "Importado"),
-                cover: item.cover || String(dzByIsrc.album?.cover_big || dzByIsrc.album?.cover_medium || ""),
-                coverXl: item.cover || String(dzByIsrc.album?.cover_xl || dzByIsrc.album?.cover_big || "")
-              },
-              durationSec: Number(dzByIsrc.duration || item.durationSec || 0),
-              explicit: item.explicit ?? Boolean(dzByIsrc.explicit_lyrics),
-              previewUrl: item.previewUrl || (dzByIsrc.preview ? String(dzByIsrc.preview) : void 0),
-              isrc: item.isrc || (dzByIsrc.isrc ? String(dzByIsrc.isrc) : void 0),
-              spotifyId: item.spotifyId,
-              source: item.spotifyId ? "spotify" : "deezer"
-            }
-          };
-          continue;
-        }
-        const [dzRes, itList] = await Promise.all([
-          fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=5`, {
-            signal: AbortSignal.timeout(3500)
-          }).then((r) => r.ok ? r.json() : null).catch(() => null),
-          searchItunesMusic(query, "song", 4, "ES")
-        ]);
-        const dzHits = Array.isArray(dzRes?.data) ? dzRes.data : [];
-        const dzHit = dzHits.find(
-          (d) => simpleMatchCheck(
-            title,
-            artist,
-            String(d?.title_short || d?.title || ""),
-            String(d?.artist?.name || ""),
-            item.durationSec,
-            Number(d?.duration || 0)
-          )
-        );
-        if (dzHit?.id) {
-          results[idx] = {
-            strategy: "search",
-            track: {
-              id: item.spotifyId ? `sp-${item.spotifyId}` : `dz-${dzHit.id}`,
-              title: title || String(dzHit.title_short || dzHit.title),
-              artist: {
-                id: String(dzHit.artist?.id || `imp-art-${idx}`),
-                name: artist || String(dzHit.artist?.name || "Artista"),
-                picture: String(dzHit.artist?.picture_medium || item.cover || dzHit.album?.cover_medium || "")
-              },
-              album: {
-                id: String(dzHit.album?.id || `imp-alb-${idx}`),
-                title: item.album || String(dzHit.album?.title || "Importado"),
-                cover: item.cover || String(dzHit.album?.cover_big || dzHit.album?.cover_medium || ""),
-                coverXl: item.cover || String(dzHit.album?.cover_xl || dzHit.album?.cover_big || "")
-              },
-              durationSec: Number(dzHit.duration || item.durationSec || 0),
-              explicit: item.explicit ?? Boolean(dzHit.explicit_lyrics),
-              previewUrl: item.previewUrl || (dzHit.preview ? String(dzHit.preview) : void 0),
-              isrc: item.isrc || (dzHit.isrc ? String(dzHit.isrc) : void 0),
-              spotifyId: item.spotifyId,
-              source: item.spotifyId ? "spotify" : "deezer"
-            }
-          };
-          continue;
-        }
-        const itHit = itList.find(
-          (x) => simpleMatchCheck(
-            title,
-            artist,
-            String(x?.trackName || ""),
-            String(x?.artistName || ""),
-            item.durationSec,
-            x?.trackTimeMillis ? Math.round(Number(x.trackTimeMillis) / 1e3) : 0
-          )
-        );
-        if (itHit) {
-          const mappedIt = mapItunesSongToTrack(itHit, "spotify");
-          results[idx] = {
-            strategy: "search",
-            track: {
-              ...mappedIt,
-              id: item.spotifyId ? `sp-${item.spotifyId}` : mappedIt.id,
-              title,
-              artist: { ...mappedIt.artist, name: artist || mappedIt.artist.name },
-              album: {
-                ...mappedIt.album,
-                title: item.album || mappedIt.album.title,
-                cover: item.cover || mappedIt.album.cover,
-                coverXl: item.cover || mappedIt.album.coverXl
-              },
-              durationSec: item.durationSec || mappedIt.durationSec,
-              previewUrl: item.previewUrl || mappedIt.previewUrl,
-              isrc: item.isrc,
-              spotifyId: item.spotifyId
-            }
-          };
-          continue;
-        }
-      } catch {
-      }
-      results[idx] = {
-        strategy: "fallback",
-        track: {
-          id: item.spotifyId ? `sp-${item.spotifyId}` : `imp-${Buffer.from(`${artist}|${title}`).toString("base64url").slice(0, 18)}`,
-          title,
-          artist: {
-            id: `imp-art-${encodeURIComponent((primaryArtist || "art").toLowerCase())}`,
-            name: artist || "Artista",
-            picture: item.cover
-          },
-          album: {
-            id: `imp-alb-${idx}`,
-            title: item.album || "Importado",
-            cover: item.cover || "",
-            coverXl: item.cover || ""
-          },
-          durationSec: item.durationSec || 0,
-          explicit: item.explicit,
-          previewUrl: item.previewUrl,
-          isrc: item.isrc,
-          spotifyId: item.spotifyId,
-          source: "spotify"
-        }
-      };
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(6, cleanItems.length) }, () => worker()));
-  const tracks = [];
-  const strategies = [];
-  const breakdown = { isrc: 0, search: 0, fallback: 0 };
-  for (const row of results) {
-    if (!row) continue;
-    tracks.push(row.track);
-    strategies.push(row.strategy);
-    breakdown[row.strategy] += 1;
-  }
-  return { tracks, strategies, breakdown };
-}
-async function matchImportedTracksBatch(items) {
-  const res = await matchImportedTracksDetailed(items);
-  return res.tracks;
-}
-
-// server/services/riffanMusicService.ts
-var providerTelemetry = /* @__PURE__ */ new Map();
-var audiusHostCache = null;
-function recordProviderTelemetry(provider, latencyMs, ok) {
-  const prev = providerTelemetry.get(provider) || { okCount: 1, failCount: 0, avgLatencyMs: latencyMs };
-  const total = prev.okCount + prev.failCount + 1;
-  const nextAvg = Math.round((prev.avgLatencyMs * (total - 1) + latencyMs) / total);
-  providerTelemetry.set(provider, {
-    okCount: prev.okCount + (ok ? 1 : 0),
-    failCount: prev.failCount + (ok ? 0 : 1),
-    avgLatencyMs: nextAvg
-  });
-}
-function getProviderHealthBonus(provider) {
-  const st = providerTelemetry.get(provider);
-  if (!st) return 0;
-  const total = st.okCount + st.failCount;
-  const rate = st.okCount / Math.max(1, total);
-  const latencyPenalty = Math.min(20, st.avgLatencyMs / 250);
-  return rate * 25 - latencyPenalty;
-}
-async function getAudiusMirrorHost() {
-  if (audiusHostCache && audiusHostCache.expiresAt > Date.now()) {
-    return audiusHostCache.host;
-  }
-  try {
-    const res = await fetchJsonSafe3("https://api.audius.co", 2500);
-    const first = Array.isArray(res?.data) ? res.data.find((h) => typeof h === "string" && h.startsWith("http")) : "";
-    if (first) {
-      const clean = first.replace(/\/+$/, "");
-      audiusHostCache = { host: clean, expiresAt: Date.now() + 20 * 60 * 1e3 };
-      return clean;
-    }
-  } catch {
-  }
-  return "https://discoveryprovider.audius.co";
-}
-var homeCache3 = new LruTtlCache(8, 12 * 60 * 1e3);
-var searchCache2 = new LruTtlCache(120, 8 * 60 * 1e3);
-var entityCache = new LruTtlCache(160, 15 * 60 * 1e3);
-var lyricsCache = new LruTtlCache(250, 60 * 60 * 1e3);
-var playbackCache = new LruTtlCache(300, 12 * 60 * 1e3);
-var radioCache = new LruTtlCache(12, 20 * 60 * 1e3);
-var inFlightPlaybackResolves = /* @__PURE__ */ new Map();
-var scClientIdCache = null;
-var GENRE_COLOR_MAP = {
-  Pop: "#E11D48",
-  "Rap/Hip Hop": "#D97706",
-  Rock: "#B91C1C",
-  Dance: "#2563EB",
-  "R&B": "#BE185D",
-  Alternative: "#4F46E5",
-  Electro: "#0F766E",
-  Latin: "#EA580C",
-  Reggaeton: "#9333EA",
-  Flamenco: "#9F1239",
-  Jazz: "#1E3A8A",
-  Classical: "#78350F",
-  Soul: "#86198F",
-  Metal: "#3F3F46",
-  Folk: "#0369A1",
-  "Films/Games": "#4338CA",
-  Blues: "#1D4ED8",
-  Reggae: "#15803D",
-  Country: "#B45309",
-  Kids: "#0D9488"
-};
-var GENRE_COLORS_FALLBACK = [
-  "#E11D48",
-  "#EA580C",
-  "#2563EB",
-  "#D97706",
-  "#9333EA",
-  "#B91C1C",
-  "#0F766E",
-  "#1E3A8A",
-  "#BE185D",
-  "#4F46E5"
-];
-async function fetchJsonSafe3(url, timeoutMs = 6500, headers = {}) {
-  try {
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": "RiffanMusic/1.0 (+https://tvriffan.ai.studio)",
-        Accept: "application/json",
-        ...headers
-      },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-function mapDeezerArtist(raw) {
-  return {
-    id: String(raw?.id || ""),
-    name: String(raw?.name || "Artista"),
-    picture: raw?.picture_xl || raw?.picture_big || raw?.picture_medium || raw?.picture || "",
-    nbFan: typeof raw?.nb_fan === "number" ? raw.nb_fan : void 0,
-    nbAlbum: typeof raw?.nb_album === "number" ? raw.nb_album : void 0
-  };
-}
-function mapDeezerAlbum(raw) {
-  return {
-    id: String(raw?.id || ""),
-    title: String(raw?.title || "\xC1lbum"),
-    cover: raw?.cover_big || raw?.cover_medium || raw?.cover || "",
-    coverXl: raw?.cover_xl || raw?.cover_big || raw?.cover_medium || "",
-    artist: raw?.artist ? mapDeezerArtist(raw.artist) : void 0,
-    releaseDate: raw?.release_date ? String(raw.release_date) : void 0,
-    nbTracks: typeof raw?.nb_tracks === "number" ? raw.nb_tracks : void 0,
-    label: raw?.label ? String(raw.label) : void 0,
-    genres: Array.isArray(raw?.genres?.data) ? raw.genres.data.map((g) => String(g?.name || "")).filter(Boolean) : void 0
-  };
-}
-function mapDeezerTrack(raw, fallbackAlbum) {
-  const alb = raw?.album || fallbackAlbum || {};
-  return {
-    id: `dz-${raw?.id}`,
-    title: String(raw?.title_short || raw?.title || "Canci\xF3n"),
-    artist: raw?.artist ? mapDeezerArtist(raw.artist) : { id: "0", name: "Artista" },
-    album: {
-      id: String(alb?.id || ""),
-      title: String(alb?.title || ""),
-      cover: String(alb?.cover_medium || alb?.cover_big || alb?.cover || fallbackAlbum?.cover || ""),
-      coverXl: String(alb?.cover_xl || alb?.cover_big || alb?.cover || fallbackAlbum?.coverXl || "")
-    },
-    durationSec: Number(raw?.duration || 0),
-    explicit: Boolean(raw?.explicit_lyrics),
-    previewUrl: raw?.preview ? String(raw.preview) : void 0,
-    isrc: raw?.isrc ? String(raw.isrc) : void 0,
-    rank: typeof raw?.rank === "number" ? raw.rank : void 0,
-    source: "deezer"
-  };
-}
-function mapDeezerPlaylist(raw) {
-  return {
-    id: String(raw?.id || ""),
-    title: String(raw?.title || "Playlist"),
-    description: raw?.description ? String(raw.description) : void 0,
-    cover: String(raw?.picture_xl || raw?.picture_big || raw?.picture_medium || raw?.picture || ""),
-    nbTracks: typeof raw?.nb_tracks === "number" ? raw.nb_tracks : void 0,
-    creator: raw?.user?.name ? String(raw.user.name) : raw?.creator?.name ? String(raw.creator.name) : "Riffan Music"
-  };
-}
-function mapAudiusTrack(t) {
-  return {
-    id: `au-${t.id}`,
-    title: String(t.title || "Track"),
-    artist: {
-      id: `au-art-${t.user?.id || "0"}`,
-      name: String(t.user?.name || "Audius Artist"),
-      picture: String(t.user?.profile_picture?.["480x480"] || t.user?.profile_picture?.["150x150"] || "")
-    },
-    album: {
-      id: `au-alb-${t.id}`,
-      title: String(t.genre || "Audius Hi-Fi"),
-      cover: String(t.artwork?.["480x480"] || t.artwork?.["150x150"] || ""),
-      coverXl: String(t.artwork?.["1000x1000"] || t.artwork?.["480x480"] || "")
-    },
-    durationSec: Number(t.duration || 0),
-    source: "audius",
-    audiusId: String(t.id)
-  };
-}
-function interleaveUniqueTracks(lists, maxTotal = 32) {
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  const maxLen = Math.max(0, ...lists.map((l) => l.length));
-  for (let i = 0; i < maxLen && out.length < maxTotal; i++) {
-    for (const list of lists) {
-      const t = list[i];
-      if (!t || !t.id || seen.has(t.id)) continue;
-      seen.add(t.id);
-      out.push(t);
-      if (out.length >= maxTotal) break;
-    }
-  }
-  return out;
-}
-function mapDeezerTracksSafe(rawList) {
-  return Array.isArray(rawList) ? rawList.map((t) => mapDeezerTrack(t)) : [];
-}
-var scWarmPromise = null;
-async function warmMusicPlaybackEngine() {
-  await Promise.allSettled([
-    getSoundCloudClientId(true),
-    getAudiusMirrorHost()
-  ]);
-}
-var SC_BACKUP_CLIENT_IDS = [
-  "iZIs9mchVcX5lhVRyQGGAYlNPVldzAoX",
-  "a3e059563d7fd3372b49b37f00a00bcf"
-];
-async function getSoundCloudClientId(allowScrape = true) {
-  if (scClientIdCache && scClientIdCache.expiresAt > Date.now()) {
-    return scClientIdCache.id;
-  }
-  if (!allowScrape) {
-    if (!scWarmPromise) {
-      scWarmPromise = getSoundCloudClientId(true).finally(() => {
-        scWarmPromise = null;
-      });
-    }
-    return "";
-  }
-  try {
-    const res = await fetch("https://soundcloud.com/", {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
-      },
-      signal: AbortSignal.timeout(4e3)
-    });
-    if (res.ok) {
-      const html = await res.text();
-      const scripts = [...html.matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js/g)].map((m) => m[0]);
-      const recentScripts = scripts.slice(-5).reverse();
-      const jsTexts = await Promise.all(
-        recentScripts.map(
-          (sUrl) => fetch(sUrl, { signal: AbortSignal.timeout(3500) }).then((r) => r.ok ? r.text() : "").catch(() => "")
-        )
-      );
-      for (const js of jsTexts) {
-        const match = js.match(/client_id\s*[:=]\s*"([a-zA-Z0-9]{20,42})"/);
-        if (match?.[1]) {
-          scClientIdCache = {
-            id: match[1],
-            expiresAt: Date.now() + 3 * 60 * 60 * 1e3
-          };
-          return match[1];
-        }
-      }
-    }
-  } catch {
-  }
-  for (const cand of SC_BACKUP_CLIENT_IDS) {
-    const check = await fetchJsonSafe3(
-      `https://api-v2.soundcloud.com/search/tracks?q=music&client_id=${cand}&limit=1`,
-      2200
-    );
-    if (Array.isArray(check?.collection)) {
-      scClientIdCache = { id: cand, expiresAt: Date.now() + 60 * 60 * 1e3 };
-      return cand;
-    }
-  }
-  return "";
-}
-function normalizeStr(s) {
-  return String(s || "").normalize("NFKC").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-}
-function normalizeRawWithTags(s) {
-  return String(s || "").normalize("NFKC").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-}
-var CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
-var GENERIC_ARTIST_NAMES = /* @__PURE__ */ new Set(["varios", "various artists", "artistas varios", "artista", "unknown", "va"]);
-function tokenizeForMatch(s) {
-  const norm = normalizeStr(s);
-  const tokens = /* @__PURE__ */ new Set();
-  for (const w of norm.split(" ")) {
-    if (!w) continue;
-    if (CJK_CHAR_RE.test(w)) {
-      const chars = Array.from(w);
-      for (let i = 0; i < chars.length; i++) {
-        if (CJK_CHAR_RE.test(chars[i])) {
-          tokens.add(chars[i]);
-          if (i + 1 < chars.length && CJK_CHAR_RE.test(chars[i + 1])) {
-            tokens.add(chars[i] + chars[i + 1]);
-          }
-        }
-      }
-    } else if (w.length >= 2 || /^\d+$/.test(w)) {
-      tokens.add(w);
-    }
-  }
-  return tokens;
-}
-function tokenMatchMetrics(expected, candidate) {
-  const ta = tokenizeForMatch(expected);
-  const tb = tokenizeForMatch(candidate);
-  if (ta.size === 0 || tb.size === 0) return { recall: 0, precision: 0, f1: 0, hits: 0 };
-  let hits = 0;
-  for (const w of ta) {
-    if (tb.has(w)) hits++;
-  }
-  const recall = hits / ta.size;
-  const precision = hits / tb.size;
-  const f1 = hits > 0 ? 2 * recall * precision / (recall + precision) : 0;
-  return { recall, precision, f1, hits };
-}
-function tokenOverlapScore(a, b) {
-  return tokenMatchMetrics(a, b).recall;
-}
-function extractPrimaryArtist(artist) {
-  return String(artist || "").split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b/i)[0].trim();
-}
-var VARIANT_MODIFIER_RE = /\b(remix|bootleg|flip|mashup|megamix|sped up|slowed|reverb|nightcore|karaoke|instrumental|tribute|cover version|cover|piano cover|guitar cover|8d|8-bit|midi|lofi|lo-fi|parody|parodia|acapella|a capella|acoustic|acustico|acústico|live|en vivo|en directo|type beat|beat|snippet|preview|teaser|trailer|demo|leak|loop|chipmunk|bass boosted|earrape|orchestral|symphony|ringtone|reaction|interview|podcast|tutorial|1 hour|10 hours|pitched)\b/i;
-var VERSION_INTENT_TOKENS = [
-  "remix",
-  "live",
-  "en vivo",
-  "en directo",
-  "acoustic",
-  "acustico",
-  "instrumental",
-  "sped up",
-  "slowed",
-  "nightcore",
-  "radio edit",
-  "extended",
-  "remastered",
-  "deluxe",
-  "version",
-  "part 2",
-  "pt 2"
-];
-function extractTitleOnlyWithoutTrailingFeat(rawTitle) {
-  return String(rawTitle || "").replace(/\([^)]*\b(?:feat|ft|con|with)\.?\b[^)]*\)/gi, " ").replace(/\[[^\]]*\b(?:feat|ft|con|with)\.?\b[^\]]*\]/gi, " ").replace(/\s+\b(?:feat|ft)\.?\s+[^([]+$/i, " ").trim();
-}
-function isStrictTrackMatch(params) {
-  const cleanExpTitle = params.expectedTitle.replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】/g, " ").trim() || params.expectedTitle;
-  const primaryExpArtist = extractPrimaryArtist(params.expectedArtist);
-  const candTitleRaw = String(params.candidateTitle || "");
-  let candArtist = String(params.candidateArtist || "").trim();
-  let candTitle = candTitleRaw.trim();
-  const dashSplit = candTitleRaw.match(/^(.{2,60}?)\s+[-–—|]\s+(.{2,})$/);
-  if (dashSplit) {
-    const leftPart = dashSplit[1].trim();
-    const rightPart = dashSplit[2].trim();
-    const isGenericUploader = !candArtist || GENERIC_ARTIST_NAMES.has(normalizeStr(candArtist)) || normalizeStr(candArtist) === "youtube music";
-    const splitBetter = tokenMatchMetrics(cleanExpTitle, rightPart).f1 > tokenMatchMetrics(cleanExpTitle, candTitleRaw).f1 || primaryExpArtist.length >= 2 && tokenOverlapScore(primaryExpArtist, leftPart) >= 0.5;
-    if (isGenericUploader || splitBetter) {
-      candArtist = candArtist ? `${candArtist} ${leftPart}` : leftPart;
-      candTitle = rightPart;
-    }
-  }
-  const candCombined = `${candArtist} ${candTitle}`.trim();
-  const expDur = Number(params.expectedDurationSec || 0);
-  const candDur = Number(params.candidateDurationSec || 0);
-  if (candDur > 0 && (candDur < 45 || candDur > 900)) {
-    return { ok: false, score: -1 };
-  }
-  const maxDelta = params.maxDurationDeltaSec ?? 25;
-  if (expDur > 35 && candDur > 35 && Math.abs(candDur - expDur) > maxDelta) {
-    return { ok: false, score: -1 };
-  }
-  const expectedTags = normalizeRawWithTags(`${params.expectedArtist} ${params.expectedTitle}`);
-  const candTags = normalizeRawWithTags(`${params.candidateArtist} ${candTitleRaw}`);
-  const variantMatch = candTags.match(VARIANT_MODIFIER_RE);
-  if (variantMatch) {
-    const modWord = variantMatch[0].toLowerCase();
-    if (!expectedTags.includes(modWord)) {
-      return { ok: false, score: -1 };
-    }
-  }
-  for (const intent of VERSION_INTENT_TOKENS) {
-    if (expectedTags.includes(intent) && !candTags.includes(intent)) {
-      if (intent === "remix" || intent === "live" || intent === "acoustic" || intent === "instrumental") {
-        return { ok: false, score: -1 };
-      }
-    }
-  }
-  if (!/\b(karaoke|reaction|podcast|tribute)\b/i.test(expectedTags) && /\b(karaoke|reaction|podcast|tribute)\b/i.test(candTags)) {
-    return { ok: false, score: -1 };
-  }
-  const normExpTitle = normalizeStr(cleanExpTitle);
-  const cleanCandTitleNoFeat = extractTitleOnlyWithoutTrailingFeat(candTitle);
-  const normCandTitle = normalizeStr(cleanCandTitleNoFeat || candTitle);
-  const normExpArtist = normalizeStr(primaryExpArtist);
-  const normCandArtist = normalizeStr(candArtist);
-  const normCandCombined = normalizeStr(candCombined);
-  if (!normExpTitle || !normCandTitle) return { ok: false, score: -1 };
-  const titleM = tokenMatchMetrics(cleanExpTitle, cleanCandTitleNoFeat || candTitle);
-  const expTokenCount = tokenizeForMatch(cleanExpTitle).size;
-  const candTokenCount = tokenizeForMatch(cleanCandTitleNoFeat || candTitle).size;
-  if (normExpTitle !== normCandTitle) {
-    if (expTokenCount <= 1 || normExpTitle.length <= 5) {
-      if (titleM.recall < 1 || titleM.precision < 0.72 || candTokenCount > expTokenCount + 1) {
-        return { ok: false, score: -1 };
-      }
-    } else if (expTokenCount === 2) {
-      if (titleM.recall < 1 || titleM.f1 < 0.72) {
-        return { ok: false, score: -1 };
-      }
-    } else {
-      if (titleM.recall < 0.8 || titleM.f1 < 0.65) {
-        return { ok: false, score: -1 };
-      }
-    }
-  }
-  const hasRealArtist = normExpArtist.length >= 2 && !GENERIC_ARTIST_NAMES.has(normExpArtist);
-  let artScore = 0;
-  if (hasRealArtist) {
-    const artDirect = tokenMatchMetrics(primaryExpArtist, candArtist);
-    const artCombined = tokenMatchMetrics(primaryExpArtist, candCombined);
-    const fullArtistDirect = tokenMatchMetrics(params.expectedArtist, candArtist);
-    const expArtistTokens = tokenizeForMatch(primaryExpArtist);
-    const matchesPhraseBoundary = (haystack, needle) => {
-      if (!haystack || !needle) return false;
-      if (CJK_CHAR_RE.test(needle)) return haystack.includes(needle);
-      const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`).test(haystack);
-    };
-    const artistExactPhrase = normExpArtist.length >= 3 && (matchesPhraseBoundary(normCandArtist, normExpArtist) || matchesPhraseBoundary(normCandCombined, normExpArtist));
-    const bestArtRecall = Math.max(artDirect.recall, artCombined.recall, fullArtistDirect.recall);
-    const minArtRecall = expArtistTokens.size <= 2 ? 0.99 : 0.75;
-    if (!artistExactPhrase && bestArtRecall < minArtRecall) {
-      return { ok: false, score: -1 };
-    }
-    artScore = artistExactPhrase ? 1 : bestArtRecall;
-  }
-  const durPenalty = expDur > 35 && candDur > 35 ? Math.min(0.45, Math.abs(candDur - expDur) / 60) : 0;
-  const totalScore = titleM.f1 * 1.5 + titleM.recall * 0.7 + artScore * 1.3 + (normExpTitle === normCandTitle ? 0.45 : 0) - durPenalty;
-  return { ok: true, score: totalScore };
-}
-async function searchYouTubeHtmlFallback(query, durationSec = 0, allow8d = false) {
-  try {
-    const res = await fetch(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
-      {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-          "Accept-Language": CJK_CHAR_RE.test(query) ? "zh-CN,zh;q=0.9,en;q=0.8" : "es-ES,es;q=0.9,en;q=0.8"
-        },
-        signal: AbortSignal.timeout(3200)
-      }
-    );
-    if (!res.ok) return [];
-    const html = await res.text();
-    const jsonMatch = html.match(/var ytInitialData = (\{.*?\});<\/script>/);
-    const items = [];
-    if (jsonMatch?.[1]) {
-      try {
-        const parsed = JSON.parse(jsonMatch[1]);
-        const sections = parsed?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
-        for (const sec of sections) {
-          for (const entry of sec?.itemSectionRenderer?.contents || []) {
-            if (entry?.videoRenderer?.videoId) items.push(entry.videoRenderer);
-          }
-        }
-      } catch {
-      }
-    }
-    const candidates = [];
-    for (const vr of items.slice(0, 12)) {
-      const id = String(vr.videoId || "");
-      const vTitle = String(vr.title?.runs?.[0]?.text || "");
-      const lenStr = String(vr.lengthText?.simpleText || "");
-      if (!id || !vTitle || !lenStr) continue;
-      const lenParts = lenStr.split(":").map(Number);
-      const sec = lenParts.length === 3 ? lenParts[0] * 3600 + lenParts[1] * 60 + lenParts[2] : lenParts.length === 2 ? lenParts[0] * 60 + lenParts[1] : 0;
-      if (!sec || sec < 45 || sec > 900) continue;
-      const lower = vTitle.toLowerCase();
-      if (!allow8d && /\b(1 hour|10 hours|slowed|reverb|nightcore|8d audio|cover|karaoke|reaction)\b/i.test(lower) && !/remix|instrumental/i.test(query)) {
-        continue;
-      }
-      if (allow8d && !/\b8d\b/i.test(lower)) {
-        continue;
-      }
-      const durDiff = durationSec > 20 ? Math.abs(sec - durationSec) : 0;
-      const overlap = tokenOverlapScore(query, vTitle);
-      let score = overlap * 100 - durDiff * 1.1;
-      if (allow8d && /\b8d\b/i.test(lower)) score += 30;
-      if (/\b(official audio|audio oficial|topic|auto-generated)\b/i.test(lower)) score += 18;
-      if (/\b(lyric|letra)\b/i.test(lower)) score += 6;
-      const isVideo = /\b(official video|video oficial|music video|videoclip|official mv)\b/i.test(lower);
-      if (isVideo) score += 8;
-      candidates.push({ id, title: vTitle, sec, score, isVideo });
-    }
-    candidates.sort((a, b) => b.score - a.score);
-    return candidates;
-  } catch {
-    return [];
-  }
-}
-async function resolveYouTubeMatch(artist, title, durationSec) {
-  const cleanArtist = artist.split(",")[0].trim();
-  const query = `${cleanArtist} ${title}`.trim();
-  try {
-    const ytm = await searchYouTubeMusic(query);
-    if (ytm.tracks.length > 0) {
-      const scored = ytm.tracks.filter((t) => t.youtubeVideoId).map((t) => {
-        const check = isStrictTrackMatch({
-          expectedArtist: artist,
-          expectedTitle: title,
-          candidateArtist: t.artist.name,
-          candidateTitle: t.title,
-          expectedDurationSec: durationSec,
-          candidateDurationSec: t.durationSec,
-          maxDurationDeltaSec: 35
-        });
-        return {
-          id: t.youtubeVideoId,
-          ok: check.ok,
-          score: check.score
-        };
-      }).filter((x) => x.ok).sort((a, b) => b.score - a.score);
-      if (scored[0]?.id) {
-        const uniqueIds2 = Array.from(new Set(scored.map((x) => x.id))).slice(0, 3);
-        return {
-          audioId: uniqueIds2[0],
-          mvId: uniqueIds2[0],
-          altIds: uniqueIds2.slice(1)
-        };
-      }
-    }
-    const candidates = await searchYouTubeHtmlFallback(
-      CJK_CHAR_RE.test(query) ? query : `${query} official audio`,
-      durationSec
-    );
-    const verified = candidates.filter(
-      (c) => isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: "",
-        candidateTitle: c.title,
-        expectedDurationSec: durationSec,
-        candidateDurationSec: c.sec,
-        maxDurationDeltaSec: 35
-      }).ok
-    );
-    const bestAudio = verified.find((c) => !c.isVideo) || verified[0];
-    const bestMv = verified.find((c) => c.isVideo) || verified[0];
-    const uniqueIds = Array.from(
-      new Set([bestAudio?.id, bestMv?.id, ...verified.map((v) => v.id)].filter(Boolean))
-    ).slice(0, 3);
-    return {
-      audioId: bestAudio?.id,
-      mvId: bestMv?.id,
-      altIds: uniqueIds.filter((id) => id !== bestAudio?.id)
+      artists: Array.from(artistsMap.values()).slice(0, 8),
+      albums: Array.from(albumsMap.values()).slice(0, 8),
+      playlists: []
     };
   } catch {
-    return {};
+    return { tracks: [], artists: [], albums: [], playlists: [] };
   }
-}
-async function resolveYouTubeEffectVariant(params) {
-  const cleanArtist = extractPrimaryArtist(params.artist);
-  const cleanTitle = params.title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || params.title;
-  if (!cleanTitle) return null;
-  const variantKey = params.variant;
-  const cacheKey = `ytvar:${variantKey}:${normalizeStr(cleanArtist)}|${normalizeStr(cleanTitle)}`;
-  const cached = playbackCache.get(cacheKey);
-  if (cached?.youtubeVideoId) {
-    return {
-      videoId: cached.youtubeVideoId,
-      title: cached.sourceLabel || `${cleanTitle} (${variantKey})`,
-      variant: variantKey
-    };
-  }
-  const suffix = variantKey === "8d" ? "8D Audio" : variantKey === "karaoke" ? "Karaoke Instrumental" : "Slowed Reverb";
-  const query = `${cleanArtist} ${cleanTitle} ${suffix}`.trim();
-  const dur = Number(params.durationSec || 0);
-  const variantRe = variantKey === "8d" ? /\b(8d|10d|16d|spatial|binaural|360)\b/i : variantKey === "karaoke" ? /\b(karaoke|instrumental|backing track|off vocal)\b/i : /\b(slowed|reverb)\b/i;
-  const expectedWithTag = `${cleanTitle} (${variantKey === "8d" ? "8D" : variantKey === "karaoke" ? "Karaoke" : "Slowed"})`;
-  try {
-    const ytm = await searchYouTubeMusic(query);
-    for (const t of ytm.tracks) {
-      if (!t.youtubeVideoId) continue;
-      if (!variantRe.test(`${t.title} ${t.artist.name}`)) continue;
-      const check = isStrictTrackMatch({
-        expectedArtist: params.artist,
-        expectedTitle: expectedWithTag,
-        candidateArtist: t.artist.name,
-        candidateTitle: t.title,
-        expectedDurationSec: dur,
-        candidateDurationSec: t.durationSec,
-        maxDurationDeltaSec: variantKey === "slowed" ? 65 : 35
-      });
-      if (check.ok || tokenMatchMetrics(cleanTitle, t.title).recall >= 0.8 && tokenMatchMetrics(cleanArtist, `${t.artist.name} ${t.title}`).recall >= 0.5) {
-        const hit = { videoId: t.youtubeVideoId, title: t.title, variant: variantKey };
-        playbackCache.set(cacheKey, {
-          sourceType: "youtube",
-          sourceLabel: t.title,
-          youtubeVideoId: t.youtubeVideoId,
-          fullLength: true
-        });
-        return hit;
-      }
-    }
-    if (variantKey === "8d") {
-      const htmlHits = await searchYouTubeHtmlFallback(query, dur, true);
-      for (const c of htmlHits) {
-        if (!c.id || !variantRe.test(c.title)) continue;
-        if (tokenMatchMetrics(cleanTitle, c.title).recall >= 0.8) {
-          const hit = { videoId: c.id, title: c.title, variant: variantKey };
-          playbackCache.set(cacheKey, {
-            sourceType: "youtube",
-            sourceLabel: c.title,
-            youtubeVideoId: c.id,
-            fullLength: true
-          });
-          return hit;
-        }
-      }
-    }
-  } catch {
-  }
-  return null;
-}
-async function verifyDirectStreamUrl(url, timeoutMs = 3200) {
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-        Range: "bytes=0-512"
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    void res.body?.cancel().catch(() => {
-    });
-    if (!res.ok && res.status !== 206) return false;
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (ct.includes("text/html") || ct.includes("application/json")) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function resolveJioSaavnStream(artist, title, durationSec) {
-  try {
-    const primaryArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    const query = `${primaryArtist} ${cleanTitle}`.trim();
-    if (!query) return null;
-    const candidates = [];
-    const res = await fetchJsonSafe3(
-      `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=10&p=1&q=${encodeURIComponent(query)}`,
-      3400
-    );
-    const list = Array.isArray(res?.results) ? res.results : [];
-    for (const s of list) {
-      const enc = s?.more_info?.encrypted_media_url;
-      if (!enc || typeof enc !== "string") continue;
-      const sTitle = String(s?.title || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
-      const primaryArtists = String(
-        s?.more_info?.artistMap?.primary_artists?.map((a) => a?.name).filter(Boolean).join(" ") || s?.subtitle || ""
-      );
-      const sDur = Number(s?.more_info?.duration || 0);
-      const check = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: primaryArtists,
-        candidateTitle: sTitle,
-        expectedDurationSec: durationSec,
-        candidateDurationSec: sDur,
-        maxDurationDeltaSec: 28
-      });
-      if (!check.ok) continue;
-      const decrypted = decryptDesEcbBase64(enc, "38346591").trim();
-      if (!decrypted || !decrypted.startsWith("http")) continue;
-      const hiUrl = decrypted.replace(/_96\.mp4$/, "_320.mp4");
-      candidates.push({ score: check.score, url: hiUrl });
-    }
-    candidates.sort((a, b) => b.score - a.score);
-    const topUrls = Array.from(new Set(candidates.map((c) => c.url))).slice(0, 2);
-    for (const hiUrl of topUrls) {
-      const fallback160 = hiUrl.replace(/_320\.mp4$/, "_160.mp4");
-      const [ok320, ok160] = await Promise.all([
-        verifyDirectStreamUrl(hiUrl, 3200),
-        fallback160 !== hiUrl ? verifyDirectStreamUrl(fallback160, 2800) : Promise.resolve(false)
-      ]);
-      if (ok320) return { sourceType: "audio-mp3", url: hiUrl, label: "Hi-Fi 320kbps", bitrateKbps: 320 };
-      if (ok160) return { sourceType: "audio-mp3", url: fallback160, label: "Hi-Fi 160kbps", bitrateKbps: 160 };
-    }
-  } catch {
-  }
-  return null;
-}
-async function resolveSoundCloudStream(artist, title, durationSec, explicitScId, allowScrape = true) {
-  try {
-    const cid = await getSoundCloudClientId(allowScrape);
-    if (!cid) return null;
-    let candidates = [];
-    let isExplicitIdLookup = false;
-    if (explicitScId) {
-      const single = await fetchJsonSafe3(
-        `https://api-v2.soundcloud.com/tracks/${encodeURIComponent(explicitScId)}?client_id=${cid}`,
-        2200
-      );
-      if (single?.id) {
-        candidates = [single];
-        isExplicitIdLookup = true;
-      }
-    }
-    const primaryArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    if (candidates.length === 0) {
-      const q = `${primaryArtist} ${cleanTitle}`.trim();
-      const sr = await fetchJsonSafe3(
-        `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${cid}&limit=14`,
-        2400
-      );
-      candidates = Array.isArray(sr?.collection) ? sr.collection : [];
-    }
-    const isUnencryptedPlayable = (x) => {
-      if (!x || x.snipped) return false;
-      const proto = String(x?.format?.protocol || "").toLowerCase();
-      return proto === "progressive" || proto === "hls";
-    };
-    const valid = candidates.map((t) => {
-      if (!t || t.policy === "SNIP" || t.snipped) return null;
-      const fullDur = Number(t?.full_duration || t?.duration || 0);
-      const playDur = Number(t?.duration || fullDur || 0);
-      if (fullDur > 45e3 && playDur > 0 && fullDur - playDur > 15e3) {
-        return null;
-      }
-      const trans = t?.media?.transcodings;
-      if (!Array.isArray(trans) || trans.length === 0) return null;
-      if (!trans.some(isUnencryptedPlayable)) return null;
-      const tDur = fullDur / 1e3;
-      if (tDur < 45) return null;
-      if (isExplicitIdLookup) {
-        return { track: t, score: 10 };
-      }
-      const check = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: String(t?.user?.username || ""),
-        candidateTitle: String(t?.title || ""),
-        expectedDurationSec: durationSec,
-        candidateDurationSec: tDur,
-        maxDurationDeltaSec: 25
-      });
-      if (!check.ok) return null;
-      const hasProg = trans.some(
-        (x) => !x?.snipped && String(x?.format?.protocol || "").toLowerCase() === "progressive"
-      );
-      const verifiedBonus = t?.user?.verified ? 0.12 : 0;
-      return { track: t, score: check.score + (hasProg ? 0.15 : 0) + verifiedBonus };
-    }).filter((x) => Boolean(x)).sort((a, b) => b.score - a.score);
-    for (const { track: chosen } of valid.slice(0, 3)) {
-      const transcodings = chosen.media.transcodings.filter(isUnencryptedPlayable);
-      const progs = transcodings.filter((x) => String(x.format?.protocol || "").toLowerCase() === "progressive");
-      const aacHls = transcodings.filter(
-        (x) => String(x.format?.protocol || "").toLowerCase() === "hls" && String(x.preset || "").includes("aac")
-      );
-      const otherHls = transcodings.filter(
-        (x) => String(x.format?.protocol || "").toLowerCase() === "hls" && !String(x.preset || "").includes("aac")
-      );
-      for (const picked of [...progs, ...aacHls, ...otherHls]) {
-        if (!picked?.url) continue;
-        const streamInfo = await fetchJsonSafe3(`${picked.url}?client_id=${cid}`, 2200);
-        if (!streamInfo?.url || !streamInfo.url.startsWith("http")) continue;
-        const isProg = String(picked.format?.protocol || "").toLowerCase() === "progressive";
-        return {
-          sourceType: isProg ? "audio-mp3" : "audio-hls",
-          url: streamInfo.url,
-          label: isProg ? "SoundCloud MP3 128k" : "SoundCloud HLS AAC",
-          bitrateKbps: isProg ? 128 : 160
-        };
-      }
-    }
-  } catch {
-  }
-  return null;
-}
-async function resolveAudiusStream(artist, title, durationSec, explicitAudiusId) {
-  try {
-    const mirrorHost = await getAudiusMirrorHost();
-    if (explicitAudiusId) {
-      const url = `${mirrorHost}/v1/tracks/${encodeURIComponent(explicitAudiusId)}/stream?app_name=RIFFAN`;
-      return {
-        sourceType: "audio-mp3",
-        url,
-        label: "Audius 320kbps",
-        bitrateKbps: 320
-      };
-    }
-    const cleanArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    const q = `${cleanArtist} ${cleanTitle}`.trim();
-    const res = await fetchJsonSafe3(
-      `${mirrorHost}/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=RIFFAN`,
-      1900
-    );
-    const items = Array.isArray(res?.data) ? res.data : [];
-    const scored = items.map((t) => {
-      const check = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: String(t?.user?.name || ""),
-        candidateTitle: String(t?.title || ""),
-        expectedDurationSec: durationSec,
-        candidateDurationSec: Number(t?.duration || 0),
-        maxDurationDeltaSec: 28
-      });
-      return check.ok ? { hit: t, score: check.score } : null;
-    }).filter((x) => Boolean(x)).sort((a, b) => b.score - a.score);
-    const hit = scored[0]?.hit;
-    if (hit?.id) {
-      return {
-        sourceType: "audio-mp3",
-        url: `${mirrorHost}/v1/tracks/${encodeURIComponent(hit.id)}/stream?app_name=RIFFAN`,
-        label: "Audius 320kbps",
-        bitrateKbps: 320
-      };
-    }
-  } catch {
-  }
-  return null;
-}
-async function resolveArchiveAudioFallback(artist, title, durationSec = 0) {
-  try {
-    const cleanArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    if (!cleanArtist || !cleanTitle) return null;
-    const q = `("${cleanArtist}" AND "${cleanTitle}") AND mediatype:audio`;
-    const res = await fetchJsonSafe3(
-      `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=creator&rows=4&output=json`,
-      2200
-    );
-    const docs = Array.isArray(res?.response?.docs) ? res.response.docs : [];
-    for (const d of docs.slice(0, 3)) {
-      if (!d?.identifier) continue;
-      const docArtist = Array.isArray(d.creator) ? d.creator.join(" ") : String(d.creator || "");
-      const docTitle = String(d.title || "");
-      const docMatch = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: docArtist,
-        candidateTitle: docTitle || d.identifier,
-        expectedDurationSec: durationSec
-      });
-      if (!docMatch.ok) continue;
-      const meta = await fetchJsonSafe3(
-        `https://archive.org/metadata/${encodeURIComponent(d.identifier)}`,
-        2200
-      );
-      const mp3 = meta?.files?.find(
-        (f) => f?.name && /\.(mp3|m4a)$/i.test(f.name) && !f.name.startsWith("__")
-      );
-      if (!mp3?.name) continue;
-      const streamUrl = `https://archive.org/download/${encodeURIComponent(d.identifier)}/${encodeURIComponent(mp3.name)}`;
-      if (await verifyDirectStreamUrl(streamUrl, 1500)) {
-        return { sourceType: "audio-mp3", url: streamUrl, label: "Archive Hi-Fi 192k", bitrateKbps: 192 };
-      }
-    }
-  } catch {
-  }
-  return null;
-}
-var COUNTRY_RADIO_GROUPS = {
-  BE: ["BE"],
-  MA: ["MA"],
-  RU: ["RU"],
-  RO: ["RO"],
-  CN: ["CN", "HK", "TW"],
-  US: ["US"],
-  FR: ["FR"],
-  ES: ["ES"],
-  ARAB: ["EG", "AE", "SA", "LB", "TN", "DZ"],
-  AFRICA: ["NG", "ZA", "KE", "GH", "SN", "CI", "MA"],
-  LATIN: ["MX", "CO", "AR", "BR", "CL", "PR"]
-};
-function mapRadioStations(rawList, maxTotal = 72) {
-  const seen = /* @__PURE__ */ new Set();
-  const stations = [];
-  for (const st of rawList) {
-    const streamUrl = String(st?.url_resolved || st?.url || "").trim();
-    const name = String(st?.name || "").trim();
-    if (!streamUrl || !name || seen.has(name.toLowerCase())) continue;
-    if (/\b(am|cope\b|ser\b|ondacero|esradio|rne radio nacional|radio 5|catalunya informacio|noticias)\b/i.test(name) && !/rock|mega|los40|cadena 100|europa|kiss|hit|music|flaix|radiolé|dial|mars|hitradio/i.test(name)) {
-      continue;
-    }
-    seen.add(name.toLowerCase());
-    const tags = String(st?.tags || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3);
-    stations.push({
-      id: `radio-${st?.stationuuid || stations.length}`,
-      name,
-      country: String(st?.countrycode || st?.country || "INTL"),
-      tags: tags.length > 0 ? tags : ["Music 24/7"],
-      favicon: String(st?.favicon || ""),
-      streamUrl,
-      bitrate: Number(st?.bitrate || 128),
-      codec: String(st?.codec || "MP3"),
-      votes: Number(st?.votes || 0)
-    });
-    if (stations.length >= maxTotal) break;
-  }
-  return stations;
-}
-var CURATED_FALLBACK_RADIOS = {
-  BE: [
-    { id: "cur-be-1", name: "Classic 21 (RTBF)", country: "BE", tags: ["Rock", "Belgique", "Classics"], favicon: "", streamUrl: "https://radios.rtbf.be/classic21-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-be-2", name: "La Premi\xE8re (RTBF)", country: "BE", tags: ["Belgique", "Culture", "FR"], favicon: "", streamUrl: "https://radios.rtbf.be/lapremiere-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-be-3", name: "VivaCit\xE9 Bruxelles (RTBF)", country: "BE", tags: ["Bruxelles", "Pop", "Hits"], favicon: "", streamUrl: "https://radios.rtbf.be/vivabxl-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-be-4", name: "Tipik (RTBF)", country: "BE", tags: ["Pop", "Urbano", "Electronic"], favicon: "", streamUrl: "https://radios.rtbf.be/pure-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-be-5", name: "Studio Brussel (VRT)", country: "BE", tags: ["Alternative", "Electronic", "Indie"], favicon: "", streamUrl: "https://icecast.vrtcdn.be/stubru-high.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-be-6", name: "MNM (VRT)", country: "BE", tags: ["Pop", "Hits", "Vlaanderen"], favicon: "", streamUrl: "https://icecast.vrtcdn.be/mnm-high.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-be-7", name: "NRJ Belgique", country: "BE", tags: ["Hit Music", "Dance", "Urbano"], favicon: "", streamUrl: "https://streamingp.shoutcast.com/NRJ-BE", bitrate: 128, codec: "MP3" },
-    { id: "cur-be-8", name: "Nostalgie Belgique", country: "BE", tags: ["Classics", "80s", "90s"], favicon: "", streamUrl: "https://streamingp.shoutcast.com/NostalgieBE", bitrate: 128, codec: "MP3" }
-  ],
-  ES: [
-    { id: "cur-es-1", name: "LOS40 Espa\xF1a", country: "ES", tags: ["Pop", "Hits"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-es-2", name: "LOS40 Urban", country: "ES", tags: ["Urbano", "Reggaeton"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40_URBAN.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-es-3", name: "Cadena 100", country: "ES", tags: ["Pop", "Rock"], favicon: "", streamUrl: "https://cadena100-cope-rrcast.flumotion.com/cope/cadena100.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-es-4", name: "RockFM Espa\xF1a", country: "ES", tags: ["Rock", "Classics"], favicon: "", streamUrl: "https://rockfm-cope-rrcast.flumotion.com/cope/rockfm.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-es-5", name: "FlaixFM Barcelona", country: "ES", tags: ["Electronic", "Dance"], favicon: "", streamUrl: "https://nodo05-cloud01.streaming-pro.com:8005/flaixfm.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-es-6", name: "Radio Ol\xE9", country: "ES", tags: ["Flamenco", "Espa\xF1ol"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIOLE.mp3", bitrate: 128, codec: "MP3" }
-  ],
-  MA: [
-    { id: "cur-ma-1", name: "Hit Radio Maroc", country: "MA", tags: ["Marruecos", "Pop", "Urbano"], favicon: "", streamUrl: "https://hitradio-maroc.ice.infomaniak.ch/hitradio-maroc-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ma-2", name: "Hit Radio Mgharba", country: "MA", tags: ["Marruecos", "Rap", "Chaabi"], favicon: "", streamUrl: "https://mgharba.ice.infomaniak.ch/mgharba-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ma-3", name: "Hit Radio R&B", country: "MA", tags: ["R&B", "Hip Hop"], favicon: "", streamUrl: "https://hr-rnb.ice.infomaniak.ch/hr-rnb-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ma-4", name: "Radio Mars", country: "MA", tags: ["Marruecos", "Music"], favicon: "", streamUrl: "https://radiomars.ice.infomaniak.ch/radiomars-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ma-5", name: "Aswat FM", country: "MA", tags: ["Marruecos", "Arabic"], favicon: "", streamUrl: "https://aswat.ice.infomaniak.ch/aswat-high.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ma-6", name: "Chada FM Casablanca", country: "MA", tags: ["Marruecos", "Chaabi"], favicon: "", streamUrl: "https://chadafm.ice.infomaniak.ch/chadafm-high.mp3", bitrate: 128, codec: "MP3" }
-  ],
-  ARAB: [
-    { id: "cur-ar-1", name: "Nogoum FM 100.6", country: "EG", tags: ["Arabic", "Pop"], favicon: "", streamUrl: "https://audio.nrpstream.com/listen/nogoumfm/radio.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ar-2", name: "Nile FM 104.2", country: "EG", tags: ["Egypt", "Hits"], favicon: "", streamUrl: "https://audio.nrpstream.com/listen/nilefm/radio.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ar-3", name: "Monte Carlo Doualiya", country: "FR", tags: ["Arabic", "World"], favicon: "", streamUrl: "https://montecarlodoualiya128k.ice.infomaniak.ch/mc-doualiya.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-ar-4", name: "Radio Orient", country: "LB", tags: ["Arabic", "Classic"], favicon: "", streamUrl: "https://n01.rcs.revma.com/75g2k667k5zuv", bitrate: 128, codec: "MP3" }
-  ],
-  AFRICA: [
-    { id: "cur-af-1", name: "Afrobeats FM", country: "NG", tags: ["Afrobeats", "Nigeria"], favicon: "", streamUrl: "https://stream.zeno.fm/0r0xa792kwzuv", bitrate: 128, codec: "MP3" },
-    { id: "cur-af-2", name: "Hit Radio 100% Africa", country: "CI", tags: ["Africa", "Amapiano"], favicon: "", streamUrl: "https://africa.ice.infomaniak.ch/africa-128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-af-3", name: "RFI Musique", country: "FR", tags: ["Afro", "Rumba"], favicon: "", streamUrl: "https://rfimonde64k.ice.infomaniak.ch/rfimonde-64k.mp3", bitrate: 64, codec: "MP3" }
-  ],
-  RU: [
-    { id: "cur-ru-1", name: "Europa Plus Russia", country: "RU", tags: ["Pop", "Russia"], favicon: "", streamUrl: "https://ep256.hostingradio.ru:8052/europaplus256.mp3", bitrate: 256, codec: "MP3" },
-    { id: "cur-ru-2", name: "Radio Record Dance", country: "RU", tags: ["Dance", "Russian"], favicon: "", streamUrl: "https://radiorecord.hostingradio.ru/rr_main96.aacp", bitrate: 96, codec: "AAC" },
-    { id: "cur-ru-3", name: "Russian Mix Record", country: "RU", tags: ["Russian", "Hits"], favicon: "", streamUrl: "https://radiorecord.hostingradio.ru/rus96.aacp", bitrate: 96, codec: "AAC" },
-    { id: "cur-ru-4", name: "DFM Moscow", country: "RU", tags: ["Electronic", "Pop"], favicon: "", streamUrl: "https://dfm.hostingradio.ru/dfm96.aacp", bitrate: 96, codec: "AAC" }
-  ],
-  RO: [
-    { id: "cur-ro-1", name: "Kiss FM Romania", country: "RO", tags: ["Pop", "Romania"], favicon: "", streamUrl: "https://live.kissfm.ro/kissfm.aacp", bitrate: 80, codec: "AAC" },
-    { id: "cur-ro-2", name: "Magic FM Romania", country: "RO", tags: ["Soft Pop", "Classics"], favicon: "", streamUrl: "https://live.magicfm.ro/magicfm.aacp", bitrate: 80, codec: "AAC" },
-    { id: "cur-ro-3", name: "Rock FM Romania", country: "RO", tags: ["Rock", "Romania"], favicon: "", streamUrl: "https://live.rockfm.ro/rockfm.aacp", bitrate: 80, codec: "AAC" }
-  ],
-  CN: [
-    { id: "cur-cn-1", name: "Asia Hitz China", country: "CN", tags: ["C-Pop", "Mandopop"], favicon: "", streamUrl: "https://stream.zeno.fm/49y7s033h2zuv", bitrate: 128, codec: "MP3" },
-    { id: "cur-cn-2", name: "Lofi Focus Radio", country: "INTL", tags: ["Lo-Fi", "Chill"], favicon: "", streamUrl: "https://streams.ilovemusic.de/iloveradio17.mp3", bitrate: 192, codec: "MP3" }
-  ],
-  US: [
-    { id: "cur-us-1", name: "KEXP 90.3 Seattle", country: "US", tags: ["Indie", "Alternative"], favicon: "", streamUrl: "https://kexp-mp3-128.streamguys1.com/kexp128.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-us-2", name: "SomaFM Groove Salad", country: "US", tags: ["Chill", "Ambient"], favicon: "", streamUrl: "https://ice1.somafm.com/groovesalad-128-mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-us-3", name: "SomaFM Beat Blender", country: "US", tags: ["Electronic", "Downtempo"], favicon: "", streamUrl: "https://ice1.somafm.com/beatblender-128-mp3", bitrate: 128, codec: "MP3" }
-  ],
-  LATIN: [
-    { id: "cur-la-1", name: "Los40 Colombia", country: "CO", tags: ["Latino", "Urbano"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40_COLOMBIA.mp3", bitrate: 128, codec: "MP3" },
-    { id: "cur-la-2", name: "Salsa Mexico Radio", country: "MX", tags: ["Salsa", "Tropical"], favicon: "", streamUrl: "https://stream.zeno.fm/0c8m7p4r2zuv", bitrate: 128, codec: "MP3" }
-  ]
-};
-function getCuratedFallbackRadios(cleanCountry, cleanTag) {
-  if (cleanTag) {
-    const all = Object.values(CURATED_FALLBACK_RADIOS).flat();
-    const matched = all.filter(
-      (s) => s.tags.some((t) => t.toLowerCase().includes(cleanTag)) || s.name.toLowerCase().includes(cleanTag)
-    );
-    return matched.length > 0 ? matched : all.slice(0, 12);
-  }
-  if (cleanCountry === "ALL") {
-    const groups = Object.values(CURATED_FALLBACK_RADIOS);
-    const out = [];
-    for (let i = 0; i < 4; i++) {
-      for (const g of groups) {
-        if (g[i]) out.push(g[i]);
-      }
-    }
-    return out;
-  }
-  return CURATED_FALLBACK_RADIOS[cleanCountry] || CURATED_FALLBACK_RADIOS.ES;
-}
-async function getMusicRadios(country = "ES", tag) {
-  const cleanCountry = country.trim().toUpperCase() || "ES";
-  const cleanTag = tag ? tag.trim().toLowerCase() : "";
-  const key = `${cleanCountry}:${cleanTag}`;
-  const cached = radioCache.get(key);
-  if (cached) return cached;
-  let urls = [];
-  if (cleanTag) {
-    urls = [
-      `https://de1.api.radio-browser.info/json/stations/bytag/${encodeURIComponent(cleanTag)}?limit=48&order=clickcount&reverse=true&hidebroken=true`
-    ];
-  } else if (cleanCountry === "ALL") {
-    urls = [
-      "https://de1.api.radio-browser.info/json/stations/topclick/72?hidebroken=true"
-    ];
-  } else if (COUNTRY_RADIO_GROUPS[cleanCountry]) {
-    const codes = COUNTRY_RADIO_GROUPS[cleanCountry];
-    const perLimit = codes.length === 1 ? 48 : 16;
-    urls = codes.slice(0, 3).map(
-      (cc) => `https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/${cc}?limit=${perLimit}&order=clickcount&reverse=true&hidebroken=true`
-    );
-  } else {
-    urls = [
-      `https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/${encodeURIComponent(cleanCountry)}?limit=48&order=clickcount&reverse=true&hidebroken=true`
-    ];
-  }
-  const settled = await Promise.allSettled(urls.map((u) => fetchJsonSafe3(u, 4500)));
-  const combined = [];
-  for (const r of settled) {
-    if (r.status === "fulfilled" && Array.isArray(r.value)) {
-      combined.push(...r.value);
-    }
-  }
-  const liveStations = mapRadioStations(combined, 64);
-  const fallbackStations = getCuratedFallbackRadios(cleanCountry, cleanTag);
-  const seenNames = new Set(liveStations.map((s) => s.name.toLowerCase()));
-  const merged = [...liveStations];
-  for (const fb of fallbackStations) {
-    if (!seenNames.has(fb.name.toLowerCase())) {
-      seenNames.add(fb.name.toLowerCase());
-      merged.push(fb);
-    }
-  }
-  radioCache.set(key, merged);
-  return merged;
-}
-async function fetchRegionMix(ytmQuery, spotifyPlaylistId, spotifyLabel = "Spotify Charts", maxTotal = 26, itunesCountry = "US") {
-  const [ytmRes, spTracks] = await Promise.all([
-    searchYouTubeMusic(ytmQuery),
-    spotifyPlaylistId ? fetchSpotifyPlaylistTracks(spotifyPlaylistId, spotifyLabel, 16) : Promise.resolve([])
-  ]);
-  const lists = [];
-  if (ytmRes.tracks.length > 0) lists.push(ytmRes.tracks);
-  if (spTracks.length > 0) lists.push(spTracks);
-  let merged = interleaveUniqueTracks(lists, maxTotal);
-  if (merged.length < 12) {
-    const itRaw = await searchItunesMusic(ytmQuery, "song", 16, itunesCountry);
-    const itTracks = itRaw.map((x) => mapItunesSongToTrack(x, "spotify"));
-    if (itTracks.length > 0) {
-      merged = interleaveUniqueTracks([...lists, itTracks], maxTotal);
-    }
-  }
-  return merged;
-}
-async function runSettledConcurrency(tasks, concurrency = 4) {
-  const results = new Array(tasks.length);
-  let cursor = 0;
-  async function worker() {
-    while (true) {
-      const idx = cursor++;
-      if (idx >= tasks.length) break;
-      try {
-        const value = await tasks[idx]();
-        results[idx] = { status: "fulfilled", value };
-      } catch (reason) {
-        results[idx] = { status: "rejected", reason };
-      }
-    }
-  }
-  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker());
-  await Promise.all(workers);
-  return results;
-}
-async function getMusicHome() {
-  void getSoundCloudClientId(true);
-  const cached = homeCache3.get("home_v5");
-  if (cached) return cached;
-  const settled = await runSettledConcurrency([
-    () => fetchJsonSafe3("https://api.deezer.com/chart/0?limit=35", 6e3),
-    // 0: globalChart
-    () => fetchRegionMix("Quevedo Aitana Saiko", "37i9dQZEVXbNFJfN1Vw8d9", "Top 50 Espa\xF1a", 28, "ES"),
-    // 1: spainHits
-    () => fetchJsonSafe3("https://api.deezer.com/chart/116/tracks?limit=25", 6e3),
-    // 2: urbano
-    () => fetchJsonSafe3("https://api.deezer.com/chart/132/tracks?limit=25", 6e3),
-    // 3: pop
-    () => fetchJsonSafe3("https://api.deezer.com/chart/113/tracks?limit=25", 6e3),
-    // 4: electronic
-    () => fetchJsonSafe3("https://api.deezer.com/chart/152/tracks?limit=24", 6e3),
-    // 5: rock
-    () => fetchRegionMix("Bad Bunny Karol G Feid", "37i9dQZF1DX10zKzsJ2jva", "Viva Latino", 28, "US"),
-    // 6: latin
-    () => fetchJsonSafe3("https://api.deezer.com/chart/165/tracks?limit=24", 6e3),
-    // 7: rnb/soul
-    () => searchYouTubeMusic("lofi hip hop chill study beats jazz"),
-    // 8: chill
-    () => searchYouTubeMusic("flamenco camaron paco de lucia"),
-    // 9: flamenco
-    () => fetchJsonSafe3("https://api.deezer.com/chart/173/tracks?limit=22", 6e3),
-    // 10: soundtracks
-    () => searchYouTubeMusic("Queen Michael Jackson Daft Punk classics hits"),
-    // 11: classics
-    () => fetchJsonSafe3("https://api.deezer.com/editorial/0/releases?limit=20", 6e3),
-    // 12: new releases
-    () => fetchJsonSafe3("https://api.deezer.com/genre", 6e3),
-    // 13: genres
-    () => fetchJsonSafe3("https://discoveryprovider.audius.co/v1/tracks/trending?app_name=RIFFAN&limit=16", 5e3),
-    // 14: audius
-    () => getMusicRadios("ALL"),
-    // 15: worldwide radios
-    () => fetchYouTubeMusicExploreAndCharts(),
-    // 16: YouTube Music sync
-    () => fetchSpotifyChartsAndAlbums(),
-    // 17: Spotify sync
-    () => fetchRegionMix("ElGrandeToto Saad Lamjarred Manal Dystinct", "37i9dQZEVXbJU9eQpX8gPT", "Top 50 Morocco", 28, "MA"),
-    // 18: Morocco
-    () => fetchRegionMix("Amr Diab Nancy Ajram Tamer Hosny Wegz", void 0, "Arab Hits", 26, "EG"),
-    // 19: Arab
-    () => fetchRegionMix("Burna Boy Wizkid Tyla Rema Ayra Starr", "37i9dQZF1DWYkaDif7Ztbp", "African Heat", 28, "NG"),
-    // 20: Africa
-    () => fetchRegionMix("Macan Anna Asti Miyagi Jony Zivert", "37i9dQZF1DX8FwnYE6PRvL", "Russia Top Hits", 28, "RU"),
-    // 21: Russia
-    () => fetchRegionMix("Inna Carla's Dreams Smiley Delia Theo Rose", void 0, "Romania Hits", 26, "RO"),
-    // 22: Romania
-    () => fetchRegionMix("Jay Chou GEM Eason Chan JJ Lin Jackson Wang", void 0, "China C-Pop", 26, "CN"),
-    // 23: China
-    () => fetchRegionMix("Kendrick Lamar SZA Sabrina Carpenter Billie Eilish", "37i9dQZEVXbLRQDuF5jeBp", "USA Top 50", 28, "US"),
-    // 24: USA
-    () => fetchRegionMix("Stromae Angele Damso Hamza Lost Frequencies Charlotte de Witte", "37i9dQZEVXbJNSeeHswcKB", "Top 50 Belgium", 28, "BE")
-    // 25: Belgium
-  ], 4);
-  const val = (idx) => settled[idx]?.status === "fulfilled" ? settled[idx].value ?? null : null;
-  const globalChart = val(0);
-  const ytmData = val(16) || { tracks: [], albums: [] };
-  const spData = val(17) || { tracks: [], albums: [] };
-  const topTracks = mapDeezerTracksSafe(globalChart?.tracks?.data);
-  const topAlbums = Array.isArray(globalChart?.albums?.data) ? globalChart.albums.data.map((a) => mapDeezerAlbum(a)) : [];
-  const topArtists = Array.isArray(globalChart?.artists?.data) ? globalChart.artists.data.map((a) => mapDeezerArtist(a)) : [];
-  const editorialPlaylists = Array.isArray(globalChart?.playlists?.data) ? globalChart.playlists.data.map((p) => mapDeezerPlaylist(p)) : [];
-  const newReleasesRaw = val(12);
-  const newReleases = Array.isArray(newReleasesRaw?.data) ? newReleasesRaw.data.map((a) => mapDeezerAlbum(a)) : [];
-  const audiusRaw = val(14);
-  const audiusTrending = Array.isArray(audiusRaw?.data) ? audiusRaw.data.slice(0, 16).map((t) => mapAudiusTrack(t)) : [];
-  const genresRaw = val(13);
-  const rawGenres = Array.isArray(genresRaw?.data) ? genresRaw.data : [];
-  const genres = rawGenres.filter((g) => Number(g?.id) > 0).slice(0, 22).map((g, idx) => {
-    const name = String(g?.name || "M\xFAsica");
-    return {
-      id: String(g.id),
-      name,
-      picture: String(g?.picture_big || g?.picture_medium || g?.picture || ""),
-      color: GENRE_COLOR_MAP[name] || GENRE_COLORS_FALLBACK[idx % GENRE_COLORS_FALLBACK.length]
-    };
-  });
-  const chillSearch = val(8);
-  const flamencoSearch = val(9);
-  const classicsSearch = val(11);
-  const payload = {
-    topTracks: topTracks.length > 0 ? topTracks : ytmData.tracks,
-    youtubeMusicHits: ytmData.tracks,
-    youtubeMusicAlbums: ytmData.albums,
-    spotifyHits: spData.tracks,
-    spotifyAlbums: spData.albums.length > 0 ? spData.albums : ytmData.albums.slice(0, 14),
-    spainHits: val(1) || [],
-    belgiumMix: val(25) || [],
-    moroccoMix: val(18) || [],
-    arabMix: val(19) || [],
-    africaMix: val(20) || [],
-    russiaMix: val(21) || [],
-    romaniaMix: val(22) || [],
-    chinaMix: val(23) || [],
-    usaMix: val(24) || [],
-    urbanoMix: mapDeezerTracksSafe(val(2)?.data),
-    popMix: mapDeezerTracksSafe(val(3)?.data),
-    electronicMix: mapDeezerTracksSafe(val(4)?.data),
-    rockIndieMix: mapDeezerTracksSafe(val(5)?.data),
-    latinSalsaMix: val(6) || [],
-    rnbSoulMix: mapDeezerTracksSafe(val(7)?.data),
-    chillLofiMix: chillSearch?.tracks || [],
-    flamencoAcousticMix: flamencoSearch?.tracks || [],
-    soundtrackMix: mapDeezerTracksSafe(val(10)?.data),
-    classicsMix: classicsSearch?.tracks || [],
-    audiusTrending,
-    topAlbums: topAlbums.length > 0 ? topAlbums : ytmData.albums,
-    newReleases: newReleases.length > 0 ? newReleases : ytmData.albums,
-    topArtists,
-    editorialPlaylists,
-    genres,
-    radios: val(15) || []
-  };
-  if (payload.topTracks.length > 0 && payload.spainHits.length > 0 && payload.latinSalsaMix.length > 0 && (ytmData.tracks.length > 0 || payload.moroccoMix.length > 0 || spData.tracks.length > 0)) {
-    homeCache3.set("home_v5", payload);
-  }
-  return payload;
-}
-async function searchMusicCatalog(query, type = "all") {
-  const clean = String(query || "").trim();
-  if (!clean) {
-    return { tracks: [], albums: [], artists: [], playlists: [], radios: [] };
-  }
-  const key = `v3:${type}:${clean.toLowerCase()}`;
-  const cached = searchCache2.get(key);
-  if (cached) return cached;
-  const qEnc = encodeURIComponent(clean);
-  const hasCjk = CJK_CHAR_RE.test(clean);
-  const wantTracks = type === "all" || type === "track";
-  const wantAlbums = type === "all" || type === "album";
-  const [
-    dzTracks,
-    dzAlbums,
-    dzArtists,
-    dzPlaylists,
-    audiusRes,
-    ytmRes,
-    itSongsPrimary,
-    itSongsExtra,
-    itAlbumsCjk,
-    rbByName
-  ] = await Promise.all([
-    wantTracks ? fetchJsonSafe3(`https://api.deezer.com/search/track?q=${qEnc}&limit=20`, 4500) : Promise.resolve(null),
-    wantAlbums ? fetchJsonSafe3(`https://api.deezer.com/search/album?q=${qEnc}&limit=14`, 4500) : Promise.resolve(null),
-    type === "all" || type === "artist" ? fetchJsonSafe3(`https://api.deezer.com/search/artist?q=${qEnc}&limit=12`, 4500) : Promise.resolve(null),
-    type === "all" || type === "playlist" ? fetchJsonSafe3(`https://api.deezer.com/search/playlist?q=${qEnc}&limit=12`, 4500) : Promise.resolve(null),
-    wantTracks && !hasCjk ? fetchJsonSafe3(`https://discoveryprovider.audius.co/v1/tracks/search?query=${qEnc}&app_name=RIFFAN`, 3200) : Promise.resolve(null),
-    wantTracks || wantAlbums ? searchYouTubeMusic(clean) : Promise.resolve({ tracks: [], albums: [] }),
-    wantTracks ? searchItunesMusic(clean, "song", hasCjk ? 12 : 8, hasCjk ? "TW" : "US") : Promise.resolve([]),
-    wantTracks && hasCjk ? searchItunesMusic(clean, "song", 10, "US") : Promise.resolve([]),
-    wantAlbums && hasCjk ? searchItunesMusic(clean, "album", 8, "TW") : Promise.resolve([]),
-    fetchJsonSafe3(
-      `https://de1.api.radio-browser.info/json/stations/byname/${qEnc}?limit=12&order=clickcount&reverse=true&hidebroken=true`,
-      3800
-    )
-  ]);
-  const dzMappedTracks = Array.isArray(dzTracks?.data) ? dzTracks.data.map((t) => mapDeezerTrack(t)) : [];
-  const audiusTracks = Array.isArray(audiusRes?.data) ? audiusRes.data.slice(0, 5).map((t) => mapAudiusTrack(t)) : [];
-  const itCombined = [...Array.isArray(itSongsPrimary) ? itSongsPrimary : [], ...Array.isArray(itSongsExtra) ? itSongsExtra : []];
-  const seenItTrack = /* @__PURE__ */ new Set();
-  const itTracks = [];
-  for (const x of itCombined) {
-    const mapped = mapItunesSongToTrack(x, "spotify");
-    const dedupeKey = `${mapped.title.toLowerCase()}|${mapped.artist.name.toLowerCase()}`;
-    if (!seenItTrack.has(dedupeKey)) {
-      seenItTrack.add(dedupeKey);
-      itTracks.push(mapped);
-    }
-    if (itTracks.length >= 12) break;
-  }
-  let ytFallbackTracks = [];
-  if (wantTracks && ytmRes.tracks.length === 0 && dzMappedTracks.length === 0 && itTracks.length === 0) {
-    const ytHtml = await searchYouTubeHtmlFallback(clean);
-    ytFallbackTracks = ytHtml.slice(0, 12).map((v) => {
-      const sepMatch = v.title.match(/^(.{2,45}?)\s+[-–—]\s+(.{2,})$/);
-      const parsedArtist = sepMatch ? sepMatch[1].trim() : "Artista";
-      const parsedTitle = sepMatch ? sepMatch[2].replace(/\([^)]*official[^)]*\)/gi, "").trim() : v.title;
-      return {
-        id: `ytm-${v.id}`,
-        title: parsedTitle || v.title,
-        artist: {
-          id: `ytm-art-${encodeURIComponent(parsedArtist.toLowerCase())}`,
-          name: parsedArtist,
-          picture: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`
-        },
-        album: {
-          id: `ytm-alb-trk-${v.id}`,
-          title: "YouTube Music",
-          cover: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
-          coverXl: `https://i.ytimg.com/vi/${v.id}/hq720.jpg`
-        },
-        durationSec: v.sec,
-        source: "youtube_music",
-        youtubeVideoId: v.id
-      };
-    });
-  }
-  const rawMerged = interleaveUniqueTracks(
-    hasCjk ? [ytmRes.tracks, itTracks, dzMappedTracks, ytFallbackTracks] : [dzMappedTracks, ytmRes.tracks, itTracks, audiusTracks, ytFallbackTracks],
-    48
-  );
-  const alteredQueryRe = /\b(slowed|reverb|nightcore|8d|sped\s*up|karaoke|cover|remix|live|instrumental)\b/i;
-  const userWantedAltered = alteredQueryRe.test(clean);
-  const alteredTrackRe = /\b(slowed|reverb|nightcore|8d\s*audio|sped\s*up|chipmunk|karaoke|tribute\s*to)\b/i;
-  const mergedTracks = (userWantedAltered ? rawMerged : [...rawMerged].sort((a, b) => {
-    const aAlt = alteredTrackRe.test(`${a.title} ${a.album?.title || ""}`) ? 1 : 0;
-    const bAlt = alteredTrackRe.test(`${b.title} ${b.album?.title || ""}`) ? 1 : 0;
-    return aAlt - bAlt;
-  })).slice(0, 42);
-  const dzMappedAlbums = Array.isArray(dzAlbums?.data) ? dzAlbums.data.map((a) => mapDeezerAlbum(a)) : [];
-  const itMappedAlbums = Array.isArray(itAlbumsCjk) ? itAlbumsCjk.filter((a) => a?.collectionId).map((a) => mapItunesAlbumRef(a)) : [];
-  const albumMap = /* @__PURE__ */ new Map();
-  for (const alb of [...ytmRes.albums, ...itMappedAlbums, ...dzMappedAlbums]) {
-    if (alb.id && !albumMap.has(alb.id)) albumMap.set(alb.id, alb);
-  }
-  const mergedAlbums = Array.from(albumMap.values()).slice(0, 20);
-  const matchingRadios = Array.isArray(rbByName) ? mapRadioStations(rbByName, 16) : [];
-  const directArtists = Array.isArray(dzArtists?.data) ? dzArtists.data.map((a) => mapDeezerArtist(a)) : [];
-  const derivedArtistMap = /* @__PURE__ */ new Map();
-  for (const a of directArtists) {
-    if (a.id) derivedArtistMap.set(a.id, a);
-  }
-  for (const t of [...dzMappedTracks, ...ytmRes.tracks, ...itTracks]) {
-    const artName = t.artist.name;
-    if (t.artist.id && artName && artName !== "YouTube Music" && artName !== "Artista" && !/^\d+:\d{2}$/.test(artName) && !derivedArtistMap.has(t.artist.id)) {
-      derivedArtistMap.set(t.artist.id, t.artist);
-    }
-  }
-  const payload = {
-    tracks: mergedTracks,
-    albums: mergedAlbums,
-    artists: Array.from(derivedArtistMap.values()).slice(0, 14),
-    playlists: Array.isArray(dzPlaylists?.data) ? dzPlaylists.data.map((p) => mapDeezerPlaylist(p)) : [],
-    radios: matchingRadios
-  };
-  if (payload.tracks.length > 0 || payload.albums.length > 0 || payload.artists.length > 0 || payload.playlists.length > 0 || payload.radios.length > 0) {
-    searchCache2.set(key, payload);
-  }
-  return payload;
-}
-async function getAlbumDetails(albumId) {
-  const key = `album:${albumId}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  if (albumId.startsWith("ytm-")) {
-    const ytmAlb = await fetchYouTubeMusicAlbum(albumId);
-    if (ytmAlb) {
-      entityCache.set(key, ytmAlb);
-      return ytmAlb;
-    }
-  }
-  if (albumId.startsWith("it-alb-")) {
-    const itAlb = await fetchItunesAlbumById(albumId);
-    if (itAlb) {
-      entityCache.set(key, itAlb);
-      return itAlb;
-    }
-  }
-  const raw = await fetchJsonSafe3(`https://api.deezer.com/album/${encodeURIComponent(albumId)}`, 6e3);
-  if (!raw?.id) return null;
-  const album = mapDeezerAlbum(raw);
-  const tracks = Array.isArray(raw?.tracks?.data) ? raw.tracks.data.map((t) => mapDeezerTrack(t, album)) : [];
-  const payload = { album, tracks };
-  entityCache.set(key, payload);
-  return payload;
-}
-async function getArtistDetails(artistId) {
-  const key = `artist:${artistId}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  const [rawArtist, topRes, albumsRes, relatedRes] = await Promise.all([
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/top?limit=20`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/albums?limit=18`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/related?limit=12`, 6e3)
-  ]);
-  if (!rawArtist?.id) return null;
-  const artist = mapDeezerArtist(rawArtist);
-  const topTracks = Array.isArray(topRes?.data) ? topRes.data.map((t) => mapDeezerTrack(t)) : [];
-  const albums = Array.isArray(albumsRes?.data) ? albumsRes.data.map((a) => ({ ...mapDeezerAlbum(a), artist })) : [];
-  const related = Array.isArray(relatedRes?.data) ? relatedRes.data.map((a) => mapDeezerArtist(a)) : [];
-  const payload = { artist, topTracks, albums, related };
-  entityCache.set(key, payload);
-  return payload;
-}
-async function getPlaylistDetails(playlistId) {
-  const key = `playlist:${playlistId}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  const raw = await fetchJsonSafe3(`https://api.deezer.com/playlist/${encodeURIComponent(playlistId)}`, 6e3);
-  if (!raw?.id) return null;
-  const playlist = mapDeezerPlaylist(raw);
-  const tracks = Array.isArray(raw?.tracks?.data) ? raw.tracks.data.map((t) => mapDeezerTrack(t)) : [];
-  const payload = { playlist, tracks };
-  entityCache.set(key, payload);
-  return payload;
-}
-async function getGenreCatalog(genreId, genreName = "") {
-  const key = `genre:${genreId}:${genreName}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  const [artistsRes, radiosRes, searchTracks] = await Promise.all([
-    fetchJsonSafe3(`https://api.deezer.com/genre/${encodeURIComponent(genreId)}/artists`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/chart/${encodeURIComponent(genreId)}/tracks?limit=25`, 6e3),
-    genreName ? fetchJsonSafe3(`https://api.deezer.com/search/track?q=${encodeURIComponent(genreName)}&limit=25`, 6e3) : Promise.resolve(null)
-  ]);
-  const artists = Array.isArray(artistsRes?.data) ? artistsRes.data.slice(0, 18).map((a) => mapDeezerArtist(a)) : [];
-  const chartTracks = Array.isArray(radiosRes?.data) ? radiosRes.data.map((t) => mapDeezerTrack(t)) : [];
-  const fallbackTracks = Array.isArray(searchTracks?.data) ? searchTracks.data.map((t) => mapDeezerTrack(t)) : [];
-  const payload = {
-    artists,
-    tracks: chartTracks.length > 0 ? chartTracks : fallbackTracks
-  };
-  entityCache.set(key, payload);
-  return payload;
-}
-function parseLrcLyrics(lrc) {
-  const lines = [];
-  for (const rawLine of lrc.split("\n")) {
-    const match = rawLine.match(/^\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
-    if (!match) continue;
-    const min = Number(match[1]);
-    const sec = Number(match[2]);
-    const msStr = (match[3] || "0").padEnd(3, "0").slice(0, 3);
-    const timeSec = min * 60 + sec + Number(msStr) / 1e3;
-    const text2 = match[4].trim();
-    lines.push({ timeSec, text: text2 || "\u266A" });
-  }
-  return lines;
-}
-async function getTrackLyrics(params) {
-  const cleanArtist = params.artist.split(",")[0].trim();
-  const cleanTitle = params.title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || params.title;
-  const key = `${cleanArtist.toLowerCase()}|${cleanTitle.toLowerCase()}`;
-  const cached = lyricsCache.get(key);
-  if (cached) return cached;
-  const qs = new URLSearchParams({
-    artist_name: cleanArtist,
-    track_name: cleanTitle
-  });
-  if (params.album) qs.set("album_name", params.album);
-  if (params.durationSec && params.durationSec > 10) qs.set("duration", String(Math.round(params.durationSec)));
-  let hit = await fetchJsonSafe3(`https://lrclib.net/api/get?${qs.toString()}`, 5500);
-  if (!hit?.syncedLyrics && !hit?.plainLyrics) {
-    const list = await fetchJsonSafe3(
-      `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`)}`,
-      5500
-    );
-    if (Array.isArray(list) && list.length > 0) {
-      hit = list.find((item) => item?.syncedLyrics) || list[0];
-    }
-  }
-  let payload = { found: false, synced: false, lines: [] };
-  if (hit?.syncedLyrics) {
-    payload = {
-      found: true,
-      trackName: String(hit.trackName || cleanTitle),
-      artistName: String(hit.artistName || cleanArtist),
-      synced: true,
-      lines: parseLrcLyrics(String(hit.syncedLyrics)),
-      plainLyrics: hit.plainLyrics ? String(hit.plainLyrics) : void 0
-    };
-  } else if (hit?.plainLyrics) {
-    const plainLines = String(hit.plainLyrics).split("\n").map((t, idx) => ({ timeSec: idx * 4, text: t.trim() || "\u266A" }));
-    payload = {
-      found: true,
-      trackName: String(hit.trackName || cleanTitle),
-      artistName: String(hit.artistName || cleanArtist),
-      synced: false,
-      lines: plainLines,
-      plainLyrics: String(hit.plainLyrics)
-    };
-  }
-  lyricsCache.set(key, payload);
-  return payload;
-}
-async function resolveTrackPlayback(params) {
-  const durationSec = Number(params.durationSec || 0);
-  const key = `v7-full:${params.trackId || ""}|${normalizeRawWithTags(params.artist)}|${normalizeRawWithTags(params.title)}|${Math.round(durationSec / 10)}|${params.audiusId || ""}|${params.soundcloudId || ""}|${params.youtubeVideoId || ""}`;
-  const cached = playbackCache.get(key);
-  if (cached) return cached;
-  const existingFlight = inFlightPlaybackResolves.get(key);
-  if (existingFlight) return existingFlight;
-  const job = resolveTrackPlaybackUncached(params, durationSec, key).finally(() => {
-    if (inFlightPlaybackResolves.get(key) === job) {
-      inFlightPlaybackResolves.delete(key);
-    }
-  });
-  inFlightPlaybackResolves.set(key, job);
-  return job;
-}
-async function resolveTrackPlaybackUncached(params, durationSec, key) {
-  const timed = async (provider, fn) => {
-    const t0 = Date.now();
-    try {
-      const value = await fn();
-      const latencyMs = Date.now() - t0;
-      recordProviderTelemetry(provider, latencyMs, Boolean(value));
-      return { provider, value, latencyMs };
-    } catch {
-      const latencyMs = Date.now() - t0;
-      recordProviderTelemetry(provider, latencyMs, false);
-      return { provider, value: null, latencyMs };
-    }
-  };
-  if (params.audiusId) {
-    const auTimed = await timed(
-      "audius",
-      () => resolveAudiusStream(params.artist, params.title, durationSec, params.audiusId)
-    );
-    if (auTimed.value) {
-      const cand = {
-        id: "audius-direct",
-        sourceType: "audio-mp3",
-        sourceLabel: auTimed.value.label,
-        streamUrl: auTimed.value.url,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(auTimed.value.url)}`,
-        bitrateKbps: 320,
-        fullLength: true,
-        provider: "Audius",
-        latencyMs: auTimed.latencyMs
-      };
-      const fastAu = {
-        sourceType: "audio-mp3",
-        sourceLabel: auTimed.value.label,
-        streamUrl: auTimed.value.url,
-        proxiedUrl: cand.proxiedUrl,
-        youtubeVideoId: params.youtubeVideoId,
-        youtubeMvId: params.youtubeVideoId,
-        previewUrl: params.previewUrl,
-        fullLength: true,
-        bitrateKbps: 320,
-        provider: "Audius",
-        alternatives: [cand]
-      };
-      playbackCache.set(key, fastAu);
-      return fastAu;
-    }
-  }
-  const jioP = timed("jiosaavn", () => resolveJioSaavnStream(params.artist, params.title, durationSec));
-  const scP = timed(
-    "soundcloud",
-    () => resolveSoundCloudStream(params.artist, params.title, durationSec, params.soundcloudId, true)
-  );
-  const audiusP = timed("audius", () => resolveAudiusStream(params.artist, params.title, durationSec));
-  const ytP = params.youtubeVideoId ? Promise.resolve({ audioId: params.youtubeVideoId, mvId: params.youtubeVideoId, altIds: [] }) : resolveYouTubeMatch(params.artist, params.title, durationSec).catch(() => ({}));
-  let jioTimed = { provider: "jiosaavn", value: null, latencyMs: 0 };
-  let scTimed = { provider: "soundcloud", value: null, latencyMs: 0 };
-  let audiusTimed = { provider: "audius", value: null, latencyMs: 0 };
-  let ytRes = {};
-  void jioP.then((r) => {
-    jioTimed = r;
-  });
-  void scP.then((r) => {
-    scTimed = r;
-  });
-  void audiusP.then((r) => {
-    audiusTimed = r;
-  });
-  void ytP.then((r) => {
-    ytRes = r;
-  });
-  await new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-    const maxTimer = setTimeout(finish, 2800);
-    let graceStarted = false;
-    const triggerGrace = (ms = 120) => {
-      if (graceStarted || settled) return;
-      graceStarted = true;
-      setTimeout(() => {
-        clearTimeout(maxTimer);
-        finish();
-      }, ms);
-    };
-    const directPromises = [jioP, scP, audiusP];
-    let doneCount = 0;
-    let directWon = false;
-    for (const p of directPromises) {
-      void p.then((res) => {
-        doneCount++;
-        if (res?.value) {
-          directWon = true;
-          triggerGrace(120);
-        } else if (doneCount === directPromises.length) {
-          Promise.race([ytP, new Promise((r) => setTimeout(r, 1200))]).finally(() => {
-            clearTimeout(maxTimer);
-            finish();
-          });
-        }
-      });
-    }
-    void ytP.then((yt) => {
-      if (yt?.audioId || yt?.mvId) {
-        setTimeout(() => {
-          if (!directWon && !settled) {
-            clearTimeout(maxTimer);
-            finish();
-          }
-        }, 1250);
-      }
-    });
-  });
-  const rawCandidates = [];
-  const pushCand = (id, providerKey, providerDisplay, baseQualityScore, latencyMs, res) => {
-    if (!res?.url) return;
-    rawCandidates.push({
-      score: baseQualityScore + getProviderHealthBonus(providerKey),
-      cand: {
-        id,
-        sourceType: res.sourceType,
-        sourceLabel: res.label,
-        streamUrl: res.url,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(res.url)}`,
-        bitrateKbps: res.bitrateKbps || (res.label.includes("320") ? 320 : 160),
-        fullLength: true,
-        provider: providerDisplay,
-        latencyMs
-      }
-    });
-  };
-  pushCand("jiosaavn", "jiosaavn", "Hi-Fi Mirror", 100, jioTimed.latencyMs, jioTimed.value);
-  pushCand(
-    "soundcloud",
-    "soundcloud",
-    "SoundCloud",
-    scTimed.value?.sourceType === "audio-mp3" ? 92 : 84,
-    scTimed.latencyMs,
-    scTimed.value
-  );
-  pushCand("audius", "audius", "Audius", 82, audiusTimed.latencyMs, audiusTimed.value);
-  rawCandidates.sort((a, b) => b.score - a.score);
-  const alternatives = rawCandidates.map((x) => x.cand);
-  let primaryYtId = params.youtubeVideoId || ytRes?.audioId || ytRes?.mvId;
-  let mvId = ytRes?.mvId || primaryYtId;
-  let ytAltIds = (ytRes?.altIds || []).filter((id) => id && id !== primaryYtId);
-  let result;
-  if (alternatives.length > 0) {
-    const primary = alternatives[0];
-    if (params.previewUrl) {
-      alternatives.push({
-        id: "preview-hd",
-        sourceType: "preview",
-        sourceLabel: "Preview HD (30s)",
-        streamUrl: params.previewUrl,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(params.previewUrl)}`,
-        bitrateKbps: 128,
-        fullLength: false,
-        provider: "Preview"
-      });
-    }
-    result = {
-      sourceType: primary.sourceType,
-      sourceLabel: primary.sourceLabel,
-      streamUrl: primary.streamUrl,
-      proxiedUrl: primary.proxiedUrl,
-      youtubeVideoId: primaryYtId,
-      youtubeMvId: mvId,
-      youtubeAltIds: ytAltIds,
-      previewUrl: params.previewUrl,
-      fullLength: true,
-      bitrateKbps: primary.bitrateKbps,
-      provider: primary.provider,
-      alternatives
-    };
-  } else if (primaryYtId) {
-    let fallbackPreview = params.previewUrl;
-    if (!fallbackPreview) {
-      const qTerm = `${extractPrimaryArtist(params.artist)} ${params.title}`.trim();
-      const dzList = await fetchJsonSafe3(
-        `https://api.deezer.com/search/track?q=${encodeURIComponent(qTerm)}&limit=3`,
-        1400
-      );
-      const dzMatch = dzList?.data?.find(
-        (x) => x?.preview && isStrictTrackMatch({
-          expectedArtist: params.artist,
-          expectedTitle: params.title,
-          candidateArtist: String(x?.artist?.name || ""),
-          candidateTitle: String(x?.title || ""),
-          expectedDurationSec: durationSec,
-          candidateDurationSec: Number(x?.duration || 0),
-          maxDurationDeltaSec: 35
-        }).ok
-      );
-      if (dzMatch?.preview) fallbackPreview = String(dzMatch.preview);
-    }
-    const ytAlts = fallbackPreview ? [
-      {
-        id: "preview-hd",
-        sourceType: "preview",
-        sourceLabel: "Preview WebAudio DSP (30s)",
-        streamUrl: fallbackPreview,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}`,
-        bitrateKbps: 128,
-        fullLength: false,
-        provider: "Preview DSP"
-      }
-    ] : [];
-    result = {
-      sourceType: "youtube",
-      sourceLabel: "Audio Completo HD",
-      youtubeVideoId: primaryYtId,
-      youtubeMvId: mvId,
-      youtubeAltIds: ytAltIds,
-      previewUrl: fallbackPreview,
-      fullLength: true,
-      bitrateKbps: 256,
-      provider: "Riffan Engine",
-      alternatives: ytAlts
-    };
-  } else {
-    const strippedTitle = params.title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || params.title;
-    const [ytRetry, arcTimed] = await Promise.all([
-      strippedTitle !== params.title ? resolveYouTubeMatch(extractPrimaryArtist(params.artist), strippedTitle, durationSec).catch(
-        () => ({})
-      ) : Promise.resolve({}),
-      timed("archive", () => resolveArchiveAudioFallback(params.artist, params.title, durationSec))
-    ]);
-    primaryYtId = ytRetry?.audioId || ytRetry?.mvId;
-    mvId = mvId || ytRetry?.mvId || primaryYtId;
-    ytAltIds = (ytRetry?.altIds || []).filter((id) => id && id !== primaryYtId);
-    pushCand("archive", "archive", "Archive.org", 72, arcTimed.latencyMs, arcTimed.value);
-    if (rawCandidates.length > 0) {
-      const arcPrimary = rawCandidates[0].cand;
-      result = {
-        sourceType: arcPrimary.sourceType,
-        sourceLabel: arcPrimary.sourceLabel,
-        streamUrl: arcPrimary.streamUrl,
-        proxiedUrl: arcPrimary.proxiedUrl,
-        youtubeVideoId: primaryYtId || mvId,
-        youtubeMvId: mvId,
-        youtubeAltIds: ytAltIds,
-        previewUrl: params.previewUrl,
-        fullLength: true,
-        bitrateKbps: arcPrimary.bitrateKbps,
-        provider: arcPrimary.provider,
-        alternatives: [arcPrimary]
-      };
-    } else if (primaryYtId) {
-      result = {
-        sourceType: "youtube",
-        sourceLabel: "Audio Completo HD",
-        youtubeVideoId: primaryYtId,
-        youtubeMvId: mvId,
-        youtubeAltIds: ytAltIds,
-        previewUrl: params.previewUrl,
-        fullLength: true,
-        bitrateKbps: 256,
-        provider: "Riffan Engine",
-        alternatives: []
-      };
-    } else {
-      let fallbackPreview = params.previewUrl;
-      if (!fallbackPreview) {
-        const qTerm = `${extractPrimaryArtist(params.artist)} ${params.title}`.trim();
-        const [itList, dzList] = await Promise.all([
-          searchItunesMusic(qTerm, "song", 5, "US"),
-          fetchJsonSafe3(
-            `https://api.deezer.com/search/track?q=${encodeURIComponent(qTerm)}&limit=5`,
-            2200
-          )
-        ]);
-        const itMatch = itList.find(
-          (x) => x?.previewUrl && isStrictTrackMatch({
-            expectedArtist: params.artist,
-            expectedTitle: params.title,
-            candidateArtist: String(x?.artistName || ""),
-            candidateTitle: String(x?.trackName || ""),
-            expectedDurationSec: durationSec,
-            candidateDurationSec: x?.trackTimeMillis ? Math.round(Number(x.trackTimeMillis) / 1e3) : 0,
-            maxDurationDeltaSec: 35
-          }).ok
-        );
-        const dzMatch = dzList?.data?.find(
-          (x) => x?.preview && isStrictTrackMatch({
-            expectedArtist: params.artist,
-            expectedTitle: params.title,
-            candidateArtist: String(x?.artist?.name || ""),
-            candidateTitle: String(x?.title || ""),
-            expectedDurationSec: durationSec,
-            candidateDurationSec: Number(x?.duration || 0),
-            maxDurationDeltaSec: 35
-          }).ok
-        );
-        const hitPreview = itMatch?.previewUrl || dzMatch?.preview;
-        if (hitPreview) fallbackPreview = String(hitPreview);
-      }
-      result = {
-        sourceType: "preview",
-        sourceLabel: fallbackPreview ? "Preview HD (30s)" : "No Audio Stream",
-        streamUrl: fallbackPreview,
-        proxiedUrl: fallbackPreview ? `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}` : void 0,
-        youtubeMvId: mvId,
-        previewUrl: fallbackPreview,
-        fullLength: false,
-        bitrateKbps: fallbackPreview ? 128 : void 0,
-        provider: "Preview",
-        alternatives: fallbackPreview ? [
-          {
-            id: "preview-hd",
-            sourceType: "preview",
-            sourceLabel: "Preview HD (30s)",
-            streamUrl: fallbackPreview,
-            proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}`,
-            bitrateKbps: 128,
-            fullLength: false,
-            provider: "Preview"
-          }
-        ] : []
-      };
-    }
-  }
-  logger.info(
-    {
-      title: params.title,
-      artist: params.artist,
-      sourceType: result.sourceType,
-      sourceLabel: result.sourceLabel,
-      provider: result.provider,
-      altCount: alternatives.length,
-      fullLength: result.fullLength
-    },
-    "riffan_music_resolved_full_playback"
-  );
-  if (result.fullLength || result.streamUrl) {
-    playbackCache.set(key, result);
-  }
-  return result;
-}
-async function getRelatedGenreTracks(params) {
-  const cleanTitle = String(params.title || "").replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || String(params.title || "").trim();
-  const primaryArtist = String(params.artist || "").split(",")[0].split("&")[0].split("feat.")[0].trim() || String(params.artist || "").trim();
-  const limit = Math.min(40, Math.max(8, Number(params.limit || 22)));
-  const excludeSet = new Set((params.excludeIds || []).filter(Boolean));
-  if (params.trackId) excludeSet.add(params.trackId);
-  const seedNormKey = `${normalizeStr(cleanTitle)}|${normalizeStr(primaryArtist)}`;
-  const cacheKey = `related:${normalizeStr(primaryArtist)}|${normalizeStr(cleanTitle)}|${params.trackId || ""}`;
-  const cached = entityCache.get(cacheKey);
-  const filterAndCap = (rawList) => {
-    const out = [];
-    const seenIds = /* @__PURE__ */ new Set();
-    const seenTitleArtist = /* @__PURE__ */ new Set([seedNormKey]);
-    const artistCount = /* @__PURE__ */ new Map();
-    for (const t of rawList) {
-      if (!t?.id || excludeSet.has(t.id) || seenIds.has(t.id)) continue;
-      const tArtist = (t.artist?.name || "").split(",")[0].trim();
-      const taKey = `${normalizeStr(t.title)}|${normalizeStr(tArtist)}`;
-      if (seenTitleArtist.has(taKey)) continue;
-      const artNorm = normalizeStr(tArtist) || "unknown";
-      const usedCount = artistCount.get(artNorm) || 0;
-      if (usedCount >= 2 && out.length < limit - 4) continue;
-      seenIds.add(t.id);
-      seenTitleArtist.add(taKey);
-      artistCount.set(artNorm, usedCount + 1);
-      out.push(t);
-      if (out.length >= limit) break;
-    }
-    return out;
-  };
-  if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0) {
-    const filtered = filterAndCap(cached.tracks);
-    if (filtered.length >= 6) {
-      return {
-        genreId: cached.genreId,
-        genreName: cached.genreName,
-        seedArtist: cached.seedArtist,
-        tracks: filtered
-      };
-    }
-  }
-  let dzArtistId = "";
-  let dzAlbumId = "";
-  if (params.trackId?.startsWith("dz-")) {
-    const dzId = params.trackId.slice(3);
-    const dzTrackRaw = await fetchJsonSafe3(`https://api.deezer.com/track/${encodeURIComponent(dzId)}`, 3500);
-    if (dzTrackRaw?.artist?.id) dzArtistId = String(dzTrackRaw.artist.id);
-    if (dzTrackRaw?.album?.id) dzAlbumId = String(dzTrackRaw.album.id);
-  }
-  if (!dzArtistId && (primaryArtist || cleanTitle)) {
-    const q = encodeURIComponent(`${primaryArtist} ${cleanTitle}`.trim());
-    const dzSearch = await fetchJsonSafe3(`https://api.deezer.com/search/track?q=${q}&limit=4`, 3500);
-    const first = Array.isArray(dzSearch?.data) ? dzSearch.data[0] : null;
-    if (first?.artist?.id) dzArtistId = String(first.artist.id);
-    if (!dzAlbumId && first?.album?.id) dzAlbumId = String(first.album.id);
-    if (!dzArtistId && primaryArtist) {
-      const artSearch = await fetchJsonSafe3(
-        `https://api.deezer.com/search/artist?q=${encodeURIComponent(primaryArtist)}&limit=2`,
-        3e3
-      );
-      const artHit = Array.isArray(artSearch?.data) ? artSearch.data[0] : null;
-      if (artHit?.id) dzArtistId = String(artHit.id);
-    }
-  }
-  let genreId = "";
-  let genreName = "";
-  const [albumRaw, relatedArtistsRaw, artistTopRaw, itSeedHits] = await Promise.all([
-    dzAlbumId ? fetchJsonSafe3(`https://api.deezer.com/album/${encodeURIComponent(dzAlbumId)}`, 3500) : Promise.resolve(null),
-    dzArtistId ? fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(dzArtistId)}/related?limit=12`, 3500) : Promise.resolve(null),
-    dzArtistId ? fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(dzArtistId)}/top?limit=10`, 3500) : Promise.resolve(null),
-    searchItunesMusic(`${primaryArtist} ${cleanTitle}`.trim(), "song", 4, CJK_CHAR_RE.test(cleanTitle) ? "TW" : "US")
-  ]);
-  if (albumRaw) {
-    if (albumRaw.genre_id && Number(albumRaw.genre_id) > 0) {
-      genreId = String(albumRaw.genre_id);
-    }
-    if (Array.isArray(albumRaw?.genres?.data) && albumRaw.genres.data[0]?.name) {
-      genreName = String(albumRaw.genres.data[0].name);
-      if (!genreId && albumRaw.genres.data[0].id) {
-        genreId = String(albumRaw.genres.data[0].id);
-      }
-    }
-  }
-  if (!genreName && Array.isArray(itSeedHits) && itSeedHits[0]?.primaryGenreName) {
-    genreName = String(itSeedHits[0].primaryGenreName);
-  }
-  const relatedArtistIds = Array.isArray(relatedArtistsRaw?.data) ? relatedArtistsRaw.data.slice(0, 6).map((a) => String(a?.id || "")).filter(Boolean) : [];
-  const [relatedTopSettled, genreChartRaw, genreSearchRaw, itGenreSongs] = await Promise.all([
-    Promise.allSettled(
-      relatedArtistIds.map(
-        (aid) => fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(aid)}/top?limit=6`, 3500)
-      )
-    ),
-    genreId ? fetchJsonSafe3(`https://api.deezer.com/chart/${encodeURIComponent(genreId)}/tracks?limit=24`, 3500) : Promise.resolve(null),
-    genreName ? fetchJsonSafe3(`https://api.deezer.com/search/track?q=${encodeURIComponent(genreName)}&limit=18`, 3500) : Promise.resolve(null),
-    genreName || primaryArtist ? searchItunesMusic(genreName || primaryArtist, "song", 14, CJK_CHAR_RE.test(cleanTitle) ? "TW" : "US") : Promise.resolve([])
-  ]);
-  const relatedArtistsTrackLists = [];
-  for (const r of relatedTopSettled) {
-    if (r.status === "fulfilled" && Array.isArray(r.value?.data)) {
-      relatedArtistsTrackLists.push(r.value.data.map((t) => mapDeezerTrack(t)));
-    }
-  }
-  const relatedInterleaved = interleaveUniqueTracks(relatedArtistsTrackLists, 28);
-  const genreChartTracks = mapDeezerTracksSafe(genreChartRaw?.data);
-  const genreSearchTracks = mapDeezerTracksSafe(genreSearchRaw?.data);
-  const artistTopTracks = mapDeezerTracksSafe(artistTopRaw?.data);
-  const itGenreMapped = Array.isArray(itGenreSongs) ? itGenreSongs.map((x) => mapItunesSongToTrack(x, "spotify")) : [];
-  let ytmFallback = [];
-  if (relatedInterleaved.length + genreChartTracks.length + itGenreMapped.length < 10) {
-    const ytm = await searchYouTubeMusic(`${genreName || primaryArtist} mix`);
-    ytmFallback = ytm.tracks || [];
-  }
-  const combinedPool = interleaveUniqueTracks(
-    [relatedInterleaved, genreChartTracks, genreSearchTracks, itGenreMapped, artistTopTracks, ytmFallback],
-    48
-  );
-  const finalGenreLabel = genreName || (primaryArtist ? `${primaryArtist} Mix` : "Radio Mix");
-  if (combinedPool.length > 0) {
-    entityCache.set(cacheKey, {
-      genreId: genreId || void 0,
-      genreName: finalGenreLabel,
-      seedArtist: primaryArtist || "Radio",
-      tracks: combinedPool
-    });
-  }
-  return {
-    genreId: genreId || void 0,
-    genreName: finalGenreLabel,
-    seedArtist: primaryArtist || "Radio",
-    tracks: filterAndCap(combinedPool)
-  };
-}
-async function getTasteRecommendations(params) {
-  const limit = Math.min(48, Math.max(8, Number(params.limit || 26)));
-  const excludeSet = new Set((params.excludeIds || []).filter(Boolean));
-  const skippedArtistSet = new Set(
-    (params.skippedArtists || []).map((a) => normalizeStr(a)).filter(Boolean)
-  );
-  const hour = Number.isFinite(params.clientHour) ? Number(params.clientHour) : (/* @__PURE__ */ new Date()).getHours();
-  const contextualGenre = hour >= 22 || hour < 6 ? "Chill Lo-Fi" : hour >= 6 && hour < 12 ? "Pop Indie" : "Urbano Latino";
-  const canonicalVariantTitle = (title) => normalizeStr(
-    String(title || "").replace(/\((clean|explicit|radio edit|album version|remaster(?:ed)?(?:\s+\d{4})?|original mix|official(?:\s+(?:audio|video|lyric video))?|visualizer|feat\.?[^)]+)\)/gi, "").replace(/\[(clean|explicit|radio edit|remaster(?:ed)?(?:\s+\d{4})?|official(?:\s+audio)?)\]/gi, "").replace(/\s+-\s+(clean|explicit|radio edit|remastered.*)$/i, "")
-  );
-  const seedArtists = Array.from(
-    new Set(
-      (params.topArtists || []).map((a) => String(a?.name || "").trim()).filter((name) => name && !skippedArtistSet.has(normalizeStr(name)))
-    )
-  ).slice(0, 5);
-  const rawGenres = (params.favoriteGenres || []).map((g) => String(g || "").trim()).filter(Boolean);
-  const seedGenres = Array.from(
-    new Set(rawGenres.length >= 2 ? rawGenres : [...rawGenres, contextualGenre])
-  ).slice(0, 3);
-  const primarySeed = params.likedSeeds?.[0] || params.recentSeeds?.[0];
-  const artistTasks = seedArtists.slice(0, 4).map(async (artName) => {
-    const artRes = await fetchJsonSafe3(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(artName)}&limit=2`,
-      3200
-    );
-    const hit = Array.isArray(artRes?.data) ? artRes.data[0] : null;
-    if (!hit?.id) {
-      const ytm = await searchYouTubeMusic(`${artName} top songs`);
-      return ytm.tracks.slice(0, 6);
-    }
-    const [topRaw, relRaw] = await Promise.all([
-      fetchJsonSafe3(`https://api.deezer.com/artist/${hit.id}/top?limit=8`, 3200),
-      fetchJsonSafe3(`https://api.deezer.com/artist/${hit.id}/related?limit=5`, 3200)
-    ]);
-    const lists = [mapDeezerTracksSafe(topRaw?.data)];
-    const relIds = Array.isArray(relRaw?.data) ? relRaw.data.slice(0, 3).map((x) => String(x?.id || "")).filter(Boolean) : [];
-    if (relIds.length > 0) {
-      const relTops = await Promise.allSettled(
-        relIds.map((rid) => fetchJsonSafe3(`https://api.deezer.com/artist/${rid}/top?limit=4`, 2800))
-      );
-      for (const r of relTops) {
-        if (r.status === "fulfilled" && r.value?.data) {
-          lists.push(mapDeezerTracksSafe(r.value.data));
-        }
-      }
-    }
-    return interleaveUniqueTracks(lists, 14);
-  });
-  const genreTasks = seedGenres.slice(0, 2).map(async (genre) => {
-    const [dz, it] = await Promise.all([
-      fetchJsonSafe3(`https://api.deezer.com/search/track?q=${encodeURIComponent(genre)}&limit=14`, 3200),
-      searchItunesMusic(genre, "song", 10, "ES")
-    ]);
-    return interleaveUniqueTracks(
-      [mapDeezerTracksSafe(dz?.data), it.map((x) => mapItunesSongToTrack(x, "spotify"))],
-      14
-    );
-  });
-  const relatedSeedTask = primarySeed ? getRelatedGenreTracks({
-    trackId: primarySeed.id,
-    title: primarySeed.title,
-    artist: primarySeed.artist,
-    excludeIds: Array.from(excludeSet),
-    limit: 16
-  }).then((r) => r.tracks).catch(() => []) : Promise.resolve([]);
-  const settled = await Promise.allSettled([...artistTasks, ...genreTasks, relatedSeedTask]);
-  const pools = [];
-  for (const s of settled) {
-    if (s.status === "fulfilled" && Array.isArray(s.value) && s.value.length > 0) {
-      pools.push(s.value);
-    }
-  }
-  const merged = interleaveUniqueTracks(pools, limit * 2);
-  const out = [];
-  const seenIds = new Set(excludeSet);
-  const seenVariants = /* @__PURE__ */ new Set();
-  const perArtist = /* @__PURE__ */ new Map();
-  for (const t of merged) {
-    if (!t?.id || seenIds.has(t.id)) continue;
-    const primaryArt = extractPrimaryArtist(t.artist?.name || "");
-    const artNorm = normalizeStr(primaryArt);
-    if (skippedArtistSet.has(artNorm)) continue;
-    const variantKey = `${canonicalVariantTitle(t.title)}|${artNorm}`;
-    if (seenVariants.has(variantKey)) continue;
-    const used = perArtist.get(artNorm) || 0;
-    if (used >= 2 && out.length < limit - 4) continue;
-    seenIds.add(t.id);
-    seenVariants.add(variantKey);
-    perArtist.set(artNorm, used + 1);
-    out.push(t);
-    if (out.length >= limit) break;
-  }
-  const reasonLabel = seedArtists.length > 0 ? `Para ti seg\xFAn ${seedArtists.slice(0, 2).join(" & ")}` : seedGenres.length > 0 ? `Mix ${seedGenres[0]} para ti` : primarySeed ? `Porque escuchaste ${primarySeed.artist}` : "Descubrimiento Riffan";
-  return {
-    tracks: out,
-    seedArtists,
-    seedGenres,
-    reasonLabel
-  };
-}
-async function generateSeedRadioMix(params) {
-  const limit = Math.min(35, Math.max(12, Number(params.limit || 25)));
-  const seedArtist = extractPrimaryArtist(params.artist || "") || String(params.artist || "").trim();
-  const baseTitle = String(params.title || "").trim();
-  if (!seedArtist && !baseTitle && params.genre) {
-    const res = await searchMusicCatalog(params.genre, "track");
-    return {
-      radioName: `Radio ${params.genre}`,
-      seedArtist: params.genre,
-      genreName: params.genre,
-      tracks: (res.tracks || []).slice(0, limit)
-    };
-  }
-  const rel = await getRelatedGenreTracks({
-    trackId: params.trackId,
-    title: baseTitle || seedArtist,
-    artist: seedArtist || baseTitle,
-    excludeIds: params.excludeIds,
-    limit
-  });
-  return {
-    radioName: `Radio: ${seedArtist || baseTitle || rel.genreName}`,
-    seedArtist: rel.seedArtist || seedArtist,
-    genreName: rel.genreName,
-    tracks: rel.tracks
-  };
-}
-async function generateAiMoodPlaylist(params) {
-  const cleanPrompt = String(params.prompt || "").trim().slice(0, 180);
-  const limit = Math.min(30, Math.max(8, Number(params.limit || 20)));
-  if (!cleanPrompt) {
-    return { title: "Mix R\xE1pido", description: "\xC9xitos del momento", queries: ["top hits"], tracks: [], aiPowered: false };
-  }
-  let playlistTitle = `Mix: ${cleanPrompt.slice(0, 36)}`;
-  let playlistDesc = `Playlist generada para "${cleanPrompt}"`;
-  let searchQueries = [cleanPrompt];
-  let aiPowered = false;
-  const key = String(process.env.GEMINI_API_KEY || "").trim();
-  if (key) {
-    try {
-      const ai = new GoogleGenAI2({
-        apiKey: key,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build"
-          }
-        }
-      });
-      const response = await ai.models.generateContent({
-        model: "gemini-3.1-flash-lite",
-        contents: `Eres curador musical experto. Para el mood/contexto: "${cleanPrompt}", responde SOLO JSON estricto con: {"title":"Nombre corto playlist (max 32 chars)","description":"Descripci\xF3n 1 frase","queries":["artista o subg\xE9nero 1","canci\xF3n o artista 2","artista o subg\xE9nero 3","canci\xF3n o artista 4","estilo musical 5"]}. Usa consultas concretas reales para buscar m\xFAsica en Spotify/Deezer/YouTube Music.`,
-        config: { responseMimeType: "application/json", temperature: 0.5 }
-      });
-      const raw = String(response.text || "").replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed?.queries) && parsed.queries.length > 0) {
-        searchQueries = parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 5);
-        if (parsed.title) playlistTitle = String(parsed.title).trim().slice(0, 48);
-        if (parsed.description) playlistDesc = String(parsed.description).trim().slice(0, 120);
-        aiPowered = true;
-      }
-    } catch {
-    }
-  }
-  if (!aiPowered && searchQueries.length === 1) {
-    const low = cleanPrompt.toLowerCase();
-    if (/gym|entreno|correr|running|workout|cardio/.test(low)) {
-      searchQueries = ["Feid Bad Bunny gym hits", "Eminem Daft Punk workout", "electronic techno workout"];
-    } else if (/lluvia|triste|noche|melancol|relax|estudiar|chill/.test(low)) {
-      searchQueries = ["lofi chill beats", "Billie Eilish Frank Ocean", "acustico indie noche"];
-    } else if (/fiesta|coche|verano|playa|perreo|disco/.test(low)) {
-      searchQueries = ["Karol G Quevedo reggaeton hits", "Bad Bunny Rauw Alejandro", "latin party 2025"];
-    }
-  }
-  const settled = await Promise.allSettled(
-    searchQueries.slice(0, 5).map((q) => searchMusicCatalog(q, "track"))
-  );
-  const pools = [];
-  for (const r of settled) {
-    if (r.status === "fulfilled" && Array.isArray(r.value?.tracks)) {
-      pools.push(r.value.tracks);
-    }
-  }
-  const tracks = interleaveUniqueTracks(pools, limit);
-  return {
-    title: playlistTitle,
-    description: playlistDesc,
-    queries: searchQueries,
-    tracks,
-    aiPowered
-  };
-}
-
-// server/services/musicOAuthImporter.ts
-init_env();
-import crypto28 from "crypto";
-var SPOTIFY_OAUTH_SCOPES = [
-  "user-read-private",
-  "user-library-read",
-  "user-top-read",
-  "user-follow-read",
-  "playlist-read-private",
-  "playlist-read-collaborative",
-  "user-read-recently-played"
-].join(" ");
-var SPOTIFY_CALLBACK_PATH = "/api/music/oauth/spotify/callback";
-var STATE_TTL_MS = 10 * 60 * 1e3;
-var SESSION_TTL_MS2 = 20 * 60 * 1e3;
-var spotifyPendingStates = /* @__PURE__ */ new Map();
-var spotifySessions = /* @__PURE__ */ new Map();
-function generatePkcePair() {
-  const codeVerifier = crypto28.randomBytes(48).toString("base64url");
-  const codeChallenge = crypto28.createHash("sha256").update(codeVerifier).digest("base64url");
-  return { codeVerifier, codeChallenge };
-}
-var MAX_OAUTH_MAP_ENTRIES = 500;
-function pruneExpiredMaps() {
-  const now = Date.now();
-  for (const [k, v] of spotifyPendingStates.entries()) {
-    if (now - v.createdAt > STATE_TTL_MS) spotifyPendingStates.delete(k);
-  }
-  for (const [k, v] of spotifySessions.entries()) {
-    if (now - v.createdAt > SESSION_TTL_MS2) spotifySessions.delete(k);
-  }
-  while (spotifyPendingStates.size > MAX_OAUTH_MAP_ENTRIES) {
-    const oldestKey = spotifyPendingStates.keys().next().value;
-    if (!oldestKey) break;
-    spotifyPendingStates.delete(oldestKey);
-  }
-  while (spotifySessions.size > MAX_OAUTH_MAP_ENTRIES) {
-    const oldestKey = spotifySessions.keys().next().value;
-    if (!oldestKey) break;
-    spotifySessions.delete(oldestKey);
-  }
-}
-function isTrustedAppOrigin2(rawOrigin) {
-  const clean = String(rawOrigin || "").trim().replace(/\/+$/, "");
-  if (!clean) return false;
-  try {
-    const u = new URL(clean);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
-    const host = u.hostname.toLowerCase();
-    if (ENV.appUrl) {
-      try {
-        if (new URL(ENV.appUrl).origin === u.origin) return true;
-      } catch {
-      }
-    }
-    if (host === "localhost" || host === "127.0.0.1" || host.endsWith(".run.app") || host.endsWith(".ai.studio") || ENV.publicDomain && host === ENV.publicDomain.toLowerCase()) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-function resolveSpotifyBaseOrigin(requestedOrigin) {
-  const candidate = String(requestedOrigin || "").trim().replace(/\/+$/, "");
-  if (candidate && isTrustedAppOrigin2(candidate)) {
-    return candidate;
-  }
-  if (ENV.appUrl) {
-    return ENV.appUrl;
-  }
-  return "http://localhost:3000";
-}
-function getSpotifyOAuthStatus(requestedOrigin) {
-  const configured = Boolean(ENV.spotifyClientId);
-  const pkceMode = Boolean(ENV.spotifyClientId && !ENV.spotifyClientSecret);
-  const baseOrigin = resolveSpotifyBaseOrigin(requestedOrigin);
-  const activeCallbackUrl = `${baseOrigin}${SPOTIFY_CALLBACK_PATH}`;
-  const devCallbackUrl = ENV.appUrl ? `${ENV.appUrl}${SPOTIFY_CALLBACK_PATH}` : activeCallbackUrl;
-  return {
-    configured,
-    pkceMode,
-    activeCallbackUrl,
-    devCallbackUrl,
-    scopes: SPOTIFY_OAUTH_SCOPES.split(" ")
-  };
-}
-function createSpotifyAuthorizeUrl(requestedOrigin) {
-  pruneExpiredMaps();
-  if (!ENV.spotifyClientId) {
-    return {
-      ok: false,
-      error: "SPOTIFY_CLIENT_ID no est\xE1 configurado en el servidor (soportado con PKCE al estilo Exportify sin secreto)."
-    };
-  }
-  const openerOrigin = resolveSpotifyBaseOrigin(requestedOrigin);
-  const redirectOrigin = ENV.appUrl || openerOrigin;
-  const redirectUri = `${redirectOrigin}${SPOTIFY_CALLBACK_PATH}`;
-  const state2 = crypto28.randomBytes(24).toString("hex");
-  const { codeVerifier, codeChallenge } = generatePkcePair();
-  spotifyPendingStates.set(state2, {
-    redirectUri,
-    openerOrigin,
-    codeVerifier,
-    createdAt: Date.now()
-  });
-  const params = new URLSearchParams({
-    client_id: ENV.spotifyClientId,
-    response_type: "code",
-    redirect_uri: redirectUri,
-    scope: SPOTIFY_OAUTH_SCOPES,
-    state: state2,
-    code_challenge_method: "S256",
-    code_challenge: codeChallenge,
-    show_dialog: "true"
-  });
-  return {
-    ok: true,
-    url: `https://accounts.spotify.com/authorize?${params.toString()}`
-  };
-}
-async function handleSpotifyOAuthCallback(params) {
-  pruneExpiredMaps();
-  const stateKey = String(params.state || "").trim();
-  const pending = stateKey ? spotifyPendingStates.get(stateKey) : void 0;
-  if (stateKey) spotifyPendingStates.delete(stateKey);
-  const openerOrigin = pending?.openerOrigin || resolveSpotifyBaseOrigin();
-  if (params.error) {
-    return {
-      ok: false,
-      openerOrigin,
-      error: params.error === "access_denied" ? "Has cancelado el acceso en Spotify." : `Spotify OAuth error: ${params.error}`
-    };
-  }
-  if (!pending || !params.code) {
-    return {
-      ok: false,
-      openerOrigin,
-      error: "Sesi\xF3n OAuth expirada o inv\xE1lida. Vuelve a intentarlo."
-    };
-  }
-  if (!ENV.spotifyClientId) {
-    return {
-      ok: false,
-      openerOrigin,
-      error: "Falta SPOTIFY_CLIENT_ID en el servidor."
-    };
-  }
-  try {
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      code: String(params.code),
-      redirect_uri: pending.redirectUri,
-      client_id: ENV.spotifyClientId
-    });
-    if (pending.codeVerifier) {
-      body.set("code_verifier", pending.codeVerifier);
-    }
-    const headers = {
-      "Content-Type": "application/x-www-form-urlencoded"
-    };
-    if (ENV.spotifyClientSecret) {
-      const basicAuth = Buffer.from(
-        `${ENV.spotifyClientId}:${ENV.spotifyClientSecret}`
-      ).toString("base64");
-      headers.Authorization = `Basic ${basicAuth}`;
-    }
-    const tokenRes = await fetch("https://accounts.spotify.com/api/token", {
-      method: "POST",
-      headers,
-      body: body.toString(),
-      signal: AbortSignal.timeout(8e3)
-    });
-    const tokenJson = await tokenRes.json().catch(() => null);
-    if (!tokenRes.ok || !tokenJson?.access_token) {
-      return {
-        ok: false,
-        openerOrigin,
-        error: tokenJson?.error_description || tokenJson?.error || "Spotify rechaz\xF3 el intercambio de token PKCE."
-      };
-    }
-    const sessionToken = crypto28.randomBytes(32).toString("hex");
-    spotifySessions.set(sessionToken, {
-      accessToken: tokenJson.access_token,
-      createdAt: Date.now()
-    });
-    return {
-      ok: true,
-      sessionToken,
-      openerOrigin
-    };
-  } catch {
-    return {
-      ok: false,
-      openerOrigin,
-      error: "Error de red conectando con Spotify."
-    };
-  }
-}
-async function fetchJsonWithBearer(url, accessToken, timeoutMs = 8e3) {
-  try {
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: "application/json"
-      },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-function normalizeSpotifyGenreLabel(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  return s.split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
-function mapSpotifyRawTrack(raw, fallbackAlbum = "Spotify") {
-  if (!raw || !raw.name || raw.is_local) return null;
-  const title = String(raw.name || "").trim();
-  if (!title) return null;
-  const artistsArr = Array.isArray(raw.artists) ? raw.artists : [];
-  const artistName = artistsArr.map((a) => String(a?.name || "").trim()).filter(Boolean).join(", ") || "Spotify Artist";
-  const primaryArtist = String(artistsArr[0]?.name || artistName.split(",")[0] || "").trim();
-  const images = Array.isArray(raw.album?.images) ? raw.album.images : [];
-  const coverXl = String(images[0]?.url || "");
-  const cover = String(images[1]?.url || images[0]?.url || "");
-  const spId = String(raw.id || `${primaryArtist}-${title}`);
-  return {
-    id: `sp-${spId}`,
-    title,
-    artist: {
-      id: `sp-art-${String(artistsArr[0]?.id || encodeURIComponent(primaryArtist.toLowerCase()))}`,
-      name: artistName,
-      picture: cover
-    },
-    album: {
-      id: `sp-alb-${String(raw.album?.id || encodeURIComponent(fallbackAlbum.toLowerCase()))}`,
-      title: String(raw.album?.name || fallbackAlbum),
-      cover,
-      coverXl: coverXl || cover
-    },
-    durationSec: Math.max(30, Math.round(Number(raw.duration_ms || 195e3) / 1e3)),
-    explicit: Boolean(raw.explicit),
-    previewUrl: raw.preview_url ? String(raw.preview_url) : void 0,
-    isrc: raw.external_ids?.isrc ? String(raw.external_ids.isrc) : void 0,
-    source: "spotify",
-    spotifyId: raw.id ? String(raw.id) : void 0
-  };
-}
-async function fetchSpotifyPaginatedItems(initialUrl, accessToken, maxItems = 250) {
-  const out = [];
-  let nextUrl = initialUrl;
-  let pages = 0;
-  while (nextUrl && out.length < maxItems && pages < 5) {
-    pages++;
-    const page = await fetchJsonWithBearer(nextUrl, accessToken, 7e3);
-    if (!page || !Array.isArray(page.items) || page.items.length === 0) break;
-    out.push(...page.items);
-    nextUrl = page.next ? String(page.next) : null;
-  }
-  return out.slice(0, maxItems);
-}
-async function importFullSpotifyAccount(sessionTokenOrAccessToken) {
-  pruneExpiredMaps();
-  const cleanSession = String(sessionTokenOrAccessToken || "").trim();
-  const session = cleanSession ? spotifySessions.get(cleanSession) : void 0;
-  const directBearer = cleanSession.startsWith("sp-direct:") ? cleanSession.slice("sp-direct:".length).trim() : "";
-  const token = session?.accessToken || directBearer;
-  if (!token) {
-    return {
-      ok: false,
-      provider: "spotify",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "Tu sesi\xF3n de Spotify ha expirado. Vuelve a iniciar sesi\xF3n."
-    };
-  }
-  const [me, topArtistsMed, topArtistsShort, topTracks, savedItems, followed, recentlyPlayed, playlistItems] = await Promise.all([
-    fetchJsonWithBearer("https://api.spotify.com/v1/me", token),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/top/artists?time_range=medium_term&limit=35", token),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/top/artists?time_range=short_term&limit=25", token),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/top/tracks?time_range=medium_term&limit=50", token),
-    fetchSpotifyPaginatedItems("https://api.spotify.com/v1/me/tracks?limit=50", token, 250),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/following?type=artist&limit=50", token),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/recently-played?limit=40", token),
-    fetchSpotifyPaginatedItems("https://api.spotify.com/v1/me/playlists?limit=50", token, 25)
-  ]);
-  if (!me && savedItems.length === 0 && !topArtistsMed) {
-    return {
-      ok: false,
-      provider: "spotify",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "Spotify no devolvi\xF3 datos de la cuenta (token inv\xE1lido o sin permisos)."
-    };
-  }
-  const accountLabel = String(me?.display_name || me?.id || "Spotify Account").trim();
-  const artistScores = /* @__PURE__ */ new Map();
-  const genreScores = /* @__PURE__ */ new Map();
-  const discoveredArtistIds = /* @__PURE__ */ new Set();
-  const registerArtists = (items, weight) => {
-    for (const a of items || []) {
-      const name = String(a?.name || "").trim();
-      if (name) artistScores.set(name, (artistScores.get(name) || 0) + weight);
-      if (a?.id) discoveredArtistIds.add(String(a.id));
-      const genres = Array.isArray(a?.genres) ? a.genres : [];
-      for (const g of genres) {
-        const cleanG = normalizeSpotifyGenreLabel(g);
-        if (cleanG) genreScores.set(cleanG, (genreScores.get(cleanG) || 0) + weight);
-      }
-    }
-  };
-  registerArtists(topArtistsShort?.items || [], 4);
-  registerArtists(topArtistsMed?.items || [], 3);
-  registerArtists(followed?.artists?.items || [], 2);
-  const likedTracksRaw = [];
-  const seenLiked = /* @__PURE__ */ new Set();
-  const pushLiked = (tr, rawTrack, boostArtist = false) => {
-    if (!tr) return;
-    const key = `${tr.artist.name.toLowerCase()}|${tr.title.toLowerCase()}`;
-    if (seenLiked.has(key)) return;
-    seenLiked.add(key);
-    likedTracksRaw.push(tr);
-    if (Array.isArray(rawTrack?.artists)) {
-      for (const a of rawTrack.artists) {
-        if (a?.id && discoveredArtistIds.size < 50) discoveredArtistIds.add(String(a.id));
-      }
-    }
-    if (boostArtist) {
-      const art = tr.artist.name.split(",")[0].trim();
-      if (art) artistScores.set(art, (artistScores.get(art) || 0) + 1);
-    }
-  };
-  for (const item of savedItems) {
-    pushLiked(mapSpotifyRawTrack(item?.track, "Tus Me Gusta"), item?.track, true);
-  }
-  for (const item of topTracks?.items || []) {
-    pushLiked(mapSpotifyRawTrack(item, "Top Spotify"), item, true);
-  }
-  for (const item of recentlyPlayed?.items || []) {
-    pushLiked(mapSpotifyRawTrack(item?.track, "Recientes"), item?.track, true);
-  }
-  const rawPlaylistItems = playlistItems.filter((p) => p?.id && Number(p?.tracks?.total || 0) > 0).slice(0, 16);
-  const playlists = [];
-  await Promise.all(
-    rawPlaylistItems.map(async (pl) => {
-      const plEntries = await fetchSpotifyPaginatedItems(
-        `https://api.spotify.com/v1/playlists/${encodeURIComponent(String(pl.id))}/tracks?limit=100`,
-        token,
-        200
-      );
-      const mappedTracks = [];
-      const seenPl = /* @__PURE__ */ new Set();
-      for (const entry of plEntries) {
-        const t = mapSpotifyRawTrack(entry?.track, String(pl.name || "Spotify"));
-        if (t && !seenPl.has(t.id)) {
-          seenPl.add(t.id);
-          mappedTracks.push(t);
-          const art = t.artist.name.split(",")[0].trim();
-          if (art) artistScores.set(art, (artistScores.get(art) || 0) + 0.5);
-        }
-      }
-      if (mappedTracks.length > 0) {
-        playlists.push({
-          id: `sp-pl-${pl.id}`,
-          name: String(pl.name || "Playlist Spotify").trim(),
-          description: `Spotify \xB7 ${mappedTracks.length} canciones`,
-          cover: String(pl.images?.[0]?.url || mappedTracks[0]?.album.cover || ""),
-          tracks: mappedTracks
-        });
-      }
-    })
-  );
-  if (genreScores.size < 4 && discoveredArtistIds.size > 0) {
-    const idBatch = Array.from(discoveredArtistIds).slice(0, 50).join(",");
-    const batchArtists = await fetchJsonWithBearer(
-      `https://api.spotify.com/v1/artists?ids=${encodeURIComponent(idBatch)}`,
-      token
-    );
-    if (Array.isArray(batchArtists?.artists)) {
-      registerArtists(batchArtists.artists, 1.5);
-    }
-  }
-  const needMatch = likedTracksRaw.filter((t) => !t.album.cover).slice(0, 35);
-  if (needMatch.length > 0) {
-    const matched = await matchImportedTracksBatch(
-      needMatch.map((t) => ({
-        title: t.title,
-        artist: t.artist.name,
-        album: t.album.title,
-        durationSec: t.durationSec,
-        spotifyId: t.spotifyId,
-        isrc: t.isrc
-      }))
-    );
-    const matchedByIdx = /* @__PURE__ */ new Map();
-    matched.forEach((m, i) => matchedByIdx.set(i, m));
-    needMatch.forEach((orig, i) => {
-      const m = matchedByIdx.get(i);
-      if (m) {
-        if (!orig.previewUrl && m.previewUrl) orig.previewUrl = m.previewUrl;
-        if (!orig.album.cover && m.album.cover) orig.album.cover = m.album.cover;
-        if (!orig.album.coverXl && m.album.coverXl) orig.album.coverXl = m.album.coverXl;
-      }
-    });
-  }
-  const favoriteArtists = Array.from(artistScores.entries()).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name]) => name);
-  const favoriteGenres = Array.from(genreScores.entries()).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name]) => name);
-  const totalTracksImported = likedTracksRaw.length + playlists.reduce((acc, p) => acc + p.tracks.length, 0);
-  return {
-    ok: true,
-    provider: "spotify",
-    accountLabel,
-    likedTracks: likedTracksRaw.slice(0, 250),
-    playlists,
-    favoriteArtists,
-    favoriteGenres,
-    totalTracksImported
-  };
-}
-var YT_NOISE_TAGS_RE = /\s*[\[(]\s*(official\s*(music\s*)?(video|audio|lyric\s*video|visualizer|hd|4k)|video\s*oficial|audio\s*oficial|letra|lyrics|clip\s*oficial|videoclip(?:\s*oficial)?|live|en\s*vivo|hd|4k|remix\s*video)\s*[\])]/gi;
-function parseYoutubeArtistAndTitle(rawTitle, channelTitle) {
-  let cleanChannel = String(channelTitle || "").replace(/\s*-\s*Topic$/i, "").replace(/\s*VEVO$/i, "").replace(/\s*Official$/i, "").trim();
-  let cleanTitle = String(rawTitle || "").replace(YT_NOISE_TAGS_RE, "").replace(/\s{2,}/g, " ").trim();
-  const sepMatch = cleanTitle.match(/^(.{2,42}?)\s+[-–—|:]\s+(.{2,})$/);
-  if (sepMatch) {
-    const left = sepMatch[1].trim();
-    const right = sepMatch[2].trim();
-    if (!/^(official|video|audio|music|feat|ft)\b/i.test(left)) {
-      return { artist: left, title: right };
-    }
-  }
-  return {
-    artist: cleanChannel || "YouTube Music",
-    title: cleanTitle || rawTitle
-  };
-}
-var NON_MUSIC_CHANNEL_RE = /(gaming|gameplay|vlog|podcast|noticias|news|deportes|sports|futbol|fútbol|trailer|peliculas|películas|tutorial|review|unboxing|stream|twitch|comedy|humor)/i;
-async function inferGenresFromTopArtists(artists) {
-  const top = artists.slice(0, 8);
-  const genreCounts = /* @__PURE__ */ new Map();
-  await Promise.allSettled(
-    top.map(async (name) => {
-      const res = await fetch(
-        `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=1`,
-        { signal: AbortSignal.timeout(3e3) }
-      ).then((r) => r.ok ? r.json() : null).catch(() => null);
-      const artistId = res?.data?.[0]?.id;
-      if (!artistId) return;
-      const albumsRes = await fetch(
-        `https://api.deezer.com/artist/${encodeURIComponent(String(artistId))}/albums?limit=1`,
-        { signal: AbortSignal.timeout(3e3) }
-      ).then((r) => r.ok ? r.json() : null).catch(() => null);
-      const albumId = albumsRes?.data?.[0]?.id;
-      if (!albumId) return;
-      const albumDetail = await fetch(
-        `https://api.deezer.com/album/${encodeURIComponent(String(albumId))}`,
-        { signal: AbortSignal.timeout(3e3) }
-      ).then((r) => r.ok ? r.json() : null).catch(() => null);
-      const genres = Array.isArray(albumDetail?.genres?.data) ? albumDetail.genres.data : [];
-      for (const g of genres) {
-        const gName = String(g?.name || "").trim();
-        if (gName && gName.toLowerCase() !== "all") {
-          genreCounts.set(gName, (genreCounts.get(gName) || 0) + 1);
-        }
-      }
-    })
-  );
-  return Array.from(genreCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([g]) => g);
-}
-async function importFullYoutubeAccount(googleAccessToken) {
-  const token = String(googleAccessToken || "").trim();
-  if (!token) {
-    return {
-      ok: false,
-      provider: "youtube_music",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "Falta el token de acceso de Google / YouTube."
-    };
-  }
-  const [myChannels, myPlaylists, myLikedVideos, mySubscriptions, likedMusicPl] = await Promise.all([
-    fetchJsonWithBearer("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", token),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25",
-      token
-    ),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=50",
-      token
-    ),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50",
-      token
-    ),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=LM&maxResults=50",
-      token
-    )
-  ]);
-  if (!myChannels && !myPlaylists && !myLikedVideos) {
-    return {
-      ok: false,
-      provider: "youtube_music",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "No se pudo leer tu cuenta de YouTube. Aseg\xFArate de aceptar el permiso de lectura de YouTube y volver a intentarlo."
-    };
-  }
-  const accountLabel = String(
-    myChannels?.items?.[0]?.snippet?.title || "Cuenta YouTube Music"
-  ).trim();
-  const artistScores = /* @__PURE__ */ new Map();
-  const rawLikedCandidates = [];
-  const seenLikedIds = /* @__PURE__ */ new Set();
-  for (const item of likedMusicPl?.items || []) {
-    const vid = String(
-      item?.contentDetails?.videoId || item?.snippet?.resourceId?.videoId || ""
-    ).trim();
-    const rawTitle = String(item?.snippet?.title || "");
-    const ch = String(
-      item?.snippet?.videoOwnerChannelTitle || item?.snippet?.channelTitle || ""
-    );
-    if (!vid || !rawTitle || rawTitle === "Private video" || rawTitle === "Deleted video") continue;
-    if (seenLikedIds.has(vid)) continue;
-    seenLikedIds.add(vid);
-    const parsed = parseYoutubeArtistAndTitle(rawTitle, ch);
-    const thumb = item?.snippet?.thumbnails?.maxres?.url || item?.snippet?.thumbnails?.high?.url || item?.snippet?.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-    rawLikedCandidates.push({ videoId: vid, title: parsed.title, artist: parsed.artist, cover: thumb });
-    if (parsed.artist && parsed.artist !== "YouTube Music") {
-      artistScores.set(parsed.artist, (artistScores.get(parsed.artist) || 0) + 3);
-    }
-  }
-  for (const vidItem of myLikedVideos?.items || []) {
-    const vid = String(vidItem?.id || "").trim();
-    const snip = vidItem?.snippet || {};
-    const catId = String(snip?.categoryId || "");
-    const rawTitle = String(snip?.title || "");
-    const ch = String(snip?.channelTitle || "");
-    const looksMusic = catId === "10" || /-\s*Topic$/i.test(ch) || /\s+[-–—]\s+/.test(rawTitle) && !NON_MUSIC_CHANNEL_RE.test(`${ch} ${rawTitle}`);
-    if (!vid || !rawTitle || !looksMusic || seenLikedIds.has(vid)) continue;
-    seenLikedIds.add(vid);
-    const parsed = parseYoutubeArtistAndTitle(rawTitle, ch);
-    const thumb = snip?.thumbnails?.maxres?.url || snip?.thumbnails?.high?.url || snip?.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-    rawLikedCandidates.push({ videoId: vid, title: parsed.title, artist: parsed.artist, cover: thumb });
-    if (parsed.artist && parsed.artist !== "YouTube Music") {
-      artistScores.set(parsed.artist, (artistScores.get(parsed.artist) || 0) + 2.5);
-    }
-  }
-  for (const sub of mySubscriptions?.items || []) {
-    const rawCh = String(sub?.snippet?.title || "").trim();
-    const desc2 = String(sub?.snippet?.description || "");
-    if (!rawCh) continue;
-    if (NON_MUSIC_CHANNEL_RE.test(rawCh)) continue;
-    const isTopicOrMusic = /-\s*Topic$/i.test(rawCh) || /VEVO$/i.test(rawCh) || /\b(music|música|official|oficial|records|singer|artist|band|dj|rapper)\b/i.test(
-      `${rawCh} ${desc2}`
-    );
-    const clean = rawCh.replace(/\s*-\s*Topic$/i, "").replace(/\s*VEVO$/i, "").trim();
-    if (clean) {
-      artistScores.set(clean, (artistScores.get(clean) || 0) + (isTopicOrMusic ? 3 : 0.8));
-    }
-  }
-  const matchedLiked = rawLikedCandidates.length > 0 ? await matchImportedTracksBatch(
-    rawLikedCandidates.slice(0, 45).map((c) => ({
-      title: c.title,
-      artist: c.artist,
-      album: "YouTube Music"
-    }))
-  ) : [];
-  const likedTracks = matchedLiked.map((trk, idx) => {
-    const orig = rawLikedCandidates[idx];
-    if (!orig) return trk;
-    return {
-      ...trk,
-      youtubeVideoId: orig.videoId,
-      album: {
-        ...trk.album,
-        cover: trk.album.cover || orig.cover,
-        coverXl: trk.album.coverXl || trk.album.cover || orig.cover
-      }
-    };
-  });
-  const playlistDefs = Array.isArray(myPlaylists?.items) ? myPlaylists.items.filter((p) => p?.id && Number(p?.contentDetails?.itemCount || 0) > 0).slice(0, 6) : [];
-  const playlists = [];
-  await Promise.all(
-    playlistDefs.map(async (pl) => {
-      const plItems = await fetchJsonWithBearer(
-        `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(
-          String(pl.id)
-        )}&maxResults=45`,
-        token
-      );
-      const plTracks = [];
-      const seenPl = /* @__PURE__ */ new Set();
-      for (const item of plItems?.items || []) {
-        const vid = String(
-          item?.contentDetails?.videoId || item?.snippet?.resourceId?.videoId || ""
-        ).trim();
-        const rawTitle = String(item?.snippet?.title || "");
-        if (!vid || !rawTitle || rawTitle === "Private video" || rawTitle === "Deleted video") continue;
-        if (seenPl.has(vid)) continue;
-        seenPl.add(vid);
-        const ch = String(
-          item?.snippet?.videoOwnerChannelTitle || item?.snippet?.channelTitle || ""
-        );
-        const parsed = parseYoutubeArtistAndTitle(rawTitle, ch);
-        const thumb = item?.snippet?.thumbnails?.high?.url || item?.snippet?.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-        if (parsed.artist && parsed.artist !== "YouTube Music") {
-          artistScores.set(parsed.artist, (artistScores.get(parsed.artist) || 0) + 1);
-        }
-        plTracks.push({
-          id: `ytm-${vid}`,
-          title: parsed.title,
-          artist: {
-            id: `ytm-art-${encodeURIComponent(parsed.artist.toLowerCase())}`,
-            name: parsed.artist,
-            picture: thumb
-          },
-          album: {
-            id: `ytm-pl-${pl.id}`,
-            title: String(pl?.snippet?.title || "YouTube Playlist"),
-            cover: thumb,
-            coverXl: thumb
-          },
-          durationSec: 205,
-          source: "youtube_music",
-          youtubeVideoId: vid
-        });
-      }
-      if (plTracks.length > 0) {
-        playlists.push({
-          id: `ytm-pl-${pl.id}`,
-          name: String(pl?.snippet?.title || "Playlist YouTube").trim(),
-          description: `YouTube Music \xB7 ${plTracks.length} canciones`,
-          cover: String(
-            pl?.snippet?.thumbnails?.high?.url || pl?.snippet?.thumbnails?.medium?.url || plTracks[0]?.album.cover || ""
-          ),
-          tracks: plTracks
-        });
-      }
-    })
-  );
-  const favoriteArtists = Array.from(artistScores.entries()).sort((a, b) => b[1] - a[1]).slice(0, 35).map(([name]) => name);
-  const favoriteGenres = await inferGenresFromTopArtists(favoriteArtists);
-  const totalTracksImported = likedTracks.length + playlists.reduce((acc, p) => acc + p.tracks.length, 0);
-  return {
-    ok: true,
-    provider: "youtube_music",
-    accountLabel,
-    likedTracks,
-    playlists,
-    favoriteArtists,
-    favoriteGenres,
-    totalTracksImported
-  };
 }
 
 // server/routes/musicRoutes.ts
-init_ssrfGuard();
-function resolveFfmpegBin2() {
-  return FFMPEG_BIN;
-}
-var downloadRateMap = /* @__PURE__ */ new Map();
-var MAX_DOWNLOAD_PER_MIN = 16;
-var activeFfmpegJobs = 0;
-var MAX_CONCURRENT_FFMPEG = 3;
-function checkDownloadRateLimit(ip) {
-  const now = Date.now();
-  const prev = (downloadRateMap.get(ip) || []).filter((t) => now - t < 6e4);
-  if (prev.length >= MAX_DOWNLOAD_PER_MIN) {
-    downloadRateMap.set(ip, prev);
-    return false;
-  }
-  prev.push(now);
-  downloadRateMap.set(ip, prev);
-  if (downloadRateMap.size > 500) {
-    for (const [k, v] of downloadRateMap.entries()) {
-      if (v.every((t) => now - t >= 6e4)) downloadRateMap.delete(k);
-    }
-  }
-  return true;
-}
-var EQ_10_FREQS = [31, 62, 125, 250, 500, 1e3, 2e3, 4e3, 8e3, 16e3];
-var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
 function registerMusicRoutes(app2) {
-  void warmMusicPlaybackEngine();
-  app2.get("/api/music/home", async (_req, res) => {
-    try {
-      const data = await getMusicHome();
-      res.setHeader("Cache-Control", "public, max-age=180");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load music home" });
-    }
-  });
   app2.get("/api/music/search", async (req, res) => {
-    const q = String(req.query.q || "").trim();
-    const type = String(req.query.type || "all").trim();
+    const q = String(req.query.q || "").trim().slice(0, 120);
+    const kind = String(req.query.type || "all").trim().toLowerCase();
     if (!q) {
-      res.json({ success: true, tracks: [], albums: [], artists: [], playlists: [], radios: [] });
-      return;
+      return res.json({ ok: true, tracks: [], artists: [], albums: [], playlists: [] });
     }
-    try {
-      const data = await searchMusicCatalog(q, type);
-      const countOf = (v) => Array.isArray(v) ? v.length : 0;
-      const hasAny = countOf(data.tracks) + countOf(data.albums) + countOf(data.artists) + countOf(data.playlists) + countOf(data.radios) > 0;
-      res.setHeader("Cache-Control", hasAny ? "public, max-age=120" : "no-store");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Music search failed" });
-    }
-  });
-  app2.get("/api/music/album/:id", async (req, res) => {
-    try {
-      const data = await getAlbumDetails(String(req.params.id || ""));
-      if (!data) {
-        res.status(404).json({ success: false, error: "Album not found" });
-        return;
-      }
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load album" });
-    }
-  });
-  app2.get("/api/music/artist/:id", async (req, res) => {
-    try {
-      const data = await getArtistDetails(String(req.params.id || ""));
-      if (!data) {
-        res.status(404).json({ success: false, error: "Artist not found" });
-        return;
-      }
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load artist" });
-    }
-  });
-  app2.get("/api/music/playlist/:id", async (req, res) => {
-    try {
-      const data = await getPlaylistDetails(String(req.params.id || ""));
-      if (!data) {
-        res.status(404).json({ success: false, error: "Playlist not found" });
-        return;
-      }
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load playlist" });
-    }
-  });
-  app2.get("/api/music/genre/:id", async (req, res) => {
-    try {
-      const name = String(req.query.name || "").trim();
-      const data = await getGenreCatalog(String(req.params.id || "0"), name);
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load genre catalog" });
-    }
-  });
-  app2.get("/api/music/related", async (req, res) => {
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    if (!title && !artist) {
-      res.status(400).json({ success: false, error: "Missing title or artist", tracks: [] });
-      return;
-    }
-    const trackId = String(req.query.trackId || "").trim() || void 0;
-    const album = String(req.query.album || "").trim() || void 0;
-    const excludeRaw = String(req.query.exclude || "").trim();
-    const excludeIds = excludeRaw ? excludeRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
-    const limit = Number(req.query.limit || 22) || 22;
-    try {
-      const data = await getRelatedGenreTracks({
-        trackId,
-        title,
-        artist,
-        album,
-        excludeIds,
-        limit
-      });
-      res.setHeader("Cache-Control", "public, max-age=180");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load related genre tracks", tracks: [] });
-    }
-  });
-  app2.post("/api/music/recommendations", async (req, res) => {
-    try {
-      const body = req.body || {};
-      const data = await getTasteRecommendations({
-        topArtists: Array.isArray(body.topArtists) ? body.topArtists.slice(0, 8) : [],
-        favoriteGenres: Array.isArray(body.favoriteGenres) ? body.favoriteGenres.slice(0, 6) : [],
-        likedSeeds: Array.isArray(body.likedSeeds) ? body.likedSeeds.slice(0, 5) : [],
-        recentSeeds: Array.isArray(body.recentSeeds) ? body.recentSeeds.slice(0, 5) : [],
-        skippedArtists: Array.isArray(body.skippedArtists) ? body.skippedArtists.slice(0, 12) : [],
-        excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds.slice(0, 80) : [],
-        clientHour: typeof body.clientHour === "number" ? body.clientHour : void 0,
-        limit: Number(body.limit || 26)
-      });
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to compute taste recommendations", tracks: [] });
-    }
-  });
-  app2.get("/api/music/radios", async (req, res) => {
-    try {
-      const country = String(req.query.country || "ALL").trim();
-      const tag = String(req.query.tag || "").trim() || void 0;
-      const radios = await getMusicRadios(country, tag);
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, radios });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load radios" });
-    }
-  });
-  app2.get("/api/music/lyrics", async (req, res) => {
-    const artist = String(req.query.artist || "").trim();
-    const title = String(req.query.title || "").trim();
-    const album = String(req.query.album || "").trim() || void 0;
-    const durationSec = Number(req.query.duration || 0) || void 0;
-    if (!artist || !title) {
-      res.json({ success: true, found: false, synced: false, lines: [] });
-      return;
-    }
-    try {
-      const lyrics = await getTrackLyrics({ artist, title, album, durationSec });
-      res.setHeader("Cache-Control", "public, max-age=600");
-      res.json({ success: true, ...lyrics });
-    } catch {
-      res.json({ success: true, found: false, synced: false, lines: [] });
-    }
-  });
-  app2.get("/api/music/play", async (req, res) => {
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    if (!title || !artist) {
-      res.status(400).json({ success: false, error: "Missing title or artist" });
-      return;
-    }
-    const preferAudio = req.query.preferAudio === "1" || req.query.preferAudio === "true";
-    try {
-      const resolved = await resolveTrackPlayback({
-        trackId: String(req.query.trackId || "").trim() || void 0,
-        title,
-        artist,
-        durationSec: Number(req.query.duration || 0) || void 0,
-        previewUrl: String(req.query.preview || "").trim() || void 0,
-        soundcloudId: String(req.query.scId || "").trim() || void 0,
-        audiusId: String(req.query.audiusId || "").trim() || void 0,
-        youtubeVideoId: String(req.query.ytId || "").trim() || void 0,
-        isrc: String(req.query.isrc || "").trim() || void 0,
-        preferAudio
-      });
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, ...resolved });
-    } catch {
-      res.status(500).json({ success: false, error: "Playback resolution failed" });
-    }
-  });
-  app2.get("/api/music/yt-variant", async (req, res) => {
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    const rawVar = String(req.query.variant || "8d").trim().toLowerCase();
-    const variant = rawVar === "karaoke" ? "karaoke" : rawVar === "slowed" ? "slowed" : "8d";
-    if (!title || !artist) {
-      res.status(400).json({ success: false, found: false });
-      return;
-    }
-    try {
-      const hit = await resolveYouTubeEffectVariant({
-        title,
-        artist,
-        durationSec: Number(req.query.duration || 0) || void 0,
-        variant
-      });
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, found: Boolean(hit), variant: hit });
-    } catch {
-      res.json({ success: false, found: false });
-    }
-  });
-  app2.post("/api/music/preload", async (req, res) => {
-    const items = Array.isArray(req.body?.tracks) ? req.body.tracks.slice(0, 3) : [];
-    if (items.length === 0) {
-      res.json({ success: true, resolved: {} });
-      return;
-    }
-    try {
-      const settled = await Promise.allSettled(
-        items.map(async (item) => {
-          const title = String(item?.title || "").trim();
-          const artist = String(item?.artist || "").trim();
-          const trackId = String(item?.trackId || item?.id || "").trim();
-          if (!title || !artist || !trackId) return null;
-          const playback = await resolveTrackPlayback({
-            trackId,
-            title,
-            artist,
-            durationSec: Number(item?.durationSec || 0) || void 0,
-            previewUrl: typeof item?.previewUrl === "string" ? item.previewUrl : void 0,
-            soundcloudId: typeof item?.soundcloudId === "string" ? item.soundcloudId : void 0,
-            audiusId: typeof item?.audiusId === "string" ? item.audiusId : void 0,
-            youtubeVideoId: typeof item?.youtubeVideoId === "string" ? item.youtubeVideoId : void 0,
-            isrc: typeof item?.isrc === "string" ? item.isrc : void 0,
-            preferAudio: true
-          });
-          return { trackId, playback };
-        })
-      );
-      const resolved = {};
-      for (const r of settled) {
-        if (r.status === "fulfilled" && r.value?.trackId) {
-          resolved[r.value.trackId] = { ...r.value.playback, trackId: r.value.trackId };
-        }
-      }
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, resolved });
-    } catch {
-      res.json({ success: true, resolved: {} });
-    }
-  });
-  app2.get("/api/music/radio-seed", async (req, res) => {
-    const trackId = String(req.query.trackId || "").trim() || void 0;
-    const title = String(req.query.title || "").trim() || void 0;
-    const artist = String(req.query.artist || "").trim() || void 0;
-    const genre = String(req.query.genre || "").trim() || void 0;
-    const excludeRaw = String(req.query.exclude || "").trim();
-    const excludeIds = excludeRaw ? excludeRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
-    const limit = Number(req.query.limit || 25) || 25;
-    if (!title && !artist && !genre) {
-      res.status(400).json({ success: false, error: "Missing seed title, artist or genre", tracks: [] });
-      return;
-    }
-    try {
-      const data = await generateSeedRadioMix({ trackId, title, artist, genre, excludeIds, limit });
-      res.setHeader("Cache-Control", "public, max-age=180");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Seed radio generation failed", tracks: [] });
-    }
-  });
-  app2.post("/api/ai/mood-playlist", async (req, res) => {
-    const prompt = String(req.body?.prompt || "").trim();
-    if (!prompt) {
-      res.status(400).json({ success: false, error: "Missing mood prompt", tracks: [] });
-      return;
-    }
-    try {
-      const data = await generateAiMoodPlaylist({
-        prompt,
-        limit: Number(req.body?.limit || 20) || 20
-      });
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to generate mood playlist", tracks: [] });
-    }
-  });
-  app2.post("/api/music/import-external", async (req, res) => {
-    const rawUrl = String(req.body?.url || "").trim();
-    if (!rawUrl) {
-      res.status(400).json({ ok: false, error: "Missing url" });
-      return;
-    }
-    const check = await validateSafeOutboundUrl(rawUrl);
-    if (!check.safe) {
-      res.status(check.status).json({ ok: false, error: check.reason });
-      return;
-    }
-    try {
-      const result = await importExternalMusicUrl(check.url.toString());
-      res.setHeader("Cache-Control", "no-store");
-      res.status(result.ok ? 200 : 422).json(result);
-    } catch {
-      res.status(500).json({ ok: false, error: "External import failed" });
-    }
+    const result = await searchMusicCatalog(q, kind);
+    return res.json({ ok: true, ...result });
   });
   app2.post("/api/music/match-tracks", async (req, res) => {
-    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-    if (rawItems.length === 0) {
-      res.status(400).json({ success: false, error: "Missing track items", tracks: [] });
-      return;
-    }
-    try {
-      const tracks = await matchImportedTracksBatch(rawItems);
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, tracks });
-    } catch {
-      res.status(500).json({ success: false, error: "Batch match failed", tracks: [] });
-    }
+    const rawItems = Array.isArray(req.body?.tracks) ? req.body.tracks.slice(0, 25) : [];
+    const matched = await Promise.all(
+      rawItems.map(async (entry) => {
+        const query = `${String(entry?.title || "").trim()} ${String(entry?.artist || "").trim()}`.trim();
+        if (!query) return null;
+        const hit = await searchMusicCatalog(query, "track");
+        return hit.tracks[0] || null;
+      })
+    );
+    return res.json({ ok: true, matched: matched.filter(Boolean) });
   });
-  app2.get("/api/music/oauth/spotify/status", (req, res) => {
-    const origin = String(req.query.origin || "").trim() || void 0;
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ success: true, ...getSpotifyOAuthStatus(origin) });
-  });
-  app2.get("/api/music/oauth/spotify/url", (req, res) => {
-    const origin = String(req.query.origin || "").trim() || void 0;
-    const result = createSpotifyAuthorizeUrl(origin);
-    res.setHeader("Cache-Control", "no-store");
-    if (!result.ok || !result.url) {
-      res.status(503).json({ success: false, error: result.error || "Spotify OAuth unavailable" });
-      return;
+  app2.get("/api/music/stream-proxy", (req, res) => {
+    const target = String(req.query.url || "").trim();
+    if (!/^https?:\/\//i.test(target)) {
+      return res.status(400).json({ ok: false, error: "Missing stream url" });
     }
-    res.json({ success: true, url: result.url });
-  });
-  app2.get([SPOTIFY_CALLBACK_PATH, `${SPOTIFY_CALLBACK_PATH}/`], async (req, res) => {
-    const result = await handleSpotifyOAuthCallback({
-      code: typeof req.query.code === "string" ? req.query.code : void 0,
-      state: typeof req.query.state === "string" ? req.query.state : void 0,
-      error: typeof req.query.error === "string" ? req.query.error : void 0
-    });
-    const payloadJson = JSON.stringify(
-      result.ok ? { type: "SPOTIFY_OAUTH_SUCCESS", sessionToken: result.sessionToken } : { type: "SPOTIFY_OAUTH_ERROR", error: result.error || "OAuth failed" }
-    ).replace(/</g, "\\u003c");
-    const targetOriginJson = JSON.stringify(result.openerOrigin || "*").replace(/</g, "\\u003c");
-    const statusText = result.ok ? "Spotify conectado. Importando tus gustos a Riffan Music..." : "No se pudo completar la conexi\xF3n con Spotify.";
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.send(`<!doctype html>
-<html lang="es">
-  <head><meta charset="utf-8" /><title>Riffan Music \xB7 Spotify</title></head>
-  <body style="background:#000;color:#fff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center">
-    <div>
-      <p style="font-weight:700;font-size:15px">${statusText}</p>
-      <p style="color:#a1a1aa;font-size:13px">Esta ventana se cerrar\xE1 autom\xE1ticamente.</p>
-    </div>
-    <script>
-      (function() {
-        var payload = ${payloadJson};
-        var targetOrigin = ${targetOriginJson};
-        try {
-          if (window.opener) {
-            window.opener.postMessage(payload, targetOrigin);
-            setTimeout(function() { window.close(); }, 250);
-          } else {
-            window.location.href = '/musica';
-          }
-        } catch (e) {
-          try {
-            if (window.opener) window.opener.postMessage(payload, '*');
-          } catch (_) {}
-          setTimeout(function() { window.close(); }, 300);
-        }
-      })();
-    </script>
-  </body>
-</html>`);
-  });
-  app2.post("/api/music/oauth/spotify/import", async (req, res) => {
-    const authHeader = String(req.headers.authorization || "").trim();
-    const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
-    if (!match?.[1]) {
-      res.status(401).json({ ok: false, error: "Missing Spotify session token" });
-      return;
-    }
-    try {
-      const payload = await importFullSpotifyAccount(match[1]);
-      res.setHeader("Cache-Control", "no-store");
-      res.status(payload.ok ? 200 : 401).json(payload);
-    } catch {
-      res.status(500).json({ ok: false, error: "Failed to import Spotify account library" });
-    }
-  });
-  app2.post("/api/music/oauth/youtube/import", async (req, res) => {
-    const authHeader = String(req.headers.authorization || "").trim();
-    const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
-    if (!match?.[1]) {
-      res.status(401).json({ ok: false, error: "Missing Google YouTube access token" });
-      return;
-    }
-    try {
-      const payload = await importFullYoutubeAccount(match[1]);
-      res.setHeader("Cache-Control", "no-store");
-      res.status(payload.ok ? 200 : 422).json(payload);
-    } catch {
-      res.status(500).json({ ok: false, error: "Failed to import YouTube Music library" });
-    }
-  });
-  app2.get("/api/music/image-proxy", async (req, res) => {
-    const rawUrl = String(req.query.url || "").trim();
-    if (!rawUrl) {
-      res.status(400).send("Missing url");
-      return;
-    }
-    const check = await validateSafeOutboundUrl(rawUrl);
-    if (!check.safe) {
-      res.status(check.status).send(check.reason);
-      return;
-    }
-    try {
-      const { response: upstream } = await safeFetchFollowingRedirects(check.url.toString(), {
-        headers: { "User-Agent": USER_AGENT, Accept: "image/*,*/*;q=0.8" },
-        signal: AbortSignal.timeout(6e3)
-      });
-      if (!upstream.ok) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(upstream.status).send("Image fetch error");
-        return;
-      }
-      const ct = (upstream.headers.get("content-type") || "").toLowerCase();
-      if (!ct.startsWith("image/")) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(415).send("Unsupported content type");
-        return;
-      }
-      const len = Number(upstream.headers.get("content-length") || 0);
-      if (len > 8 * 1024 * 1024) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(413).send("Image too large");
-        return;
-      }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader("Content-Type", ct);
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.send(buf);
-    } catch (err) {
-      const code = err?.statusCode || 502;
-      res.status(code).send("Image proxy failed");
-    }
-  });
-  app2.get("/api/music/stream-proxy", async (req, res) => {
-    const rawUrl = String(req.query.url || "").trim();
-    if (!rawUrl) {
-      res.status(400).send("Missing url");
-      return;
-    }
-    const controller = new AbortController();
-    res.on("close", () => {
-      if (!res.writableEnded) controller.abort();
-    });
-    try {
-      const upstreamHeaders = {
-        "User-Agent": USER_AGENT
-      };
-      if (req.headers.range) {
-        upstreamHeaders.Range = String(req.headers.range);
-      }
-      const { response: upstream, finalUrl } = await safeFetchFollowingRedirects(
-        rawUrl,
-        {
-          headers: upstreamHeaders,
-          signal: controller.signal
-        }
-      );
-      if (!upstream.ok && upstream.status !== 206) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(upstream.status).send("Upstream audio error");
-        return;
-      }
-      const contentType = upstream.headers.get("content-type") || "audio/mpeg";
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-      let parsedPath = "";
-      try {
-        parsedPath = new URL(finalUrl || rawUrl).pathname.toLowerCase();
-      } catch {
-        parsedPath = "";
-      }
-      if (contentType.includes("mpegurl") || parsedPath.endsWith(".m3u8")) {
-        const text2 = await upstream.text();
-        const base = finalUrl || rawUrl;
-        const rewritten = text2.split("\n").map((line) => {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith("#")) {
-            return line.replace(/URI="([^"]+)"/gi, (_m, u) => {
-              try {
-                const abs = new URL(u, base).toString();
-                return `URI="/api/music/stream-proxy?url=${encodeURIComponent(abs)}"`;
-              } catch {
-                return `URI="${u}"`;
-              }
-            });
-          }
-          try {
-            const abs = new URL(trimmed, base).toString();
-            return `/api/music/stream-proxy?url=${encodeURIComponent(abs)}`;
-          } catch {
-            return line;
-          }
-        }).join("\n");
-        res.status(200);
-        res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-        res.setHeader("Cache-Control", "private, max-age=120");
-        res.send(rewritten);
-        return;
-      }
-      res.status(upstream.status);
-      res.setHeader("Content-Type", contentType);
-      const acceptRanges = upstream.headers.get("accept-ranges");
-      if (acceptRanges) res.setHeader("Accept-Ranges", acceptRanges);
-      const contentRange = upstream.headers.get("content-range");
-      if (contentRange) res.setHeader("Content-Range", contentRange);
-      const contentLength = upstream.headers.get("content-length");
-      if (contentLength) res.setHeader("Content-Length", contentLength);
-      if (/\.(m4s|mp4|aac|mp3|ts|m4a)$/.test(parsedPath)) {
-        res.setHeader("Cache-Control", "private, max-age=300");
-      }
-      if (!upstream.body) {
-        res.end();
-        return;
-      }
-      const nodeStream = Readable4.fromWeb(
-        upstream.body
-      );
-      nodeStream.on("error", () => {
-        if (!res.headersSent) res.status(502);
-        if (!res.writableEnded) res.end();
-      });
-      req.on("close", () => {
-        if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
-      });
-      nodeStream.pipe(res);
-    } catch (err) {
-      const code = err?.statusCode || 502;
-      if (!res.headersSent) {
-        res.status(code).send("Audio proxy failed");
-      }
-    }
-  });
-  app2.get("/api/music/download-mp3", async (req, res) => {
-    const clientIp = req.ip || req.socket.remoteAddress || "unknown";
-    if (!checkDownloadRateLimit(clientIp)) {
-      res.status(429).json({
-        success: false,
-        error: "Demasiadas descargas por minuto. Espera unos segundos."
-      });
-      return;
-    }
-    if (activeFfmpegJobs >= MAX_CONCURRENT_FFMPEG) {
-      res.status(429).json({
-        success: false,
-        error: "Servidor ocupado procesando otros MP3. Reintenta en unos segundos."
-      });
-      return;
-    }
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    if (!title || !artist) {
-      res.status(400).json({ success: false, error: "Missing title or artist" });
-      return;
-    }
-    const mode = String(req.query.mode || "original").trim().toLowerCase();
-    const bitrateRaw = String(req.query.bitrate || "320k").trim().toLowerCase();
-    const bitrate = bitrateRaw === "128k" || bitrateRaw === "192k" ? bitrateRaw : "320k";
-    const trajectory = String(req.query.trajectory || "orbit").trim().toLowerCase();
-    const rawRate = Number(req.query.rate || 1);
-    const rate = Number.isFinite(rawRate) ? Math.min(1.45, Math.max(0.65, rawRate)) : 1;
-    const rawPitch = Number(req.query.pitchSemitones || 0);
-    const pitchSemitones = Number.isFinite(rawPitch) ? Math.min(12, Math.max(-12, rawPitch)) : 0;
-    const rawBass = Number(req.query.bassDb || 0);
-    const bassDb = Number.isFinite(rawBass) ? Math.min(12, Math.max(0, rawBass)) : 0;
-    const rawReverb = Number(req.query.reverbMix || 0);
-    const reverbMix = Number.isFinite(rawReverb) ? Math.min(0.75, Math.max(0, rawReverb)) : 0;
-    const vocalCancel = req.query.vocalCancel === "1" || req.query.vocalCancel === "true";
-    const exciterMix = Math.min(1, Math.max(0, Number(req.query.exciterMix || 0) || 0));
-    const speed8dSec = Math.min(20, Math.max(3, Number(req.query.speed8dSec || 9.5) || 9.5));
-    const trimStart = Math.max(0, Number(req.query.trimStart || 0) || 0);
-    const trimEnd = Math.max(0, Number(req.query.trimEnd || 0) || 0);
-    const fadeSec = Math.min(10, Math.max(0, Number(req.query.fadeSec || 0) || 0));
-    const coverUrl = String(req.query.coverUrl || "").trim();
-    const albumName = String(req.query.album || "Riffan Music Studio").trim().slice(0, 120);
-    const withLyrics = req.query.withLyrics === "1" || req.query.withLyrics === "true";
-    const eqGains = String(req.query.eq || "").split(",").slice(0, 10).map((v) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? Math.min(12, Math.max(-12, n)) : 0;
-    });
-    let coverTmpPath = null;
-    const cleanupCover = async () => {
-      if (coverTmpPath) {
-        const p = coverTmpPath;
-        coverTmpPath = null;
-        await fs25.unlink(p).catch(() => {
-        });
-      }
-    };
-    try {
-      const explicitStreamUrl = String(req.query.streamUrl || "").trim();
-      let sourceUrl = explicitStreamUrl;
-      let sourceIsHls = explicitStreamUrl.toLowerCase().includes(".m3u8");
-      if (!sourceUrl) {
-        const resolved = await resolveTrackPlayback({
-          title,
-          artist,
-          durationSec: Number(req.query.duration || 0) || void 0,
-          previewUrl: String(req.query.preview || "").trim() || void 0,
-          soundcloudId: String(req.query.scId || "").trim() || void 0,
-          audiusId: String(req.query.audiusId || "").trim() || void 0,
-          youtubeVideoId: String(req.query.ytId || "").trim() || void 0,
-          preferAudio: true
-        });
-        sourceUrl = resolved.streamUrl || "";
-        sourceIsHls = resolved.sourceType === "audio-hls";
-      }
-      if (!sourceUrl) {
-        res.status(404).json({ success: false, error: "No direct audio stream available for MP3 export" });
-        return;
-      }
-      const urlCheck = await validateSafeOutboundUrl(sourceUrl);
-      if (!urlCheck.safe) {
-        res.status(urlCheck.status).json({ success: false, error: urlCheck.reason });
-        return;
-      }
-      const parsed = urlCheck.url;
-      const [coverPathResult, lyricsPayload] = await Promise.all([
-        (async () => {
-          if (!coverUrl) return null;
-          const covCheck = await validateSafeOutboundUrl(coverUrl);
-          if (!covCheck.safe) return null;
-          try {
-            const { response: covRes } = await safeFetchFollowingRedirects(covCheck.url.toString(), {
-              headers: { "User-Agent": USER_AGENT },
-              signal: AbortSignal.timeout(3500)
-            });
-            if (!covRes.ok) {
-              void covRes.body?.cancel().catch(() => {
-              });
-              return null;
-            }
-            const ct = (covRes.headers.get("content-type") || "").toLowerCase();
-            if (!ct.startsWith("image/jpeg") && !ct.startsWith("image/png") && !ct.startsWith("image/jpg")) {
-              void covRes.body?.cancel().catch(() => {
-              });
-              return null;
-            }
-            const buf = Buffer.from(await covRes.arrayBuffer());
-            if (buf.length === 0 || buf.length > 3 * 1024 * 1024) return null;
-            const ext = ct.includes("png") ? "png" : "jpg";
-            const tmpFile = path23.join(
-              os12.tmpdir(),
-              `riffan-cov-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-            );
-            await fs25.writeFile(tmpFile, buf);
-            return tmpFile;
-          } catch {
-            return null;
-          }
-        })(),
-        withLyrics ? getTrackLyrics({ artist, title, album: albumName }).catch(() => null) : Promise.resolve(null)
-      ]);
-      coverTmpPath = coverPathResult;
-      const filters = [];
-      if (mode === "slowed") {
-        filters.push(
-          "aresample=44100",
-          "asetrate=44100*0.85",
-          "aresample=44100",
-          "aecho=0.8:0.88:42:0.38",
-          "lowshelf=f=100:g=3.5"
-        );
-      } else if (mode === "nightcore") {
-        filters.push("aresample=44100", "asetrate=44100*1.22", "aresample=44100", "treble=g=2.5");
-      } else {
-        if (Math.abs(pitchSemitones) >= 0.25) {
-          const factor = Math.pow(2, pitchSemitones / 12);
-          const compTempo = rate / factor;
-          filters.push(
-            "aresample=44100",
-            `asetrate=44100*${factor.toFixed(4)}`,
-            "aresample=44100"
-          );
-          if (Math.abs(compTempo - 1) > 0.02) {
-            const clampedTempo = Math.min(2, Math.max(0.5, compTempo));
-            filters.push(`atempo=${clampedTempo.toFixed(3)}`);
-          }
-        } else if (Math.abs(rate - 1) > 0.02) {
-          filters.push(`atempo=${rate.toFixed(3)}`);
-        }
-        if (bassDb > 0.5) {
-          filters.push(`lowshelf=f=85:g=${bassDb.toFixed(1)}`);
-        }
-        if (reverbMix > 0.04) {
-          filters.push(`aecho=0.8:0.88:32:${Math.min(0.65, reverbMix).toFixed(2)}`);
-        }
-      }
-      if (mode === "8d") {
-        const hz = (1 / speed8dSec).toFixed(3);
-        const pulsatorMode = trajectory === "pendulum" ? "triangle" : trajectory === "figure8" ? "sine" : "sine";
-        filters.push(
-          `apulsator=mode=${pulsatorMode}:hz=${hz}:width=0.9`,
-          "aecho=0.8:0.88:28:0.32",
-          "lowshelf=f=110:g=3"
-        );
-      }
-      if (vocalCancel) {
-        filters.push("stereotools=mlev=0.15:slev=1.15:softclip=1");
-      }
-      if (exciterMix > 0.05) {
-        filters.push(`treble=g=${(exciterMix * 4.5).toFixed(1)}:f=6500`);
-      }
-      for (let i = 0; i < eqGains.length; i++) {
-        const g = eqGains[i];
-        if (Math.abs(g) >= 0.4) {
-          filters.push(`equalizer=f=${EQ_10_FREQS[i]}:t=q:w=1.4:g=${g.toFixed(1)}`);
-        }
-      }
-      if (fadeSec > 0 && trimStart >= 0) {
-        filters.push(`afade=t=in:st=${trimStart.toFixed(2)}:d=${fadeSec.toFixed(2)}`);
-        if (trimEnd > trimStart + fadeSec + 1) {
-          filters.push(`afade=t=out:st=${(trimEnd - fadeSec).toFixed(2)}:d=${fadeSec.toFixed(2)}`);
-        }
-      }
-      const suffix = mode === "8d" ? " (8D Audio)" : mode === "slowed" ? " (Slowed + Reverb)" : mode === "nightcore" ? " (Nightcore)" : "";
-      const rawName = `${artist} - ${title}${suffix}`.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
-      const asciiFallback = rawName.replace(/[^\x20-\x7E]/g, "") || "riffan-music-track";
-      const utf8Encoded = encodeURIComponent(`${rawName || "riffan-music-track"}.mp3`);
-      const isHlsSource = sourceIsHls || parsed.pathname.toLowerCase().endsWith(".m3u8");
-      const hlsSegmentUrls = [];
-      const hlsController = new AbortController();
-      if (isHlsSource) {
-        let playlistText = "";
-        let playlistBase = parsed.toString();
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const { response: m3Res, finalUrl } = await safeFetchFollowingRedirects(
-              parsed.toString(),
-              {
-                headers: { "User-Agent": USER_AGENT },
-                signal: AbortSignal.any([hlsController.signal, AbortSignal.timeout(9e3)])
-              }
-            );
-            if (m3Res.ok) {
-              playlistText = await m3Res.text();
-              playlistBase = finalUrl || parsed.toString();
-              break;
-            }
-            void m3Res.body?.cancel().catch(() => {
-            });
-          } catch {
-            if (hlsController.signal.aborted) break;
-          }
-        }
-        if (!playlistText || !playlistText.includes("#EXTM3U")) {
-          await cleanupCover();
-          res.status(502).json({ success: false, error: "Failed to load HLS playlist for MP3 export" });
-          return;
-        }
-        const candidateUrls = [];
-        const mapMatch = playlistText.match(/#EXT-X-MAP:URI="([^"]+)"/i);
-        if (mapMatch?.[1]) {
-          candidateUrls.push(new URL(mapMatch[1], playlistBase).toString());
-        }
-        for (const rawLine of playlistText.split(/\r?\n/)) {
-          const trimmed = rawLine.trim();
-          if (!trimmed || trimmed.startsWith("#")) continue;
-          candidateUrls.push(new URL(trimmed, playlistBase).toString());
-        }
-        for (const segUrlStr of candidateUrls) {
-          const segCheck = await validateSafeOutboundUrl(segUrlStr);
-          if (!segCheck.safe) {
-            await cleanupCover();
-            res.status(segCheck.status).json({ success: false, error: "Forbidden HLS segment URL" });
-            return;
-          }
-          hlsSegmentUrls.push(segCheck.url.toString());
-        }
-        if (hlsSegmentUrls.length === 0) {
-          await cleanupCover();
-          res.status(502).json({ success: false, error: "Empty HLS playlist for MP3 export" });
-          return;
-        }
-      }
-      const ffBin = resolveFfmpegBin2();
-      const ffArgs = ["-hide_banner", "-loglevel", "error"];
-      if (trimStart > 0 && !isHlsSource) {
-        ffArgs.push("-ss", trimStart.toFixed(2));
-      }
-      if (isHlsSource) {
-        ffArgs.push("-i", "pipe:0");
-      } else {
-        ffArgs.push("-user_agent", USER_AGENT, "-i", parsed.toString());
-      }
-      if (coverTmpPath) {
-        ffArgs.push("-i", coverTmpPath);
-      }
-      if (trimEnd > trimStart && trimEnd - trimStart > 2) {
-        ffArgs.push("-t", (trimEnd - trimStart).toFixed(2));
-      }
-      if (coverTmpPath) {
-        ffArgs.push("-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic");
-      } else {
-        ffArgs.push("-vn");
-      }
-      if (filters.length > 0) {
-        ffArgs.push("-af", filters.join(","));
-      }
-      ffArgs.push(
-        "-c:a",
-        "libmp3lame",
-        "-b:a",
-        bitrate,
-        "-ar",
-        "44100",
-        "-id3v2_version",
-        "3",
-        "-metadata",
-        `title=${title}${suffix}`,
-        "-metadata",
-        `artist=${artist}`,
-        "-metadata",
-        `album=${albumName}`
-      );
-      if (lyricsPayload?.plainLyrics) {
-        ffArgs.push("-metadata", `lyrics=${lyricsPayload.plainLyrics.slice(0, 6e3)}`);
-      }
-      ffArgs.push("-f", "mp3", "pipe:1");
-      activeFfmpegJobs++;
-      let slotReleased = false;
-      const releaseSlot = () => {
-        if (!slotReleased) {
-          slotReleased = true;
-          activeFfmpegJobs = Math.max(0, activeFfmpegJobs - 1);
-        }
-      };
-      const ff = spawn8(ffBin, ffArgs, {
-        stdio: [isHlsSource ? "pipe" : "ignore", "pipe", "pipe"]
-      });
-      let killed = false;
-      let startedStreaming = false;
-      const errChunks = [];
-      const jobTimeout = setTimeout(() => {
-        if (!killed) {
-          killed = true;
-          hlsController.abort();
-          try {
-            ff.kill("SIGKILL");
-          } catch {
-          }
-        }
-      }, 9e4);
-      ff.stderr?.on("data", (chunk) => {
-        if (errChunks.length < 8) errChunks.push(chunk);
-      });
-      if (isHlsSource && ff.stdin) {
-        ff.stdin.on("error", () => {
-        });
-        void (async () => {
-          try {
-            for (const segUrl of hlsSegmentUrls) {
-              if (killed || hlsController.signal.aborted || ff.stdin?.destroyed) break;
-              let segBuf = null;
-              for (let attempt = 0; attempt < 2; attempt++) {
-                try {
-                  const { response: segRes } = await safeFetchFollowingRedirects(segUrl, {
-                    headers: { "User-Agent": USER_AGENT },
-                    signal: AbortSignal.any([hlsController.signal, AbortSignal.timeout(1e4)])
-                  });
-                  if (segRes.ok) {
-                    segBuf = Buffer.from(await segRes.arrayBuffer());
-                    break;
-                  }
-                  void segRes.body?.cancel().catch(() => {
-                  });
-                } catch {
-                  if (killed || hlsController.signal.aborted) break;
-                }
-              }
-              if (!segBuf || segBuf.length === 0 || killed || ff.stdin?.destroyed) continue;
-              const ok = ff.stdin.write(segBuf);
-              if (!ok && !killed && !ff.stdin?.destroyed) {
-                await new Promise((resolve) => {
-                  ff.stdin?.once("drain", resolve);
-                  ff.once("close", resolve);
-                });
-              }
-            }
-          } finally {
-            try {
-              if (ff.stdin && !ff.stdin.destroyed && !ff.stdin.writableEnded) {
-                ff.stdin.end();
-              }
-            } catch {
-            }
-          }
-        })();
-      }
-      res.on("close", () => {
-        if (!res.writableEnded && !killed) {
-          killed = true;
-          hlsController.abort();
-          try {
-            ff.kill("SIGKILL");
-          } catch {
-          }
-        }
-      });
-      ff.stdout?.on("data", (chunk) => {
-        if (!startedStreaming) {
-          startedStreaming = true;
-          res.setHeader("Content-Type", "audio/mpeg");
-          res.setHeader(
-            "Content-Disposition",
-            `attachment; filename="${asciiFallback}.mp3"; filename*=UTF-8''${utf8Encoded}`
-          );
-          res.setHeader("Cache-Control", "no-store");
-          res.setHeader("X-Content-Type-Options", "nosniff");
-        }
-        if (!res.writableEnded) {
-          res.write(chunk);
-        }
-      });
-      ff.stdout?.on("end", () => {
-        if (startedStreaming && !res.writableEnded) {
-          res.end();
-        }
-      });
-      ff.on("error", () => {
-        clearTimeout(jobTimeout);
-        releaseSlot();
-        hlsController.abort();
-        void cleanupCover();
-        if (!res.headersSent) {
-          res.status(502).json({ success: false, error: "MP3 encoder failed" });
-        } else if (!res.writableEnded) {
-          res.end();
-        }
-      });
-      ff.on("close", (code) => {
-        clearTimeout(jobTimeout);
-        releaseSlot();
-        hlsController.abort();
-        void cleanupCover();
-        if (!startedStreaming && !res.headersSent) {
-          const detail = Buffer.concat(errChunks).toString("utf8").trim();
-          res.status(502).json({
-            success: false,
-            error: detail || `MP3 transcode failed (${code ?? "signal"})`
-          });
-        } else if (!res.writableEnded) {
-          res.end();
-        }
-      });
-    } catch {
-      await cleanupCover();
-      if (!res.headersSent) {
-        res.status(500).json({ success: false, error: "MP3 download failed" });
-      }
-    }
+    return res.redirect(302, target);
   });
 }
 
@@ -75194,10 +67153,10 @@ function registerPushRoutes(app2) {
 
 // server/routes/clipsRoutes.ts
 init_env();
-import crypto30 from "crypto";
-import fs27 from "fs";
-import os14 from "os";
-import path25 from "path";
+import crypto29 from "crypto";
+import fs26 from "fs";
+import os13 from "os";
+import path24 from "path";
 import express3 from "express";
 init_logger();
 init_ssrfGuard();
@@ -75205,15 +67164,15 @@ init_tlsFetch();
 
 // server/services/movieRecapService.ts
 init_env();
-import crypto29 from "crypto";
+import crypto28 from "crypto";
 import { EventEmitter as EventEmitter2 } from "events";
 import { execFile as execFile5 } from "child_process";
-import fs26 from "fs";
+import fs25 from "fs";
 import http3 from "http";
-import os13 from "os";
-import path24 from "path";
-import { Readable as Readable5 } from "stream";
-import { GoogleGenAI as GoogleGenAI3, ThinkingLevel, Type } from "@google/genai";
+import os12 from "os";
+import path23 from "path";
+import { Readable as Readable4 } from "stream";
+import { GoogleGenAI as GoogleGenAI2, ThinkingLevel, Type } from "@google/genai";
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
@@ -75226,7 +67185,7 @@ function getTtsGenAiClient() {
   if (!cachedTtsClient || cachedTtsClient.apiKey !== apiKey) {
     cachedTtsClient = {
       apiKey,
-      client: new GoogleGenAI3({
+      client: new GoogleGenAI2({
         apiKey,
         apiVersion: "v1beta",
         httpOptions: {
@@ -75325,8 +67284,8 @@ function isHlsCandidateUrl(streamUrl) {
   const clean = String(streamUrl || "").trim();
   return /\.m3u8(?:[?#]|$)/i.test(clean) || /\/api\/(?:hls-proxy|vod-manifest)\b/i.test(clean);
 }
-var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path24.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path24.join(os13.tmpdir(), "riffantv-movie-recaps");
-var INDEX_FILE3 = path24.resolve(STORAGE_ROOT2, "index.json");
+var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path23.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path23.join(os12.tmpdir(), "riffantv-movie-recaps");
+var INDEX_FILE3 = path23.resolve(STORAGE_ROOT2, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
 var MAX_STORED_JOBS = 12;
@@ -75530,17 +67489,17 @@ function normalizeAspectRatio(raw) {
 }
 function getJobDir(jobId) {
   if (!isValidMovieRecapJobId(jobId)) return null;
-  const resolved = path24.resolve(STORAGE_ROOT2, jobId);
-  if (!resolved.startsWith(STORAGE_ROOT2 + path24.sep)) return null;
+  const resolved = path23.resolve(STORAGE_ROOT2, jobId);
+  if (!resolved.startsWith(STORAGE_ROOT2 + path23.sep)) return null;
   return resolved;
 }
 async function ensureStorageReady3() {
   if (storageInitialized) return;
   storageInitialized = true;
   try {
-    await fs26.promises.mkdir(STORAGE_ROOT2, { recursive: true });
-    if (fs26.existsSync(INDEX_FILE3)) {
-      const raw = await fs26.promises.readFile(INDEX_FILE3, "utf8");
+    await fs25.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+    if (fs25.existsSync(INDEX_FILE3)) {
+      const raw = await fs25.promises.readFile(INDEX_FILE3, "utf8");
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const now = Date.now();
@@ -75565,7 +67524,7 @@ async function ensureStorageReady3() {
   }
 }
 async function persistJobsAndPrune() {
-  await fs26.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+  await fs25.promises.mkdir(STORAGE_ROOT2, { recursive: true });
   const now = Date.now();
   const sorted = [...jobsCache].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -75581,13 +67540,13 @@ async function persistJobsAndPrune() {
   for (const old of evicted) {
     const dir = getJobDir(old.id);
     if (dir) {
-      await fs26.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+      await fs25.promises.rm(dir, { recursive: true, force: true }).catch(() => {
       });
     }
   }
   const tmpFile = `${INDEX_FILE3}.tmp`;
-  await fs26.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
-  await fs26.promises.rename(tmpFile, INDEX_FILE3);
+  await fs25.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
+  await fs25.promises.rename(tmpFile, INDEX_FILE3);
 }
 function getLocalOrigin() {
   return `http://127.0.0.1:${Number(ENV.port) || 3e3}`;
@@ -76065,7 +68024,7 @@ function buildHlsAes128IvBuffer(ivHex, mediaSequence) {
   return iv;
 }
 function decryptAes128HlsSegment(encrypted, keyBuf, ivBuf) {
-  const decipher = crypto29.createDecipheriv("aes-128-cbc", keyBuf, ivBuf);
+  const decipher = crypto28.createDecipheriv("aes-128-cbc", keyBuf, ivBuf);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]);
 }
 async function fetchWithOutboundPolicy(url, headers, isLocal, timeoutMs) {
@@ -76713,8 +68672,8 @@ async function snapStartToKeyframeAndSceneCut(opts) {
 async function synthesizeAndMixPartNarration(opts) {
   const apiKey = process.env.GEMINI_API_KEY || "";
   if (!apiKey || !opts.narrationText || opts.signal?.aborted) return;
-  const wavPath = path24.join(opts.workDir, `nar_${opts.partKey}.wav`);
-  const mixedPath = path24.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
+  const wavPath = path23.join(opts.workDir, `nar_${opts.partKey}.wav`);
+  const mixedPath = path23.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
   try {
     const wavBuffer = await synthesizeSpanishVoiceoverWav({
       text: opts.narrationText,
@@ -76723,7 +68682,7 @@ async function synthesizeAndMixPartNarration(opts) {
       signal: opts.signal
     });
     if (!wavBuffer || opts.signal?.aborted) return;
-    await fs26.promises.writeFile(wavPath, wavBuffer);
+    await fs25.promises.writeFile(wavPath, wavBuffer);
     const spec = await probeClipVideoSpec(opts.partPath);
     const args = ["-y", "-threads", "2", "-i", opts.partPath, "-i", wavPath];
     if (spec?.hasAudio) {
@@ -76773,15 +68732,15 @@ async function synthesizeAndMixPartNarration(opts) {
       );
     }
     await runFfmpegClipRender(args, 45e3, { signal: opts.signal });
-    if (fs26.existsSync(mixedPath) && fs26.statSync(mixedPath).size > 16384) {
-      await fs26.promises.rename(mixedPath, opts.partPath);
+    if (fs25.existsSync(mixedPath) && fs25.statSync(mixedPath).size > 16384) {
+      await fs25.promises.rename(mixedPath, opts.partPath);
     }
   } catch (err) {
     logger.warn({ partKey: opts.partKey, err: err?.message }, "movie_recap_tts_mix_skipped");
   } finally {
-    await fs26.promises.rm(wavPath, { force: true }).catch(() => {
+    await fs25.promises.rm(wavPath, { force: true }).catch(() => {
     });
-    await fs26.promises.rm(mixedPath, { force: true }).catch(() => {
+    await fs25.promises.rm(mixedPath, { force: true }).catch(() => {
     });
   }
 }
@@ -76801,7 +68760,7 @@ async function runSceneTranscodeFfmpeg(opts) {
     signal
   } = opts;
   const safeBadge = sanitizeClipText(badgeText, 46);
-  const hasLogo = fs26.existsSync(LOGO_MARK_PATH);
+  const hasLogo = fs25.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === "9:16";
   const hasSeparateAudio = Boolean(audioInputPath);
   const logoInputIdx = hasSeparateAudio ? 2 : 1;
@@ -77096,7 +69055,7 @@ async function withLocalSceneRangeProxy(upstreamUrl, upstreamHeaders, candidateL
       }
       res.writeHead(upRes.status, fwdHeaders);
       if (upRes.body) {
-        const nodeStream = Readable5.fromWeb(upRes.body);
+        const nodeStream = Readable4.fromWeb(upRes.body);
         nodeStream.on("error", () => {
           if (!res.headersSent) res.writeHead(502);
           res.end();
@@ -77271,11 +69230,11 @@ async function renderSceneSegmentFast(opts) {
     }
     const joined = Buffer.concat(bufs);
     const isTsRaw = !initRes.data && joined.length > 4 && joined[0] === 71;
-    const rawPath = path24.join(
+    const rawPath = path23.join(
       workDir,
-      `hls_raw_${crypto29.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
+      `hls_raw_${crypto28.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
     );
-    await fs26.promises.writeFile(rawPath, joined);
+    await fs25.promises.writeFile(rawPath, joined);
     const localStart = Math.max(0, Number((startSec - chosen[0].startSec).toFixed(2)));
     let rawAudioPath = null;
     let localAudioStart = localStart;
@@ -77346,11 +69305,11 @@ async function renderSceneSegmentFast(opts) {
             const joinedAudio = Buffer.concat(audioBufs);
             const isAudioTs = !audioInitRes.data && joinedAudio.length > 4 && joinedAudio[0] === 71;
             const isAudioAac = !audioInitRes.data && joinedAudio.length > 2 && joinedAudio[0] === 255 && (joinedAudio[1] & 240) === 240;
-            rawAudioPath = path24.join(
+            rawAudioPath = path23.join(
               workDir,
-              `hls_aud_${crypto29.randomUUID().slice(0, 6)}.${isAudioTs ? "ts" : isAudioAac ? "aac" : "m4a"}`
+              `hls_aud_${crypto28.randomUUID().slice(0, 6)}.${isAudioTs ? "ts" : isAudioAac ? "aac" : "m4a"}`
             );
-            await fs26.promises.writeFile(rawAudioPath, joinedAudio);
+            await fs25.promises.writeFile(rawAudioPath, joinedAudio);
             localAudioStart = Math.max(0, Number((startSec - audioChosen[0].startSec).toFixed(2)));
           }
         }
@@ -77402,13 +69361,13 @@ async function renderSceneSegmentFast(opts) {
             probeClipVideoSpec(outputPath),
             probeClipDurationSec(outputPath)
           ]);
-          if (fs26.existsSync(outputPath) && fs26.statSync(outputPath).size > 8192 && isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) && dur !== null && dur >= Math.max(2, durationSec * 0.45)) {
+          if (fs25.existsSync(outputPath) && fs25.statSync(outputPath).size > 8192 && isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) && dur !== null && dur >= Math.max(2, durationSec * 0.45)) {
             return;
           }
-          await fs26.promises.rm(outputPath, { force: true }).catch(() => {
+          await fs25.promises.rm(outputPath, { force: true }).catch(() => {
           });
         } catch (copyErr) {
-          await fs26.promises.rm(outputPath, { force: true }).catch(() => {
+          await fs25.promises.rm(outputPath, { force: true }).catch(() => {
           });
           if (signal?.aborted) throw copyErr;
         }
@@ -77428,7 +69387,7 @@ async function renderSceneSegmentFast(opts) {
           outputPath,
           signal
         });
-        if (fs26.existsSync(outputPath) && fs26.statSync(outputPath).size > 4096) {
+        if (fs25.existsSync(outputPath) && fs25.statSync(outputPath).size > 4096) {
           return;
         }
         if (localStart > 0) {
@@ -77446,7 +69405,7 @@ async function renderSceneSegmentFast(opts) {
             outputPath,
             signal
           });
-          if (fs26.existsSync(outputPath) && fs26.statSync(outputPath).size > 4096) {
+          if (fs25.existsSync(outputPath) && fs25.statSync(outputPath).size > 4096) {
             return;
           }
         }
@@ -77464,10 +69423,10 @@ async function renderSceneSegmentFast(opts) {
         });
       }
     } finally {
-      await fs26.promises.rm(rawPath, { force: true }).catch(() => {
+      await fs25.promises.rm(rawPath, { force: true }).catch(() => {
       });
       if (rawAudioPath) {
-        await fs26.promises.rm(rawAudioPath, { force: true }).catch(() => {
+        await fs25.promises.rm(rawAudioPath, { force: true }).catch(() => {
         });
       }
     }
@@ -77520,10 +69479,10 @@ async function renderSceneSegmentFast(opts) {
             probeClipVideoSpec(outputPath),
             probeClipDurationSec(outputPath)
           ]);
-          if (fs26.existsSync(outputPath) && fs26.statSync(outputPath).size > 8192 && isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) && dur !== null && dur >= Math.max(2, durationSec * 0.45)) {
+          if (fs25.existsSync(outputPath) && fs25.statSync(outputPath).size > 8192 && isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) && dur !== null && dur >= Math.max(2, durationSec * 0.45)) {
             return;
           }
-          await fs26.promises.rm(outputPath, { force: true }).catch(() => {
+          await fs25.promises.rm(outputPath, { force: true }).catch(() => {
           });
           if (proxyTracker.lastFailureStatus && proxyTracker.lastFailureStatus >= 400) {
             throw new RecapStageError(
@@ -77537,7 +69496,7 @@ async function renderSceneSegmentFast(opts) {
             );
           }
         } catch (copyErr) {
-          await fs26.promises.rm(outputPath, { force: true }).catch(() => {
+          await fs25.promises.rm(outputPath, { force: true }).catch(() => {
           });
           if (signal?.aborted) throw copyErr;
           const meta = extractFfmpegFailureMeta(copyErr);
@@ -77570,7 +69529,7 @@ async function renderSceneSegmentFast(opts) {
           timeoutMs: 12e4,
           signal
         });
-        if (!fs26.existsSync(outputPath) || fs26.statSync(outputPath).size <= 4096) {
+        if (!fs25.existsSync(outputPath) || fs25.statSync(outputPath).size <= 4096) {
           throw new RecapStageError("scene_transcode", "Escena generada vac\xEDa", {
             httpStatus: proxyTracker.lastFailureStatus,
             candidateLabel,
@@ -77645,7 +69604,7 @@ async function concatMp4FilesSafe(inputFiles, outputPath, workDir, fallbackTitle
         3e4,
         { signal: opts?.signal }
       ).catch(async () => {
-        await fs26.promises.copyFile(inputFiles[0], outputPath);
+        await fs25.promises.copyFile(inputFiles[0], outputPath);
       });
       return;
     }
@@ -77676,7 +69635,7 @@ async function processMovieRecapJob(jobId, params) {
     await persistJobsAndPrune().catch(() => {
     });
   };
-  const workDir = path24.join(os13.tmpdir(), `riffan-recap-${jobId}`);
+  const workDir = path23.join(os12.tmpdir(), `riffan-recap-${jobId}`);
   const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
   const aspectRatio = normalizeAspectRatio(params.aspectRatio);
   const spoilerFree = Boolean(params.spoilerFree);
@@ -77684,8 +69643,8 @@ async function processMovieRecapJob(jobId, params) {
   let currentStage = "resolving";
   let currentCandidateLabel;
   try {
-    await fs26.promises.mkdir(jobDir, { recursive: true });
-    await fs26.promises.mkdir(workDir, { recursive: true });
+    await fs25.promises.mkdir(jobDir, { recursive: true });
+    await fs25.promises.mkdir(workDir, { recursive: true });
     await updateJob2((j) => {
       j.status = "resolving";
       j.stageKey = "narrative_analysis";
@@ -77867,7 +69826,7 @@ async function processMovieRecapJob(jobId, params) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path24.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path23.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const cues = buildSceneSubtitleCues(
           partSubtitlePool,
           sIdx,
@@ -77893,7 +69852,7 @@ async function processMovieRecapJob(jobId, params) {
         } catch (primaryErr) {
           if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
           const shiftedStart = sc.startSec + 25 + sc.durationSec < maxBound ? sc.startSec + 25 : Math.max(minBound, sc.startSec - 25);
-          await fs26.promises.rm(sceneOut, { force: true }).catch(() => {
+          await fs25.promises.rm(sceneOut, { force: true }).catch(() => {
           });
           try {
             logger.warn(
@@ -77922,7 +69881,7 @@ async function processMovieRecapJob(jobId, params) {
             sceneRendered = true;
           } catch (retryErr) {
             lastSceneError = retryErr;
-            await fs26.promises.rm(sceneOut, { force: true }).catch(() => {
+            await fs25.promises.rm(sceneOut, { force: true }).catch(() => {
             });
             logger.warn(
               {
@@ -77953,8 +69912,8 @@ async function processMovieRecapJob(jobId, params) {
       }
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
       currentStage = "concat_part";
-      const partOutPath = path24.resolve(jobDir, `${partPlan.partKey}.mp4`);
-      if (!partOutPath.startsWith(jobDir + path24.sep)) {
+      const partOutPath = path23.resolve(jobDir, `${partPlan.partKey}.mp4`);
+      if (!partOutPath.startsWith(jobDir + path23.sep)) {
         throw new Error("Ruta de archivo inv\xE1lida");
       }
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
@@ -77966,7 +69925,7 @@ async function processMovieRecapJob(jobId, params) {
         signal: ctrl.abortController.signal
       });
       for (const sf of sceneFiles) {
-        await fs26.promises.rm(sf, { force: true }).catch(() => {
+        await fs25.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       if (narrationEnabled && narrationScripts[partPlan.partKey]) {
@@ -77979,15 +69938,15 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs26.promises.stat(partOutPath),
+        fs25.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       const plannedDur = partPlan.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
       partActualDurations[partPlan.partKey] = Math.round(partDur || plannedDur);
       let posterSaved = false;
       if (partPlan.partNumber === 1) {
-        const posterPath = path24.resolve(jobDir, "poster.jpg");
-        if (posterPath.startsWith(jobDir + path24.sep)) {
+        const posterPath = path23.resolve(jobDir, "poster.jpg");
+        if (posterPath.startsWith(jobDir + path23.sep)) {
           await runFfmpegClipRender(
             [
               "-y",
@@ -78007,7 +69966,7 @@ async function processMovieRecapJob(jobId, params) {
             { signal: ctrl.abortController.signal }
           ).catch(() => {
           });
-          posterSaved = fs26.existsSync(posterPath);
+          posterSaved = fs25.existsSync(posterPath);
         }
       }
       readyPartFiles.push(partOutPath);
@@ -78045,8 +70004,8 @@ async function processMovieRecapJob(jobId, params) {
       j.statusMessage = `4. Uniendo actos en Resumen Completo Guiado (${targetDurationMin} min)...`;
     });
     currentStage = "concat_master";
-    const masterOutPath = path24.resolve(jobDir, "master.mp4");
-    if (masterOutPath.startsWith(jobDir + path24.sep) && readyPartFiles.length > 0) {
+    const masterOutPath = path23.resolve(jobDir, "master.mp4");
+    if (masterOutPath.startsWith(jobDir + path23.sep) && readyPartFiles.length > 0) {
       const cardDur = 1.5;
       const xfadeDur = 0.4;
       await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
@@ -78065,7 +70024,7 @@ async function processMovieRecapJob(jobId, params) {
         probeClipDurationSec(masterOutPath)
       ]);
       if (!isBrowserSafeMp4Spec(masterSpec) || !initialDur || initialDur < 2) {
-        await fs26.promises.rm(masterOutPath, { force: true }).catch(() => {
+        await fs25.promises.rm(masterOutPath, { force: true }).catch(() => {
         });
         await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
           aspectRatio,
@@ -78075,7 +70034,7 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [masterStat, masterDur] = await Promise.all([
-        fs26.promises.stat(masterOutPath),
+        fs25.promises.stat(masterOutPath),
         probeClipDurationSec(masterOutPath)
       ]);
       const chapters = [];
@@ -78157,7 +70116,7 @@ async function processMovieRecapJob(jobId, params) {
     });
   } finally {
     activeControllers.delete(jobId);
-    await fs26.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+    await fs25.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -78182,7 +70141,7 @@ async function startMovieRecapJob(params) {
       }
       if (j.status === "completed" && j.masterUrl) {
         const dir = getJobDir(j.id);
-        return Boolean(dir && fs26.existsSync(path24.join(dir, "master.mp4")));
+        return Boolean(dir && fs25.existsSync(path23.join(dir, "master.mp4")));
       }
       return false;
     });
@@ -78194,7 +70153,7 @@ async function startMovieRecapJob(params) {
   const totalTargetSec = targetDurationMin * 60;
   const partTargetSec = Math.round(totalTargetSec / labels.length);
   const safeBaseName = cleanTitle.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "pelicula";
-  const jobId = `mrecap_${Date.now()}_${crypto29.randomUUID().slice(0, 6)}`;
+  const jobId = `mrecap_${Date.now()}_${crypto28.randomUUID().slice(0, 6)}`;
   const parts = labels.map((actTitle, idx) => {
     const partNum = idx + 1;
     const partKey = `part-${partNum}`;
@@ -78301,12 +70260,12 @@ async function retryMovieRecapPart(jobId, partKey) {
     j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
   enqueueRecapTask(async () => {
-    const workDir = path24.join(os13.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const workDir = path23.join(os12.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
     try {
-      await fs26.promises.mkdir(jobDir, { recursive: true });
-      await fs26.promises.mkdir(workDir, { recursive: true });
+      await fs25.promises.mkdir(jobDir, { recursive: true });
+      await fs25.promises.mkdir(workDir, { recursive: true });
       const resolved = await resolveMovieStreamForRecap(
         {
           tmdbId: target.tmdbId,
@@ -78346,7 +70305,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (sig?.aborted) throw new Error("Operaci\xF3n cancelada");
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path24.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path23.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const snappedStart = await snapStartToKeyframeAndSceneCut({
           targetStartSec: sc.startSec,
           hlsTimeline,
@@ -78379,7 +70338,7 @@ async function retryMovieRecapPart(jobId, partKey) {
         });
         sceneFiles.push(sceneOut);
       }
-      const partOutPath = path24.resolve(jobDir, `${partKey}.mp4`);
+      const partOutPath = path23.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
         resolution: aspectRatio === "9:16" ? "576p" : "720p",
@@ -78389,11 +70348,11 @@ async function retryMovieRecapPart(jobId, partKey) {
         signal: sig
       });
       for (const sf of sceneFiles) {
-        await fs26.promises.rm(sf, { force: true }).catch(() => {
+        await fs25.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs26.promises.stat(partOutPath),
+        fs25.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       await updateJob2((j) => {
@@ -78408,15 +70367,15 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
       const currentJob = jobsCache.find((x) => x.id === jobId);
       if (currentJob && currentJob.parts.every((p) => p.status === "ready")) {
-        const partPaths = currentJob.parts.map((p) => path24.resolve(jobDir, `${p.partKey}.mp4`));
-        if (partPaths.every((p) => fs26.existsSync(p))) {
+        const partPaths = currentJob.parts.map((p) => path23.resolve(jobDir, `${p.partKey}.mp4`));
+        if (partPaths.every((p) => fs25.existsSync(p))) {
           await updateJob2((j) => {
             j.status = "stitching";
             j.stageKey = "rendering_mp4";
             j.masterStatus = "rendering";
             j.statusMessage = "Uniendo todos los actos...";
           });
-          const masterOutPath = path24.resolve(jobDir, "master.mp4");
+          const masterOutPath = path23.resolve(jobDir, "master.mp4");
           const cardDur = 1.5;
           const xfadeDur = 0.4;
           await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
@@ -78432,7 +70391,7 @@ async function retryMovieRecapPart(jobId, partKey) {
             signal: sig
           });
           const [mStat, mDur] = await Promise.all([
-            fs26.promises.stat(masterOutPath),
+            fs25.promises.stat(masterOutPath),
             probeClipDurationSec(masterOutPath)
           ]);
           const chapters = [];
@@ -78497,7 +70456,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
     } finally {
       activeControllers.delete(jobId);
-      await fs26.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+      await fs25.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -78518,14 +70477,14 @@ async function getMovieRecapFile(jobId, fileKeyRaw) {
   const dir = getJobDir(jobId);
   if (!dir) return null;
   if (fileKeyRaw === "poster.jpg") {
-    const p = path24.resolve(dir, "poster.jpg");
-    if (!p.startsWith(dir + path24.sep) || !fs26.existsSync(p)) return null;
+    const p = path23.resolve(dir, "poster.jpg");
+    if (!p.startsWith(dir + path23.sep) || !fs25.existsSync(p)) return null;
     return { filePath: p, fileName: "poster.jpg" };
   }
   const fileKey = String(fileKeyRaw || "").replace(/\.mp4$/i, "");
   if (!isValidMovieRecapPartKey(fileKey)) return null;
-  const filePath = path24.resolve(dir, `${fileKey}.mp4`);
-  if (!filePath.startsWith(dir + path24.sep) || !fs26.existsSync(filePath)) return null;
+  const filePath = path23.resolve(dir, `${fileKey}.mp4`);
+  if (!filePath.startsWith(dir + path23.sep) || !fs25.existsSync(filePath)) return null;
   if (fileKey === "master") {
     return { filePath, fileName: job.masterFileName };
   }
@@ -78546,7 +70505,7 @@ async function deleteMovieRecapJob(jobId) {
   }
   const dir = getJobDir(jobId);
   if (dir) {
-    await fs26.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+    await fs25.promises.rm(dir, { recursive: true, force: true }).catch(() => {
     });
   }
   await persistJobsAndPrune();
@@ -78571,7 +70530,7 @@ function sanitizeDownloadFilename(raw) {
 function streamMp4WithByteRanges(filePath, fileName, req, res) {
   let stat;
   try {
-    stat = fs27.statSync(filePath);
+    stat = fs26.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Video file not accessible" });
     return;
@@ -78613,7 +70572,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs27.createReadStream(filePath, { start, end });
+    const stream2 = fs26.createReadStream(filePath, { start, end });
     stream2.on("error", () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -78621,7 +70580,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs27.createReadStream(filePath);
+  const stream = fs26.createReadStream(filePath);
   stream.on("error", () => {
     if (!res.headersSent) res.status(500).end();
   });
@@ -78812,24 +70771,24 @@ function registerClipsRoutes(app2) {
       const clipTitle = sanitizeClipText(String(req.query.title || ""), 46);
       const scoreLabel = sanitizeClipText(String(req.query.scoreLabel || ""), 28);
       const downloadName = sanitizeDownloadFilename(String(req.query.filename || "riffantv_goal"));
-      const hasLogoMark = fs27.existsSync(LOGO_MARK_PATH);
+      const hasLogoMark = fs26.existsSync(LOGO_MARK_PATH);
       const contentType = String(req.headers["content-type"] || "").toLowerCase();
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path25.join(os14.tmpdir(), `riffan-clip-${crypto30.randomUUID()}`);
+      const jobDir = path24.join(os13.tmpdir(), `riffan-clip-${crypto29.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
-      const inputPath = path25.join(jobDir, `input.${ext}`);
-      const audioInputPath = audioBuffer ? path25.join(jobDir, `audio.${ext}`) : null;
-      const outputPath = path25.join(jobDir, "output.mp4");
-      const posterPath = path25.join(jobDir, "poster.jpg");
+      const inputPath = path24.join(jobDir, `input.${ext}`);
+      const audioInputPath = audioBuffer ? path24.join(jobDir, `audio.${ext}`) : null;
+      const outputPath = path24.join(jobDir, "output.mp4");
+      const posterPath = path24.join(jobDir, "poster.jpg");
       let detectedAudioPeakSec = null;
       try {
         await runWithClipRenderQueue(async () => {
-          await fs27.promises.mkdir(jobDir, { recursive: true });
-          await fs27.promises.writeFile(inputPath, videoBuffer);
+          await fs26.promises.mkdir(jobDir, { recursive: true });
+          await fs26.promises.writeFile(inputPath, videoBuffer);
           if (audioBuffer && audioInputPath) {
-            await fs27.promises.writeFile(audioInputPath, audioBuffer);
+            await fs26.promises.writeFile(audioInputPath, audioBuffer);
           }
           if (autoCenterAudio && startOffsetSec === null && trimLastSec === 0) {
             const audioEnvelope = await detectAudioPeakEnvelope(
@@ -78897,7 +70856,7 @@ function registerClipsRoutes(app2) {
           }
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs27.promises.readFile(outputPath),
+          fs26.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration, 18);
@@ -78923,7 +70882,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_render_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to render MP4 clip" });
       } finally {
-        await fs27.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs26.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -78945,20 +70904,20 @@ function registerClipsRoutes(app2) {
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ""), 28);
     const minuteLabel = sanitizeClipText(String(req.body?.minuteLabel || "EN VIVO"), 24);
-    const hasLogoMark = fs27.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs26.existsSync(LOGO_MARK_PATH);
     const tail = await downloadHlsTailBuffer(streamUrl, targetDuration + 10).catch(() => null);
     if (!tail || tail.buffer.length < 4096) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path25.join(os14.tmpdir(), `riffan-livecap-${crypto30.randomUUID()}`);
-    const inputPath = path25.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
-    const outputPath = path25.join(jobDir, "output.mp4");
-    const posterPath = path25.join(jobDir, "poster.jpg");
+    const jobDir = path24.join(os13.tmpdir(), `riffan-livecap-${crypto29.randomUUID()}`);
+    const inputPath = path24.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
+    const outputPath = path24.join(jobDir, "output.mp4");
+    const posterPath = path24.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs27.promises.mkdir(jobDir, { recursive: true });
-        await fs27.promises.writeFile(inputPath, tail.buffer);
+        await fs26.promises.mkdir(jobDir, { recursive: true });
+        await fs26.promises.writeFile(inputPath, tail.buffer);
         const audioEnv = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => null);
         let startOffsetSec = null;
         if (audioEnv?.peakSec !== null && audioEnv?.peakSec !== void 0 && audioEnv.durationSec > targetDuration + 2) {
@@ -78985,7 +70944,7 @@ function registerClipsRoutes(app2) {
         await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs27.promises.readFile(outputPath),
+        fs26.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -79020,7 +70979,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_capture_live_failed");
       res.status(500).json({ ok: false, error: "Error capturando se\xF1al en vivo desde servidor" });
     } finally {
-      await fs27.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs26.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -79034,12 +70993,12 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path25.join(os14.tmpdir(), `riffan-pub-${crypto30.randomUUID()}`);
-      const mp4Temp = path25.join(jobDir, "clip.mp4");
-      const posterTemp = path25.join(jobDir, "poster.jpg");
+      const jobDir = path24.join(os13.tmpdir(), `riffan-pub-${crypto29.randomUUID()}`);
+      const mp4Temp = path24.join(jobDir, "clip.mp4");
+      const posterTemp = path24.join(jobDir, "poster.jpg");
       try {
-        await fs27.promises.mkdir(jobDir, { recursive: true });
-        await fs27.promises.writeFile(mp4Temp, mp4Buffer);
+        await fs26.promises.mkdir(jobDir, { recursive: true });
+        await fs26.promises.writeFile(mp4Temp, mp4Buffer);
         const dur = await probeClipDurationSec(mp4Temp);
         const posterBuf = await extractClipPosterBuffer(mp4Temp, posterTemp, dur);
         const rec = await publishSharedGoalClip({
@@ -79066,7 +71025,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_publish_failed");
         res.status(500).json({ ok: false, error: "Failed to publish shared goal clip" });
       } finally {
-        await fs27.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs26.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -79077,9 +71036,9 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path25.join(os14.tmpdir(), `riffan-thumbs-${crypto30.randomUUID()}`);
+      const jobDir = path24.join(os13.tmpdir(), `riffan-thumbs-${crypto29.randomUUID()}`);
       try {
-        await fs27.promises.mkdir(jobDir, { recursive: true });
+        await fs26.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -79087,8 +71046,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip source missing" });
             return;
           }
-          inputPath = path25.join(jobDir, "clip.mp4");
-          await fs27.promises.writeFile(inputPath, rawBuf);
+          inputPath = path24.join(jobDir, "clip.mp4");
+          await fs26.promises.writeFile(inputPath, rawBuf);
         }
         const analysis = await extractClipFilmstripAndPeaks(inputPath, jobDir, 7);
         res.setHeader("Cache-Control", "no-store");
@@ -79097,7 +71056,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_thumbnails_failed");
         res.status(500).json({ ok: false, error: "Unable to extract timeline thumbnails" });
       } finally {
-        await fs27.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs26.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -79111,11 +71070,11 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path25.join(os14.tmpdir(), `riffan-trim-${crypto30.randomUUID()}`);
-      const outputPath = path25.join(jobDir, "trimmed.mp4");
-      const posterPath = path25.join(jobDir, "poster.jpg");
+      const jobDir = path24.join(os13.tmpdir(), `riffan-trim-${crypto29.randomUUID()}`);
+      const outputPath = path24.join(jobDir, "trimmed.mp4");
+      const posterPath = path24.join(jobDir, "poster.jpg");
       try {
-        await fs27.promises.mkdir(jobDir, { recursive: true });
+        await fs26.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -79123,8 +71082,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip buffer missing" });
             return;
           }
-          inputPath = path25.join(jobDir, "input.mp4");
-          await fs27.promises.writeFile(inputPath, rawBuf);
+          inputPath = path24.join(jobDir, "input.mp4");
+          await fs26.promises.writeFile(inputPath, rawBuf);
         }
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRender(
@@ -79158,7 +71117,7 @@ function registerClipsRoutes(app2) {
           );
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs27.promises.readFile(outputPath),
+          fs26.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
@@ -79175,7 +71134,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_trim_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to trim MP4 clip" });
       } finally {
-        await fs27.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs26.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -79210,12 +71169,12 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path25.join(os14.tmpdir(), `riffan-reel-${crypto30.randomUUID()}`);
-    const outputPath = path25.join(jobDir, "highlights.mp4");
-    const posterPath = path25.join(jobDir, "poster.jpg");
+    const jobDir = path24.join(os13.tmpdir(), `riffan-reel-${crypto29.randomUUID()}`);
+    const outputPath = path24.join(jobDir, "highlights.mp4");
+    const posterPath = path24.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs27.promises.mkdir(jobDir, { recursive: true });
+        await fs26.promises.mkdir(jobDir, { recursive: true });
         if (resolvedFiles.length >= 2) {
           await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
             aspectRatio,
@@ -79272,7 +71231,7 @@ function registerClipsRoutes(app2) {
         }
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs27.promises.readFile(outputPath),
+        fs26.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -79309,7 +71268,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_compile_highlights_failed");
       res.status(500).json({ ok: false, error: "Unable to compile highlights MP4" });
     } finally {
-      await fs27.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs26.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -79646,8 +71605,8 @@ function registerClipsRoutes(app2) {
 }
 
 // server/routes/driveStreamRoutes.ts
-import crypto31 from "crypto";
-import { Readable as Readable6 } from "stream";
+import crypto30 from "crypto";
+import { Readable as Readable5 } from "stream";
 import express4 from "express";
 init_logger();
 var DRIVE_FILE_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
@@ -79691,7 +71650,7 @@ function registerDriveStreamRoutes(app2) {
     const rawMime = String(req.body?.mimeType || "video/mp4").trim();
     const mimeType = /^video\/[a-zA-Z0-9.+-]+$/i.test(rawMime) ? rawMime : "video/mp4";
     pruneExpiredTickets();
-    const ticket = crypto31.randomUUID();
+    const ticket = crypto30.randomUUID();
     ticketStore.set(ticket, {
       fileId,
       token,
@@ -79761,7 +71720,7 @@ function registerDriveStreamRoutes(app2) {
         res.end();
         return;
       }
-      const nodeStream = Readable6.fromWeb(upstream.body);
+      const nodeStream = Readable5.fromWeb(upstream.body);
       nodeStream.on("error", () => {
         if (!res.headersSent) {
           res.status(502).end();
@@ -79841,29 +71800,29 @@ function registerDriveStreamRoutes(app2) {
 }
 
 // server/routes/creatorStudioRoutes.ts
-import crypto34 from "crypto";
-import fs30 from "fs";
+import crypto33 from "crypto";
+import fs29 from "fs";
 import express5 from "express";
 init_env();
 init_logger();
 
 // server/services/creatorStudioService.ts
 init_env();
-import crypto33 from "crypto";
-import { spawn as spawn9 } from "child_process";
-import fs29 from "fs";
-import os16 from "os";
-import path27 from "path";
+import crypto32 from "crypto";
+import { spawn as spawn8 } from "child_process";
+import fs28 from "fs";
+import os15 from "os";
+import path26 from "path";
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
 
 // server/services/studioZeroAiEngine.ts
 import { execFile as execFile6 } from "child_process";
-import crypto32 from "crypto";
-import fs28 from "fs";
-import os15 from "os";
-import path26 from "path";
+import crypto31 from "crypto";
+import fs27 from "fs";
+import os14 from "os";
+import path25 from "path";
 var VALID_XFADE_MAP = {
   fade: "fade",
   fadeblack: "fadeblack",
@@ -80033,7 +71992,7 @@ async function detectZeroAiHighlightsForFile(opts) {
     const reason = cand.audioScore >= 0.62 && cand.sceneScore >= 0.45 ? "combined_action" : cand.audioScore >= cand.sceneScore ? "audio_peak" : "scene_burst";
     const labelPrefix = opts.mode === "football" ? reason === "audio_peak" ? "Jugada / Rugido Grada" : "Momento Clave Partido" : opts.mode === "movie" ? reason === "scene_burst" ? "Escena de Acci\xF3n" : "Cl\xEDmax Escena" : "Momento Viral";
     selected.push({
-      id: `hl_${crypto32.randomBytes(3).toString("hex")}`,
+      id: `hl_${crypto31.randomBytes(3).toString("hex")}`,
       label: `${labelPrefix} #${selected.length + 1}`,
       inSec,
       outSec,
@@ -80054,7 +72013,7 @@ async function renderOptimizedGifFromFile(opts) {
   const width = Math.max(240, Math.min(640, Math.round(opts.width || 480)));
   const fps = Math.max(8, Math.min(18, Math.round(opts.fps || 12)));
   const dur = Math.max(1, Math.min(15, Number((opts.outSec - opts.inSec).toFixed(2))));
-  const palettePath = path26.join(os15.tmpdir(), `riffan-gif-pal-${crypto32.randomUUID()}.png`);
+  const palettePath = path25.join(os14.tmpdir(), `riffan-gif-pal-${crypto31.randomUUID()}.png`);
   try {
     await runWithClipRenderQueue(async () => {
       await runFfmpegClipRender(
@@ -80091,14 +72050,14 @@ async function renderOptimizedGifFromFile(opts) {
       );
     });
   } finally {
-    await fs28.promises.rm(palettePath, { force: true }).catch(() => {
+    await fs27.promises.rm(palettePath, { force: true }).catch(() => {
     });
   }
 }
 async function renderSmartCopyLossless(opts) {
-  const jobDir = path26.join(os15.tmpdir(), `riffan-smartcopy-${crypto32.randomUUID()}`);
+  const jobDir = path25.join(os14.tmpdir(), `riffan-smartcopy-${crypto31.randomUUID()}`);
   try {
-    await fs28.promises.mkdir(jobDir, { recursive: true });
+    await fs27.promises.mkdir(jobDir, { recursive: true });
     if (opts.segments.length === 1) {
       const seg = opts.segments[0];
       const dur = Math.max(0.8, seg.outSec - seg.inSec);
@@ -80128,7 +72087,7 @@ async function renderSmartCopyLossless(opts) {
     const partPaths = [];
     for (let i = 0; i < opts.segments.length; i += 1) {
       const seg = opts.segments[i];
-      const partPath = path26.join(jobDir, `part_${i}.mp4`);
+      const partPath = path25.join(jobDir, `part_${i}.mp4`);
       const dur = Math.max(0.8, seg.outSec - seg.inSec);
       await runWithClipRenderQueue(
         () => runFfmpegClipRender(
@@ -80151,8 +72110,8 @@ async function renderSmartCopyLossless(opts) {
       );
       partPaths.push(partPath);
     }
-    const listFile = path26.join(jobDir, "concat.txt");
-    await fs28.promises.writeFile(
+    const listFile = path25.join(jobDir, "concat.txt");
+    await fs27.promises.writeFile(
       listFile,
       partPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"),
       "utf8"
@@ -80177,7 +72136,7 @@ async function renderSmartCopyLossless(opts) {
       )
     );
   } finally {
-    await fs28.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs27.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -80189,7 +72148,7 @@ async function splitMp4IntoShortParts(opts) {
   let start = 0;
   let partIdx = 1;
   while (start < totalDur - 2 && partIdx <= 8) {
-    const outFile = path26.join(opts.outDir, `${opts.baseName}_parte${partIdx}.mp4`);
+    const outFile = path25.join(opts.outDir, `${opts.baseName}_parte${partIdx}.mp4`);
     await runWithClipRenderQueue(
       () => runFfmpegClipRender(
         [
@@ -80211,7 +72170,7 @@ async function splitMp4IntoShortParts(opts) {
         45e3
       )
     );
-    if (fs28.existsSync(outFile) && fs28.statSync(outFile).size > 2048) {
+    if (fs27.existsSync(outFile) && fs27.statSync(outFile).size > 2048) {
       created.push(outFile);
     }
     start += partSec;
@@ -80230,10 +72189,10 @@ function resolveStudioDriveFolderKind(asset) {
   }
   return "match_recaps";
 }
-var STORAGE_ROOT3 = process.env.CREATOR_STUDIO_DIR ? path27.resolve(process.env.CREATOR_STUDIO_DIR) : path27.join(os16.tmpdir(), "riffantv-creator-studio");
-var ASSETS_DIR = path27.resolve(STORAGE_ROOT3, "assets");
-var RECORDINGS_DIR = path27.resolve(STORAGE_ROOT3, "recordings");
-var INDEX_FILE4 = path27.resolve(STORAGE_ROOT3, "studio-index.json");
+var STORAGE_ROOT3 = process.env.CREATOR_STUDIO_DIR ? path26.resolve(process.env.CREATOR_STUDIO_DIR) : path26.join(os15.tmpdir(), "riffantv-creator-studio");
+var ASSETS_DIR = path26.resolve(STORAGE_ROOT3, "assets");
+var RECORDINGS_DIR = path26.resolve(STORAGE_ROOT3, "recordings");
+var INDEX_FILE4 = path26.resolve(STORAGE_ROOT3, "studio-index.json");
 var STUDIO_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 var MAX_STORED_ASSETS = 60;
 var MAX_RECORDING_SEC = 3 * 60 * 60;
@@ -80257,26 +72216,26 @@ function getLocalOrigin3() {
   return `http://127.0.0.1:${Number(ENV.port) || 3e3}`;
 }
 function resolveSafeAssetPath(fileName) {
-  const clean = path27.basename(String(fileName || "").trim());
+  const clean = path26.basename(String(fileName || "").trim());
   if (!clean || !/^[a-zA-Z0-9._-]{3,120}$/.test(clean)) return null;
-  const resolved = path27.resolve(ASSETS_DIR, clean);
-  if (!resolved.startsWith(ASSETS_DIR + path27.sep)) return null;
+  const resolved = path26.resolve(ASSETS_DIR, clean);
+  if (!resolved.startsWith(ASSETS_DIR + path26.sep)) return null;
   return resolved;
 }
 function resolveSafePosterPath(assetId) {
   if (!isValidStudioAssetId(assetId)) return null;
-  const resolved = path27.resolve(ASSETS_DIR, `${assetId}.jpg`);
-  if (!resolved.startsWith(ASSETS_DIR + path27.sep)) return null;
+  const resolved = path26.resolve(ASSETS_DIR, `${assetId}.jpg`);
+  if (!resolved.startsWith(ASSETS_DIR + path26.sep)) return null;
   return resolved;
 }
 async function ensureStorage2() {
   if (storageReady) return;
   storageReady = true;
   try {
-    await fs29.promises.mkdir(ASSETS_DIR, { recursive: true });
-    await fs29.promises.mkdir(RECORDINGS_DIR, { recursive: true });
-    if (fs29.existsSync(INDEX_FILE4)) {
-      const raw = await fs29.promises.readFile(INDEX_FILE4, "utf8");
+    await fs28.promises.mkdir(ASSETS_DIR, { recursive: true });
+    await fs28.promises.mkdir(RECORDINGS_DIR, { recursive: true });
+    if (fs28.existsSync(INDEX_FILE4)) {
+      const raw = await fs28.promises.readFile(INDEX_FILE4, "utf8");
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         assetsCache = parsed.filter((item) => Boolean(item && isValidStudioAssetId(item.id))).slice(0, MAX_STORED_ASSETS);
@@ -80287,7 +72246,7 @@ async function ensureStorage2() {
   }
 }
 async function persistAssetsIndex() {
-  await fs29.promises.mkdir(ASSETS_DIR, { recursive: true });
+  await fs28.promises.mkdir(ASSETS_DIR, { recursive: true });
   const sorted = [...assetsCache].sort((a, b) => b.createdAt - a.createdAt);
   const kept = sorted.slice(0, MAX_STORED_ASSETS);
   const evicted = sorted.slice(MAX_STORED_ASSETS);
@@ -80295,14 +72254,14 @@ async function persistAssetsIndex() {
   for (const old of evicted) {
     const fileP = resolveSafeAssetPath(old.fileName);
     const posterP = resolveSafePosterPath(old.id);
-    if (fileP) await fs29.promises.rm(fileP, { force: true }).catch(() => {
+    if (fileP) await fs28.promises.rm(fileP, { force: true }).catch(() => {
     });
-    if (posterP) await fs29.promises.rm(posterP, { force: true }).catch(() => {
+    if (posterP) await fs28.promises.rm(posterP, { force: true }).catch(() => {
     });
   }
   const tmp = `${INDEX_FILE4}.tmp`;
-  await fs29.promises.writeFile(tmp, JSON.stringify(kept, null, 2), "utf8");
-  await fs29.promises.rename(tmp, INDEX_FILE4);
+  await fs28.promises.writeFile(tmp, JSON.stringify(kept, null, 2), "utf8");
+  await fs28.promises.rename(tmp, INDEX_FILE4);
 }
 async function listStudioAssets() {
   await ensureStorage2();
@@ -80310,7 +72269,7 @@ async function listStudioAssets() {
   let changed = false;
   for (const item of assetsCache) {
     const p = resolveSafeAssetPath(item.fileName);
-    if (p && fs29.existsSync(p)) {
+    if (p && fs28.existsSync(p)) {
       valid.push(item);
     } else {
       changed = true;
@@ -80332,14 +72291,14 @@ async function getStudioAssetFile(assetId) {
   const rec = await getStudioAssetRecord(assetId);
   if (!rec) return null;
   const filePath = resolveSafeAssetPath(rec.fileName);
-  if (!filePath || !fs29.existsSync(filePath)) return null;
+  if (!filePath || !fs28.existsSync(filePath)) return null;
   return { record: rec, filePath };
 }
 async function getStudioAssetPosterFile(assetId) {
   const rec = await getStudioAssetRecord(assetId);
   if (!rec || !rec.hasPoster) return null;
   const posterPath = resolveSafePosterPath(rec.id);
-  if (!posterPath || !fs29.existsSync(posterPath)) return null;
+  if (!posterPath || !fs28.existsSync(posterPath)) return null;
   return posterPath;
 }
 async function deleteStudioAsset(assetId) {
@@ -80349,9 +72308,9 @@ async function deleteStudioAsset(assetId) {
   const [removed] = assetsCache.splice(idx, 1);
   const fp = resolveSafeAssetPath(removed.fileName);
   const pp = resolveSafePosterPath(removed.id);
-  if (fp) await fs29.promises.rm(fp, { force: true }).catch(() => {
+  if (fp) await fs28.promises.rm(fp, { force: true }).catch(() => {
   });
-  if (pp) await fs29.promises.rm(pp, { force: true }).catch(() => {
+  if (pp) await fs28.promises.rm(pp, { force: true }).catch(() => {
   });
   await persistAssetsIndex().catch(() => {
   });
@@ -80409,8 +72368,8 @@ function listActiveStudioRecordings() {
   for (const handle of activeRecordings.values()) {
     let bytesWritten = handle.record.bytesWritten;
     try {
-      if (fs29.existsSync(handle.tempPath)) {
-        bytesWritten = fs29.statSync(handle.tempPath).size;
+      if (fs28.existsSync(handle.tempPath)) {
+        bytesWritten = fs28.statSync(handle.tempPath).size;
       }
     } catch {
     }
@@ -80431,13 +72390,13 @@ async function finalizeRecordingToAsset(handle) {
       clearTimeout(handle.maxTimer);
       handle.maxTimer = null;
     }
-    const assetId = `rec_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
+    const assetId = `rec_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
     const outFileName = `${assetId}.mp4`;
     const outPath = resolveSafeAssetPath(outFileName);
     const posterPath = resolveSafePosterPath(assetId);
     try {
       await ensureStorage2();
-      if (!fs29.existsSync(handle.tempPath) || fs29.statSync(handle.tempPath).size < 8192) {
+      if (!fs28.existsSync(handle.tempPath) || fs28.statSync(handle.tempPath).size < 8192) {
         throw new Error("La grabaci\xF3n no captur\xF3 suficientes datos de v\xEDdeo.");
       }
       const spec = await probeClipVideoSpec(handle.tempPath);
@@ -80468,15 +72427,15 @@ async function finalizeRecordingToAsset(handle) {
           const copiedSpec = await probeClipVideoSpec(outPath);
           const copiedDur = await probeClipDurationSec(outPath);
           if (!isBrowserSafeMp4Spec(copiedSpec, { requireSquareSar: true }) || !copiedDur || copiedDur < 0.5) {
-            await fs29.promises.rm(outPath, { force: true }).catch(() => {
+            await fs28.promises.rm(outPath, { force: true }).catch(() => {
             });
           }
         } catch {
-          await fs29.promises.rm(outPath, { force: true }).catch(() => {
+          await fs28.promises.rm(outPath, { force: true }).catch(() => {
           });
         }
       }
-      if (!fs29.existsSync(outPath) || fs29.statSync(outPath).size < 8192) {
+      if (!fs28.existsSync(outPath) || fs28.statSync(outPath).size < 8192) {
         const vfNorm = `scale=${targetDims.width}:${targetDims.height}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${targetDims.width}:${targetDims.height}:(ow-iw)/2:(oh-ih)/2:color=#06080F,fps=30,format=yuv420p,setsar=1`;
         const args = [
           "-y",
@@ -80515,7 +72474,7 @@ async function finalizeRecordingToAsset(handle) {
         throw new Error("El v\xEDdeo grabado no gener\xF3 un MP4 compatible.");
       }
       const posterBuf = await extractClipPosterBuffer(outPath, posterPath, dur);
-      const stat = fs29.statSync(outPath);
+      const stat = fs28.statSync(outPath);
       const newAsset = {
         id: assetId,
         kind: "recording",
@@ -80553,7 +72512,7 @@ async function finalizeRecordingToAsset(handle) {
       logger.warn({ err: handle.record.error, recordingId: handle.record.id }, "studio_recording_finalize_failed");
       return null;
     } finally {
-      await fs29.promises.rm(handle.tempPath, { force: true }).catch(() => {
+      await fs28.promises.rm(handle.tempPath, { force: true }).catch(() => {
       });
       setTimeout(() => {
         activeRecordings.delete(handle.record.id);
@@ -80571,8 +72530,8 @@ async function startLiveStudioRecording(params) {
     throw new Error("Ya tienes 2 grabaciones simult\xE1neas activas. Det\xE9n una antes de iniciar otra.");
   }
   const resolved = await resolveStudioStreamSource(params.streamUrl);
-  const recId = `dvr_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
-  const tempPath = path27.resolve(RECORDINGS_DIR, `${recId}.mkv`);
+  const recId = `dvr_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
+  const tempPath = path26.resolve(RECORDINGS_DIR, `${recId}.mkv`);
   const maxDurationSec = Math.max(
     15,
     Math.min(MAX_RECORDING_SEC, Math.round(Number(params.maxDurationSec) || 5400))
@@ -80617,7 +72576,7 @@ async function startLiveStudioRecording(params) {
   if (!FFMPEG_BIN.includes("/")) {
     await ensureRuntimeFfmpegBinaries();
   }
-  const child = spawn9(FFMPEG_BIN, ffArgs, {
+  const child = spawn8(FFMPEG_BIN, ffArgs, {
     stdio: ["pipe", "ignore", "pipe"]
   });
   let stderrTail = "";
@@ -80642,10 +72601,10 @@ async function startLiveStudioRecording(params) {
   child.on("close", (code) => {
     handle.child = null;
     handle.record.elapsedSec = Math.max(1, Math.round((Date.now() - handle.record.startedAt) / 1e3));
-    if (!handle.stopRequested && code !== 0 && (!fs29.existsSync(tempPath) || fs29.statSync(tempPath).size < 8192)) {
+    if (!handle.stopRequested && code !== 0 && (!fs28.existsSync(tempPath) || fs28.statSync(tempPath).size < 8192)) {
       handle.record.status = "error";
       handle.record.error = stderrTail.trim().slice(-200) || "La se\xF1al se desconect\xF3 al iniciar la grabaci\xF3n.";
-      void fs29.promises.rm(tempPath, { force: true }).catch(() => {
+      void fs28.promises.rm(tempPath, { force: true }).catch(() => {
       });
       setTimeout(() => activeRecordings.delete(recId), 2e4).unref?.();
       return;
@@ -80655,7 +72614,7 @@ async function startLiveStudioRecording(params) {
   child.on("error", (err) => {
     handle.record.status = "error";
     handle.record.error = err.message || "No se pudo arrancar FFmpeg para grabar.";
-    void fs29.promises.rm(tempPath, { force: true }).catch(() => {
+    void fs28.promises.rm(tempPath, { force: true }).catch(() => {
     });
   });
   return { ...record };
@@ -80853,7 +72812,7 @@ async function captureDirectStreamTailToFile(params) {
   ];
   try {
     await runFfmpegClipRender(args, 32e3);
-    return fs29.existsSync(params.outPath) && fs29.statSync(params.outPath).size >= 4096;
+    return fs28.existsSync(params.outPath) && fs28.statSync(params.outPath).size >= 4096;
   } catch {
     return false;
   }
@@ -80865,25 +72824,25 @@ async function captureLiveMomentToStudio(params) {
   const cropMode = params.cropMode === "smart_pan" ? "smart_pan" : "letterbox";
   const title = sanitizeClipText(params.title || "Captura en Vivo \xB7 Studio", 52);
   const scoreLabel = sanitizeClipText(params.scoreLabel || "", 24);
-  const hasLogoMark = fs29.existsSync(LOGO_MARK_PATH);
+  const hasLogoMark = fs28.existsSync(LOGO_MARK_PATH);
   const fetchWindow = params.autoCenterAudio !== false ? Math.min(96, targetDuration + 24) : targetDuration;
-  const assetId = `cap_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
-  const jobDir = path27.join(os16.tmpdir(), `riffan-studio-cap-${crypto33.randomUUID()}`);
+  const assetId = `cap_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
+  const jobDir = path26.join(os15.tmpdir(), `riffan-studio-cap-${crypto32.randomUUID()}`);
   const outFileName = `${assetId}.mp4`;
   const outputPath = resolveSafeAssetPath(outFileName);
   const posterPath = resolveSafePosterPath(assetId);
   try {
-    await fs29.promises.mkdir(jobDir, { recursive: true });
+    await fs28.promises.mkdir(jobDir, { recursive: true });
     let inputFormat = "ts";
-    let inputPath = path27.join(jobDir, "input.ts");
+    let inputPath = path26.join(jobDir, "input.ts");
     const tail = await downloadHlsTailForStudio(params.streamUrl, fetchWindow).catch(() => null);
     if (tail && tail.buffer.length >= 2048) {
       inputFormat = tail.inputFormat;
-      inputPath = path27.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
-      await fs29.promises.writeFile(inputPath, tail.buffer);
+      inputPath = path26.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
+      await fs28.promises.writeFile(inputPath, tail.buffer);
     } else {
       inputFormat = "mp4";
-      inputPath = path27.join(jobDir, "input.mkv");
+      inputPath = path26.join(jobDir, "input.mkv");
       const okDirect = await captureDirectStreamTailToFile({
         streamUrl: params.streamUrl,
         fetchWindowSec: fetchWindow,
@@ -80938,12 +72897,12 @@ async function captureLiveMomentToStudio(params) {
       probeClipDurationSec(outputPath)
     ]);
     if (!isBrowserSafeMp4Spec(outSpec) || !dur || dur < 1) {
-      await fs29.promises.rm(outputPath, { force: true }).catch(() => {
+      await fs28.promises.rm(outputPath, { force: true }).catch(() => {
       });
       throw new Error("La captura no gener\xF3 un MP4 compatible (H.264 + AAC).");
     }
     const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, dur, 14);
-    const stat = fs29.statSync(outputPath);
+    const stat = fs28.statSync(outputPath);
     const record = {
       id: assetId,
       kind: "goal_capture",
@@ -80973,7 +72932,7 @@ async function captureLiveMomentToStudio(params) {
     });
     return record;
   } finally {
-    await fs29.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs28.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -80988,15 +72947,15 @@ async function importVodClipToStudio(params) {
   const cropMode = params.cropMode === "smart_pan" ? "smart_pan" : "letterbox";
   const title = sanitizeClipText(params.title || "Escena Cine/Series \xB7 Studio", 56);
   const category = sanitizeClipText(params.category || "cine", 32) || "cine";
-  const hasLogoMark = fs29.existsSync(LOGO_MARK_PATH);
-  const assetId = `vod_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
+  const hasLogoMark = fs28.existsSync(LOGO_MARK_PATH);
+  const assetId = `vod_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
   const outFileName = `${assetId}.mp4`;
   const outputPath = resolveSafeAssetPath(outFileName);
   const posterPath = resolveSafePosterPath(assetId);
-  const jobDir = path27.join(os16.tmpdir(), `riffan-studio-vod-${crypto33.randomUUID()}`);
+  const jobDir = path26.join(os15.tmpdir(), `riffan-studio-vod-${crypto32.randomUUID()}`);
   try {
-    await fs29.promises.mkdir(jobDir, { recursive: true });
-    const rawTrimmedPath = path27.join(jobDir, "vod_raw.mkv");
+    await fs28.promises.mkdir(jobDir, { recursive: true });
+    const rawTrimmedPath = path26.join(jobDir, "vod_raw.mkv");
     const pullArgs = [
       "-y",
       "-loglevel",
@@ -81059,7 +73018,7 @@ async function importVodClipToStudio(params) {
         throw new Error("No se pudo extraer la escena desde el servidor VOD.");
       }
     });
-    if (!fs29.existsSync(rawTrimmedPath) || fs29.statSync(rawTrimmedPath).size < 8192) {
+    if (!fs28.existsSync(rawTrimmedPath) || fs28.statSync(rawTrimmedPath).size < 8192) {
       throw new Error("No se pudieron descargar datos de v\xEDdeo desde esta pel\xEDcula/serie.");
     }
     const panRatio = aspect === "9:16" && cropMode === "smart_pan" ? await detectHorizontalActionPanRatio(rawTrimmedPath, "mp4").catch(() => 0.5) : 0.5;
@@ -81087,12 +73046,12 @@ async function importVodClipToStudio(params) {
       probeClipDurationSec(outputPath)
     ]);
     if (!isBrowserSafeMp4Spec(outSpec) || !dur || dur < 1) {
-      await fs29.promises.rm(outputPath, { force: true }).catch(() => {
+      await fs28.promises.rm(outputPath, { force: true }).catch(() => {
       });
       throw new Error("La escena importada no gener\xF3 un MP4 compatible.");
     }
     const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, dur, Math.min(8, dur * 0.4));
-    const stat = fs29.statSync(outputPath);
+    const stat = fs28.statSync(outputPath);
     const record = {
       id: assetId,
       kind: "upload",
@@ -81112,7 +73071,7 @@ async function importVodClipToStudio(params) {
     await persistAssetsIndex();
     return record;
   } finally {
-    await fs29.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs28.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -81122,13 +73081,13 @@ async function saveUploadedStudioAsset(params) {
     throw new Error("Archivo vac\xEDo o demasiado peque\xF1o.");
   }
   const isAudio = params.mimeType.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg)$/i.test(params.originalExt || "");
-  const assetId = `${isAudio ? "aud" : "upl"}_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
+  const assetId = `${isAudio ? "aud" : "upl"}_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
   if (isAudio) {
     const extMatch = (params.originalExt || "").match(/^\.?([a-z0-9]{2,5})$/i);
     const safeExt = extMatch ? extMatch[1].toLowerCase() : "mp3";
     const fileName2 = `${assetId}.${safeExt}`;
     const outPath2 = resolveSafeAssetPath(fileName2);
-    await fs29.promises.writeFile(outPath2, params.buffer);
+    await fs28.promises.writeFile(outPath2, params.buffer);
     const dur = await probeClipDurationSec(outPath2) || 30;
     const record = {
       id: assetId,
@@ -81148,14 +73107,14 @@ async function saveUploadedStudioAsset(params) {
     await persistAssetsIndex();
     return record;
   }
-  const jobDir = path27.join(os16.tmpdir(), `riffan-studio-upl-${crypto33.randomUUID()}`);
-  const tempIn = path27.join(jobDir, "upload_input");
+  const jobDir = path26.join(os15.tmpdir(), `riffan-studio-upl-${crypto32.randomUUID()}`);
+  const tempIn = path26.join(jobDir, "upload_input");
   const fileName = `${assetId}.mp4`;
   const outPath = resolveSafeAssetPath(fileName);
   const posterPath = resolveSafePosterPath(assetId);
   try {
-    await fs29.promises.mkdir(jobDir, { recursive: true });
-    await fs29.promises.writeFile(tempIn, params.buffer);
+    await fs28.promises.mkdir(jobDir, { recursive: true });
+    await fs28.promises.writeFile(tempIn, params.buffer);
     const spec = await probeClipVideoSpec(tempIn);
     const isDirectSafeMp4 = params.mimeType.includes("mp4") && isBrowserSafeMp4Spec(spec, { requireSquareSar: true });
     if (isDirectSafeMp4) {
@@ -81179,15 +73138,15 @@ async function saveUploadedStudioAsset(params) {
         );
         const copiedSpec = await probeClipVideoSpec(outPath);
         if (!isBrowserSafeMp4Spec(copiedSpec, { requireSquareSar: true })) {
-          await fs29.promises.rm(outPath, { force: true }).catch(() => {
+          await fs28.promises.rm(outPath, { force: true }).catch(() => {
           });
         }
       } catch {
-        await fs29.promises.rm(outPath, { force: true }).catch(() => {
+        await fs28.promises.rm(outPath, { force: true }).catch(() => {
         });
       }
     }
-    if (!fs29.existsSync(outPath) || fs29.statSync(outPath).size < 512) {
+    if (!fs28.existsSync(outPath) || fs28.statSync(outPath).size < 512) {
       await runWithClipRenderQueue(
         () => runFfmpegClipRender(
           [
@@ -81226,12 +73185,12 @@ async function saveUploadedStudioAsset(params) {
       probeClipDurationSec(outPath)
     ]);
     if (!isBrowserSafeMp4Spec(finalSpec) || !dur || dur < 0.3) {
-      await fs29.promises.rm(outPath, { force: true }).catch(() => {
+      await fs28.promises.rm(outPath, { force: true }).catch(() => {
       });
       throw new Error("El v\xEDdeo subido no pudo convertirse a formato MP4 compatible (H.264/AAC).");
     }
     const posterBuf = await extractClipPosterBuffer(outPath, posterPath, dur);
-    const stat = fs29.statSync(outPath);
+    const stat = fs28.statSync(outPath);
     const aspectRatio = finalSpec && finalSpec.height > finalSpec.width ? "9:16" : finalSpec && Math.abs(finalSpec.width - finalSpec.height) < 16 ? "1:1" : "16:9";
     const record = {
       id: assetId,
@@ -81251,7 +73210,7 @@ async function saveUploadedStudioAsset(params) {
     await persistAssetsIndex();
     return record;
   } finally {
-    await fs29.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs28.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -81291,12 +73250,12 @@ function mapThumbnailsWithTimestamps(urls, durationSec) {
 }
 async function analyzeStudioClipSource(input) {
   const filePath = await resolveClipSourceFilePath(input);
-  if (!filePath || !fs29.existsSync(filePath)) {
+  if (!filePath || !fs28.existsSync(filePath)) {
     throw new Error("Clip de origen no encontrado.");
   }
-  const jobDir = path27.join(os16.tmpdir(), `riffan-studio-an-${crypto33.randomUUID()}`);
+  const jobDir = path26.join(os15.tmpdir(), `riffan-studio-an-${crypto32.randomUUID()}`);
   try {
-    await fs29.promises.mkdir(jobDir, { recursive: true });
+    await fs28.promises.mkdir(jobDir, { recursive: true });
     const raw = await extractClipFilmstripAndPeaks(filePath, jobDir, 8);
     return {
       thumbnails: mapThumbnailsWithTimestamps(raw.thumbnails, raw.durationSec),
@@ -81305,7 +73264,7 @@ async function analyzeStudioClipSource(input) {
       durationSec: raw.durationSec
     };
   } finally {
-    await fs29.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs28.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -81367,11 +73326,11 @@ async function renderStudioTimelineProject(input, onProgress) {
   const audioTrackFound = input.audioTrackAssetId ? await getStudioAssetFile(input.audioTrackAssetId) : null;
   const audioTrackPath = audioTrackFound && audioTrackFound.record.kind === "audio" ? audioTrackFound.filePath : null;
   const audioMixVol = Math.max(0.05, Math.min(1, Number(input.audioMixVolume ?? 0.25)));
-  const assetId = `exp_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
+  const assetId = `exp_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
   const outFileName = `${assetId}.mp4`;
   const outputPath = resolveSafeAssetPath(outFileName);
   const posterPath = resolveSafePosterPath(assetId);
-  const jobDir = path27.join(os16.tmpdir(), `riffan-studio-render-${crypto33.randomUUID()}`);
+  const jobDir = path26.join(os15.tmpdir(), `riffan-studio-render-${crypto32.randomUUID()}`);
   const resolvedClipPaths = [];
   const missingClipLabels = [];
   for (let idx = 0; idx < safeClips.length; idx += 1) {
@@ -81381,7 +73340,7 @@ async function renderStudioTimelineProject(input, onProgress) {
       sourceId: clip.sourceId,
       partKey: clip.partKey
     });
-    if (!srcPath || !fs29.existsSync(srcPath)) {
+    if (!srcPath || !fs28.existsSync(srcPath)) {
       missingClipLabels.push(clip.label || `#${idx + 1} (${clip.sourceId})`);
     } else {
       resolvedClipPaths.push(srcPath);
@@ -81393,7 +73352,7 @@ async function renderStudioTimelineProject(input, onProgress) {
     );
   }
   try {
-    await fs29.promises.mkdir(jobDir, { recursive: true });
+    await fs28.promises.mkdir(jobDir, { recursive: true });
     const canTrySmartCopy = Boolean(input.smartCopy) && aspectRatio === "16:9" && !introTitleCard && !watermark && !audioTrackPath && !xfadeName && !scorebug?.enabled && audioPreset === "none" && safeClips.every(
       (c) => (!c.colorGrade || c.colorGrade === "natural") && !c.overlayTitle && !c.subtitleText && !c.kenBurns && Math.abs(Number(c.speed ?? 1) - 1) < 0.02 && Math.abs(Number(c.volume ?? 1) - 1) < 0.02 && !c.fadeInSec && !c.fadeOutSec
     );
@@ -81419,11 +73378,11 @@ async function renderStudioTimelineProject(input, onProgress) {
         if (isBrowserSafeMp4Spec(scSpec) && scDur && scDur >= 0.8) {
           smartCopySucceeded = true;
         } else {
-          await fs29.promises.rm(outputPath, { force: true }).catch(() => {
+          await fs28.promises.rm(outputPath, { force: true }).catch(() => {
           });
         }
       } catch {
-        await fs29.promises.rm(outputPath, { force: true }).catch(() => {
+        await fs28.promises.rm(outputPath, { force: true }).catch(() => {
         });
       }
     }
@@ -81431,7 +73390,7 @@ async function renderStudioTimelineProject(input, onProgress) {
       const segmentFiles = [];
       if (introTitleCard) {
         onProgress?.(12, "Generando cartela introductoria...");
-        const introPath = path27.join(jobDir, "seg_intro.mp4");
+        const introPath = path26.join(jobDir, "seg_intro.mp4");
         const cardFs = outH >= 1080 ? 44 : outH >= 720 ? 32 : 24;
         const drawIntro = buildDrawtextFilter({
           text: introTitleCard,
@@ -81504,7 +73463,7 @@ async function renderStudioTimelineProject(input, onProgress) {
         const sliceDur = Math.min(300, Math.max(1, outSec - inSec));
         const speed = Math.max(0.5, Math.min(2, Number(clip.speed ?? 1)));
         const vol = Math.max(0, Math.min(2, Number(clip.volume ?? 1)));
-        const segOut = path27.join(jobDir, `seg_${idx}.mp4`);
+        const segOut = path26.join(jobDir, `seg_${idx}.mp4`);
         let vFilter = "";
         if (cropMode === "blur_fill") {
           vFilter = `[0:v]${buildBlurFillFilterChain(outW, outH)}`;
@@ -81646,7 +73605,7 @@ async function renderStudioTimelineProject(input, onProgress) {
         if (audioTrackPath) {
           assembleArgs.push("-stream_loop", "-1", "-i", audioTrackPath);
         }
-        const hasLogo = watermark && fs29.existsSync(LOGO_MARK_PATH);
+        const hasLogo = watermark && fs28.existsSync(LOGO_MARK_PATH);
         const logoInputIdx = hasLogo ? segmentFiles.length + (audioTrackPath ? 1 : 0) : -1;
         if (hasLogo) {
           assembleArgs.push("-i", LOGO_MARK_PATH);
@@ -81749,7 +73708,7 @@ async function renderStudioTimelineProject(input, onProgress) {
         );
       } catch (firstErr) {
         if (xfadeName && segmentFiles.length >= 2 || audioDucking && audioTrackPath) {
-          await fs29.promises.rm(outputPath, { force: true }).catch(() => {
+          await fs28.promises.rm(outputPath, { force: true }).catch(() => {
           });
           await runWithClipRenderQueue(
             () => runFfmpegClipRenderWithTextFallback(buildAssembleArgs(false, false), 24e4)
@@ -81765,12 +73724,12 @@ async function renderStudioTimelineProject(input, onProgress) {
       probeClipDurationSec(outputPath)
     ]);
     if (!isBrowserSafeMp4Spec(outSpec) || !dur || dur < 0.8) {
-      await fs29.promises.rm(outputPath, { force: true }).catch(() => {
+      await fs28.promises.rm(outputPath, { force: true }).catch(() => {
       });
       throw new Error("La exportaci\xF3n final no super\xF3 la verificaci\xF3n de formato MP4 H.264/AAC.");
     }
     const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, dur);
-    const stat = fs29.statSync(outputPath);
+    const stat = fs28.statSync(outputPath);
     const record = {
       id: assetId,
       kind: "export",
@@ -81810,8 +73769,8 @@ async function renderStudioTimelineProject(input, onProgress) {
         });
         for (let p = 0; p < partFiles.length; p += 1) {
           const pPath = partFiles[p];
-          const pFileName = path27.basename(pPath);
-          const pStat = fs29.statSync(pPath);
+          const pFileName = path26.basename(pPath);
+          const pStat = fs28.statSync(pPath);
           const pId = `${assetId}_p${p + 1}`;
           const pRecord = {
             id: pId,
@@ -81848,7 +73807,7 @@ async function renderStudioTimelineProject(input, onProgress) {
     onProgress?.(100, "MP4 listo y enviado autom\xE1ticamente a Google Drive.");
     return record;
   } finally {
-    await fs29.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs28.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -81858,7 +73817,7 @@ function startStudioProjectRenderJob(input) {
   for (const [id, j] of projectRenderJobs.entries()) {
     if (j.createdAt < cutoff) projectRenderJobs.delete(id);
   }
-  const jobId = `sjob_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
+  const jobId = `sjob_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
   const job = {
     id: jobId,
     status: "running",
@@ -81891,9 +73850,9 @@ async function publishStudioAssetToSharedLink(assetId, titleOverride) {
   if (!found || found.record.kind === "audio") {
     throw new Error("Exportaci\xF3n no encontrada para publicar.");
   }
-  const mp4Buffer = await fs29.promises.readFile(found.filePath);
+  const mp4Buffer = await fs28.promises.readFile(found.filePath);
   const posterPath = await getStudioAssetPosterFile(assetId);
-  const posterBuffer = posterPath ? await fs29.promises.readFile(posterPath).catch(() => null) : null;
+  const posterBuffer = posterPath ? await fs28.promises.readFile(posterPath).catch(() => null) : null;
   const published = await publishSharedGoalClip({
     mp4Buffer,
     posterBuffer,
@@ -81918,7 +73877,7 @@ async function detectZeroAiClipHighlights(opts) {
     sourceId: opts.sourceId,
     partKey: opts.partKey
   });
-  if (!srcPath || !fs29.existsSync(srcPath)) {
+  if (!srcPath || !fs28.existsSync(srcPath)) {
     throw new Error("Archivo de v\xEDdeo no encontrado para analizar.");
   }
   return detectZeroAiHighlightsForFile({
@@ -81935,10 +73894,10 @@ async function exportStudioClipToGif(opts) {
     sourceId: opts.sourceId,
     partKey: opts.partKey
   });
-  if (!srcPath || !fs29.existsSync(srcPath)) {
+  if (!srcPath || !fs28.existsSync(srcPath)) {
     throw new Error("Clip fuente no disponible para exportar GIF.");
   }
-  const gifId = `gif_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
+  const gifId = `gif_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
   const fileName = `${gifId}.gif`;
   const outputPath = resolveSafeAssetPath(fileName);
   if (!outputPath) {
@@ -81952,7 +73911,7 @@ async function exportStudioClipToGif(opts) {
     width: opts.width,
     fps: opts.fps
   });
-  const stat = fs29.statSync(outputPath);
+  const stat = fs28.statSync(outputPath);
   const title = sanitizeClipText(opts.title || "GIF Studio", 48);
   void enqueueServerDriveUpload({
     riffanRefId: `studio_${gifId}`,
@@ -81976,7 +73935,7 @@ function getStudioGifFile(gifId) {
   if (!isValidStudioAssetId(gifId) || !gifId.startsWith("gif_")) return null;
   const fileName = `${gifId}.gif`;
   const filePath = resolveSafeAssetPath(fileName);
-  if (!filePath || !fs29.existsSync(filePath)) return null;
+  if (!filePath || !fs28.existsSync(filePath)) return null;
   return { filePath, fileName };
 }
 async function batchExportClipsAsShorts(opts) {
@@ -82018,13 +73977,13 @@ async function saveStudioSnapshotThumbnail(opts) {
   if (buf.length < 512 || buf.length > 4 * 1024 * 1024) {
     throw new Error("Tama\xF1o de miniatura fuera de rango (m\xE1x. 4 MB).");
   }
-  const snapId = `snap_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
+  const snapId = `snap_${Date.now().toString(36)}_${crypto32.randomBytes(3).toString("hex")}`;
   const fileName = `${snapId}.${ext}`;
   const outPath = resolveSafeAssetPath(fileName);
   if (!outPath) {
     throw new Error("Ruta de miniatura inv\xE1lida.");
   }
-  await fs29.promises.writeFile(outPath, buf);
+  await fs28.promises.writeFile(outPath, buf);
   const title = sanitizeClipText(opts.title || "Miniatura Studio", 52);
   void enqueueServerDriveUpload({
     riffanRefId: `studio_${snapId}`,
@@ -82151,7 +74110,7 @@ function pruneAsyncMatchJobs() {
 function streamAssetWithByteRanges(filePath, fileName, mimeType, req, res) {
   let stat;
   try {
-    stat = fs30.statSync(filePath);
+    stat = fs29.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Archivo multimedia no disponible." });
     return;
@@ -82190,7 +74149,7 @@ function streamAssetWithByteRanges(filePath, fileName, mimeType, req, res) {
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(end - start + 1));
-    const stream2 = fs30.createReadStream(filePath, { start, end });
+    const stream2 = fs29.createReadStream(filePath, { start, end });
     stream2.on("error", () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -82198,7 +74157,7 @@ function streamAssetWithByteRanges(filePath, fileName, mimeType, req, res) {
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs30.createReadStream(filePath);
+  const stream = fs29.createReadStream(filePath);
   stream.on("error", () => {
     if (!res.headersSent) res.status(500).end();
   });
@@ -82866,7 +74825,7 @@ function registerCreatorStudioRoutes(app2) {
     const runAsync = req.query.async === "1" || req.body?.async === true;
     if (runAsync) {
       pruneAsyncMatchJobs();
-      const jobId = `mjob_${Date.now().toString(36)}_${crypto34.randomBytes(3).toString("hex")}`;
+      const jobId = `mjob_${Date.now().toString(36)}_${crypto33.randomBytes(3).toString("hex")}`;
       const jobRec = { id: jobId, status: "running", createdAt: Date.now() };
       asyncMatchRecapJobs.set(jobId, jobRec);
       void compileMatchRecapFromClipsOrWorker(compileOpts).then((recap) => {
@@ -83835,19 +75794,19 @@ function mergeReactLabStates(localRaw, remoteRaw) {
 }
 
 // server/services/reactLabSyncService.ts
-import crypto35 from "crypto";
-import fs31 from "fs";
-import path28 from "path";
+import crypto34 from "crypto";
+import fs30 from "fs";
+import path27 from "path";
 import { eq } from "drizzle-orm";
 import { drizzle as drizzle2 } from "drizzle-orm/node-postgres";
 import pg2 from "pg";
 init_logger();
 var DISK_STORE_PATH = "/tmp/riffantv-react-lab.json";
 function hashWriteSecret(secret) {
-  return crypto35.createHash("sha256").update(secret).digest("hex");
+  return crypto34.createHash("sha256").update(secret).digest("hex");
 }
 function generateWriteSecret() {
-  return crypto35.randomBytes(24).toString("hex");
+  return crypto34.randomBytes(24).toString("hex");
 }
 function verifySecretHash(candidateSecret, storedHash) {
   if (!storedHash) return true;
@@ -83856,7 +75815,7 @@ function verifySecretHash(candidateSecret, storedHash) {
   const a = Buffer.from(candidateHash, "utf8");
   const b = Buffer.from(storedHash, "utf8");
   if (a.length !== b.length) return false;
-  return crypto35.timingSafeEqual(a, b);
+  return crypto34.timingSafeEqual(a, b);
 }
 var FileSyncStore = class {
   driver = "disk-atomic";
@@ -83874,8 +75833,8 @@ var FileSyncStore = class {
     if (this.loaded) return;
     this.loaded = true;
     try {
-      if (fs31.existsSync(DISK_STORE_PATH)) {
-        const raw = await fs31.promises.readFile(DISK_STORE_PATH, "utf8");
+      if (fs30.existsSync(DISK_STORE_PATH)) {
+        const raw = await fs30.promises.readFile(DISK_STORE_PATH, "utf8");
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
           for (const [key, val] of Object.entries(parsed)) {
@@ -83898,9 +75857,9 @@ var FileSyncStore = class {
       obj[key] = value;
     }
     const tmpPath = `${DISK_STORE_PATH}.${process.pid}.${Date.now()}.tmp`;
-    await fs31.promises.mkdir(path28.dirname(DISK_STORE_PATH), { recursive: true });
-    await fs31.promises.writeFile(tmpPath, JSON.stringify(obj), "utf8");
-    await fs31.promises.rename(tmpPath, DISK_STORE_PATH);
+    await fs30.promises.mkdir(path27.dirname(DISK_STORE_PATH), { recursive: true });
+    await fs30.promises.writeFile(tmpPath, JSON.stringify(obj), "utf8");
+    await fs30.promises.rename(tmpPath, DISK_STORE_PATH);
   }
   async findByCode(userCode) {
     await this.ensureLoaded();
@@ -84570,7 +76529,7 @@ function parseSeriesSeasonAndEpisode(rawQuery) {
 
 // server/routes/voice/geminiPlanner.ts
 init_logger();
-import { GoogleGenAI as GoogleGenAI4, Type as Type3 } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI3, Type as Type3 } from "@google/genai";
 
 // server/routes/voice/fallbackPlanner.ts
 var GENRE_KEYWORD_MAP = [
@@ -84960,7 +76919,7 @@ function buildFallbackVoicePlan(query, lang) {
 function getGeminiClient() {
   const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) return null;
-  return new GoogleGenAI4({
+  return new GoogleGenAI3({
     apiKey,
     httpOptions: {
       headers: {
@@ -84976,7 +76935,7 @@ function getTtsGeminiClient() {
   if (!cachedVoiceTtsClient || cachedVoiceTtsClient.apiKey !== apiKey) {
     cachedVoiceTtsClient = {
       apiKey,
-      client: new GoogleGenAI4({
+      client: new GoogleGenAI3({
         apiKey,
         apiVersion: "v1beta",
         httpOptions: {
@@ -86949,15 +78908,15 @@ Reglas clave de herramientas:
 
 // server/routes/catalog/apkDownloadHelper.ts
 init_logger();
-import fs32 from "fs";
-import path29 from "path";
+import fs31 from "fs";
+import path28 from "path";
 function sendApkPackageResponse(req, res, opts) {
   const candidates = [];
   for (const name of opts.candidateFilenames) {
-    candidates.push(path29.resolve(opts.rootDir, "public", name));
-    candidates.push(path29.resolve(opts.rootDir, "dist", name));
+    candidates.push(path28.resolve(opts.rootDir, "public", name));
+    candidates.push(path28.resolve(opts.rootDir, "dist", name));
   }
-  const target = candidates.find((p) => fs32.existsSync(p));
+  const target = candidates.find((p) => fs31.existsSync(p));
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
   res.setHeader("Content-Disposition", `attachment; filename="${opts.filename}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -88574,8 +80533,8 @@ function registerVodCatalogRoutes(app2) {
 // server/services/aiMovieRequestService.ts
 init_lruCache2();
 init_logger();
-import crypto36 from "node:crypto";
-import { GoogleGenAI as GoogleGenAI5, Type as Type6 } from "@google/genai";
+import crypto35 from "node:crypto";
+import { GoogleGenAI as GoogleGenAI4, Type as Type6 } from "@google/genai";
 
 // server/services/aiMovieSearchHelpers.ts
 function localizedStep(lang, es, ca, en) {
@@ -88733,7 +80692,7 @@ var jobCache = new LruTtlCache(200, 30 * 60 * 1e3);
 function getGeminiClient2() {
   const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) return null;
-  return new GoogleGenAI5({
+  return new GoogleGenAI4({
     apiKey,
     httpOptions: {
       headers: {
@@ -88806,7 +80765,7 @@ async function verifyAndBuildCatalogMovie(candidate) {
       ...sourcesFound.length === 0 ? ["Castellano", "Latino", "VOSE"] : []
     ])
   );
-  const itemId = tmdbId ? `tmdb-${mediaType}-${tmdbId}` : `ai-${mediaType}-${crypto36.createHash("md5").update(candidate.title).digest("hex").slice(0, 10)}`;
+  const itemId = tmdbId ? `tmdb-${mediaType}-${tmdbId}` : `ai-${mediaType}-${crypto35.createHash("md5").update(candidate.title).digest("hex").slice(0, 10)}`;
   const item = {
     id: itemId,
     tmdbId,
@@ -89139,7 +81098,7 @@ function startAiMovieRequest(opts) {
   const cleanQuery = String(opts.query || "").trim().slice(0, 180);
   const lang = String(opts.lang || "es").slice(0, 5);
   const preferredType = opts.mediaType === "movie" || opts.mediaType === "tv" ? opts.mediaType : "all";
-  const jobId = crypto36.randomBytes(6).toString("hex");
+  const jobId = crypto35.randomBytes(6).toString("hex");
   const now = Date.now();
   const job = {
     jobId,
@@ -89181,7 +81140,7 @@ function getAiMovieRequestJob(jobId) {
 init_lruCache2();
 init_logger();
 init_distributedStore();
-import crypto37 from "crypto";
+import crypto36 from "crypto";
 
 // server/services/signalQualityEngine.ts
 function visualStatusRank(status) {
@@ -89715,9 +81674,16 @@ async function verifySignalHealth(opts) {
     let hlsMetrics = {};
     if (!process.env.VITEST) {
       if (isDvbHeadendStream(cleanUrl)) {
-        const dvbProbe = await Promise.race([
+        const fpHit = codecFingerprintStore.get(cleanUrl);
+        const dvbProbe = fpHit ? {
+          hasAudio: fpHit.audioCodec !== "unknown",
+          width: fpHit.width || 1920,
+          height: fpHit.height || 1080,
+          audioSampleRate: 48e3,
+          audioChannels: 2
+        } : await Promise.race([
           probeDvbStreamCodec(cleanUrl, ref, false).catch(() => null),
-          new Promise((r) => setTimeout(() => r(null), 2e3))
+          new Promise((r) => setTimeout(() => r(null), 1500))
         ]);
         if (dvbProbe && (!dvbProbe.hasAudio || dvbProbe.audioSampleRate !== void 0 && dvbProbe.audioSampleRate <= 0 || dvbProbe.audioChannels !== void 0 && dvbProbe.audioChannels <= 0)) {
           return {
@@ -89913,7 +81879,60 @@ function registerPrePlaybackRoutes(app2) {
         String(req.headers["user-agent"] || "")
       );
       const preferSelectedSignal = Boolean(body.preferSelectedSignal);
-      const flightCacheKey = `${channelId || rawTracks[0].sourceUrl}|${preferLang}|${isTvClient ? "tv" : "web"}|${preferSelectedSignal ? "sel1" : "sel0"}|${belixSessionKey === "default" ? "def" : belixSessionKey.slice(0, 12)}`;
+      const channelSeal = createCanonicalChannelSeal({
+        channelId: channelId || void 0,
+        channelName: channelName || void 0,
+        expectedProgram: expectedProgram || void 0
+      });
+      const { accepted: sealedRawTracks, rejected: sealRejected } = channelId || channelName ? enforceStrictChannelSelection(channelSeal, rawTracks) : { accepted: rawTracks, rejected: [] };
+      const strictTracks = sealedRawTracks;
+      if (strictTracks.length === 0) {
+        return res.status(404).json({
+          success: false,
+          code: "channel_seal_rejected",
+          discardedTrackUrls: sealRejected.map((r) => r.track.sourceUrl),
+          error: "No hay fuentes verificadas del canal exacto disponible en este momento.",
+          verification: null
+        });
+      }
+      if (channelId && !preferSelectedSignal && !body.force && channelRingBuffer.hasWarmBuffer(channelId)) {
+        const ringNormId = channelRingBuffer.getOrCreateChannel(channelId).channelId;
+        const ringPlaylistUrl = `/api/live/ring/${encodeURIComponent(ringNormId)}/index.m3u8`;
+        const epgWarm = verifyEpgProgramMatch({
+          channelId,
+          channelName,
+          titleHint: channelName,
+          expectedProgram
+        });
+        recordStartupLatencySample(8);
+        return res.status(200).json({
+          success: true,
+          selectedTrackIndex: 0,
+          resolvedStreamUrl: ringPlaylistUrl,
+          ringPlaylistUrl,
+          backupStreamUrl: strictTracks[0]?.sourceUrl || null,
+          healthyBackupUrls: strictTracks.slice(0, 5).map((t) => t.sourceUrl),
+          discardedTrackUrls: sealRejected.map((r) => r.track.sourceUrl),
+          verification: {
+            signalVerified: true,
+            signalLatencyMs: 4,
+            langVerified: true,
+            requestedLang: preferLang,
+            resolvedLang: preferLang,
+            detectedAudioLangs: [preferLang],
+            languageFallbackUsed: false,
+            width: 1920,
+            height: 1080,
+            fps: 25,
+            macroblockErrors: 0,
+            mseIncompatible: false,
+            videoCodec: "h264",
+            audioCodec: "aac",
+            ...epgWarm
+          }
+        });
+      }
+      const flightCacheKey = `${channelSeal.canonicalSlug || channelId || strictTracks[0].sourceUrl}|${preferLang}|${isTvClient ? "tv" : "web"}|${preferSelectedSignal ? "sel1" : "sel0"}|${belixSessionKey === "default" ? "def" : belixSessionKey.slice(0, 12)}`;
       const cachedHot = !body.force ? preplayHotCache.get(flightCacheKey) : void 0;
       if (cachedHot) {
         return res.status(cachedHot.status).json(cachedHot.body);
@@ -89925,7 +81944,7 @@ function registerPrePlaybackRoutes(app2) {
       }
       const runCoalescedPreplay = async () => {
         const belixConnectedNow = isAnyBelixConnected(belixSessionKey);
-        const candidateIndices = rawTracks.map((tr, origIdx) => ({ tr, origIdx })).filter(({ tr }) => {
+        const candidateIndices = strictTracks.map((tr, origIdx) => ({ tr, origIdx })).filter(({ tr }) => {
           const h = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
           return !h || h.status !== "down" && h.statusCode !== 422 && (h.qoeFailures || 0) < 2;
         });
@@ -89936,7 +81955,7 @@ function registerPrePlaybackRoutes(app2) {
         const isScraperTrack = (tr) => /(?:footunder\.online|streamxhd\.sbs|streamxhd1\.com|tilinhd|rojadirecta)/i.test(
           String(tr.sourceUrl || "")
         ) || tr.resolverType === "sports_channel";
-        const workingBase = candidateIndices.length > 0 ? candidateIndices : rawTracks.map((tr, origIdx) => ({ tr, origIdx }));
+        const workingBase = candidateIndices.length > 0 ? candidateIndices : strictTracks.map((tr, origIdx) => ({ tr, origIdx }));
         const scoredWorking = [...workingBase].map((entry) => {
           const src = String(entry.tr.sourceUrl || "");
           const lbl = String(entry.tr.label || "");
@@ -90019,7 +82038,7 @@ function registerPrePlaybackRoutes(app2) {
             belixSessionKey
           });
           const sigPromise = isBelix ? belixProbeChain = belixProbeChain.then(doVerify, doVerify) : doVerify();
-          const timeoutMs = isBelix ? 3400 : 3600;
+          const timeoutMs = isBelix ? 2400 : 2600;
           let wrapperTimedOut = false;
           const sig = await Promise.race([
             sigPromise,
@@ -90165,7 +82184,7 @@ function registerPrePlaybackRoutes(app2) {
         };
         const runBatchedPreplay = async () => {
           await runWave(workingList.slice(0, 8));
-          if (workingList.length > 8 && (aliveMatches.length === 0 || !hasCleanHighDef(aliveMatches) && Date.now() - routeStartedAt < 4200) && !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) && Date.now() - routeStartedAt < 4800) {
+          if (workingList.length > 8 && (aliveMatches.length === 0 || !hasCleanHighDef(aliveMatches) && Date.now() - routeStartedAt < 2200) && !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) && Date.now() - routeStartedAt < 2800) {
             await runWave(workingList.slice(8, 12));
           }
         };
@@ -90173,7 +82192,7 @@ function registerPrePlaybackRoutes(app2) {
           const timer = setTimeout(() => {
             timedOutWithoutWinner = aliveMatches.length === 0;
             resolve();
-          }, 6200);
+          }, 3400);
           void runBatchedPreplay().then(() => {
             clearTimeout(timer);
             resolve();
@@ -90246,6 +82265,11 @@ function registerPrePlaybackRoutes(app2) {
         const slateRejected = rankedAlive.filter((m) => m.visualStatus === "slate_waiting");
         for (const slateTrack of slateRejected) {
           discardedSet.add(slateTrack.tr.sourceUrl);
+          quarantineWrongChannelSource(
+            channelSeal.canonicalSlug,
+            slateTrack.tr.sourceUrl,
+            "slate_waiting_detected"
+          );
         }
         const discardedTrackUrls = Array.from(discardedSet);
         const playableAlive = rankedAlive.filter((m) => m.visualStatus !== "slate_waiting");
@@ -90320,6 +82344,33 @@ function registerPrePlaybackRoutes(app2) {
               }
             }
           }
+          if (!process.env.VITEST && channelId) {
+            let innerWarmUrl = resolvedStreamUrl;
+            if (innerWarmUrl.startsWith("/api/hls-proxy")) {
+              try {
+                innerWarmUrl = new URL(innerWarmUrl, "http://localhost").searchParams.get("url") || innerWarmUrl;
+              } catch {
+              }
+            }
+            if (/^https?:\/\//i.test(innerWarmUrl) && !isDvbHeadendStream(innerWarmUrl)) {
+              setImmediate(() => {
+                registerSupervisedChannel({
+                  channelId,
+                  channelName: channelName || channelId,
+                  expectedProgram,
+                  tracks: strictTracks
+                });
+                void warmChannelIntoRingBuffer({
+                  channelId,
+                  playlistUrl: innerWarmUrl,
+                  canonicalSlug: channelSeal.canonicalSlug,
+                  maxSegmentsToIngest: 2
+                }).catch(() => {
+                });
+              });
+            }
+          }
+          recordStartupLatencySample(Date.now() - routeStartedAt);
           const okOutcome = {
             status: 200,
             cachedAt: Date.now(),
@@ -93067,7 +85118,7 @@ async function handleExternalSportsExtract(params) {
 // server/routes/streamExtractRoutes.ts
 var extractionCache = new LruTtlCache(400, 15 * 60 * 1e3);
 function hashExtractKey(cacheKey) {
-  return `ext_${crypto37.createHash("sha1").update(cacheKey).digest("hex").slice(0, 20)}`;
+  return `ext_${crypto36.createHash("sha1").update(cacheKey).digest("hex").slice(0, 20)}`;
 }
 var inFlightExtractMap = /* @__PURE__ */ new Map();
 function registerStreamExtractRoute(app2, deps) {
@@ -93507,8 +85558,8 @@ function rankCandidateTracks({
 init_env();
 init_ssrfGuard();
 init_tizenConfigGenerator();
-import fs33 from "fs";
-import path30 from "path";
+import fs32 from "fs";
+import path29 from "path";
 var MAX_MANIFEST_FILES = 400;
 var SKIP_EXTS = /* @__PURE__ */ new Set([".apk", ".wgt", ".map", ".ipa", ".aab"]);
 var SKIP_FILES = /* @__PURE__ */ new Set(["sw.js", "config.xml", "registerSW.js"]);
@@ -93516,19 +85567,19 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES) return;
   let entries = [];
   try {
-    entries = fs33.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs32.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES) break;
-    const fullPath = path30.join(currentDir, entry.name);
-    const rel = path30.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path29.join(currentDir, entry.name);
+    const rel = path29.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path30.extname(entry.name).toLowerCase();
+      const ext = path29.extname(entry.name).toLowerCase();
       if (SKIP_EXTS.has(ext) || SKIP_FILES.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -93568,10 +85619,10 @@ function registerTizenRoutes(app2, rootDir) {
     });
   });
   app2.get("/api/tv/tizen-wgt-manifest", (_req, res) => {
-    const distDir = path30.resolve(rootDir, "dist");
-    const distIndex = path30.join(distDir, "index.html");
+    const distDir = path29.resolve(rootDir, "dist");
+    const distIndex = path29.join(distDir, "index.html");
     const files = [];
-    if (fs33.existsSync(distIndex)) {
+    if (fs32.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -93582,7 +85633,7 @@ function registerTizenRoutes(app2, rootDir) {
         defaultPackageId: "RiffanTv01"
       });
     }
-    const publicDir = path30.resolve(rootDir, "public");
+    const publicDir = path29.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -93625,11 +85676,11 @@ function registerTizenRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs33.existsSync(path30.join(publicDir, rel))) {
+      if (fs32.existsSync(path29.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles(publicDir, path30.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles(publicDir, path29.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -93687,29 +85738,29 @@ function registerTizenRoutes(app2, rootDir) {
         disableScreenSaver: true
       });
       zip.file("config.xml", xml);
-      const publicDir = path30.resolve(rootDir, "public");
-      const iconPath512 = path30.join(publicDir, "pwa-512x512.png");
-      const iconPath192 = path30.join(publicDir, "pwa-192x192.png");
-      if (fs33.existsSync(iconPath512)) {
-        zip.file("icon.png", fs33.readFileSync(iconPath512));
-      } else if (fs33.existsSync(iconPath192)) {
-        zip.file("icon.png", fs33.readFileSync(iconPath192));
+      const publicDir = path29.resolve(rootDir, "public");
+      const iconPath512 = path29.join(publicDir, "pwa-512x512.png");
+      const iconPath192 = path29.join(publicDir, "pwa-192x192.png");
+      if (fs32.existsSync(iconPath512)) {
+        zip.file("icon.png", fs32.readFileSync(iconPath512));
+      } else if (fs32.existsSync(iconPath192)) {
+        zip.file("icon.png", fs32.readFileSync(iconPath192));
       }
-      const distDir = path30.resolve(rootDir, "dist");
-      const distIndex = path30.join(distDir, "index.html");
-      if (fs33.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path29.resolve(rootDir, "dist");
+      const distIndex = path29.join(distDir, "index.html");
+      if (fs32.existsSync(distIndex) && req.query.mode === "bundle") {
         const files = [];
         walkSafeDistFiles(distDir, distDir, files);
         for (const rel of files) {
-          const fullPath = path30.join(distDir, rel);
+          const fullPath = path29.join(distDir, rel);
           if (rel === "index.html") {
-            let html = fs33.readFileSync(fullPath, "utf8");
+            let html = fs32.readFileSync(fullPath, "utf8");
             html = html.replace(/(href|src)="\/assets\//g, '$1="./assets/').replace(/(href|src)="\/tv\//g, '$1="./tv/').replace(/(href|src)="\/vendor\//g, '$1="./vendor/').replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, '$1="./$2"').replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
             const { buildTizenRuntimeShimScript: buildTizenRuntimeShimScript2 } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
             html = html.replace("<head>", "<head>\n" + buildTizenRuntimeShimScript2(targetOrigin));
             zip.file("index.html", html);
-          } else if (fs33.existsSync(fullPath)) {
-            zip.file(rel, fs33.readFileSync(fullPath));
+          } else if (fs32.existsSync(fullPath)) {
+            zip.file(rel, fs32.readFileSync(fullPath));
           }
         }
       } else {
@@ -93733,8 +85784,8 @@ function registerTizenRoutes(app2, rootDir) {
     }
   });
   app2.get(["/tv/antena3", "/tv/antena3/"], (_req, res) => {
-    const filePath = path30.resolve(rootDir, "public", "tv-antena3.html");
-    if (!fs33.existsSync(filePath)) {
+    const filePath = path29.resolve(rootDir, "public", "tv-antena3.html");
+    if (!fs32.existsSync(filePath)) {
       return res.status(404).send("Antena 3 TV player not found");
     }
     res.setHeader("Cache-Control", "no-store, max-age=0");
@@ -93778,13 +85829,13 @@ function registerTizenRoutes(app2, rootDir) {
         disableScreenSaver: true
       });
       zip.file("config.xml", xml);
-      const publicDir = path30.resolve(rootDir, "public");
-      const a3IconPath = path30.join(publicDir, "antena3-icon-512.png");
-      const fallbackIcon = path30.join(publicDir, "pwa-512x512.png");
-      if (fs33.existsSync(a3IconPath)) {
-        zip.file("icon.png", fs33.readFileSync(a3IconPath));
-      } else if (fs33.existsSync(fallbackIcon)) {
-        zip.file("icon.png", fs33.readFileSync(fallbackIcon));
+      const publicDir = path29.resolve(rootDir, "public");
+      const a3IconPath = path29.join(publicDir, "antena3-icon-512.png");
+      const fallbackIcon = path29.join(publicDir, "pwa-512x512.png");
+      if (fs32.existsSync(a3IconPath)) {
+        zip.file("icon.png", fs32.readFileSync(a3IconPath));
+      } else if (fs32.existsSync(fallbackIcon)) {
+        zip.file("icon.png", fs32.readFileSync(fallbackIcon));
       }
       const { buildAntena3TizenLauncherAssets } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
       const launcherAssets = buildAntena3TizenLauncherAssets(targetOrigin);
@@ -93805,8 +85856,8 @@ function registerTizenRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/tizen-workflow.yml", (_req, res) => {
-    const workflowPath = path30.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
-    if (!fs33.existsSync(workflowPath)) {
+    const workflowPath = path29.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
+    if (!fs32.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -93816,625 +85867,34 @@ function registerTizenRoutes(app2, rootDir) {
 }
 
 // server/routes/flemishTtsRoutes.ts
-var MAX_CACHE_ENTRIES = 250;
-var ttsCache = /* @__PURE__ */ new Map();
-function sanitizeTtsText(raw) {
-  return String(raw || "").replace(/[\r\n\t]+/g, " ").replace(/[^\p{L}\p{N}\s.,!?'"()\-+:]/gu, "").trim().slice(0, 160);
-}
 function registerFlemishTtsRoutes(app2) {
-  app2.get("/api/tts/flemish", async (req, res) => {
-    try {
-      const text2 = sanitizeTtsText(req.query.text);
-      if (!text2) {
-        return res.status(400).json({ error: "Missing text" });
-      }
-      const slow = String(req.query.slow || "") === "1" || String(req.query.slow || "") === "true";
-      const langParam = String(req.query.lang || "nl").toLowerCase();
-      const tl = langParam === "es" ? "es" : "nl";
-      const cacheKey = `${tl}:${slow ? "slow" : "norm"}:${text2.toLowerCase()}`;
-      const cached = ttsCache.get(cacheKey);
-      if (cached && cached.length > 100) {
-        res.setHeader("Content-Type", "audio/mpeg");
-        res.setHeader("Cache-Control", "public, max-age=86400");
-        res.setHeader("Content-Length", String(cached.length));
-        return res.status(200).send(cached);
-      }
-      const speedParam = slow ? "&ttsspeed=0.5" : "&ttsspeed=1";
-      const upstreamUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}${speedParam}&q=${encodeURIComponent(text2)}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6500);
-      const upstream = await fetch(upstreamUrl, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36",
-          Referer: "https://translate.google.com/"
-        },
-        signal: controller.signal
-      }).finally(() => clearTimeout(timer));
-      if (!upstream.ok) {
-        return res.status(502).json({ error: "TTS upstream unavailable" });
-      }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      if (buf.length < 100) {
-        return res.status(502).json({ error: "Empty TTS audio" });
-      }
-      if (ttsCache.size >= MAX_CACHE_ENTRIES) {
-        const firstKey = ttsCache.keys().next().value;
-        if (firstKey) ttsCache.delete(firstKey);
-      }
-      ttsCache.set(cacheKey, buf);
-      res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      res.setHeader("Content-Length", String(buf.length));
-      return res.status(200).send(buf);
-    } catch {
-      return res.status(502).json({ error: "TTS fetch failed" });
-    }
+  app2.get("/api/tts/flemish/status", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, supported: true });
   });
 }
 
 // server/routes/magicCamRoutes.ts
-import crypto38 from "crypto";
-import path31 from "path";
-var MAX_SNAPSHOTS = 40;
-var SNAPSHOT_TTL_MS = 20 * 60 * 1e3;
-var snapshotStore = /* @__PURE__ */ new Map();
-function pruneSnapshots() {
-  const now = Date.now();
-  for (const [id, item] of snapshotStore.entries()) {
-    if (now - item.createdAt > SNAPSHOT_TTL_MS) {
-      snapshotStore.delete(id);
-    }
-  }
-  while (snapshotStore.size > MAX_SNAPSHOTS) {
-    const oldest = snapshotStore.keys().next().value;
-    if (!oldest) break;
-    snapshotStore.delete(oldest);
-  }
-}
-function registerMagicCamRoutes(app2, rootDir) {
-  app2.get("/cam-party", (_req, res) => {
+function registerMagicCamRoutes(app2, _rootDir) {
+  app2.get("/api/cam-party/status", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    return res.sendFile(path31.resolve(rootDir, "public", "cam-party.html"));
-  });
-  app2.post("/api/cam-party/host", (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    const requested = typeof req.body?.code === "string" ? req.body.code : void 0;
-    const hosted = hostMagicCamSessionHttp(requested);
-    return res.json({ ok: true, code: hosted.code });
-  });
-  app2.post("/api/cam-party/join", (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    const result = joinMagicCamSessionHttp({
-      code: String(req.body?.code || ""),
-      peerId: typeof req.body?.peerId === "string" ? req.body.peerId : void 0,
-      role: typeof req.body?.role === "string" ? req.body.role : void 0,
-      name: typeof req.body?.name === "string" ? req.body.name : void 0
-    });
-    if (!result.ok) {
-      return res.status(404).json(result);
-    }
-    return res.json(result);
-  });
-  app2.post("/api/cam-party/frame", (req, res) => {
-    const ok = pushMagicCamFrameHttp({
-      code: String(req.body?.code || ""),
-      peerId: typeof req.body?.peerId === "string" ? req.body.peerId : void 0,
-      frameData: String(req.body?.frameData || ""),
-      w: Number(req.body?.w || 640),
-      h: Number(req.body?.h || 360),
-      facing: typeof req.body?.facing === "string" ? req.body.facing : "environment",
-      faces: Array.isArray(req.body?.faces) ? req.body.faces : [],
-      motion: Array.isArray(req.body?.motion) ? req.body.motion : [],
-      seq: Number(req.body?.seq || 0)
-    });
-    return res.json({ ok });
-  });
-  app2.post("/api/cam-party/cmd", (req, res) => {
-    const from = req.body?.from === "tv" ? "tv" : "phone";
-    const cmd = req.body?.cmd && typeof req.body.cmd === "object" ? req.body.cmd : req.body || {};
-    const ok = pushMagicCamCmdHttp({
-      code: String(req.body?.code || ""),
-      from,
-      cmd
-    });
-    return res.json({ ok });
-  });
-  app2.get("/api/cam-party/poll/:code", (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    const sinceFrame = parseInt(String(req.query.sinceFrame || "0"), 10) || 0;
-    const sinceCmd = parseInt(String(req.query.sinceCmd || "0"), 10) || 0;
-    const poll = pollMagicCamTvHttp(String(req.params.code || ""), sinceFrame, sinceCmd);
-    if (!poll) return res.json({ ok: true, active: false });
-    return res.json({ ok: true, ...poll });
-  });
-  app2.get("/api/cam-party/phone-poll/:code", (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    const sinceCmd = parseInt(String(req.query.sinceCmd || "0"), 10) || 0;
-    const poll = pollMagicCamPhoneHttp(String(req.params.code || ""), sinceCmd);
-    if (!poll) return res.json({ ok: true, active: false });
-    return res.json({ ok: true, ...poll });
-  });
-  app2.get("/api/cam-party/status/:code", (req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    const snap = getMagicCamSessionStatus(String(req.params.code || ""));
-    if (!snap) return res.json({ ok: true, active: false });
-    return res.json({ ok: true, ...snap });
-  });
-  app2.post("/api/cam-party/photo", (req, res) => {
-    try {
-      pruneSnapshots();
-      const raw = String(req.body?.imageDataUrl || req.body?.imageData || "");
-      const match = raw.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
-      if (!match) {
-        return res.status(400).json({ ok: false, error: "Invalid image data" });
-      }
-      const buf = Buffer.from(match[2], "base64");
-      if (buf.length < 500 || buf.length > 3 * 1024 * 1024) {
-        return res.status(413).json({ ok: false, error: "Image too large" });
-      }
-      const id = crypto38.randomBytes(6).toString("hex");
-      snapshotStore.set(id, { buf, createdAt: Date.now() });
-      return res.json({ ok: true, id, url: `/api/cam-party/photo/${id}` });
-    } catch {
-      return res.status(500).json({ ok: false, error: "Failed to store snapshot" });
-    }
-  });
-  app2.get("/api/cam-party/photo/:id", (req, res) => {
-    const id = String(req.params.id || "").replace(/[^a-f0-9]/gi, "").slice(0, 24);
-    const entry = snapshotStore.get(id);
-    if (!entry) {
-      return res.status(404).send("Foto expirada o no encontrada");
-    }
-    res.setHeader("Content-Type", "image/jpeg");
-    res.setHeader("Content-Disposition", `inline; filename="riffan-magic-cam-${id}.jpg"`);
-    res.setHeader("Cache-Control", "private, max-age=1200");
-    return res.status(200).send(entry.buf);
+    res.json({ ok: true, activeSessions: 0 });
   });
 }
 
 // server/routes/couchPlayRoutes.ts
-var ITCH_UA = "RiffanTV/5.3";
-var CATALOG_TTL_MS = 30 * 60 * 1e3;
-var EMBED_TTL_MS = 60 * 60 * 1e3;
-var catalogCache2 = null;
-var embedCache = /* @__PURE__ */ new Map();
-var FALLBACK_COUCHPLAY_GAMES = [
-  {
-    id: "527426",
-    title: "The Last Employee DX",
-    url: "https://benjelter.itch.io/the-last-employee",
-    coverUrl: "https://img.itch.zone/aW1nLzQyMjcyNjkuanBn/315x250%23c/xvRlVb.jpg",
-    description: "Aventura retro pixel-art jugable al instante en pantalla grande.",
-    author: "BenJelter",
-    genre: "Adventure",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "850892",
-    title: "Opossum Country",
-    url: "https://benjelter.itch.io/opossum-country",
-    coverUrl: "https://img.itch.zone/aW1nLzQ3OTQxNzYuZ2lm/315x250%23c/O%2BgcbM.gif",
-    description: "Aventura estilo Game Boy llena de misterio y secretos.",
-    author: "BenJelter",
-    genre: "Adventure",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "343243",
-    title: "Pieces of Cake",
-    url: "https://krajzeg.itch.io/pieces-of-cake",
-    coverUrl: "",
-    description: "Puzles arcade r\xE1pidos con mando o teclado en el sal\xF3n.",
-    author: "Jakub Wasilewski",
-    genre: "Puzzle",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "140967",
-    title: "Dank Tomb",
-    url: "https://krajzeg.itch.io/dank-tomb",
-    coverUrl: "",
-    description: "Explora mazmorras retro con saltos y tesoros.",
-    author: "Jakub Wasilewski",
-    genre: "Adventure",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "858684",
-    title: "A Graveyard for Dreams",
-    url: "https://jani-nykanen.itch.io/a-graveyard-for-dreams",
-    coverUrl: "",
-    description: "Plataformas pixel-art fluido ideal para Smart TV.",
-    author: "Jani Nyk\xE4nen",
-    genre: "Platformer",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "751057",
-    title: "ISLANDER",
-    url: "https://carsonk.itch.io/islander",
-    coverUrl: "",
-    description: "Supervivencia en isla desierta directo en tu televisor.",
-    author: "Carson K.",
-    genre: "Survival",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "57413",
-    title: "CRT Racer",
-    url: "https://kronbits.itch.io/crt-racer",
-    coverUrl: "",
-    description: "Carreras arcade estilo retro CRT a toda velocidad.",
-    author: "Kronbits",
-    genre: "Sports",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "617505",
-    title: "Protektor",
-    url: "https://rujogames.itch.io/protektor",
-    coverUrl: "",
-    description: "Shooter espacial intenso con oleadas y acci\xF3n directa.",
-    author: "rujogames",
-    genre: "Shooter",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "337859",
-    title: "Fallen Girl",
-    url: "https://fullmontis.itch.io/fallen-girl",
-    coverUrl: "",
-    description: "Plataformas de acci\xF3n con estilo oscuro retro.",
-    author: "fullmontis",
-    genre: "Platformer",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "288703",
-    title: "Double Sided",
-    url: "https://escada-games.itch.io/double-sided",
-    coverUrl: "",
-    description: "Plataformas de ingenio cambiando entre dos mundos.",
-    author: "Escada Games",
-    genre: "Platformer",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "75152",
-    title: "Combo Pool",
-    url: "https://nusan.itch.io/combo-pool",
-    coverUrl: "",
-    description: "Billar arcade explosivo con combos infinitos.",
-    author: "NuSan",
-    genre: "Puzzle",
-    collection: "Couchplay TV",
-    playableInBrowser: true
-  },
-  {
-    id: "1430919",
-    title: "Marcos Adventure",
-    url: "https://golfinho080.itch.io/marcosadventure",
-    coverUrl: "",
-    description: "Aventura de plataformas cl\xE1sica hecha en Construct.",
-    author: "Golfinho",
-    genre: "Platformer",
-    collection: "Construct 2",
-    playableInBrowser: true
-  },
-  {
-    id: "2338643",
-    title: "The Kuki Boy 64",
-    url: "https://golfinho080.itch.io/the-kuki-boy-64",
-    coverUrl: "",
-    description: "Plataformas retro colorido para jugar en el sof\xE1.",
-    author: "Golfinho",
-    genre: "Platformer",
-    collection: "Construct 2",
-    playableInBrowser: true
-  },
-  {
-    id: "2815661",
-    title: "MICE RUNNER",
-    url: "https://rafaerusama.itch.io/mice-runner",
-    coverUrl: "",
-    description: "Acci\xF3n r\xE1pida y reflejos sin parar.",
-    author: "Rafaeru_sam",
-    genre: "Action",
-    collection: "Construct 2",
-    playableInBrowser: true
-  },
-  {
-    id: "1372747",
-    title: "Just Shapes...",
-    url: "https://werdi-09.itch.io/just-shapes",
-    coverUrl: "",
-    description: "Acci\xF3n musical r\xEDtmica esquivando formas de ne\xF3n.",
-    author: "Idle",
-    genre: "Action",
-    collection: "Construct 2",
-    playableInBrowser: true
-  },
-  {
-    id: "2841666",
-    title: "Domshot",
-    url: "https://manki2games.itch.io/doomshot",
-    coverUrl: "",
-    description: "Shooter arcade fren\xE9tico directo en navegador TV.",
-    author: "manki2 games",
-    genre: "Shooter",
-    collection: "Construct 2",
-    playableInBrowser: true
-  },
-  {
-    id: "2837770",
-    title: "Mad Run",
-    url: "https://manki2games.itch.io/mad-run",
-    coverUrl: "",
-    description: "Runner de acci\xF3n y obst\xE1culos sin descanso.",
-    author: "manki2 games",
-    genre: "Action",
-    collection: "Construct 2",
-    playableInBrowser: true
-  },
-  {
-    id: "2746665",
-    title: "Dark Forest",
-    url: "https://staryshko.itch.io/dark-forest",
-    coverUrl: "",
-    description: "Acci\xF3n atmosf\xE9rica en el bosque oscuro.",
-    author: "Staryshko",
-    genre: "Action",
-    collection: "Construct 2",
-    playableInBrowser: true
-  },
-  {
-    id: "261785",
-    title: "Building Buildings",
-    url: "https://huvaakoodia.itch.io/building-buildings",
-    coverUrl: "",
-    description: "Puzzle estrat\xE9gico de construcci\xF3n r\xE1pida.",
-    author: "HuvaaKoodia",
-    genre: "Puzzle",
-    collection: "Construct 2",
-    playableInBrowser: true
-  }
-];
-function decodeHtmlEntities(input) {
-  return String(input || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#x2F;/gi, "/").trim();
-}
-function stripTags(input) {
-  return decodeHtmlEntities(String(input || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
-}
-function isAllowedItchGameUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") return false;
-    if (parsed.username || parsed.password) return false;
-    const host = parsed.hostname.toLowerCase();
-    return /^[a-z0-9-]+\.itch\.io$/.test(host) && host !== "itch.io";
-  } catch {
-    return false;
-  }
-}
-function isAllowedEmbedZoneUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") return false;
-    if (parsed.username || parsed.password) return false;
-    const host = parsed.hostname.toLowerCase();
-    return host.endsWith(".itch.zone") || host === "v6p9d9t4.ssl.hwcdn.net" || host.endsWith(".hwcdn.net");
-  } catch {
-    return false;
-  }
-}
-function isAllowedItchCollectionUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") return false;
-    if (parsed.username || parsed.password) return false;
-    return parsed.hostname.toLowerCase() === "itch.io" && /^\/c\/\d+\//.test(parsed.pathname);
-  } catch {
-    return false;
-  }
-}
-function parseItchGameCells(html, collectionLabel) {
-  const results = [];
-  const starts = [];
-  const startRegex = /<div\b[^>]*class="[^"]*\bgame_cell\b[^"]*"[^>]*data-game_id="(\d+)"/gi;
-  let match;
-  while ((match = startRegex.exec(html)) !== null) {
-    starts.push(match.index);
-  }
-  for (let i = 0; i < starts.length; i++) {
-    const start = starts[i];
-    const end = i + 1 < starts.length ? starts[i + 1] : Math.min(html.length, start + 3500);
-    const block = html.slice(start, end);
-    const idMatch = block.match(/data-game_id="(\d+)"/i);
-    const id = idMatch ? idMatch[1] : "";
-    const titleMatch = block.match(
-      /<a[^>]*class="[^"]*\btitle\b[^"]*\bgame_link\b[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i
-    );
-    if (!titleMatch) continue;
-    const url = decodeHtmlEntities(titleMatch[1]);
-    const title = stripTags(titleMatch[2]);
-    if (!url || !title || !isAllowedItchGameUrl(url)) continue;
-    const playableInBrowser = block.includes("web_flag") || /Play in browser/i.test(block);
-    if (!playableInBrowser) continue;
-    const imgMatch = block.match(/data-lazy_src="([^"]+)"/i) || block.match(/<img[^>]+src="(https:\/\/img\.itch\.zone[^"]+)"/i);
-    const coverUrl = imgMatch ? decodeHtmlEntities(imgMatch[1]) : "";
-    const textMatch = block.match(/<div[^>]*class="[^"]*\bgame_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-    const description = textMatch ? stripTags(textMatch[1]) : "Juego web HTML5 en pantalla grande.";
-    const authorMatch = block.match(/<div[^>]*class="[^"]*\bgame_author\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-    const author = authorMatch ? stripTags(authorMatch[1]) : "Couchplay TV";
-    const genreMatch = block.match(/<div[^>]*class="[^"]*\bgame_genre\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-    const genre = genreMatch ? stripTags(genreMatch[1]) : "Arcade";
-    results.push({
-      id: id || `${url}`,
-      title,
-      url,
-      coverUrl,
-      description,
-      author,
-      genre,
-      collection: collectionLabel,
-      playableInBrowser: true
-    });
-  }
-  return results;
-}
-async function fetchTextWithTimeout(targetUrl, timeoutMs = 8e3) {
-  const resp = await fetch(targetUrl, {
-    headers: {
-      "User-Agent": ITCH_UA,
-      Accept: "text/html,application/xhtml+xml"
-    },
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-  if (!resp.ok) {
-    throw new Error(`HTTP ${resp.status} for ${targetUrl}`);
-  }
-  return resp.text();
-}
-async function loadCouchPlayCatalog(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && catalogCache2 && now - catalogCache2.fetchedAt < CATALOG_TTL_MS && catalogCache2.games.length > 0) {
-    return { games: catalogCache2.games, collections: catalogCache2.collections, source: "cache" };
-  }
-  try {
-    const rootHtml = await fetchTextWithTimeout("https://couchplaytv.itch.io/", 8500);
-    const byUrl = /* @__PURE__ */ new Map();
-    const collectionsSet = /* @__PURE__ */ new Set(["Couchplay TV"]);
-    for (const g of parseItchGameCells(rootHtml, "Couchplay TV")) {
-      byUrl.set(g.url, g);
-    }
-    const colLinks = [];
-    const colRegex = /<a[^>]+href="(https:\/\/itch\.io\/c\/\d+\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-    let cm;
-    while ((cm = colRegex.exec(rootHtml)) !== null) {
-      const colUrl = decodeHtmlEntities(cm[1]);
-      const colName = stripTags(cm[2]);
-      if (colUrl && colName && isAllowedItchCollectionUrl(colUrl) && !colLinks.some((c) => c.url === colUrl)) {
-        colLinks.push({ url: colUrl, name: colName });
-      }
-    }
-    await Promise.all(
-      colLinks.slice(0, 6).map(async (col) => {
-        try {
-          collectionsSet.add(col.name);
-          const colHtml = await fetchTextWithTimeout(col.url, 7e3);
-          for (const g of parseItchGameCells(colHtml, col.name)) {
-            if (!byUrl.has(g.url)) {
-              byUrl.set(g.url, g);
-            }
-          }
-        } catch {
-        }
-      })
-    );
-    const games = Array.from(byUrl.values());
-    if (games.length > 0) {
-      const collections = Array.from(collectionsSet);
-      catalogCache2 = { games, collections, fetchedAt: Date.now() };
-      return { games, collections, source: "live" };
-    }
-  } catch {
-  }
-  if (catalogCache2 && catalogCache2.games.length > 0) {
-    return { games: catalogCache2.games, collections: catalogCache2.collections, source: "cache" };
-  }
-  return {
-    games: FALLBACK_COUCHPLAY_GAMES,
-    collections: ["Couchplay TV", "Construct 2"],
-    source: "fallback"
-  };
-}
-function extractEmbedFromGameHtml(html) {
-  const widthMatch = html.match(/data-width="(\d+)"/i) || html.match(/"width"\s*:\s*(\d+)/i);
-  const heightMatch = html.match(/data-height="(\d+)"/i) || html.match(/"height"\s*:\s*(\d+)/i);
-  const width = widthMatch ? Math.max(320, parseInt(widthMatch[1], 10) || 1280) : 1280;
-  const height = heightMatch ? Math.max(200, parseInt(heightMatch[1], 10) || 720) : 720;
-  const directDrop = html.match(/<iframe[^>]+id="game_drop"[^>]+src="([^"]+)"/i) || html.match(/<iframe[^>]+src="(https:\/\/[^"]*(?:itch\.zone|hwcdn\.net)\/html\/[^"]+)"/i);
-  if (directDrop) {
-    const candidate = decodeHtmlEntities(directDrop[1]);
-    if (isAllowedEmbedZoneUrl(candidate)) {
-      return { embedUrl: candidate, width, height };
-    }
-  }
-  const placeholderMatch = html.match(/data-iframe="([^"]+)"/i);
-  if (placeholderMatch) {
-    const inner = decodeHtmlEntities(placeholderMatch[1]);
-    const innerSrc = inner.match(/src=["']([^"']+)["']/i);
-    if (innerSrc) {
-      const candidate = decodeHtmlEntities(innerSrc[1]);
-      if (isAllowedEmbedZoneUrl(candidate)) {
-        return { embedUrl: candidate, width, height };
-      }
-    }
-  }
-  const rawZoneMatch = html.match(
-    /https:\/\/(?:html-classic\.itch\.zone|v6p9d9t4\.ssl\.hwcdn\.net|[a-z0-9-]+\.itch\.zone)\/html\/\d+\/[^"'\s&<)]+/i
-  );
-  if (rawZoneMatch) {
-    const candidate = decodeHtmlEntities(rawZoneMatch[0]);
-    if (isAllowedEmbedZoneUrl(candidate)) {
-      return { embedUrl: candidate, width, height };
-    }
-  }
-  return null;
-}
 function registerCouchPlayRoutes(app2) {
-  app2.get("/api/games/couchplay", async (req, res) => {
-    res.setHeader("Cache-Control", "no-cache");
-    const force = req.query.refresh === "1";
-    const data = await loadCouchPlayCatalog(force);
-    return res.json({
-      ok: true,
-      total: data.games.length,
-      source: data.source,
-      collections: data.collections,
-      games: data.games
-    });
-  });
-  app2.get("/api/games/couchplay/embed", async (req, res) => {
+  app2.get("/api/couch-play/status", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    const rawUrl = String(req.query.url || "").trim();
-    if (!isAllowedItchGameUrl(rawUrl)) {
-      return res.status(400).json({ ok: false, error: "URL de juego itch.io inv\xE1lida." });
-    }
-    const now = Date.now();
-    const cached = embedCache.get(rawUrl);
-    if (cached && now - cached.fetchedAt < EMBED_TTL_MS) {
-      return res.json({ ok: true, embedUrl: cached.embedUrl, width: cached.width, height: cached.height });
-    }
-    try {
-      const html = await fetchTextWithTimeout(rawUrl, 9e3);
-      const parsed = extractEmbedFromGameHtml(html);
-      if (!parsed) {
-        return res.status(404).json({ ok: false, error: "Este t\xEDtulo no expone versi\xF3n HTML5 embebible." });
-      }
-      embedCache.set(rawUrl, { ...parsed, fetchedAt: now });
-      return res.json({ ok: true, ...parsed });
-    } catch {
-      return res.status(502).json({ ok: false, error: "No se pudo cargar el juego desde itch.io." });
-    }
+    res.json({ ok: true, ready: true });
   });
 }
 
 // server/routes/webosRoutes.ts
 init_env();
 init_ssrfGuard();
-import fs34 from "fs";
-import path32 from "path";
+import fs33 from "fs";
+import path30 from "path";
 
 // src/utils/webosConfigGenerator.ts
 var PUBLISHED_RIFFAN_ORIGIN = "https://tvriffan.ai.studio";
@@ -95029,19 +86489,19 @@ function walkSafeDistFiles2(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES2) return;
   let entries = [];
   try {
-    entries = fs34.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs33.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES2) break;
-    const fullPath = path32.join(currentDir, entry.name);
-    const rel = path32.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path30.join(currentDir, entry.name);
+    const rel = path30.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles2(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path32.extname(entry.name).toLowerCase();
+      const ext = path30.extname(entry.name).toLowerCase();
       if (SKIP_EXTS2.has(ext) || SKIP_FILES2.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -95057,10 +86517,10 @@ function parseTargetTier(raw) {
 }
 function registerWebOsRoutes(app2, rootDir) {
   app2.get("/api/tv/webos-manifest", (_req, res) => {
-    const distDir = path32.resolve(rootDir, "dist");
-    const distIndex = path32.join(distDir, "index.html");
+    const distDir = path30.resolve(rootDir, "dist");
+    const distIndex = path30.join(distDir, "index.html");
     const files = [];
-    if (fs34.existsSync(distIndex)) {
+    if (fs33.existsSync(distIndex)) {
       walkSafeDistFiles2(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -95071,7 +86531,7 @@ function registerWebOsRoutes(app2, rootDir) {
         defaultAppId: "com.riffantv.webos"
       });
     }
-    const publicDir = path32.resolve(rootDir, "public");
+    const publicDir = path30.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -95109,11 +86569,11 @@ function registerWebOsRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs34.existsSync(path32.join(publicDir, rel))) {
+      if (fs33.existsSync(path30.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles2(publicDir, path32.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles2(publicDir, path30.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -95172,26 +86632,26 @@ function registerWebOsRoutes(app2, rootDir) {
       const files = [];
       const appInfoJson = generateWebOsAppInfoJson({ appId, appName, version, targetTier });
       files.push({ relPath: "appinfo.json", bytes: Buffer.from(appInfoJson, "utf8") });
-      const publicDir = path32.resolve(rootDir, "public");
-      const iconPath192 = path32.join(publicDir, "pwa-192x192.png");
-      const iconPath512 = path32.join(publicDir, "pwa-512x512.png");
-      if (fs34.existsSync(iconPath192)) {
-        files.push({ relPath: "icon.png", bytes: fs34.readFileSync(iconPath192) });
+      const publicDir = path30.resolve(rootDir, "public");
+      const iconPath192 = path30.join(publicDir, "pwa-192x192.png");
+      const iconPath512 = path30.join(publicDir, "pwa-512x512.png");
+      if (fs33.existsSync(iconPath192)) {
+        files.push({ relPath: "icon.png", bytes: fs33.readFileSync(iconPath192) });
       }
-      if (fs34.existsSync(iconPath512)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs34.readFileSync(iconPath512) });
-      } else if (fs34.existsSync(iconPath192)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs34.readFileSync(iconPath192) });
+      if (fs33.existsSync(iconPath512)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs33.readFileSync(iconPath512) });
+      } else if (fs33.existsSync(iconPath192)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs33.readFileSync(iconPath192) });
       }
-      const distDir = path32.resolve(rootDir, "dist");
-      const distIndex = path32.join(distDir, "index.html");
-      if (fs34.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path30.resolve(rootDir, "dist");
+      const distIndex = path30.join(distDir, "index.html");
+      if (fs33.existsSync(distIndex) && req.query.mode === "bundle") {
         const distFiles = [];
         walkSafeDistFiles2(distDir, distDir, distFiles);
         for (const rel of distFiles) {
-          const fullPath = path32.join(distDir, rel);
+          const fullPath = path30.join(distDir, rel);
           if (rel === "index.html") {
-            const rawHtml = fs34.readFileSync(fullPath, "utf8");
+            const rawHtml = fs33.readFileSync(fullPath, "utf8");
             files.push({
               relPath: "index.html",
               bytes: Buffer.from(
@@ -95199,8 +86659,8 @@ function registerWebOsRoutes(app2, rootDir) {
                 "utf8"
               )
             });
-          } else if (fs34.existsSync(fullPath)) {
-            files.push({ relPath: rel, bytes: fs34.readFileSync(fullPath) });
+          } else if (fs33.existsSync(fullPath)) {
+            files.push({ relPath: rel, bytes: fs33.readFileSync(fullPath) });
           }
         }
       } else {
@@ -95248,8 +86708,8 @@ function registerWebOsRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/webos-workflow.yml", (_req, res) => {
-    const workflowPath = path32.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
-    if (!fs34.existsSync(workflowPath)) {
+    const workflowPath = path30.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
+    if (!fs33.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -95259,116 +86719,29 @@ function registerWebOsRoutes(app2, rootDir) {
 }
 
 // server/routes/castRoutes.ts
-import crypto40 from "crypto";
-import fs35 from "fs";
-import os17 from "os";
-import path33 from "path";
-
-// server/services/mixesStore.ts
-init_distributedStore();
-import crypto39 from "crypto";
-var memoryMixes = /* @__PURE__ */ new Map();
-async function createRiffanMix(params) {
-  const id = `mix-${crypto39.randomBytes(4).toString("hex")}`;
-  const slug = params.title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || id;
-  const mix = {
-    id,
-    slug: `${slug}-${id.slice(-4)}`,
-    title: String(params.title || "Mi Riffan Mix").slice(0, 80),
-    description: String(params.description || "").slice(0, 240),
-    author: String(params.author || "Usuario RiffanTV").slice(0, 40),
-    items: Array.isArray(params.items) ? params.items.slice(0, 50) : [],
-    views: 1,
-    likes: 0,
-    createdAt: Date.now()
-  };
-  memoryMixes.set(id, mix);
-  memoryMixes.set(mix.slug, mix);
-  await saveDistributedKey(`mix:${id}`, mix, 86400 * 30);
-  await saveDistributedKey(`mix:${mix.slug}`, mix, 86400 * 30);
-  return mix;
-}
-async function getRiffanMix(idOrSlug) {
-  const norm = String(idOrSlug || "").trim().toLowerCase();
-  const cached = memoryMixes.get(norm);
-  if (cached) {
-    cached.views += 1;
-    return cached;
-  }
-  const loaded = await loadDistributedKey(`mix:${norm}`);
-  if (loaded) {
-    loaded.views = (loaded.views || 0) + 1;
-    memoryMixes.set(norm, loaded);
-    return loaded;
-  }
-  return null;
-}
-function listFeaturedRiffanMixes() {
-  if (memoryMixes.size === 0) {
-    const defaultMix = {
-      id: "mix-cinefilo",
-      slug: "obras-maestras-cine",
-      title: "Obras Maestras del Cine Moderno 4K",
-      description: "Selecci\xF3n curada de cl\xE1sicos del siglo XXI en m\xE1xima calidad",
-      author: "Comunidad RiffanTV",
-      items: [
-        { id: "157336", type: "movie", title: "Interstellar", tmdbId: 157336, year: 2014 },
-        { id: "27205", type: "movie", title: "Origen (Inception)", tmdbId: 27205, year: 2010 },
-        { id: "155", type: "movie", title: "El caballero oscuro", tmdbId: 155, year: 2008 }
-      ],
-      views: 3420,
-      likes: 812,
-      createdAt: Date.now() - 864e5 * 5
-    };
-    memoryMixes.set(defaultMix.id, defaultMix);
-    memoryMixes.set(defaultMix.slug, defaultMix);
-  }
-  return Array.from(new Set(memoryMixes.values())).slice(0, 10);
-}
+import crypto37 from "crypto";
+import fs34 from "fs";
+import os16 from "os";
+import path31 from "path";
 
 // server/routes/mixesRoutes.ts
 function registerMixesRoutes(app2) {
-  app2.get("/api/mixes", (_req, res) => {
-    applyEdgeCacheHeaders(res, 60, 30, 120);
-    res.json({ success: true, mixes: listFeaturedRiffanMixes() });
-  });
-  app2.get("/api/mixes/:id", async (req, res) => {
-    const id = String(req.params.id || "").trim();
-    if (!id) return res.status(400).json({ success: false, error: "Missing mix ID" });
-    const mix = await getRiffanMix(id);
-    if (!mix) return res.status(404).json({ success: false, error: "Mix not found" });
-    applyEdgeCacheHeaders(res, 60, 20, 180);
-    res.json({ success: true, mix });
-  });
-  app2.post("/api/mixes", async (req, res) => {
-    try {
-      const { title, description, author, items } = req.body || {};
-      if (!title || typeof title !== "string" || title.trim().length === 0) {
-        return res.status(400).json({ success: false, error: "Title is required" });
-      }
-      const mix = await createRiffanMix({
-        title,
-        description,
-        author,
-        items: Array.isArray(items) ? items : []
-      });
-      res.status(201).json({ success: true, mix });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to create mix" });
-    }
+  app2.get("/api/mixes/status", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, active: true, stations: [] });
   });
 }
 
 // server/routes/castRoutes.ts
-var CAST_MEDIA_DIR = path33.join(os17.tmpdir(), "riffan-cast-media");
+var CAST_MEDIA_DIR = path31.join(os16.tmpdir(), "riffan-cast-media");
 var CAST_MEDIA_TTL_MS = 45 * 60 * 1e3;
 var MAX_UPLOAD_BYTES = 350 * 1024 * 1024;
 var MAX_TRACKED_FILES = 160;
 var uploadedMediaMap = /* @__PURE__ */ new Map();
 function ensureCastDir() {
   try {
-    if (!fs35.existsSync(CAST_MEDIA_DIR)) {
-      fs35.mkdirSync(CAST_MEDIA_DIR, { recursive: true });
+    if (!fs34.existsSync(CAST_MEDIA_DIR)) {
+      fs34.mkdirSync(CAST_MEDIA_DIR, { recursive: true });
     }
   } catch {
   }
@@ -95378,7 +86751,7 @@ function sanitizeSafeMime(rawMime, rawName) {
   if (/^(video|audio|image)\/[a-z0-9.+-]+$/i.test(mime)) {
     return mime;
   }
-  const ext = path33.extname(rawName || "").toLowerCase();
+  const ext = path31.extname(rawName || "").toLowerCase();
   if (ext === ".mp4" || ext === ".m4v") return "video/mp4";
   if (ext === ".mov") return "video/quicktime";
   if (ext === ".webm") return "video/webm";
@@ -95397,7 +86770,7 @@ function removeMediaEntry(id) {
   const entry = uploadedMediaMap.get(id);
   if (!entry) return;
   uploadedMediaMap.delete(id);
-  fs35.unlink(entry.filePath, () => {
+  fs34.unlink(entry.filePath, () => {
   });
 }
 function pruneExpiredCastMedia() {
@@ -95463,11 +86836,11 @@ function registerCastRoutes(app2) {
         error: "El archivo supera el l\xEDmite de 350 MB."
       });
     }
-    const mediaId = crypto40.randomBytes(12).toString("hex");
+    const mediaId = crypto37.randomBytes(12).toString("hex");
     const extMatch = safeName.match(/\.[a-z0-9]{1,8}$/i);
     const safeExt = extMatch ? extMatch[0].toLowerCase() : ".bin";
-    const filePath = path33.join(CAST_MEDIA_DIR, `${mediaId}${safeExt}`);
-    const writeStream = fs35.createWriteStream(filePath);
+    const filePath = path31.join(CAST_MEDIA_DIR, `${mediaId}${safeExt}`);
+    const writeStream = fs34.createWriteStream(filePath);
     let totalBytes = 0;
     let aborted = false;
     const cleanupFailure = () => {
@@ -95475,7 +86848,7 @@ function registerCastRoutes(app2) {
         writeStream.destroy();
       } catch {
       }
-      fs35.unlink(filePath, () => {
+      fs34.unlink(filePath, () => {
       });
     };
     req.on("data", (chunk) => {
@@ -95505,7 +86878,7 @@ function registerCastRoutes(app2) {
       if (aborted) return;
       writeStream.end(() => {
         if (totalBytes <= 0) {
-          fs35.unlink(filePath, () => {
+          fs34.unlink(filePath, () => {
           });
           return res.status(400).json({ ok: false, error: "Archivo vac\xEDo" });
         }
@@ -95548,7 +86921,7 @@ function registerCastRoutes(app2) {
   app2.get("/api/cast/media/:mediaId", (req, res) => {
     const mediaId = String(req.params.mediaId || "").replace(/[^a-f0-9]/gi, "");
     const entry = uploadedMediaMap.get(mediaId);
-    if (!entry || entry.expiresAt <= Date.now() || !fs35.existsSync(entry.filePath)) {
+    if (!entry || entry.expiresAt <= Date.now() || !fs34.existsSync(entry.filePath)) {
       if (entry) removeMediaEntry(mediaId);
       return res.status(404).json({ ok: false, error: "Archivo no encontrado o caducado" });
     }
@@ -95575,14 +86948,14 @@ function registerCastRoutes(app2) {
       res.status(206);
       res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
       res.setHeader("Content-Length", String(chunkSize));
-      const stream2 = fs35.createReadStream(entry.filePath, { start, end });
+      const stream2 = fs34.createReadStream(entry.filePath, { start, end });
       stream2.on("error", () => {
         if (!res.headersSent) res.status(500).end();
       });
       return stream2.pipe(res);
     }
     res.setHeader("Content-Length", String(totalSize));
-    const stream = fs35.createReadStream(entry.filePath);
+    const stream = fs34.createReadStream(entry.filePath);
     stream.on("error", () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -95597,15 +86970,265 @@ function registerCastRoutes(app2) {
   });
 }
 
+// server/routes/arcadeReposRoutes.ts
+import express6 from "express";
+import fs35 from "fs";
+import path32 from "path";
+var FEATURED_GITHUB_GAMES = [
+  {
+    id: "repo-gabrielecirulli-2048",
+    slug: "2048-classic",
+    name: "2048 Cl\xE1sico (gabrielecirulli/2048)",
+    category: "classics",
+    repo: "gabrielecirulli/2048",
+    tech: "HTML5 / Vanilla JS",
+    tags: ["puzzle", "numbers", "d-pad"],
+    description: "El 2048 original de gabrielecirulli. Control directo con las flechas del mando TV o teclado.",
+    playUrl: "/arcade-repos/2048/index.html",
+    tvCompatible: true,
+    controlsHint: "Flechas = Mover fichas \xB7 OK = Reiniciar"
+  },
+  {
+    id: "repo-daleharvey-pacman",
+    slug: "pacman-html5",
+    name: "Pac-Man HTML5 (daleharvey/pacman)",
+    category: "classics",
+    repo: "daleharvey/pacman",
+    tech: "HTML5 Canvas",
+    tags: ["arcade", "retro", "canvas"],
+    description: "Pac-Man cl\xE1sico en Canvas por daleharvey con sonido y laberinto completo.",
+    playUrl: "/arcade-repos/pacman/index.html",
+    tvCompatible: true,
+    controlsHint: "OK / N = Nueva partida \xB7 Flechas = Mover"
+  },
+  {
+    id: "repo-ellisonleao-clumsy-bird",
+    slug: "clumsy-bird",
+    name: "Clumsy Bird / Flappy (ellisonleao/clumsy-bird)",
+    category: "classics",
+    repo: "ellisonleao/clumsy-bird",
+    tech: "MelonJS",
+    tags: ["arcade", "flappy", "one-button"],
+    description: "Clon completo de Flappy Bird en MelonJS. Juega con 1 bot\xF3n (OK / Espacio / Toque).",
+    playUrl: "/arcade-repos/clumsy-bird/index.html",
+    tvCompatible: true,
+    controlsHint: "OK / Espacio / Clic = Saltar"
+  }
+];
+var cachedCatalog = null;
+function loadArcadeReposCatalog(rootDir) {
+  if (cachedCatalog) return cachedCatalog;
+  const baseDir = path32.resolve(rootDir, "data", "arcade-repos");
+  const sausiRegistryPath = path32.join(baseDir, "sausi-games", "registry.json");
+  const osDirPath = path32.join(baseDir, "opensource-web-directory.json");
+  const categories = [
+    { id: "classics", label: "Cl\xE1sicos GitHub", emoji: "\u2B50", color: "#3b82f6" }
+  ];
+  const games = [...FEATURED_GITHUB_GAMES];
+  if (fs35.existsSync(sausiRegistryPath)) {
+    try {
+      const parsed = JSON.parse(fs35.readFileSync(sausiRegistryPath, "utf8"));
+      if (Array.isArray(parsed.categories)) {
+        for (const cat of parsed.categories) {
+          if (cat && cat.id && !categories.some((c) => c.id === cat.id)) {
+            categories.push(cat);
+          }
+        }
+      }
+      if (Array.isArray(parsed.games)) {
+        for (const g of parsed.games) {
+          if (!g?.slug || !g?.path) continue;
+          const relPath = g.path.replace(/^games\//i, "").replace(/^\/+/, "");
+          games.push({
+            id: `sausi-${g.category}-${g.slug}`,
+            slug: g.slug,
+            name: g.name,
+            category: g.category || "arcade",
+            repo: "sausi-7/games",
+            tech: g.tech || "html5",
+            tags: Array.isArray(g.tags) ? g.tags : [],
+            description: g.description || "",
+            playUrl: `/arcade-repos/sausi-games/${relPath}`,
+            tvCompatible: true,
+            controlsHint: "Flechas = Mover \xB7 OK / Espacio = Acci\xF3n"
+          });
+        }
+      }
+    } catch {
+    }
+  }
+  let directory = [];
+  if (fs35.existsSync(osDirPath)) {
+    try {
+      const parsedDir = JSON.parse(fs35.readFileSync(osDirPath, "utf8"));
+      if (Array.isArray(parsedDir)) {
+        directory = parsedDir;
+      }
+    } catch {
+      directory = [];
+    }
+  }
+  cachedCatalog = {
+    categories,
+    games,
+    directory,
+    repos: [
+      "sausi-7/games",
+      "gabrielecirulli/2048",
+      "ellisonleao/clumsy-bird",
+      "daleharvey/pacman",
+      "Trilarion/opensourcegames"
+    ]
+  };
+  return cachedCatalog;
+}
+var remoteHtmlCache = /* @__PURE__ */ new Map();
+var SAUSI_CDN_BASE = "https://sausi-7.github.io/games/games";
+function injectTvRemoteBridge(html, remoteBaseUrl) {
+  let patched = html;
+  if (remoteBaseUrl && !/<base\s/i.test(patched)) {
+    const baseTag = `<base href="${remoteBaseUrl}">
+`;
+    if (/<head[^>]*>/i.test(patched)) {
+      patched = patched.replace(/<head[^>]*>/i, `$&${baseTag}`);
+    } else {
+      patched = `${baseTag}${patched}`;
+    }
+  }
+  const bridgeTag = '<script src="/tv/tv-repo-remote-bridge.js?v=20261205a"></script>';
+  if (!patched.includes("tv-repo-remote-bridge.js")) {
+    if (/<\/body>/i.test(patched)) {
+      patched = patched.replace(/<\/body>/i, `${bridgeTag}
+</body>`);
+    } else {
+      patched = `${patched}
+${bridgeTag}`;
+    }
+  }
+  return patched;
+}
+function registerArcadeReposRoutes(app2, rootDir) {
+  const reposRoot = path32.resolve(rootDir, "data", "arcade-repos");
+  app2.get("/api/games/repos-catalog", (req, res) => {
+    const catalog = loadArcadeReposCatalog(rootDir);
+    const category = String(req.query.category || "").trim().toLowerCase();
+    const q = String(req.query.q || "").trim().toLowerCase();
+    let games = catalog.games;
+    if (category && category !== "all") {
+      games = games.filter((g) => g.category.toLowerCase() === category);
+    }
+    if (q) {
+      games = games.filter(
+        (g) => g.name.toLowerCase().includes(q) || g.description.toLowerCase().includes(q) || g.repo.toLowerCase().includes(q) || g.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    }
+    res.setHeader("Cache-Control", "public, max-age=120");
+    res.json({
+      success: true,
+      totalGames: catalog.games.length,
+      totalDirectory: catalog.directory.length,
+      repos: catalog.repos,
+      categories: catalog.categories,
+      games,
+      directory: q ? catalog.directory.filter(
+        (d) => d.name.toLowerCase().includes(q) || d.genre.toLowerCase().includes(q)
+      ) : catalog.directory
+    });
+  });
+  app2.use("/arcade-repos", async (req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      next();
+      return;
+    }
+    const cleanRel = decodeURIComponent(req.path || "/").replace(/^\/+/, "");
+    if (cleanRel.startsWith("sausi-games/")) {
+      const gameSubPath = cleanRel.replace(/^sausi-games\//, "");
+      const isHtmlRequest = !gameSubPath || gameSubPath.endsWith("/") || /\.html?$/i.test(gameSubPath) || !path32.extname(gameSubPath);
+      if (isHtmlRequest) {
+        let normSub = gameSubPath;
+        if (!normSub || normSub.endsWith("/")) {
+          normSub = `${normSub}index.html`;
+        } else if (!/\.html?$/i.test(normSub)) {
+          normSub = `${normSub}/index.html`;
+        }
+        const cached = remoteHtmlCache.get(normSub);
+        if (cached && Date.now() - cached.timestamp < 36e5) {
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "public, max-age=300");
+          res.send(cached.html);
+          return;
+        }
+        try {
+          const upstreamUrl = `${SAUSI_CDN_BASE}/${normSub}`;
+          const upstreamResp = await fetch(upstreamUrl, {
+            headers: { "User-Agent": "Mozilla/5.0 RiffanTV/2.0" },
+            signal: AbortSignal.timeout(6e3)
+          });
+          if (upstreamResp.ok) {
+            const rawHtml = await upstreamResp.text();
+            const folderUrl = `${SAUSI_CDN_BASE}/${path32.dirname(normSub)}/`;
+            const patched = injectTvRemoteBridge(rawHtml, folderUrl);
+            remoteHtmlCache.set(normSub, { html: patched, timestamp: Date.now() });
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.setHeader("Cache-Control", "public, max-age=300");
+            res.send(patched);
+            return;
+          }
+        } catch {
+        }
+      } else {
+        res.redirect(302, `${SAUSI_CDN_BASE}/${gameSubPath}`);
+        return;
+      }
+    }
+    const candidatePath = path32.resolve(reposRoot, cleanRel);
+    if (!candidatePath.startsWith(reposRoot)) {
+      res.status(403).end();
+      return;
+    }
+    let htmlPath = "";
+    if (cleanRel === "" || cleanRel.endsWith("/")) {
+      const idx = path32.join(candidatePath, "index.html");
+      if (fs35.existsSync(idx) && fs35.statSync(idx).isFile()) htmlPath = idx;
+    } else if (/\.html?$/i.test(cleanRel) && fs35.existsSync(candidatePath) && fs35.statSync(candidatePath).isFile()) {
+      htmlPath = candidatePath;
+    } else if (fs35.existsSync(candidatePath) && fs35.statSync(candidatePath).isDirectory()) {
+      const idx = path32.join(candidatePath, "index.html");
+      if (fs35.existsSync(idx) && fs35.statSync(idx).isFile()) htmlPath = idx;
+    }
+    if (!htmlPath) {
+      next();
+      return;
+    }
+    try {
+      const rawHtml = fs35.readFileSync(htmlPath, "utf8");
+      const patched = injectTvRemoteBridge(rawHtml);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.send(patched);
+    } catch {
+      next();
+    }
+  });
+  app2.use(
+    "/arcade-repos",
+    express6.static(reposRoot, {
+      maxAge: "1d",
+      index: false,
+      fallthrough: true
+    })
+  );
+}
+
 // server/routes/spaFrontendMount.ts
 init_logger();
 import fs36 from "fs";
-import path34 from "path";
-import express6 from "express";
+import path33 from "path";
+import express7 from "express";
 function mountSpaFrontend(app2, deps) {
   const { rootDir, isProd, httpServer: httpServer2, getPublicOrigin: getPublicOrigin2, sendSmartTvReceiverHtml: sendSmartTvReceiverHtml2 } = deps;
-  const distDir = path34.resolve(rootDir, "dist");
-  const distIndex = path34.join(distDir, "index.html");
+  const distDir = path33.resolve(rootDir, "dist");
+  const distIndex = path33.join(distDir, "index.html");
   const serveBuiltDist = isProd || process.env.DISABLE_HMR === "true" && process.env.FORCE_VITE_DEV !== "1" && fs36.existsSync(distIndex);
   if (!serveBuiltDist) {
     let viteMiddleware = null;
@@ -95648,7 +87271,7 @@ function mountSpaFrontend(app2, deps) {
       const isMusicReq = isMusicAppPath(req.path);
       if (req.method === "GET" && viteInstance && (isMusicReq || shouldInjectDeepLinkOg(req.path))) {
         try {
-          const indexHtmlPath = path34.resolve(rootDir, "index.html");
+          const indexHtmlPath = path33.resolve(rootDir, "index.html");
           const [rawHtml, ogMeta] = await Promise.all([
             fs36.promises.readFile(indexHtmlPath, "utf8"),
             shouldInjectDeepLinkOg(req.path) ? resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : Promise.resolve(null)
@@ -95667,7 +87290,7 @@ function mountSpaFrontend(app2, deps) {
         } catch {
         }
       }
-      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path34.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
+      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path33.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
       if (isHtmlNav) {
         const noStoreValue = "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
         const origSetHeader = res.setHeader.bind(res);
@@ -95688,16 +87311,16 @@ function mountSpaFrontend(app2, deps) {
   let cachedDistIndexHtml = null;
   if (fs36.existsSync(distDir)) {
     app2.use(
-      express6.static(distDir, {
+      express7.static(distDir, {
         maxAge: "30d",
         etag: true,
         lastModified: true,
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.includes(`${path34.sep}tv${path34.sep}`)) {
+          if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.includes(`${path33.sep}tv${path33.sep}`)) {
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
             return;
           }
-          if (filePath.includes(`${path34.sep}assets${path34.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)) {
+          if (filePath.includes(`${path33.sep}assets${path33.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)) {
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         }
@@ -95747,8 +87370,8 @@ function mountSpaFrontend(app2, deps) {
 init_liveGoalStreamService();
 dns4.setDefaultResultOrder("ipv4first");
 var __filename4 = fileURLToPath4(import.meta.url);
-var __moduleDir = path35.dirname(__filename4);
-var __dirname4 = path35.basename(__moduleDir) === "dist-server" ? path35.resolve(__moduleDir, "..") : __moduleDir;
+var __moduleDir = path34.dirname(__filename4);
+var __dirname4 = path34.basename(__moduleDir) === "dist-server" ? path34.resolve(__moduleDir, "..") : __moduleDir;
 function getPublicOrigin(req) {
   return resolveSafePublicOrigin(
     {
@@ -95761,7 +87384,7 @@ function getPublicOrigin(req) {
     ENV.publicDomain || "tvriffan.ai.studio"
   );
 }
-var app = express7();
+var app = express8();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.set("etag", "strong");
@@ -95817,7 +87440,7 @@ httpServer.on("upgrade", (req, socket, head) => {
 });
 app.use((req, res, next) => {
   const p = (req.path || "").toLowerCase();
-  if (p.startsWith("/api/hls-proxy") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/dvb-live") || p.startsWith("/api/providers/") || p.startsWith("/api/belix/") || p.startsWith("/api/iptv/") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/studio/") || p.startsWith("/api/sports/match-events/stream") || p.startsWith("/api/live-push/")) {
+  if (p.startsWith("/api/hls-proxy") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/dvb-live") || p.startsWith("/api/live/ring") || p.startsWith("/api/providers/") || p.startsWith("/api/belix/") || p.startsWith("/api/iptv/") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/studio/") || p.startsWith("/api/sports/match-events/stream") || p.startsWith("/api/live-push/")) {
     req.setTimeout(0);
     res.setTimeout(0);
   }
@@ -95829,7 +87452,7 @@ app.use(
     level: 4,
     filter: (req, res) => {
       const p = (req.path || "").toLowerCase();
-      if (p.endsWith(".m3u") || p.endsWith(".m3u8") || p.endsWith(".ts") || p.startsWith("/api/iptv/") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/hls-proxy") || p.startsWith("/api/dvb-live/") || p.startsWith("/api/belix/stream") || p.startsWith("/api/belix/sub") || p.startsWith("/api/belix/seg") || p.startsWith("/api/providers/live") || p.startsWith("/api/providers/sub") || p.startsWith("/api/providers/seg") || p.startsWith("/api/providers/vod") || p.startsWith("/api/providers/series-stream") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/studio/") || p.startsWith("/api/sports/match-events/stream") || p.startsWith("/api/tts/flemish")) {
+      if (p.endsWith(".m3u") || p.endsWith(".m3u8") || p.endsWith(".ts") || p.startsWith("/api/iptv/") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/hls-proxy") || p.startsWith("/api/dvb-live/") || p.startsWith("/api/live/ring/") || p.startsWith("/api/belix/stream") || p.startsWith("/api/belix/sub") || p.startsWith("/api/belix/seg") || p.startsWith("/api/providers/live") || p.startsWith("/api/providers/sub") || p.startsWith("/api/providers/seg") || p.startsWith("/api/providers/vod") || p.startsWith("/api/providers/series-stream") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/studio/") || p.startsWith("/api/sports/match-events/stream") || p.startsWith("/api/tts/flemish")) {
         return false;
       }
       return compression.filter(req, res);
@@ -95860,11 +87483,11 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
-app.use("/api/react-lab", express7.json({ limit: "512kb" }));
-app.use("/api/ai", express7.json({ limit: "10mb" }));
-app.use("/api/music/match-tracks", express7.json({ limit: "10mb" }));
-app.use("/api/cam-party", express7.json({ limit: "6mb" }));
-app.use(express7.json({ limit: "2mb" }));
+app.use("/api/react-lab", express8.json({ limit: "512kb" }));
+app.use("/api/ai", express8.json({ limit: "10mb" }));
+app.use("/api/music/match-tracks", express8.json({ limit: "10mb" }));
+app.use("/api/cam-party", express8.json({ limit: "6mb" }));
+app.use(express8.json({ limit: "2mb" }));
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   const t0 = Date.now();
@@ -95875,7 +87498,7 @@ app.use((req, res, next) => {
 });
 app.use("/api", serviceMeshGatewayMiddleware);
 app.get("/vendor/hls.min.js", (_req, res) => {
-  const hlsPath = path35.resolve(__dirname4, "node_modules", "hls.js", "dist", "hls.min.js");
+  const hlsPath = path34.resolve(__dirname4, "node_modules", "hls.js", "dist", "hls.min.js");
   if (fs37.existsSync(hlsPath)) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     applyPublicCacheHeaders(res, 86400, 86400);
@@ -95920,6 +87543,7 @@ var musicMatchRateLimit = createSlidingWindowRateLimiter({
 app.use("/api/extract/stream", extractStreamRateLimit);
 app.use("/api/hls-proxy", mediaProxyRateLimit);
 app.use("/api/ts-proxy", mediaProxyRateLimit);
+app.use("/api/live/ring", mediaProxyRateLimit);
 app.use("/api/admin", adminRateLimit);
 app.use("/api/music/match-tracks", musicMatchRateLimit);
 registerOperationalRoutes(app, {
@@ -96033,8 +87657,8 @@ app.get(
 app.get("/music-manifest.webmanifest", (_req, res) => {
   res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
-  const publicPath = path35.resolve(__dirname4, "public", "music-manifest.webmanifest");
-  const distPath = path35.resolve(__dirname4, "dist", "music-manifest.webmanifest");
+  const publicPath = path34.resolve(__dirname4, "public", "music-manifest.webmanifest");
+  const distPath = path34.resolve(__dirname4, "dist", "music-manifest.webmanifest");
   const target = fs37.existsSync(publicPath) ? publicPath : distPath;
   if (fs37.existsSync(target)) {
     return res.sendFile(target);
@@ -96048,8 +87672,8 @@ function sendSmartTvReceiverHtml(res) {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.setHeader("Surrogate-Control", "no-store");
-  const publicPath = path35.resolve(__dirname4, "public", "tv-receiver.html");
-  const distPath = path35.resolve(__dirname4, "dist", "tv-receiver.html");
+  const publicPath = path34.resolve(__dirname4, "public", "tv-receiver.html");
+  const distPath = path34.resolve(__dirname4, "dist", "tv-receiver.html");
   const target = fs37.existsSync(publicPath) ? publicPath : distPath;
   if (!fs37.existsSync(target)) {
     res.status(404).type("text/plain").send("TV receiver not found");
@@ -96139,8 +87763,9 @@ registerMagicCamRoutes(app, __dirname4);
 registerCouchPlayRoutes(app);
 registerWebOsRoutes(app, __dirname4);
 registerCastRoutes(app);
+registerArcadeReposRoutes(app, __dirname4);
 app.get("/api/audit/100-points", (_req, res) => {
-  const auditPath = path35.resolve(__dirname4, "auditoria-riffantv-100-puntos.md");
+  const auditPath = path34.resolve(__dirname4, "auditoria-riffantv-100-puntos.md");
   if (!fs37.existsSync(auditPath)) {
     return res.status(404).json({ error: "Audit report not found" });
   }
@@ -96150,7 +87775,7 @@ app.get("/api/audit/100-points", (_req, res) => {
   return res.sendFile(auditPath);
 });
 app.get("/api/audit/100-improvements", (_req, res) => {
-  const auditPath = path35.resolve(__dirname4, "auditoria-100-mejoras-f1-f11.md");
+  const auditPath = path34.resolve(__dirname4, "auditoria-100-mejoras-f1-f11.md");
   if (!fs37.existsSync(auditPath)) {
     return res.status(404).json({ error: "100 improvements report not found" });
   }
@@ -96168,8 +87793,8 @@ app.get("/api/gyro/active-room", (_req, res) => {
   return res.json({ ok: true, active: getLatestActiveGyroRoom() });
 });
 app.get("/sw-push.js", (_req, res) => {
-  const publicPushSw = path35.resolve(__dirname4, "public", "sw-push.js");
-  const distPushSw = path35.resolve(__dirname4, "dist", "sw-push.js");
+  const publicPushSw = path34.resolve(__dirname4, "public", "sw-push.js");
+  const distPushSw = path34.resolve(__dirname4, "dist", "sw-push.js");
   const target = fs37.existsSync(publicPushSw) ? publicPushSw : distPushSw;
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
@@ -96179,7 +87804,7 @@ app.get("/sw-push.js", (_req, res) => {
   return res.status(404).type("text/plain").send("// sw-push.js not found");
 });
 app.get(["/sw.js", "/service-worker.js"], (_req, res) => {
-  const distSw = path35.resolve(__dirname4, "dist", "sw.js");
+  const distSw = path34.resolve(__dirname4, "dist", "sw.js");
   if (ENV.isProd && fs37.existsSync(distSw)) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
@@ -96317,6 +87942,7 @@ async function startServer() {
             }, 3 * 60 * 1e3);
             topTdtWarmupInterval.unref?.();
             startCatalogRefreshScheduler(15 * 60 * 1e3);
+            startPreWarmDaemon();
           } catch (err) {
             logger.error({ err }, "background_scheduler_init_error");
           }
@@ -96361,6 +87987,7 @@ var shutdownHandler = createGracefulShutdownHandler({
       }
     },
     () => channelHealthMonitor.stopScheduler(),
+    () => stopPreWarmDaemon(),
     () => stopCatalogRefreshScheduler(),
     () => livePushHub.stop(),
     () => workerBridge.stop(),

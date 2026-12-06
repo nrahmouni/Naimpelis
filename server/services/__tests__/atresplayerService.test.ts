@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAtresplayerInventory } from '../serverServicesCompatBundle.ts';
+import { parseAtresplayerInventory } from '../atresplayer/atresplayerParser';
 import {
   decodeAtresplayerInput,
   getAtresplayerOverview,

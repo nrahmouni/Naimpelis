@@ -1,261 +1,172 @@
 import { WebSocket } from 'ws';
-import {
-  wsGyroInputSchema,
-  wsGyroJoinSchema,
-  wsRacingTelemetrySchema,
-} from '../wsSchemas.ts';
+import { wsGyroInputSchema, wsGyroJoinSchema, wsRacingTelemetrySchema } from '../wsSchemas.ts';
 import type { RoomHubContext, WsMessageHandler } from './types.ts';
 
-interface GyroPeerEntry {
+interface GyroPeerBinding {
+  roomId: string;
   role: 'controller' | 'display';
+  slot: 1 | 2;
   deviceName: string;
-  userId: string;
-  slot?: 1 | 2;
-  joinedAt: number;
   gameId?: string;
 }
 
-interface GyroRoomMeta {
-  gameId: string;
-  updatedAt: number;
-}
+const peerByWs = new Map<WebSocket, GyroPeerBinding>();
+const displaysByRoom = new Map<string, Set<WebSocket>>();
+const controllersByRoom = new Map<string, Map<WebSocket, GyroPeerBinding>>();
 
-export interface ActiveGyroRoomSummary {
+let latestActiveGyroRoom: {
   roomId: string;
   gameId: string;
-  controllersCount: number;
-  hasP1: boolean;
-  hasP2: boolean;
-  displays: number;
   updatedAt: number;
-}
+} | null = null;
 
-const gyroPeersByRoom = new Map<string, Map<WebSocket, GyroPeerEntry>>();
-const gyroRoomMeta = new Map<string, GyroRoomMeta>();
-
-function resolveAvailableControllerSlot(
-  peerMap: Map<WebSocket, GyroPeerEntry>,
-  excludeWs: WebSocket,
-  preferredSlot?: 1 | 2
-): 1 | 2 {
-  let slot1Busy = false;
-  let slot2Busy = false;
-  for (const [peerWs, info] of peerMap.entries()) {
-    if (peerWs === excludeWs || info.role !== 'controller') continue;
-    if (peerWs.readyState !== WebSocket.OPEN) continue;
-    if (info.slot === 1) slot1Busy = true;
-    else if (info.slot === 2) slot2Busy = true;
-  }
-  if (preferredSlot === 1 && !slot1Busy) return 1;
-  if (preferredSlot === 2 && !slot2Busy) return 2;
-  if (!slot1Busy) return 1;
-  if (!slot2Busy) return 2;
-  return preferredSlot || 2;
-}
-
-function pruneAndSummarizeGyroPeers(roomId: string, ctx?: RoomHubContext) {
-  const peerMap = gyroPeersByRoom.get(roomId);
-  const metaRec = gyroRoomMeta.get(roomId);
-  if (!peerMap) {
-    gyroRoomMeta.delete(roomId);
-    return {
-      roomId,
-      gameId: metaRec?.gameId || 'racing3d',
-      controllers: [] as Array<{ userId: string; deviceName: string; slot: 1 | 2 }>,
-      displays: 0,
-      hasController: false,
-    };
-  }
-  const controllers: Array<{ userId: string; deviceName: string; slot: 1 | 2 }> = [];
-  let displays = 0;
-
-  for (const [peerWs, info] of peerMap.entries()) {
-    const meta = ctx?.clients.get(peerWs);
-    if (peerWs.readyState !== WebSocket.OPEN || (ctx && meta?.roomId !== roomId)) {
-      peerMap.delete(peerWs);
-      continue;
-    }
-    if (info.role === 'controller') {
-      const slot: 1 | 2 = info.slot === 2 ? 2 : 1;
-      info.slot = slot;
-      controllers.push({ userId: info.userId, deviceName: info.deviceName, slot });
-    } else {
-      displays += 1;
+function safeSend(ws: WebSocket, data: unknown) {
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify(data));
+    } catch {
+      // ignore
     }
   }
-
-  controllers.sort((a, b) => a.slot - b.slot);
-
-  if (peerMap.size === 0) {
-    gyroPeersByRoom.delete(roomId);
-    gyroRoomMeta.delete(roomId);
-  }
-
-  return {
-    roomId,
-    gameId: gyroRoomMeta.get(roomId)?.gameId || 'racing3d',
-    controllers,
-    displays,
-    hasController: controllers.length > 0,
-  };
 }
 
-export function getLatestActiveGyroRoom(validRoomIds?: Set<string>): ActiveGyroRoomSummary | null {
-  const candidates: ActiveGyroRoomSummary[] = [];
-
-  for (const roomId of Array.from(gyroPeersByRoom.keys())) {
-    if (validRoomIds && !validRoomIds.has(roomId)) continue;
-    const summary = pruneAndSummarizeGyroPeers(roomId);
-    if (summary.displays <= 0) continue;
-    const metaRec = gyroRoomMeta.get(roomId);
-    const hasP1 = summary.controllers.some((c) => c.slot === 1);
-    const hasP2 = summary.controllers.some((c) => c.slot === 2);
-    candidates.push({
-      roomId,
-      gameId: summary.gameId || metaRec?.gameId || 'racing3d',
-      controllersCount: summary.controllers.length,
-      hasP1,
-      hasP2,
-      displays: summary.displays,
-      updatedAt: metaRec?.updatedAt || 0,
-    });
+export function getLatestActiveGyroRoom() {
+  if (!latestActiveGyroRoom) return null;
+  if (Date.now() - latestActiveGyroRoom.updatedAt > 5 * 60 * 1000) {
+    return null;
   }
-
-  if (candidates.length === 0) return null;
-
-  candidates.sort((a, b) => {
-    const aNeedsCtrl = a.controllersCount < 2 ? 1 : 0;
-    const bNeedsCtrl = b.controllersCount < 2 ? 1 : 0;
-    if (aNeedsCtrl !== bNeedsCtrl) return bNeedsCtrl - aNeedsCtrl;
-    return b.updatedAt - a.updatedAt;
-  });
-
-  return candidates[0];
+  return latestActiveGyroRoom;
 }
 
-export function cleanupRacingGyroPeer(ws: WebSocket, ctx: RoomHubContext): void {
-  for (const [roomId, peerMap] of gyroPeersByRoom.entries()) {
-    if (!peerMap.has(ws)) continue;
-    peerMap.delete(ws);
-    const summary = pruneAndSummarizeGyroPeers(roomId, ctx);
-    ctx.broadcastToRoom(roomId, {
-      type: 'GYRO_PEER_STATUS',
-      payload: summary,
-    });
+export function cleanupRacingGyroPeer(ws: WebSocket, _ctx: RoomHubContext): void {
+  const binding = peerByWs.get(ws);
+  if (!binding) return;
+  peerByWs.delete(ws);
+
+  if (binding.role === 'display') {
+    displaysByRoom.get(binding.roomId)?.delete(ws);
+  } else {
+    const ctrlMap = controllersByRoom.get(binding.roomId);
+    ctrlMap?.delete(ws);
+    const displays = displaysByRoom.get(binding.roomId);
+    if (displays) {
+      for (const dWs of displays) {
+        safeSend(dWs, {
+          type: 'GYRO_CONTROLLER_LEFT',
+          payload: { roomId: binding.roomId, playerSlot: binding.slot },
+        });
+      }
+    }
   }
 }
 
-export const handleRacingGyroMessage: WsMessageHandler = (type, payload, ws, ctx) => {
-  const { rooms, clients, broadcastToRoom } = ctx;
-
+export const handleRacingGyroMessage: WsMessageHandler = (type, payload, ws, _ctx) => {
   if (type === 'GYRO_CONTROLLER_JOIN') {
     const parsed = wsGyroJoinSchema.safeParse(payload);
     if (!parsed.success) return true;
+    const { roomId, role, preferredSlot, deviceName, gameId } = parsed.data;
+    const cleanRoomId = roomId.toLowerCase();
 
-    const { roomId, role, deviceName, preferredSlot, gameId } = parsed.data;
-    const meta = clients.get(ws);
-    if (!meta || meta.roomId !== roomId || !rooms.has(roomId)) {
+    if (role === 'display') {
+      let set = displaysByRoom.get(cleanRoomId);
+      if (!set) {
+        set = new Set();
+        displaysByRoom.set(cleanRoomId, set);
+      }
+      set.add(ws);
+      peerByWs.set(ws, {
+        roomId: cleanRoomId,
+        role: 'display',
+        slot: 1,
+        deviceName: deviceName || 'Smart TV',
+        gameId,
+      });
+      latestActiveGyroRoom = {
+        roomId: cleanRoomId,
+        gameId: gameId || 'racing3d',
+        updatedAt: Date.now(),
+      };
+      safeSend(ws, {
+        type: 'GYRO_DISPLAY_READY',
+        payload: { roomId: cleanRoomId, gameId: gameId || 'racing3d' },
+      });
       return true;
     }
 
-    let peerMap = gyroPeersByRoom.get(roomId);
-    if (!peerMap) {
-      peerMap = new Map();
-      gyroPeersByRoom.set(roomId, peerMap);
+    let ctrlMap = controllersByRoom.get(cleanRoomId);
+    if (!ctrlMap) {
+      ctrlMap = new Map();
+      controllersByRoom.set(cleanRoomId, ctrlMap);
     }
-
-    const existing = peerMap.get(ws);
-    const assignedSlot: 1 | 2 | undefined =
-      role === 'controller'
-        ? existing?.role === 'controller' && existing.slot && !preferredSlot
-          ? existing.slot
-          : resolveAvailableControllerSlot(peerMap, ws, preferredSlot)
-        : undefined;
-
-    if (role === 'display' || gameId) {
-      const prevMeta = gyroRoomMeta.get(roomId);
-      gyroRoomMeta.set(roomId, {
-        gameId: gameId || prevMeta?.gameId || 'racing3d',
-        updatedAt: Date.now(),
-      });
-    } else if (!gyroRoomMeta.has(roomId)) {
-      gyroRoomMeta.set(roomId, {
-        gameId: 'racing3d',
-        updatedAt: Date.now(),
-      });
-    } else {
-      const prevMeta = gyroRoomMeta.get(roomId)!;
-      prevMeta.updatedAt = Date.now();
+    let assignedSlot: 1 | 2 = preferredSlot || 1;
+    const usedSlots = new Set(Array.from(ctrlMap.values()).map((b) => b.slot));
+    if (usedSlots.has(assignedSlot)) {
+      assignedSlot = assignedSlot === 1 ? 2 : 1;
     }
-
-    peerMap.set(ws, {
-      role,
-      deviceName: deviceName || (role === 'controller' ? 'Mando Móvil' : 'Pantalla TV'),
-      userId: meta.userId || 'guest',
+    const binding: GyroPeerBinding = {
+      roomId: cleanRoomId,
+      role: 'controller',
       slot: assignedSlot,
-      joinedAt: existing?.joinedAt || Date.now(),
-      gameId: gameId || existing?.gameId,
+      deviceName: deviceName || 'Móvil Gyro',
+      gameId,
+    };
+    ctrlMap.set(ws, binding);
+    peerByWs.set(ws, binding);
+
+    safeSend(ws, {
+      type: 'GYRO_CONTROLLER_READY',
+      payload: { roomId: cleanRoomId, playerSlot: assignedSlot },
     });
 
-    const summary = pruneAndSummarizeGyroPeers(roomId, ctx);
-    broadcastToRoom(roomId, {
-      type: 'GYRO_PEER_STATUS',
-      payload: summary,
-    });
+    const displays = displaysByRoom.get(cleanRoomId);
+    if (displays) {
+      for (const dWs of displays) {
+        safeSend(dWs, {
+          type: 'GYRO_CONTROLLER_JOINED',
+          payload: {
+            roomId: cleanRoomId,
+            playerSlot: assignedSlot,
+            deviceName: binding.deviceName,
+          },
+        });
+      }
+    }
     return true;
   }
 
   if (type === 'GYRO_INPUT_UPDATE') {
     const parsed = wsGyroInputSchema.safeParse(payload);
     if (!parsed.success) return true;
-
-    const { roomId, ...input } = parsed.data;
-    const meta = clients.get(ws);
-    if (!meta || meta.roomId !== roomId || !rooms.has(roomId)) {
-      return true;
-    }
-
-    const peerMap = gyroPeersByRoom.get(roomId);
-    const peerEntry = peerMap?.get(ws);
-    const resolvedSlot: 1 | 2 = peerEntry?.slot || input.playerSlot || 1;
-
-    broadcastToRoom(
-      roomId,
-      {
-        type: 'GYRO_INPUT_RELAY',
+    const cleanRoomId = parsed.data.roomId.toLowerCase();
+    const binding = peerByWs.get(ws);
+    const displays = displaysByRoom.get(cleanRoomId);
+    if (displays) {
+      const msg = {
+        type: 'GYRO_INPUT_UPDATE',
         payload: {
-          roomId,
-          senderId: meta.userId || 'controller',
-          playerSlot: resolvedSlot,
-          ...input,
+          ...parsed.data,
+          playerSlot: parsed.data.playerSlot || binding?.slot || 1,
         },
-      },
-      ws
-    );
+      };
+      for (const dWs of displays) {
+        safeSend(dWs, msg);
+      }
+    }
     return true;
   }
 
   if (type === 'RACING_TV_TELEMETRY') {
     const parsed = wsRacingTelemetrySchema.safeParse(payload);
     if (!parsed.success) return true;
-
-    const { roomId, ...telemetry } = parsed.data;
-    const meta = clients.get(ws);
-    if (!meta || meta.roomId !== roomId || !rooms.has(roomId)) {
-      return true;
+    const cleanRoomId = parsed.data.roomId.toLowerCase();
+    const ctrlMap = controllersByRoom.get(cleanRoomId);
+    if (ctrlMap) {
+      for (const [cWs, binding] of ctrlMap.entries()) {
+        if (!parsed.data.targetSlot || parsed.data.targetSlot === binding.slot) {
+          safeSend(cWs, { type: 'RACING_TV_TELEMETRY', payload: parsed.data });
+        }
+      }
     }
-
-    broadcastToRoom(
-      roomId,
-      {
-        type: 'RACING_TELEMETRY_RELAY',
-        payload: {
-          roomId,
-          ...telemetry,
-        },
-      },
-      ws
-    );
     return true;
   }
 

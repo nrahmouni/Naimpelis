@@ -4,7 +4,7 @@ import {
   STATE_LAB_10_QUESTIONS,
   STATE_LAB_LEARNING_PATHS,
   STATE_LAB_SCENARIOS,
-} from '../reactLabCoreBundle';
+} from '../data/stateLabCurriculum';
 import { evaluateCodeExecutionOutcome, evaluateWrittenRubric } from '../engine/evaluationEngine';
 import type { LabExecutionController } from '../engine/sandboxRunner';
 import { withLearningActivity, withStudyTimeAdded } from '../hooks/useReactLabSync';

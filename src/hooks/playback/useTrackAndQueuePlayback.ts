@@ -150,55 +150,8 @@ export function createTrackAndQueuePlaybackHandlers(
       );
       if (urlCheck.valid && urlCheck.normalizedUrl) {
         const chosenTrackUrl = urlCheck.normalizedUrl;
-        const { reqSeq, signal } = beginMediaExtraction();
+        beginMediaExtraction();
         clearExtractionSnapshot();
-        const shouldProbeLivePlaylist =
-          videoState.isLive &&
-          /^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(chosenTrackUrl);
-
-        if (shouldProbeLivePlaylist) {
-          showLanguageNotice({
-            type: 'connecting',
-            title: `⏳ Comprobando señal: ${targetTrack.label}`,
-            subtitle: 'Verificando que esté activa antes de cambiar...',
-          });
-          let probeOk = false;
-          let probeStatus = 0;
-          try {
-            const timeoutCtrl = new AbortController();
-            const timer = setTimeout(() => timeoutCtrl.abort(), 5_500);
-            signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
-            try {
-              const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
-              probeStatus = probeRes.status;
-              if (probeRes.ok) {
-                const body = await probeRes.text();
-                probeOk = body.includes('#EXTM3U');
-              }
-            } finally {
-              clearTimeout(timer);
-            }
-          } catch {
-            probeOk = false;
-          }
-          if (reqSeq !== extractionReqSeqRef.current) return;
-          if (!probeOk) {
-            isExtractingRef.current = false;
-            setIsExtracting(false);
-            const isBusySingleSlot =
-              probeStatus === 502 || probeStatus === 503 || /sult[\s-]*vo/i.test(targetTrack.label);
-            showLanguageNotice({
-              type: 'warning',
-              title: isBusySingleSlot
-                ? `⚠️ Señal ocupada o sin emisión: ${targetTrack.label}`
-                : `⚠️ Señal inactiva ahora mismo: ${targetTrack.label}`,
-              subtitle: isBusySingleSlot
-                ? 'Este servidor tiene el límite de conexiones lleno o está caído. Mantenemos tu reproducción actual.'
-                : 'No responde en origen ahora mismo. Mantenemos tu emisión actual sin saltos.',
-            });
-            return;
-          }
-        }
 
         isExtractingRef.current = false;
         setIsExtracting(false);
@@ -444,7 +397,8 @@ export function createTrackAndQueuePlaybackHandlers(
       nextIdx = pickBestCleanSatelliteTrackIndex(
         videoState.tracks,
         videoState.activeTrackIndex,
-        failedSet
+        failedSet,
+        { title: videoState.title }
       );
       if (nextIdx === -1 && videoState.tracks.length > 1) {
         const oldestBackup = videoState.tracks

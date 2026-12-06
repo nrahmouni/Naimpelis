@@ -210,106 +210,12 @@ function adaptConfigForModel(
   return copy as Parameters<GoogleGenAI['models']['generateContent']>[0]['config'];
 }
 
-export interface PiiScrubResult {
-  sanitized: string;
-  redactedCount: number;
-  categories: string[];
-}
-
-const PII_PATTERNS: Array<{ category: string; token: string; regex: RegExp }> = [
-  {
-    category: 'token',
-    token: '[REDACTED_TOKEN]',
-    regex: /\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b/g,
-  },
-  {
-    category: 'bearer',
-    token: 'Bearer [REDACTED_TOKEN]',
-    regex: /\bBearer\s+[A-Za-z0-9._-]{16,}\b/gi,
-  },
-  {
-    category: 'email',
-    token: '[REDACTED_EMAIL]',
-    regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
-  },
-  {
-    category: 'iban',
-    token: '[REDACTED_IBAN]',
-    regex: /\b[A-Z]{2}\d{2}(?:[\s-]?[A-Z0-9]{4}){2,7}\b/g,
-  },
-  {
-    category: 'card',
-    token: '[REDACTED_CARD]',
-    regex: /\b(?:\d{4}[\s-]?){3}\d{3,4}\b/g,
-  },
-  {
-    category: 'ipv4',
-    token: '[REDACTED_IP]',
-    regex: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
-  },
-  {
-    category: 'phone',
-    token: '[REDACTED_PHONE]',
-    regex: /(?<!\d)(?:\+\d{1,3}[\s.-])?(?:\(?\d{3}\)?[\s.-])\d{3}[\s.-]\d{3,4}(?!\d)/g,
-  },
-];
-
-export function scrubPiiForAi(rawText: string): PiiScrubResult {
-  let sanitized = String(rawText ?? '');
-  let redactedCount = 0;
-  const categories = new Set<string>();
-
-  for (const rule of PII_PATTERNS) {
-    sanitized = sanitized.replace(rule.regex, (match) => {
-      // Avoid redacting semantic version numbers or short timestamps
-      if (rule.category === 'phone' && match.replace(/\D/g, '').length < 9) {
-        return match;
-      }
-      redactedCount += 1;
-      categories.add(rule.category);
-      return rule.token;
-    });
-  }
-
-  return {
-    sanitized,
-    redactedCount,
-    categories: Array.from(categories),
-  };
-}
-
-function scrubContentsTree(node: unknown): unknown {
-  if (typeof node === 'string') {
-    return scrubPiiForAi(node).sanitized;
-  }
-  if (Array.isArray(node)) {
-    return node.map((item) => scrubContentsTree(item));
-  }
-  if (node && typeof node === 'object') {
-    const record = node as Record<string, unknown>;
-    // Never mutate binary inlineData / fileData blobs
-    if ('inlineData' in record || 'fileData' in record) {
-      return record;
-    }
-    const copy: Record<string, unknown> = { ...record };
-    if (typeof copy.text === 'string') {
-      copy.text = scrubPiiForAi(copy.text).sanitized;
-    }
-    if (Array.isArray(copy.parts)) {
-      copy.parts = copy.parts.map((part) => scrubContentsTree(part));
-    }
-    return copy;
-  }
-  return node;
-}
-
 export async function generateContentWithResilience(
   ai: GoogleGenAI,
   params: Parameters<GoogleGenAI['models']['generateContent']>[0]
 ) {
   let lastError: unknown;
   const cascade = buildModelCascade(params.model);
-  const scrubbedContents = scrubContentsTree(params.contents) as typeof params.contents;
 
   for (let i = 0; i < cascade.length; i++) {
     const candidateModel = cascade[i];
@@ -328,7 +234,6 @@ export async function generateContentWithResilience(
         }
         const response = await ai.models.generateContent({
           ...params,
-          contents: scrubbedContents,
           model: candidateModel,
           config: adaptedConfig,
         });

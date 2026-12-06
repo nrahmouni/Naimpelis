@@ -6,9 +6,9 @@ import {
   normalizeTitleForMatch,
 } from '../extractors/httpHelpers.ts';
 import { resolveDailymotionVideoToM3u8 } from '../extractors/dailymotionExtractor.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
 import { applySyncedStreamsToChannels } from './iptvPlaylistService.ts';
-import { isAnyBelixConnected } from './serverServicesCompatBundle.ts';
+import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 import { channelHealthMonitor } from './channelHealthMonitor.ts';
 import { loadSpanishEpgSchedule } from './epgService.ts';
 import { fetchTmdbItemsByIds, resolveTmdbIdByTitle } from './tmdbCatalogHelpers.ts';

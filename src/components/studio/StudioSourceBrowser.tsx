@@ -20,7 +20,6 @@ import type { CatalogMovie, TvEpisodeItem, TvSeriesDetails } from '../../types';
 import {
   extractVodOrLiveStreamUrl,
   fetchSeriesSeasonEpisodes,
-  inspectExternalMediaUrl,
   searchCatalogMoviesOrSeries,
 } from './studioApi';
 import {
@@ -30,7 +29,7 @@ import {
   type StudioAsset,
   type StudioBootstrapResponse,
   type StudioClipSourceKind,
-} from './studioCoreBundle';
+} from './studioTypes';
 
 interface StudioSourceBrowserProps {
   workspace: StudioBootstrapResponse | null;
@@ -70,7 +69,6 @@ interface StudioSourceBrowserProps {
   buildStudioAssetUrl: (assetId: string, kind: 'video' | 'poster') => string;
   onNotifyError?: (msg: string) => void;
   busyActionLabel: string | null;
-  studioToken?: string;
 }
 
 type BrowserTab = 'vod' | 'live' | 'library';
@@ -92,7 +90,6 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
   buildStudioAssetUrl,
   onNotifyError,
   busyActionLabel,
-  studioToken = '',
 }) => {
   const [tab, setTab] = useState<BrowserTab>('live');
   const [vodKind, setVodKind] = useState<'movie' | 'series'>('movie');
@@ -108,51 +105,8 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
   const [liveFilter, setLiveFilter] = useState('');
   const [customStreamTitle, setCustomStreamTitle] = useState('');
   const [customStreamUrl, setCustomStreamUrl] = useState('');
-  const [inspectBusy, setInspectBusy] = useState(false);
-  const [inspectResult, setInspectResult] = useState<{
-    host: string;
-    contentType: string;
-    acceptRanges: boolean;
-    recommendedPipeline: string;
-    segments: number;
-  } | null>(null);
-  const inspectAbortRef = useRef<AbortController | null>(null);
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'studio' | 'football' | 'recaps'>('all');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    return () => {
-      inspectAbortRef.current?.abort();
-    };
-  }, []);
-
-  const handleInspectExternalUrl = async () => {
-    const clean = customStreamUrl.trim();
-    if (!clean) return;
-    inspectAbortRef.current?.abort();
-    const ctrl = new AbortController();
-    inspectAbortRef.current = ctrl;
-    setInspectBusy(true);
-    setInspectResult(null);
-    try {
-      const res = await inspectExternalMediaUrl(studioToken, clean, ctrl.signal);
-      if (!ctrl.signal.aborted) {
-        setInspectResult({
-          host: res.host,
-          contentType: res.contentType,
-          acceptRanges: res.acceptRanges,
-          recommendedPipeline: res.recommendedPipeline,
-          segments: res.segments,
-        });
-      }
-    } catch (err) {
-      if (!ctrl.signal.aborted) {
-        onNotifyError?.((err as Error)?.message || 'URL bloqueada o no accesible.');
-      }
-    } finally {
-      if (!ctrl.signal.aborted) setInspectBusy(false);
-    }
-  };
 
   useEffect(() => {
     if (tab !== 'vod') return;
@@ -421,25 +375,6 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
                   Clip 28s
                 </button>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={!customStreamUrl.trim() || inspectBusy}
-                  onClick={() => void handleInspectExternalUrl()}
-                  className="flex-1 h-7 rounded bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/30 disabled:opacity-40 text-[11px] font-medium text-cyan-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {inspectBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Link2 className="w-3 h-3" />}
-                  <span>Inspeccionar yt-dlp · MDM 5x</span>
-                </button>
-              </div>
-              {inspectResult && (
-                <div className="p-2 rounded bg-[#0A0C14] border border-cyan-500/25 text-[10px] font-mono text-zinc-300 space-y-0.5 tabular-nums">
-                  <p className="text-cyan-300 truncate">{inspectResult.host} · {inspectResult.contentType}</p>
-                  <p className="text-zinc-400">
-                    Rangos 5x: {inspectResult.acceptRanges ? `${inspectResult.segments} hilos` : 'Directo'} · {inspectResult.recommendedPipeline}
-                  </p>
-                </div>
-              )}
             </div>
 
             {/* Live Football Matches */}

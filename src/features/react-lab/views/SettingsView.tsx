@@ -4,7 +4,7 @@ import type {
   LabUserSettings,
   ReactLabPersistedState,
 } from '../../../shared/reactLabMerge';
-import { AcademyCard } from '../reactLabCoreBundle';
+import { AcademyCard } from '../components/ui';
 import type { ChallengeScenario, SyncStatusBadge } from '../types';
 import { ProgressSyncView } from './ProgressSyncView';
 

@@ -32,7 +32,7 @@ import {
 import {
   getTrackLanguageBucket,
   pickPreferredChannelIndex,
-} from '../src/components/sports/SportsUi';
+} from '../src/components/sports/FootballMatchboardHelpers';
 
 const hoistedMocks = vi.hoisted(() => ({
   streamingFetch: vi.fn(),
