@@ -7,7 +7,6 @@ import {
 import { canUserControlRoom } from '../services/roomSync.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { isAnyBelixConnected } from '../services/belix/belixXtreamClient.ts';
-import { getArquiCadLiveState, setArquiCadLiveState } from './handlers/castHandlers.ts';
 import type { TvPairingSession } from './roomHubHelpers.ts';
 import type { RoomHubContext } from './handlers/types.ts';
 
@@ -313,44 +312,5 @@ export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext
 
     res.json(serializeRoomForClient(room));
   });
-
-  // ARQUICAD 3D LIVE TV CAST & REAL-TIME EDITING SYNC ENDPOINTS
-  app.post('/api/arquicad/sync', (req, res) => {
-    const body = (req.body || {}) as Record<string, unknown>;
-    const roomId =
-      String(body.roomId || 'arquicad-live')
-        .trim()
-        .toLowerCase() || 'arquicad-live';
-    const next = setArquiCadLiveState(
-      roomId,
-      {
-        active: typeof body.active === 'boolean' ? body.active : true,
-        senderId: typeof body.senderId === 'string' ? body.senderId : undefined,
-        doc: body.doc !== undefined ? body.doc : undefined,
-        tvViewMode: typeof body.tvViewMode === 'string' ? body.tvViewMode : undefined,
-        styleMode2D: typeof body.styleMode2D === 'string' ? body.styleMode2D : undefined,
-        wallMode3D: typeof body.wallMode3D === 'string' ? body.wallMode3D : undefined,
-        lighting3D: typeof body.lighting3D === 'string' ? body.lighting3D : undefined,
-        cameraPose:
-          body.cameraPose && typeof body.cameraPose === 'object'
-            ? (body.cameraPose as any)
-            : undefined,
-      },
-      ctx
-    );
-    return res.json({ success: true, state: next });
-  });
-
-  app.get('/api/arquicad/state/:roomId', (req, res) => {
-    const roomId =
-      String(req.params.roomId || 'arquicad-live')
-        .trim()
-        .toLowerCase() || 'arquicad-live';
-    const state = getArquiCadLiveState(roomId);
-    return res.json({
-      success: true,
-      active: Boolean(state?.active),
-      state: state || null,
-    });
-  });
 }
+

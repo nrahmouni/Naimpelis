@@ -517,8 +517,8 @@ export function useDeepLinkRouter({
       nextRoute = '/musica';
     } else if (activeWorld === 'mas') {
       nextRoute = '/mas';
-    } else if (activeWorld === 'arquicad') {
-      nextRoute = '/arquicad';
+    } else if (activeWorld === 'cinestudio') {
+      nextRoute = '/cinestudio';
     } else if (activeWorld === 'elecciones29n') {
       nextRoute = buildCanonicalRoute({
         kind: 'world',
@@ -633,8 +633,8 @@ export function useDeepLinkRouter({
       server: 'RiffanTV · Catálogo de Servidores',
       mas: 'RiffanTV · Más Mundos',
       drive: 'RiffanTV · Mi Drive y Resúmenes',
+      cinestudio: 'Riffan CineStudio Pro · Editor NLE de Resúmenes',
       elecciones29n: 'RiffanTV · Especial 29N',
-      arquicad: 'ArquiCAD 3D Pro · Planos Técnicos y Reformas',
       youtube: 'RiffanTV · YouTube',
     };
 

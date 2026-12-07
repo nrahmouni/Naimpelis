@@ -17,6 +17,7 @@ import {
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
+import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
@@ -168,9 +169,38 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       ),
       accentBorder: 'hover:border-sky-400/60',
     },
+    {
+      id: 'cinestudio',
+      title: 'CineStudio Pro NLE',
+      subtitle: pickLang(lang, {
+        es: 'Analiza películas, edita escenas y exporta MP4 + ZIP',
+        ca: 'Analitza pel·lícules, edita escenes i exporta MP4 + ZIP',
+        en: 'Analyze movies, edit tracks & export MP4 + ZIP',
+      }),
+      icon: (
+        <span className="w-11 h-11 rounded-xl bg-[#9146FF]/18 border border-[#9146FF]/35 flex items-center justify-center text-[#C4B5FD] shrink-0">
+          <Clapperboard className="w-5 h-5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-[#9146FF]/60',
+    },
   ];
 
   const deviceAndSystemActions = [
+    {
+      id: 'cinestudio-pro-launch',
+      title: 'CineStudio Pro NLE · Nuevo Montaje',
+      subtitle: pickLang(lang, {
+        es: 'Timeline multipista, voz neural, karaoke .ass y descarga HD',
+        ca: 'Timeline multipista, veu neural, karaoke .ass i descàrrega HD',
+        en: 'Multi-track timeline, neural TTS, karaoke captions & HD MP4',
+      }),
+      icon: <Sparkles className="w-5 h-5 text-[#C4B5FD]" />,
+      onClick: () => {
+        useCineStudioStore.getState().setSeedMovie(null);
+        onSelectWorld('cinestudio');
+      },
+    },
     {
       id: 'movie-recap-studio',
       title: pickLang(lang, {

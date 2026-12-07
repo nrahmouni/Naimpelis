@@ -4,10 +4,11 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
 import { logger } from '../utils/logger.ts';
+import { createGeminiClientSafe, markGeminiKeyUnavailableIfAuthError } from './geminiKeyState.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
@@ -366,7 +367,7 @@ async function persistJobsAndPrune(): Promise<void> {
   await fs.promises.rename(tmpFile, INDEX_FILE);
 }
 
-function getLocalOrigin(): string {
+export function getLocalOrigin(): string {
   return `http://127.0.0.1:${Number(ENV.port) || 3000}`;
 }
 
@@ -393,13 +394,13 @@ function isLocalLoopbackApiUrl(rawUrl: string): boolean {
   }
 }
 
-interface ResolvedRecapStreamCandidate {
+export interface ResolvedRecapStreamCandidate {
   streamUrl: string;
   headersArgs: string[];
   resolvedLang: string;
 }
 
-function buildStreamCandidateFromUrl(
+export function buildStreamCandidateFromUrl(
   rawUrl: string,
   preferLang: string,
   explicitHeaders?: Record<string, string>
@@ -439,7 +440,7 @@ function buildStreamCandidateFromUrl(
   }
 }
 
-async function probeRecapStreamCandidateHealth(
+export async function probeRecapStreamCandidateHealth(
   cand: ResolvedRecapStreamCandidate,
   signal?: AbortSignal
 ): Promise<{
@@ -451,20 +452,23 @@ async function probeRecapStreamCandidateHealth(
   if (cand.streamUrl.includes('.m3u8') || cand.streamUrl.includes('/api/hls-proxy')) {
     const timeline = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
     if (timeline && timeline.segments.length >= 4) {
-      // Probe first & middle segment to verify upstream actually serves media (avoids mid-job 502)
+      // Probe first, early-quarter & middle segment to verify upstream actually serves real media
       const firstSeg = timeline.segments[0];
+      const earlySeg = timeline.segments[Math.min(timeline.segments.length - 1, Math.floor(timeline.segments.length * 0.15))];
       const midSeg = timeline.segments[Math.floor(timeline.segments.length / 2)];
-      const [b1, b2] = await Promise.all([
-        fetchBinarySafe(firstSeg.url, timeline.headers, firstSeg.url.startsWith(getLocalOrigin())),
-        fetchBinarySafe(midSeg.url, timeline.headers, midSeg.url.startsWith(getLocalOrigin())),
-      ]);
+      const probeSegs = Array.from(new Set([firstSeg, earlySeg, midSeg]));
+      const results = await Promise.all(
+        probeSegs.map((seg) =>
+          fetchBinarySafe(seg.url, timeline.headers, seg.url.startsWith(getLocalOrigin())).catch(() => null)
+        )
+      );
       const isRealMediaSegment = (b: Buffer | null): boolean => {
-        if (!b || b.length < 2048) return false;
+        if (!b || b.length < 1536) return false;
         const head = b.subarray(0, 256).toString('utf8');
-        if (/<!doctype|<html|<head|<title|502 bad gateway|404 not found/i.test(head)) return false;
+        if (/<!doctype|<html|<head|<title|502 bad gateway|404 not found|error code:/i.test(head)) return false;
         return true;
       };
-      if (isRealMediaSegment(b1) || isRealMediaSegment(b2)) {
+      if (results.some((b) => isRealMediaSegment(b))) {
         return {
           healthy: true,
           hlsTimeline: timeline,
@@ -480,14 +484,18 @@ async function probeRecapStreamCandidateHealth(
   }
   // Quick HTTP byte-range check for direct MP4/MKV streams when ffprobe times out
   try {
+    const isLocal = isLocalLoopbackApiUrl(cand.streamUrl);
     const r = await fetch(cand.streamUrl, {
-      headers: { Range: 'bytes=0-2047', 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(6000),
+      headers: isLocal ? { Range: 'bytes=0-4095' } : { Range: 'bytes=0-4095', 'User-Agent': CHROME_UA },
+      signal: AbortSignal.timeout(7000),
     });
     if (r.ok || r.status === 206) {
       const ct = (r.headers.get('content-type') || '').toLowerCase();
-      if (!ct.includes('text/html')) {
-        return { healthy: true, hlsTimeline: null, durationSec: null };
+      if (!ct.includes('text/html') && !ct.includes('application/json')) {
+        const ab = await r.arrayBuffer().catch(() => null);
+        if (ab && ab.byteLength >= 512) {
+          return { healthy: true, hlsTimeline: null, durationSec: dur || null };
+        }
       }
     }
   } catch {
@@ -496,8 +504,8 @@ async function probeRecapStreamCandidateHealth(
   return { healthy: false, hlsTimeline: null, durationSec: null };
 }
 
-async function resolveMovieStreamCandidatesForRecap(
-  params: StartMovieRecapParams,
+export async function resolveMovieStreamCandidatesForRecap(
+  params: StartMovieRecapParams & { forceAllMirrors?: boolean },
   signal?: AbortSignal
 ): Promise<ResolvedRecapStreamCandidate[]> {
   if (signal?.aborted) return [];
@@ -514,19 +522,22 @@ async function resolveMovieStreamCandidatesForRecap(
     pushCandidate(buildStreamCandidateFromUrl(rawDirect, params.preferLang || 'ES'));
   }
 
-  const qs = new URLSearchParams({
-    mediaType: 'movie',
-    title: params.title,
-    preferLang: params.preferLang || 'ES',
-    directOnly: '1',
-  });
-  if (params.tmdbId && params.tmdbId > 0) qs.set('tmdbId', String(params.tmdbId));
-  if (params.origTitle) qs.set('origTitle', params.origTitle);
-  if (params.year) qs.set('year', params.year);
-  if (params.movidyUrl) qs.set('movidyUrl', params.movidyUrl);
-  if (params.gnulaUrl) qs.set('gnulaUrl', params.gnulaUrl);
-  if (params.vestUrl) qs.set('vestUrl', params.vestUrl);
-  if (params.directUrl) qs.set('directUrl', params.directUrl);
+  const buildQuery = (useDirectOnly: boolean) => {
+    const qs = new URLSearchParams({
+      mediaType: 'movie',
+      title: params.title,
+      preferLang: params.preferLang || 'ES',
+    });
+    if (useDirectOnly) qs.set('directOnly', '1');
+    if (params.tmdbId && params.tmdbId > 0) qs.set('tmdbId', String(params.tmdbId));
+    if (params.origTitle) qs.set('origTitle', params.origTitle);
+    if (params.year) qs.set('year', params.year);
+    if (params.movidyUrl) qs.set('movidyUrl', params.movidyUrl);
+    if (params.gnulaUrl) qs.set('gnulaUrl', params.gnulaUrl);
+    if (params.vestUrl) qs.set('vestUrl', params.vestUrl);
+    if (params.directUrl) qs.set('directUrl', params.directUrl);
+    return qs;
+  };
 
   const tryExtract = async (query: URLSearchParams) => {
     const timeoutSig = AbortSignal.timeout(22_000);
@@ -544,40 +555,52 @@ async function resolveMovieStreamCandidatesForRecap(
       tracks?: Array<{
         url?: string;
         streamUrl?: string;
+        resolvedStreamUrl?: string;
         lang?: string;
         headers?: Record<string, string>;
       }>;
     } | null;
   };
 
-  let extracted = await tryExtract(qs).catch(() => null);
-  if ((!extracted || !extracted.streamUrl) && !signal?.aborted) {
-    qs.delete('directOnly');
-    extracted = await tryExtract(qs).catch(() => null);
-  }
-  if (extracted?.streamUrl) {
-    pushCandidate(
-      buildStreamCandidateFromUrl(
-        extracted.streamUrl,
-        extracted.resolvedLang || params.preferLang || 'ES',
-        extracted.headers
-      )
-    );
-  }
-  if (Array.isArray(extracted?.tracks)) {
-    for (const tr of extracted.tracks.slice(0, 6)) {
-      const trUrl = tr.url || tr.streamUrl;
-      if (trUrl) {
-        pushCandidate(
-          buildStreamCandidateFromUrl(
-            trUrl,
-            tr.lang || extracted?.resolvedLang || params.preferLang || 'ES',
-            tr.headers || extracted?.headers
-          )
-        );
+  const absorbExtractResult = (
+    extracted: Awaited<ReturnType<typeof tryExtract>>
+  ) => {
+    if (!extracted) return;
+    if (extracted.streamUrl) {
+      pushCandidate(
+        buildStreamCandidateFromUrl(
+          extracted.streamUrl,
+          extracted.resolvedLang || params.preferLang || 'ES',
+          extracted.headers
+        )
+      );
+    }
+    if (Array.isArray(extracted.tracks)) {
+      for (const tr of extracted.tracks.slice(0, 12)) {
+        const trUrl = tr.resolvedStreamUrl || tr.url || tr.streamUrl;
+        if (trUrl) {
+          pushCandidate(
+            buildStreamCandidateFromUrl(
+              trUrl,
+              tr.lang || extracted.resolvedLang || params.preferLang || 'ES',
+              tr.headers || extracted.headers
+            )
+          );
+        }
       }
     }
+  };
+
+  if (!params.forceAllMirrors) {
+    const fastExtracted = await tryExtract(buildQuery(true)).catch(() => null);
+    absorbExtractResult(fastExtracted);
   }
+
+  if ((params.forceAllMirrors || candidates.length === 0) && !signal?.aborted) {
+    const fullExtracted = await tryExtract(buildQuery(false)).catch(() => null);
+    absorbExtractResult(fullExtracted);
+  }
+
   return candidates;
 }
 
@@ -612,13 +635,13 @@ function probeRemoteStreamDurationSec(streamUrl: string, headersArgs: string[]):
   });
 }
 
-interface HlsMovieSegment {
+export interface HlsMovieSegment {
   url: string;
   startSec: number;
   durationSec: number;
 }
 
-interface HlsMovieTimeline {
+export interface HlsMovieTimeline {
   initUrl: string | null;
   segments: HlsMovieSegment[];
   totalDurationSec: number;
@@ -644,7 +667,7 @@ async function fetchTextSafe(
   return { text: await r.text(), finalUrl: r.url || url };
 }
 
-async function fetchBinarySafe(
+export async function fetchBinarySafe(
   url: string,
   headers: Record<string, string>,
   isLocal: boolean
@@ -666,7 +689,7 @@ async function fetchBinarySafe(
   return Buffer.from(ab);
 }
 
-async function parseHlsMovieTimeline(streamUrl: string): Promise<HlsMovieTimeline | null> {
+export async function parseHlsMovieTimeline(streamUrl: string): Promise<HlsMovieTimeline | null> {
   if (!streamUrl.includes('.m3u8') && !streamUrl.includes('/api/hls-proxy')) {
     return null;
   }
@@ -1012,20 +1035,12 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
     parts: opts.parts,
     spoilerFree: opts.spoilerFree,
   });
-  const apiKey = process.env.GEMINI_API_KEY || '';
-  if (!apiKey || opts.signal?.aborted) {
+  const ai = !opts.signal?.aborted ? createGeminiClientSafe() : null;
+  if (!ai) {
     return fallback;
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
 
     const partsPrompt = opts.parts
       .map((p) => `${p.partKey} (${p.actTitle})`)
@@ -1036,7 +1051,7 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
       : 'Cubre los 4 actos dramáticos reales: Planteamiento, Detonante y Nudo, Giro Argumental y Clímax en orden cronológico real.';
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-4-hydrogen',
       contents:
         `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
         `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
@@ -1122,7 +1137,9 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
     }
     return { narrations, subtitles, summaries, chapterWindows };
   } catch (err) {
-    logger.warn({ err: (err as Error)?.message }, 'movie_recap_ai_script_skipped');
+    if (!markGeminiKeyUnavailableIfAuthError(err, 'movie_recap_script')) {
+      logger.info({ reason: (err as Error)?.message?.slice(0, 140) }, 'movie_recap_ai_script_skipped');
+    }
     return fallback;
   }
 }
@@ -1245,59 +1262,90 @@ async function synthesizeAndMixPartNarration(opts: {
   partKey: string;
   signal?: AbortSignal;
 }): Promise<void> {
-  const apiKey = process.env.GEMINI_API_KEY || '';
-  if (!apiKey || !opts.narrationText || opts.signal?.aborted) return;
+  if (!opts.narrationText || opts.signal?.aborted) return;
 
   const wavPath = path.join(opts.workDir, `nar_${opts.partKey}.wav`);
+  const mp3Path = path.join(opts.workDir, `nar_${opts.partKey}.mp3`);
   const mixedPath = path.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const ttsRes = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
+    let audioInputPath: string | null = null;
+    const ttsAi = createGeminiClientSafe({ apiVersion: 'v1beta' });
+    if (ttsAi) {
+      try {
+        const ttsRes = await ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
             {
-              text: opts.narrationText,
-              speechMetadata: {
-                style: 'Warm cinematic movie recap narrator in Spanish',
-              },
+              role: 'user',
+              parts: [
+                {
+                  text: opts.narrationText,
+                  speechMetadata: {
+                    style: 'Warm cinematic movie recap narrator in Spanish',
+                  },
+                },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Charon' },
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: 'Charon' },
+              },
+            },
           },
-        },
-      },
-    });
+        });
+        const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (b64) {
+          await fs.promises.writeFile(wavPath, Buffer.from(b64, 'base64'));
+          audioInputPath = wavPath;
+        }
+      } catch (ttsErr) {
+        if (!markGeminiKeyUnavailableIfAuthError(ttsErr, 'movie_recap_tts')) {
+          logger.info({ partKey: opts.partKey, reason: (ttsErr as Error)?.message?.slice(0, 120) }, 'movie_recap_gemini_tts_fallback_edge');
+        }
+      }
+    }
 
-    if (opts.signal?.aborted) return;
-    const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!b64) return;
-    await fs.promises.writeFile(wavPath, Buffer.from(b64, 'base64'));
+    if (!audioInputPath) {
+      try {
+        const { Communicate } = await import('edge-tts-universal');
+        const comm = new Communicate(opts.narrationText, {
+          voice: 'es-ES-AlvaroNeural',
+          connectionTimeout: 3_500,
+        });
+        const streamEdge = async () => {
+          const audioBufs: Buffer[] = [];
+          for await (const chunk of comm.stream()) {
+            if (opts.signal?.aborted) return null;
+            if (chunk.type === 'audio' && chunk.data) audioBufs.push(chunk.data);
+          }
+          return audioBufs.length > 0 ? Buffer.concat(audioBufs) : null;
+        };
+        const edgeBuf = await Promise.race([
+          streamEdge(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_500)),
+        ]);
+        if (edgeBuf) {
+          await fs.promises.writeFile(mp3Path, edgeBuf);
+          audioInputPath = mp3Path;
+        }
+      } catch {
+        // fallback exhausted
+      }
+    }
+
+    if (opts.signal?.aborted || !audioInputPath) return;
 
     const spec = await probeClipVideoSpec(opts.partPath);
-    const args: string[] = ['-y', '-threads', '2', '-i', opts.partPath, '-i', wavPath];
+    const args: string[] = ['-y', '-threads', '2', '-i', opts.partPath, '-i', audioInputPath];
 
     if (spec?.hasAudio) {
       args.push(
         '-filter_complex',
-        '[0:a]volume=0.28[bg];[1:a]aresample=44100,volume=1.18[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+        '[0:a]aresample=44100[bg];[1:a]aresample=44100,volume=1.18,asplit=2[nar][nar_sc];[bg][nar_sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=320[ducked];[ducked][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]',
         '-map',
         '0:v:0',
         '-map',
@@ -1343,6 +1391,7 @@ async function synthesizeAndMixPartNarration(opts: {
     logger.warn({ partKey: opts.partKey, err: (err as Error)?.message }, 'movie_recap_tts_mix_skipped');
   } finally {
     await fs.promises.rm(wavPath, { force: true }).catch(() => {});
+    await fs.promises.rm(mp3Path, { force: true }).catch(() => {});
     await fs.promises.rm(mixedPath, { force: true }).catch(() => {});
   }
 }
@@ -1890,7 +1939,7 @@ async function processMovieRecapJob(
       j.preferLang = resolved.resolvedLang;
       j.stageKey = 'narrative_analysis';
       j.progressPct = 8;
-      j.statusMessage = '1. Análisis narrativo con Gemini 2.5 Flash...';
+      j.statusMessage = '1. Análisis narrativo con Gemini...';
     });
 
     const speedMode: MovieRecapSpeedMode = params.speedMode === 'hd' ? 'hd' : 'turbo';

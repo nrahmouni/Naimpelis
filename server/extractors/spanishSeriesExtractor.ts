@@ -120,57 +120,124 @@ export function parseSeriesMetroEpisodeOptions(
   return results;
 }
 
-async function resolveSeriesMetroSlugForMirror(
+import { unpackVidhideToHls } from './vidhideHelpers/directHostUnpackers.ts';
+
+function resolveSeriesMetroHostTag(embedUrl: string): string {
+  const low = embedUrl.toLowerCase();
+  if (/fastream/i.test(low)) return 'Fastream';
+  if (/byse|bysevepoin/i.test(low)) return 'Byse';
+  if (/vidaraa?\./i.test(low)) return 'Vidara';
+  if (/vidhide|smoothpre|earnvids|morencius/i.test(low)) return 'VidHide';
+  if (/filelions/i.test(low)) return 'FileLions';
+  if (/streamwish|hglink|hlswish|wishembed/i.test(low)) return 'StreamWish';
+  if (/voe\./i.test(low)) return 'VOE';
+  return 'HLS';
+}
+
+async function fetchSeriesMetroEpisodePage(
   origin: string,
-  titleHints: string[]
-): Promise<string | null> {
-  const mainNorm = normalizeTitleForMatch(titleHints[0] || '');
-  const cacheKey = `${origin}|${mainNorm}`;
-  if (seriesMetroSlugCache.has(cacheKey)) {
-    return seriesMetroSlugCache.get(cacheKey) || null;
+  slug: string,
+  season: number,
+  episode: number
+): Promise<{ epUrl: string; epHtml: string; slug: string } | null> {
+  const epUrl = `${origin}/capitulo/${slug}-temporada-${season}-capitulo-${episode}/`;
+  const epHtml = await fetchTextWithCurlFallback(
+    epUrl,
+    {
+      'User-Agent': CHROME_UA,
+      Referer: `${origin}/serie/${slug}/`,
+      'Accept-Language': 'es-ES,es;q=0.9',
+    },
+    4200
+  ).catch(() => '');
+
+  if (
+    !epHtml ||
+    /Page not found|Página no encontrada/i.test(epHtml) ||
+    !/trembed=|aa-tbs-video/i.test(epHtml)
+  ) {
+    return null;
+  }
+  return { epUrl, epHtml, slug };
+}
+
+async function resolveSeriesMetroEpisodeForMirror(
+  origin: string,
+  titleHints: string[],
+  season: number,
+  episode: number,
+  forcedSlug?: string
+): Promise<{ epUrl: string; epHtml: string; slug: string } | null> {
+  if (forcedSlug) {
+    return fetchSeriesMetroEpisodePage(origin, forcedSlug, season, episode);
   }
 
+  const slugCacheKey = `${origin}|${normalizeTitleForMatch(titleHints[0] || '')}|${normalizeTitleForMatch(
+    titleHints[1] || ''
+  )}`;
+  const cachedSlug = seriesMetroSlugCache.get(slugCacheKey);
+  if (cachedSlug) {
+    const hit = await fetchSeriesMetroEpisodePage(origin, cachedSlug, season, episode);
+    if (hit) return hit;
+  }
+
+  // Test direct episode URLs for ALL title hints concurrently (e.g., "Nocturno" -> "nocturno" misses ep 7, "The Pitt" -> "the-pitt" hits immediately!)
   const directSlugs = Array.from(
     new Set(titleHints.map((t) => toKebabSlug(t)).filter((s) => s.length >= 2))
-  );
+  ).slice(0, 4);
 
-  const directResults = await Promise.all(
-    directSlugs.slice(0, 2).map(async (slug) => {
-      const testUrl = `${origin}/serie/${slug}/`;
-      const html = await fetchTextWithCurlFallback(
-        testUrl,
-        { 'User-Agent': CHROME_UA, Referer: `${origin}/` },
-        4500
-      ).catch(() => '');
-      if (html && html.includes('data-post=') && !/Page not found|Página no encontrada/i.test(html)) {
-        return slug;
-      }
-      return null;
-    })
+  const directHits = await Promise.all(
+    directSlugs.map((slug) => fetchSeriesMetroEpisodePage(origin, slug, season, episode))
   );
-  const matchedDirectSlug = directResults.find((s): s is string => Boolean(s));
-  if (matchedDirectSlug) {
-    seriesMetroSlugCache.set(cacheKey, matchedDirectSlug);
-    return matchedDirectSlug;
+  const directMatch = directHits.find(Boolean) || null;
+  if (directMatch) {
+    seriesMetroSlugCache.set(slugCacheKey, directMatch.slug);
+    return directMatch;
   }
 
-  for (const hint of titleHints.slice(0, 2)) {
-    const clean = String(hint || '').replace(/\s*\([^)]*\)/g, '').trim();
-    if (clean.length < 2) continue;
-    const sHtml = await fetchTextWithCurlFallback(
-      `${origin}/?s=${encodeURIComponent(clean)}`,
-      { 'User-Agent': CHROME_UA, Referer: `${origin}/` },
-      4500
-    ).catch(() => '');
+  // Fallback: parallel search across top title hints and probe unique /serie/ slugs for this exact episode
+  const searchTerms = Array.from(
+    new Set(
+      titleHints
+        .map((h) => String(h || '').replace(/\s*\([^)]*\)/g, '').trim())
+        .filter((s) => s.length >= 2)
+    )
+  ).slice(0, 3);
+
+  const searchHtmls = await Promise.all(
+    searchTerms.map((term) =>
+      fetchTextWithCurlFallback(
+        `${origin}/?s=${encodeURIComponent(term)}`,
+        { 'User-Agent': CHROME_UA, Referer: `${origin}/` },
+        3800
+      ).catch(() => '')
+    )
+  );
+
+  const candidateSlugs: string[] = [];
+  for (const sHtml of searchHtmls) {
     if (!sHtml) continue;
-    const m = sHtml.match(/href="(?:https?:\/\/[^"]+)?\/serie\/([a-z0-9-]+)\/?"/i);
-    if (m?.[1]) {
-      seriesMetroSlugCache.set(cacheKey, m[1]);
-      return m[1];
+    const re = /href="(?:https?:\/\/[^"]+)?\/serie\/([a-z0-9-]+)\/?"/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(sHtml)) !== null) {
+      const s = m[1];
+      if (s && !directSlugs.includes(s) && !candidateSlugs.includes(s)) {
+        candidateSlugs.push(s);
+      }
     }
   }
 
-  seriesMetroSlugCache.set(cacheKey, null);
+  if (candidateSlugs.length > 0) {
+    const searchHits = await Promise.all(
+      candidateSlugs.slice(0, 5).map((slug) => fetchSeriesMetroEpisodePage(origin, slug, season, episode))
+    );
+    const matched = searchHits.find(Boolean) || null;
+    if (matched) {
+      seriesMetroSlugCache.set(slugCacheKey, matched.slug);
+      return matched;
+    }
+  }
+
   return null;
 }
 
@@ -194,87 +261,113 @@ export async function extractSeriesMetroTracks(opts: {
     String(opts.tmdbId || '') === '35338' ||
     opts.titleHints.some((h) => normalizeTitleForMatch(h).includes('la que se avecina'));
 
-  for (const origin of SERIES_METRO_MIRRORS) {
-    try {
-      const slug = isLqsa
-        ? 'la-que-se-avecina'
-        : await resolveSeriesMetroSlugForMirror(origin, opts.titleHints);
-      if (!slug) continue;
+  const langScore = (l: string) => {
+    const up = l.toUpperCase();
+    if (up === prefLang) return 0;
+    if (up === 'ES') return 1;
+    if (up === 'LAT') return 2;
+    if (up === 'VOSE') return 3;
+    return 4;
+  };
 
-      const epUrl = `${origin}/capitulo/${slug}-temporada-${season}-capitulo-${episode}/`;
-      const epHtml = await fetchTextWithCurlFallback(
-        epUrl,
-        {
-          'User-Agent': CHROME_UA,
-          Referer: `${origin}/serie/${slug}/`,
-          'Accept-Language': 'es-ES,es;q=0.9',
-        },
-        5000
-      ).catch(() => '');
+  const mirrorAttempts = SERIES_METRO_MIRRORS.map(async (origin): Promise<TrackRecord[]> => {
+    const epData = await resolveSeriesMetroEpisodeForMirror(
+      origin,
+      opts.titleHints,
+      season,
+      episode,
+      isLqsa ? 'la-que-se-avecina' : undefined
+    );
+    if (!epData) throw new Error('seriesmetro_no_episode');
 
-      if (!epHtml || /Page not found|Página no encontrada/i.test(epHtml)) continue;
+    const options = parseSeriesMetroEpisodeOptions(epData.epHtml);
+    if (options.length === 0) throw new Error('seriesmetro_no_options');
 
-      const options = parseSeriesMetroEpisodeOptions(epHtml);
-      if (options.length === 0) continue;
+    const orderedOpts = [...options].sort(
+      (a, b) => langScore(a.lang) - langScore(b.lang) || a.optionIndex - b.optionIndex
+    );
 
-      const langScore = (l: string) => {
-        const up = l.toUpperCase();
-        if (up === prefLang) return 0;
-        if (up === 'ES') return 1;
-        if (up === 'LAT') return 2;
-        if (up === 'VOSE') return 3;
-        return 4;
-      };
-      const orderedOpts = [...options].sort(
-        (a, b) => langScore(a.lang) - langScore(b.lang) || a.optionIndex - b.optionIndex
-      );
+    const resolvedTracks = await Promise.all(
+      orderedOpts.slice(0, 6).map(async (opt, idx): Promise<TrackRecord | null> => {
+        const tHtml = await fetchTextWithCurlFallback(
+          opt.trembedUrl,
+          {
+            'User-Agent': CHROME_UA,
+            Referer: epData.epUrl,
+            'Accept-Language': 'es-ES,es;q=0.9',
+          },
+          3800
+        ).catch(() => '');
+        if (!tHtml) return null;
+        const innerSrcMatch = tHtml.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+        const innerUrl = innerSrcMatch?.[1]
+          ? decodeBasicHtmlEntities(innerSrcMatch[1]).trim()
+          : '';
+        if (!innerUrl || !/^https?:\/\//i.test(innerUrl)) return null;
 
-      const resolvedTracks = await Promise.all(
-        orderedOpts.slice(0, 4).map(async (opt, idx): Promise<TrackRecord | null> => {
-          const tHtml = await fetchTextWithCurlFallback(
-            opt.trembedUrl,
-            {
-              'User-Agent': CHROME_UA,
-              Referer: epUrl,
-              'Accept-Language': 'es-ES,es;q=0.9',
-            },
-            4500
-          ).catch(() => '');
-          if (!tHtml) return null;
-          const innerSrcMatch = tHtml.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-          const innerUrl = innerSrcMatch?.[1]
-            ? decodeBasicHtmlEntities(innerSrcMatch[1]).trim()
-            : '';
-          if (!innerUrl || !/^https?:\/\//i.test(innerUrl)) return null;
+        const resolverType = classifyEmbedResolver(innerUrl);
+        const hostTag = resolveSeriesMetroHostTag(innerUrl);
+        const langName =
+          opt.lang === 'ES'
+            ? 'Castellano'
+            : opt.lang === 'LAT'
+            ? 'Español Latino'
+            : 'Subtitulado VOSE';
 
-          const resolverType = classifyEmbedResolver(innerUrl);
-          return {
-            id: `seriesmetro-${slug}-${season}x${episode}-${opt.lang.toLowerCase()}-${idx}`,
-            label: `SeriesMetro HD · ${opt.langLabel}`,
-            lang: opt.lang,
-            quality: '1080p',
-            sourceUrl: innerUrl,
-            referer: `${origin}/`,
-            resolverType,
-          };
-        })
-      );
+        // Eagerly unpack the top preferred-language option so SeriesMetro plays instantly while remaining options return immediately as vidhide_hls
+        if (resolverType === 'vidhide_hls' && idx === 0) {
+          const unpacked = await Promise.race([
+            unpackVidhideToHls(innerUrl, epData.epUrl).catch(() => null),
+            new Promise<null>((r) => setTimeout(() => r(null), 1800)),
+          ]);
+          if (unpacked?.proxyUrl) {
+            return {
+              id: `seriesmetro-hls-${epData.slug}-${season}x${episode}-${opt.lang.toLowerCase()}-${idx}`,
+              label: `${langName} HD · SeriesMetro (${hostTag})`,
+              lang: opt.lang,
+              quality: '1080p HLS',
+              sourceUrl: innerUrl,
+              resolvedStreamUrl: unpacked.proxyUrl,
+              referer: `${origin}/`,
+              resolverType: 'direct_hls',
+            };
+          }
+        }
 
-      const tracks = resolvedTracks
-        .filter((t): t is TrackRecord => Boolean(t))
-        .sort((a, b) => {
-          const lDiff = langScore(a.lang) - langScore(b.lang);
-          if (lDiff !== 0) return lDiff;
-          const resRank = (rt?: string) => (rt === 'vidhide_hls' ? 0 : rt === 'embed_sniff' ? 1 : 2);
-          return resRank(a.resolverType) - resRank(b.resolverType);
-        });
-      if (tracks.length > 0) {
-        seriesMetroTrackCache.set(cacheKey, tracks);
-        return tracks;
-      }
-    } catch {
-      // try next mirror
+        return {
+          id: `seriesmetro-${epData.slug}-${season}x${episode}-${opt.lang.toLowerCase()}-${idx}`,
+          label: `${langName} HD · SeriesMetro (${hostTag})`,
+          lang: opt.lang,
+          quality: '1080p',
+          sourceUrl: innerUrl,
+          referer: `${origin}/`,
+          resolverType,
+        };
+      })
+    );
+
+    const tracks = resolvedTracks
+      .filter((t): t is TrackRecord => Boolean(t))
+      .sort((a, b) => {
+        const resRank = (rt?: string) =>
+          rt === 'direct_hls' ? 0 : rt === 'vidhide_hls' ? 1 : rt === 'embed_sniff' ? 2 : 3;
+        const rDiff = resRank(a.resolverType) - resRank(b.resolverType);
+        if (rDiff !== 0) return rDiff;
+        return langScore(a.lang) - langScore(b.lang);
+      });
+
+    if (tracks.length === 0) throw new Error('seriesmetro_no_tracks');
+    return tracks;
+  });
+
+  try {
+    const winningTracks = await Promise.any(mirrorAttempts);
+    if (winningTracks.length > 0) {
+      seriesMetroTrackCache.set(cacheKey, winningTracks);
+      return winningTracks;
     }
+  } catch {
+    // both mirrors failed
   }
 
   return [];

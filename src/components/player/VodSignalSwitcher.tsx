@@ -247,15 +247,15 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
         }}
         aria-expanded={drawerOpen}
         aria-haspopup="dialog"
-        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
+        className={`h-9 sm:h-10 px-2 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap inline-flex items-center gap-1 sm:gap-1.5 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
           drawerOpen
             ? 'bg-[#9146FF] border-[#A78BFA]/70 text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
             : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.12] text-white'
         }`}
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
-        <span className="truncate">
-          {activeLangInfo.short} · Srv {activeEntry.idx + 1}
+        <span className="truncate max-w-[125px] sm:max-w-[170px]">
+          {activeLangInfo.short} · {activeEntry.shortName}
         </span>
         <span
           className={`font-mono text-[10px] tabular-nums shrink-0 ${

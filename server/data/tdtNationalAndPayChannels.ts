@@ -120,19 +120,27 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'El Hormiguero, Pasapalabra, Antena 3 Noticias y series estelares',
     channels: [
       {
+        id: 'a3-iptv-m3u',
+        label: 'Señal IPTV M3U (Antena 3 HD)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/iptv/live/tdt-antena3.m3u8',
+        resolverType: 'direct_hls',
+      },
+      {
+        id: 'a3-ultra-fhd',
+        label: 'Ultra VIP · 1080p FHD (Antena 3)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/ultra-vip/646564.m3u8',
+        resolverType: 'direct_hls',
+      },
+      {
         id: 'a3-belix-hd',
         label: 'Señal Respaldo Belix HD AAC (Antena 3)',
         lang: 'ES',
         quality: '720p',
         sourceUrl: '/api/belix/stream/743056.m3u8',
-        resolverType: 'direct_hls',
-      },
-      {
-        id: 'a3-uhd',
-        label: 'Señal Respaldo Belix FHD AAC (Antena 3)',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/belix/stream/743023.m3u8',
         resolverType: 'direct_hls',
       },
       {

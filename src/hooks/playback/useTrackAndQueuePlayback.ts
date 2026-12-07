@@ -155,8 +155,9 @@ export function createTrackAndQueuePlaybackHandlers(
       if (urlCheck.valid && urlCheck.normalizedUrl) {
         const chosenTrackUrl = urlCheck.normalizedUrl;
         const { reqSeq, signal } = beginMediaExtraction();
-        clearExtractionSnapshot();
+        const isAutoFailover = Boolean(selectOpts?.isAutoFailover);
         const shouldProbeLivePlaylist =
+          isAutoFailover &&
           videoState.isLive &&
           /^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(chosenTrackUrl);
 
@@ -170,7 +171,7 @@ export function createTrackAndQueuePlaybackHandlers(
           let probeStatus = 0;
           try {
             const timeoutCtrl = new AbortController();
-            const timer = setTimeout(() => timeoutCtrl.abort(), 4_500);
+            const timer = setTimeout(() => timeoutCtrl.abort(), 2_500);
             signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
             try {
               const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
@@ -279,32 +280,15 @@ export function createTrackAndQueuePlaybackHandlers(
         }
 
         const requestedLang = String(targetTrack.lang || '').toUpperCase();
-        const prunedTracks = videoState.tracks.filter((_, idx) => idx !== trackIndex);
-        const prunedActiveIdx = Math.max(
-          0,
-          Math.min(
-            prunedTracks.length - 1,
-            videoState.activeTrackIndex > trackIndex
-              ? videoState.activeTrackIndex - 1
-              : videoState.activeTrackIndex
-          )
-        );
-        setVideoState((prev) => ({
-          ...prev,
-          tracks: prunedTracks,
-          activeTrackIndex: prunedActiveIdx,
-        }));
-
         const sameLangIdx = videoState.tracks.findIndex(
           (tr, idx) =>
             idx !== trackIndex && String(tr.lang || '').toUpperCase() === requestedLang
         );
         if (sameLangIdx !== -1) {
-          const adjustedBackupIdx = sameLangIdx > trackIndex ? sameLangIdx - 1 : sameLangIdx;
           isExtractingRef.current = false;
           setIsExtracting(false);
           setTimeout(() => {
-            void handleSelectTrack(adjustedBackupIdx, resumeAt);
+            void handleSelectTrack(sameLangIdx, resumeAt);
           }, 10);
           return true;
         }
@@ -313,8 +297,8 @@ export function createTrackAndQueuePlaybackHandlers(
         setExtractionError(msg);
         showLanguageNotice({
           type: 'warning',
-          title: `Servidor caído: ${targetTrack.label}`,
-          subtitle: 'Se ha ocultado la pista inactiva automáticamente.',
+          title: `Servidor ocupado o no disponible: ${targetTrack.label}`,
+          subtitle: 'Puedes reintentar o elegir otro servidor en la lista.',
         });
         return false;
       }

@@ -871,16 +871,6 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       };
       xhrJson('POST', '/api/verify/preplay', bgPreplayReq, function (preErr, preData) {
         if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
-        var isAlreadyPlayingCleanly = Boolean(
-          videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !videoEl.paused
-        );
-        if (preData && preData.success === false && (preData.code === 'slate_waiting' || preData.code === 'no_working_stream')) {
-          if (isAlreadyPlayingCleanly) {
-            return;
-          }
-          triggerPlaybackFailover('Señal en espera');
-          return;
-        }
         if (preErr || !preData || !(preData.success || preData.ok) || !preData.resolvedStreamUrl) return;
         var bgCand =
           typeof preData.selectedTrackIndex === 'number' && bgPreplayReq.tracks[preData.selectedTrackIndex]
@@ -898,20 +888,6 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
           selectedTrackId: (bgCand && bgCand.id) || preData.selectedTrackId || ''
         });
         ch._activeBackupUrl = preData.backupStreamUrl || ch._activeBackupUrl || '';
-        if (isAlreadyPlayingCleanly) {
-          return;
-        }
-        var resolvedForCompare = preData.resolvedStreamUrl;
-        var curBaseUrl = String(currentUrl || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
-        var resBaseUrl = String(resolvedForCompare || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
-        if (resBaseUrl && resBaseUrl !== curBaseUrl) {
-          startMatchedLiveUrl(
-            preData.resolvedStreamUrl,
-            bgMatchedIdx,
-            preData.backupStreamUrl,
-            bgLabel
-          );
-        }
       });
     }
     return;

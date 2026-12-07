@@ -28,6 +28,8 @@ import {
   type MovieRecapLayoutOption,
   type MovieRecapStageKey,
 } from '../../store/useDriveStore';
+import { useAppStore } from '../../store/useAppStore';
+import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
 import { triggerHaptic } from '../../utils/haptics';
@@ -501,14 +503,30 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={closeModal}
-            aria-label="Cerrar estudio"
-            className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                const targetSeed = selectedMovie || seedMovie || null;
+                useCineStudioStore.getState().setSeedMovie(targetSeed);
+                closeModal();
+                useAppStore.getState().setActiveWorld('cinestudio');
+              }}
+              className="h-9 px-3 rounded-xl bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#A78BFA]/45 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span>Editor Pro NLE</span>
+            </button>
+            <button
+              type="button"
+              onClick={closeModal}
+              aria-label="Cerrar estudio"
+              className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-5">

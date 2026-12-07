@@ -25,6 +25,35 @@ function getGnulaHostPriority(rawUrl: string): number {
   return 6;
 }
 
+function resolveGnulaServerHostLabel(rawTitle: string, srcUrl: string): string {
+  const low = srcUrl.toLowerCase();
+  const hostTag = /byse|bysevepoin/i.test(low)
+    ? 'Byse'
+    : /vidaraa?\.[a-z]+/i.test(low)
+    ? 'Vidara'
+    : /vidhide|smoothpre|earnvids|morencius/i.test(low)
+    ? 'VidHide'
+    : /filelions/i.test(low)
+    ? 'FileLions'
+    : /streamwish|hglink|hlswish|wishembed/i.test(low)
+    ? 'StreamWish'
+    : /fastream/i.test(low)
+    ? 'Fastream'
+    : /voe\.[a-z]+/i.test(low)
+    ? 'VOE'
+    : /ok\.ru/i.test(low)
+    ? 'OK.ru'
+    : '';
+  const cleaned = String(rawTitle || '').trim();
+  const isGeneric =
+    !cleaned ||
+    /^(?:servidor|server|opci[oó]n|hd|fhd|full\s*hd|srv)\s*\d*$/i.test(cleaned);
+  if (hostTag) {
+    return isGeneric ? hostTag : `${cleaned} · ${hostTag}`;
+  }
+  return cleaned || 'HLS';
+}
+
 /**
  * Extracts streaming tracks from a Gnula HD movie or series page in HLS
  * (unpacking Byse/Vidara/Vidhide/Streamwish/Filelions concurrently across mirrors)
@@ -77,12 +106,16 @@ export async function extractGnulaHdTracks(
         slug ? `${activeOrigin}/${slug}-${sNum}x${eNum}/` : '',
       ].filter(Boolean);
 
+      const uniqueCandidates = Array.from(new Set(epCandidates));
+      const candidateMetas = await Promise.all(
+        uniqueCandidates.map((epUrl) => fetchGnulaPageMetadata(epUrl).catch(() => null))
+      );
       let epMeta: GnulaPageMetadata | null = null;
-      for (const epUrl of Array.from(new Set(epCandidates))) {
-        const candidateMeta = await fetchGnulaPageMetadata(epUrl);
+      for (let i = 0; i < uniqueCandidates.length; i++) {
+        const candidateMeta = candidateMetas[i];
         if (candidateMeta && candidateMeta.pid && candidateMeta.token) {
           epMeta = candidateMeta;
-          targetUrl = candidateMeta.resolvedUrl || epUrl;
+          targetUrl = candidateMeta.resolvedUrl || uniqueCandidates[i];
           break;
         }
       }
@@ -159,14 +192,16 @@ export async function extractGnulaHdTracks(
         const { lang, srvTitle, srcUrl, sIdx, hostPriority } = job;
         const low = srcUrl.toLowerCase();
 
-        if (/byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed/i.test(low)) {
+        const hostLabel = resolveGnulaServerHostLabel(srvTitle, srcUrl);
+
+        if (/byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed|fastream/i.test(low)) {
           const shouldEagerUnpack =
             !opts?.skipUnpack &&
             (hostPriority <= 3 || !langsWithPrimaryDirectHls.has(lang));
           const directHls = shouldEagerUnpack
             ? await Promise.race([
                 unpackVidhideToHls(srcUrl).catch(() => null),
-                new Promise<null>((r) => setTimeout(() => r(null), 2600)),
+                new Promise<null>((r) => setTimeout(() => r(null), 3400)),
               ])
             : null;
           if (directHls) {
@@ -174,7 +209,7 @@ export async function extractGnulaHdTracks(
               hostPriority,
               track: {
                 id: `gnula-hls-${meta!.pid}-${lang.toLowerCase()}-${sIdx + 1}`,
-                label: `${langDisplay(lang)} HD · GnulaHD (${srvTitle || 'HLS'})`,
+                label: `${langDisplay(lang)} HD · GnulaHD (${hostLabel})`,
                 lang,
                 quality: '1080p HLS',
                 resolvedStreamUrl: directHls.proxyUrl,
@@ -188,7 +223,7 @@ export async function extractGnulaHdTracks(
             hostPriority,
             track: {
               id: `gnula-vidhide-${meta!.pid}-${lang.toLowerCase()}-${sIdx + 1}`,
-              label: `${langDisplay(lang)} HD · GnulaHD (${srvTitle || 'HLS'})`,
+              label: `${langDisplay(lang)} HD · GnulaHD (${hostLabel})`,
               lang,
               quality: '1080p',
               sourceUrl: srcUrl,

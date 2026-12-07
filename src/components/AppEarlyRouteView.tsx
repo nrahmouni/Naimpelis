@@ -54,9 +54,6 @@ const PhoneGyroController = lazyWithRetry(() =>
 const BrowserCastSenderPage = lazyWithRetry(() =>
   import('./cast/BrowserCastSenderPage').then((m) => ({ default: m.BrowserCastSenderPage }))
 );
-const ArquiCadPlannerView = lazyWithRetry(() =>
-  import('./planner/ArquiCadPlannerView').then((m) => ({ default: m.ArquiCadPlannerView }))
-);
 
 interface AppEarlyRouteViewProps {
   showDesignSystem: boolean;
@@ -222,38 +219,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   onPrevEpisode,
   onNextEpisode,
 }) => {
-  const [arquicadTvActive, setArquicadTvActive] = React.useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.location.pathname.toLowerCase().startsWith('/arquicad') &&
-      window.location.search.includes('tv=1')
-    );
-  });
-
-  React.useEffect(() => {
-    if (!isTvMode || !roomId) return;
-    let alive = true;
-    const cleanRoom = roomId.trim().toLowerCase();
-
-    const checkState = async () => {
-      try {
-        const res = await fetch(`/api/arquicad/state/${encodeURIComponent(cleanRoom)}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (alive && typeof data?.active === 'boolean') {
-          setArquicadTvActive(Boolean(data.active));
-        }
-      } catch {
-        // ignore transient errors
-      }
-    };
-    void checkState();
-    const timer = setInterval(checkState, 1800);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [isTvMode, roomId]);
 
   const handleDismissInvite = React.useCallback(() => {
     setIncomingInvite(null);
@@ -510,20 +475,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   }
 
   if (isTvMode) {
-    if (arquicadTvActive) {
-      return (
-        <div className="w-full h-[100dvh] bg-[#070B12] overflow-hidden">
-          <React.Suspense fallback={null}>
-            <ArquiCadPlannerView
-              isTvReceiver
-              tvRoomId={roomId}
-              onExitTvReceiver={() => setArquicadTvActive(false)}
-            />
-          </React.Suspense>
-        </div>
-      );
-    }
-
     return (
       <div className="w-full h-[100dvh] bg-[#0B0B0F] overflow-hidden">
         <OfflineIndicator lang={lang} />

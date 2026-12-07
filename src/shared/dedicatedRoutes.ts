@@ -663,6 +663,8 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'mas',
   'drive',
   'mi-drive',
+  'cinestudio',
+  'resumen-pro',
   'elecciones-29n',
   'elecciones',
   'especial-29n',
@@ -731,7 +733,7 @@ export type AppRouteTarget =
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
-      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n' | 'arquicad';
+      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n';
       cineTab?: 'movies' | 'series';
       cineCastellano?: boolean;
       cineCategory?: string;
@@ -1111,8 +1113,8 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'world', world: 'drive', roomId: queryRoomId };
   }
 
-  if (seg0 === 'arquicad' || seg0 === 'planos' || seg0 === 'planos-3d' || seg0 === 'reformas') {
-    return { kind: 'world', world: 'arquicad', roomId: queryRoomId };
+  if (seg0 === 'cinestudio' || seg0 === 'resumen-pro') {
+    return { kind: 'world', world: 'cinestudio', roomId: queryRoomId };
   }
 
   if (seg0 === 'elecciones-29n' || seg0 === 'elecciones' || seg0 === 'especial-29n' || seg0 === 'pactometro') {
@@ -1164,7 +1166,7 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
 
 export type CanonicalLinkInput =
   | { kind: 'home' }
-  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n' | 'arquicad'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales'; serverId?: string }
+  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales'; serverId?: string }
   | { kind: 'movie'; tmdbId?: number; id?: string; title?: string }
   | { kind: 'series'; tmdbId?: number; id?: string; title?: string; season?: number; episode?: number }
   | { kind: 'channel'; id: string; name?: string }
@@ -1222,8 +1224,8 @@ export function buildCanonicalRoute(
         basePath = '/mas';
       } else if (input.world === 'drive') {
         basePath = '/drive';
-      } else if (input.world === 'arquicad') {
-        basePath = '/arquicad';
+      } else if (input.world === 'cinestudio') {
+        basePath = '/cinestudio';
       } else if (input.world === 'elecciones29n') {
         basePath = input.eleccionesTab === 'pactometro' ? '/pactometro' : '/elecciones-29n';
       }

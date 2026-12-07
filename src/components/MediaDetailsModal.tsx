@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Heart, Plus, Share2, Clapperboard } from 'lucide-react';
+import { Play, Heart, Plus, Share2, Clapperboard, Sparkles } from 'lucide-react';
 import { RiffanRetryIcon, RiffanSpinner } from './ui/RiffanIcons';
+import { useAppStore } from '../store/useAppStore';
 import { useDriveStore } from '../store/useDriveStore';
+import { useCineStudioStore } from '../store/useCineStudioStore';
 import {
   AppLanguage,
   CatalogMovie,
@@ -778,6 +780,37 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       es: 'Generar Resumen Guiado (4-6 min)',
                       ca: 'Generar Resum Guiat (4-6 min)',
                       en: 'Guided Recap (4-6 min)',
+                    })}
+                  </span>
+                </button>
+              )}
+
+              {!isSeries && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    useCineStudioStore.getState().setSeedMovie({
+                      ...item,
+                      tmdbId: item.tmdbId || details?.tmdbId,
+                      originalTitle: item.originalTitle || details?.originalTitle,
+                      year:
+                        item.year && item.year !== 'HD'
+                          ? item.year
+                          : details?.year || item.year,
+                      poster: item.poster || details?.poster || '',
+                    });
+                    onClose();
+                    useAppStore.getState().setActiveWorld('cinestudio');
+                  }}
+                  className="min-h-[48px] px-4 rounded-2xl bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 text-xs font-bold text-[#BAE6FD] flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-4 h-4 text-[#38BDF8]" />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Abrir en CineStudio Pro NLE',
+                      ca: 'Obrir a CineStudio Pro NLE',
+                      en: 'Open in CineStudio Pro',
                     })}
                   </span>
                 </button>

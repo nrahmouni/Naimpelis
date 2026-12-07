@@ -2,12 +2,8 @@ import { execFile, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { ROOT_DIR } from '../config/env.ts';
 import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '../..');
 
 export const LOGO_MARK_PATH = path.resolve(ROOT_DIR, 'public', 'logo-mark.png');
 export const FFPROBE_BIN = FFMPEG_BIN.endsWith('ffmpeg')
@@ -41,7 +37,7 @@ const MAX_CONCURRENT_RENDERS = 1;
 let activeRenderJobs = 0;
 const renderWaitQueue: Array<() => void> = [];
 
-function applyLowCpuPriority(pid: number | undefined, priority = 15): void {
+function applyLowCpuPriority(pid: number | undefined, priority = 5): void {
   if (!pid || !Number.isFinite(pid)) return;
   try {
     os.setPriority(pid, priority);
@@ -201,20 +197,25 @@ export function buildDrawtextFilter(opts: {
 
 export function isDrawtextOrFontError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
-  return /fontconfig|cannot find a valid font|parsed_drawtext|error initializing filter ['"]?drawtext/i.test(
+  return /fontconfig|cannot find a valid font|can't find selected font|no usable fontconfig|parsed_drawtext|parsed_ass|error initializing filter ['"]?(?:drawtext|ass)|libass/i.test(
     msg
   );
 }
 
 /**
- * Strips all drawtext filters from a filter_complex / -vf string while keeping graph pads valid.
+ * Strips all drawtext and ass filters from a filter_complex / -vf string while keeping graph pads valid.
  */
 export function stripDrawtextFromFilterGraph(graph: string): string {
   let out = '';
   let i = 0;
   while (i < graph.length) {
-    if (graph.startsWith('drawtext=', i)) {
-      let j = i + 'drawtext='.length;
+    const matchedPrefix = graph.startsWith('drawtext=', i)
+      ? 'drawtext='
+      : graph.startsWith('ass=', i)
+        ? 'ass='
+        : null;
+    if (matchedPrefix) {
+      let j = i + matchedPrefix.length;
       let inSingle = false;
       while (j < graph.length) {
         const ch = graph[j];
@@ -366,7 +367,7 @@ export function runFfmpegClipRender(
         ...resolveFontconfigEnv(),
       },
     });
-    applyLowCpuPriority(child.pid, 15);
+    applyLowCpuPriority(child.pid, 5);
     let stderr = '';
     let settled = false;
 

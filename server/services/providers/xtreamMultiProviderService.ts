@@ -1946,14 +1946,13 @@ function getIndexedWarmLiveSportsEntries(catalogs: ProviderCatalogData[]): {
     for (const item of cat.liveStreams) {
       if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
+      if (/\b1001\b/i.test(`${item.name} ${item.categoryName}`)) continue;
       const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
       if (!hay) continue;
       const hayCompact = hay
         .replace(/\bla\s+liga\b/g, 'laliga')
         .replace(/\blcampeons\b/g, 'liga de campeones');
-      const rawLang = inferProviderTrackLang(item.categoryName, item.name);
-      const lang: ProviderTrackLang =
-        rawLang === 'OTHER' && /\b1001\s+la\s+liga\b/i.test(item.name) ? 'ES' : rawLang;
+      const lang: ProviderTrackLang = inferProviderTrackLang(item.categoryName, item.name);
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
       const isTimedOrEventSlot =
         /^\s*end\s*\|/i.test(item.name) ||
@@ -1978,6 +1977,9 @@ function getIndexedWarmLiveSportsEntries(catalogs: ProviderCatalogData[]): {
 }
 
 function isWarmLiveItemKnownDead(item: ProviderLiveItem): boolean {
+  if (/\b1001\b/i.test(`${item.name} ${item.categoryName}`)) {
+    return true;
+  }
   const streamKey = `${item.providerId}:${item.streamId}`;
   if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || brokenLiveStreamCache.get(streamKey)) {
     return true;
@@ -2327,7 +2329,7 @@ export async function findBestWarmProviderStreams(opts: {
         : cleanExt === 'webm'
         ? 60
         : cleanExt === 'mkv' || cleanExt === 'avi'
-        ? -20
+        ? -120
         : 0;
     return {
       lang,
@@ -2401,7 +2403,7 @@ export async function findBestWarmProviderStreams(opts: {
   }
 
   seriesCandidates.sort((a, b) => b.score - a.score);
-  const topSeries = seriesCandidates.slice(0, 8);
+  const topSeries = seriesCandidates.slice(0, 16);
   const infoResults = await Promise.all(
     topSeries.map(({ item }) =>
       fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null)
@@ -3263,9 +3265,7 @@ export async function resolveProviderLiveManifest(
             originPrefix,
             !isTestEnv && !isMasterManifest
           );
-          if (isMasterManifest) {
-            liveManifestResponseCache.set(cacheKey, rewritten);
-          }
+          liveManifestResponseCache.set(cacheKey, rewritten);
           return recordSuccess(rewritten);
         }
         if (loaded?.status === 404 || loaded?.status === 502 || loaded?.status === 503) {
@@ -3322,9 +3322,7 @@ export async function resolveProviderLiveManifest(
             originPrefix,
             !isTestEnv && !isMasterManifest
           );
-          if (isMasterManifest) {
-            liveManifestResponseCache.set(cacheKey, rewritten);
-          }
+          liveManifestResponseCache.set(cacheKey, rewritten);
           return recordSuccess(rewritten);
         }
         if (loaded?.rejectedAuth) {
@@ -3661,6 +3659,8 @@ export async function streamProviderVodOrSeries(
           '1',
           '-reconnect_delay_max',
           '4',
+          '-fflags',
+          '+genpts',
           ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
           '-i',
           targetUrl,
@@ -3675,6 +3675,8 @@ export async function streamProviderVodOrSeries(
           '2',
           '-b:a',
           '160k',
+          '-avoid_negative_ts',
+          'make_zero',
           '-movflags',
           'frag_keyframe+empty_moov+default_base_moof',
           '-f',
@@ -3714,7 +3716,7 @@ export async function streamProviderVodOrSeries(
             killChild();
             resolve('failed');
           }
-        }, 11_000);
+        }, 7_500);
 
         const cleanupListeners = () => {
           clearTimeout(startupTimer);

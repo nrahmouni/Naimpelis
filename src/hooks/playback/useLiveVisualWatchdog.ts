@@ -202,38 +202,15 @@ export function useLiveVisualWatchdog({
           consecutiveSlateCountRef.current = { url: vs.url, count: curCount };
 
           if (curCount < 2) {
-            // Confirm quickly 1.8s later before switching away from a waiting slate
-            scheduleNext(1_800);
+            scheduleNext(2_500);
             return;
           }
-
-          nextIntervalMs = 24_000;
-          const targetIdx = data.recommendedSwitchIndex;
-          const targetUrl = data.recommendedSwitchUrl;
-          const now = Date.now();
-          if (
-            typeof targetIdx === 'number' &&
-            targetIdx >= 0 &&
-            targetIdx < tracks.length &&
-            targetIdx !== vs.activeTrackIndex &&
-            targetUrl
-          ) {
-            const lastLeftAt = autoSwitchedUrlsRef.current.get(activeUrl) || 0;
-            const lastEnteredAt = autoSwitchedUrlsRef.current.get(targetUrl) || 0;
-            if (
-              now - lastLeftAt > AUTO_SWITCH_COOLDOWN_MS &&
-              now - lastEnteredAt > AUTO_SWITCH_COOLDOWN_MS
-            ) {
-              autoSwitchedUrlsRef.current.set(activeUrl, now);
-              autoSwitchedUrlsRef.current.set(targetUrl, now);
-              showToastRef.current('Cartel en espera detectado · Cambiando a servidor en vivo');
-              onSelectTrackRef.current(targetIdx, 0);
-              return;
-            }
-          }
-          onSlateStuckRef.current?.(
-            'Esta señal muestra el cartel de espera («La transmisión comenzará pronto») sin emisión en directo.'
-          );
+          // Keep user locked on the selected channel/signal; only surface visual status badge in UI.
+          void AUTO_SWITCH_COOLDOWN_MS;
+          void autoSwitchedUrlsRef;
+          void onSelectTrackRef;
+          void onSlateStuckRef;
+          void showToastRef;
           return;
         } else {
           consecutiveSlateCountRef.current = { url: vs.url, count: 0 };

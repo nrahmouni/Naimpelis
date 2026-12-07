@@ -130,6 +130,9 @@ export function matchPrioritySpanishChannelKey(
   const hay = `${name} ${cat}`;
 
   // 1. Reject explicit foreign channel brands/prefixes/categories immediately
+  if (/\b1001\b/i.test(name) || /\b1001\b/i.test(rawNameStr) || /\b1001\b/i.test(rawCatStr)) {
+    return null;
+  }
   if (FOREIGN_BROADCAST_BRAND_RE.test(hay)) {
     return null;
   }
@@ -148,7 +151,7 @@ export function matchPrioritySpanishChannelKey(
   const hasSpanishOrigin =
     SPANISH_ORIGIN_NAME_PREFIX_RE.test(rawNameStr) ||
     SPANISH_ORIGIN_CATEGORY_RE.test(rawCatStr) ||
-    /\b(?:1001\s+la\s+liga|castellano|españa|espana|spain|rtve|atresmedia|mediaset|telecinco|atreseries|factoria\s*de\s*ficcion|canal\s*sur|telemadrid|atresplayer)\b/i.test(
+    /\b(?:castellano|españa|espana|spain|rtve|atresmedia|mediaset|telecinco|atreseries|factoria\s*de\s*ficcion|canal\s*sur|telemadrid|atresplayer)\b/i.test(
       hay
     );
   if (!hasSpanishOrigin) {
@@ -211,14 +214,14 @@ export function matchPrioritySpanishChannelKey(
   if (/\bdazn\s*combat\b/.test(name)) return 'dazn-combat';
 
   // Movistar+ (strictly separate channel #1 from #2, #3, #4, #5 multiplex feeds)
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*|1001\s+)la\s*liga\s*2\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
     return 'mplus-laliga2';
   }
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*|1001\s+)la\s*liga\s*3\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
     return 'mplus-laliga3';
   }
   if (
-    (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*|1001\s+)la\s*liga(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
+    (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
       /(?:^|\W)la\s*liga\s*(?:1\b|tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) &&
     !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b/i.test(name)
   ) {

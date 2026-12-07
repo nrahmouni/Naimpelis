@@ -1,8 +1,14 @@
 import crypto from 'node:crypto';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { Type, ThinkingLevel, type GoogleGenAI } from '@google/genai';
 import type { CatalogMovie } from '../../src/types.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
+import {
+  createGeminiClientSafe,
+  getSanitizedGeminiApiKey,
+  isGeminiKeyCircuitOpen,
+  markGeminiKeyUnavailableIfAuthError,
+} from './geminiKeyState.ts';
 import {
   liveOnDemandFallbackSearch,
   scoreTitleRelevance,
@@ -34,16 +40,7 @@ export type { AiMovieJobStatus, AiMovieRequestJob };
 const jobCache = new LruTtlCache<string, AiMovieRequestJob>(200, 30 * 60 * 1000);
 
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return createGeminiClientSafe();
 }
 
 interface VerifiedMediaResult {
@@ -383,7 +380,9 @@ async function runAiSearchPipeline(
       try {
         aiSuggestions = await askGeminiForMovieCandidates(query, preferredType, triedTitles, lang);
       } catch (aiErr: any) {
-        logger.warn({ err: aiErr?.message, query }, 'gemini_movie_request_fallback');
+        if (!markGeminiKeyUnavailableIfAuthError(aiErr, 'ai_movie_request')) {
+          logger.info({ reason: String(aiErr?.message || '').slice(0, 140), query }, 'gemini_movie_request_fallback');
+        }
         aiSuggestions = await buildSmartHeuristicAndWikipediaCandidates(
           query,
           preferredType,
@@ -513,7 +512,7 @@ async function runAiSearchPipeline(
         }
       }
 
-      if (!process.env.GEMINI_API_KEY && bestFallbackCandidate) {
+      if ((!getSanitizedGeminiApiKey() || isGeminiKeyCircuitOpen()) && bestFallbackCandidate) {
         break;
       }
     }

@@ -164,28 +164,34 @@ export async function fetchGnulaPathWithMirrorFailover(
     relPath = `/${relPath}`;
   }
 
-  const timeoutMs = opts?.timeoutMs || 4500;
-  for (const origin of mirrors) {
-    const fullUrl = `${origin}${relPath}`;
-    try {
-      const html = await fetchTextWithCurlFallback(
-        fullUrl,
-        {
-          'User-Agent': CHROME_UA,
-          Referer: opts?.referer ? normalizeGnulaUrl(opts.referer, origin) : `${origin}/`,
-          ...(opts?.acceptJson ? { Accept: 'application/json' } : {}),
-        },
-        timeoutMs
-      );
-      if (html && html.length > 20 && !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))) {
-        activeGnulaOrigin = origin;
-        return { text: html, origin, url: fullUrl };
-      }
-    } catch {
-      // failover to next mirror
-    }
+  const timeoutMs = opts?.timeoutMs || 3800;
+  try {
+    return await Promise.any(
+      mirrors.map(async (origin) => {
+        const fullUrl = `${origin}${relPath}`;
+        const html = await fetchTextWithCurlFallback(
+          fullUrl,
+          {
+            'User-Agent': CHROME_UA,
+            Referer: opts?.referer ? normalizeGnulaUrl(opts.referer, origin) : `${origin}/`,
+            ...(opts?.acceptJson ? { Accept: 'application/json' } : {}),
+          },
+          timeoutMs
+        );
+        if (
+          html &&
+          html.length > 20 &&
+          !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))
+        ) {
+          activeGnulaOrigin = origin;
+          return { text: html, origin, url: fullUrl };
+        }
+        throw new Error('empty_or_blocked_gnula_mirror');
+      })
+    );
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /**

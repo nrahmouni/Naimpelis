@@ -33,7 +33,6 @@ export type ClipboxTabKey =
   | 'futbol'
   | 'music'
   | 'servidores'
-  | 'arquicad'
   | 'mi_lista';
 
 export function resolveActiveClipboxTab(params: {
@@ -49,7 +48,6 @@ export function resolveActiveClipboxTab(params: {
   }
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'server') return 'servidores';
-  if (activeWorld === 'arquicad') return 'arquicad';
   if (activeWorld === 'cine') {
     if (showWatchlistOnly) return 'mi_lista';
     return cineTab === 'series' ? 'series' : 'peliculas';
@@ -107,7 +105,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
     { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }) },
     { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
     { id: 'music', label: 'Riffan Music' },
-    { id: 'arquicad', label: pickLang(lang, { es: 'Planos 3D · Reformas', ca: 'Plànols 3D · Reformes', en: '3D Floorplanner' }) },
     { id: 'servidores', label: pickLang(lang, { es: 'Servidores', ca: 'Servidors', en: 'Servers' }) },
   ];
 
@@ -335,7 +332,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     label: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
-    { world: 'arquicad', label: pickLang(lang, { es: 'ArquiCAD 3D · Planos y Reformas', ca: 'ArquiCAD 3D · Plànols i Reformes', en: 'ArquiCAD 3D · Floorplanner' }), Icon: Landmark },
     { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
     { world: 'drive', label: pickLang(lang, { es: 'Mi Drive · Resúmenes', ca: 'El meu Drive · Resums', en: 'My Drive · Recaps' }), Icon: HardDrive },
     { world: 'sala', label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }), Icon: Users },

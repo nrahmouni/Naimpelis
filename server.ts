@@ -6,7 +6,7 @@ import { createServer } from 'http';
 import { WebSocketServer } from 'ws';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ENV } from './server/config/env.ts';
+import { ENV, ROOT_DIR } from './server/config/env.ts';
 import { resolveOfficialChannelLogoUrl } from './src/shared/channelLogos.ts';
 import { logger } from './server/utils/logger.ts';
 import {
@@ -64,6 +64,7 @@ import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
+import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
@@ -132,6 +133,7 @@ dns.setDefaultResultOrder('ipv4first');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+void __dirname;
 
 export { CURATED_4K_MOVIE_IDS, CURATED_4K_MOVIE_SET, CURATED_4K_SERIES_IDS, CURATED_4K_SERIES_SET };
 
@@ -210,6 +212,7 @@ app.use(
         p.startsWith('/api/cast/media') ||
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
+        p.startsWith('/api/cinestudio/') ||
         p.startsWith('/api/sports/match-events/stream')
       ) {
         return false;
@@ -352,6 +355,7 @@ registerVpnGatewayRoutes(app);
 registerEleccionesRoutes(app);
 registerPushRoutes(app);
 registerClipsRoutes(app);
+registerCineStudioRoutes(app);
 registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
@@ -550,7 +554,7 @@ app.get('/api/audit/100-points', (_req, res) => {
 });
 
 app.get('/api/audit/100-improvements', (_req, res) => {
-  const auditPath = path.resolve(__dirname, 'auditoria-100-mejoras-f1-f11.md');
+  const auditPath = path.resolve(ROOT_DIR, 'auditoria-100-mejoras-f1-f11.md');
   if (!fs.existsSync(auditPath)) {
     return res.status(404).json({ error: '100 improvements report not found' });
   }
@@ -574,8 +578,8 @@ app.get('/api/gyro/active-room', (_req, res) => {
 // PWA SERVICE WORKER: SERVE PRODUCTION DIST SW.JS OR PUSH-CAPABLE SW IN DEV
 // ============================================================================
 app.get('/sw-push.js', (_req, res) => {
-  const publicPushSw = path.resolve(__dirname, 'public', 'sw-push.js');
-  const distPushSw = path.resolve(__dirname, 'dist', 'sw-push.js');
+  const publicPushSw = path.resolve(ROOT_DIR, 'public', 'sw-push.js');
+  const distPushSw = path.resolve(ROOT_DIR, 'dist', 'sw-push.js');
   const target = fs.existsSync(publicPushSw) ? publicPushSw : distPushSw;
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');
@@ -586,7 +590,7 @@ app.get('/sw-push.js', (_req, res) => {
 });
 
 app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
-  const distSw = path.resolve(__dirname, 'dist', 'sw.js');
+  const distSw = path.resolve(ROOT_DIR, 'dist', 'sw.js');
   if (ENV.isProd && fs.existsSync(distSw)) {
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
@@ -626,7 +630,7 @@ async function startServer() {
   app.use(expressErrorHandler);
 
   mountSpaFrontend(app, {
-    rootDir: __dirname,
+    rootDir: ROOT_DIR,
     isProd,
     httpServer,
     getPublicOrigin,

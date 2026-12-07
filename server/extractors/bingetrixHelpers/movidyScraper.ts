@@ -63,27 +63,32 @@ async function fetchMovidyWithMirrorFailover(
   }
 
   const mirrors = Array.from(new Set([activeMovidyOrigin, ...MOVIDY_MIRRORS]));
-  for (const origin of mirrors) {
-    const html = await fetchTextWithCurlFallback(
-      `${origin}${relPath}`,
-      {
-        'User-Agent': CHROME_UA,
-        Referer: `${origin}${refererPath}`,
-      },
-      timeoutMs
-    ).catch(() => '');
-    if (html && html.length > 200 && !/Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))) {
-      const is404Page = /<title>\s*404|p[áa]gina no encontrada|not found<\/title>/i.test(
-        html.slice(0, 1500)
-      );
-      if (!is404Page) {
-        activeMovidyOrigin = origin;
-      }
-      // Return valid 404 responses immediately rather than waiting 4.5s on backup mirrors for the same missing slug
-      return html;
-    }
+  try {
+    return await Promise.any(
+      mirrors.map(async (origin) => {
+        const html = await fetchTextWithCurlFallback(
+          `${origin}${relPath}`,
+          {
+            'User-Agent': CHROME_UA,
+            Referer: `${origin}${refererPath}`,
+          },
+          timeoutMs
+        );
+        if (html && html.length > 200 && !/Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))) {
+          const is404Page = /<title>\s*404|p[áa]gina no encontrada|not found<\/title>/i.test(
+            html.slice(0, 1500)
+          );
+          if (!is404Page) {
+            activeMovidyOrigin = origin;
+          }
+          return html;
+        }
+        throw new Error('empty_or_blocked_movidy_mirror');
+      })
+    );
+  } catch {
+    return '';
   }
-  return '';
 }
 
 function buildMovidySlugCandidates(hints: string[], expectedYear?: string): string[] {
@@ -333,18 +338,25 @@ function isolateMovidyEpisodeHtml(
   if (!html || !season || !episode) return html;
 
   let workingHtml = html;
-  const seasonListRe = new RegExp(
-    `<ul[^>]*\\bdata-temp\\s*=\\s*["']${season}["'][^>]*>([\\s\\S]*?)<\\/ul>`,
+  const seasonStartRe = new RegExp(
+    `<(?:ul|div)[^>]*\\bdata-temp\\s*=\\s*["']${season}["'][^>]*>`,
     'i'
   );
-  const seasonMatch = workingHtml.match(seasonListRe);
-  if (seasonMatch?.[1]) {
-    workingHtml = seasonMatch[1];
+  const seasonStartMatch = seasonStartRe.exec(workingHtml);
+  let seasonSlice = '';
+  if (seasonStartMatch) {
+    const startIdx = seasonStartMatch.index + seasonStartMatch[0].length;
+    const afterStart = workingHtml.slice(startIdx);
+    const nextSeasonMatch = /<(?:ul|div)[^>]*\bdata-temp\s*=\s*["']\d+["'][^>]*>|<\/ul>|id=["']comments["']/i.exec(
+      afterStart
+    );
+    seasonSlice = nextSeasonMatch ? afterStart.slice(0, nextSeasonMatch.index) : afterStart.slice(0, 28000);
+    workingHtml = seasonSlice;
   }
 
   const epNumPatterns = [
     new RegExp(
-      `<li[^>]*\\bdata-(?:num|ep|episode)\\s*=\\s*["']0*${episode}["'][^>]*>([\\s\\S]*?)(?=<li[^>]*\\bdata-(?:num|ep|episode)|<\\/ul>|$)`,
+      `<(?:li|div)[^>]*\\bdata-(?:num|ep|episode)\\s*=\\s*["']0*${episode}["'][^>]*>([\\s\\S]*?)(?=<(?:li|div)[^>]*\\bdata-(?:num|ep|episode)|<\\/ul>|$)`,
       'i'
     ),
     new RegExp(
@@ -360,7 +372,7 @@ function isolateMovidyEpisodeHtml(
     }
   }
 
-  return seasonMatch?.[1] || html;
+  return seasonSlice || html;
 }
 
 export function extractMovidyTracksFromHtml(
@@ -596,7 +608,7 @@ export async function findMovidyUrlByTitle(
     }
 
     const slugCandidates = buildMovidySlugCandidates(allHints, expectedYear)
-      .slice(0, 3)
+      .slice(0, 5)
       .map((slug) => `${MOVIDY_ORIGIN}/ver/${slug}/`);
 
     const verifyCandidateList = (urls: string[]): Promise<string | null> => {

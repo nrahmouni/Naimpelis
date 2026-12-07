@@ -2,14 +2,31 @@ import type { AppLanguage, StreamTrack } from '../../types';
 import { unwrapEmbedUrl } from './embedWindowUtils';
 
 const KNOWN_HOST_LABELS: Array<[RegExp, string]> = [
+  [/gnulahd|gnula/i, 'GnulaHD'],
+  [/seriesmetro/i, 'SeriesMetro'],
+  [/movidy/i, 'Movidy'],
+  [/clipbox/i, 'ClipBox'],
+  [/octopus\s*tv/i, 'Octopus TV'],
+  [/shark\s*pro/i, 'Shark Pro'],
+  [/dana\s*4k/i, 'Dana 4K'],
+  [/vod\s*4k/i, 'VOD 4K'],
+  [/ultra\s*vip/i, 'Ultra VIP'],
+  [/sult[\s-]*vo/i, 'Sult-Vo'],
+  [/\b24tv\b/i, '24TV'],
+  [/archive\.org|\barchive\b/i, 'Archive'],
+  [/dailymotion/i, 'Dailymotion'],
   [/vidfast/i, 'VidFast'],
   [/vidrock/i, 'VidRock'],
   [/vidsrc|vidsrccc/i, 'VidSrc'],
   [/vidlink/i, 'VidLink'],
   [/embed69/i, 'Embed69'],
-  [/vidhide|dhtpre|peymin/i, 'VidHide'],
+  [/byse|bysevepoin/i, 'Byse'],
+  [/fastream/i, 'Fastream'],
+  [/vidara/i, 'Vidara'],
+  [/vidhide|dhtpre|peymin|smoothpre|earnvids/i, 'VidHide'],
   [/voe\.sx|voe/i, 'VOE'],
-  [/streamwish|wish/i, 'StreamWish'],
+  [/streamwish|wish|hglink/i, 'StreamWish'],
+  [/filelions/i, 'FileLions'],
   [/filemoon/i, 'FileMoon'],
   [/ok\.ru|okru/i, 'OK.ru'],
   [/dood|d000d/i, 'Dood'],
@@ -34,10 +51,11 @@ export function extractDistinguishingTrackName(
     .filter(Boolean);
 
   const genericFirst =
-    /^(servidor\s*web|embed|web|stream|mirror|enlace|opci[oó]n|castellano|latino|english|vose|es|lat|en)$/i;
+    /^(?:servidor\s*(?:web|seleccionado)?|embed|web|stream|mirror|enlace|opci[oó]n|castellano(?:\s+hd)?|espa[ñn]ol(?:\s+latino)?(?:\s+hd)?|latino(?:\s+hd)?|subtitulado(?:\s+vose)?|english(?:\s+hd)?|vose|es|lat|en|directo)$/i;
   let candidate = '';
   if (parts.length >= 2) {
-    candidate = genericFirst.test(parts[0]) ? parts.slice(1).join(' · ') : parts[0];
+    const meaningfulParts = parts.filter((p) => !genericFirst.test(p));
+    candidate = meaningfulParts[0] || parts[parts.length - 1];
   } else if (parts.length === 1 && !genericFirst.test(parts[0])) {
     candidate = parts[0];
   }
@@ -45,12 +63,7 @@ export function extractDistinguishingTrackName(
   const unwrapped = unwrapEmbedUrl(track.sourceUrl || track.resolvedStreamUrl || '');
   for (const [rx, pretty] of KNOWN_HOST_LABELS) {
     if (rx.test(candidate) || rx.test(rawLabel) || rx.test(unwrapped)) {
-      const langPrefix = /\bVOSE\b/i.test(rawLabel)
-        ? 'VOSE '
-        : /\bLAT\b/i.test(rawLabel)
-        ? 'LAT '
-        : '';
-      candidate = `${langPrefix}${pretty}`.trim();
+      candidate = pretty;
       break;
     }
   }

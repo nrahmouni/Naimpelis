@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n' | 'arquicad';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n';
 
 export interface WorldSpec {
   accent: string;
@@ -160,6 +160,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       zh: '进球剪辑、赛事集锦与 10 分钟电影速览',
     },
   },
+  cinestudio: {
+    accent: '#9146FF',
+    secondary: '#38BDF8',
+    glowRgb: '145,70,255',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(145,70,255,0.26) 0%, rgba(56,189,248,0.14) 44%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'CineStudio Pro NLE',
+      ca: 'CineStudio Pro NLE',
+      en: 'CineStudio Pro NLE',
+      rif: 'CineStudio Pro',
+      zh: 'CineStudio 专业剪辑',
+    },
+    subtitle: {
+      es: 'Editor multipista de resúmenes de cine · Export MP4 & ZIP',
+      ca: 'Editor multipista de resums de cinema · Export MP4 i ZIP',
+      en: 'Multi-track movie recap editor · Export MP4 & ZIP',
+      rif: 'Editor pro n isura · MP4 & ZIP',
+      zh: '多轨电影解说剪辑 · 高清 MP4 导出',
+    },
+  },
   elecciones29n: {
     accent: '#F43F5E',
     secondary: '#38BDF8',
@@ -179,27 +200,6 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Live count, coalitions & TV desk',
       rif: 'Escrutinio d TV srid',
       zh: '实时开票与电视直播',
-    },
-  },
-  arquicad: {
-    accent: '#38BDF8',
-    secondary: '#10B981',
-    glowRgb: '56,189,248',
-    ambient:
-      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(56,189,248,0.24) 0%, rgba(16,185,129,0.12) 44%, rgba(6,7,12,0) 76%)',
-    title: {
-      es: 'ArquiCAD 3D · Reformas',
-      ca: 'ArquiCAD 3D · Reformes',
-      en: 'ArquiCAD 3D · Floorplanner',
-      rif: 'ArquiCAD 3D',
-      zh: 'ArquiCAD 3D 建筑与装修规划',
-    },
-    subtitle: {
-      es: 'Planos Técnicos ISO, 3D PBR, MEP y Presupuesto BOQ',
-      ca: 'Plànols Tècnics ISO, 3D PBR, MEP i Pressupost BOQ',
-      en: 'ISO Blueprints, 3D PBR, MEP & Renovation BOQ',
-      rif: 'Planos 2D/3D d Reformas',
-      zh: '2D/3D 户型设计、工程图纸与装修预算',
     },
   },
   tv: {

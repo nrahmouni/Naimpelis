@@ -75,7 +75,7 @@ export function rankCandidateTracks({
   const resolverPriority = (tr: TrackRecord): number => {
     const rt = tr.resolverType;
     if (isVestLink && rt === 'vest_hls') return 0;
-    if (isRemuxContainer(tr)) return 3;
+    if (isRemuxContainer(tr)) return 4;
     if (
       rt === 'direct_mp4' &&
       (tr.id.startsWith('cm-lqsa-') ||
@@ -112,8 +112,8 @@ export function rankCandidateTracks({
     if (hasExplicitMovidyUrl && (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed')) return 0;
     if (isSeriesMetroTrack(tr)) return 1;
     if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 2;
-    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 3;
-    if (tr.id.startsWith('gnula-')) return 4;
+    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 2;
+    if (tr.id.startsWith('gnula-')) return 2;
     if (tr.id.startsWith('ia-')) return 4;
     if (tr.id.startsWith('dm-')) return 4;
     if (tr.id.startsWith('provider-')) return 5;
@@ -170,7 +170,9 @@ export function rankCandidateTracks({
     if (sDiff !== 0) return sDiff;
     const qDiff = qualityRank(a.quality) - qualityRank(b.quality);
     if (qDiff !== 0) return qDiff;
-    return getTrackHealthScore(a) - getTrackHealthScore(b);
+    const hDiff = getTrackHealthScore(a) - getTrackHealthScore(b);
+    if (hDiff !== 0) return hDiff;
+    return String(a.id || '').localeCompare(String(b.id || ''));
   });
 
   return { orderedTracks, getLangScore, sourcePriority, getTrackHealthScore };

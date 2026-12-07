@@ -125,9 +125,6 @@ export function App() {
         useAppStore.getState().setActiveServerId('all');
         useAppStore.getState().setServerTab('overview');
         enterWorld('server');
-      } else if (tab === 'arquicad') {
-        setShowWatchlistOnly(false);
-        enterWorld('arquicad');
       } else if (tab === 'mi_lista') {
         setCineTab('movies');
         setShowWatchlistOnly(true);

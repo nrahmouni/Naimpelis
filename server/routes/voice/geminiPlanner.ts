@@ -1,21 +1,16 @@
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import { logger } from '../../utils/logger.ts';
+import {
+  createGeminiClientSafe,
+  markGeminiKeyUnavailableIfAuthError,
+} from '../../services/geminiKeyState.ts';
 import { parseGeminiJson } from '../aiStudio/shared.ts';
 import type { ParsedVoiceIntent, VoiceChatHistoryTurn } from './types.ts';
 import { parseSeriesSeasonAndEpisode } from './parsers.ts';
 import { buildFallbackVoicePlan } from './fallbackPlanner.ts';
 
 export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return createGeminiClientSafe();
 }
 
 export async function parseIntentWithGemini(
@@ -233,7 +228,9 @@ DEVUELVE SIEMPRE SOLO JSON ESTRUCTURADO según las reglas:
       };
     }
   } catch (err) {
-    logger.warn({ err, query }, 'voice_assistant_gemini_fallback');
+    if (!markGeminiKeyUnavailableIfAuthError(err, 'voice_planner')) {
+      logger.info({ reason: (err as Error)?.message?.slice(0, 140), query }, 'voice_assistant_gemini_fallback');
+    }
   }
 
   return buildFallbackVoicePlan(query, lang);

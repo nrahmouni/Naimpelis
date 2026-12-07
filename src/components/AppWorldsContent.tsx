@@ -71,9 +71,9 @@ const DriveLibraryWorldView = lazyWithRetry(() =>
     default: m.DriveLibraryWorldView,
   }))
 );
-const ArquiCadPlannerView = lazyWithRetry(() =>
-  import('./planner/ArquiCadPlannerView').then((m) => ({
-    default: m.ArquiCadPlannerView,
+const CineStudioProWorldView = lazyWithRetry(() =>
+  import('./cinestudio/CineStudioProWorldView').then((m) => ({
+    default: m.CineStudioProWorldView,
   }))
 );
 
@@ -296,21 +296,13 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'drive') {
       target = { kind: 'world', world: 'drive' };
       title = 'RiffanTV · Mi Drive y Resúmenes';
-    } else if (activeWorld === 'arquicad') {
-      target = { kind: 'world', world: 'arquicad' };
-      title = 'ArquiCAD 3D Pro · Planos Técnicos, Reformas y Diseño 3D';
+    } else if (activeWorld === 'cinestudio') {
+      target = { kind: 'world', world: 'cinestudio' };
+      title = 'Riffan CineStudio Pro · Editor NLE de Resúmenes';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
   };
-
-  if (activeWorld === 'arquicad') {
-    return (
-      <div className="w-full min-w-0 flex-1 flex flex-col">
-        <ArquiCadPlannerView />
-      </div>
-    );
-  }
 
   if (activeWorld === 'entry') {
     return (
@@ -956,6 +948,32 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         <DriveLibraryWorldView
           lang={lang}
           externalSearchQuery={worldSearchQuery}
+          roomId={roomId}
+          hasConnectedSmartTv={hasConnectedSmartTv}
+          onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}
+        />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'cinestudio') {
+    return (
+      <WorldShell
+        world="cinestudio"
+        title="CineStudio Pro NLE"
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <CineStudioProWorldView
+          lang={lang}
           roomId={roomId}
           hasConnectedSmartTv={hasConnectedSmartTv}
           onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}

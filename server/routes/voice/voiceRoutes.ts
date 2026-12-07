@@ -621,6 +621,13 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
       try {
         synthesized = await synthesizeWithModel('gemini-3.8-flash-lite-tts');
       } catch (firstErr) {
+        const { isGeminiAuthOrKeyError, markGeminiKeyUnavailableIfAuthError } = await import(
+          '../../services/geminiKeyState.ts'
+        );
+        if (isGeminiAuthOrKeyError(firstErr)) {
+          markGeminiKeyUnavailableIfAuthError(firstErr, 'voice_tts');
+          return res.json({ success: false, reason: 'api_key_invalid' });
+        }
         logger.debug({ firstErr }, 'tts_primary_model_retry');
         synthesized = await synthesizeWithModel('gemini-3.8-flash-tts');
       }
@@ -635,7 +642,10 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
         mimeType: synthesized.mimeType,
       });
     } catch (err) {
-      logger.warn({ err }, 'voice_tts_error');
+      const { markGeminiKeyUnavailableIfAuthError } = await import('../../services/geminiKeyState.ts');
+      if (!markGeminiKeyUnavailableIfAuthError(err, 'voice_tts')) {
+        logger.info({ reason: (err as Error)?.message?.slice(0, 120) }, 'voice_tts_fallback');
+      }
       return res.json({ success: false, reason: 'tts_failed' });
     }
   });

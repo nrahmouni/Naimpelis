@@ -263,6 +263,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     };
 
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
+      // Never auto-switch linear TV/IPTV dials on Smart TV while watching a channel; recover in-place instead.
+      const isLinearTvDial = isTvMode || Boolean(videoState.channelId && /^tdt-/.test(videoState.channelId));
+      if (videoState.isLive && isLinearTvDial) {
+        return false;
+      }
       const now = Date.now();
       const isBlackScreen = !video || video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
       const minCooldown = isBlackScreen ? 1_200 : 3_000;
@@ -360,7 +365,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     const startPlaybackSafely = async () => {
       if (!video || cancelled) return;
-      if (targetResumeSec > 3) {
+      const activeDirectSrc = String(video.currentSrc || video.src || playbackUrl || '');
+      const hasServerSideSeek =
+        videoState.mode === 'direct' &&
+        /[?&]remux=1\b/i.test(activeDirectSrc) &&
+        /[?&]t=\d+/i.test(activeDirectSrc);
+      if (targetResumeSec > 3 && !hasServerSideSeek) {
         try {
           if (Math.abs((video.currentTime || 0) - targetResumeSec) > 2) {
             video.currentTime = targetResumeSec;
@@ -517,9 +527,26 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hls.loadSource(playbackUrl);
       hls.attachMedia(video);
 
+      const onHlsCanPlayOrPlaying = () => {
+        if (cancelled || hlsRef.current !== hls) return;
+        if (videoState.isPlaying && video.paused) {
+          void startPlaybackSafely();
+        }
+        if (video.readyState >= 2 && video.videoWidth > 0 && (videoState.isLive || video.currentTime > 0.05)) {
+          clearStartupBufferingTimer();
+          clearBufferingIndicator();
+        }
+      };
+      video.addEventListener('canplay', onHlsCanPlayOrPlaying);
+      video.addEventListener('playing', onHlsCanPlayOrPlaying);
+      const prevDirectCleanupHls = cleanupDirectListeners;
+      cleanupDirectListeners = () => {
+        video.removeEventListener('canplay', onHlsCanPlayOrPlaying);
+        video.removeEventListener('playing', onHlsCanPlayOrPlaying);
+        prevDirectCleanupHls?.();
+      };
+
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
-        clearStartupBufferingTimer();
-        clearBufferingIndicator();
         playlistTracker.reset();
         ptsGuard.reset();
         const rawLevels = data.levels || [];
@@ -595,58 +622,58 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         startPlaybackSafely();
 
-        // Watchdog: detect green/flat corrupt H.264 frames or audio-only videoWidth===0 hangs quickly
+        // Watchdog: detect black-screen startup stalls (00:00 or videoWidth===0) on VOD and recover or switch cleanly
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
-          if (cancelled || !video) return;
-          if (!video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0) {
+          if (cancelled || !video || hlsRef.current !== hls) return;
+          if (videoState.isPlaying && video.paused) {
+            void startPlaybackSafely();
+          }
+          const isStuckVodStartup =
+            !videoState.isLive &&
+            (video.readyState < 2 || video.videoWidth === 0 || (video.currentTime || 0) <= 0.1);
+          const isAudioOnlyBlack =
+            !video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0;
+          if (isStuckVodStartup || isAudioOnlyBlack) {
             try {
+              if (!videoState.isLive && (hls.levels?.length || 0) > 1 && hls.currentLevel !== 0) {
+                hls.nextLevel = 0;
+              }
+              hls.startLoad(-1);
               hls.recoverMediaError();
+              void startPlaybackSafely();
             } catch {
               // ignore
             }
             videoWatchdogTimer = setTimeout(() => {
-              if (cancelled || !video) return;
-              if (!video.paused && video.readyState >= 2 && video.currentTime > 2.2 && video.videoWidth === 0) {
-                triggerBackupSwitch('black_screen_video_width_zero');
+              if (cancelled || !video || hlsRef.current !== hls) return;
+              const stillStuckVod =
+                !videoState.isLive &&
+                (video.readyState < 2 || video.videoWidth === 0 || (video.currentTime || 0) <= 0.15);
+              const stillBlack =
+                !video.paused && video.readyState >= 2 && video.currentTime > 2.2 && video.videoWidth === 0;
+              if (stillStuckVod || stillBlack) {
+                if (!triggerBackupSwitch(stillStuckVod ? 'vod_startup_black_screen' : 'black_screen_video_width_zero')) {
+                  try {
+                    hls.stopLoad();
+                    hls.loadSource(playbackUrl);
+                    hls.startLoad(-1);
+                  } catch {
+                    // ignore
+                  }
+                }
               }
-            }, 2500);
+            }, 4000);
           }
-        }, 4500);
+        }, 6500);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
           liveHealthMonitor.reset();
-          let consecutiveZeroAudioTicks = 0;
           frameHealthInterval = setInterval(() => {
             if (cancelled || !video || video.paused || hlsRef.current !== hls) return;
-            const mediaAudioInfo = video as HTMLVideoElement & {
-              webkitAudioDecodedByteCount?: number;
-            };
-            const hasExplicitZeroWebkitAudio =
-              typeof mediaAudioInfo.webkitAudioDecodedByteCount === 'number' &&
-              mediaAudioInfo.webkitAudioDecodedByteCount === 0;
-            if (
-              !liveAudioGuardTriggered &&
-              !video.muted &&
-              !userMuted &&
-              video.currentTime > 8 &&
-              video.readyState >= 3 &&
-              hls.audioTracks.length === 0 &&
-              !manifestHasAudioCodec &&
-              hasExplicitZeroWebkitAudio
-            ) {
-              consecutiveZeroAudioTicks += 1;
-              if (consecutiveZeroAudioTicks >= 2) {
-                liveAudioGuardTriggered = true;
-                reportQoeLiveFailover('live_no_audio_decoded');
-                if (triggerBackupSwitch('live_no_audio_decoded')) {
-                  return;
-                }
-              }
-            } else {
-              consecutiveZeroAudioTicks = 0;
-            }
+            void liveAudioGuardTriggered;
+            void manifestHasAudioCodec;
             const res = liveHealthMonitor.check(video, Date.now());
             if (res.isStalled) {
               setIsBuffering(true);
@@ -816,11 +843,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let lastNonFatalRecoverAt = 0;
 
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
-        clearStartupBufferingTimer();
         networkRecoveries = 0;
         liveNetworkStallBurst = 0;
         setStreamError(null);
-        clearBufferingIndicator();
+        if (video.readyState >= 2 && (videoState.isLive || video.videoWidth > 0)) {
+          clearStartupBufferingTimer();
+          clearBufferingIndicator();
+        }
+        if (videoState.isPlaying && video.paused) {
+          void startPlaybackSafely();
+        }
         if (hls.bandwidthEstimate > 0) {
           saveAbrBw(hls.bandwidthEstimate);
         }
@@ -1321,11 +1353,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         setStreamError('HLS not supported on this browser');
       }
     } else if (videoState.mode === 'direct') {
-      const isMatroskaOrAvi = /\.(?:mkv|avi)(?:$|[?#])/i.test(videoState.url);
-      const isProviderDirectUrl = /\/api\/providers\/(?:vod|series-stream)\//i.test(videoState.url);
+      const isMatroskaOrAvi = /\.(?:mkv|avi)(?:$|[?#])/i.test(playbackUrl);
+      const isProviderDirectUrl = /\/api\/providers\/(?:vod|series-stream)\//i.test(playbackUrl);
+      const shouldStartWithRemux =
+        isProviderDirectUrl && isMatroskaOrAvi && !/[?&]remux=1\b/i.test(playbackUrl);
+      const initialDirectUrl = shouldStartWithRemux
+        ? `${playbackUrl}${playbackUrl.includes('?') ? '&' : '?'}remux=1${
+            targetResumeSec > 3 ? `&t=${targetResumeSec}` : ''
+          }`
+        : playbackUrl;
       const canUpgradeToRemux =
-        isProviderDirectUrl && !/[?&]remux=1\b/i.test(videoState.url);
-      let remuxRetryAttempted = false;
+        isProviderDirectUrl && !/[?&]remux=1\b/i.test(initialDirectUrl);
+      let remuxRetryAttempted = shouldStartWithRemux;
       const stallMs = isMatroskaOrAvi ? 10_500 : isProviderDirectUrl ? 10_000 : 8_500;
       let directStalledTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1462,7 +1501,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       video.addEventListener('playing', onDirectPlaying, { once: true });
       video.addEventListener('canplay', onDirectPlaying, { once: true });
       video.addEventListener('error', onDirectError, { once: true });
-      video.src = playbackUrl;
+      video.src = initialDirectUrl;
     }
 
     return () => {
@@ -1572,7 +1611,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     const baseRate = playbackSpeedRef.current || 1;
 
-    if (!videoState.isLive && Number.isFinite(videoState.currentTime) && video.readyState >= 1) {
+    const activeSrcForSync = String(video.currentSrc || video.src || '');
+    const isRemuxedSeekStream =
+      /[?&]remux=1\b/i.test(activeSrcForSync) && /[?&]t=\d+/i.test(activeSrcForSync);
+
+    if (!videoState.isLive && !isRemuxedSeekStream && Number.isFinite(videoState.currentTime) && video.readyState >= 1) {
       const now = Date.now();
       const rawElapsedSec =
         videoState.isPlaying && Number.isFinite(videoState.lastUpdated) && videoState.lastUpdated > 0

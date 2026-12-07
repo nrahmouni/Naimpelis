@@ -673,87 +673,10 @@ export function useLiveAndQueuePlayback(
               return;
             }
             if (!preflight.ok) {
-              const isDirectProviderOpt = /^\/api\/(?:providers\/live|iptv\/live|dvb-live)\//i.test(
-                optimisticUrl
-              );
-              if (!isDirectProviderOpt && preflight.code === 'slate_waiting') {
-                videoStateUrlRef.current = '';
-                setVideoState((prev) =>
-                  prev.url === optimisticUrl
-                    ? { ...prev, isPlaying: false, url: '', mode: 'idle' }
-                    : prev
-                );
-                setExtractionError(
-                  preflight.error ||
-                    `Ninguna señal activa con emisión en directo disponible para ${effectiveTdtCh.name}.`
-                );
-              }
               return;
             }
-            const picked = orderedCandidates[preflight.selectedTrackIndex] || orderedCandidates[0];
-            const bestSignal = picked?.sig || resolvedSignal;
-            const bestUrl = preflight.resolvedStreamUrl || bestSignal.sourceUrl;
             const vInfo = preflight.verification;
             const discardedBg = new Set(preflight.discardedTrackUrls || []);
-            const optimisticWasDiscarded = discardedBg.has(resolvedSignal.sourceUrl);
-            const activeVideoEl =
-              typeof document !== 'undefined'
-                ? (document.querySelector('video') as HTMLVideoElement | null)
-                : null;
-            const alreadyRendering = Boolean(
-              activeVideoEl &&
-                activeVideoEl.readyState >= 2 &&
-                activeVideoEl.videoWidth > 0 &&
-                videoStateUrlRef.current === optimisticUrl
-            );
-
-            if ((!alreadyRendering || optimisticWasDiscarded) && bestUrl && bestUrl !== optimisticUrl) {
-              const swappedTracks: StreamTrack[] = effectiveTdtCh.channels
-                .map((sig, idx) => ({
-                  id: sig.id,
-                  label: `${effectiveTdtCh.name} · ${sig.label}`,
-                  lang: sig.lang || 'ES',
-                  quality: sig.quality,
-                  sourceUrl: sig.sourceUrl,
-                  resolverType: sig.resolverType || 'tdt_hls',
-                  resolvedStreamUrl: idx === (picked?.idx ?? resolvedSignalIndex) ? bestUrl : undefined,
-                }))
-                .filter((tr) => tr.sourceUrl === bestSignal.sourceUrl || !discardedBg.has(tr.sourceUrl));
-              const swappedIdx = Math.max(
-                0,
-                swappedTracks.findIndex((tr) => tr.sourceUrl === bestSignal.sourceUrl)
-              );
-              const verifiedProg = vInfo?.epgCurrentProgram || liveProgramHint;
-              const langTag = vInfo?.resolvedLang ? ` · ${vInfo.resolvedLang}` : '';
-              const nextSwapped: VideoState = {
-                ...optimisticState,
-                mode: /\.(mp4|mkv|webm)(\?|$)/i.test(bestUrl) ? 'direct' : 'hls',
-                url: bestUrl,
-                backupStreamUrl: preflight.backupStreamUrl || undefined,
-                rawSourceUrl: bestSignal.sourceUrl,
-                subtitle: verifiedProg
-                  ? `En emisión: ${verifiedProg} · ${effectiveTdtCh.network}${langTag}`
-                  : `TV en Directo · ${effectiveTdtCh.network} · ${bestSignal.label}${langTag}`,
-                tracks: swappedTracks,
-                activeTrackIndex: swappedIdx,
-                verification: vInfo
-                  ? {
-                      signalVerified: vInfo.signalVerified,
-                      langVerified: vInfo.langVerified,
-                      resolvedLang: vInfo.resolvedLang,
-                      epgVerified: vInfo.epgVerified,
-                      epgMatched: vInfo.epgMatched,
-                      epgCurrentProgram: vInfo.epgCurrentProgram,
-                      epgChannelName: vInfo.epgChannelName,
-                    }
-                  : undefined,
-                lastUpdated: Date.now(),
-              };
-              videoStateUrlRef.current = nextSwapped.url;
-              setVideoState(nextSwapped);
-              commitVideoStateSync('change_url', nextSwapped);
-              return;
-            }
 
             setVideoState((prev) => {
               if (prev.title !== effectiveTdtCh.name || !prev.isLive) return prev;

@@ -20,7 +20,6 @@ import {
   findGnulaHdUrlByTitle,
 } from '../../extractors/gnulaHdExtractor.ts';
 import { sniffStreamWithHeadless } from '../../extractors/sportsExtractor.ts';
-import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiProviderService.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -141,7 +140,6 @@ export async function resolveOrderedCandidateTracks(opts: {
   let primaryMode: 'hls' | 'direct' = 'hls';
   let resolvedTrack: TrackRecord | null = null;
   const deadTrackIndices = new Set<number>();
-  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   const tierScores = Array.from(new Set(orderedTracks.map((t) => getLangScore(t.lang)))).sort(
     (a, b) => a - b
@@ -161,13 +159,6 @@ export async function resolveOrderedCandidateTracks(opts: {
 
     if (candidate.resolvedStreamUrl) {
       const u = candidate.resolvedStreamUrl;
-      if (!isTestEnv && /^\/api\/providers\/(?:vod|series-stream|live)\//i.test(u)) {
-        const alive = await probeProviderStreamAlive(u).catch(() => false);
-        if (!alive) {
-          deadTrackIndices.add(idx);
-          return null;
-        }
-      }
       return {
         idx,
         streamUrl: u,
@@ -179,7 +170,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'movidy_embed') {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        2800,
+        3400,
         null
       );
       if (resolvedMv?.mode === 'hls') {
@@ -187,14 +178,13 @@ export async function resolveOrderedCandidateTracks(opts: {
         orderedTracks[idx] = updatedTrack;
         return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
       }
-      deadTrackIndices.add(idx);
       return null;
     }
 
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        3000,
+        3400,
         null
       );
       if (unpacked) {
@@ -202,7 +192,6 @@ export async function resolveOrderedCandidateTracks(opts: {
         orderedTracks[idx] = updatedTrack;
         return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
       }
-      deadTrackIndices.add(idx);
       return null;
     }
 

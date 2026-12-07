@@ -41,37 +41,40 @@ export async function searchGnulaHd(query: string): Promise<GnulaSearchResultIte
 
   const mirrors = await getOrderedGnulaMirrors();
 
-  for (const origin of mirrors) {
-    try {
-      const searchApi = `${origin}/wp-json/gnrd/v1/search?q=${encodeURIComponent(q)}`;
-      const { text } = await curlGetText(
-        searchApi,
-        {
-          'User-Agent': CHROME_UA,
-          Referer: `${origin}/`,
-          Accept: 'application/json',
-        },
-        4,
-        true
-      );
-      if (text && text.trim().startsWith('{')) {
-        const json = JSON.parse(text);
-        if (Array.isArray(json?.results)) {
-          setActiveGnulaOrigin(origin);
-          const results: GnulaSearchResultItem[] = json.results.map((r: any) => ({
-            title: String(r.title || '').trim(),
-            url: normalizeGnulaUrl(String(r.url || '').trim(), origin),
-            img: normalizeGnulaUrl(String(r.img || '').trim(), origin),
-            type: String(r.type || 'Pelicula').trim(),
-            year: String(r.year || '').replace(/\D/g, ''),
-          }));
-          gnulaSearchCache.set(cacheKey, results);
-          return results;
+  try {
+    const fastestResults = await Promise.any(
+      mirrors.map(async (origin) => {
+        const searchApi = `${origin}/wp-json/gnrd/v1/search?q=${encodeURIComponent(q)}`;
+        const { text } = await curlGetText(
+          searchApi,
+          {
+            'User-Agent': CHROME_UA,
+            Referer: `${origin}/`,
+            Accept: 'application/json',
+          },
+          3.5,
+          true
+        );
+        if (text && text.trim().startsWith('{')) {
+          const json = JSON.parse(text);
+          if (Array.isArray(json?.results)) {
+            setActiveGnulaOrigin(origin);
+            return json.results.map((r: any) => ({
+              title: String(r.title || '').trim(),
+              url: normalizeGnulaUrl(String(r.url || '').trim(), origin),
+              img: normalizeGnulaUrl(String(r.img || '').trim(), origin),
+              type: String(r.type || 'Pelicula').trim(),
+              year: String(r.year || '').replace(/\D/g, ''),
+            })) as GnulaSearchResultItem[];
+          }
         }
-      }
-    } catch {
-      // try next mirror
-    }
+        throw new Error('empty_gnula_search_mirror');
+      })
+    );
+    gnulaSearchCache.set(cacheKey, fastestResults);
+    return fastestResults;
+  } catch {
+    // fallback to HTML search below
   }
 
   // HTML search fallback across mirrors

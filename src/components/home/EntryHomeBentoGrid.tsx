@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import {
   ChevronRight,
+  Clapperboard,
   Globe,
   Pause,
   Play,
@@ -198,24 +199,19 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
       accentClass: 'hover:border-white/25',
     },
     {
-      id: 'arquicad',
-      title: pickLang(lang, {
-        es: 'ArquiCAD 3D · Reformas',
-        ca: 'ArquiCAD 3D · Reformes',
-        en: 'ArquiCAD 3D · Planner',
-      }),
+      id: 'cinestudio',
+      title: 'CineStudio Pro',
       subtitle: pickLang(lang, {
-        es: 'Planos 2D/3D, cotas ISO, MEP y presupuesto',
-        ca: 'Plànols 2D/3D, cotes ISO, MEP i pressupost',
-        en: '2D/3D CAD blueprints, MEP & renovation BOQ',
+        es: 'Editor de resúmenes de cine MP4',
+        ca: 'Editor de resums de cine MP4',
+        en: 'Pro movie recap NLE editor',
       }),
       icon: (
-        <span className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-300 font-black text-xs flex items-center justify-center shrink-0">
-          3D
+        <span className="w-9 h-9 rounded-xl bg-[#9146FF]/18 text-[#C4B5FD] flex items-center justify-center shrink-0">
+          <Clapperboard className="w-4 h-4" />
         </span>
       ),
-      accentClass: 'hover:border-sky-400/50',
-      highlightBadge: 'PRO',
+      accentClass: 'hover:border-[#9146FF]/50',
     },
   ];
 

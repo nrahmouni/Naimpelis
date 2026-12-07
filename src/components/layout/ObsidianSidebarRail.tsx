@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Clapperboard,
   Film,
   Gamepad2,
   Globe,
@@ -66,6 +67,7 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       activeWorld === 'china' ||
       activeWorld === 'music' ||
       activeWorld === 'juegos' ||
+      activeWorld === 'cinestudio' ||
       activeWorld === 'mas'
   );
 
@@ -139,6 +141,11 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       id: 'juegos',
       label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games', zh: '游戏' }),
       icon: Gamepad2,
+    },
+    {
+      id: 'cinestudio',
+      label: 'CineStudio Pro NLE',
+      icon: Clapperboard,
     },
     {
       id: 'china',

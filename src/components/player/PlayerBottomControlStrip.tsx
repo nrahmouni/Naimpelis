@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clapperboard, Globe, MoreHorizontal, Share2, Trophy, Tv, Users } from 'lucide-react';
+import { Clapperboard, Globe, MoreHorizontal, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
+import { useCineStudioStore } from '../../store/useCineStudioStore';
 import {
   RiffanCastIcon,
   RiffanChatIcon,
@@ -310,6 +311,40 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                           : 'Cast TV'}
                       </span>
                     </button>
+
+                    {canSummarizeMovie && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          triggerHaptic('medium');
+                          setMoreOpen(false);
+                          const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
+                          const directPlay =
+                            videoState.mode === 'hls' || videoState.mode === 'direct'
+                              ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
+                              : activeTrack?.sourceUrl;
+                          useCineStudioStore.getState().setSeedMovie({
+                            id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
+                            tmdbId: videoState.tmdbId,
+                            mediaType: 'movie',
+                            title: videoState.title || 'Película',
+                            year: 'HD',
+                            rating: '',
+                            overview: videoState.subtitle || '',
+                            poster: videoState.poster || '',
+                            backdrop: videoState.backdrop || '',
+                            languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
+                            directPlaybackUrl: directPlay,
+                          });
+                          useAppStore.getState().setActiveWorld('cinestudio');
+                        }}
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-[#9146FF]/15 text-left text-xs font-semibold text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <Sparkles className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                        <span>CineStudio Pro NLE</span>
+                      </button>
+                    )}
 
                     {hasConnectedSmartTv && (
                       <button

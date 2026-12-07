@@ -2,6 +2,11 @@ import { GoogleGenAI } from '@google/genai';
 import type { Response } from 'express';
 import { logger } from '../../utils/logger.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import {
+  getSanitizedGeminiApiKey,
+  isGeminiKeyCircuitOpen,
+  markGeminiKeyUnavailableIfAuthError,
+} from '../../services/geminiKeyState.ts';
 
 export type AllowedChatModel =
   | 'gemini-4-hydrogen'
@@ -40,9 +45,14 @@ function markModelCooldown(model: string, err: unknown): void {
 }
 
 export function getGenAiClient(): GoogleGenAI {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = getSanitizedGeminiApiKey();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
+  }
+  if (isGeminiKeyCircuitOpen()) {
+    const err = new Error('API_KEY_INVALID (circuit open)') as Error & { status?: number };
+    err.status = 403;
+    throw err;
   }
   return new GoogleGenAI({
     apiKey,
@@ -209,6 +219,7 @@ export async function generateContentWithResilience(
         if (details.status === 429) runtimeMetrics.recordAiOutcome('429');
         else if (details.status === 503) runtimeMetrics.recordAiOutcome('503');
         if (details.code === 'SPENDING_CAP_EXCEEDED' || details.code === 'API_KEY_ERROR') {
+          markGeminiKeyUnavailableIfAuthError(err, 'ai_studio_shared');
           throw err;
         }
         if (details.code === 'QUOTA_EXCEEDED') {
@@ -272,7 +283,10 @@ export function checkAiIpRateLimit(
 
 export function sendAiEndpointError(res: Response, routeTag: string, err: unknown): void {
   const details = extractErrorDetails(err);
-  if (details.status === 429 || details.status === 403 || details.status === 503) {
+  if (details.code === 'API_KEY_ERROR' || details.code === 'MISSING_API_KEY') {
+    markGeminiKeyUnavailableIfAuthError(err, routeTag);
+    logger.info({ status: details.status, code: details.code }, `${routeTag}_fallback_or_key_blocked`);
+  } else if (details.status === 429 || details.status === 403 || details.status === 503) {
     logger.warn(
       { status: details.status, code: details.code, detail: details.message },
       `${routeTag}_limit`

@@ -24,6 +24,7 @@ import type {
   DriveLibraryItem,
   RiffanDriveFolderKind,
 } from '../../services/googleDriveService';
+import { useAppStore } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
@@ -320,9 +321,9 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
           type="button"
           onClick={() => {
             triggerHaptic('medium');
-            openMovieRecapModal(null);
+            useAppStore.getState().setActiveWorld('cinestudio');
           }}
-          className="rounded-2xl bg-gradient-to-br from-[#9146FF]/20 via-[#0D101B] to-[#38BDF8]/15 hover:from-[#9146FF]/30 border border-[#9146FF]/45 p-4 text-left flex items-center justify-between gap-3 cursor-pointer transition-all"
+          className="rounded-2xl bg-gradient-to-br from-[#9146FF]/22 via-[#0D101B] to-[#38BDF8]/18 hover:from-[#9146FF]/32 border border-[#9146FF]/50 p-4 text-left flex items-center justify-between gap-3 cursor-pointer transition-all"
         >
           <div className="flex items-center gap-3.5 min-w-0">
             <span className="w-11 h-11 rounded-xl bg-[#9146FF]/25 border border-[#A78BFA]/45 text-[#E9D5FF] flex items-center justify-center shrink-0">
@@ -330,32 +331,39 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-white truncate">
-                Crear Resumen de Película (10 min · por partes)
+                CineStudio Pro NLE · Editor de Pelis y Resúmenes
               </h3>
               <p className="text-xs text-zinc-300 truncate">
-                Elige la película que quieras, genérala en 4 o 5 capítulos y súbela a Mi Drive
+                Timeline multipista, locución neural, karaoke .ass y descarga MP4/ZIP
               </p>
             </div>
           </div>
-          <Sparkles className="w-5 h-5 text-[#C4B5FD] shrink-0" />
+          <Sparkles className="w-5 h-5 text-[#38BDF8] shrink-0" />
         </button>
 
-        <div className="rounded-2xl bg-white/[0.04] border border-white/[0.1] p-4 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('medium');
+            openMovieRecapModal(null);
+          }}
+          className="rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.1] p-4 text-left flex items-center justify-between gap-3 cursor-pointer transition-all"
+        >
           <div className="flex items-center gap-3.5 min-w-0">
             <span className="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
               <Trophy className="w-5 h-5" />
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-white truncate">
-                Resúmenes de Partidos & Goles 24/7
+                Resumen Express (4-5 actos) · {matchRecaps.length + movieRecapJobs.filter((j) => j.status === 'completed').length} listos
               </h3>
               <p className="text-xs text-zinc-400 truncate">
-                {matchRecaps.length} resumen(es) generado(s) ·{' '}
-                {movieRecapJobs.filter((j) => j.status === 'completed').length} película(s) resumida(s)
+                Generador rápido en 1 clic sin línea de tiempo
               </p>
             </div>
           </div>
-        </div>
+          <Sparkles className="w-4 h-4 text-emerald-300 shrink-0" />
+        </button>
       </section>
 
       {uploads.some((u) => u.status === 'uploading' || u.status === 'error') && (

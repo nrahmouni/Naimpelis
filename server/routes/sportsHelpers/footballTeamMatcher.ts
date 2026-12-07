@@ -1187,6 +1187,9 @@ export function buildFootballMatchChannels(params: {
     if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(String(track.label || ''))) {
       return;
     }
+    if (/\b1001\b/i.test(String(track.label || '')) || /\b1001\b/i.test(rawUrl)) {
+      return;
+    }
     seenUrls.add(rawUrl);
     channels.push(track);
   };
@@ -1225,7 +1228,7 @@ export function buildFootballMatchChannels(params: {
       if (/dazn\s*la\s*liga/.test(low)) {
         return numSuffix
           ? [`dazn laliga ${numSuffix}`, `dazn la liga ${numSuffix}`]
-          : ['dazn laliga', 'dazn la liga', 'dazn 1', '1001 la liga 1', 'm+ laliga'];
+          : ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga'];
       }
       if (/m\+\s*la\s*liga|movistar\s*la\s*liga/.test(low)) {
         return numSuffix
@@ -1244,7 +1247,6 @@ export function buildFootballMatchChannels(params: {
               'movistar la liga',
               'laliga tv',
               'la liga tv',
-              '1001 la liga 1',
               'es: la liga',
             ];
       }
@@ -1352,7 +1354,7 @@ export function buildFootballMatchChannels(params: {
   if (!hasEsIptvYet && !(verifiedSchedule?.esBroadcasterNames && verifiedSchedule.esBroadcasterNames.length > 0)) {
     let leagueEsKeywords: string[] = [];
     if (slugForFallback === 'esp.1') {
-      leagueEsKeywords = ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga', 'movistar laliga', 'laliga tv', '1001 la liga 1'];
+      leagueEsKeywords = ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga', 'movistar laliga', 'laliga tv'];
     } else if (slugForFallback === 'esp.2') {
       leagueEsKeywords = ['hypermotion', 'laliga hypermotion'];
     } else if (slugForFallback.includes('copa_del_rey') || slugForFallback.includes('super_cup')) {

@@ -1,11 +1,30 @@
 import 'dotenv/config';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const ROOT_DIR = path.resolve(__dirname, '../..');
+function resolveWorkspaceRootDir(): string {
+  const candidates = [
+    process.cwd(),
+    path.resolve(__dirname, '../..'),
+    path.resolve(__dirname, '..'),
+  ];
+  for (const dir of candidates) {
+    try {
+      if (fs.existsSync(path.join(dir, 'package.json')) && fs.existsSync(path.join(dir, 'server'))) {
+        return dir;
+      }
+    } catch {
+      // keep probing candidates
+    }
+  }
+  return path.resolve(__dirname, '../..');
+}
+
+export const ROOT_DIR = resolveWorkspaceRootDir();
 
 export interface AppEnvironmentConfig {
   port: number;

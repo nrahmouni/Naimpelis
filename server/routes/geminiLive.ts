@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server as HttpServer } from 'http';
 import type { Duplex } from 'stream';
 import {
-  GoogleGenAI,
+  type GoogleGenAI,
   Modality,
   Type,
   type FunctionDeclaration,
@@ -9,6 +9,10 @@ import {
 } from '@google/genai';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { SpanishTdtChannel, SportsMatch } from '../../src/types.ts';
+import {
+  createGeminiClientSafe,
+  markGeminiKeyUnavailableIfAuthError,
+} from '../services/geminiKeyState.ts';
 import {
   matchChannelsByKeywords,
   parseSeriesSeasonAndEpisode,
@@ -127,16 +131,7 @@ const LIVE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
 ];
 
 function createGeminiClient(): GoogleGenAI | null {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return createGeminiClientSafe();
 }
 
 function sendJson(ws: WebSocket, payload: Record<string, unknown>) {
@@ -464,7 +459,9 @@ Reglas clave de herramientas:
           onerror: (err: unknown) => {
             const msg = err instanceof Error ? err.message : String(err || '');
             const isLimit = /429|RESOURCE_EXHAUSTED|spending\s*cap|quota/i.test(msg);
-            logger.warn({ isLimit, err }, 'gemini_live_session_error');
+            if (!markGeminiKeyUnavailableIfAuthError(err, 'gemini_live')) {
+              logger.info({ isLimit, reason: msg.slice(0, 140) }, 'gemini_live_session_fallback');
+            }
             sendJson(clientWs, {
               error: isLimit
                 ? 'Límite mensual de gasto o cuota alcanzado en AI Studio; activando modo voz local.'
@@ -482,7 +479,9 @@ Reglas clave de herramientas:
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err || '');
       const isLimit = /429|RESOURCE_EXHAUSTED|spending\s*cap|quota/i.test(msg);
-      logger.warn({ isLimit, err }, 'gemini_live_connect_failed');
+      if (!markGeminiKeyUnavailableIfAuthError(err, 'gemini_live_connect')) {
+        logger.info({ isLimit, reason: msg.slice(0, 140) }, 'gemini_live_connect_fallback');
+      }
       sendJson(clientWs, {
         error: isLimit
           ? 'Límite mensual de gasto o cuota alcanzado en AI Studio; modo voz local activo.'

@@ -69,7 +69,7 @@ export interface CatalogMediaExtractParams {
 }
 
 const FORBIDDEN_EMBED_OR_VID_RE =
-  /(?:vidrock|vidlink|vidsrc|vidbolt|vidnest|vidfast|videm|2embed|ghostflix|vsembed|moviesapi|videasy|vidzee|vixsrc|primesrc|embed69|streamwish|filelions|voe\.sx|voe\.bar|hglink|byse\.|ok\.ru)/i;
+  /(?:vidrock|vidlink|vidsrc|vidbolt|vidnest|vidfast|videm|2embed|ghostflix|vsembed|moviesapi|videasy|vidzee|vixsrc|primesrc|embed69)/i;
 
 export async function handleCatalogMediaExtract(
   params: CatalogMediaExtractParams
@@ -241,6 +241,7 @@ export async function handleCatalogMediaExtract(
 
   let bestFastDirectScore = 0;
   let movidySettled = false;
+  let gnulaSettled = false;
   let spanishSeriesSettled = effectiveMediaType !== 'tv' || preferLang === 'EN';
   let fastDirectReadyResolve: (() => void) | null = null;
   let fastDirectReadyFired = false;
@@ -252,18 +253,16 @@ export async function handleCatalogMediaExtract(
     sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'clipbox' | 'other' = 'other'
   ) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
-    // Never let Xtream RAM cache or ClipBox preempt Movidy (movies) or SeriesMetro HD (TV) before they settle
-    if (!directPlaybackUrlParam && sourceKind !== 'spanish_series') {
-      if (effectiveMediaType === 'movie' && (sourceKind === 'provider' || sourceKind === 'clipbox') && !movidySettled) {
-        return;
-      }
-      if (effectiveMediaType === 'tv' && !spanishSeriesSettled) {
+    // Never let Xtream RAM cache or ClipBox preempt Movidy, GnulaHD, or SeriesMetro before they settle
+    if (!directPlaybackUrlParam && sourceKind !== 'spanish_series' && sourceKind !== 'gnula' && sourceKind !== 'movidy') {
+      if (!movidySettled || !gnulaSettled || !spanishSeriesSettled) {
         return;
       }
     }
     if (sourceKind === 'clipbox' && (preferLang === 'ES' || preferLang === 'LAT')) {
       return;
     }
+    const coreHlsSourcesReady = movidySettled && gnulaSettled && spanishSeriesSettled;
     for (const t of tracks) {
       const isMovidyTrack = sourceKind === 'movidy' && t.resolverType === 'movidy_embed';
       const isSeriesMetroPreferredTrack =
@@ -271,10 +270,19 @@ export async function handleCatalogMediaExtract(
         (t.resolverType === 'vidhide_hls' ||
           t.resolverType === 'direct_hls' ||
           t.resolverType === 'direct_mp4');
+      const isGnulaHlsTrack =
+        t.id.startsWith('gnula-') &&
+        (t.resolverType === 'direct_hls' || t.resolverType === 'vidhide_hls');
       const isClipboxNative = isVerifiedClipboxNativeTrack(t);
+      const rawUrlStr = String(t.resolvedStreamUrl || t.sourceUrl || '').toLowerCase();
+      const isRemuxContainer = /\.(?:mkv|avi)(?:$|[?#])/.test(rawUrlStr);
+      if (isRemuxContainer) {
+        continue;
+      }
       if (
         !isMovidyTrack &&
         !isSeriesMetroPreferredTrack &&
+        !isGnulaHlsTrack &&
         !isClipboxNative &&
         ((t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
           !t.resolvedStreamUrl ||
@@ -286,6 +294,8 @@ export async function handleCatalogMediaExtract(
       const qRaw = `${t.quality || ''} ${t.label || ''}`.toUpperCase();
       const qScore = isSeriesMetroPreferredTrack
         ? 395
+        : isGnulaHlsTrack
+        ? 390
         : isMovidyTrack
         ? 380
         : /4K|2160|UHD/.test(qRaw)
@@ -298,7 +308,7 @@ export async function handleCatalogMediaExtract(
       const isPreferredLang = langUp === preferLang || (preferLang === 'ES' && langUp === 'ES');
       if (isPreferredLang && qScore >= 300) {
         bestFastDirectScore = Math.max(bestFastDirectScore, qScore);
-        if (!fastDirectReadyFired) {
+        if (coreHlsSourcesReady && !fastDirectReadyFired) {
           fastDirectReadyFired = true;
           fastDirectReadyResolve?.();
         }
@@ -308,7 +318,7 @@ export async function handleCatalogMediaExtract(
         bestFastDirectScore = Math.max(bestFastDirectScore, isPreferredLang ? qScore : qScore - 50);
       }
     }
-    if (bestFastDirectScore >= 200 && !fastDirectReadyFired && sourceKind !== 'provider') {
+    if (coreHlsSourcesReady && bestFastDirectScore >= 200 && !fastDirectReadyFired && sourceKind !== 'provider') {
       fastDirectReadyFired = true;
       fastDirectReadyResolve?.();
     }
@@ -352,7 +362,11 @@ export async function handleCatalogMediaExtract(
     [] as TrackRecord[]
   ).then((res) => {
     gnulaTracks = res;
+    gnulaSettled = true;
     signalFastDirectEsIfReady(res, 'gnula');
+    if (movidySettled && spanishSeriesSettled && res.length === 0 && providerTracks.length > 0) {
+      signalFastDirectEsIfReady(providerTracks, 'other');
+    }
   });
   const providerP =
     combinedTitleHints.length > 0
@@ -565,6 +579,9 @@ export async function handleCatalogMediaExtract(
   ]);
   primaryAllPromise.catch(() => {});
 
+  const coreSpanishReadyPromise = Promise.all([movidyP, gnulaP, spanishSeriesP, providerP]);
+  coreSpanishReadyPromise.catch(() => {});
+
   if (directPlaybackUrlParam && /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam)) {
     // Immediate direct provider hit: wait at most 280ms for secondary tracks, never block playback
     await Promise.race([
@@ -572,19 +589,18 @@ export async function handleCatalogMediaExtract(
       new Promise<void>((resolve) => setTimeout(resolve, 280)),
     ]);
   } else {
-    // Allow Movidy (movies) & Gnula/Spanish HLS (series) up to 2.2s grace if warm Xtream finished early
+    // Always let GnulaHD, SeriesMetro, Movidy & warm providers settle (up to 5.2s) before returning
     await Promise.race([
       primaryAllPromise,
-      fastDirectReadyPromise.then(() =>
-        bestFastDirectScore >= 300
-          ? new Promise<void>((resolve) =>
-              setTimeout(resolve, isSpanishNativePreferred ? 220 : 120)
-            )
-          : new Promise<void>((resolve) =>
-              setTimeout(resolve, isSpanishNativePreferred ? 350 : 280)
-            )
+      coreSpanishReadyPromise.then(() =>
+        Promise.race([
+          fastDirectReadyPromise,
+          new Promise<void>((resolve) =>
+            setTimeout(resolve, isSpanishNativePreferred ? 220 : 120)
+          ),
+        ])
       ),
-      new Promise<void>((resolve) => setTimeout(resolve, 2600)),
+      new Promise<void>((resolve) => setTimeout(resolve, 5200)),
     ]);
   }
 
