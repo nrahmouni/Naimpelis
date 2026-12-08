@@ -1,0 +1,83 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { classifyHttpOrMediaFailure } from '../src/utils/videoPlaybackStateMachine.ts';
+
+describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions', () => {
+  it('classifies HTTP 424 as retryable network error requiring re-resolution', () => {
+    const res = classifyHttpOrMediaFailure({ httpStatus: 424 });
+    expect(res.kind).toBe('network');
+    expect(res.retryable).toBe(true);
+    expect(res.requiresReResolution).toBe(true);
+  });
+
+  it('keeps /api/iptv/live relative unless abs=1 and appends ?abs=1 on /riffantv.m3u', () => {
+    const iptvSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/iptv.ts'), 'utf8');
+    expect(iptvSrc).toContain("const publicOrigin = req.query.abs === '1' ? getPublicOrigin(req) : '';");
+    expect(iptvSrc).toContain('/api/iptv/live/${encodeURIComponent(ch.id)}.m3u8?abs=1');
+    expect(iptvSrc).toContain("res.status(424).send('Canal temporalmente sin señal disponible')");
+  });
+
+  it('uses HTTP 424 instead of 502 on live/proxy failure endpoints so Nginx never serves warmup HTML', () => {
+    const providerRoutes = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/routes/providersRoutes.ts'),
+      'utf8'
+    );
+    const hlsProxy = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/routes/proxies/hlsProxyHandler.ts'),
+      'utf8'
+    );
+    const tsProxy = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/routes/proxies/tsProxyHandler.ts'),
+      'utf8'
+    );
+    expect(providerRoutes).toContain('res.status(424).json');
+    expect(hlsProxy).toContain('status: 424');
+    expect(tsProxy).toContain('res.status(424)');
+  });
+
+  it('protects 1-slot Xtream viewers from probe contention and marks interlaced feeds mseIncompatible', () => {
+    const xtreamSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/services/providers/xtreamMultiProviderService.ts'),
+      'utf8'
+    );
+    const probeSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/services/channelHealthProbe.ts'),
+      'utf8'
+    );
+    expect(xtreamSrc).toContain('hasActiveDvbSessionForAccount(tsUrl)');
+    expect(xtreamSrc).toContain('isProviderViewerActive(provider.id)');
+    expect(xtreamSrc).toContain('mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio || isInterlaced)');
+    expect(probeSrc).toContain('isProviderViewerActive(targetProviderId)');
+  });
+
+  it('wires dvb-live liveSyncDurationCount=1, pre-manifest timer, and live black-screen failover', () => {
+    const engineSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/player/useHlsPlaybackEngine.ts'),
+      'utf8'
+    );
+    expect(engineSrc).toContain('liveSyncDurationCount: isDvbLiveUrl');
+    expect(engineSrc).toContain('manifest_startup_timeout');
+    expect(engineSrc).toContain('live_startup_black_screen');
+    expect(engineSrc).toContain('errResponseCode === 424');
+  });
+
+  it('exempts 502/503/504 external proxy routes from opening serviceMesh circuits and avoids brokenLiveStreamCache poisoning on active viewer skips', () => {
+    const meshSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/gateway/serviceMesh.ts'),
+      'utf8'
+    );
+    const xtreamSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/services/providers/xtreamMultiProviderService.ts'),
+      'utf8'
+    );
+    const webglSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/player/WebGlVideoEnhancerCanvas.tsx'),
+      'utf8'
+    );
+    expect(meshSrc).toContain('res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504');
+    expect(xtreamSrc).toContain('probeSkippedActiveViewerSet');
+    expect(xtreamSrc).toContain('probeInlinePlaylistFirstSegmentCodec');
+    expect(webglSrc).toContain('gl.readPixels');
+  });
+});

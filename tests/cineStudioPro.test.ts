@@ -22,6 +22,7 @@ import {
   parseSrtOrVttText,
   renderCineStudioSceneClip,
   renderIntroCardMp4,
+  sanitizeFetchedMediaSegment,
   verifyRenderedMp4Integrity,
 } from '../server/services/cineStudioEngine';
 import {
@@ -34,11 +35,13 @@ import {
 import {
   analyzeAndCreateCineStudioProject,
   deleteCineStudioProject,
+  generateScenePreviewClip,
   getCineStudioProjectDir,
   isAllowedCineStudioFileKey,
   isValidCineStudioProjectId,
   patchCineStudioProject,
   resolveSafeProjectFilePath,
+  resolveWorkingSourceCandidate,
   runCineStudioCopilot,
 } from '../server/services/cineStudioProjectService';
 import { registerCineStudioRoutes } from '../server/routes/cineStudioRoutes';
@@ -819,4 +822,344 @@ Línea uno de prueba.
       else process.env.GEMINI_API_KEY = prevKey;
     }
   });
+
+  it('prevents invalid_streams: rejects audio-only MP4s, sanitizes disguised TS/HTML payloads, recovers from seek overshoot & corrupt TTS', async () => {
+    const workDir = path.join(tmpRoot, 'invalid_streams_regression');
+    await fs.promises.mkdir(workDir, { recursive: true });
+
+    // 1. Audio-only MP4 must fail verifyRenderedMp4Integrity with 'missing_video_stream'
+    const audioOnlyMp4 = path.join(workDir, 'audio_only.mp4');
+    await execPromise(FFMPEG_BIN, [
+      '-y',
+      '-i',
+      narAudioFixturePath,
+      '-c:a',
+      'aac',
+      '-t',
+      '3',
+      audioOnlyMp4,
+    ]);
+    const audioOnlyCheck = await verifyRenderedMp4Integrity(audioOnlyMp4, 1.5);
+    expect(audioOnlyCheck.ok).toBe(false);
+    expect(audioOnlyCheck.reason).toBe('missing_video_stream');
+
+    // 2. sanitizeFetchedMediaSegment rejects HTML payloads and strips disguised PNG prefix on MPEG-TS
+    const htmlErrBuf = Buffer.from(
+      '<!DOCTYPE html><html><head><title>403 Forbidden</title></head><body>' + 'x'.repeat(600) + '</body></html>',
+      'utf8'
+    );
+    expect(sanitizeFetchedMediaSegment(htmlErrBuf, false)).toBeNull();
+
+    // Build a real MPEG-TS segment and prepend a PNG signature prefix (mimicking disguised HLS hosts)
+    const realTsPath = path.join(workDir, 'real_seg.ts');
+    await execPromise(FFMPEG_BIN, [
+      '-y',
+      '-i',
+      movieFixturePath,
+      '-ss',
+      '0',
+      '-t',
+      '5',
+      '-c:v',
+      'copy',
+      '-c:a',
+      'copy',
+      '-f',
+      'mpegts',
+      realTsPath,
+    ]);
+    const realTsBuf = await fs.promises.readFile(realTsPath);
+    const pngPrefix = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+    const disguisedTsBuf = Buffer.concat([pngPrefix, realTsBuf]);
+    const strippedTs = sanitizeFetchedMediaSegment(disguisedTsBuf, false);
+    expect(strippedTs).not.toBeNull();
+    expect(strippedTs![0]).toBe(0x47);
+    expect(strippedTs!.length).toBe(realTsBuf.length);
+
+    // 3. Inject corrupt HTML TTS file + seek overshoot past movie duration (28s fixture, seek at 95s) -> must self-heal and render valid MP4
+    const corruptTtsPath = path.join(workDir, 'corrupt_tts.mp3');
+    await fs.promises.writeFile(corruptTtsPath, '<html><body>502 Bad Gateway</body></html>', 'utf8');
+
+    const baseProject: CineStudioProject = {
+      id: 'proj_regression_test',
+      title: 'Regression Test',
+      year: '2025',
+      preferLang: 'ES',
+      partCount: 1,
+      targetDurationMin: 1,
+      aspectRatio: '16:9',
+      reframeMode: 'letterbox_blur',
+      resolution: '720p',
+      narrativeStyle: 'epic',
+      voiceId: 'es-ES-AlvaroNeural',
+      voiceProvider: 'auto',
+      voiceRate: '+0%',
+      spoilerFree: true,
+      subtitlePreset: 'shorts_bold',
+      narrationEnabled: true,
+      musicMood: 'none',
+      musicVolume: 0,
+      duckingEnabled: true,
+      watermarkEnabled: false,
+      watermarkText: '',
+      colorGrade: 'none',
+      introCardEnabled: false,
+      exportDualVertical: false,
+      status: 'rendering',
+      progressPct: 0,
+      statusMessage: '',
+      scenes: [],
+      candidates: [],
+      sourceDurationSec: 28,
+      outputs: { parts: [] },
+      socialCopy: {
+        titles: [],
+        description: '',
+        hashtags: [],
+        hookLine: '',
+        ctaLine: '',
+      },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    const overshootOutPath = path.join(workDir, 'overshoot_recovered.mp4');
+    const overshootRes = await renderCineStudioSceneClip({
+      sourceUrl: movieFixturePath,
+      headersArgs: [],
+      hlsTimeline: null,
+      scene: {
+        id: 'scene_overshoot',
+        partIndex: 0,
+        actTitle: 'Inicio y Detonante',
+        sourceStartSec: 95,
+        sourceDurationSec: 5,
+        trimInSec: 0,
+        trimOutSec: 0,
+        speed: 1,
+        focalPanRatio: 0.5,
+        originalVolume: 0.7,
+        keepOriginalDialogue: false,
+        narrationText: 'Prueba de recuperacion automatica.',
+        narrationAudioFile: corruptTtsPath,
+        narrationDurationSec: 4,
+        subtitleText: 'Prueba de recuperacion automatica.',
+      },
+      project: baseProject,
+      workDir,
+      outputPath: overshootOutPath,
+    });
+    expect(overshootRes.ok).toBe(true);
+    expect(overshootRes.spec?.width).toBe(1280);
+    expect(overshootRes.spec?.height).toBe(720);
+    expect(overshootRes.spec?.hasAudio).toBe(true);
+    expect(overshootRes.durationSec).toBeGreaterThanOrEqual(2);
+
+    // 4. Disguised-PNG HLS segment timeline (with non-zero PTS via hlsTimeline) renders valid MP4
+    let hlsSrv: http.Server | null = null;
+    try {
+      hlsSrv = http.createServer((req, res) => {
+        if (req.url === '/seg0.ts') {
+          res.writeHead(200, { 'Content-Type': 'image/png' });
+          res.end(disguisedTsBuf);
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      await new Promise<void>((resolve) => hlsSrv!.listen(0, '127.0.0.1', () => resolve()));
+      const hlsPort = (hlsSrv.address() as { port: number }).port;
+      const hlsBase = `http://127.0.0.1:${hlsPort}`;
+      const hlsOutPath = path.join(workDir, 'hls_disguised_ok.mp4');
+      const hlsRes = await renderCineStudioSceneClip({
+        sourceUrl: `${hlsBase}/playlist.m3u8`,
+        headersArgs: [],
+        hlsTimeline: {
+          playlistUrl: `${hlsBase}/playlist.m3u8`,
+          totalDurationSec: 5,
+          headers: {},
+          segments: [{ url: `${hlsBase}/seg0.ts`, startSec: 0, durationSec: 5 }],
+        },
+        scene: {
+          id: 'scene_hls_png',
+          partIndex: 0,
+          actTitle: 'Inicio y Detonante',
+          sourceStartSec: 12,
+          sourceDurationSec: 4,
+          trimInSec: 0,
+          trimOutSec: 0,
+          speed: 1,
+          focalPanRatio: 0.5,
+          originalVolume: 0.8,
+          keepOriginalDialogue: true,
+          narrationText: '',
+          subtitleText: 'Escena HLS',
+        },
+        project: { ...baseProject, narrationEnabled: false },
+        workDir,
+        outputPath: hlsOutPath,
+      });
+      expect(hlsRes.ok).toBe(true);
+      expect(hlsRes.spec?.width).toBe(1280);
+      expect(hlsRes.spec?.hasAudio).toBe(true);
+    } finally {
+      if (hlsSrv) {
+        hlsSrv.closeAllConnections?.();
+        await new Promise<void>((resolve) => hlsSrv!.close(() => resolve()));
+      }
+    }
+
+    // 5. resolveWorkingSourceCandidate skips URLs in excludeUrls during mirror failover
+    const directUrl = 'https://example.invalid/broken-mirror.m3u8';
+    const excludedRes = await resolveWorkingSourceCandidate({
+      project: {
+        id: 'proj_exclude_test',
+        title: 'NonExistentMovie_NoMirror_XYZ',
+        year: '2099',
+        preferLang: 'ES',
+        directUrl,
+      },
+      forceAllMirrors: true,
+      excludeUrls: new Set([directUrl]),
+    });
+    expect(excludedRes.candidate?.streamUrl).not.toBe(directUrl);
+  }, 60_000);
+
+  it('enforces >=54s per TikTok part, renders interleaved movie+guided voice with adelay/sidechain, and invalidates TTS on voice or text edit', async () => {
+    // Analyze a viral factory project with interleaved_hybrid mode
+    const proj = await analyzeAndCreateCineStudioProject(
+      {
+        title: 'Intouchables Viral Test',
+        year: '2011',
+        preferLang: 'ES',
+        partCount: 4,
+        targetDurationMin: 6,
+        aspectRatio: '9:16',
+        resolution: '576p',
+        viralFactoryMode: true,
+        viralAudioMode: 'interleaved_hybrid',
+        interleaveLeadInSec: 2.2,
+        narrationEnabled: true,
+        spoilerFree: true,
+        runtimeMin: 112,
+      },
+      { internalLocalFilePath: movieFixturePath }
+    );
+    createdProjectIds.push(proj.id);
+
+    // 3 scenes per part -> 12 scenes total; each part must have >= 54s planned
+    expect(proj.scenes.length).toBe(12);
+    expect(proj.viralAudioMode).toBe('interleaved_hybrid');
+    const hasOriginalOnlyScene = proj.scenes.some((s) => s.keepOriginalDialogue);
+    const hasInterleavedScene = proj.scenes.some(
+      (s) => !s.keepOriginalDialogue && (s.narrationDelaySec ?? 0) >= 2.0
+    );
+    expect(hasOriginalOnlyScene).toBe(true);
+    expect(hasInterleavedScene).toBe(true);
+
+    // Every viral part should target ~54-80s (never tiny 15s clips)
+    const targetPart0Sec = proj.scenes
+      .filter((s) => s.partIndex === 0)
+      .reduce((acc, s) => acc + s.sourceDurationSec, 0);
+    expect(targetPart0Sec).toBeGreaterThanOrEqual(54);
+
+    // Create a local WAV voice clip and verify FFmpeg interleaved adelay + sidechaincompress renders cleanly
+    const workDir = path.join(os.tmpdir(), `cinestudio_interleaved_${Date.now()}`);
+    fs.mkdirSync(workDir, { recursive: true });
+    const wavPath = path.join(workDir, 'guided_voice.wav');
+    await execPromise(FFMPEG_BIN, [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=520:duration=2.0',
+      '-ar',
+      '44100',
+      '-ac',
+      '2',
+      wavPath,
+    ]);
+
+    const interleavedOut = path.join(workDir, 'interleaved_scene.mp4');
+    const interleavedScene = {
+      ...proj.scenes.find((s) => !s.keepOriginalDialogue)!,
+      sourceStartSec: 2,
+      sourceDurationSec: 7,
+      narrationAudioFile: wavPath,
+      narrationDurationSec: 2.0,
+      narrationDelaySec: 2.2,
+      originalVolume: 0.96,
+    };
+    const renderRes = await renderCineStudioSceneClip({
+      sourceUrl: movieFixturePath,
+      headersArgs: [],
+      hlsTimeline: null,
+      scene: interleavedScene,
+      project: proj,
+      workDir,
+      outputPath: interleavedOut,
+    });
+    expect(renderRes.ok).toBe(true);
+    expect(renderRes.spec?.width).toBe(576);
+    expect(renderRes.spec?.height).toBe(1024);
+    expect(renderRes.spec?.hasAudio).toBe(true);
+    expect(renderRes.durationSec).toBeGreaterThanOrEqual(6.5);
+
+    // Changing voiceId or narrationText via PATCH must invalidate stale narrationAudioFile
+    const dir = getCineStudioProjectDir(proj.id);
+    const dummyAudio = path.join(dir, 'tts_dummy_old.wav');
+    await fs.promises.copyFile(wavPath, dummyAudio);
+    const narratedScene = proj.scenes.find((s) => !s.keepOriginalDialogue)!;
+    narratedScene.narrationAudioFile = dummyAudio;
+    narratedScene.narrationAudioUrl = `/api/cinestudio/projects/${proj.id}/files/tts_dummy_old.wav`;
+
+    const updatedVoice = await patchCineStudioProject(proj.id, {
+      voiceId: 'es-MX-JorgeNeural',
+      narrationEnabled: false,
+    });
+    const afterVoiceScene = updatedVoice!.scenes.find((s) => s.id === narratedScene.id)!;
+    expect(afterVoiceScene.narrationAudioFile).toBeUndefined();
+  }, 60_000);
+
+  it('invalidates scene preview cache on subtitle edit and resyncs partSocialCopy when partCount changes', async () => {
+    const proj = await analyzeAndCreateCineStudioProject(
+      {
+        title: 'Preview Cache Sync Test',
+        preferLang: 'ES',
+        partCount: 5,
+        targetDurationMin: 5,
+        aspectRatio: '9:16',
+        resolution: '576p',
+        viralFactoryMode: true,
+        viralAudioMode: 'original_only',
+        narrationEnabled: false,
+        spoilerFree: true,
+        runtimeMin: 95,
+      },
+      { internalLocalFilePath: movieFixturePath }
+    );
+    createdProjectIds.push(proj.id);
+
+    expect(proj.outputs.partSocialCopy?.length).toBe(5);
+    const firstScene = proj.scenes[0];
+    const previewBefore = await generateScenePreviewClip(proj.id, firstScene.id);
+    expect(previewBefore?.filePath).toBeTruthy();
+
+    // Edit subtitleText and verify preview generates a fresh hash (never serves stale cached MP4)
+    const editedScenes = proj.scenes.map((sc, idx) =>
+      idx === 0 ? { ...sc, subtitleText: 'Nuevo texto de prueba actualizado' } : sc
+    );
+    await patchCineStudioProject(proj.id, { scenes: editedScenes });
+    const previewAfter = await generateScenePreviewClip(proj.id, firstScene.id);
+    expect(previewAfter?.filePath).toBeTruthy();
+    expect(previewAfter!.fileName).not.toBe(previewBefore!.fileName);
+
+    // Changing partCount from 5 -> 3 must resync partSocialCopy and clamp all scenes to 0..2
+    const resized = await patchCineStudioProject(proj.id, { partCount: 3 });
+    expect(resized!.partCount).toBe(3);
+    expect(resized!.outputs.partSocialCopy?.length).toBe(3);
+    expect(resized!.outputs.partSocialCopy![0].tiktokHook).toContain('PARTE 1/3');
+    expect(resized!.outputs.partSocialCopy![2].tiktokHook).toContain('PARTE FINAL 3/3');
+    expect(resized!.scenes.every((s) => s.partIndex >= 0 && s.partIndex <= 2)).toBe(true);
+  }, 60_000);
 });

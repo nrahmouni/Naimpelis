@@ -947,10 +947,11 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
         return;
       }
       if (preData && preData.success === false && (preData.code === 'slate_waiting' || preData.code === 'no_working_stream' || isVisualProtectedChannel)) {
-        showStandbyError(
-          ch.name,
-          preData.error || 'Ninguna señal disponible en directo en este momento (cartel de espera o enlace caído).'
-        );
+        if (ch.channels && ch.channels.length > 1 && idx + 1 < ch.channels.length) {
+          playTdtChannelOnTv(ch, idx + 1, true);
+          return;
+        }
+        fallbackExtractSingleTrack();
         return;
       }
       fallbackExtractSingleTrack();

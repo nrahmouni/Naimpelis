@@ -96,7 +96,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'riffantv-studio-v3',
+          cacheId: 'riffantv-studio-v5',
           importScripts: ['/sw-push.js'],
           skipWaiting: true,
           clientsClaim: true,
@@ -110,7 +110,6 @@ export default defineConfig(() => {
             'assets/vendor-tanstack-*.js',
             'assets/vendor-state-*.js',
             'assets/vendor-icons-*.js',
-            'assets/feature-sports-*.js',
             'pwa-*.png',
             'favicon*.png',
             'favicon.ico',
@@ -131,8 +130,6 @@ export default defineConfig(() => {
             '**/*vendor-pixi*',
             '**/*vendor-zip*',
             '**/*threeProHelpers*',
-            '**/*feature-games*',
-            '**/*feature-admin*',
           ],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
@@ -163,12 +160,13 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /^\/api\/(?:sports|catalog)\/football-board(\?.*)?$/i,
-              handler: 'StaleWhileRevalidate',
+              handler: 'NetworkFirst',
               options: {
-                cacheName: 'football-board-swr-cache',
+                cacheName: 'football-board-nf-v5-cache',
+                networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 24,
-                  maxAgeSeconds: 60 * 10,
+                  maxAgeSeconds: 120,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -177,12 +175,13 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /^\/api\/catalog\/(?:tdt|movies|series|anime|catala|providers\/featured)(\?.*)?$/i,
-              handler: 'StaleWhileRevalidate',
+              handler: 'NetworkFirst',
               options: {
-                cacheName: 'riffan-catalog-swr-cache',
+                cacheName: 'riffan-catalog-nf-v5-cache',
+                networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 40,
-                  maxAgeSeconds: 60 * 15,
+                  maxAgeSeconds: 120,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -294,7 +293,7 @@ export default defineConfig(() => {
         resolveDependencies: (_filename, deps) =>
           deps.filter(
             (dep) =>
-              !/(vendor-pixi|vendor-three|threeProHelpers|draco_decoder|feature-games|feature-admin)/i.test(
+              !/(vendor-pixi|vendor-three|threeProHelpers|draco_decoder)/i.test(
                 dep
               )
           ),
@@ -303,7 +302,11 @@ export default defineConfig(() => {
         treeshake: true,
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
               return 'vendor-react';
             }
             if (id.includes('node_modules/@tanstack/')) {
@@ -342,31 +345,6 @@ export default defineConfig(() => {
               id.includes('node_modules/canvas-confetti/')
             ) {
               return 'vendor-state';
-            }
-            if (id.includes('/src/components/kids/') || id.includes('/src/store/useKidsStore')) {
-              return 'feature-kids';
-            }
-            if (id.includes('/src/components/music/') || id.includes('/src/store/useMusicStore')) {
-              return 'feature-music';
-            }
-            if (
-              id.includes('/src/components/liveMatch/') ||
-              id.includes('/src/components/LiveMatchCenter') ||
-              id.includes('/src/components/sports/') ||
-              id.includes('FootballWorldView')
-            ) {
-              return 'feature-sports';
-            }
-            if (
-              id.includes('/src/components/GamesHubSection') ||
-              id.includes('/src/components/games/GamesHubLobby') ||
-              id.includes('/src/components/games/GameSwitcherModal') ||
-              id.includes('/src/components/games/useGamesHubController')
-            ) {
-              return 'feature-games';
-            }
-            if (id.includes('/src/components/admin/')) {
-              return 'feature-admin';
             }
           },
         },

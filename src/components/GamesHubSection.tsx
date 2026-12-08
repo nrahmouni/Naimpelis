@@ -213,6 +213,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
       !isBlackjack &&
       selectedGame !== 'pingpong' &&
       selectedGame !== 'soccerpong' &&
+      selectedGame !== 'motiontv' &&
       selectedGame !== 'gyrohockey' &&
       selectedGame !== 'gyrospace' &&
       selectedGame !== 'gyrobowling' &&

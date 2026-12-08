@@ -5,7 +5,7 @@ import path from 'path';
 import express from 'express';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
-import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
+import { createSlidingWindowRateLimiter, asyncHandler } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
@@ -147,6 +147,13 @@ function streamMp4WithByteRanges(
     res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
     res.setHeader('Content-Length', String(chunkSize));
     const stream = fs.createReadStream(filePath, { start, end });
+    req.on('close', () => {
+      try {
+        stream.destroy();
+      } catch {
+        // ignore
+      }
+    });
     stream.on('error', () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -156,6 +163,13 @@ function streamMp4WithByteRanges(
 
   res.setHeader('Content-Length', String(totalSize));
   const stream = fs.createReadStream(filePath);
+  req.on('close', () => {
+    try {
+      stream.destroy();
+    } catch {
+      // ignore
+    }
+  });
   stream.on('error', () => {
     if (!res.headersSent) res.status(500).end();
   });
@@ -1243,106 +1257,130 @@ export function registerClipsRoutes(app: express.Application): void {
     }
   });
 
-  app.get('/api/clips/movie-recap', async (_req, res) => {
-    const jobs = await listMovieRecapJobs();
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ success: true, jobs });
-  });
+  app.get(
+    '/api/clips/movie-recap',
+    asyncHandler(async (_req, res) => {
+      const jobs = await listMovieRecapJobs();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, jobs });
+    })
+  );
 
-  app.get('/api/clips/movie-recap/:jobId', async (req, res) => {
-    const job = await getMovieRecapJob(String(req.params.jobId || '').trim());
-    if (!job) {
-      res.status(404).json({ success: false, error: 'Movie recap job not found' });
-      return;
-    }
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ success: true, job });
-  });
-
-  app.get('/api/clips/movie-recap/:jobId/stream', async (req, res) => {
-    const jobId = String(req.params.jobId || '').trim();
-    const initial = await getMovieRecapJob(jobId);
-    if (!initial) {
-      res.status(404).json({ success: false, error: 'Movie recap job not found' });
-      return;
-    }
-
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.flushHeaders?.();
-
-    const sendEvent = (jobSnapshot: unknown) => {
-      if (res.writableEnded) return;
-      res.write(`data: ${JSON.stringify(jobSnapshot)}\n\n`);
-    };
-
-    sendEvent(initial);
-
-    const unsubscribe = subscribeMovieRecapUpdates(jobId, (updatedJob) => {
-      sendEvent(updatedJob);
-    });
-
-    const heartbeat = setInterval(() => {
-      if (!res.writableEnded) {
-        res.write(': keepalive\n\n');
+  app.get(
+    '/api/clips/movie-recap/:jobId',
+    asyncHandler(async (req, res) => {
+      const job = await getMovieRecapJob(String(req.params.jobId || '').trim());
+      if (!job) {
+        res.status(404).json({ success: false, error: 'Movie recap job not found' });
+        return;
       }
-    }, 15_000);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, job });
+    })
+  );
 
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      unsubscribe();
-      if (!res.writableEnded) res.end();
-    });
-  });
+  app.get(
+    '/api/clips/movie-recap/:jobId/stream',
+    asyncHandler(async (req, res) => {
+      const jobId = String(req.params.jobId || '').trim();
+      const initial = await getMovieRecapJob(jobId);
+      if (!initial) {
+        res.status(404).json({ success: false, error: 'Movie recap job not found' });
+        return;
+      }
 
-  app.post('/api/clips/movie-recap/:jobId/cancel', async (req, res) => {
-    const jobId = String(req.params.jobId || '').trim();
-    const job = await cancelMovieRecapJob(jobId);
-    if (!job) {
-      res.status(404).json({ success: false, error: 'Movie recap job not found' });
-      return;
-    }
-    res.json({ success: true, job });
-  });
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
 
-  app.post('/api/clips/movie-recap/:jobId/parts/:partKey/retry', async (req, res) => {
-    const jobId = String(req.params.jobId || '').trim();
-    const partKey = String(req.params.partKey || '').trim();
-    const job = await retryMovieRecapPart(jobId, partKey);
-    if (!job) {
-      res.status(404).json({ success: false, error: 'Movie recap job or part not found' });
-      return;
-    }
-    res.json({ success: true, job });
-  });
+      const sendEvent = (jobSnapshot: unknown) => {
+        if (res.writableEnded) return;
+        res.write(`data: ${JSON.stringify(jobSnapshot)}\n\n`);
+      };
 
-  app.get('/api/clips/movie-recap/:jobId/video/:partKey', async (req, res) => {
-    const found = await getMovieRecapFile(
-      String(req.params.jobId || '').trim(),
-      String(req.params.partKey || '').trim()
-    );
-    if (!found) {
-      res.status(404).json({ ok: false, error: 'Movie recap video part not found' });
-      return;
-    }
-    streamMp4WithByteRanges(found.filePath, found.fileName, req, res);
-  });
+      sendEvent(initial);
 
-  app.get('/api/clips/movie-recap/:jobId/poster.jpg', async (req, res) => {
-    const found = await getMovieRecapFile(String(req.params.jobId || '').trim(), 'poster.jpg');
-    if (!found) {
-      res.status(404).json({ ok: false, error: 'Poster not found' });
-      return;
-    }
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.sendFile(found.filePath);
-  });
+      const unsubscribe = subscribeMovieRecapUpdates(jobId, (updatedJob) => {
+        sendEvent(updatedJob);
+      });
 
-  app.delete('/api/clips/movie-recap/:jobId', async (req, res) => {
-    const deleted = await deleteMovieRecapJob(String(req.params.jobId || '').trim());
-    res.json({ success: deleted });
-  });
+      const heartbeat = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(': keepalive\n\n');
+        }
+      }, 15_000);
+
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+        if (!res.writableEnded) res.end();
+      });
+    })
+  );
+
+  app.post(
+    '/api/clips/movie-recap/:jobId/cancel',
+    asyncHandler(async (req, res) => {
+      const jobId = String(req.params.jobId || '').trim();
+      const job = await cancelMovieRecapJob(jobId);
+      if (!job) {
+        res.status(404).json({ success: false, error: 'Movie recap job not found' });
+        return;
+      }
+      res.json({ success: true, job });
+    })
+  );
+
+  app.post(
+    '/api/clips/movie-recap/:jobId/parts/:partKey/retry',
+    asyncHandler(async (req, res) => {
+      const jobId = String(req.params.jobId || '').trim();
+      const partKey = String(req.params.partKey || '').trim();
+      const job = await retryMovieRecapPart(jobId, partKey);
+      if (!job) {
+        res.status(404).json({ success: false, error: 'Movie recap job or part not found' });
+        return;
+      }
+      res.json({ success: true, job });
+    })
+  );
+
+  app.get(
+    '/api/clips/movie-recap/:jobId/video/:partKey',
+    asyncHandler(async (req, res) => {
+      const found = await getMovieRecapFile(
+        String(req.params.jobId || '').trim(),
+        String(req.params.partKey || '').trim()
+      );
+      if (!found) {
+        res.status(404).json({ ok: false, error: 'Movie recap video part not found' });
+        return;
+      }
+      streamMp4WithByteRanges(found.filePath, found.fileName, req, res);
+    })
+  );
+
+  app.get(
+    '/api/clips/movie-recap/:jobId/poster.jpg',
+    asyncHandler(async (req, res) => {
+      const found = await getMovieRecapFile(String(req.params.jobId || '').trim(), 'poster.jpg');
+      if (!found) {
+        res.status(404).json({ ok: false, error: 'Poster not found' });
+        return;
+      }
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.sendFile(found.filePath);
+    })
+  );
+
+  app.delete(
+    '/api/clips/movie-recap/:jobId',
+    asyncHandler(async (req, res) => {
+      const deleted = await deleteMovieRecapJob(String(req.params.jobId || '').trim());
+      res.json({ success: deleted });
+    })
+  );
 }

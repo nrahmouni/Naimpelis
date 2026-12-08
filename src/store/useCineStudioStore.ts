@@ -15,6 +15,7 @@ interface CineStudioState {
   copilotLoading: boolean;
   ttsLoadingSceneId: string | null;
   savingPatch: boolean;
+  hasUnrenderedChanges: boolean;
   error: string | null;
   copilotSummary: string | null;
   historyPast: CineStudioProject[];
@@ -73,6 +74,12 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         activeProject: state.activeProject?.id === project.id || !state.activeProject ? project : state.activeProject,
         selectedSceneId: currentSceneValid ? state.selectedSceneId : project.scenes[0]?.id || null,
         analyzing: state.activeProject?.id === project.id ? stillAnalyzing : state.analyzing,
+        hasUnrenderedChanges:
+          state.activeProject?.id === project.id &&
+          (project.status === 'rendering' ||
+            (state.activeProject.status === 'rendering' && project.status === 'completed'))
+            ? false
+            : state.hasUnrenderedChanges,
         error:
           state.activeProject?.id === project.id && project.status === 'failed'
             ? project.error || 'No se pudo analizar la película'
@@ -167,6 +174,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     copilotLoading: false,
     ttsLoadingSceneId: null,
     savingPatch: false,
+    hasUnrenderedChanges: false,
     error: null,
     copilotSummary: null,
     historyPast: [],
@@ -205,7 +213,13 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
 
     selectProject: async (projectId) => {
       stopProjectStream();
-      set({ historyPast: [], historyFuture: [], error: null, copilotSummary: null });
+      set({
+        historyPast: [],
+        historyFuture: [],
+        hasUnrenderedChanges: false,
+        error: null,
+        copilotSummary: null,
+      });
       const local = get().projects.find((p) => p.id === projectId);
       if (local) {
         set({
@@ -220,7 +234,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           if (json.project) {
             applyProjectState(json.project);
             if (json.project.status === 'rendering' || json.project.status === 'analyzing') {
-              subscribeStream(json.project.id);
+              subscribeStream(json.project.id, json.project.status === 'analyzing');
             }
           }
         }
@@ -231,7 +245,14 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
 
     analyzeMovie: async (input) => {
       stopProjectStream();
-      set({ analyzing: true, error: null, copilotSummary: null, historyPast: [], historyFuture: [] });
+      set({
+        analyzing: true,
+        hasUnrenderedChanges: false,
+        error: null,
+        copilotSummary: null,
+        historyPast: [],
+        historyFuture: [],
+      });
       try {
         const res = await fetch('/api/cinestudio/projects/analyze', {
           method: 'POST',
@@ -277,6 +298,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       set((state) => ({
         activeProject: next,
         projects: state.projects.map((p) => (p.id === next.id ? next : p)),
+        hasUnrenderedChanges: state.hasUnrenderedChanges || curr.status === 'completed',
         historyPast: pushUndo ? [...state.historyPast.slice(-24), curr] : state.historyPast,
         historyFuture: pushUndo ? [] : state.historyFuture,
       }));
@@ -290,6 +312,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       set({
         activeProject: previous,
         projects: get().projects.map((p) => (p.id === previous.id ? previous : p)),
+        hasUnrenderedChanges: get().hasUnrenderedChanges || activeProject.status === 'completed',
         historyPast: historyPast.slice(0, -1),
         historyFuture: [activeProject, ...historyFuture.slice(0, 24)],
       });
@@ -303,6 +326,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       set({
         activeProject: next,
         projects: get().projects.map((p) => (p.id === next.id ? next : p)),
+        hasUnrenderedChanges: get().hasUnrenderedChanges || activeProject.status === 'completed',
         historyPast: [...historyPast.slice(-24), activeProject],
         historyFuture: historyFuture.slice(1),
       });
@@ -319,7 +343,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           ? {
               ...sc,
               sourceStartSec: cand.startSec,
-              sourceDurationSec: cand.durationSec,
+              sourceDurationSec: Math.max(sc.sourceDurationSec, cand.durationSec),
               focalPanRatio: cand.focalPanRatio,
               thumbnailDataUrl: cand.thumbnailDataUrl || sc.thumbnailDataUrl,
               audioPeakScore: cand.audioPeakScore,
@@ -425,6 +449,9 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           return false;
         }
         applyProjectState(json.project);
+        if (proj.status === 'completed') {
+          set({ hasUnrenderedChanges: true });
+        }
         return true;
       } finally {
         set({ ttsLoadingSceneId: null });
@@ -456,7 +483,11 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           return null;
         }
         applyProjectState(json.project);
-        set({ copilotLoading: false, copilotSummary: json.summary || 'Edición aplicada' });
+        set({
+          copilotLoading: false,
+          copilotSummary: json.summary || 'Edición aplicada',
+          hasUnrenderedChanges: get().hasUnrenderedChanges || proj.status === 'completed',
+        });
         return json.summary || null;
       } catch (err) {
         set({ copilotLoading: false, error: (err as Error)?.message || 'Error en Copiloto IA' });

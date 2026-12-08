@@ -32,6 +32,7 @@ export type ClipboxTabKey =
   | 'series'
   | 'futbol'
   | 'music'
+  | 'juegos'
   | 'servidores'
   | 'mi_lista';
 
@@ -47,6 +48,7 @@ export function resolveActiveClipboxTab(params: {
     return 'futbol';
   }
   if (activeWorld === 'music') return 'music';
+  if (activeWorld === 'juegos') return 'juegos';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'cine') {
     if (showWatchlistOnly) return 'mi_lista';
@@ -105,6 +107,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
     { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }) },
     { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
     { id: 'music', label: 'Riffan Music' },
+    { id: 'juegos', label: pickLang(lang, { es: 'Juegos AR', ca: 'Jocs AR', en: 'AR Games' }) },
     { id: 'servidores', label: pickLang(lang, { es: 'Servidores', ca: 'Servidors', en: 'Servers' }) },
   ];
 
@@ -324,6 +327,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }), Icon: Tv },
     { id: 'futbol', label: pickLang(lang, { es: 'Fútbol y Deportes', ca: 'Futbol i Esports', en: 'Football' }), Icon: Trophy },
     { id: 'music', label: 'Riffan Music', Icon: Music },
+    { id: 'juegos', label: pickLang(lang, { es: 'Juegos y Cámara AR', ca: 'Jocs i Càmera AR', en: 'Games & AR Cam' }), Icon: Gamepad2 },
     { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },
   ];
 

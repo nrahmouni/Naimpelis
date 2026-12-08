@@ -301,6 +301,10 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
 
     syncCanvasBackingSize();
 
+    let activeDrawCount = 0;
+    let verifiedNonBlackTexture = false;
+    const probePixels = new Uint8Array(16 * 4);
+
     const drawFrame = () => {
       if (disposed) return;
       const vid = videoRef.current;
@@ -367,10 +371,40 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      if (!markedReady) {
-        markedReady = true;
-        setHasRenderedFrame(true);
-        latestPropsRef.current.onEngineReady();
+      if (!verifiedNonBlackTexture && !vid.paused && vid.currentTime > 0.15) {
+        activeDrawCount += 1;
+        if (activeDrawCount === 2 || activeDrawCount === 12 || activeDrawCount === 24) {
+          try {
+            const cx = Math.max(0, Math.floor(canvas.width / 2) - 2);
+            const cy = Math.max(0, Math.floor(canvas.height / 2) - 2);
+            gl.readPixels(cx, cy, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, probePixels);
+            let lumaSum = 0;
+            for (let i = 0; i < probePixels.length; i += 4) {
+              lumaSum += probePixels[i] + probePixels[i + 1] + probePixels[i + 2];
+            }
+            if (lumaSum > 24) {
+              verifiedNonBlackTexture = true;
+            } else if (activeDrawCount >= 24) {
+              disposed = true;
+              setHasRenderedFrame(false);
+              latestPropsRef.current.onEngineFallback('cors_tainted');
+              return;
+            }
+          } catch {
+            disposed = true;
+            setHasRenderedFrame(false);
+            latestPropsRef.current.onEngineFallback('cors_tainted');
+            return;
+          }
+        }
+      }
+
+      if (!markedReady && (verifiedNonBlackTexture || vid.paused || vid.currentTime <= 0.15)) {
+        if (verifiedNonBlackTexture || activeDrawCount === 0) {
+          markedReady = true;
+          setHasRenderedFrame(true);
+          latestPropsRef.current.onEngineReady();
+        }
       }
     };
 

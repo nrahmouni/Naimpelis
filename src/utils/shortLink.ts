@@ -63,6 +63,8 @@ export function parseRoomFromWindow(): {
   controllerPairCode?: string;
   isCastPage?: boolean;
   castPairCode?: string;
+  isMotionCamPage?: boolean;
+  motionCamPairCode?: string;
   isAuthBridgePage?: boolean;
   authBridgeSessionId?: string;
   gameType?: string;
@@ -80,6 +82,7 @@ export function parseRoomFromWindow(): {
       isWebOsPage: false,
       isControllerPage: false,
       isCastPage: false,
+      isMotionCamPage: false,
       isAuthBridgePage: false,
       routeTarget: { kind: 'home' },
       isDedicatedEntry: false,
@@ -191,6 +194,23 @@ export function parseRoomFromWindow(): {
         isControllerPage: false,
         isCastPage: true,
         castPairCode: target.castCode || '',
+        isMotionCamPage: false,
+        routeTarget: target,
+        isDedicatedEntry: false,
+      };
+    }
+    if (target.systemType === 'motioncam') {
+      return {
+        roomId: target.roomId || '',
+        isTvMode: false,
+        isTvPairLobby: false,
+        isAdsPage: false,
+        isAdminPage: false,
+        isSamsungPage: false,
+        isControllerPage: false,
+        isCastPage: false,
+        isMotionCamPage: true,
+        motionCamPairCode: target.motionCode || '',
         routeTarget: target,
         isDedicatedEntry: false,
       };

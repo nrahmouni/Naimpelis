@@ -182,9 +182,11 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             movies={movies}
             series={series}
             liveMatches={liveMatches}
+            nowMs={nowMs}
             onPlayMovie={(m) => onOpenMovieDetails(m)}
             onOpenSeries={(s) => onOpenSeriesPage(s)}
-            onPlayMatch={(m) => onPlayMatch(m, 0)}
+            onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
+            onOpenSpecialMatch={() => handleWorldNavigate('especial')}
           />
         )}
 

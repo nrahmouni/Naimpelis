@@ -1,4 +1,5 @@
 import {
+  areFootballFixtureCategoriesCompatible,
   doFootballTeamNamesMatch,
   getMadridDateKey,
   normalizeFootballToken,
@@ -14,6 +15,29 @@ export interface LiveScoreFixtureHit {
   awayScore: string;
   statusState: 'live' | 'upcoming' | 'finished';
   statusLabel: string;
+  kickoffMs?: number;
+}
+
+export interface FixtureMatchFilterOptions {
+  kickoffMs?: number;
+  competitionContext?: string;
+  nowMs?: number;
+}
+
+const MAX_FEED_KICKOFF_DRIFT_MS = 2.5 * 60 * 60 * 1000;
+const FUTURE_LIVE_BLOCK_WINDOW_MS = 20 * 60 * 1000;
+
+export function parseLiveScoreEsdToMs(esdRaw: unknown): number {
+  const s = String(esdRaw || '').replace(/\D/g, '');
+  if (s.length < 14) return 0;
+  const year = Number(s.slice(0, 4));
+  const month = Number(s.slice(4, 6)) - 1;
+  const day = Number(s.slice(6, 8));
+  const hour = Number(s.slice(8, 10));
+  const minute = Number(s.slice(10, 12));
+  const second = Number(s.slice(12, 14));
+  const ms = Date.UTC(year, month, day, hour, minute, second);
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }
 
 export interface EspnGlobalFixtureHit {
@@ -162,6 +186,7 @@ export async function fetchLiveScoreLiveIndex(maxAgeMs = 12_000): Promise<LiveSc
           );
           const homeScore = statusState === 'upcoming' ? '-' : String(ev?.Tr1 ?? '0');
           const awayScore = statusState === 'upcoming' ? '-' : String(ev?.Tr2 ?? '0');
+          const kickoffMs = parseLiveScoreEsdToMs(ev?.Esd);
           out.push({
             source: 'livescore',
             liveScoreId: String(ev?.Eid || ''),
@@ -172,6 +197,7 @@ export async function fetchLiveScoreLiveIndex(maxAgeMs = 12_000): Promise<LiveSc
             awayScore,
             statusState,
             statusLabel,
+            kickoffMs: kickoffMs || undefined,
           });
         }
       }
@@ -192,17 +218,45 @@ export async function fetchLiveScoreLiveIndex(maxAgeMs = 12_000): Promise<LiveSc
 export function findLiveScoreMatchInPool(
   items: LiveScoreFixtureHit[],
   homeTeam?: string,
-  awayTeam?: string
+  awayTeam?: string,
+  opts?: FixtureMatchFilterOptions
 ): LiveScoreFixtureHit | null {
   if (!homeTeam || !awayTeam || !items.length) return null;
+  const targetKickoffMs = Number(opts?.kickoffMs || 0);
+  const nowMs = opts?.nowMs ?? Date.now();
+  const targetContext = `${opts?.competitionContext || ''} ${homeTeam} ${awayTeam}`;
+
+  const isCompatibleCandidate = (it: LiveScoreFixtureHit) => {
+    const candidateContext = `${it.tournamentName || ''} ${it.homeTeam} ${it.awayTeam}`;
+    if (!areFootballFixtureCategoriesCompatible(targetContext, candidateContext)) {
+      return false;
+    }
+    const candKickoffMs = Number(it.kickoffMs || 0);
+    if (targetKickoffMs > 0 && candKickoffMs > 0) {
+      if (Math.abs(targetKickoffMs - candKickoffMs) > MAX_FEED_KICKOFF_DRIFT_MS) {
+        return false;
+      }
+    }
+    if (
+      targetKickoffMs > 0 &&
+      targetKickoffMs - nowMs > FUTURE_LIVE_BLOCK_WINDOW_MS &&
+      (it.statusState === 'live' || it.statusState === 'finished')
+    ) {
+      return false;
+    }
+    return true;
+  };
+
   const match =
     items.find(
       (it) =>
+        isCompatibleCandidate(it) &&
         doesAmericaAliasMatch(homeTeam, it.homeTeam) &&
         doesAmericaAliasMatch(awayTeam, it.awayTeam)
     ) ||
     items.find(
       (it) =>
+        isCompatibleCandidate(it) &&
         doesAmericaAliasMatch(homeTeam, it.awayTeam) &&
         doesAmericaAliasMatch(awayTeam, it.homeTeam)
     );
@@ -213,11 +267,13 @@ export async function findMatchingLiveScoreFixture(params: {
   homeTeam?: string;
   awayTeam?: string;
   maxAgeMs?: number;
+  kickoffMs?: number;
+  competitionContext?: string;
 }): Promise<LiveScoreFixtureHit | null> {
-  const { homeTeam, awayTeam, maxAgeMs } = params;
+  const { homeTeam, awayTeam, maxAgeMs, kickoffMs, competitionContext } = params;
   if (!homeTeam || !awayTeam) return null;
   const items = await fetchLiveScoreLiveIndex(maxAgeMs);
-  return findLiveScoreMatchInPool(items, homeTeam, awayTeam);
+  return findLiveScoreMatchInPool(items, homeTeam, awayTeam, { kickoffMs, competitionContext });
 }
 
 function extractEspnLeagueSlugFromEvent(ev: any): string {
@@ -318,11 +374,25 @@ export async function fetchEspnGlobalDayIndex(dateKeyInput?: string): Promise<Es
 export function findEspnGlobalMatchInPool(
   items: EspnGlobalFixtureHit[],
   homeTeam?: string,
-  awayTeam?: string
+  awayTeam?: string,
+  opts?: FixtureMatchFilterOptions
 ): EspnGlobalFixtureHit | null {
   if (!homeTeam || !awayTeam || !items.length) return null;
+  const targetKickoffMs = Number(opts?.kickoffMs || 0);
+  const targetContext = `${opts?.competitionContext || ''} ${homeTeam} ${awayTeam}`;
   const candidates: EspnGlobalFixtureHit[] = [];
   for (const item of items) {
+    const candidateContext = `${item.leagueSlug || ''} ${item.tournamentName || ''} ${item.homeTeam} ${item.awayTeam}`;
+    if (!areFootballFixtureCategoriesCompatible(targetContext, candidateContext)) {
+      continue;
+    }
+    if (
+      targetKickoffMs > 0 &&
+      item.kickoffMs > 0 &&
+      Math.abs(targetKickoffMs - item.kickoffMs) > MAX_FEED_KICKOFF_DRIFT_MS
+    ) {
+      continue;
+    }
     const matchesDirect =
       doesAmericaAliasMatch(homeTeam, item.homeTeam) &&
       doesAmericaAliasMatch(awayTeam, item.awayTeam);

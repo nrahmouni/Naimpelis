@@ -120,6 +120,7 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
   }
 
   let cachedDistIndexHtml: string | null = null;
+  let cachedDistIndexMtimeMs = 0;
 
   if (fs.existsSync(distDir)) {
     app.use(
@@ -156,6 +157,29 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
     if (req.path === '/tv' || req.path === '/tv/') {
       return sendSmartTvReceiverHtml(res);
     }
+    // If a live browser tab requests an older hashed chunk `/assets/Foo-OLDHASH.js` right after a rebuild,
+    // transparently resolve the current `dist/assets/Foo-NEWHASH.js` if a single matching stem exists.
+    if (req.path.startsWith('/assets/')) {
+      const requestedBase = path.basename(req.path);
+      const hashMatch = requestedBase.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
+      if (hashMatch) {
+        const [, stem, ext] = hashMatch;
+        const assetsDir = path.join(distDir, 'assets');
+        try {
+          const files = await fs.promises.readdir(assetsDir);
+          const prefix = `${stem}-`;
+          const suffix = `.${ext}`;
+          const candidate = files.find((f) => f.startsWith(prefix) && f.endsWith(suffix));
+          if (candidate) {
+            const candidatePath = path.join(assetsDir, candidate);
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            return res.sendFile(candidatePath);
+          }
+        } catch {
+          // ignore fallback lookup errors
+        }
+      }
+    }
     if (
       req.path.startsWith('/assets/') ||
       req.path.startsWith('/src/') ||
@@ -174,8 +198,10 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
       const isMusicReq = isMusicAppPath(req.path);
       if (isMusicReq || shouldInjectDeepLinkOg(req.path)) {
         try {
-          if (cachedDistIndexHtml === null) {
+          const st = await fs.promises.stat(distIndex);
+          if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
             cachedDistIndexHtml = await fs.promises.readFile(distIndex, 'utf8');
+            cachedDistIndexMtimeMs = st.mtimeMs;
           }
           const ogMeta = shouldInjectDeepLinkOg(req.path)
             ? await resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin(req))

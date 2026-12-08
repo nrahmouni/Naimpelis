@@ -1,13 +1,21 @@
-import React from 'react';
-import { ArrowLeft, Film, Sparkles, Trophy, Tv, Youtube } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, Camera, Film, Sparkles, Trophy, Tv, Youtube } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { motionAudio } from '../games/motion/motionAudio';
 import {
   RiffanExitFullscreenIcon,
   RiffanFullscreenIcon,
   RiffanLiveIcon,
   RiffanWarningIcon,
 } from '../ui/RiffanIcons';
+
+const MotionTvArenaStage = lazyWithRetry(() =>
+  import('../games/motion/MotionTvArenaStage').then((m) => ({
+    default: m.MotionTvArenaStage,
+  }))
+);
 
 interface IdleStandbyStageProps {
   lang: AppLanguage;
@@ -35,6 +43,26 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
   onOpenCatalogSection,
 }) => {
   const t = UI_COPY[lang];
+  const [showTvMotionArena, setShowTvMotionArena] = useState(false);
+
+  if (isTvMode && showTvMotionArena) {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="fixed inset-0 z-[140] bg-[#05070E] flex items-center justify-center text-base font-bold text-cyan-300">
+            Iniciando Riffan Motion Arena AR...
+          </div>
+        }
+      >
+        <MotionTvArenaStage
+          lang={lang}
+          userName={roomDisplayName || 'Smart TV'}
+          tvMode
+          onClose={() => setShowTvMotionArena(false)}
+        />
+      </React.Suspense>
+    );
+  }
 
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center pt-14 sm:pt-8 pb-5 px-5 text-center bg-gradient-to-b from-[#0E1017] via-[var(--bg-obsidian)] to-[var(--bg-obsidian)] overflow-y-auto">
@@ -75,6 +103,26 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              motionAudio.unlock();
+              setShowTvMotionArena(true);
+            }}
+            className="min-h-[48px] px-5 rounded-full bg-cyan-400 hover:bg-cyan-300 text-[#04111A] text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-colors shadow-[0_8px_24px_rgba(34,211,238,0.28)]"
+          >
+            <Camera className="w-4 h-4" />
+            <span>
+              {pickLang(lang, {
+                es: 'Juegos Cámara AR (Motion Arena)',
+                ca: 'Jocs Càmera AR (Motion Arena)',
+                en: 'AR Camera Games (Motion Arena)',
+              })}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-tv-focusable="true"
             onClick={onToggleFullscreen}
             className="min-h-[46px] px-5 rounded-full rtv-cta-primary text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
           >
@@ -106,6 +154,7 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
           {onExitTvMode && (
             <button
               type="button"
+              data-tv-focusable="true"
               onClick={onExitTvMode}
               className="min-h-[46px] px-5 rounded-lg bg-[var(--bg-elevated)] hover:bg-white/[0.14] border border-white/15 text-xs sm:text-sm font-semibold text-zinc-200 flex items-center gap-2 cursor-pointer transition-colors"
             >

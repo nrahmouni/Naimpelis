@@ -14,6 +14,14 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Telediario, cine, entretenimiento, selección española y grandes eventos en directo',
     channels: [
       {
+        id: 'la1-ultra-fhd',
+        label: 'Ultra VIP · 1080p FHD (La 1)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/ultra-vip/720072.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'la1-ottera',
         label: 'Señal Oficial FHD 1080p (La 1)',
         lang: 'ES',
@@ -120,20 +128,20 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'El Hormiguero, Pasapalabra, Antena 3 Noticias y series estelares',
     channels: [
       {
-        id: 'a3-iptv-m3u',
-        label: 'Señal IPTV M3U (Antena 3 HD)',
-        lang: 'ES',
-        quality: '1080p FHD',
-        sourceUrl: '/api/iptv/live/tdt-antena3.m3u8',
-        resolverType: 'direct_hls',
-      },
-      {
         id: 'a3-ultra-fhd',
         label: 'Ultra VIP · 1080p FHD (Antena 3)',
         lang: 'ES',
         quality: '1080p FHD',
-        sourceUrl: '/api/providers/live/ultra-vip/646564.m3u8',
-        resolverType: 'direct_hls',
+        sourceUrl: '/api/providers/live/ultra-vip/274897.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'a3-vod4k-fhd',
+        label: 'VOD 4K · 1080p FHD (Antena 3)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/vod-4k/397605.m3u8',
+        resolverType: 'tdt_hls',
       },
       {
         id: 'a3-belix-hd',

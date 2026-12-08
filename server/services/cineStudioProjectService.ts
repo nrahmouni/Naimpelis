@@ -4,10 +4,12 @@ import os from 'os';
 import path from 'path';
 import type {
   AnalyzeCineStudioInput,
+  CineStudioAntiCopyrightConfig,
   CineStudioAspectRatio,
   CineStudioColorGrade,
   CineStudioMusicMood,
   CineStudioNarrativeStyle,
+  CineStudioPartBannerStyle,
   CineStudioProject,
   CineStudioReframeMode,
   CineStudioRenderedPartOutput,
@@ -15,6 +17,8 @@ import type {
   CineStudioSceneCandidate,
   CineStudioSceneClip,
   CineStudioSubtitlePreset,
+  CineStudioViralAudioMode,
+  CineStudioViralTemplate,
   CineStudioVoiceProvider,
 } from '../../shared/cineStudioTypes.ts';
 import { ENV } from '../config/env.ts';
@@ -28,11 +32,14 @@ import {
   type AssCueInput,
   buildAssSubtitleDocument,
   buildCineStudioZipBuffer,
+  createCineStudioZipStream,
   buildSrtDocument,
+  censorSubtitleForTikTok,
   chunkWordsForDynamicCaptions,
   computeFileSha256,
   concatNormalizedClipsWithMusicAndChapters,
   detectSceneBoundariesAndSampleFrames,
+  estimateWordTimestampsProportional,
   extractEmbeddedSubtitlesFromSource,
   generateAdaptiveMusicBed,
   generateThumbnailFromMp4,
@@ -76,7 +83,7 @@ export function isAllowedCineStudioFileKey(fileKey: string): boolean {
   const clean = String(fileKey || '').trim();
   if (!clean) return false;
   if (ALLOWLIST_EXACT_FILES.has(clean)) return true;
-  if (/^part-[1-5]\.mp4$/.test(clean)) return true;
+  if (/^part-[1-6]\.mp4$/.test(clean)) return true;
   if (/^tts_[a-zA-Z0-9_-]{1,64}\.(mp3|wav)$/.test(clean)) return true;
   return false;
 }
@@ -172,6 +179,7 @@ async function loadProjectsFromDiskOnce(): Promise<void> {
           parsed.status = 'ready';
           parsed.statusMessage = 'Listo para editar o exportar';
         }
+        reconcileProjectOutputsOnDisk(parsed);
         projectsMap.set(parsed.id, parsed);
       }
     } catch {
@@ -187,21 +195,56 @@ function defaultVoiceForLang(preferLang: string): string {
   return 'es-ES-AlvaroNeural';
 }
 
-function normalizePartCount(raw: unknown): 2 | 3 | 4 | 5 {
+function normalizePartCount(raw: unknown): 2 | 3 | 4 | 5 | 6 {
   const n = Number(raw);
-  if (n === 2 || n === 3 || n === 4 || n === 5) return n;
-  return 4;
+  if (n === 2 || n === 3 || n === 4 || n === 5 || n === 6) return n;
+  return 5;
 }
 
 function normalizeTargetDurationMin(raw: unknown): 1 | 2 | 3 | 4 | 5 | 6 | 10 {
   const n = Number(raw);
   if (n === 1 || n === 2 || n === 3 || n === 4 || n === 5 || n === 6 || n === 10) return n;
-  return 3;
+  return 6;
 }
 
 function normalizeAspectRatio(raw: unknown): CineStudioAspectRatio {
-  if (raw === '9:16' || raw === '1:1') return raw;
-  return '16:9';
+  if (raw === '16:9' || raw === '1:1' || raw === '9:16') return raw;
+  return '9:16';
+}
+
+function normalizePartBannerStyle(raw: unknown): CineStudioPartBannerStyle {
+  if (
+    raw === 'top_bar_part_badge' ||
+    raw === 'white_pov_header' ||
+    raw === 'center_bio_cta' ||
+    raw === 'floating_pill' ||
+    raw === 'none'
+  ) {
+    return raw;
+  }
+  return 'top_bar_part_badge';
+}
+
+function normalizeViralTemplate(raw: unknown): CineStudioViralTemplate {
+  if (
+    raw === 'part_series_original' ||
+    raw === 'pov_rhythm_edit' ||
+    raw === 'flash_1word_cliffhanger' ||
+    raw === 'sigma_bio_funnel' ||
+    raw === 'dreamfilm_cold_open'
+  ) {
+    return raw;
+  }
+  return 'part_series_original';
+}
+
+function normalizeAntiCopyrightConfig(raw: unknown): CineStudioAntiCopyrightConfig {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Partial<CineStudioAntiCopyrightConfig>;
+  return {
+    dynamicZoom: obj.dynamicZoom !== undefined ? Boolean(obj.dynamicZoom) : true,
+    subtleSpeedBoost: Boolean(obj.subtleSpeedBoost ?? false),
+    horizontalFlip: Boolean(obj.horizontalFlip ?? false),
+  };
 }
 
 function normalizeResolution(raw: unknown): CineStudioResolution {
@@ -219,7 +262,14 @@ function normalizeNarrativeStyle(raw: unknown): CineStudioNarrativeStyle {
   ) {
     return raw;
   }
-  return 'epic';
+  return 'viral_fast';
+}
+
+function normalizeViralAudioMode(raw: unknown): CineStudioViralAudioMode {
+  if (raw === 'original_only' || raw === 'guided_narration' || raw === 'interleaved_hybrid') {
+    return raw;
+  }
+  return 'interleaved_hybrid';
 }
 
 function normalizeColorGrade(raw: unknown): CineStudioColorGrade {
@@ -228,11 +278,12 @@ function normalizeColorGrade(raw: unknown): CineStudioColorGrade {
     raw === 'teal_orange' ||
     raw === 'dark_thriller' ||
     raw === 'vibrant_hdr' ||
-    raw === 'retro_vhs'
+    raw === 'retro_vhs' ||
+    raw === 'topaz_4k_crisp'
   ) {
     return raw;
   }
-  return 'teal_orange';
+  return 'topaz_4k_crisp';
 }
 
 function normalizeSubtitlePreset(raw: unknown): CineStudioSubtitlePreset {
@@ -241,6 +292,8 @@ function normalizeSubtitlePreset(raw: unknown): CineStudioSubtitlePreset {
     raw === 'cinema_minimal' ||
     raw === 'neon_pop' ||
     raw === 'bold_yellow' ||
+    raw === 'kinetic_glow_center' ||
+    raw === 'single_word_flash' ||
     raw === 'none'
   ) {
     return raw;
@@ -262,7 +315,7 @@ function normalizeMusicMood(raw: unknown): CineStudioMusicMood {
   ) {
     return raw;
   }
-  return 'epic_orchestral';
+  return 'none';
 }
 
 function normalizeVoiceProvider(raw: unknown): CineStudioVoiceProvider {
@@ -274,13 +327,14 @@ function isHlsCandidateUrl(url: string): boolean {
   return /\.m3u8(\?|$)|\/api\/hls-proxy/i.test(url);
 }
 
-async function resolveWorkingSourceCandidate(opts: {
+export async function resolveWorkingSourceCandidate(opts: {
   project: Pick<
     CineStudioProject,
     'id' | 'title' | 'origTitle' | 'year' | 'tmdbId' | 'preferLang' | 'movidyUrl' | 'gnulaUrl' | 'vestUrl' | 'directUrl'
   >;
   internalLocalFilePath?: string;
   forceAllMirrors?: boolean;
+  excludeUrls?: Set<string>;
 }): Promise<{
   candidate: ResolvedRecapStreamCandidate | null;
   hlsTimeline: HlsMovieTimeline | null;
@@ -301,22 +355,25 @@ async function resolveWorkingSourceCandidate(opts: {
     };
   }
 
+  const excluded = opts.excludeUrls;
   const candidates: ResolvedRecapStreamCandidate[] = [];
   if (opts.project.directUrl) {
     const clean = opts.project.directUrl.trim();
-    let allowDirect = clean.startsWith('/api/');
-    if (!allowDirect && /^https?:\/\//i.test(clean)) {
-      const check = await validateSafeOutboundUrl(clean).catch(() => ({ safe: false as const }));
-      if (check.safe) allowDirect = true;
-    }
-    if (allowDirect) {
-      const built = buildStreamCandidateFromUrl(clean, opts.project.preferLang || 'ES');
-      if (built) candidates.push(built);
+    if (!excluded?.has(clean)) {
+      let allowDirect = clean.startsWith('/api/');
+      if (!allowDirect && /^https?:\/\//i.test(clean)) {
+        const check = await validateSafeOutboundUrl(clean).catch(() => ({ safe: false as const }));
+        if (check.safe) allowDirect = true;
+      }
+      if (allowDirect) {
+        const built = buildStreamCandidateFromUrl(clean, opts.project.preferLang || 'ES');
+        if (built && !excluded?.has(built.streamUrl)) candidates.push(built);
+      }
     }
   }
 
   const fetchCandidates = async (forceAll: boolean) => {
-    return await resolveMovieStreamCandidatesForRecap({
+    const list = await resolveMovieStreamCandidatesForRecap({
       title: opts.project.title,
       origTitle: opts.project.origTitle,
       year: opts.project.year,
@@ -328,6 +385,7 @@ async function resolveWorkingSourceCandidate(opts: {
       directUrl: opts.project.directUrl,
       forceAllMirrors: forceAll,
     }).catch(() => []);
+    return excluded?.size ? list.filter((c) => !excluded.has(c.streamUrl)) : list;
   };
 
   if (candidates.length === 0) {
@@ -337,6 +395,7 @@ async function resolveWorkingSourceCandidate(opts: {
 
   const probeList = async (list: ResolvedRecapStreamCandidate[]) => {
     for (const cand of list) {
+      if (excluded?.has(cand.streamUrl)) continue;
       const isHls = isHlsCandidateUrl(cand.streamUrl);
       const probe = await probeRecapStreamCandidateHealth(cand).catch(() => ({
         healthy: false,
@@ -365,20 +424,20 @@ async function resolveWorkingSourceCandidate(opts: {
   const healthyMatch = await probeList(candidates);
   if (healthyMatch) return healthyMatch;
 
-  // If initial pass had no healthy streams, fetch all fallback mirrors (Shark, Gnula, etc.)
-  if (!opts.forceAllMirrors) {
-    const fallbackList = await fetchCandidates(true);
-    const fallbackMatch = await probeList(fallbackList);
+  // Fetch all fallback mirrors (Shark, Gnula, etc.) if initial pass had no healthy unexcluded match
+  const fallbackList = await fetchCandidates(true);
+  const unseenFallback = fallbackList.filter(
+    (fb) => !excluded?.has(fb.streamUrl) && !candidates.some((c) => c.streamUrl === fb.streamUrl)
+  );
+  if (unseenFallback.length > 0) {
+    const fallbackMatch = await probeList(unseenFallback);
     if (fallbackMatch) return fallbackMatch;
-    for (const fb of fallbackList) {
-      if (!candidates.some((c) => c.streamUrl === fb.streamUrl)) {
-        candidates.push(fb);
-      }
-    }
+    candidates.push(...unseenFallback);
   }
 
   // Last-resort fallback for valid HLS playlists
   for (const cand of candidates) {
+    if (excluded?.has(cand.streamUrl)) continue;
     if (isHlsCandidateUrl(cand.streamUrl)) {
       const tl = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
       if (tl && tl.segments.length >= 4) {
@@ -516,16 +575,71 @@ function makeSyntheticFallbackCandidates(
   return out;
 }
 
+function resolveViralTargetSecPerPart(targetDurationMin: number): number {
+  if (targetDurationMin >= 10) return 92;
+  if (targetDurationMin >= 6) return 74;
+  if (targetDurationMin >= 5) return 62;
+  if (targetDurationMin >= 4) return 54;
+  return 56;
+}
+
+function ensureMinimumViralPartDurations(project: CineStudioProject): void {
+  if (!project.viralFactoryMode || !Array.isArray(project.scenes) || project.scenes.length === 0) {
+    return;
+  }
+  const minPartSec = resolveViralTargetSecPerPart(project.targetDurationMin);
+  const srcMax = project.analysis?.sourceDurationSec || 5400;
+  for (let p = 0; p < project.partCount; p += 1) {
+    const partScenes = project.scenes.filter((s) => s.partIndex === p);
+    if (partScenes.length === 0) continue;
+    const currentPartSec = partScenes.reduce(
+      (acc, s) => acc + Math.max(3, s.sourceDurationSec - s.trimInSec - s.trimOutSec),
+      0
+    );
+    if (currentPartSec < 48) {
+      const targetPerScene = Math.max(17, Math.ceil(minPartSec / partScenes.length));
+      for (const sc of partScenes) {
+        const neededDur = Math.max(sc.sourceDurationSec, targetPerScene + sc.trimInSec + sc.trimOutSec);
+        sc.sourceDurationSec = Math.min(45, Math.max(16, Math.min(neededDur, Math.max(18, srcMax - sc.sourceStartSec - 1))));
+      }
+    }
+  }
+}
+
+function reconcileProjectOutputsOnDisk(project: CineStudioProject): void {
+  ensureMinimumViralPartDurations(project);
+  if (project.status !== 'completed' || !project.outputs?.masterUrl) return;
+  try {
+    const dir = getCineStudioProjectDir(project.id);
+    const masterPath = path.join(dir, 'master.mp4');
+    if (!fs.existsSync(masterPath) || fs.statSync(masterPath).size < 4096) {
+      project.status = 'ready';
+      project.statusMessage =
+        'El MP4 temporal ya no está en el servidor. Pulsa Renderizar para generarlo de nuevo.';
+      project.outputs = {
+        socialCopy: project.outputs.socialCopy,
+        parts: [],
+      };
+    }
+  } catch {
+    // ignore path check errors
+  }
+}
+
 export async function listCineStudioProjects(): Promise<CineStudioProject[]> {
   await ensureRootDir();
   await loadProjectsFromDiskOnce();
-  return Array.from(projectsMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  const list = Array.from(projectsMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  list.forEach(reconcileProjectOutputsOnDisk);
+  return list;
 }
 
 export async function getCineStudioProject(projectId: string): Promise<CineStudioProject | null> {
   if (!isValidCineStudioProjectId(projectId)) return null;
   await loadProjectsFromDiskOnce();
-  return projectsMap.get(projectId) || null;
+  const proj = projectsMap.get(projectId) || null;
+  if (proj) reconcileProjectOutputsOnDisk(proj);
+  return proj;
 }
 
 async function buildInitialAnalyzingProject(
@@ -546,6 +660,40 @@ async function buildInitialAnalyzingProject(
   }
 
   const now = Date.now();
+  const viralFactoryMode = input.viralFactoryMode !== false;
+  const viralTemplate = normalizeViralTemplate(input.viralTemplate);
+  const viralAudioMode = normalizeViralAudioMode(
+    input.viralAudioMode ?? (input.narrationEnabled === false ? 'original_only' : 'interleaved_hybrid')
+  );
+  const interleaveLeadInSec =
+    typeof input.interleaveLeadInSec === 'number' && Number.isFinite(input.interleaveLeadInSec)
+      ? Math.max(0.5, Math.min(7, Number(input.interleaveLeadInSec.toFixed(1))))
+      : 2.4;
+  const narrationEnabled = viralAudioMode !== 'original_only';
+  const narrativeStyle: CineStudioNarrativeStyle =
+    viralAudioMode === 'original_only'
+      ? 'no_narrator'
+      : input.narrativeStyle && input.narrativeStyle !== 'no_narrator'
+        ? normalizeNarrativeStyle(input.narrativeStyle)
+        : 'viral_fast';
+
+  const defaultBannerForTemplate: CineStudioPartBannerStyle =
+    viralTemplate === 'pov_rhythm_edit'
+      ? 'white_pov_header'
+      : viralTemplate === 'sigma_bio_funnel'
+        ? 'center_bio_cta'
+        : viralTemplate === 'dreamfilm_cold_open'
+          ? 'floating_pill'
+          : 'top_bar_part_badge';
+  const defaultSubForTemplate: CineStudioSubtitlePreset =
+    viralTemplate === 'pov_rhythm_edit'
+      ? 'kinetic_glow_center'
+      : viralTemplate === 'flash_1word_cliffhanger' || viralTemplate === 'dreamfilm_cold_open'
+        ? 'single_word_flash'
+        : viralTemplate === 'sigma_bio_funnel'
+          ? 'cinema_minimal'
+          : 'viral_karaoke';
+
   const project: CineStudioProject = {
     id,
     title,
@@ -558,26 +706,75 @@ async function buildInitialAnalyzingProject(
     gnulaUrl: input.gnulaUrl,
     vestUrl: input.vestUrl,
     directUrl: input.directUrl,
-    partCount: normalizePartCount(input.partCount),
-    targetDurationMin: normalizeTargetDurationMin(input.targetDurationMin),
-    aspectRatio: normalizeAspectRatio(input.aspectRatio),
+    partCount: normalizePartCount(input.partCount ?? 5),
+    targetDurationMin: normalizeTargetDurationMin(input.targetDurationMin ?? 6),
+    aspectRatio: normalizeAspectRatio(input.aspectRatio ?? '9:16'),
     resolution: normalizeResolution(input.resolution),
-    narrativeStyle: normalizeNarrativeStyle(input.narrativeStyle),
+    narrativeStyle,
     spoilerFree: Boolean(input.spoilerFree ?? true),
-    colorGrade: normalizeColorGrade(input.colorGrade),
-    subtitlePreset: normalizeSubtitlePreset(input.subtitlePreset),
+    colorGrade: normalizeColorGrade(input.colorGrade ?? 'topaz_4k_crisp'),
+    subtitlePreset: normalizeSubtitlePreset(input.subtitlePreset ?? defaultSubForTemplate),
     reframeMode: normalizeReframeMode(input.reframeMode),
-    introCardEnabled: true,
+    introCardEnabled: viralFactoryMode ? false : true,
     watermarkEnabled: true,
-    watermarkText: 'RIFFAN CINESTUDIO',
-    musicMood: normalizeMusicMood(input.musicMood),
-    musicVolume: 0.22,
+    watermarkText:
+      viralTemplate === 'pov_rhythm_edit'
+        ? 'RIZER-EDITS'
+        : viralTemplate === 'sigma_bio_funnel'
+          ? 'CineAlquimista.com'
+          : 'RIFFAN CINESTUDIO',
+    musicMood: normalizeMusicMood(
+      input.musicMood ??
+        (viralTemplate === 'pov_rhythm_edit'
+          ? 'action_synth'
+          : viralTemplate === 'dreamfilm_cold_open'
+            ? 'dark_tension'
+            : 'none')
+    ),
+    musicVolume: viralFactoryMode ? 0.12 : 0.22,
     duckingEnabled: true,
-    narrationEnabled: input.narrationEnabled !== false,
+    narrationEnabled,
     voiceProvider: normalizeVoiceProvider(input.voiceProvider),
     voiceId: String(input.voiceId || defaultVoiceForLang(preferLang)),
     voiceRate: 1.04,
     exportDualVertical: true,
+    viralFactoryMode,
+    viralTemplate,
+    viralAudioMode,
+    interleaveLeadInSec,
+    povHeaderText:
+      sanitizeClipText(
+        input.povHeaderText || `POV: LO EMPEORABA CADA VEZ MAS EN ${title.toUpperCase()}`,
+        48
+      ) || `POV: ${title.toUpperCase()}`,
+    partBannerStyle: normalizePartBannerStyle(input.partBannerStyle ?? defaultBannerForTemplate),
+    cliffhangerOutroBadge:
+      input.cliffhangerOutroBadge !== undefined
+        ? Boolean(input.cliffhangerOutroBadge)
+        : viralTemplate !== 'sigma_bio_funnel',
+    antiCopyrightConfig:
+      input.antiCopyrightConfig !== undefined
+        ? normalizeAntiCopyrightConfig(input.antiCopyrightConfig)
+        : {
+            dynamicZoom: true,
+            subtleSpeedBoost: viralTemplate === 'dreamfilm_cold_open',
+            horizontalFlip: viralTemplate === 'dreamfilm_cold_open',
+          },
+    tiktokCensorSubtitles:
+      input.tiktokCensorSubtitles !== undefined
+        ? Boolean(input.tiktokCensorSubtitles)
+        : viralTemplate === 'sigma_bio_funnel',
+    mysteryNoTitleMode:
+      input.mysteryNoTitleMode !== undefined
+        ? Boolean(input.mysteryNoTitleMode)
+        : viralTemplate === 'sigma_bio_funnel',
+    globalGeoHashtagsMode: Boolean(input.globalGeoHashtagsMode ?? false),
+    coldOpenNoSubsSec:
+      typeof input.coldOpenNoSubsSec === 'number'
+        ? Math.max(0, Math.min(12, input.coldOpenNoSubsSec))
+        : viralTemplate === 'dreamfilm_cold_open'
+          ? 7
+          : 0,
     status: 'analyzing',
     progressPct: 12,
     statusMessage: 'Resolviendo fuente de vídeo y metadatos...',
@@ -727,13 +924,24 @@ async function executeAnalyzePipeline(
       preferLang: project.preferLang,
       candidates,
       dialogueCues,
+      viralFactoryMode: project.viralFactoryMode,
+      viralAudioMode: project.viralAudioMode,
     });
 
     const candMap = new Map(candidates.map((c) => [c.id, c]));
+    // TikTok parts must last at least ~52-92s (minimum 45s-1m+) for maximum retention & monetization
+    const targetSecPerPart = project.viralFactoryMode
+      ? resolveViralTargetSecPerPart(project.targetDurationMin)
+      : Math.max(30, Math.round((project.targetDurationMin * 60) / Math.max(1, project.partCount)));
+    const effectiveTotalSec = project.partCount * targetSecPerPart;
     const perSceneTargetSec = Math.max(
-      6,
-      Math.min(28, Math.round((project.targetDurationMin * 60) / Math.max(1, plan.acts.length)))
+      project.viralFactoryMode ? 17 : 8,
+      Math.min(36, Math.round(effectiveTotalSec / Math.max(1, plan.acts.length)))
     );
+
+    const effectiveAudioMode: CineStudioViralAudioMode =
+      project.viralAudioMode || (project.narrationEnabled ? 'interleaved_hybrid' : 'original_only');
+    const leadInSec = project.interleaveLeadInSec ?? 2.4;
 
     const builtScenes: CineStudioSceneClip[] = plan.acts.map((act, idx) => {
       const matched =
@@ -743,9 +951,18 @@ async function executeAnalyzePipeline(
         ? Math.min(Math.round(sourceDurationSec * 0.68), matched.startSec)
         : matched.startSec;
       const safeDur = Math.max(
-        5,
-        Math.min(perSceneTargetSec, Math.max(5, sourceDurationSec - safeStart - 1))
+        project.viralFactoryMode ? 18 : 6,
+        Math.min(perSceneTargetSec, Math.max(18, sourceDurationSec - safeStart - 1))
       );
+      const keepOrig =
+        effectiveAudioMode === 'original_only' || !project.narrationEnabled
+          ? true
+          : effectiveAudioMode === 'guided_narration'
+            ? false
+            : Boolean(act.keepOriginalDialogue);
+      const narDelay =
+        keepOrig || effectiveAudioMode !== 'interleaved_hybrid' ? 0 : leadInSec;
+      const subText = act.subtitleText || act.narrationText;
       return {
         id: `sc_${idx + 1}`,
         partIndex: act.partIndex,
@@ -757,10 +974,11 @@ async function executeAnalyzePipeline(
         speed: 1,
         transition: idx % 3 === 2 ? 'fade_black' : 'crossfade',
         narrationText: act.narrationText,
-        subtitleText: act.subtitleText,
-        wordTimestamps: [],
-        keepOriginalDialogue: act.keepOriginalDialogue,
-        originalVolume: act.keepOriginalDialogue ? 0.92 : 0.28,
+        subtitleText: subText,
+        wordTimestamps: keepOrig ? estimateWordTimestampsProportional(subText, safeDur) : [],
+        keepOriginalDialogue: keepOrig,
+        narrationDelaySec: narDelay,
+        originalVolume: keepOrig ? 1 : effectiveAudioMode === 'interleaved_hybrid' ? 0.96 : 0.54,
         focalPanRatio: matched.focalPanRatio ?? 0.5,
         thumbnailDataUrl: matched.thumbnailDataUrl,
         audioPeakScore: matched.audioPeakScore ?? 0.5,
@@ -776,12 +994,15 @@ async function executeAnalyzePipeline(
       );
     });
 
-    project.progressPct = 84;
-    project.statusMessage = 'Sintetizando locución neural con timestamps palabra a palabra...';
-    await persistProjectToDisk(project);
-    broadcastProjectUpdate(project);
+    if (project.narrationEnabled && effectiveAudioMode !== 'original_only') {
+      project.progressPct = 84;
+      project.statusMessage =
+        effectiveAudioMode === 'interleaved_hybrid'
+          ? 'Sintetizando voz guiada intercalada con el diálogo real de la película...'
+          : 'Sintetizando locución neural con timestamps palabra a palabra...';
+      await persistProjectToDisk(project);
+      broadcastProjectUpdate(project);
 
-    if (project.narrationEnabled && project.narrativeStyle !== 'no_narrator') {
       const BATCH_SIZE = 4;
       for (let i = 0; i < builtScenes.length; i += BATCH_SIZE) {
         const batch = builtScenes.slice(i, i + BATCH_SIZE);
@@ -808,13 +1029,27 @@ async function executeAnalyzePipeline(
           })
         );
       }
+    } else {
+      project.progressPct = 88;
+      project.statusMessage = 'Sincronizando audio original 100% y subtítulos dinámicos...';
+      await persistProjectToDisk(project);
+      broadcastProjectUpdate(project);
     }
 
     project.candidatePool = candidates;
     project.scenes = builtScenes;
     project.outputs = {
       ...project.outputs,
-      socialCopy: plan.socialCopy,
+      socialCopy: {
+        youtubeTitle: plan.socialCopy.hookTitle,
+        tiktokHook: plan.socialCopy.hookTitle,
+        description: plan.socialCopy.description,
+        hashtags: plan.socialCopy.hashtags,
+        chaptersText: builtScenes
+          .map((sc, i) => `00:${String(i * 15).padStart(2, '0')} ${sc.actTitle}`)
+          .join('\n'),
+      },
+      partSocialCopy: plan.partSocialCopy,
     };
     project.analysis = {
       streamResolved: Boolean(resolved.candidate),
@@ -911,6 +1146,8 @@ export async function patchCineStudioProject(
   }
   if (patch.duckingEnabled !== undefined) project.duckingEnabled = Boolean(patch.duckingEnabled);
   if (patch.narrationEnabled !== undefined) project.narrationEnabled = Boolean(patch.narrationEnabled);
+  const prevVoiceId = project.voiceId;
+  const prevVoiceRate = project.voiceRate;
   if (patch.voiceProvider !== undefined) {
     project.voiceProvider = normalizeVoiceProvider(patch.voiceProvider);
   }
@@ -920,8 +1157,163 @@ export async function patchCineStudioProject(
   if (typeof patch.voiceRate === 'number' && Number.isFinite(patch.voiceRate)) {
     project.voiceRate = Math.max(0.8, Math.min(1.35, patch.voiceRate));
   }
+  const voiceSettingsChanged = project.voiceId !== prevVoiceId || Math.abs(project.voiceRate - prevVoiceRate) > 0.01;
+  if (voiceSettingsChanged && project.scenes.length > 0) {
+    project.scenes = project.scenes.map((sc) =>
+      sc.keepOriginalDialogue
+        ? sc
+        : {
+            ...sc,
+            narrationAudioFile: undefined,
+            narrationAudioUrl: undefined,
+            narrationDurationSec: undefined,
+            wordTimestamps: [],
+          }
+    );
+  }
   if (patch.exportDualVertical !== undefined) {
     project.exportDualVertical = Boolean(patch.exportDualVertical);
+  }
+  if (patch.viralFactoryMode !== undefined) {
+    project.viralFactoryMode = Boolean(patch.viralFactoryMode);
+    if (project.viralFactoryMode) {
+      project.aspectRatio = '9:16';
+      project.introCardEnabled = false;
+      if (!project.viralAudioMode) {
+        project.viralAudioMode = 'interleaved_hybrid';
+      }
+    }
+  }
+  if (typeof patch.interleaveLeadInSec === 'number' && Number.isFinite(patch.interleaveLeadInSec)) {
+    project.interleaveLeadInSec = Math.max(0.5, Math.min(7, Number(patch.interleaveLeadInSec.toFixed(1))));
+    if ((project.viralAudioMode || 'interleaved_hybrid') === 'interleaved_hybrid') {
+      project.scenes = project.scenes.map((sc) => ({
+        ...sc,
+        narrationDelaySec: sc.keepOriginalDialogue ? 0 : project.interleaveLeadInSec,
+      }));
+    }
+  }
+  if (patch.viralAudioMode !== undefined) {
+    const mode = normalizeViralAudioMode(patch.viralAudioMode);
+    project.viralAudioMode = mode;
+    const leadIn = project.interleaveLeadInSec ?? 2.4;
+    if (mode === 'original_only') {
+      project.narrationEnabled = false;
+      project.narrativeStyle = 'no_narrator';
+      project.scenes = project.scenes.map((sc) => ({
+        ...sc,
+        keepOriginalDialogue: true,
+        narrationDelaySec: 0,
+        originalVolume: 1,
+        wordTimestamps:
+          sc.wordTimestamps && sc.wordTimestamps.length > 0
+            ? sc.wordTimestamps
+            : estimateWordTimestampsProportional(sc.subtitleText || sc.narrationText, sc.sourceDurationSec),
+      }));
+    } else if (mode === 'interleaved_hybrid') {
+      project.narrationEnabled = true;
+      if (project.narrativeStyle === 'no_narrator') {
+        project.narrativeStyle = 'viral_fast';
+      }
+      project.scenes = project.scenes.map((sc, idx) => {
+        const keepOrig = idx % 3 === 1;
+        return {
+          ...sc,
+          keepOriginalDialogue: keepOrig,
+          narrationDelaySec: keepOrig ? 0 : leadIn,
+          originalVolume: keepOrig ? 1 : 0.96,
+        };
+      });
+    } else {
+      project.narrationEnabled = true;
+      if (project.narrativeStyle === 'no_narrator') {
+        project.narrativeStyle = 'viral_fast';
+      }
+      project.scenes = project.scenes.map((sc) => ({
+        ...sc,
+        keepOriginalDialogue: false,
+        narrationDelaySec: 0,
+        originalVolume: 0.54,
+      }));
+    }
+  }
+  if (patch.viralTemplate !== undefined) {
+    project.viralTemplate = normalizeViralTemplate(patch.viralTemplate);
+  }
+  if (typeof patch.povHeaderText === 'string') {
+    project.povHeaderText =
+      sanitizeClipText(patch.povHeaderText, 48) || `POV: ${project.title.toUpperCase()}`;
+  }
+  if (patch.partBannerStyle !== undefined) {
+    project.partBannerStyle = normalizePartBannerStyle(patch.partBannerStyle);
+  }
+  if (patch.cliffhangerOutroBadge !== undefined) {
+    project.cliffhangerOutroBadge = Boolean(patch.cliffhangerOutroBadge);
+  }
+  if (patch.antiCopyrightConfig !== undefined) {
+    project.antiCopyrightConfig = normalizeAntiCopyrightConfig(patch.antiCopyrightConfig);
+  }
+  if (patch.tiktokCensorSubtitles !== undefined) {
+    project.tiktokCensorSubtitles = Boolean(patch.tiktokCensorSubtitles);
+  }
+  if (patch.mysteryNoTitleMode !== undefined) {
+    project.mysteryNoTitleMode = Boolean(patch.mysteryNoTitleMode);
+  }
+  if (patch.globalGeoHashtagsMode !== undefined) {
+    project.globalGeoHashtagsMode = Boolean(patch.globalGeoHashtagsMode);
+  }
+  if (typeof patch.coldOpenNoSubsSec === 'number' && Number.isFinite(patch.coldOpenNoSubsSec)) {
+    project.coldOpenNoSubsSec = Math.max(0, Math.min(12, Math.round(patch.coldOpenNoSubsSec)));
+  }
+  if ((patch.partCount !== undefined || patch.targetDurationMin !== undefined) && project.scenes.length > 0) {
+    project.scenes.forEach((sc, idx) => {
+      sc.partIndex = Math.min(
+        project.partCount - 1,
+        Math.floor((idx / Math.max(1, project.scenes.length)) * project.partCount)
+      );
+    });
+    if (patch.targetDurationMin !== undefined || patch.partCount !== undefined) {
+      const targetSecPerPart = project.viralFactoryMode
+        ? resolveViralTargetSecPerPart(project.targetDurationMin)
+        : Math.max(30, Math.round((project.targetDurationMin * 60) / Math.max(1, project.partCount)));
+      const totalTargetSec = project.partCount * targetSecPerPart;
+      const perSceneSec = Math.max(
+        project.viralFactoryMode ? 17 : 8,
+        Math.min(36, Math.round(totalTargetSec / Math.max(1, project.scenes.length)))
+      );
+      project.scenes.forEach((sc) => {
+        sc.sourceDurationSec = perSceneSec;
+      });
+    }
+    ensureMinimumViralPartDurations(project);
+    if (patch.partCount !== undefined) {
+      const totalParts = project.partCount;
+      const slugTag = `#${project.title.replace(/[^a-zA-Z0-9]/g, '').slice(0, 18) || 'pelicula'}`;
+      project.outputs.partSocialCopy = Array.from({ length: totalParts }, (_, p) => {
+        const hasNext = p + 1 < totalParts;
+        return {
+          partIndex: p,
+          tiktokHook: hasNext
+            ? `Nadie esperaba lo que pasa en "${project.title}" 😱 (PARTE ${p + 1}/${totalParts}) · Sigue para la Parte ${p + 2}`
+            : `El desenlace de "${project.title}" que dejó a todos en shock 🔥 (PARTE FINAL ${p + 1}/${totalParts})`,
+          tiktokCaption: `${project.title} — Parte ${p + 1} de ${totalParts}. ${
+            hasNext ? `La Parte ${p + 2} ya está en el perfil.` : '¿Qué película resumimos ahora?'
+          }`,
+          mysteryCaption:
+            'Una pequeña acción puede cambiar muchas cosas 👀 | Películas completas en el enlace de nuestra BIO 🔥',
+          pinnedSearchComment: `🔍 Película: ${project.title.toUpperCase()}${project.year ? ` (${project.year})` : ''} · Parte ${p + 1}/${totalParts} completa en el enlace de la BIO`,
+          tiktokHashtags: [
+            '#peliculas',
+            '#clipsdepeliculas',
+            '#tiktokcine',
+            `#parte${p + 1}`,
+            slugTag,
+            '#fyp',
+            '#parati',
+          ],
+        };
+      });
+    }
   }
 
   if (Array.isArray(patch.scenes)) {
@@ -934,15 +1326,26 @@ export async function patchCineStudioProject(
       .slice(0, 24)
       .map((s) => {
         const existing = existingSceneMap.get(s.id);
+        const textChanged = Boolean(
+          existing && String(s.narrationText || '').trim() !== String(existing.narrationText || '').trim()
+        );
         const safeAudioFile =
+          !textChanged &&
+          !voiceSettingsChanged &&
           existing?.narrationAudioFile &&
           path.resolve(existing.narrationAudioFile).startsWith(projDir + path.sep)
             ? existing.narrationAudioFile
             : undefined;
+        const narrationDelaySec = Number.isFinite(Number(s.narrationDelaySec))
+          ? Math.max(0, Math.min(8, Number(Number(s.narrationDelaySec).toFixed(1))))
+          : existing?.narrationDelaySec;
         return {
           ...s,
           narrationAudioFile: safeAudioFile,
           narrationAudioUrl: safeAudioFile ? existing?.narrationAudioUrl : undefined,
+          narrationDurationSec: safeAudioFile ? existing?.narrationDurationSec : undefined,
+          wordTimestamps: textChanged || voiceSettingsChanged ? [] : s.wordTimestamps,
+          narrationDelaySec,
           sourceStartSec: Math.max(0, Math.min(antiMax, Number(s.sourceStartSec) || 0)),
           sourceDurationSec: Math.max(3, Math.min(90, Number(s.sourceDurationSec) || 10)),
           trimInSec: Math.max(0, Math.min(20, Number(s.trimInSec) || 0)),
@@ -950,12 +1353,45 @@ export async function patchCineStudioProject(
           speed: Math.max(0.5, Math.min(2.0, Number(s.speed) || 1)),
           partIndex: Math.max(0, Math.min(project.partCount - 1, Number(s.partIndex) || 0)),
           focalPanRatio: Math.max(0.1, Math.min(0.9, Number(s.focalPanRatio) || 0.5)),
-          originalVolume: Math.max(0, Math.min(1, Number(s.originalVolume) || 0.3)),
+          originalVolume: Number.isFinite(Number(s.originalVolume))
+            ? Math.max(0, Math.min(1, Number(s.originalVolume)))
+            : 0.96,
         };
       });
   } else if (project.spoilerFree && project.analysis?.sourceDurationSec) {
     const maxSec = Math.round(project.analysis.sourceDurationSec * 0.68);
     project.scenes = project.scenes.filter((sc) => sc.sourceStartSec <= maxSec);
+  }
+
+  // Synthesize missing TTS in background if user switched a scene or project into interleaved/guided mode
+  if (
+    project.narrationEnabled &&
+    (project.viralAudioMode || 'interleaved_hybrid') !== 'original_only' &&
+    project.scenes.some((sc) => !sc.keepOriginalDialogue && (!sc.narrationAudioFile || !fs.existsSync(sc.narrationAudioFile)))
+  ) {
+    const projDir = getCineStudioProjectDir(project.id);
+    await Promise.all(
+      project.scenes.map(async (sc) => {
+        if (sc.keepOriginalDialogue) return;
+        if (sc.narrationAudioFile && fs.existsSync(sc.narrationAudioFile)) return;
+        const tts = await synthesizeNarrationWithTimestamps({
+          text: sc.narrationText,
+          voiceId: project.voiceId,
+          voiceProvider: project.voiceProvider,
+          voiceRate: project.voiceRate,
+          preferLang: project.preferLang,
+          outputDir: projDir,
+          fileStem: `tts_${sc.id}_${Date.now().toString(36)}`,
+        }).catch(() => null);
+        if (tts?.ok && tts.audioPath) {
+          const fname = path.basename(tts.audioPath);
+          sc.narrationAudioFile = tts.audioPath;
+          sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
+          sc.narrationDurationSec = tts.durationSec;
+          sc.wordTimestamps = tts.wordTimestamps;
+        }
+      })
+    );
   }
 
   project.updatedAt = Date.now();
@@ -1133,7 +1569,10 @@ async function executeRenderPipeline(
     }
 
     // Step 1: Ensure fresh TTS audio for every narrated scene lacking a valid audio file
-    if (project.narrationEnabled && project.narrativeStyle !== 'no_narrator') {
+    if (
+      project.narrationEnabled &&
+      (project.viralAudioMode || 'interleaved_hybrid') !== 'original_only'
+    ) {
       project.progressPct = 12;
       project.statusMessage = 'Sincronizando pistas de locución neural...';
       broadcastProjectUpdate(project);
@@ -1141,7 +1580,19 @@ async function executeRenderPipeline(
       for (const sc of project.scenes) {
         if (signal.aborted) throw new Error('Cancelado');
         if (sc.keepOriginalDialogue) continue;
-        if (!sc.narrationAudioFile || !fs.existsSync(sc.narrationAudioFile)) {
+        let hasValidCachedTts = false;
+        if (sc.narrationAudioFile && fs.existsSync(sc.narrationAudioFile)) {
+          const cachedDur = await probeClipDurationSec(sc.narrationAudioFile).catch(() => null);
+          if (cachedDur && cachedDur > 0.1) {
+            hasValidCachedTts = true;
+          } else {
+            await fs.promises.rm(sc.narrationAudioFile, { force: true }).catch(() => {});
+            sc.narrationAudioFile = undefined;
+            sc.narrationAudioUrl = undefined;
+            sc.narrationDurationSec = undefined;
+          }
+        }
+        if (!hasValidCachedTts) {
           const tts = await synthesizeNarrationWithTimestamps({
             text: sc.narrationText,
             voiceId: project.voiceId,
@@ -1185,9 +1636,10 @@ async function executeRenderPipeline(
       }
     }
 
-    // Step 3: Render individual scene clips cleanly
+    // Step 3: Render individual scene clips cleanly with multi-mirror failover
     let activeCand = resolved.candidate;
     let activeHls = resolved.hlsTimeline;
+    const failedSourceUrls = new Set<string>();
 
     for (let i = 0; i < project.scenes.length; i += 1) {
       if (signal.aborted) throw new Error('Cancelado');
@@ -1214,12 +1666,22 @@ async function executeRenderPipeline(
         errorReason: (e as Error)?.message || 'error inesperado',
       }));
 
-      // Failover: re-resolve movie source with all mirrors if stream link expired mid-render
+      // Failover: exclude broken stream URL and try up to 3 alternative mirrors
       if (!result.ok && resolved.sourceKind !== 'synthetic') {
-        const refreshed = await resolveWorkingSourceCandidate({ project, forceAllMirrors: true });
-        if (refreshed.candidate) {
+        failedSourceUrls.add(activeCand.streamUrl);
+        for (let mirrorAttempt = 0; mirrorAttempt < 3 && !result.ok && !signal.aborted; mirrorAttempt += 1) {
+          const refreshed = await resolveWorkingSourceCandidate({
+            project,
+            forceAllMirrors: true,
+            excludeUrls: failedSourceUrls,
+          });
+          if (!refreshed.candidate || failedSourceUrls.has(refreshed.candidate.streamUrl)) {
+            break;
+          }
           activeCand = refreshed.candidate;
           activeHls = refreshed.hlsTimeline;
+          project.statusMessage = `Cambiando de servidor para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
+          broadcastProjectUpdate(project);
           result = await renderCineStudioSceneClip({
             sourceUrl: activeCand.streamUrl,
             headersArgs: activeCand.headersArgs,
@@ -1235,6 +1697,9 @@ async function executeRenderPipeline(
             durationSec: 0,
             errorReason: (e as Error)?.message || 'error en reintento',
           }));
+          if (!result.ok) {
+            failedSourceUrls.add(activeCand.streamUrl);
+          }
         }
       }
 
@@ -1259,17 +1724,47 @@ async function executeRenderPipeline(
       const scStart = timelineCursor;
       const scEnd = timelineCursor + item.durationSec;
 
-      if (
-        item.scene.wordTimestamps &&
-        item.scene.wordTimestamps.length > 0 &&
+      const effectiveAudioMode: CineStudioViralAudioMode =
+        project.viralAudioMode ||
+        (project.narrationEnabled ? 'interleaved_hybrid' : 'original_only');
+      const sceneNarDelaySec =
+        project.narrationEnabled &&
+        effectiveAudioMode === 'interleaved_hybrid' &&
         !item.scene.keepOriginalDialogue
-      ) {
-        fullCues.push(...chunkWordsForDynamicCaptions(item.scene.wordTimestamps, scStart + 0.08, 4));
-      } else if (item.scene.subtitleText || item.scene.narrationText) {
+          ? Math.max(
+              0,
+              Math.min(
+                6,
+                typeof item.scene.narrationDelaySec === 'number'
+                  ? item.scene.narrationDelaySec
+                  : project.interleaveLeadInSec ?? 2.4
+              )
+            )
+          : 0;
+      const rawSceneBase = item.scene.subtitleText || item.scene.narrationText;
+      const rawSceneCaption = project.tiktokCensorSubtitles
+        ? censorSubtitleForTikTok(rawSceneBase)
+        : rawSceneBase;
+      const effectiveWords =
+        item.scene.wordTimestamps && item.scene.wordTimestamps.length > 0
+          ? item.scene.wordTimestamps.map((w) => ({
+              ...w,
+              text: project.tiktokCensorSubtitles ? censorSubtitleForTikTok(w.text) : w.text,
+            }))
+          : estimateWordTimestampsProportional(
+              rawSceneCaption,
+              Math.max(2, item.durationSec - sceneNarDelaySec)
+            );
+
+      if (effectiveWords.length > 0) {
+        fullCues.push(
+          ...chunkWordsForDynamicCaptions(effectiveWords, scStart + sceneNarDelaySec + 0.08, 4)
+        );
+      } else if (rawSceneCaption) {
         fullCues.push({
-          startSec: scStart + 0.25,
-          endSec: Math.max(scStart + 1.5, scEnd - 0.25),
-          text: item.scene.subtitleText || item.scene.narrationText,
+          startSec: scStart + Math.max(0.25, sceneNarDelaySec),
+          endSec: Math.max(scStart + sceneNarDelaySec + 1.5, scEnd - 0.25),
+          text: rawSceneCaption,
         });
       }
 
@@ -1364,6 +1859,11 @@ async function executeRenderPipeline(
       });
       const pCheck = await verifyRenderedMp4Integrity(partPath, 1.5);
       if (pCheck.ok) {
+        const matchedCopy = project.outputs.partSocialCopy?.find((pc) => pc.partIndex === p);
+        const fallbackHook =
+          p < project.partCount - 1
+            ? `Nadie esperaba lo que pasa en "${project.title}" 😱 (PARTE ${p + 1}/${project.partCount}) · Sigue para la Parte ${p + 2}`
+            : `El desenlace de "${project.title}" que dejó a todos en shock 🔥 (PARTE FINAL ${p + 1}/${project.partCount})`;
         partOutputs.push({
           partIndex: p,
           partKey,
@@ -1372,7 +1872,29 @@ async function executeRenderPipeline(
           sizeBytes: pCheck.sizeBytes,
           fileName: `${safeBase}_parte_${p + 1}.mp4`,
           videoUrl: `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(`${partKey}.mp4`)}`,
+          tiktokHook: matchedCopy?.tiktokHook || fallbackHook,
+          tiktokCaption:
+            matchedCopy?.tiktokCaption ||
+            `${project.title} — Parte ${p + 1} de ${project.partCount} (Audio Original HD + Subtítulos). ${
+              p < project.partCount - 1 ? `La Parte ${p + 2} ya está en el perfil.` : '¿Qué película resumimos ahora?'
+            }`,
+          tiktokHashtags: matchedCopy?.tiktokHashtags || [
+            '#peliculas',
+            '#clipsdepeliculas',
+            '#tiktokcine',
+            `#parte${p + 1}`,
+            '#fyp',
+            '#parati',
+          ],
         });
+      }
+    }
+
+    // Remove any orphaned part-N.mp4 files on disk beyond the current partCount
+    for (let staleIdx = project.partCount + 1; staleIdx <= 6; staleIdx += 1) {
+      const stalePath = path.join(dir, `part-${staleIdx}.mp4`);
+      if (fs.existsSync(stalePath)) {
+        await fs.promises.rm(stalePath, { force: true }).catch(() => {});
       }
     }
 
@@ -1479,6 +2001,156 @@ async function executeRenderPipeline(
   } finally {
     await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+const inFlightScenePreviews = new Map<string, Promise<string | null>>();
+
+export async function generateScenePreviewClip(
+  projectId: string,
+  sceneId: string
+): Promise<{ filePath: string; fileName: string } | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+  const scene = project.scenes.find((s) => s.id === sceneId);
+  if (!scene) return null;
+
+  const dir = getCineStudioProjectDir(project.id);
+  if (
+    project.narrationEnabled &&
+    (project.viralAudioMode || 'interleaved_hybrid') !== 'original_only' &&
+    !scene.keepOriginalDialogue &&
+    (!scene.narrationAudioFile || !fs.existsSync(scene.narrationAudioFile))
+  ) {
+    const tts = await synthesizeNarrationWithTimestamps({
+      text: scene.narrationText,
+      voiceId: project.voiceId,
+      voiceProvider: project.voiceProvider,
+      voiceRate: project.voiceRate,
+      preferLang: project.preferLang,
+      outputDir: dir,
+      fileStem: `tts_${scene.id}_${Date.now().toString(36)}`,
+    }).catch(() => null);
+    if (tts?.ok && tts.audioPath) {
+      const fname = path.basename(tts.audioPath);
+      scene.narrationAudioFile = tts.audioPath;
+      scene.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
+      scene.narrationDurationSec = tts.durationSec;
+      scene.wordTimestamps = tts.wordTimestamps;
+      await persistProjectToDisk(project).catch(() => {});
+    }
+  }
+  const sigHash = crypto
+    .createHash('sha1')
+    .update(
+      JSON.stringify({
+        s: scene.sourceStartSec,
+        d: scene.sourceDurationSec,
+        ti: scene.trimInSec,
+        to: scene.trimOutSec,
+        sp: scene.speed,
+        kd: scene.keepOriginalDialogue,
+        nd: scene.narrationDelaySec,
+        ov: scene.originalVolume,
+        st: scene.subtitleText || '',
+        nt: scene.narrationText || '',
+        fp: scene.focalPanRatio ?? 0.5,
+        nar: scene.narrationAudioFile || '',
+        vi: project.voiceId,
+        vr: project.voiceRate,
+        ne: project.narrationEnabled,
+        vam: project.viralAudioMode,
+        ili: project.interleaveLeadInSec,
+        ns: project.narrativeStyle,
+        ar: project.aspectRatio,
+        cg: project.colorGrade,
+        sub: project.subtitlePreset,
+        dk: project.duckingEnabled,
+        vf: project.viralFactoryMode,
+        vt: project.viralTemplate,
+        pov: project.povHeaderText,
+        pb: project.partBannerStyle,
+        co: project.cliffhangerOutroBadge,
+        ac: project.antiCopyrightConfig,
+        tc: project.tiktokCensorSubtitles,
+        cs: project.coldOpenNoSubsSec,
+        wm: project.watermarkText,
+        pi: scene.partIndex,
+        pc: project.partCount,
+      })
+    )
+    .digest('hex')
+    .slice(0, 10);
+
+  const fileName = `preview_${scene.id}_${sigHash}.mp4`;
+  const previewPath = path.join(dir, fileName);
+  if (fs.existsSync(previewPath) && fs.statSync(previewPath).size > 4096) {
+    return { filePath: previewPath, fileName };
+  }
+
+  const inflightKey = `${project.id}:${fileName}`;
+  const existingPromise = inFlightScenePreviews.get(inflightKey);
+  if (existingPromise) {
+    const out = await existingPromise;
+    return out ? { filePath: out, fileName } : null;
+  }
+
+  const job = (async (): Promise<string | null> => {
+    const workDir = path.join(dir, `prev_${Date.now()}`);
+    await fs.promises.mkdir(workDir, { recursive: true });
+    try {
+      const resolved = await resolveWorkingSourceCandidate({ project });
+      if (!resolved.candidate) return null;
+
+      // Remove stale previews for this scene to keep /tmp footprint minimal
+      const existingFiles = await fs.promises.readdir(dir).catch(() => [] as string[]);
+      await Promise.all(
+        existingFiles
+          .filter((f) => f.startsWith(`preview_${scene.id}_`) && f !== fileName)
+          .map((f) => fs.promises.rm(path.join(dir, f), { force: true }).catch(() => {}))
+      );
+
+      const previewScene: CineStudioSceneClip = {
+        ...scene,
+        sourceDurationSec: Math.min(scene.sourceDurationSec, scene.trimInSec + scene.trimOutSec + 10),
+      };
+      const previewProject: CineStudioProject = {
+        ...project,
+        resolution: '576p',
+      };
+
+      const res = await renderCineStudioSceneClip({
+        sourceUrl: resolved.candidate.streamUrl,
+        headersArgs: resolved.candidate.headersArgs,
+        hlsTimeline: resolved.hlsTimeline,
+        scene: previewScene,
+        project: previewProject,
+        workDir,
+        outputPath: previewPath,
+      });
+
+      return res.ok && fs.existsSync(previewPath) ? previewPath : null;
+    } catch {
+      await fs.promises.rm(previewPath, { force: true }).catch(() => {});
+      return null;
+    } finally {
+      await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+      inFlightScenePreviews.delete(inflightKey);
+    }
+  })();
+
+  inFlightScenePreviews.set(inflightKey, job);
+  const finalPath = await job;
+  return finalPath ? { filePath: finalPath, fileName } : null;
+}
+
+export async function createCineStudioProjectZipStream(projectId: string): Promise<{
+  stream: NodeJS.ReadableStream;
+  fileName: string;
+} | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+  const dir = getCineStudioProjectDir(projectId);
+  return createCineStudioZipStream({ project, projectDir: dir });
 }
 
 export async function buildCineStudioProjectZip(projectId: string): Promise<{

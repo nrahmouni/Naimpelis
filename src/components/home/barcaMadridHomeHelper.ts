@@ -130,6 +130,9 @@ export function isBarcaOrMadridHomeReadyMatch(
     if (kickoffMs > 0 && nowMs - kickoffMs > BARCA_MADRID_MAX_LIVE_AGE_MS) {
       return false;
     }
+    if (kickoffMs > 0 && kickoffMs - nowMs > BARCA_MADRID_PRE_KICKOFF_WINDOW_MS) {
+      return false;
+    }
     return true;
   }
 
@@ -196,13 +199,14 @@ export function getBarcaMadridBannerDisplayMeta(
   awayScore: string;
 } {
   const meta = match.matchMeta;
-  const isLiveNow = Boolean(match.isLive || meta?.statusState === 'live');
-  const homeScore = String(meta?.homeScore ?? '').trim();
-  const awayScore = String(meta?.awayScore ?? '').trim();
-  const hasScore = /^\d+$/.test(homeScore) && /^\d+$/.test(awayScore);
-
   const kickoffMs = Number(meta?.kickoffMs || 0);
   const diffMs = kickoffMs > 0 ? kickoffMs - nowMs : 0;
+  const isPrematureFutureKickoff = kickoffMs > 0 && diffMs > 15 * 60 * 1000;
+  const isLiveNow = Boolean((match.isLive || meta?.statusState === 'live') && !isPrematureFutureKickoff);
+  const homeScore = isLiveNow ? String(meta?.homeScore ?? '').trim() : '';
+  const awayScore = isLiveNow ? String(meta?.awayScore ?? '').trim() : '';
+  const hasScore = isLiveNow && /^\d+$/.test(homeScore) && /^\d+$/.test(awayScore);
+
   const minsLeft = Math.max(0, Math.ceil(diffMs / 60_000));
   const kickoffTimeLabel = formatLocalKickoffTime(
     kickoffMs > 0 ? kickoffMs : meta?.kickoffIso,
@@ -264,4 +268,102 @@ export function getBarcaMadridBannerDisplayMeta(
     homeScore,
     awayScore,
   };
+}
+
+export const SPECIAL_MATCH_LOOKAHEAD_MS = 20 * 60 * 60 * 1000;
+
+export function isBlocked1001TrackLabel(label?: string, sourceUrl?: string): boolean {
+  return (
+    /(?:^|[^0-9])1001(?:[^0-9]|$)/i.test(String(label || '')) ||
+    /\b1001\b/i.test(String(sourceUrl || ''))
+  );
+}
+
+/**
+ * Picks today's flagship featured match (all-day special, e.g. FC Barcelona vs Manchester City in Champions League)
+ * without waiting until 30 minutes before kickoff. Rejects finished matches, Youth League / U19, women's, and Ecuador SC.
+ */
+export function pickTodaySpecialMatch(
+  matches: SportsMatch[],
+  nowMs: number = Date.now()
+): SportsMatch | null {
+  if (!Array.isArray(matches) || matches.length === 0) return null;
+
+  const candidates = matches.filter((m) => {
+    if (!isFirstTeamBarcaOrMadridMatch(m)) return false;
+    if (!Array.isArray(m.channels) || m.channels.length === 0) return false;
+    const meta = m.matchMeta;
+    const statusLabel = String(meta?.statusLabel || m.time || '').trim();
+    if (meta?.statusState === 'finished' || FINISHED_STATUS_RE.test(statusLabel)) return false;
+
+    const kickoffMs = Number(meta?.kickoffMs || 0);
+    if (meta?.statusState === 'live' || m.isLive) {
+      if (kickoffMs > 0 && nowMs - kickoffMs > BARCA_MADRID_MAX_LIVE_AGE_MS) return false;
+      return true;
+    }
+    if (kickoffMs <= 0) return false;
+    const diffMs = kickoffMs - nowMs;
+    return diffMs <= SPECIAL_MATCH_LOOKAHEAD_MS && diffMs >= -BARCA_MADRID_LIVE_FALLBACK_WINDOW_MS;
+  });
+
+  if (candidates.length === 0) return null;
+
+  const scoreCandidate = (m: SportsMatch): number => {
+    const meta = m.matchMeta;
+    const hay = `${meta?.homeTeam || ''} ${meta?.awayTeam || ''} ${meta?.leagueSlug || ''} ${meta?.leagueName || ''} ${m.competition || ''}`.toLowerCase();
+    const isChampions = /champions|uefa\.champions/.test(hay);
+    const isBarca =
+      isFirstTeamBarcelonaName(meta?.homeTeam || '') ||
+      isFirstTeamBarcelonaName(meta?.awayTeam || '');
+    const isReal =
+      isFirstTeamRealMadridName(meta?.homeTeam || '') ||
+      isFirstTeamRealMadridName(meta?.awayTeam || '');
+    const isTopOpponent = /\b(?:manchester\s*city|man\s*city|real\s*madrid|bayern|psg|paris|liverpool|arsenal|inter|milan|chelsea|juventus|atletico)\b/.test(
+      hay
+    );
+    const kickoffMs = Number(meta?.kickoffMs || 0);
+    const isPrematureFuture = kickoffMs > 0 && kickoffMs - nowMs > 20 * 60 * 1000;
+    const isTrulyLive = Boolean((m.isLive || meta?.statusState === 'live') && !isPrematureFuture);
+
+    return (
+      (isTrulyLive ? 500 : 0) +
+      (isChampions ? 300 : 0) +
+      (isBarca ? 140 : isReal ? 120 : 60) +
+      (isTopOpponent ? 90 : 0)
+    );
+  };
+
+  return [...candidates].sort((a, b) => {
+    const diff = scoreCandidate(b) - scoreCandidate(a);
+    if (diff !== 0) return diff;
+    return Number(a.matchMeta?.kickoffMs || 0) - Number(b.matchMeta?.kickoffMs || 0);
+  })[0];
+}
+
+export function formatSpecialMatchCountdown(diffMs: number, lang: AppLanguage): string {
+  if (diffMs <= 0) {
+    return pickLang(lang, {
+      es: 'Emisión abierta',
+      ca: 'Emissió oberta',
+      en: 'Broadcast open',
+    });
+  }
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  if (hours >= 1) {
+    return pickLang(lang, {
+      es: `Empieza en ${hours}h ${pad(minutes)}m`,
+      ca: `Comença en ${hours}h ${pad(minutes)}m`,
+      en: `Starts in ${hours}h ${pad(minutes)}m`,
+    });
+  }
+  return pickLang(lang, {
+    es: `Empieza en ${pad(minutes)}m ${pad(seconds)}s`,
+    ca: `Comença en ${pad(minutes)}m ${pad(seconds)}s`,
+    en: `Starts in ${pad(minutes)}m ${pad(seconds)}s`,
+  });
 }

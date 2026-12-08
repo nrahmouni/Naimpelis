@@ -158,7 +158,12 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         </div>
       )}
 
-      {activeLanguagePopup && !isMinimized && (
+      {activeLanguagePopup &&
+        !isMinimized &&
+        !(
+          activeLanguagePopup.type === 'connecting' &&
+          (isBuffering || streamRefreshPhase !== 'idle' || Boolean(streamError))
+        ) && (
         <div
           onClick={(e) => {
             e.stopPropagation();

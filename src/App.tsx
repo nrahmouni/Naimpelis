@@ -41,7 +41,7 @@ export function App() {
     authUser, authLoading,
     isTvMode, isTvPairLobby, isAdsPageOpen,
     isAdminPage, isSamsungPage, isWebOsPage,
-    isControllerPage, isCastPage,
+    isControllerPage, isCastPage, isMotionCamPage,
     tvClaimStatus, setSmartTvModalOpen,
     quickPool, reducedMotion, activeWorld,
     cineTab, setCineTab,
@@ -120,6 +120,9 @@ export function App() {
       } else if (tab === 'music') {
         setShowWatchlistOnly(false);
         enterWorld('music');
+      } else if (tab === 'juegos') {
+        setShowWatchlistOnly(false);
+        enterWorld('juegos');
       } else if (tab === 'servidores') {
         setShowWatchlistOnly(false);
         useAppStore.getState().setActiveServerId('all');
@@ -183,7 +186,7 @@ export function App() {
   }, [friendNoticeTimerRef, setFriendAddedNotice]);
 
   const isEarlyRoute =
-    isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+    isMotionCamPage || isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {

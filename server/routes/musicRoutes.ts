@@ -1,8 +1,7 @@
 import type express from 'express';
 import { Readable } from 'node:stream';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -38,31 +37,7 @@ import {
   safeFetchFollowingRedirects,
   validateSafeOutboundUrl,
 } from '../utils/ssrfGuard.ts';
-
-let cachedFfmpegBin: string | null = null;
-function resolveFfmpegBin(): string {
-  if (cachedFfmpegBin) return cachedFfmpegBin;
-  const envBin = String(process.env.FFMPEG_PATH || '').trim();
-  if (envBin && existsSync(envBin)) {
-    cachedFfmpegBin = envBin;
-    return cachedFfmpegBin;
-  }
-  if (existsSync('/usr/bin/ffmpeg')) {
-    cachedFfmpegBin = '/usr/bin/ffmpeg';
-    return cachedFfmpegBin;
-  }
-  try {
-    const sysCheck = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 2500 });
-    if (sysCheck.status === 0) {
-      cachedFfmpegBin = 'ffmpeg';
-      return cachedFfmpegBin;
-    }
-  } catch {
-    // fallback to PATH name
-  }
-  cachedFfmpegBin = 'ffmpeg';
-  return cachedFfmpegBin;
-}
+import { FFMPEG_BIN } from './proxies/proxyUtils.ts';
 
 // Per-IP sliding window rate limiter & max-3 concurrent FFmpeg job semaphore
 const downloadRateMap = new Map<string, number[]>();
@@ -980,7 +955,7 @@ export function registerMusicRoutes(app: express.Express): void {
         }
       }
 
-      const ffBin = resolveFfmpegBin();
+      const ffBin = FFMPEG_BIN;
       const ffArgs: string[] = ['-hide_banner', '-loglevel', 'error'];
 
       if (trimStart > 0 && !isHlsSource) {

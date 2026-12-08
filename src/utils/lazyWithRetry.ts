@@ -36,7 +36,16 @@ export function lazyWithRetry<T extends ComponentType<any>>(
     let lastErr: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        return await factory();
+        const mod = await factory();
+        if (
+          !mod ||
+          (typeof mod !== 'object' && typeof mod !== 'function') ||
+          !('default' in mod) ||
+          mod.default === undefined
+        ) {
+          throw new Error('Chunk module resolved without default export (stale asset hash)');
+        }
+        return mod;
       } catch (err) {
         lastErr = err;
         if (attempt < retries) {
@@ -45,12 +54,17 @@ export function lazyWithRetry<T extends ComponentType<any>>(
       }
     }
 
-    if (isChunkOrModuleLoadError(lastErr) && canAttemptSilentChunkReload()) {
+    if (
+      (isChunkOrModuleLoadError(lastErr) ||
+        String((lastErr as Error)?.message || '').includes('default export')) &&
+      canAttemptSilentChunkReload()
+    ) {
       void clearStaleCachesAndReload({ force: true, unregisterSw: true, bypassCooldown: true });
-      // Pause briefly so browser navigates cleanly without flashing an intermediate error card
-      await delay(2200);
+      // Keep Suspense fallback mounted while the browser navigates to the fresh build
+      await delay(3500);
     }
 
     throw lastErr;
   });
 }
+

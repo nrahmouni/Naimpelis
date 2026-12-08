@@ -93,7 +93,7 @@ export function registerClipboxRoutes(app: express.Express): void {
         items,
       });
     } catch {
-      res.status(502).json({
+      res.status(424).json({
         success: false,
         items: [],
         error: 'Error al consultar los motores ClipBox.',
@@ -126,7 +126,7 @@ export function registerClipboxRoutes(app: express.Express): void {
       });
       res.json({ success: true, ...data });
     } catch {
-      res.status(502).json({
+      res.status(424).json({
         success: false,
         error: 'No se pudieron generar los servidores ClipBox.',
       });

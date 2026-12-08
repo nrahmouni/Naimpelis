@@ -8,6 +8,7 @@ import {
   resolveTeamBadgeUrl,
 } from './footballTeamMatcher.ts';
 import {
+  areFootballFixtureCategoriesCompatible,
   doFootballTeamNamesMatch,
   fetchFotmobDayIndex,
 } from '../../services/footballLiveService.ts';
@@ -514,13 +515,20 @@ export async function fetchExtendedFootballCalendar(
     await runWithConcurrency(nearTermItems, 8, async (it) => {
       const dk = getDateKeyInTimeZone(new Date(it.kickoffMs || Date.now()), 'Europe/Madrid');
       const dayMatches = fotmobByDate.get(dk) || [];
-      const fm = dayMatches.find(
-        (m) =>
+      const itContext = `${it.leagueSlug || ''} ${it.leagueName || ''} ${it.homeTeam} ${it.awayTeam}`;
+      const fm = dayMatches.find((m) => {
+        const mContext = `${m.leagueName || ''} ${m.homeName} ${m.awayName}`;
+        if (!areFootballFixtureCategoriesCompatible(itContext, mContext)) return false;
+        if (it.kickoffMs > 0 && m.kickoffMs > 0 && Math.abs(it.kickoffMs - m.kickoffMs) > 2.5 * 3600_000) {
+          return false;
+        }
+        return (
           (doFootballTeamNamesMatch(it.homeTeam, m.homeName) &&
             doFootballTeamNamesMatch(it.awayTeam, m.awayName)) ||
           (doFootballTeamNamesMatch(it.homeTeam, m.awayName) &&
             doFootballTeamNamesMatch(it.awayTeam, m.homeName))
-      );
+        );
+      });
       if (fm?.fotmobId) {
         it.fotmobMatchId = fm.fotmobId;
         if (!it.homeLogo && fm.homeLogo) it.homeLogo = fm.homeLogo;

@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n' | 'especial';
 
 export interface WorldSpec {
   accent: string;
@@ -200,6 +200,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Live count, coalitions & TV desk',
       rif: 'Escrutinio d TV srid',
       zh: '实时开票与电视直播',
+    },
+  },
+  especial: {
+    accent: '#38BDF8',
+    secondary: '#9146FF',
+    glowRgb: '56,189,248',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(37,99,235,0.28) 0%, rgba(145,70,255,0.16) 46%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'Especial Champions',
+      ca: 'Especial Champions',
+      en: 'Champions Special',
+      rif: 'Especial Champions',
+      zh: '欧冠焦点战专场',
+    },
+    subtitle: {
+      es: 'Directo, señales verificadas y marcador en vivo',
+      ca: 'Directe, senyals verificades i marcador en viu',
+      en: 'Live stream, verified feeds & live score',
+      rif: 'Direkt, isenyalen d markador srid',
+      zh: '高清直播、多路信号与实时比分',
     },
   },
   tv: {

@@ -110,6 +110,10 @@ export function useAppController() {
   const controllerPairCode = initialRoute.controllerPairCode || '';
   const [isCastPage, setIsCastPage] = useState<boolean>(Boolean(initialRoute.isCastPage));
   const castPairCode = initialRoute.castPairCode || '';
+  const [isMotionCamPage, setIsMotionCamPage] = useState<boolean>(
+    Boolean(initialRoute.isMotionCamPage)
+  );
+  const motionCamPairCode = initialRoute.motionCamPairCode || '';
   const initialDeepLinkGame =
     !initialRoute.isTvMode &&
     !initialRoute.isTvPairLobby &&
@@ -118,7 +122,8 @@ export function useAppController() {
     !initialRoute.isSamsungPage &&
     !initialRoute.isWebOsPage &&
     !initialRoute.isControllerPage &&
-    !initialRoute.isCastPage
+    !initialRoute.isCastPage &&
+    !initialRoute.isMotionCamPage
       ? normalizeDeepLinkGameType(initialRoute.gameType)
       : null;
   const [tvAuthToken, setTvAuthToken] = useState<string>('');
@@ -211,6 +216,7 @@ export function useAppController() {
     !initialRoute.isWebOsPage &&
     !initialRoute.isControllerPage &&
     !initialRoute.isCastPage &&
+    !initialRoute.isMotionCamPage &&
     !initialRoute.isDedicatedEntry &&
     !/[?&]hub=1\b/i.test(window.location.search || '');
   const isDedicatedSoloBoot = !effectiveInitialRoom && (initialRoute.isDedicatedEntry || isTizenAutoBoot);
@@ -1014,7 +1020,8 @@ export function useAppController() {
       !isSamsungPage &&
       !isWebOsPage &&
       !isControllerPage &&
-      !isCastPage,
+      !isCastPage &&
+      !isMotionCamPage,
     inRoom,
     hasEnteredApp,
     activeWorld,
@@ -1057,6 +1064,7 @@ export function useAppController() {
     isTvPairLobby, setIsTvPairLobby, isAdsPageOpen, setIsAdsPageOpen, isAdminPage, setIsAdminPage,
     isSamsungPage, setIsSamsungPage, isWebOsPage, setIsWebOsPage, isControllerPage, setIsControllerPage, controllerPairCode,
     isCastPage, setIsCastPage, castPairCode,
+    isMotionCamPage, setIsMotionCamPage, motionCamPairCode,
     setTvAuthToken, savedRooms,
     pinPromptState, tvClaimStatus, smartTvModalOpen, setSmartTvModalOpen, showIntro, setShowIntro,
     introWithSound, setIntroWithSound, showWatchlistOnly, setShowWatchlistOnly, showVoiceAssistant,

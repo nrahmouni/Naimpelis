@@ -160,7 +160,8 @@ app.set('etag', 'strong');
 const httpServer = createServer(app);
 httpServer.keepAliveTimeout = 65_000;
 httpServer.headersTimeout = 66_000;
-httpServer.requestTimeout = 30_000;
+// Disable global 30s requestTimeout so video streaming, long MP4 downloads, VOD remuxes, and zip bundles never abort mid-stream
+httpServer.requestTimeout = 0;
 httpServer.maxRequestsPerSocket = 0;
 
 const wss = new WebSocketServer({

@@ -677,20 +677,50 @@ export function useLiveAndQueuePlayback(
             }
             const vInfo = preflight.verification;
             const discardedBg = new Set(preflight.discardedTrackUrls || []);
+            const pickedCandidate = orderedCandidates[preflight.selectedTrackIndex];
+            const verifiedUrl = preflight.resolvedStreamUrl || pickedCandidate?.sig.sourceUrl;
+            const shouldSwitchToVerified =
+              Boolean(verifiedUrl) &&
+              verifiedUrl !== optimisticUrl &&
+              (preflight.selectedTrackIndex > 0 || discardedBg.has(resolvedSignal.sourceUrl));
+
+            if (shouldSwitchToVerified && verifiedUrl) {
+              videoStateUrlRef.current = verifiedUrl;
+            }
 
             setVideoState((prev) => {
               if (prev.title !== effectiveTdtCh.name || !prev.isLive) return prev;
               const verifiedProg = vInfo?.epgCurrentProgram || liveProgramHint;
               const langTag = vInfo?.resolvedLang ? ` · ${vInfo.resolvedLang}` : '';
+              const nextTracks = prev.tracks.filter(
+                (tr, idx) =>
+                  (shouldSwitchToVerified
+                    ? tr.sourceUrl === verifiedUrl || !discardedBg.has(tr.sourceUrl)
+                    : idx === prev.activeTrackIndex || !discardedBg.has(tr.sourceUrl))
+              );
+              const nextIdx = shouldSwitchToVerified && verifiedUrl
+                ? Math.max(
+                    0,
+                    nextTracks.findIndex(
+                      (tr) => tr.sourceUrl === verifiedUrl || tr.resolvedStreamUrl === verifiedUrl
+                    )
+                  )
+                : prev.activeTrackIndex;
               return {
                 ...prev,
+                ...(shouldSwitchToVerified && verifiedUrl && prev.url === optimisticUrl
+                  ? {
+                      url: verifiedUrl,
+                      rawSourceUrl: pickedCandidate?.sig.sourceUrl || prev.rawSourceUrl,
+                      activeTrackIndex: nextIdx,
+                      lastUpdated: Date.now(),
+                    }
+                  : {}),
                 backupStreamUrl: preflight.backupStreamUrl || prev.backupStreamUrl,
                 subtitle: verifiedProg
                   ? `En emisión: ${verifiedProg} · ${effectiveTdtCh.network}${langTag}`
                   : prev.subtitle,
-                tracks: prev.tracks.filter(
-                  (tr, idx) => idx === prev.activeTrackIndex || !discardedBg.has(tr.sourceUrl)
-                ),
+                tracks: nextTracks,
                 verification: vInfo
                   ? {
                       signalVerified: vInfo.signalVerified,

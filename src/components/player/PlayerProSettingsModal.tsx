@@ -225,7 +225,8 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             | 'music'
             | 'server'
             | 'mas'
-            | 'elecciones29n'),
+            | 'elecciones29n'
+            | 'especial'),
         };
 
     const activeTracks = videoState.tracks || [];

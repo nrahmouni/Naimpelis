@@ -11,12 +11,15 @@ export type CineStudioColorGrade =
   | 'teal_orange'
   | 'dark_thriller'
   | 'vibrant_hdr'
-  | 'retro_vhs';
+  | 'retro_vhs'
+  | 'topaz_4k_crisp';
 export type CineStudioSubtitlePreset =
   | 'viral_karaoke'
   | 'cinema_minimal'
   | 'neon_pop'
   | 'bold_yellow'
+  | 'kinetic_glow_center'
+  | 'single_word_flash'
   | 'none';
 export type CineStudioReframeMode = 'smart_pan' | 'letterbox_blur';
 export type CineStudioMusicMood =
@@ -25,8 +28,50 @@ export type CineStudioMusicMood =
   | 'dark_tension'
   | 'action_synth'
   | 'emotional_piano';
+export type CineStudioTransition = 'cut' | 'crossfade' | 'fade_black';
 export type CineStudioVoiceProvider = 'auto' | 'edge' | 'gemini';
-export type CineStudioTransition = 'crossfade' | 'cut' | 'fade_black' | 'flash';
+export type CineStudioProjectStatus =
+  | 'analyzing'
+  | 'ready'
+  | 'rendering'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export type CineStudioPartBannerStyle =
+  | 'top_bar_part_badge'
+  | 'white_pov_header'
+  | 'center_bio_cta'
+  | 'floating_pill'
+  | 'none';
+
+export type CineStudioViralTemplate =
+  | 'part_series_original'
+  | 'pov_rhythm_edit'
+  | 'flash_1word_cliffhanger'
+  | 'sigma_bio_funnel'
+  | 'dreamfilm_cold_open';
+
+export type CineStudioViralAudioMode =
+  | 'interleaved_hybrid'
+  | 'original_only'
+  | 'guided_narration';
+
+export interface CineStudioAntiCopyrightConfig {
+  dynamicZoom: boolean;
+  subtleSpeedBoost: boolean;
+  horizontalFlip: boolean;
+}
+
+export interface CineStudioPartSocialCopy {
+  partIndex: number;
+  tiktokHook: string;
+  tiktokCaption: string;
+  mysteryCaption?: string;
+  pinnedSearchComment?: string;
+  tiktokHashtags: string[];
+  globalGeoHashtags?: string[];
+}
 
 export interface CineStudioWordTimestamp {
   text: string;
@@ -39,13 +84,12 @@ export interface CineStudioSceneCandidate {
   startSec: number;
   durationSec: number;
   partHint: number;
-  thumbnailDataUrl?: string;
   audioPeakScore: number;
   motionScore: number;
   focalPanRatio: number;
   sceneTag: string;
-  dialogueSnippet?: string;
-  isDarkOrStatic?: boolean;
+  isDarkOrStatic: boolean;
+  thumbnailDataUrl?: string;
 }
 
 export interface CineStudioSceneClip {
@@ -59,17 +103,18 @@ export interface CineStudioSceneClip {
   speed: number;
   transition: CineStudioTransition;
   narrationText: string;
+  subtitleText: string;
+  wordTimestamps: CineStudioWordTimestamp[];
   narrationAudioFile?: string;
   narrationAudioUrl?: string;
   narrationDurationSec?: number;
-  wordTimestamps: CineStudioWordTimestamp[];
-  subtitleText: string;
+  narrationDelaySec?: number;
   keepOriginalDialogue: boolean;
   originalVolume: number;
   focalPanRatio: number;
   thumbnailDataUrl?: string;
   audioPeakScore: number;
-  sceneSummary: string;
+  sceneSummary?: string;
 }
 
 export interface CineStudioAnalysisReport {
@@ -85,7 +130,10 @@ export interface CineStudioAnalysisReport {
   peakMomentsSec: number[];
   visualSamplesAnalyzed: number;
   antiSpoilerMaxSec: number | null;
-  strategyUsed: 'multimodal_vision_subtitles' | 'vision_scene_detect' | 'heuristic_scene_detect';
+  strategyUsed:
+    | 'multimodal_vision_subtitles'
+    | 'vision_scene_detect'
+    | 'heuristic_scene_detect';
   analyzedAt: number;
 }
 
@@ -97,6 +145,17 @@ export interface CineStudioRenderedPartOutput {
   sizeBytes: number;
   fileName: string;
   videoUrl: string;
+  tiktokHook?: string;
+  tiktokCaption?: string;
+  tiktokHashtags?: string[];
+}
+
+export interface CineStudioSocialCopy {
+  youtubeTitle: string;
+  tiktokHook: string;
+  description: string;
+  hashtags: string[];
+  chaptersText: string;
 }
 
 export interface CineStudioOutputs {
@@ -112,12 +171,9 @@ export interface CineStudioOutputs {
   srtUrl?: string;
   assUrl?: string;
   zipUrl?: string;
-  socialCopy?: {
-    hookTitle: string;
-    description: string;
-    hashtags: string[];
-  };
   parts: CineStudioRenderedPartOutput[];
+  socialCopy?: CineStudioSocialCopy;
+  partSocialCopy?: CineStudioPartSocialCopy[];
 }
 
 export interface CineStudioProject {
@@ -132,7 +188,7 @@ export interface CineStudioProject {
   gnulaUrl?: string;
   vestUrl?: string;
   directUrl?: string;
-  partCount: 2 | 3 | 4 | 5;
+  partCount: 2 | 3 | 4 | 5 | 6;
   targetDurationMin: 1 | 2 | 3 | 4 | 5 | 6 | 10;
   aspectRatio: CineStudioAspectRatio;
   resolution: CineStudioResolution;
@@ -152,7 +208,19 @@ export interface CineStudioProject {
   voiceId: string;
   voiceRate: number;
   exportDualVertical: boolean;
-  status: 'draft' | 'analyzing' | 'ready' | 'rendering' | 'completed' | 'failed' | 'cancelled';
+  viralFactoryMode?: boolean;
+  viralTemplate?: CineStudioViralTemplate;
+  viralAudioMode?: CineStudioViralAudioMode;
+  interleaveLeadInSec?: number;
+  povHeaderText?: string;
+  partBannerStyle?: CineStudioPartBannerStyle;
+  cliffhangerOutroBadge?: boolean;
+  antiCopyrightConfig?: CineStudioAntiCopyrightConfig;
+  tiktokCensorSubtitles?: boolean;
+  mysteryNoTitleMode?: boolean;
+  globalGeoHashtagsMode?: boolean;
+  coldOpenNoSubsSec?: number;
+  status: CineStudioProjectStatus;
   progressPct: number;
   statusMessage: string;
   error?: string;
@@ -170,35 +238,47 @@ export interface AnalyzeCineStudioInput {
   year?: string;
   tmdbId?: number;
   poster?: string;
-  runtimeMin?: number;
   preferLang?: string;
-  partCount?: 2 | 3 | 4 | 5;
+  partCount?: 2 | 3 | 4 | 5 | 6;
   targetDurationMin?: 1 | 2 | 3 | 4 | 5 | 6 | 10;
   aspectRatio?: CineStudioAspectRatio;
   resolution?: CineStudioResolution;
   narrativeStyle?: CineStudioNarrativeStyle;
   spoilerFree?: boolean;
+  colorGrade?: CineStudioColorGrade;
+  subtitlePreset?: CineStudioSubtitlePreset;
+  reframeMode?: CineStudioReframeMode;
+  musicMood?: CineStudioMusicMood;
   narrationEnabled?: boolean;
   voiceProvider?: CineStudioVoiceProvider;
   voiceId?: string;
-  subtitlePreset?: CineStudioSubtitlePreset;
-  colorGrade?: CineStudioColorGrade;
-  reframeMode?: CineStudioReframeMode;
-  musicMood?: CineStudioMusicMood;
+  viralFactoryMode?: boolean;
+  viralTemplate?: CineStudioViralTemplate;
+  viralAudioMode?: CineStudioViralAudioMode;
+  interleaveLeadInSec?: number;
+  povHeaderText?: string;
+  partBannerStyle?: CineStudioPartBannerStyle;
+  cliffhangerOutroBadge?: boolean;
+  antiCopyrightConfig?: CineStudioAntiCopyrightConfig;
+  tiktokCensorSubtitles?: boolean;
+  mysteryNoTitleMode?: boolean;
+  globalGeoHashtagsMode?: boolean;
+  coldOpenNoSubsSec?: number;
   movidyUrl?: string;
   gnulaUrl?: string;
   vestUrl?: string;
   directUrl?: string;
+  runtimeMin?: number;
 }
 
 export const CINE_STUDIO_VOICES = [
-  { id: 'es-ES-AlvaroNeural', label: 'Álvaro · Castellano (Épico)', lang: 'ES', provider: 'edge' as const },
-  { id: 'es-ES-ElviraNeural', label: 'Elvira · Castellano (Cinematográfica)', lang: 'ES', provider: 'edge' as const },
-  { id: 'es-MX-JorgeNeural', label: 'Jorge · Latino (Viral YouTube)', lang: 'LAT', provider: 'edge' as const },
-  { id: 'es-MX-DaliaNeural', label: 'Dalia · Latino (Narrativa)', lang: 'LAT', provider: 'edge' as const },
-  { id: 'en-US-AndrewNeural', label: 'Andrew · English (Trailer)', lang: 'EN', provider: 'edge' as const },
-  { id: 'en-US-AvaNeural', label: 'Ava · English (Storyteller)', lang: 'EN', provider: 'edge' as const },
-  { id: 'gemini:Charon', label: 'Charon · Gemini Neural Deep', lang: 'ALL', provider: 'gemini' as const },
-  { id: 'gemini:Kore', label: 'Kore · Gemini Neural Clear', lang: 'ALL', provider: 'gemini' as const },
-  { id: 'gemini:Fenrir', label: 'Fenrir · Gemini Neural Dramatic', lang: 'ALL', provider: 'gemini' as const },
-];
+  { id: 'es-ES-AlvaroNeural', label: 'Álvaro (España · Grave Cine)', lang: 'ES', provider: 'edge' },
+  { id: 'es-ES-ElviraNeural', label: 'Elvira (España · Clara Narrativa)', lang: 'ES', provider: 'edge' },
+  { id: 'es-MX-JorgeNeural', label: 'Jorge (Latino · Épico Tráiler)', lang: 'LAT', provider: 'edge' },
+  { id: 'es-MX-DaliaNeural', label: 'Dalia (Latino · Dinámica Viral)', lang: 'LAT', provider: 'edge' },
+  { id: 'en-US-ChristopherNeural', label: 'Christopher (English · Movie Trailer)', lang: 'EN', provider: 'edge' },
+  { id: 'en-US-AriaNeural', label: 'Aria (English · Storyteller)', lang: 'EN', provider: 'edge' },
+  { id: 'gemini:Kore', label: 'Gemini Kore (IA Studio · Expresiva)', lang: 'MULTI', provider: 'gemini' },
+  { id: 'gemini:Charon', label: 'Gemini Charon (IA Studio · Profunda)', lang: 'MULTI', provider: 'gemini' },
+  { id: 'gemini:Fenrir', label: 'Gemini Fenrir (IA Studio · Épica)', lang: 'MULTI', provider: 'gemini' },
+] as const;

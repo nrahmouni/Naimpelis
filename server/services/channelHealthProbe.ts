@@ -1,6 +1,9 @@
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
-import { resolveProviderLiveManifest } from './providers/xtreamMultiProviderService.ts';
+import {
+  isProviderViewerActive,
+  resolveProviderLiveManifest,
+} from './providers/xtreamMultiProviderService.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
 
@@ -182,9 +185,15 @@ export async function probeChannelTrack(
     }
     const provMatch = cleanUrl.match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
     if (provMatch) {
+      const targetProviderId = decodeURIComponent(provMatch[1]);
+      if (!options?.fetchImpl && isProviderViewerActive(targetProviderId)) {
+        return options?.previous
+          ? { ...options.previous, checkedAt: now }
+          : { status: 'unknown', checkedAt: now, failCount: prevFails };
+      }
       const t0 = Date.now();
       const manifest = await Promise.race([
-        resolveProviderLiveManifest(decodeURIComponent(provMatch[1]), decodeURIComponent(provMatch[2]), '', {
+        resolveProviderLiveManifest(targetProviderId, decodeURIComponent(provMatch[2]), '', {
           allowDvbTranscode: false,
         }),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2600)),

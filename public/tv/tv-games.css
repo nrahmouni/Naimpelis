@@ -131,6 +131,10 @@
   justify-content: space-between;
 }
 
+.tv-game-card-stage.motion {
+  background: linear-gradient(135deg, #083344 0%, #312e81 55%, #4c0519 100%);
+}
+
 .tv-game-card-stage.racing {
   background: linear-gradient(135deg, #5b21b6 0%, #0f172a 65%, #083344 100%);
 }

@@ -3,12 +3,15 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { ROOT_DIR } from '../config/env.ts';
-import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
+import {
+  FFMPEG_BIN,
+  FFPROBE_BIN,
+  HAS_FFPROBE_BIN,
+  probeMediaViaFfmpeg,
+} from '../routes/proxies/proxyUtils.ts';
 
 export const LOGO_MARK_PATH = path.resolve(ROOT_DIR, 'public', 'logo-mark.png');
-export const FFPROBE_BIN = FFMPEG_BIN.endsWith('ffmpeg')
-  ? `${FFMPEG_BIN.slice(0, -'ffmpeg'.length)}ffprobe`
-  : 'ffprobe';
+export { FFPROBE_BIN };
 
 const BUNDLED_FONT_DIR = path.resolve(ROOT_DIR, 'server', 'assets', 'fonts');
 const BUNDLED_FONTCONFIG_PATH = path.resolve(BUNDLED_FONT_DIR, 'fonts.conf');
@@ -197,23 +200,16 @@ export function buildDrawtextFilter(opts: {
 
 export function isDrawtextOrFontError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
-  return /fontconfig|cannot find a valid font|can't find selected font|no usable fontconfig|parsed_drawtext|parsed_ass|error initializing filter ['"]?(?:drawtext|ass)|libass/i.test(
+  return /fontconfig|cannot find a valid font|can't find selected font|no usable fontconfig|parsed_drawtext|parsed_ass|error initializing filter ['"]?(?:drawtext|ass)|no such filter[:\s]+['"]?(?:drawtext|ass)['"]?|avfilter_find_by_name|libass/i.test(
     msg
   );
 }
 
-/**
- * Strips all drawtext and ass filters from a filter_complex / -vf string while keeping graph pads valid.
- */
-export function stripDrawtextFromFilterGraph(graph: string): string {
+function stripSpecificFiltersFromGraph(graph: string, prefixes: string[]): string {
   let out = '';
   let i = 0;
   while (i < graph.length) {
-    const matchedPrefix = graph.startsWith('drawtext=', i)
-      ? 'drawtext='
-      : graph.startsWith('ass=', i)
-        ? 'ass='
-        : null;
+    const matchedPrefix = prefixes.find((p) => graph.startsWith(p, i)) || null;
     if (matchedPrefix) {
       let j = i + matchedPrefix.length;
       let inSingle = false;
@@ -246,11 +242,19 @@ export function stripDrawtextFromFilterGraph(graph: string): string {
     .replace(/(\[[^\]]+\])null(\[[^\]]+\])/g, '$1null$2');
 }
 
-export function stripDrawtextFromArgs(args: string[]): string[] {
+/**
+ * Strips all drawtext and ass filters from a filter_complex / -vf string while keeping graph pads valid.
+ */
+export function stripDrawtextFromFilterGraph(graph: string): string {
+  return stripSpecificFiltersFromGraph(graph, ['drawtext=', 'ass=']);
+}
+
+export function stripDrawtextFromArgs(args: string[], drawtextOnly = false): string[] {
   const next = [...args];
+  const prefixes = drawtextOnly ? ['drawtext='] : ['drawtext=', 'ass='];
   for (let i = 0; i < next.length - 1; i += 1) {
     if (next[i] === '-filter_complex' || next[i] === '-vf') {
-      next[i + 1] = stripDrawtextFromFilterGraph(next[i + 1]);
+      next[i + 1] = stripSpecificFiltersFromGraph(next[i + 1], prefixes);
     }
   }
   return next;
@@ -273,22 +277,27 @@ export function parseDemuxedAvPacket(rawBuffer: Buffer): {
   return { videoBuffer: rawBuffer, audioBuffer: null };
 }
 
-export function probeClipDurationSec(filePath: string): Promise<number | null> {
+export async function probeClipDurationSec(filePath: string): Promise<number | null> {
+  if (!HAS_FFPROBE_BIN) {
+    const info = await probeMediaViaFfmpeg(filePath, { timeoutMs: 10_000 });
+    return info.probed && info.durationSec > 0 ? info.durationSec : null;
+  }
   return new Promise((resolve) => {
-    const child = execFile(
+    execFile(
       FFPROBE_BIN,
       ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', filePath],
-      { timeout: 3500 },
+      { timeout: 10_000, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
-          resolve(null);
+          probeMediaViaFfmpeg(filePath, { timeoutMs: 10_000 })
+            .then((info) => resolve(info.probed && info.durationSec > 0 ? info.durationSec : null))
+            .catch(() => resolve(null));
           return;
         }
         const parsed = Number.parseFloat(String(stdout || '').trim());
         resolve(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
       }
     );
-    applyLowCpuPriority(child.pid, 15);
   });
 }
 
@@ -300,9 +309,23 @@ export interface ClipVideoSpec {
   hasAudio: boolean;
 }
 
-export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | null> {
+export async function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | null> {
+  if (!HAS_FFPROBE_BIN) {
+    const info = await probeMediaViaFfmpeg(filePath, { timeoutMs: 10_000 });
+    if (!info.probed || !info.video || !info.video.codec || !info.video.width || !info.video.height) {
+      return null;
+    }
+    const a0 = info.audioStreams[0];
+    return {
+      codec: info.video.codec,
+      width: info.video.width,
+      height: info.video.height,
+      audioCodec: a0?.codec || '',
+      hasAudio: Boolean(a0?.codec),
+    };
+  }
   return new Promise((resolve) => {
-    const child = execFile(
+    execFile(
       FFPROBE_BIN,
       [
         '-v',
@@ -313,10 +336,25 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
         'json',
         filePath,
       ],
-      { timeout: 3500 },
+      { timeout: 10_000, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
-          resolve(null);
+          probeMediaViaFfmpeg(filePath, { timeoutMs: 10_000 })
+            .then((info) => {
+              if (!info.probed || !info.video || !info.video.codec || !info.video.width || !info.video.height) {
+                resolve(null);
+                return;
+              }
+              const a0 = info.audioStreams[0];
+              resolve({
+                codec: info.video.codec,
+                width: info.video.width,
+                height: info.video.height,
+                audioCodec: a0?.codec || '',
+                hasAudio: Boolean(a0?.codec),
+              });
+            })
+            .catch(() => resolve(null));
           return;
         }
         try {
@@ -346,7 +384,6 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
         }
       }
     );
-    applyLowCpuPriority(child.pid, 15);
   });
 }
 
@@ -441,9 +478,20 @@ export async function runFfmpegClipRenderWithTextFallback(
     if (opts?.signal?.aborted || !isDrawtextOrFontError(err)) {
       throw err;
     }
-    const cleanArgs = opts?.fallbackArgs || stripDrawtextFromArgs(args);
-    await runner(cleanArgs, timeoutMs, { signal: opts?.signal });
-    return { usedFallback: true };
+    const msg = err instanceof Error ? err.message : String(err || '');
+    const drawtextOnly = /drawtext/i.test(msg) && !/libass|parsed_ass|filter ['"]?ass|no such filter[:\s]+['"]?ass/i.test(msg);
+    const cleanArgs = opts?.fallbackArgs || stripDrawtextFromArgs(args, drawtextOnly);
+    try {
+      await runner(cleanArgs, timeoutMs, { signal: opts?.signal });
+      return { usedFallback: true };
+    } catch (err2) {
+      if (drawtextOnly && !opts?.signal?.aborted && isDrawtextOrFontError(err2)) {
+        const stripAllArgs = stripDrawtextFromArgs(cleanArgs, false);
+        await runner(stripAllArgs, timeoutMs, { signal: opts?.signal });
+        return { usedFallback: true };
+      }
+      throw err2;
+    }
   }
 }
 
@@ -781,7 +829,7 @@ export async function compileHighlightsConcat(
         );
         if (allHaveAudio) {
           segFilters.push(
-            `anullsrc=r=44100:cl=stereo:d=${titleCardDur.toFixed(2)}[tca${i}]`
+            `anullsrc=r=44100:cl=stereo,atrim=duration=${titleCardDur.toFixed(2)}[tca${i}]`
           );
           sequenceItems.push({ vNode: `tcv${i}`, aNode: `tca${i}`, durSec: titleCardDur });
         } else {

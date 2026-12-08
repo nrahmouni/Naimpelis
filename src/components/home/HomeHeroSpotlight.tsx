@@ -5,20 +5,29 @@
  * crisp white Play CTA + translucent Info CTA, and `— · · · ·` crimson progress bar.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Info, Play, Radio, Star, Tv } from 'lucide-react';
+import { CalendarClock, Info, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import { formatLocalKickoffTime } from '../../utils/localMatchTime';
 import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
+import {
+  formatSpecialMatchCountdown,
+  getPreferredBarcaMadridChannelIndex,
+  isBlocked1001TrackLabel,
+  pickTodaySpecialMatch,
+} from './barcaMadridHomeHelper';
 
 interface HomeHeroSpotlightProps {
   lang: AppLanguage;
   movies: CatalogMovie[];
   series: CatalogMovie[];
   liveMatches: SportsMatch[];
+  nowMs?: number;
   onPlayMovie: (movie: CatalogMovie) => void;
   onOpenSeries: (series: CatalogMovie) => void;
-  onPlayMatch: (match: SportsMatch) => void;
+  onPlayMatch: (match: SportsMatch, channelIndex?: number) => void;
+  onOpenSpecialMatch?: (match: SportsMatch) => void;
 }
 
 function upgradeHeroArtworkUrl(url: string | undefined, variant: 'backdrop' | 'poster'): string | undefined {
@@ -48,6 +57,9 @@ type HeroSlide =
       homeLogo?: string;
       awayLogo?: string;
       isLive: boolean;
+      isSpecialToday: boolean;
+      countdownLabel: string;
+      preferredChannelIndex: number;
       match: SportsMatch;
     }
   | {
@@ -72,13 +84,16 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   movies,
   series,
   liveMatches,
+  nowMs: externalNowMs,
   onPlayMovie,
   onOpenSeries,
   onPlayMatch,
+  onOpenSpecialMatch,
 }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
+  const nowMs = externalNowMs ?? Date.now();
 
   const slides = useMemo<HeroSlide[]>(() => {
     const out: HeroSlide[] = [];
@@ -175,8 +190,10 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       });
     }
 
+    const specialTodayMatch = pickTodaySpecialMatch(liveMatches, nowMs);
     const eligibleMatches = liveMatches.filter(isHeroEligibleMatch);
     const activeMatch =
+      specialTodayMatch ||
       eligibleMatches.find(
         (m) => (m.isLive || m.matchMeta?.statusState === 'live') && isEuropeanOrFeaturedMatch(m)
       ) ||
@@ -185,7 +202,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       eligibleMatches[0];
 
     if (activeMatch) {
-      const isLiveNow = Boolean(activeMatch.isLive || activeMatch.matchMeta?.statusState === 'live');
+      const kickoffMs = Number(activeMatch.matchMeta?.kickoffMs || 0);
+      const diffMs = kickoffMs > 0 ? kickoffMs - nowMs : 0;
+      const isPrematureFuture = kickoffMs > 0 && diffMs > 15 * 60 * 1000;
+      const isLiveNow = Boolean(
+        (activeMatch.isLive || activeMatch.matchMeta?.statusState === 'live') && !isPrematureFuture
+      );
+      const isSpecialToday = Boolean(specialTodayMatch && activeMatch.id === specialTodayMatch.id);
       const home = activeMatch.matchMeta?.homeTeam || activeMatch.title.split(/\s+vs\s+/i)[0] || '';
       const away = activeMatch.matchMeta?.awayTeam || activeMatch.title.split(/\s+vs\s+/i)[1] || '';
       const title = home && away ? `${home} vs ${away}` : activeMatch.title;
@@ -200,32 +223,51 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       const verifiedChannels = Array.from(
         new Set(
           (activeMatch.channels || [])
+            .filter((ch) => !isBlocked1001TrackLabel(ch.label, ch.sourceUrl))
             .map((ch) =>
               String(ch.label || '')
                 .replace(/\s*\([^)]*·[^)]*\)/g, '')
                 .replace(/\s*\([^)]*$/g, '')
                 .split('·')[0]
                 .replace(/\b(?:Oficial|Gu[ií]a\s*TV)\b/gi, '')
+                .replace(/^(?:ES|UK|EN)\s*[|:]\s*/i, '')
                 .replace(/\|[A-Z]{2,4}\|\s*/g, '')
+                .replace(/\s*\[[A-Z0-9]+\]\s*/g, ' ')
                 .replace(/\s{2,}/g, ' ')
                 .trim()
             )
             .filter((name) => name && !/now\s*(?:tv|sports|player)/i.test(name))
         )
       ).slice(0, 3);
-      const timeLabel =
-        (isLiveNow ? activeMatch.matchMeta?.statusLabel : '') ||
-        activeMatch.matchMeta?.kickoffTime ||
-        activeMatch.time ||
-        activeMatch.matchMeta?.statusLabel ||
-        '';
+      const localKickoff = formatLocalKickoffTime(
+        kickoffMs > 0 ? kickoffMs : activeMatch.matchMeta?.kickoffIso,
+        String(activeMatch.matchMeta?.kickoffTime || activeMatch.time || '').trim()
+      );
+      const timeLabel = isLiveNow
+        ? activeMatch.matchMeta?.statusLabel || localKickoff || 'EN DIRECTO'
+        : localKickoff || activeMatch.time || '';
+      const countdownLabel =
+        !isLiveNow && kickoffMs > 0 ? formatSpecialMatchCountdown(diffMs, lang) : '';
+      const preferredChannelIndex = getPreferredBarcaMadridChannelIndex(activeMatch, lang);
 
       const matchSlide: HeroSlide = {
         kind: 'match',
         id: `hero-match-${activeMatch.id}`,
-        eyebrow: isLiveNow
-          ? pickLang(lang, { es: 'EN DIRECTO · FÚTBOL', ca: 'EN DIRECTE · FUTBOL', en: 'LIVE · FOOTBALL' })
-          : pickLang(lang, { es: 'PRÓXIMO PARTIDO · FÚTBOL', ca: 'PROPER PARTIT · FUTBOL', en: 'UPCOMING · FOOTBALL' }),
+        eyebrow: isSpecialToday
+          ? isLiveNow
+            ? pickLang(lang, {
+                es: 'ESPECIAL HOY · EN DIRECTO',
+                ca: 'ESPECIAL AVUI · EN DIRECTE',
+                en: 'TODAY SPECIAL · LIVE NOW',
+              })
+            : pickLang(lang, {
+                es: 'ESPECIAL HOY · PARTIDO DESTACADO',
+                ca: 'ESPECIAL AVUI · PARTIT DESTACAT',
+                en: 'TODAY SPECIAL · FEATURED MATCH',
+              })
+          : isLiveNow
+            ? pickLang(lang, { es: 'EN DIRECTO · FÚTBOL', ca: 'EN DIRECTE · FUTBOL', en: 'LIVE · FOOTBALL' })
+            : pickLang(lang, { es: 'PRÓXIMO PARTIDO · FÚTBOL', ca: 'PROPER PARTIT · FUTBOL', en: 'UPCOMING · FOOTBALL' }),
         title,
         competition: activeMatch.matchMeta?.leagueName || activeMatch.competition || 'Fútbol HD',
         scoreLabel,
@@ -234,23 +276,26 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         synopsis:
           verifiedChannels.length > 0
             ? pickLang(lang, {
-                es: `Retransmisión verificada en ${verifiedChannels.join(' · ')} con cambio rápido de señal.`,
-                ca: `Retransmissió verificada a ${verifiedChannels.join(' · ')} amb canvi ràpid de senyal.`,
-                en: `Verified broadcast on ${verifiedChannels.join(' · ')} with instant feed switching.`,
+                es: `Sala especial con señales verificadas en español (${verifiedChannels.join(' · ')}), previa y marcador en vivo.`,
+                ca: `Sala especial amb senyals verificades (${verifiedChannels.join(' · ')}), prèvia i marcador en viu.`,
+                en: `Special match room with verified broadcasts (${verifiedChannels.join(' · ')}), pre-match info and live score.`,
               })
             : pickLang(lang, {
-                es: 'Multiseñal deportiva en alta definición con verificación de guía oficial.',
-                ca: 'Multisenyal esportiva en alta definició amb verificació de guia oficial.',
-                en: 'Multi-signal sports broadcast verified against official TV schedule.',
+                es: 'Sala especial del encuentro con señales verificadas en español, previa y marcador en vivo.',
+                ca: 'Sala especial del partit amb senyals verificades, prèvia i marcador en viu.',
+                en: 'Special match room with verified streams, pre-match coverage and live score.',
               }),
         homeTeam: home,
         awayTeam: away,
         homeLogo: activeMatch.matchMeta?.homeLogo,
         awayLogo: activeMatch.matchMeta?.awayLogo,
         isLive: isLiveNow,
+        isSpecialToday,
+        countdownLabel,
+        preferredChannelIndex,
         match: activeMatch,
       };
-      if (isLiveNow) {
+      if (isSpecialToday || isLiveNow) {
         out.unshift(matchSlide);
       } else {
         out.push(matchSlide);
@@ -294,15 +339,25 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
     }
 
     return out.slice(0, 5);
-  }, [movies, series, liveMatches, lang]);
+  }, [movies, series, liveMatches, lang, nowMs]);
+
+  const hasSpecialSlideFirst = slides[0]?.kind === 'match' && slides[0].isSpecialToday;
+  const specialMatchInitializedRef = useRef(false);
+  useEffect(() => {
+    if (hasSpecialSlideFirst && !specialMatchInitializedRef.current) {
+      specialMatchInitializedRef.current = true;
+      setSlideIndex(0);
+    }
+  }, [hasSpecialSlideFirst]);
 
   useEffect(() => {
     if (slides.length <= 1 || paused) return;
+    const intervalMs = hasSpecialSlideFirst && slideIndex === 0 ? 15000 : 9000;
     const timer = window.setInterval(() => {
       setSlideIndex((prev) => (prev + 1) % slides.length);
-    }, 9000);
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [slides.length, paused]);
+  }, [slides.length, paused, hasSpecialSlideFirst, slideIndex]);
 
   if (slides.length === 0) return null;
 
@@ -312,7 +367,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   const handlePrimaryAction = () => {
     triggerHaptic('success');
     if (activeSlide.kind === 'match') {
-      onPlayMatch(activeSlide.match);
+      if (activeSlide.isSpecialToday && onOpenSpecialMatch) {
+        onOpenSpecialMatch(activeSlide.match);
+      } else {
+        onPlayMatch(activeSlide.match, activeSlide.preferredChannelIndex);
+      }
     } else if (activeSlide.kind === 'series') {
       onOpenSeries(activeSlide.item);
     } else {
@@ -437,11 +496,58 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             {activeSlide.title}
           </h2>
 
+          {/* Mobile Match Crests + Countdown Strip */}
+          {activeSlide.kind === 'match' && (
+            <div className="flex md:hidden items-center justify-between gap-2.5 rounded-xl bg-black/55 border border-white/10 px-3 py-2.5">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                {activeSlide.homeLogo ? (
+                  <img
+                    src={activeSlide.homeLogo}
+                    alt={activeSlide.homeTeam}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 object-contain shrink-0"
+                  />
+                ) : null}
+                <span className="text-xs font-bold text-white leading-tight line-clamp-2">
+                  {activeSlide.homeTeam}
+                </span>
+              </div>
+              <div className="shrink-0 text-center px-2">
+                <div className="font-mono font-black text-sm text-white tabular-nums">
+                  {activeSlide.isLive ? activeSlide.scoreLabel : activeSlide.timeLabel || 'VS'}
+                </div>
+                {activeSlide.countdownLabel && (
+                  <div className="text-[10px] font-mono text-sky-300 tabular-nums whitespace-nowrap">
+                    {activeSlide.countdownLabel}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
+                <span className="text-xs font-bold text-white leading-tight line-clamp-2 text-right">
+                  {activeSlide.awayTeam}
+                </span>
+                {activeSlide.awayLogo ? (
+                  <img
+                    src={activeSlide.awayLogo}
+                    alt={activeSlide.awayTeam}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 object-contain shrink-0"
+                  />
+                ) : null}
+              </div>
+            </div>
+          )}
+
           {/* Verified channels inline text for matches */}
           {activeSlide.kind === 'match' && activeSlide.verifiedChannels.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-emerald-300">
               <Tv className="w-3.5 h-3.5 shrink-0" />
               <span>{activeSlide.verifiedChannels.join(' · ')}</span>
+              {activeSlide.countdownLabel && (
+                <span className="hidden md:inline text-sky-300 font-mono tabular-nums">
+                  · {activeSlide.countdownLabel}
+                </span>
+              )}
             </div>
           )}
 
@@ -450,18 +556,26 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             {activeSlide.synopsis}
           </p>
 
-          {/* ClipBox Action Row: White Primary CTA + Translucent Info + Bar/Dots Indicator */}
+          {/* ClipBox Action Row: Primary CTA + Secondary Action + Bar/Dots Indicator */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handlePrimaryAction}
                 className="rtv-cta-primary min-h-11 px-5 sm:px-6 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all whitespace-nowrap"
               >
-                <Play className="w-4 h-4 fill-current shrink-0" />
+                {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch ? (
+                  <Trophy className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current shrink-0" />
+                )}
                 <span>
-                  {activeSlide.kind === 'series'
-                    ? pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })
+                  {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch
+                    ? pickLang(lang, {
+                        es: 'Abrir Especial',
+                        ca: 'Obrir Especial',
+                        en: 'Open Special Room',
+                      })
                     : pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })}
                 </span>
               </button>
@@ -471,7 +585,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                 onClick={() => {
                   triggerHaptic('light');
                   if (activeSlide.kind === 'match') {
-                    onPlayMatch(activeSlide.match);
+                    onPlayMatch(activeSlide.match, activeSlide.preferredChannelIndex);
                   } else if (activeSlide.kind === 'series') {
                     onOpenSeries(activeSlide.item);
                   } else {
@@ -480,8 +594,23 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                 }}
                 className="min-h-11 px-4 rounded-xl bg-white/10 hover:bg-[#9146FF]/22 border border-white/18 hover:border-[#9146FF]/50 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all backdrop-blur-md whitespace-nowrap"
               >
-                <Info className="w-4 h-4 shrink-0 text-[#A78BFA]" />
-                <span>{pickLang(lang, { es: 'Info', ca: 'Info', en: 'Info' })}</span>
+                {activeSlide.kind === 'match' ? (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current shrink-0 text-emerald-300" />
+                    <span>
+                      {pickLang(lang, {
+                        es: 'Ver directo ahora',
+                        ca: 'Veure directe ara',
+                        en: 'Watch live now',
+                      })}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Info className="w-4 h-4 shrink-0 text-[#A78BFA]" />
+                    <span>{pickLang(lang, { es: 'Info', ca: 'Info', en: 'Info' })}</span>
+                  </>
+                )}
               </button>
             </div>
 

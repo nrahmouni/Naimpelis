@@ -90,6 +90,7 @@ export function registerWebOsRoutes(app: express.Express, rootDir: string): void
       'tv/tv-champions-multi.js',
       'tv/tv-game-sprites.js',
       'tv/tv-games.js',
+      'tv/tv-games-motion.js',
       'tv/tv-games-soccer.js',
       'tv/tv-games-racing.js',
       'tv/tv-games-gyro.js',

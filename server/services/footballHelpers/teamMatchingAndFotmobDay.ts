@@ -285,7 +285,65 @@ function hasFotmobWholePhrase(hay: string, phrase: string): boolean {
   return new RegExp(`(?:^|\\s)${escapeFotmobRe(phrase)}(?:$|\\s)`).test(hay);
 }
 
+const YOUTH_AGE_GROUP_RE =
+  /\b(u1[6-9]|u2[0-3]|sub\s*1[6-9]|sub\s*2[0-3]|youth|juvenil|primavera|academy)\b/;
+
+const RESERVE_SQUAD_RE =
+  /(?:^|\s)(?:castilla|atletic|madrileno|reserves?|jong|ii|iii)(?:$|\s)|\s[bc]$/;
+
+const WOMEN_COMPETITION_OR_TEAM_RE =
+  /\b(wchampions|women|woman|womens|femenin[oa]?|femeni|feminines|kvinder|damen|frauen|damer|liga\s*f|wsl|nwsl|w)\b/;
+
+export function isYouthOrReserveFootballText(raw: string): boolean {
+  const norm = normalizeFootballToken(raw);
+  if (!norm) return false;
+  return YOUTH_AGE_GROUP_RE.test(norm) || RESERVE_SQUAD_RE.test(norm);
+}
+
+export function isWomenFootballText(raw: string): boolean {
+  const norm = normalizeFootballToken(raw);
+  if (!norm) return false;
+  return WOMEN_COMPETITION_OR_TEAM_RE.test(norm);
+}
+
+/**
+ * Ensures two fixtures belong to compatible football categories (e.g. never cross-match
+ * UEFA Youth League U19 or Women's fixtures onto a senior men's Champions League fixture).
+ */
+export function areFootballFixtureCategoriesCompatible(
+  targetContext: string,
+  candidateContext: string
+): boolean {
+  const targetYouth = isYouthOrReserveFootballText(targetContext);
+  const candidateYouth = isYouthOrReserveFootballText(candidateContext);
+  if (targetYouth !== candidateYouth) return false;
+
+  const targetWomen = isWomenFootballText(targetContext);
+  const candidateWomen = isWomenFootballText(candidateContext);
+  if (targetWomen !== candidateWomen) {
+    // Allow matching only if target is explicitly women's and candidate lacks gender tag
+    // (some feeds omit "(W)" on women's league fixtures), NEVER allow a women's candidate
+    // to overwrite a non-women's (senior men's) fixture.
+    if (!targetWomen && candidateWomen) return false;
+  }
+
+  return true;
+}
+
 function hasFotmobClubConflict(a: string, b: string): boolean {
+  const aYouthMatch = a.match(YOUTH_AGE_GROUP_RE);
+  const bYouthMatch = b.match(YOUTH_AGE_GROUP_RE);
+  if (Boolean(aYouthMatch) !== Boolean(bYouthMatch)) return true;
+  if (aYouthMatch && bYouthMatch) {
+    const aAge = aYouthMatch[1].replace(/\s+/g, '');
+    const bAge = bYouthMatch[1].replace(/\s+/g, '');
+    if (aAge !== bAge) return true;
+  }
+
+  const aReserve = RESERVE_SQUAD_RE.test(a);
+  const bReserve = RESERVE_SQUAD_RE.test(b);
+  if (aReserve !== bReserve) return true;
+
   const aRealMadrid = /\breal madrid\b/.test(a);
   const bRealMadrid = /\breal madrid\b/.test(b);
   const aAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(a);
@@ -495,9 +553,26 @@ export async function findMatchingFotmobFixture(params: {
   homeTeam?: string;
   awayTeam?: string;
   dateKey?: string;
+  kickoffMs?: number;
+  competitionContext?: string;
 }): Promise<FotmobMatchSummary | null> {
-  const { homeTeam, awayTeam, dateKey } = params;
+  const { homeTeam, awayTeam, dateKey, kickoffMs, competitionContext } = params;
   if (!homeTeam || !awayTeam) return null;
+
+  const targetContext = `${competitionContext || ''} ${homeTeam} ${awayTeam}`;
+  const targetKickoffMs = Number(kickoffMs || 0);
+  const maxDriftMs = 2.5 * 60 * 60 * 1000;
+
+  const isCompatible = (m: FotmobMatchSummary) => {
+    const candidateContext = `${m.leagueName || ''} ${m.homeName} ${m.awayName}`;
+    if (!areFootballFixtureCategoriesCompatible(targetContext, candidateContext)) {
+      return false;
+    }
+    if (targetKickoffMs > 0 && m.kickoffMs > 0 && Math.abs(targetKickoffMs - m.kickoffMs) > maxDriftMs) {
+      return false;
+    }
+    return true;
+  };
 
   const candidateDates = Array.from(
     new Set(
@@ -511,6 +586,7 @@ export async function findMatchingFotmobFixture(params: {
     const matches = await fetchFotmobDayIndex(dk);
     const direct = matches.find(
       (m) =>
+        isCompatible(m) &&
         doFootballTeamNamesMatch(homeTeam, m.homeName) &&
         doFootballTeamNamesMatch(awayTeam, m.awayName)
     );
@@ -518,6 +594,7 @@ export async function findMatchingFotmobFixture(params: {
 
     const swapped = matches.find(
       (m) =>
+        isCompatible(m) &&
         doFootballTeamNamesMatch(homeTeam, m.awayName) &&
         doFootballTeamNamesMatch(awayTeam, m.homeName)
     );

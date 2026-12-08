@@ -520,6 +520,10 @@ export const GAME_SLUG_TO_ID: Record<string, string> = {
   racing3d: 'racing3d',
   'nitro-gp': 'racing3d',
   f1: 'racing3d',
+  'motion-arena': 'motiontv',
+  'motion-cam': 'motiontv',
+  'camara-tv': 'motiontv',
+  motiontv: 'motiontv',
   'air-hockey': 'gyrohockey',
   'hockey-gyro': 'gyrohockey',
   gyrohockey: 'gyrohockey',
@@ -579,6 +583,7 @@ export const GAME_ID_TO_SLUG: Record<string, string> = {
   headsoccer: 'head-soccer',
   penalty: 'penaltis',
   racing3d: 'coches-3d',
+  motiontv: 'motion-arena',
   gyrohockey: 'air-hockey',
   gyrospace: 'galaxia-gyro',
   gyrobowling: 'bolos-gyro',
@@ -612,6 +617,7 @@ export const GAME_TITLES: Record<string, { es: string; ca: string; en: string }>
   headsoccer: { es: 'Head Soccer', ca: 'Head Soccer', en: 'Head Soccer' },
   penalty: { es: 'Penaltis Mundial Pro', ca: 'Penals Mundial Pro', en: 'World Cup Penalties Pro' },
   racing3d: { es: 'Nitro GP 3D · Volante Móvil', ca: 'Nitro GP 3D · Volant Mòbil', en: 'Nitro GP 3D · Phone Wheel' },
+  motiontv: { es: 'Riffan Motion Arena AR · Cámara HD', ca: 'Riffan Motion Arena AR · Càmera HD', en: 'Riffan Motion Arena AR · HD Camera' },
   gyrohockey: { es: 'Neon Air Hockey Gyro', ca: 'Neon Air Hockey Gyro', en: 'Neon Air Hockey Gyro' },
   gyrospace: { es: 'Galaxia Interceptor Gyro', ca: 'Galàxia Interceptor Gyro', en: 'Galaxy Interceptor Gyro' },
   gyrobowling: { es: 'Bolos Pro 3D Gyro', ca: 'Bitlles Pro 3D Gyro', en: 'Pro 3D Gyro Bowling' },
@@ -669,6 +675,9 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'elecciones',
   'especial-29n',
   'pactometro',
+  'especial-partido',
+  'especial',
+  'barca-city',
 ]);
 
 export const SYSTEM_RESERVED_SLUGS = new Set([
@@ -699,6 +708,7 @@ export const SYSTEM_RESERVED_SLUGS = new Set([
   'proyectar',
   'cast',
   'aircast',
+  'motioncam',
   'sala',
   's',
   'r',
@@ -729,11 +739,11 @@ export const ALL_RESERVED_SLUGS = new Set<string>([
 
 export type AppRouteTarget =
   | { kind: 'home'; roomId?: string }
-  | { kind: 'system'; systemType: 'tv' | 'ads' | 'auth-bridge' | 'design-system' | 'admin' | 'samsung' | 'webos' | 'controller' | 'cast'; roomId?: string; pairCode?: string; castCode?: string }
+  | { kind: 'system'; systemType: 'tv' | 'ads' | 'auth-bridge' | 'design-system' | 'admin' | 'samsung' | 'webos' | 'controller' | 'cast' | 'motioncam'; roomId?: string; pairCode?: string; castCode?: string; motionCode?: string }
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
-      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n';
+      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n' | 'especial';
       cineTab?: 'movies' | 'series';
       cineCastellano?: boolean;
       cineCategory?: string;
@@ -868,6 +878,18 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       systemType: 'cast',
       roomId: queryRoomId,
       castCode: rawCastCode.length === 4 ? rawCastCode : undefined,
+    };
+  }
+  if (
+    seg0 === 'motioncam' ||
+    params.get('motioncam') === '1'
+  ) {
+    const rawMotionCode = (params.get('code') || params.get('pair') || '').replace(/\D/g, '').slice(0, 4);
+    return {
+      kind: 'system',
+      systemType: 'motioncam',
+      roomId: queryRoomId,
+      motionCode: rawMotionCode.length === 4 ? rawMotionCode : undefined,
     };
   }
   if (params.get('tvpair') === '1' || seg0 === 'tv' || seg0 === 'tvlg' || seg0 === 'lgtv') {
@@ -1126,6 +1148,14 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     };
   }
 
+  if (seg0 === 'especial-partido' || seg0 === 'especial' || seg0 === 'barca-city') {
+    return {
+      kind: 'world',
+      world: 'especial',
+      roomId: queryRoomId,
+    };
+  }
+
   // Single-segment shortcuts (Packs, Top Channels, Top Games, else Room code!)
   if (segments.length === 1) {
     const norm = slugify(seg0);
@@ -1166,7 +1196,7 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
 
 export type CanonicalLinkInput =
   | { kind: 'home' }
-  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales'; serverId?: string }
+  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n' | 'especial'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales'; serverId?: string }
   | { kind: 'movie'; tmdbId?: number; id?: string; title?: string }
   | { kind: 'series'; tmdbId?: number; id?: string; title?: string; season?: number; episode?: number }
   | { kind: 'channel'; id: string; name?: string }
@@ -1228,6 +1258,8 @@ export function buildCanonicalRoute(
         basePath = '/cinestudio';
       } else if (input.world === 'elecciones29n') {
         basePath = input.eleccionesTab === 'pactometro' ? '/pactometro' : '/elecciones-29n';
+      } else if (input.world === 'especial') {
+        basePath = '/especial-partido';
       }
       break;
     case 'movie': {

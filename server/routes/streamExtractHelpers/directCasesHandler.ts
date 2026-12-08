@@ -668,7 +668,7 @@ export async function handleDirectExtractCases(params: {
   }
 
   // CASE 3: Direct .m3u8, .mp4, or internal proxy URL
-  if (/^\/api\/(?:vod-manifest|hls-proxy|belix\/xtream\/play)\//i.test(rawInput)) {
+  if (/^\/api\/(?:vod-manifest|hls-proxy|belix\/xtream\/play|cinestudio\/)\//i.test(rawInput) || rawInput.startsWith('/api/cinestudio/')) {
     const isDirectFile = /\.(mp4|mkv|webm)(\?|$)/i.test(rawInput);
     const result: ExtractedStreamResult = {
       success: true,

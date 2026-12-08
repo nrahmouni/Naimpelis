@@ -135,6 +135,9 @@ window.closeTvPenaltyGame();
 if (TV_GAME_ACTIVE === 'tvtrivia' && typeof window.closeTvTriviaGame === 'function') {
 window.closeTvTriviaGame();
 }
+if (TV_GAME_ACTIVE === 'motiontv' && typeof window.closeTvMotionArenaGame === 'function') {
+window.closeTvMotionArenaGame();
+}
 if (typeof window.closeTvRetroGame === 'function') {
 window.closeTvRetroGame();
 }
@@ -155,6 +158,15 @@ if (firstCard && firstCard.focus) firstCard.focus();
 }
 window.closeTvGame = closeTvGame;
 function getTvCardSvg(gameId) {
+if (gameId === 'motiontv') {
+return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
+'<rect x="14" y="8" width="212" height="76" rx="12" fill="#061428" stroke="#22D3EE" stroke-width="2.5"/>' +
+'<circle cx="72" cy="46" r="20" fill="#083344" stroke="#22D3EE" stroke-width="2.5"/>' +
+'<circle cx="72" cy="46" r="9" fill="#67E8F9"/>' +
+'<path d="M114,62 Q144,24 184,32" fill="none" stroke="#F472B6" stroke-width="4" stroke-linecap="round"/>' +
+'<circle cx="152" cy="36" r="11" fill="#F43F5E" stroke="#FDE047" stroke-width="2"/>' +
+'<circle cx="192" cy="54" r="9" fill="#FACC15" stroke="#FFF" stroke-width="1.5"/></svg>';
+}
 if (gameId === 'racing3d') {
 return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
 '<defs><linearGradient id="gR" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs>' +
@@ -320,12 +332,26 @@ var hero = document.createElement('div');
 hero.className = 'tv-games-hero';
 hero.innerHTML =
 '<div>' +
-'<div class="tv-game-badge" style="margin-bottom:8px;background:#4c1d95;">ARCADE SMART TV · 1P / 2P MÓVIL VERTICAL</div>' +
+'<div class="tv-game-badge" style="margin-bottom:8px;background:#083344;border-color:#22d3ee;color:#67e8f9;">NUEVO · CÁMARA HD MÓVIL + AR EN DIRECTO</div>' +
 '<div class="tv-games-hero-title">Juegos Interactivos HD en Pantalla Grande</div>' +
-'<div class="tv-games-hero-sub">Escanea el QR de Jugador 1 o Jugador 2 con tu móvil en vertical (entra directo sin código) o juega con el mando de tu Smart TV.</div>' +
+'<div class="tv-games-hero-sub">Escanea el QR con tu móvil para jugar con tu CÁMARA HD (manos y cara en vivo), o como mando/volante en pantalla grande.</div>' +
+'</div>' +
+'<div style="margin-left:18px;flex-shrink:0;">' +
+'<button type="button" id="btn-hero-motiontv" class="tv-btn-primary" tabindex="0" style="background:#22d3ee;color:#04111a;font-weight:900;border-color:#67e8f9;">📷 Abrir Motion Arena AR</button>' +
 '</div>';
 container.appendChild(hero);
+var heroMotionBtn = document.getElementById('btn-hero-motiontv');
+if (heroMotionBtn) {
+heroMotionBtn.onclick = function () { lastHubFocusedEl = heroMotionBtn; openTvGame('motiontv'); };
+}
 var games = [
+{
+id: 'motiontv', cls: 'motion',
+badge: 'Cámara HD Móvil · 5 Juegos AR',
+title: 'Motion Arena AR · Cámara en Vivo',
+desc: 'Conecta la cámara HD de tu móvil sin cortes: Katana Fruta, Lienzo en el Aire, Lluvia Glotona, Pulso 2P y Espejo Mágico.',
+cta: 'Abrir Cámara AR'
+},
 {
 id: 'racing3d', cls: 'racing',
 badge: '3D Split Screen 2P · Volante QR',
@@ -441,6 +467,9 @@ if (!scr) return;
 TV_GAME_ACTIVE = gameId;
 scr.style.display = '-webkit-flex';
 scr.style.display = 'flex';
+if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
+window.startTvMotionArenaGame(scr); return;
+}
 if (gameId === 'racing3d' && typeof window.startTvRacingGame === 'function') {
 window.startTvRacingGame(scr); return;
 }

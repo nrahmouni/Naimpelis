@@ -53,7 +53,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         const remuxedBuf = await remuxDvbTsToAac(targetUrl, referer, true);
         if (req.destroyed || res.writableEnded) return;
         if (!remuxedBuf || remuxedBuf.length < 564 || remuxedBuf[0] !== 0x47) {
-          res.status(502).end();
+          res.status(424).end();
           return;
         }
         applyProxyCorsHeaders(res, reqId);
@@ -64,7 +64,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         res.end();
         return;
       } catch {
-        if (!res.writableEnded) res.status(502).end();
+        if (!res.writableEnded) res.status(424).end();
         return;
       }
     }
@@ -107,7 +107,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const remuxedBuf = await remuxDvbTsToAac(targetUrl, referer, true);
       if (req.destroyed || res.writableEnded) return;
       if (!remuxedBuf || remuxedBuf.length < 564 || remuxedBuf[0] !== 0x47) {
-        res.status(502).end();
+        res.status(424).end();
         return;
       }
       applyProxyCorsHeaders(res, reqId);
@@ -134,7 +134,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       return;
     } catch {
       if (req.destroyed || res.writableEnded) return;
-      res.status(502).end();
+      res.status(424).end();
       return;
     }
   }
@@ -242,7 +242,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         } catch {
           // ignore
         }
-        res.status(upstream.status === 429 ? 429 : 502).end();
+        res.status(upstream.status === 429 ? 429 : 424).end();
         return;
       }
       throw new Error(`TS upstream ${upstream.status}`);
@@ -258,7 +258,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       } catch {
         // ignore
       }
-      res.status(502).end();
+      res.status(424).end();
       return;
     }
     const isSubtitleContent = isUrlSubtitle || rawCt.includes('vtt') || rawCt.includes('subrip');
@@ -389,7 +389,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     nodeStream.on('error', () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       releaseStreamMetric();
-      if (!res.headersSent) res.status(502);
+      if (!res.headersSent) res.status(424);
       if (!res.writableEnded) res.end();
     });
     req.on('close', () => {
@@ -488,11 +488,11 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           const headBuf = Buffer.concat(headChunks);
           headChunks.length = 0;
           if (headBuf.length === 0) {
-            return finishEarly(502);
+            return finishEarly(424);
           }
           const headProbe = headBuf.subarray(0, Math.min(headBuf.length, 64)).toString('utf8').trimStart();
           if (/^(<!doctype|<html\b|<head\b|<body\b)/i.test(headProbe)) {
-            return finishEarly(502);
+            return finishEarly(424);
           }
           const boxType = headBuf.length >= 8 ? headBuf.subarray(4, 8).toString('ascii') : '';
           const isFmp4 =
@@ -556,7 +556,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         });
 
         child.on('error', () => {
-          finishEarly(502);
+          finishEarly(424);
         });
       });
       return;
@@ -566,12 +566,12 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const buf = await curlGetBuffer(targetUrl, headers, 18);
       if (req.destroyed || res.writableEnded) return;
       if (!buf || buf.length === 0) {
-        res.status(502).end();
+        res.status(424).end();
         return;
       }
       const headProbe = buf.subarray(0, Math.min(buf.length, 64)).toString('utf8').trimStart();
       if (/^(<!doctype|<html\b|<head\b|<body\b)/i.test(headProbe)) {
-        res.status(502).end();
+        res.status(424).end();
         return;
       }
       const boxType = buf.length >= 8 ? buf.subarray(4, 8).toString('ascii') : '';
@@ -609,7 +609,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       runtimeMetrics.recordUpstreamTransport(true, outBuf.length);
       res.end(outBuf);
     } catch {
-      if (!res.headersSent) res.status(502);
+      if (!res.headersSent) res.status(424);
       res.end();
     }
   }

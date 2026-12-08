@@ -180,16 +180,27 @@ export function validateQuery<T>(schema: ZodType<T>) {
   };
 }
 
+export function asyncHandler(
+  fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>
+): express.RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
 export function expressErrorHandler(
   err: unknown,
   req: express.Request,
   res: express.Response,
   _next: express.NextFunction
 ): void {
-  logger.error({ err, path: req.path, method: req.method }, 'express_request_error');
+  const errMsg = (err as Error)?.message || 'Internal Server Error';
+  logger.error({ err: errMsg, path: req.path, method: req.method }, 'express_request_error');
   if (res.headersSent) return;
   res.status(500).json({
     success: false,
-    error: 'Internal Server Error',
+    ok: false,
+    error: errMsg || 'Internal Server Error',
   });
 }
+

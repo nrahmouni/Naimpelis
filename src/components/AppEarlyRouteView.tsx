@@ -54,6 +54,11 @@ const PhoneGyroController = lazyWithRetry(() =>
 const BrowserCastSenderPage = lazyWithRetry(() =>
   import('./cast/BrowserCastSenderPage').then((m) => ({ default: m.BrowserCastSenderPage }))
 );
+const MotionCameraSenderPage = lazyWithRetry(() =>
+  import('./games/motion/MotionCameraSenderPage').then((m) => ({
+    default: m.MotionCameraSenderPage,
+  }))
+);
 
 interface AppEarlyRouteViewProps {
   showDesignSystem: boolean;
@@ -65,6 +70,8 @@ interface AppEarlyRouteViewProps {
   controllerPairCode?: string;
   isCastPage: boolean;
   castPairCode?: string;
+  isMotionCamPage: boolean;
+  motionCamPairCode?: string;
   isTvPairLobby: boolean;
   inRoom: boolean;
   hasEnteredApp: boolean;
@@ -102,6 +109,7 @@ interface AppEarlyRouteViewProps {
   setIsWebOsPage: (open: boolean) => void;
   setIsControllerPage: (open: boolean) => void;
   setIsCastPage: (open: boolean) => void;
+  setIsMotionCamPage: (open: boolean) => void;
   setIsTvPairLobby: (open: boolean) => void;
   setIsTvMode: (open: boolean) => void;
   setTvAuthToken: (token: string) => void;
@@ -152,6 +160,8 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   controllerPairCode,
   isCastPage,
   castPairCode,
+  isMotionCamPage,
+  motionCamPairCode,
   isTvPairLobby,
   inRoom,
   hasEnteredApp,
@@ -189,6 +199,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   setIsWebOsPage,
   setIsControllerPage,
   setIsCastPage,
+  setIsMotionCamPage,
   setIsTvPairLobby,
   setIsTvMode,
   setTvAuthToken,
@@ -245,6 +256,22 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     clearFriendNoticeTimer();
     setFriendAddedNotice(null);
   }, [clearFriendNoticeTimer, setFriendAddedNotice]);
+
+  if (isMotionCamPage) {
+    return (
+      <React.Suspense fallback={null}>
+        <MotionCameraSenderPage
+          initialCode={motionCamPairCode}
+          onExit={() => {
+            setIsMotionCamPage(false);
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+            }
+          }}
+        />
+      </React.Suspense>
+    );
+  }
 
   if (isCastPage) {
     return (

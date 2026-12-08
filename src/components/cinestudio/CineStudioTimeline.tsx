@@ -41,12 +41,21 @@ function formatClock(sec: number): string {
 export function computeEffectiveSceneDuration(sc: CineStudioSceneClip, project: CineStudioProject): number {
   const raw = Math.max(3, sc.sourceDurationSec - sc.trimInSec - sc.trimOutSec);
   const scaled = raw / Math.max(0.5, sc.speed || 1);
+  const effectiveAudioMode =
+    project.viralAudioMode ||
+    (project.viralFactoryMode && !project.narrationEnabled ? 'original_only' : 'interleaved_hybrid');
+  const leadIn =
+    typeof sc.narrationDelaySec === 'number'
+      ? sc.narrationDelaySec
+      : effectiveAudioMode === 'interleaved_hybrid'
+        ? (project.interleaveLeadInSec ?? 2.4)
+        : 0;
   const ttsDur =
     project.narrationEnabled &&
-    project.narrativeStyle !== 'no_narrator' &&
+    effectiveAudioMode !== 'original_only' &&
     !sc.keepOriginalDialogue &&
     sc.narrationDurationSec
-      ? sc.narrationDurationSec + 0.65
+      ? sc.narrationDurationSec + leadIn + 1.35
       : 0;
   return Math.max(3, Math.min(90, Math.max(scaled, ttsDur)));
 }
@@ -305,18 +314,27 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
               })}
             </div>
 
-            {/* A1: AI Voice Track */}
+            {/* A1: Guided Voice Track */}
             <div className="h-11 border-b border-white/[0.06] relative flex items-center py-1">
               {project.introCardEnabled && (
                 <div style={{ width: `${Math.max(26, Math.round(2.4 * pxPerSec))}px` }} className="shrink-0 mr-0.5" />
               )}
               {sceneLayouts.rows.map(({ scene, startSec, durationSec }) => {
                 const wPx = Math.max(46, Math.round(durationSec * pxPerSec) - 2);
+                const effectiveAudioMode =
+                  project.viralAudioMode ||
+                  (project.viralFactoryMode && !project.narrationEnabled ? 'original_only' : 'interleaved_hybrid');
                 const hasVoice =
                   project.narrationEnabled &&
-                  project.narrativeStyle !== 'no_narrator' &&
+                  effectiveAudioMode !== 'original_only' &&
                   !scene.keepOriginalDialogue &&
                   Boolean(scene.narrationText);
+                const leadIn =
+                  typeof scene.narrationDelaySec === 'number'
+                    ? scene.narrationDelaySec
+                    : effectiveAudioMode === 'interleaved_hybrid'
+                      ? (project.interleaveLeadInSec ?? 2.4)
+                      : 0;
                 return (
                   <button
                     key={`a1-${scene.id}`}
@@ -325,14 +343,20 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                     style={{ width: `${wPx}px` }}
                     className={`h-8 rounded border px-1.5 flex items-center gap-1.5 text-[10px] truncate shrink-0 mr-0.5 cursor-pointer ${
                       hasVoice
-                        ? 'bg-[#38BDF8]/14 border-[#38BDF8]/40 text-sky-100'
+                        ? 'bg-[#38BDF8]/16 border-[#38BDF8]/45 text-sky-100'
                         : 'bg-white/[0.02] border-dashed border-white/[0.08] text-zinc-500'
                     }`}
                   >
                     <span className="font-mono tabular-nums shrink-0">
-                      {hasVoice ? `${Math.round(scene.narrationDurationSec || durationSec)}s` : '—'}
+                      {hasVoice
+                        ? leadIn > 0
+                          ? `+${leadIn.toFixed(1)}s → ${Math.round(scene.narrationDurationSec || 4)}s`
+                          : `${Math.round(scene.narrationDurationSec || durationSec)}s`
+                        : '—'}
                     </span>
-                    <span className="truncate">{hasVoice ? scene.narrationText : 'Sin locución'}</span>
+                    <span className="truncate">
+                      {hasVoice ? scene.narrationText : '100% Voz Película'}
+                    </span>
                   </button>
                 );
               })}
@@ -345,6 +369,10 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
               )}
               {sceneLayouts.rows.map(({ scene, startSec, durationSec }) => {
                 const wPx = Math.max(46, Math.round(durationSec * pxPerSec) - 2);
+                const isInterleaved =
+                  !scene.keepOriginalDialogue &&
+                  project.narrationEnabled &&
+                  (project.viralAudioMode || 'interleaved_hybrid') === 'interleaved_hybrid';
                 return (
                   <button
                     key={`a2-${scene.id}`}
@@ -354,10 +382,16 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                     className={`h-6 rounded border px-1.5 flex items-center text-[10px] font-mono tabular-nums truncate shrink-0 mr-0.5 cursor-pointer ${
                       scene.keepOriginalDialogue
                         ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-white/[0.03] border-white/[0.08] text-zinc-400'
+                        : isInterleaved
+                          ? 'bg-amber-500/18 border-amber-400/45 text-amber-200'
+                          : 'bg-white/[0.03] border-white/[0.08] text-zinc-400'
                     }`}
                   >
-                    {scene.keepOriginalDialogue ? 'DIÁLOGO 100%' : `Fondo ${Math.round((scene.originalVolume || 0.28) * 100)}%`}
+                    {scene.keepOriginalDialogue
+                      ? '🎬 DIÁLOGO PELI 100%'
+                      : isInterleaved
+                        ? '⚡ INTERCALADO 100% ↔ VOZ'
+                        : `Fondo ${Math.round((scene.originalVolume || 0.54) * 100)}%`}
                   </button>
                 );
               })}

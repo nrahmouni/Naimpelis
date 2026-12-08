@@ -56,6 +56,23 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
 
   const gameCatalog: GameCatalogEntry[] = [
     {
+      id: 'motiontv',
+      category: 'arcade',
+      title: pickLang(lang, {
+        es: 'Motion Arena AR · Cámara HD',
+        ca: 'Motion Arena AR · Càmera HD',
+        en: 'Motion Arena AR · HD Camera',
+      }),
+      meta: pickLang(lang, {
+        es: 'Cámara móvil HD en vivo · 5 minijuegos manos y cara',
+        ca: 'Càmera mòbil HD en directe · 5 minijocs mans i cara',
+        en: 'Live HD phone cam · 5 hand & face AR games',
+      }),
+      playersHint: 'AR HD',
+      accentBorder: 'hover:border-cyan-400/80',
+      backdropClass: 'from-[#062238] via-[#1C0F3D] to-[#290B24]',
+    },
+    {
       id: 'racing3d',
       category: 'arcade',
       title: pickLang(lang, { es: 'Nitro GP 3D', ca: 'Nitro GP 3D', en: 'Nitro GP 3D' }),

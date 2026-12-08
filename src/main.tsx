@@ -23,9 +23,10 @@ try {
   // ignore
 }
 
-// Vite emits vite:preloadError in production when a dynamic chunk hash was purged by a new deploy
-window.addEventListener('vite:preloadError', (event) => {
-  event.preventDefault();
+// Vite emits vite:preloadError in production when a dynamic chunk hash was purged by a new deploy.
+// Do NOT call event.preventDefault() here, because Vite's __vitePreload helper resolves to `undefined`
+// when defaultPrevented is true, which causes React.lazy to read `.default` on `undefined`.
+window.addEventListener('vite:preloadError', () => {
   if (canAttemptSilentChunkReload()) {
     void clearStaleCachesAndReload({ force: true, unregisterSw: true, bypassCooldown: true });
   }

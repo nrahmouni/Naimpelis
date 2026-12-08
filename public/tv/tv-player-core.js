@@ -625,8 +625,8 @@ function playPairedBackupTrack(ch, nextTrackIdx, reasonText) {
 function triggerPlaybackFailover(reasonText) {
   var isManualRetry = reasonText === 'Manual retry';
   if (currentIsLive && activeLiveChannel && !isManualRetry) {
-    // Lock onto the active live signal: recover in-place without switching channels/IPTV
-    if (hlsInstance && currentUrl) {
+    if (!activeLiveChannel._inPlaceRecoveryAttempted && hlsInstance && currentUrl) {
+      activeLiveChannel._inPlaceRecoveryAttempted = true;
       try {
         hlsInstance.stopLoad();
         hlsInstance.loadSource(currentUrl);
@@ -634,11 +634,9 @@ function triggerPlaybackFailover(reasonText) {
         return;
       } catch (eInPlace) {}
     }
-    showStandbyError(
-      activeLiveChannel.name || hudTitle.textContent || 'RIFFAN TV',
-      tvT('signalTempUnavail') + (reasonText ? ' (' + reasonText + ')' : '') + '.'
-    );
-    return;
+  }
+  if (activeLiveChannel) {
+    activeLiveChannel._inPlaceRecoveryAttempted = false;
   }
   if (autoFailoverLock) return;
   autoFailoverLock = true;
@@ -1042,19 +1040,7 @@ function applyVideoState(vs, forceReload) {
     videoWatchdogTimer = setTimeout(function () {
       if (currentMode !== nextMode || currentUrl !== nextUrl) return;
       if (!videoEl.videoWidth || videoEl.videoWidth === 0 || videoEl.readyState < 2) {
-        if (isLive) {
-          if (hlsInstance) {
-            try {
-              hlsInstance.recoverMediaError();
-              hlsInstance.startLoad(-1);
-              playVideoSafely(0, shouldPlay);
-              return;
-            } catch (eLiveRec) {}
-          }
-          showStandbyError((activeLiveChannel && activeLiveChannel.name) || hudTitle.textContent, tvT('signalTempUnavail') + ' (Tiempo de carga agotado).');
-        } else {
-          triggerPlaybackFailover('Tiempo de carga agotado');
-        }
+        triggerPlaybackFailover('Tiempo de carga agotado');
       }
     }, timeoutMs);
   };

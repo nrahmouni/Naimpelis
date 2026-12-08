@@ -94,6 +94,7 @@ export type RoomGameInviteType =
   | 'headsoccer'
   | 'penalty'
   | 'racing3d'
+  | 'motiontv'
   | 'gyrohockey'
   | 'gyrospace'
   | 'gyrobowling'

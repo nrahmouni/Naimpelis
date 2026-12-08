@@ -22,6 +22,7 @@ import {
   runFfmpegClipRenderWithTextFallback,
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
+import { HAS_FFPROBE_BIN, probeMediaViaFfmpeg } from '../routes/proxies/proxyUtils.ts';
 
 const STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR
   ? path.resolve(process.env.MOVIE_RECAP_STORAGE_DIR)
@@ -612,7 +613,14 @@ async function resolveMovieStreamForRecap(
   return candidates[0] || null;
 }
 
-function probeRemoteStreamDurationSec(streamUrl: string, headersArgs: string[]): Promise<number | null> {
+async function probeRemoteStreamDurationSec(
+  streamUrl: string,
+  headersArgs: string[]
+): Promise<number | null> {
+  if (!HAS_FFPROBE_BIN) {
+    const info = await probeMediaViaFfmpeg(streamUrl, { headersArgs, timeoutMs: 12_000 });
+    return info.probed && info.durationSec > 60 ? info.durationSec : null;
+  }
   return new Promise((resolve) => {
     const args = [
       '-v',
@@ -626,7 +634,9 @@ function probeRemoteStreamDurationSec(streamUrl: string, headersArgs: string[]):
     ];
     execFile(FFPROBE_BIN, args, { timeout: 12_000 }, (err, stdout) => {
       if (err) {
-        resolve(null);
+        probeMediaViaFfmpeg(streamUrl, { headersArgs, timeoutMs: 12_000 })
+          .then((info) => resolve(info.probed && info.durationSec > 60 ? info.durationSec : null))
+          .catch(() => resolve(null));
         return;
       }
       const val = Number.parseFloat(String(stdout || '').trim());
@@ -1174,6 +1184,9 @@ function probeRemoteKeyframesNear(
   headersArgs: string[],
   targetStartSec: number
 ): Promise<number[]> {
+  if (!HAS_FFPROBE_BIN) {
+    return Promise.resolve([]);
+  }
   return new Promise((resolve) => {
     const winStart = Math.max(0, Math.floor(targetStartSec - 4));
     const args = [
@@ -1345,11 +1358,13 @@ async function synthesizeAndMixPartNarration(opts: {
     if (spec?.hasAudio) {
       args.push(
         '-filter_complex',
-        '[0:a]aresample=44100[bg];[1:a]aresample=44100,volume=1.18,asplit=2[nar][nar_sc];[bg][nar_sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=320[ducked];[ducked][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+        '[0:a]aformat=sample_rates=44100:channel_layouts=stereo[bg];[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.18,apad=pad_dur=30,asplit=2[nar][nar_sc];[bg][nar_sc]sidechaincompress=threshold=0.03:ratio=3.5:attack=40:release=320[ducked];[ducked][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]',
         '-map',
         '0:v:0',
         '-map',
         '[aout]',
+        '-dn',
+        '-sn',
         '-c:v',
         'copy',
         '-c:a',

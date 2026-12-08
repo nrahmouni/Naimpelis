@@ -52,7 +52,7 @@ async function fetchUpstreamHlsManifestWithFallback(
       if (plainTxt && plainTxt.includes('#EXTM3U')) {
         fallback = { text: plainTxt, effectiveUrl: targetUrl };
       } else {
-        return { ok: false, status: 502, reason: 'Upstream HLS error' };
+        return { ok: false, status: 424, reason: 'Upstream HLS error' };
       }
     }
     baseUrl = fallback.effectiveUrl || targetUrl;
@@ -90,7 +90,7 @@ async function fetchUpstreamHlsManifestWithFallback(
         if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
           fallback = { text: plainTxt, effectiveUrl: targetUrl };
         } else {
-          return { ok: false, status: 502, reason: 'Upstream HLS error' };
+          return { ok: false, status: 424, reason: 'Upstream HLS error' };
         }
       }
       baseUrl = fallback.effectiveUrl || targetUrl;
@@ -100,7 +100,7 @@ async function fetchUpstreamHlsManifestWithFallback(
   }
 
   if (/nosignal/i.test(manifestText)) {
-    return { ok: false, status: 502, reason: 'Upstream signal offline' };
+    return { ok: false, status: 424, reason: 'Upstream signal offline' };
   }
   return { ok: true, baseUrl, manifestText };
 }
@@ -126,7 +126,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     }
 
     if (isDvbHeadendStream(targetUrl) && isDvbUpstreamCoolingDown(targetUrl)) {
-      res.status(502).send('DVB upstream headend cooling down');
+      res.status(424).send('DVB upstream headend cooling down');
       return;
     }
 
@@ -387,7 +387,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       res.send(finalManifest);
     } catch (err) {
       logger.error({ err, reqId, targetUrl }, 'hls_proxy_fetch_failed');
-      res.status(502).send('HLS proxy fetch failed');
+      res.status(424).send('HLS proxy fetch failed');
     }
   };
 }

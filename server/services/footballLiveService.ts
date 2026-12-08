@@ -63,6 +63,7 @@ export async function fetchRealFootballMatchDetails(params: {
           homeTeam: params.homeTeam,
           awayTeam: params.awayTeam,
           dateKey: params.dateKey,
+          competitionContext: cleanLeagueSlug,
         }).catch(() => null)
       : Promise.resolve(null),
     !numericEspnId && params.homeTeam && params.awayTeam
@@ -77,6 +78,7 @@ export async function fetchRealFootballMatchDetails(params: {
           homeTeam: params.homeTeam,
           awayTeam: params.awayTeam,
           maxAgeMs: params.maxCacheAgeMs,
+          competitionContext: cleanLeagueSlug,
         }).catch(() => null)
       : Promise.resolve(null),
   ]);

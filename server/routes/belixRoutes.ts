@@ -149,7 +149,7 @@ export function registerBelixRoutes(
       allowDvbTranscode: !isProbeReq,
     });
     if (!manifest) {
-      return res.status(503).send('Belix live stream unavailable');
+      return res.status(424).send('Belix live stream unavailable');
     }
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
     if (req.method === 'HEAD') return res.status(200).end();
@@ -204,7 +204,7 @@ export function registerBelixRoutes(
       String(req.params.token || ''),
       typeof req.headers.range === 'string' ? req.headers.range : undefined
     );
-    if (!seg) return res.status(502).send('Segment unavailable');
+    if (!seg) return res.status(424).send('Segment unavailable');
     res.status(seg.status);
     res.setHeader('Content-Type', seg.contentType);
     res.setHeader('Content-Length', String(seg.buffer.length));

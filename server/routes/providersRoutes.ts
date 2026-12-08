@@ -17,6 +17,7 @@ import {
   getRotatedAccountOrder,
   getUnifiedBestQualityLiveChannels,
   getWarmProviderServerSummaries,
+  markProviderViewerActive,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
   streamProviderVodOrSeries,
@@ -295,7 +296,7 @@ export function registerProvidersRoutes(
       }
     }
 
-    res.status(502).json({ success: false, error: 'No disponible temporalmente' });
+    res.status(424).json({ success: false, error: 'No disponible temporalmente' });
   });
 
   app.get('/api/providers/series-info/:providerId/:seriesId', async (req, res) => {
@@ -340,6 +341,9 @@ export function registerProvidersRoutes(
       (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua));
     const preferAac = req.query.aac === '1' || isStrictClientUa;
     const forceTranscode = req.query.transcode === '1' || req.query.aac === '1';
+    if (!isProbeReq) {
+      markProviderViewerActive(providerId);
+    }
     const probeStarted = Date.now();
     const manifest = await resolveProviderLiveManifest(providerId, streamId, absOrigin, {
       allowDvbTranscode: !isProbeReq,
@@ -348,7 +352,7 @@ export function registerProvidersRoutes(
     });
     recordProviderModeOutcome(providerId, 'live', Boolean(manifest), Date.now() - probeStarted);
     if (!manifest) {
-      res.status(502).json({ success: false, error: 'Canal no disponible temporalmente' });
+      res.status(424).json({ success: false, error: 'Canal no disponible temporalmente' });
       return;
     }
 

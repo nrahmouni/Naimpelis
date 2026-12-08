@@ -27,17 +27,23 @@ import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpe
 import {
   ensureLiveDvbCleanHlsSession,
   getActiveDvbSessionPath,
+  hasActiveDvbSessionForAccount,
+  hasActiveDvbSessionForProviderHost,
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
 import {
   probeDvbStreamFromBuffer,
   probedStreamCache,
+  type ProbedStreamCodecInfo,
 } from '../../routes/proxies/dvbCodecProbe.ts';
+import { normalizeDvbUpstream } from '../../routes/proxies/dvbUpstreamHelpers.ts';
 import {
   applyProxyCorsHeaders,
   FFMPEG_BIN,
   FFPROBE_BIN,
   getOrCreateRequestId,
+  HAS_FFPROBE_BIN,
+  probeMediaViaFfmpeg,
 } from '../../routes/proxies/proxyUtils.ts';
 import { channelHealthMonitor } from '../channelHealthMonitor.ts';
 import {
@@ -214,7 +220,16 @@ const DEAD_XTREAM_STREAM_IDS = new Set<string>([
   'shark-pro:742797',
   'octopus-tv:742785',
   'octopus-tv:742797',
+  'ultra-vip:646564',
+  '24tv:182822',
+  '24tv:182823',
+  '24tv:182824',
+  '24tv:182825',
+  '24tv:182826',
+  '24tv:182827',
+  '24tv:182828',
 ]);
+const probeSkippedActiveViewerSet = new LruTtlCache<string, boolean>(400, 15_000);
 export interface LiveHealthProbeResult {
   ok: boolean;
   latencyMs: number;
@@ -496,6 +511,7 @@ function normalizeLiveStreams(
     if (!streamId || !name) continue;
     const categoryId = String(r.category_id ?? '').trim();
     const categoryName = catMap.get(categoryId) || 'TV en Vivo';
+    if (/(?:^|[^0-9])1001(?:[^0-9]|$)/i.test(`${name} ${categoryName}`)) continue;
     const langTag = inferProviderTrackLang(categoryName, name);
     const qualityMeta = inferProviderQualityMeta(name, categoryName);
     out.push({
@@ -1798,6 +1814,7 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
       }
       if (/\b(?:adult|xxx|18\+|porn|erotic)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
+      if (/(?:^|[^0-9])1001(?:[^0-9]|$)/i.test(`${item.categoryName} ${item.name}`)) continue;
       const normName = normalizeAsianChannelGroupingKey(item.name);
       if (!normName || normName.length < 2) continue;
       if (cleanQ && !normName.includes(cleanQ) && !item.categoryName.toLowerCase().includes(cleanQ)) {
@@ -2510,6 +2527,9 @@ export function injectPriorityXtreamTracksIntoChannels(
       } else if (knownProbe?.ok && !knownProbe.mseIncompatible) {
         score += 180;
       }
+      if (cat.providerId === '24tv') {
+        score -= 320;
+      }
 
       const list = byChannelId.get(targetId) || [];
       list.push({
@@ -3106,6 +3126,101 @@ async function fetchProviderPlaylistText(
   return null;
 }
 
+const activeProviderViewerUntilMap = new Map<string, number>();
+
+export function markProviderViewerActive(providerId: string, ttlMs = 25_000): void {
+  const clean = String(providerId || '').trim();
+  if (!clean) return;
+  activeProviderViewerUntilMap.set(clean, Date.now() + ttlMs);
+}
+
+export function isProviderViewerActive(providerId: string): boolean {
+  const clean = String(providerId || '').trim();
+  if (!clean) return false;
+  const until = activeProviderViewerUntilMap.get(clean) || 0;
+  if (until > Date.now()) return true;
+  if (until > 0) activeProviderViewerUntilMap.delete(clean);
+  const provider = getDefaultProviderById(clean);
+  return provider ? hasActiveDvbSessionForProviderHost(provider.baseUrl) : false;
+}
+
+function isCodecProbeMseIncompatible(probe: ProbedStreamCodecInfo): boolean {
+  const isInterlaced = /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(probe.fieldOrder || '');
+  const isNonStandardPixFmt = Boolean(probe.pixFmt && !/^yuvj?420p$/i.test(probe.pixFmt));
+  const isStandardAudio =
+    (probe.audioCodec === 'aac' &&
+      /^(?:lc)$/i.test(probe.audioProfile || '') &&
+      (probe.audioSampleRate ?? 0) >= 44100 &&
+      (probe.audioChannels ?? 2) <= 2) ||
+    (probe.audioCodec === 'mp3' && (probe.audioChannels ?? 2) <= 2);
+  return (
+    probe.videoCodec !== 'h264' ||
+    isNonStandardPixFmt ||
+    !probe.hasAudio ||
+    (probe.audioStreamIndex ?? 0) > 0 ||
+    isInterlaced ||
+    !isStandardAudio
+  );
+}
+
+async function probeInlinePlaylistFirstSegmentCodec(
+  playlistText: string,
+  baseUrl: string,
+  referer: string,
+  streamKey: string,
+  timeoutMs = 950
+): Promise<ProbedStreamCodecInfo | null> {
+  const existing = probedStreamCache.get(streamKey);
+  if (existing) return existing;
+  try {
+    const lines = playlistText.split(/\r?\n/);
+    let firstSegLine = '';
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      firstSegLine = trimmed;
+      break;
+    }
+    if (!firstSegLine) return null;
+    const segUrl = new URL(firstSegLine, baseUrl).toString();
+    await assertSafeProxyUrl(segUrl);
+    const res = await streamingFetch(segUrl, {
+      headers: {
+        'User-Agent': 'IPTVSmartersPlayer',
+        Accept: '*/*',
+        Referer: referer,
+        Range: 'bytes=0-196607',
+      },
+      timeoutMs,
+    }).catch(() => null);
+    if (!res || (!res.ok && res.status !== 206)) return null;
+    const reader = res.body?.getReader();
+    if (!reader) return null;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const readDeadline = Date.now() + timeoutMs;
+    while (total < 131_072 && Date.now() < readDeadline) {
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<{ done: true; value?: undefined }>((r) =>
+          setTimeout(() => r({ done: true }), Math.max(120, readDeadline - Date.now()))
+        ),
+      ]).catch(() => ({ done: true as const, value: undefined }));
+      if (next.done || !next.value) break;
+      const buf = Buffer.from(next.value);
+      chunks.push(buf);
+      total += buf.length;
+    }
+    void reader.cancel().catch(() => {});
+    if (total < 1880) return null;
+    const sampleBuf = Buffer.concat(chunks);
+    const info = await probeDvbStreamFromBuffer(sampleBuf, streamKey).catch(() => null);
+    return info;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
@@ -3115,12 +3230,15 @@ export async function resolveProviderLiveManifest(
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
   const preferAac = Boolean(options?.preferAac);
-  const maxBudgetMs = typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0 ? options.maxBudgetMs : 8_500;
+  const maxBudgetMs = typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0 ? options.maxBudgetMs : 6_900;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   const streamKey = `${provider.id}:${cleanId}`;
   if (DEAD_XTREAM_STREAM_IDS.has(streamKey)) return null;
+  if (allowDvbTranscode) {
+    markProviderViewerActive(provider.id);
+  }
 
   const cacheKey = `${providerId}:${cleanId}:${originPrefix}:${allowDvbTranscode ? 'dvb' : 'nodvb'}:${forceTranscode ? 'trans' : preferAac ? 'aac' : 'raw'}`;
   const cachedManifest = liveManifestResponseCache.get(cacheKey);
@@ -3139,28 +3257,11 @@ export async function resolveProviderLiveManifest(
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
     const cachedCodecProbe = probedStreamCache.get(streamKey) || null;
     const cachedHealthProbe = liveHealthProbeCache.get(streamKey) || null;
-    const hasKnownIncompatibleCodec = Boolean(
+    const baseIncompatibleCodec = Boolean(
       cachedCodecProbe
-        ? cachedCodecProbe.videoCodec !== 'h264' ||
-            !cachedCodecProbe.hasAudio ||
-            (cachedCodecProbe.audioStreamIndex ?? 0) > 0 ||
-            !(
-              (cachedCodecProbe.audioCodec === 'aac' &&
-                /^(?:lc)$/i.test(cachedCodecProbe.audioProfile || '') &&
-                (cachedCodecProbe.audioSampleRate ?? 0) >= 44100 &&
-                (cachedCodecProbe.audioChannels ?? 2) <= 2) ||
-              (cachedCodecProbe.audioCodec === 'mp3' &&
-                (cachedCodecProbe.audioChannels ?? 2) <= 2)
-            )
+        ? isCodecProbeMseIncompatible(cachedCodecProbe)
         : cachedHealthProbe?.mseIncompatible
     );
-    const shouldEnsureCleanDvb = forceTranscode || (preferAac && hasKnownIncompatibleCodec);
-    const preferredProto = shouldEnsureCleanDvb
-      ? 'ts'
-      : chooseLiveStreamProtocol(
-          provider.id,
-          providerLiveProtoPreference.get(provider.id)
-        );
 
     const recordSuccess = (manifest: string) => {
       brokenLiveStreamCache.delete(streamKey);
@@ -3187,6 +3288,9 @@ export async function resolveProviderLiveManifest(
 
     const maxAccountsToTry = options?.maxBudgetMs ? 2 : Math.min(3, provider.accounts.length);
     const rotatedAccounts = getRotatedAccountOrder(provider).slice(0, maxAccountsToTry);
+    let skippedForActiveViewer = false;
+    let sawConfirmedOfflineStatus = false;
+    let sawRejectedAuthOnly = false;
     for (let attemptIdx = 0; attemptIdx < rotatedAccounts.length; attemptIdx++) {
       const { account, index } = rotatedAccounts[attemptIdx];
       if (Date.now() > resolveDeadline) break;
@@ -3206,6 +3310,31 @@ export async function resolveProviderLiveManifest(
           return recordSuccess(warmManifest);
         }
       }
+
+      if (!allowDvbTranscode && !isTestEnv) {
+        if (hasActiveDvbSessionForAccount(tsUrl)) {
+          // Never open a competing socket during probes when this Xtream account slot is streaming live DVB
+          skippedForActiveViewer = true;
+          continue;
+        }
+        if (provider.accounts.length <= 1 && isProviderViewerActive(provider.id)) {
+          // Preserve single-slot Xtream account for active viewer instead of bumping them with a probe
+          probeSkippedActiveViewerSet.set(streamKey, true);
+          return null;
+        }
+      }
+
+      const tsCodecProbe = probedStreamCache.get(normalizeDvbUpstream(tsUrl)) || null;
+      const hasKnownIncompatibleCodec =
+        baseIncompatibleCodec ||
+        Boolean(tsCodecProbe && isCodecProbeMseIncompatible(tsCodecProbe));
+      const shouldEnsureCleanDvb = forceTranscode || (preferAac && hasKnownIncompatibleCodec);
+      const preferredProto = shouldEnsureCleanDvb
+        ? 'ts'
+        : chooseLiveStreamProtocol(
+            provider.id,
+            providerLiveProtoPreference.get(provider.id)
+          );
 
       const accMeta = accountMetaMap.get(buildAccountMetaKey(provider.id, account));
       const accountIsCooling = Boolean(accMeta?.cooldownUntil && accMeta.cooldownUntil > Date.now());
@@ -3230,10 +3359,10 @@ export async function resolveProviderLiveManifest(
         const baseTimeout = isTestEnv
           ? 1800
           : accountIsCooling
-          ? 2400
+          ? 2200
           : attemptIdx === 0
-          ? 5200
-          : 3200;
+          ? 3600
+          : 2200;
         const m3u8Timeout = Math.min(baseTimeout, remainingMs);
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
@@ -3241,8 +3370,35 @@ export async function resolveProviderLiveManifest(
           m3u8Timeout
         ).catch(() => null);
         if (loaded && loaded.text) {
-          if (shouldEnsureCleanDvb && allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 800) {
-            const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(loaded.baseUrl, 'hd', referer).catch(
+          const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
+          let needsInlineDvbTranscode = shouldEnsureCleanDvb;
+          if (
+            !needsInlineDvbTranscode &&
+            preferAac &&
+            allowDvbTranscode &&
+            !isTestEnv &&
+            !isMasterManifest &&
+            !cachedCodecProbe &&
+            !tsCodecProbe &&
+            Date.now() <= resolveDeadline - 1100
+          ) {
+            const inlineProbe = await probeInlinePlaylistFirstSegmentCodec(
+              loaded.text,
+              loaded.baseUrl,
+              referer,
+              streamKey,
+              850
+            );
+            if (inlineProbe) {
+              probedStreamCache.set(normalizeDvbUpstream(tsUrl), inlineProbe);
+              probedStreamCache.set(normalizeDvbUpstream(loaded.baseUrl), inlineProbe);
+              if (isCodecProbeMseIncompatible(inlineProbe)) {
+                needsInlineDvbTranscode = true;
+              }
+            }
+          }
+          if (needsInlineDvbTranscode && allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 700) {
+            const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(
               () => null
             );
             if (dvbM3u8Path) {
@@ -3250,6 +3406,7 @@ export async function resolveProviderLiveManifest(
               if (cleanM3u8Manifest) {
                 activeAccountIndexMap.set(provider.id, index);
                 recordAccountSuccessMeta(provider.id, account);
+                providerLiveProtoPreference.set(provider.id, 'ts');
                 return recordSuccess(cleanM3u8Manifest);
               }
             }
@@ -3257,7 +3414,6 @@ export async function resolveProviderLiveManifest(
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
-          const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
           const rewritten = rewriteProviderPlaylist(
             loaded.text,
             loaded.baseUrl,
@@ -3270,9 +3426,11 @@ export async function resolveProviderLiveManifest(
         }
         if (loaded?.status === 404 || loaded?.status === 502 || loaded?.status === 503) {
           // Stream ID itself is offline upstream — do not waste 8s on .ts transcode or other accounts
+          sawConfirmedOfflineStatus = true;
           break;
         }
         if (loaded?.rejectedAuth) {
+          sawRejectedAuthOnly = true;
           applyRejectedCooldown(account, loaded.status);
           continue;
         }
@@ -3295,11 +3453,38 @@ export async function resolveProviderLiveManifest(
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : !allowDvbTranscode ? 2200 : 1600
+          isTestEnv ? 2200 : !allowDvbTranscode ? 2000 : 1600
         ).catch(() => null);
         if (loaded && loaded.text) {
-          if (shouldEnsureCleanDvb && allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 800) {
-            const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(loaded.baseUrl, 'hd', referer).catch(
+          const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
+          let needsInlineDvbTranscode = shouldEnsureCleanDvb;
+          if (
+            !needsInlineDvbTranscode &&
+            preferAac &&
+            allowDvbTranscode &&
+            !isTestEnv &&
+            !isMasterManifest &&
+            !cachedCodecProbe &&
+            !tsCodecProbe &&
+            Date.now() <= resolveDeadline - 1100
+          ) {
+            const inlineProbe = await probeInlinePlaylistFirstSegmentCodec(
+              loaded.text,
+              loaded.baseUrl,
+              referer,
+              streamKey,
+              850
+            );
+            if (inlineProbe) {
+              probedStreamCache.set(normalizeDvbUpstream(tsUrl), inlineProbe);
+              probedStreamCache.set(normalizeDvbUpstream(loaded.baseUrl), inlineProbe);
+              if (isCodecProbeMseIncompatible(inlineProbe)) {
+                needsInlineDvbTranscode = true;
+              }
+            }
+          }
+          if (needsInlineDvbTranscode && allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 700) {
+            const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(
               () => null
             );
             if (dvbM3u8Path) {
@@ -3307,6 +3492,7 @@ export async function resolveProviderLiveManifest(
               if (cleanM3u8Manifest) {
                 activeAccountIndexMap.set(provider.id, index);
                 recordAccountSuccessMeta(provider.id, account);
+                providerLiveProtoPreference.set(provider.id, 'ts');
                 return recordSuccess(cleanM3u8Manifest);
               }
             }
@@ -3314,7 +3500,6 @@ export async function resolveProviderLiveManifest(
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
-          const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
           const rewritten = rewriteProviderPlaylist(
             loaded.text,
             loaded.baseUrl,
@@ -3325,16 +3510,27 @@ export async function resolveProviderLiveManifest(
           liveManifestResponseCache.set(cacheKey, rewritten);
           return recordSuccess(rewritten);
         }
+        if (loaded?.status === 404 || loaded?.status === 502 || loaded?.status === 503) {
+          sawConfirmedOfflineStatus = true;
+          break;
+        }
         if (loaded?.rejectedAuth) {
+          sawRejectedAuthOnly = true;
           applyRejectedCooldown(account, loaded.status);
           continue;
         }
       }
     }
 
-    brokenLiveStreamCache.set(streamKey, true);
-    if (!isTestEnv) {
-      channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
+    if (skippedForActiveViewer) {
+      probeSkippedActiveViewerSet.set(streamKey, true);
+      return null;
+    }
+    if (sawConfirmedOfflineStatus || (!sawRejectedAuthOnly && allowDvbTranscode)) {
+      brokenLiveStreamCache.set(streamKey, true);
+      if (!isTestEnv) {
+        channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
+      }
     }
     return null;
   })();
@@ -3490,7 +3686,35 @@ async function probeVodCodecCached(
 ): Promise<ProbedVodCodec | null> {
   const cached = vodCodecProbeCache.get(cacheKey);
   if (cached) return cached;
-  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST) || !FFPROBE_BIN) return null;
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return null;
+
+  const probeWithFfmpeg = async (): Promise<ProbedVodCodec | null> => {
+    const headersArgs = ['-user_agent', 'IPTVSmartersPlayer', '-headers', `Referer: ${referer}\r\n`];
+    const infoProbe = await probeMediaViaFfmpeg(targetUrl, {
+      headersArgs,
+      timeoutMs: 4_500,
+    });
+    if (!infoProbe.probed) return null;
+    const videoCodec = infoProbe.video?.codec || '';
+    const audioCodec = infoProbe.audioStreams[0]?.codec || '';
+    const strategy = decideVodPlaybackStrategy('mp4', {
+      videoCodec,
+      audioCodec,
+      compatibleDirect: false,
+    });
+    const info: ProbedVodCodec = {
+      videoCodec,
+      audioCodec,
+      compatibleDirect: strategy === 'direct_range',
+    };
+    vodCodecProbeCache.set(cacheKey, info);
+    return info;
+  };
+
+  if (!HAS_FFPROBE_BIN) {
+    return probeWithFfmpeg();
+  }
+
   try {
     const { stdout } = await execFileAsync(
       FFPROBE_BIN,
@@ -3506,7 +3730,7 @@ async function probeVodCodecCached(
         `Referer: ${referer}\r\n`,
         targetUrl,
       ],
-      { timeout: 2_300, maxBuffer: 256 * 1024 }
+      { timeout: 4_500, maxBuffer: 256 * 1024 }
     );
     const parsed = JSON.parse(stdout) as { streams?: Array<{ codec_type?: string; codec_name?: string }> };
     const streams = Array.isArray(parsed?.streams) ? parsed.streams : [];
@@ -3527,7 +3751,7 @@ async function probeVodCodecCached(
     vodCodecProbeCache.set(cacheKey, info);
     return info;
   } catch {
-    return null;
+    return probeWithFfmpeg();
   }
 }
 
@@ -3577,7 +3801,7 @@ export async function streamProviderVodOrSeries(
         );
       }
     }
-    res.status(502).json({ success: false, error: 'Stream no disponible temporalmente' });
+    res.status(424).json({ success: false, error: 'Stream no disponible temporalmente' });
     return;
   }
 
@@ -3668,9 +3892,13 @@ export async function streamProviderVodOrSeries(
           '0:v:0',
           '-map',
           '0:a:0?',
+          '-dn',
+          '-sn',
           ...videoArgs,
           '-c:a',
           'aac',
+          '-ar',
+          '48000',
           '-ac',
           '2',
           '-b:a',
@@ -3716,7 +3944,7 @@ export async function streamProviderVodOrSeries(
             killChild();
             resolve('failed');
           }
-        }, 7_500);
+        }, 12_000);
 
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
@@ -3759,6 +3987,9 @@ export async function streamProviderVodOrSeries(
             applyProxyCorsHeaders(res, reqId);
             res.setHeader('Content-Type', 'video/mp4');
             res.setHeader('Cache-Control', 'no-store');
+            if (req.query.download === '1') {
+              res.setHeader('Content-Disposition', `attachment; filename="movie_${encodeURIComponent(streamId)}.mp4"`);
+            }
             res.status(200);
           }
           if (!res.write(chunk)) {
@@ -3798,7 +4029,7 @@ export async function streamProviderVodOrSeries(
     }
 
     if (!res.writableEnded) {
-      res.status(502).json({ success: false, error: 'Stream VOD no disponible temporalmente' });
+      res.status(424).json({ success: false, error: 'Stream VOD no disponible temporalmente' });
     }
     return;
   }
@@ -3898,7 +4129,7 @@ export async function streamProviderVodOrSeries(
   }
 
   if (!res.writableEnded) {
-    res.status(502).json({ success: false, error: 'Stream no disponible temporalmente' });
+    res.status(424).json({ success: false, error: 'Stream no disponible temporalmente' });
   }
 }
 
@@ -3939,8 +4170,15 @@ export async function probeProviderLiveHealth(
       ),
     ]);
     if (!manifest || !manifest.includes('#EXTM3U')) {
-      if (!manifestTimedOut) {
-        brokenLiveStreamCache.set(streamKey, true);
+      if (probeSkippedActiveViewerSet.get(streamKey) || isProviderViewerActive(providerId)) {
+        return {
+          ok: true,
+          latencyMs: Math.max(1, Date.now() - startedAt),
+          reason: 'Ranura reservada para reproducción activa',
+        };
+      }
+      if (!manifestTimedOut && brokenLiveStreamCache.get(streamKey)) {
+        // Only persist negative health when resolveProviderLiveManifest confirmed the stream is offline
       }
       const failRes: LiveHealthProbeResult = {
         ok: false,
@@ -3949,7 +4187,7 @@ export async function probeProviderLiveHealth(
           ? 'Tiempo de espera agotado al conectar con el servidor IPTV'
           : 'Canal del proveedor sin señal activa',
       };
-      if (!manifestTimedOut) {
+      if (!manifestTimedOut && brokenLiveStreamCache.get(streamKey)) {
         liveHealthProbeCache.set(streamKey, failRes);
       }
       return failRes;
@@ -4113,11 +4351,11 @@ export async function probeProviderLiveHealth(
           (['mp3', 'opus', 'vorbis'].includes(codecInfo.audioCodec || '') &&
             (codecInfo.audioChannels ?? 2) <= 2 &&
             (codecInfo.audioStreamIndex ?? 0) === 0);
-        const isInterlaced = /^(tt|bb|tb|bt)$/i.test(codecInfo.fieldOrder || '');
-        mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio);
-        if (isInterlaced && !mseIncompatible && height) {
-          // Mild penalty so progressive H.264 wins over interlaced H.264 (e.g. 1080i)
-          height = Math.max(540, height - 120);
+        const isInterlaced = /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(codecInfo.fieldOrder || '');
+        mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio || isInterlaced);
+        if (isInterlaced && height) {
+          // Ensure progressive H.264+AAC feeds always outrank 1080i interlaced streams
+          height = Math.max(480, height - 180);
         }
       }
     }

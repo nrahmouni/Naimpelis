@@ -56,7 +56,7 @@ export function registerRbtvRoutes(app: Express): void {
       const overview = await getRbtvLiveOverview();
       res.json({ success: true, ...overview });
     } catch {
-      res.status(502).json({
+      res.status(424).json({
         success: false,
         error: 'No se pudo consultar el estado en vivo de RBTV+.',
       });

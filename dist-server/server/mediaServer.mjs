@@ -2160,7 +2160,7 @@ var init_footballLiveService = __esm({
 
 // server/services/pushNotificationService.ts
 import fs6 from "fs";
-import { createRequire } from "module";
+import { createRequire as createRequire2 } from "module";
 import path5 from "path";
 function isAllowedPushEndpoint(rawEndpoint) {
   const endpoint = String(rawEndpoint || "").trim();
@@ -2369,15 +2369,15 @@ function listAllPushSubscriptions() {
 async function broadcastPushNotification(payload) {
   return sendWebPushToTargets(listAllPushSubscriptions(), payload);
 }
-var require2, webpush, CACHE_DIR, VAPID_KEYS_FILE, SUBSCRIPTIONS_FILE, MAX_STORED_SUBSCRIPTIONS, ALLOWED_PUSH_EXACT_HOSTS, ALLOWED_PUSH_SUFFIXES, cachedVapidKeys, vapidConfigured, subscriptions, diskLoaded, distributedSyncStarted, persistTimer, persistChain, PUSH_DISTRIBUTED_KEY;
+var require3, webpush, CACHE_DIR, VAPID_KEYS_FILE, SUBSCRIPTIONS_FILE, MAX_STORED_SUBSCRIPTIONS, ALLOWED_PUSH_EXACT_HOSTS, ALLOWED_PUSH_SUFFIXES, cachedVapidKeys, vapidConfigured, subscriptions, diskLoaded, distributedSyncStarted, persistTimer, persistChain, PUSH_DISTRIBUTED_KEY;
 var init_pushNotificationService = __esm({
   "server/services/pushNotificationService.ts"() {
     "use strict";
     init_env();
     init_logger();
     init_distributedStore();
-    require2 = createRequire(import.meta.url);
-    webpush = require2("web-push");
+    require3 = createRequire2(import.meta.url);
+    webpush = require3("web-push");
     CACHE_DIR = path5.join(ROOT_DIR, ".cache");
     VAPID_KEYS_FILE = path5.join(CACHE_DIR, "vapid-keys.json");
     SUBSCRIPTIONS_FILE = path5.join(CACHE_DIR, "push-subscriptions.json");
@@ -2975,35 +2975,185 @@ function createSlidingWindowRateLimiter(options) {
     next();
   };
 }
+function asyncHandler(fn) {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
 
 // server/routes/proxies/proxyUtils.ts
+import { spawn } from "child_process";
 import crypto from "crypto";
 import fs2 from "fs";
+import { createRequire } from "module";
+var require2 = createRequire(import.meta.url);
+function ensureExecutableFile(candidate) {
+  const clean = String(candidate || "").trim();
+  if (!clean) return null;
+  try {
+    if (!fs2.existsSync(clean)) return null;
+    try {
+      fs2.accessSync(clean, fs2.constants.X_OK);
+    } catch {
+      fs2.chmodSync(clean, 493);
+    }
+    return clean;
+  } catch {
+    return null;
+  }
+}
+function resolveFfmpegStaticPath() {
+  try {
+    const installerMod = require2("@ffmpeg-installer/ffmpeg");
+    const installerPath = ensureExecutableFile(installerMod?.path);
+    if (installerPath) return installerPath;
+  } catch {
+  }
+  try {
+    const mod = require2("ffmpeg-static");
+    const p = typeof mod === "string" ? mod : mod?.path;
+    return ensureExecutableFile(p);
+  } catch {
+    return null;
+  }
+}
 function resolveFfmpegBin() {
-  const envBin = String(process.env.FFMPEG_PATH || "").trim();
-  if (envBin && fs2.existsSync(envBin)) {
-    return envBin;
-  }
-  if (fs2.existsSync("/usr/bin/ffmpeg")) {
-    return "/usr/bin/ffmpeg";
-  }
-  if (fs2.existsSync("/usr/local/bin/ffmpeg")) {
-    return "/usr/local/bin/ffmpeg";
+  const candidates = [
+    process.env.FFMPEG_PATH,
+    "/usr/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+    resolveFfmpegStaticPath()
+  ];
+  for (const c of candidates) {
+    const ok = ensureExecutableFile(c);
+    if (ok) return ok;
   }
   return "ffmpeg";
 }
 var FFMPEG_BIN = resolveFfmpegBin();
-function resolveFfprobeBin() {
-  if (fs2.existsSync("/usr/bin/ffprobe")) {
-    return "/usr/bin/ffprobe";
-  }
+function resolveFfprobeBinPath() {
   const siblingProbe = FFMPEG_BIN.replace(/ffmpeg(\.exe)?$/i, "ffprobe$1");
-  if (siblingProbe !== FFMPEG_BIN && fs2.existsSync(siblingProbe)) {
-    return siblingProbe;
+  const candidates = [
+    process.env.FFPROBE_PATH,
+    "/usr/bin/ffprobe",
+    "/usr/local/bin/ffprobe",
+    siblingProbe !== FFMPEG_BIN ? siblingProbe : null
+  ];
+  for (const c of candidates) {
+    const ok = ensureExecutableFile(c);
+    if (ok) return ok;
   }
-  return "ffprobe";
+  return null;
 }
-var FFPROBE_BIN = resolveFfprobeBin();
+var RESOLVED_FFPROBE_PATH = resolveFfprobeBinPath();
+var HAS_FFPROBE_BIN = Boolean(RESOLVED_FFPROBE_PATH);
+var FFPROBE_BIN = RESOLVED_FFPROBE_PATH || "ffprobe";
+function parseFfmpegProbeStderr(stderr) {
+  const text = String(stderr || "");
+  let durationSec = 0;
+  const durMatch = text.match(/Duration:\s*(\d{1,3}):(\d{2}):(\d{2}(?:\.\d+)?)/i);
+  if (durMatch) {
+    durationSec = Number.parseInt(durMatch[1], 10) * 3600 + Number.parseInt(durMatch[2], 10) * 60 + Number.parseFloat(durMatch[3]);
+    if (!Number.isFinite(durationSec) || durationSec < 0) durationSec = 0;
+  }
+  let video;
+  const audioStreams = [];
+  const subtitleStreams = [];
+  const streamRe = /Stream\s+#0:(\d+)(?:\[[^\]]+\])?(?:\(([^)]+)\))?(?:\[[^\]]+\])?:\s*(Video|Audio|Subtitle):\s*([^\r\n]+)/gi;
+  let m;
+  while ((m = streamRe.exec(text)) !== null) {
+    const index = Number.parseInt(m[1], 10) || 0;
+    const lang = String(m[2] || "und").toLowerCase();
+    const kind = m[3].toLowerCase();
+    const desc = m[4];
+    const codecMatch = desc.match(/^([a-z0-9_+-]+)/i);
+    const codec = String(codecMatch ? codecMatch[1] : "").toLowerCase();
+    if (kind === "video" && !video && codec) {
+      const dimMatch = desc.match(/,\s*(\d{2,5})x(\d{2,5})\b/);
+      const profMatch = desc.match(/^[a-z0-9_+-]+\s*\(([^)]+)\)/i);
+      const levelMatch = desc.match(/\blevel\s*(\d+(?:\.\d+)?)\b/i);
+      const pixMatch = desc.match(/,\s*([a-z0-9_]+)(?:\([^)]*\))?,\s*\d{2,5}x\d{2,5}/i);
+      const fpsMatch = desc.match(/,\s*(\d+(?:\.\d+)?)\s*fps\b/i);
+      const isInterlaced = /\b(top\s*first|bottom\s*first|interlaced)\b/i.test(desc);
+      const rawProfile = profMatch ? profMatch[1].trim() : "";
+      const hasB = /\b(high|main)\b/i.test(rawProfile) ? 1 : 0;
+      video = {
+        index,
+        codec,
+        width: dimMatch ? Number.parseInt(dimMatch[1], 10) : 0,
+        height: dimMatch ? Number.parseInt(dimMatch[2], 10) : 0,
+        profile: rawProfile,
+        level: levelMatch ? Math.round(Number.parseFloat(levelMatch[1]) * 10) : void 0,
+        pixFmt: pixMatch ? pixMatch[1].toLowerCase() : void 0,
+        fieldOrder: isInterlaced ? "tt" : "progressive",
+        fps: fpsMatch ? Number.parseFloat(fpsMatch[1]) : 25,
+        hasBFrames: hasB
+      };
+    } else if (kind === "audio" && codec) {
+      const srMatch = desc.match(/(\d{4,6})\s*Hz/i);
+      const explicitChMatch = desc.match(/\b(\d+)\s*channels?\b/i);
+      const aProfMatch = desc.match(/^[a-z0-9_+-]+\s*\(([^)]+)\)/i);
+      const channels = /\bmono\b/i.test(desc) ? 1 : /\bstereo\b/i.test(desc) ? 2 : /\bquad\b/i.test(desc) ? 4 : /\b5\.1\b/.test(desc) ? 6 : /\b7\.1\b/.test(desc) ? 8 : explicitChMatch ? Number.parseInt(explicitChMatch[1], 10) : void 0;
+      audioStreams.push({
+        index,
+        lang,
+        codec,
+        profile: aProfMatch ? aProfMatch[1].trim() : void 0,
+        sampleRate: srMatch ? Number.parseInt(srMatch[1], 10) : void 0,
+        channels
+      });
+    } else if (kind === "subtitle" && codec) {
+      subtitleStreams.push({ index, lang, codec });
+    }
+  }
+  return {
+    probed: Boolean(video || audioStreams.length > 0 || subtitleStreams.length > 0 || durationSec > 0),
+    durationSec,
+    video,
+    audioStreams,
+    subtitleStreams
+  };
+}
+function probeMediaViaFfmpeg(inputPathOrUrl, opts) {
+  return new Promise((resolve) => {
+    const args = [
+      "-hide_banner",
+      ...opts?.preInputArgs || [],
+      ...opts?.headersArgs || [],
+      "-i",
+      inputPathOrUrl
+    ];
+    let settled = false;
+    let stderr = "";
+    const proc = spawn(FFMPEG_BIN, args, {
+      stdio: [opts?.stdinBuffer ? "pipe" : "ignore", "ignore", "pipe"]
+    });
+    const finish = (info) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(info);
+    };
+    const timer = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {
+      }
+      finish(parseFfmpegProbeStderr(stderr));
+    }, opts?.timeoutMs || 1e4);
+    proc.stderr?.on("data", (chunk) => {
+      stderr += chunk.toString("utf8");
+      if (stderr.length > 24e3) stderr = stderr.slice(-24e3);
+    });
+    proc.on("error", () => finish({ probed: false, durationSec: 0, audioStreams: [], subtitleStreams: [] }));
+    proc.on("close", () => finish(parseFfmpegProbeStderr(stderr)));
+    if (opts?.stdinBuffer) {
+      proc.stdin?.on("error", () => {
+      });
+      proc.stdin?.end(opts.stdinBuffer);
+    }
+  });
+}
 function getOrCreateRequestId(req) {
   const existing = String(req.headers["x-naim-request-id"] || "").trim();
   if (existing && existing.length <= 64) return existing;
@@ -3040,7 +3190,7 @@ function findDisguisedTsOffset(buf) {
 import fs4 from "fs";
 import os4 from "os";
 import path3 from "path";
-import { spawn as spawn3 } from "child_process";
+import { spawn as spawn4 } from "child_process";
 
 // src/shared/lruCache.ts
 var LruTtlCache = class {
@@ -3137,7 +3287,7 @@ init_logger();
 
 // server/routes/proxies/dvbCodecProbe.ts
 import os from "os";
-import { spawn } from "child_process";
+import { spawn as spawn2 } from "child_process";
 import { fetch as undiciFetch3 } from "undici";
 
 // server/extractors/httpHelperParts/curlAndH2Client.ts
@@ -5107,16 +5257,55 @@ function parseFfprobeStreamJson(rawJson) {
     return null;
   }
 }
+function mapFfmpegProbeToDvbInfo(parsed) {
+  if (!parsed.probed || !parsed.video || !parsed.video.codec) return null;
+  const aStream = parsed.audioStreams[0];
+  return {
+    videoCodec: parsed.video.codec,
+    videoProfile: parsed.video.profile || "",
+    videoLevel: parsed.video.level || 0,
+    hasBFrames: parsed.video.hasBFrames || 0,
+    hasZeroAvgFrameRate: false,
+    pixFmt: parsed.video.pixFmt || "yuv420p",
+    fieldOrder: parsed.video.fieldOrder || "progressive",
+    width: parsed.video.width,
+    height: parsed.video.height,
+    fps: parsed.video.fps || 25,
+    audioCodec: aStream?.codec || "",
+    audioProfile: aStream?.profile || "",
+    hasAudio: Boolean(aStream),
+    ...aStream ? {
+      audioSampleRate: aStream.sampleRate || 0,
+      audioChannels: aStream.channels || 0,
+      audioStreamIndex: 0
+    } : {}
+  };
+}
 async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
   if (cacheKeyUrl) {
     const cached = probedStreamCache.get(cacheKeyUrl);
     if (cached) return cached;
   }
   if (!preamble || preamble.length < 188) return null;
+  if (!HAS_FFPROBE_BIN) {
+    const parsed = await probeMediaViaFfmpeg("pipe:0", {
+      preInputArgs: ["-f", "mpegts", "-analyzeduration", "1200000", "-probesize", String(preamble.length)],
+      stdinBuffer: preamble,
+      timeoutMs: 1600
+    });
+    const info = mapFfmpegProbeToDvbInfo(parsed);
+    const incompleteAudioProbe = Boolean(
+      info?.hasAudio && ((info.audioSampleRate ?? 0) <= 0 || (info.audioChannels ?? 0) <= 0)
+    );
+    if (info && cacheKeyUrl && !incompleteAudioProbe) {
+      probedStreamCache.set(cacheKeyUrl, info);
+    }
+    return info;
+  }
   return await new Promise((resolve) => {
     let settled = false;
     const stdoutChunks = [];
-    const proc = spawn(FFPROBE_BIN, [
+    const proc = spawn2(FFPROBE_BIN, [
       "-v",
       "error",
       "-f",
@@ -5167,34 +5356,48 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
 async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = false, onUpstreamError) {
   const cached = probedStreamCache.get(cleanUpstream);
   if (cached) return cached;
-  const probeArgs = [
-    "-v",
-    "error",
+  const baseHeadersArgs = [
     ...isXtreamLive ? [] : getSpainFfmpegHttpProxyArgs(cleanUpstream),
     "-user_agent",
     isXtreamLive ? "IPTVSmartersPlayer" : TDT_DVB_UA
   ];
   if (referer && /^https?:\/\//i.test(referer)) {
-    probeArgs.push("-headers", `Referer: ${referer}\r
+    baseHeadersArgs.push("-headers", `Referer: ${referer}\r
 `);
   }
-  probeArgs.push(
+  baseHeadersArgs.push(
     "-rw_timeout",
     "1800000",
     "-analyzeduration",
     "550000",
     "-probesize",
-    "350000",
+    "350000"
+  );
+  if (!HAS_FFPROBE_BIN) {
+    const parsed = await probeMediaViaFfmpeg(cleanUpstream, {
+      headersArgs: baseHeadersArgs,
+      timeoutMs: 1900
+    });
+    const info = mapFfmpegProbeToDvbInfo(parsed);
+    if (info) {
+      probedStreamCache.set(cleanUpstream, info);
+    }
+    return info;
+  }
+  const probeArgs = [
+    "-v",
+    "error",
+    ...baseHeadersArgs,
     "-show_streams",
     "-of",
     "json",
     cleanUpstream
-  );
+  ];
   return await new Promise((resolve) => {
     let settled = false;
     const stdoutChunks = [];
     let stderrStr = "";
-    const proc = spawn(FFPROBE_BIN, probeArgs);
+    const proc = spawn2(FFPROBE_BIN, probeArgs);
     try {
       if (proc.pid) os.setPriority(proc.pid, 15);
     } catch {
@@ -5570,7 +5773,7 @@ function pumpMpegTsPipeToFfmpeg(options) {
 
 // server/routes/proxies/dvbSegmentRemuxer.ts
 import os3 from "os";
-import { spawn as spawn2 } from "child_process";
+import { spawn as spawn3 } from "child_process";
 init_runtimeMetricsCollector();
 var segmentAudioIndexCache = new LruTtlCache(120, 10 * 60 * 1e3);
 function getSegmentStreamGroupKey(segmentUrl) {
@@ -5664,7 +5867,7 @@ function remuxDvbTsToAacWithHealth(options) {
     const audioMapArg = `0:a:${Math.max(0, selectedAudioIdx)}?`;
     return await scheduleDvbTranscode(
       () => new Promise((resolve, reject) => {
-        const ff = spawn2(FFMPEG_BIN, [
+        const ff = spawn3(FFMPEG_BIN, [
           "-hide_banner",
           "-loglevel",
           "error",
@@ -6167,7 +6370,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
   }
-  const proc = spawn3(FFMPEG_BIN, ffArgs);
+  const proc = spawn4(FFMPEG_BIN, ffArgs);
   try {
     if (proc.pid) os4.setPriority(proc.pid, 10);
   } catch {
@@ -7461,7 +7664,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
 }
 
 // server/routes/proxies/tsProxyHandler.ts
-import { spawn as spawn4 } from "child_process";
+import { spawn as spawn5 } from "child_process";
 import { Readable as Readable2 } from "stream";
 init_runtimeMetricsCollector();
 async function handleTsProxy(req, res) {
@@ -7828,7 +8031,7 @@ async function handleTsProxy(req, res) {
           if (v) args.push("-H", `${k}: ${v}`);
         }
         args.push(targetUrl);
-        const child = spawn4("curl", args, { stdio: ["ignore", "pipe", "ignore"] });
+        const child = spawn5("curl", args, { stdio: ["ignore", "pipe", "ignore"] });
         let headerFlushed = false;
         const headChunks = [];
         let headLen = 0;
@@ -8012,12 +8215,11 @@ init_logger();
 
 // server/services/clipFfmpegRenderer.ts
 init_env();
-import { execFile as execFile3, spawn as spawn5 } from "child_process";
+import { execFile as execFile3, spawn as spawn6 } from "child_process";
 import fs5 from "fs";
 import os5 from "os";
 import path4 from "path";
 var LOGO_MARK_PATH = path4.resolve(ROOT_DIR, "public", "logo-mark.png");
-var FFPROBE_BIN2 = FFMPEG_BIN.endsWith("ffmpeg") ? `${FFMPEG_BIN.slice(0, -"ffmpeg".length)}ffprobe` : "ffprobe";
 var BUNDLED_FONT_DIR = path4.resolve(ROOT_DIR, "server", "assets", "fonts");
 var BUNDLED_FONTCONFIG_PATH = path4.resolve(BUNDLED_FONT_DIR, "fonts.conf");
 var FONT_CANDIDATES_REGULAR = [
@@ -8148,15 +8350,15 @@ function buildDrawtextFilter(opts) {
 }
 function isDrawtextOrFontError(err) {
   const msg = err instanceof Error ? err.message : String(err || "");
-  return /fontconfig|cannot find a valid font|can't find selected font|no usable fontconfig|parsed_drawtext|parsed_ass|error initializing filter ['"]?(?:drawtext|ass)|libass/i.test(
+  return /fontconfig|cannot find a valid font|can't find selected font|no usable fontconfig|parsed_drawtext|parsed_ass|error initializing filter ['"]?(?:drawtext|ass)|no such filter[:\s]+['"]?(?:drawtext|ass)['"]?|avfilter_find_by_name|libass/i.test(
     msg
   );
 }
-function stripDrawtextFromFilterGraph(graph) {
+function stripSpecificFiltersFromGraph(graph, prefixes) {
   let out = "";
   let i = 0;
   while (i < graph.length) {
-    const matchedPrefix = graph.startsWith("drawtext=", i) ? "drawtext=" : graph.startsWith("ass=", i) ? "ass=" : null;
+    const matchedPrefix = prefixes.find((p) => graph.startsWith(p, i)) || null;
     if (matchedPrefix) {
       let j = i + matchedPrefix.length;
       let inSingle = false;
@@ -8185,11 +8387,12 @@ function stripDrawtextFromFilterGraph(graph) {
   }
   return out.replace(/,null,null/g, ",null").replace(/,null(\[[^\]]+\])/g, "$1").replace(/(\[[^\]]+\])null(\[[^\]]+\])/g, "$1null$2");
 }
-function stripDrawtextFromArgs(args) {
+function stripDrawtextFromArgs(args, drawtextOnly = false) {
   const next = [...args];
+  const prefixes = drawtextOnly ? ["drawtext="] : ["drawtext=", "ass="];
   for (let i = 0; i < next.length - 1; i += 1) {
     if (next[i] === "-filter_complex" || next[i] === "-vf") {
-      next[i + 1] = stripDrawtextFromFilterGraph(next[i + 1]);
+      next[i + 1] = stripSpecificFiltersFromGraph(next[i + 1], prefixes);
     }
   }
   return next;
@@ -8206,28 +8409,45 @@ function parseDemuxedAvPacket(rawBuffer) {
   }
   return { videoBuffer: rawBuffer, audioBuffer: null };
 }
-function probeClipDurationSec(filePath) {
+async function probeClipDurationSec(filePath) {
+  if (!HAS_FFPROBE_BIN) {
+    const info = await probeMediaViaFfmpeg(filePath, { timeoutMs: 1e4 });
+    return info.probed && info.durationSec > 0 ? info.durationSec : null;
+  }
   return new Promise((resolve) => {
-    const child = execFile3(
-      FFPROBE_BIN2,
+    execFile3(
+      FFPROBE_BIN,
       ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", filePath],
-      { timeout: 3500 },
+      { timeout: 1e4, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
-          resolve(null);
+          probeMediaViaFfmpeg(filePath, { timeoutMs: 1e4 }).then((info) => resolve(info.probed && info.durationSec > 0 ? info.durationSec : null)).catch(() => resolve(null));
           return;
         }
         const parsed = Number.parseFloat(String(stdout || "").trim());
         resolve(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
       }
     );
-    applyLowCpuPriority(child.pid, 15);
   });
 }
-function probeClipVideoSpec(filePath) {
+async function probeClipVideoSpec(filePath) {
+  if (!HAS_FFPROBE_BIN) {
+    const info = await probeMediaViaFfmpeg(filePath, { timeoutMs: 1e4 });
+    if (!info.probed || !info.video || !info.video.codec || !info.video.width || !info.video.height) {
+      return null;
+    }
+    const a0 = info.audioStreams[0];
+    return {
+      codec: info.video.codec,
+      width: info.video.width,
+      height: info.video.height,
+      audioCodec: a0?.codec || "",
+      hasAudio: Boolean(a0?.codec)
+    };
+  }
   return new Promise((resolve) => {
-    const child = execFile3(
-      FFPROBE_BIN2,
+    execFile3(
+      FFPROBE_BIN,
       [
         "-v",
         "error",
@@ -8237,10 +8457,23 @@ function probeClipVideoSpec(filePath) {
         "json",
         filePath
       ],
-      { timeout: 3500 },
+      { timeout: 1e4, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
-          resolve(null);
+          probeMediaViaFfmpeg(filePath, { timeoutMs: 1e4 }).then((info) => {
+            if (!info.probed || !info.video || !info.video.codec || !info.video.width || !info.video.height) {
+              resolve(null);
+              return;
+            }
+            const a0 = info.audioStreams[0];
+            resolve({
+              codec: info.video.codec,
+              width: info.video.width,
+              height: info.video.height,
+              audioCodec: a0?.codec || "",
+              hasAudio: Boolean(a0?.codec)
+            });
+          }).catch(() => resolve(null));
           return;
         }
         try {
@@ -8263,7 +8496,6 @@ function probeClipVideoSpec(filePath) {
         }
       }
     );
-    applyLowCpuPriority(child.pid, 15);
   });
 }
 function runFfmpegClipRender(args, timeoutMs = 75e3, opts) {
@@ -8271,7 +8503,7 @@ function runFfmpegClipRender(args, timeoutMs = 75e3, opts) {
     return Promise.reject(new Error("FFmpeg render cancelled"));
   }
   return new Promise((resolve, reject) => {
-    const child = spawn5(FFMPEG_BIN, args, {
+    const child = spawn6(FFMPEG_BIN, args, {
       stdio: ["ignore", "ignore", "pipe"],
       env: {
         ...process.env,
@@ -8335,14 +8567,25 @@ async function runFfmpegClipRenderWithTextFallback(args, timeoutMs = 75e3, opts)
     if (opts?.signal?.aborted || !isDrawtextOrFontError(err)) {
       throw err;
     }
-    const cleanArgs = opts?.fallbackArgs || stripDrawtextFromArgs(args);
-    await runner(cleanArgs, timeoutMs, { signal: opts?.signal });
-    return { usedFallback: true };
+    const msg = err instanceof Error ? err.message : String(err || "");
+    const drawtextOnly = /drawtext/i.test(msg) && !/libass|parsed_ass|filter ['"]?ass|no such filter[:\s]+['"]?ass/i.test(msg);
+    const cleanArgs = opts?.fallbackArgs || stripDrawtextFromArgs(args, drawtextOnly);
+    try {
+      await runner(cleanArgs, timeoutMs, { signal: opts?.signal });
+      return { usedFallback: true };
+    } catch (err2) {
+      if (drawtextOnly && !opts?.signal?.aborted && isDrawtextOrFontError(err2)) {
+        const stripAllArgs = stripDrawtextFromArgs(cleanArgs, false);
+        await runner(stripAllArgs, timeoutMs, { signal: opts?.signal });
+        return { usedFallback: true };
+      }
+      throw err2;
+    }
   }
 }
 function runFfmpegPipeOutput(args, timeoutMs = 8e3) {
   return new Promise((resolve) => {
-    const child = spawn5(FFMPEG_BIN, args, {
+    const child = spawn6(FFMPEG_BIN, args, {
       stdio: ["ignore", "pipe", "ignore"],
       env: { ...process.env, ...resolveFontconfigEnv() }
     });
@@ -8587,7 +8830,7 @@ async function compileHighlightsConcat(inputPaths, outputPath, clipTitle, option
         );
         if (allHaveAudio) {
           segFilters.push(
-            `anullsrc=r=44100:cl=stereo:d=${titleCardDur.toFixed(2)}[tca${i}]`
+            `anullsrc=r=44100:cl=stereo,atrim=duration=${titleCardDur.toFixed(2)}[tca${i}]`
           );
           sequenceItems.push({ vNode: `tcv${i}`, aNode: `tca${i}`, durSec: titleCardDur });
         } else {
@@ -8966,7 +9209,7 @@ function buildClipFfmpegArgs(opts) {
 // server/services/teamAutoGoalDvrService.ts
 init_env();
 import crypto3 from "crypto";
-import { spawn as spawn7 } from "child_process";
+import { spawn as spawn8 } from "child_process";
 import fs7 from "fs";
 import os7 from "os";
 import path6 from "path";
@@ -8977,7 +9220,7 @@ init_logger();
 // server/services/visualStreamVerifier.ts
 init_env();
 import os6 from "os";
-import { spawn as spawn6 } from "child_process";
+import { spawn as spawn7 } from "child_process";
 init_logger();
 var FRAME_W = 160;
 var FRAME_H = 90;
@@ -9370,7 +9613,7 @@ function decodeTwoSmallRgbFrames(inputUrl, headers) {
       "rgb24",
       "pipe:1"
     );
-    const child = spawn6(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn7(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
     try {
       if (child.pid) os6.setPriority(child.pid, 15);
     } catch {
@@ -10265,7 +10508,7 @@ function detectRoarOffsetFromAudioFile(mediaPath, inputFormat, totalDurationSec,
       "null",
       "-"
     );
-    const child = spawn7(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn8(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "ignore"] });
     try {
       if (child.pid) os7.setPriority(child.pid, 15);
     } catch {
@@ -12175,7 +12418,7 @@ async function resolveMovieStreamCandidatesForRecap(params, signal) {
     const fastExtracted = await tryExtract(buildQuery(true)).catch(() => null);
     absorbExtractResult(fastExtracted);
   }
-  if ((params.forceAllMirrors || candidates.length < 2) && !signal?.aborted) {
+  if ((params.forceAllMirrors || candidates.length === 0) && !signal?.aborted) {
     const fullExtracted = await tryExtract(buildQuery(false)).catch(() => null);
     absorbExtractResult(fullExtracted);
   }
@@ -12185,7 +12428,11 @@ async function resolveMovieStreamForRecap(params, signal) {
   const candidates = await resolveMovieStreamCandidatesForRecap(params, signal);
   return candidates[0] || null;
 }
-function probeRemoteStreamDurationSec(streamUrl, headersArgs) {
+async function probeRemoteStreamDurationSec(streamUrl, headersArgs) {
+  if (!HAS_FFPROBE_BIN) {
+    const info = await probeMediaViaFfmpeg(streamUrl, { headersArgs, timeoutMs: 12e3 });
+    return info.probed && info.durationSec > 60 ? info.durationSec : null;
+  }
   return new Promise((resolve) => {
     const args = [
       "-v",
@@ -12197,9 +12444,9 @@ function probeRemoteStreamDurationSec(streamUrl, headersArgs) {
       "default=nw=1:nk=1",
       streamUrl
     ];
-    execFile4(FFPROBE_BIN2, args, { timeout: 12e3 }, (err, stdout) => {
+    execFile4(FFPROBE_BIN, args, { timeout: 12e3 }, (err, stdout) => {
       if (err) {
-        resolve(null);
+        probeMediaViaFfmpeg(streamUrl, { headersArgs, timeoutMs: 12e3 }).then((info) => resolve(info.probed && info.durationSec > 60 ? info.durationSec : null)).catch(() => resolve(null));
         return;
       }
       const val = Number.parseFloat(String(stdout || "").trim());
@@ -12596,6 +12843,9 @@ function buildSceneSubtitleCues(partCues, sceneIndex, totalScenes, sceneDuration
   ];
 }
 function probeRemoteKeyframesNear(streamUrl, headersArgs, targetStartSec) {
+  if (!HAS_FFPROBE_BIN) {
+    return Promise.resolve([]);
+  }
   return new Promise((resolve) => {
     const winStart = Math.max(0, Math.floor(targetStartSec - 4));
     const args = [
@@ -12614,7 +12864,7 @@ function probeRemoteKeyframesNear(streamUrl, headersArgs, targetStartSec) {
       "csv=p=0",
       streamUrl
     ];
-    execFile4(FFPROBE_BIN2, args, { timeout: 4500 }, (err, stdout) => {
+    execFile4(FFPROBE_BIN, args, { timeout: 4500 }, (err, stdout) => {
       if (err) {
         resolve([]);
         return;
@@ -12738,11 +12988,13 @@ async function synthesizeAndMixPartNarration(opts) {
     if (spec?.hasAudio) {
       args.push(
         "-filter_complex",
-        "[0:a]aresample=44100[bg];[1:a]aresample=44100,volume=1.18,asplit=2[nar][nar_sc];[bg][nar_sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=320[ducked];[ducked][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+        "[0:a]aformat=sample_rates=44100:channel_layouts=stereo[bg];[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.18,apad=pad_dur=30,asplit=2[nar][nar_sc];[bg][nar_sc]sidechaincompress=threshold=0.03:ratio=3.5:attack=40:release=320[ducked];[ducked][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]",
         "-map",
         "0:v:0",
         "-map",
         "[aout]",
+        "-dn",
+        "-sn",
         "-c:v",
         "copy",
         "-c:a",
@@ -14052,6 +14304,12 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
     const stream2 = fs10.createReadStream(filePath, { start, end });
+    req.on("close", () => {
+      try {
+        stream2.destroy();
+      } catch {
+      }
+    });
     stream2.on("error", () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -14060,6 +14318,12 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
   }
   res.setHeader("Content-Length", String(totalSize));
   const stream = fs10.createReadStream(filePath);
+  req.on("close", () => {
+    try {
+      stream.destroy();
+    } catch {
+    }
+  });
   stream.on("error", () => {
     if (!res.headersSent) res.status(500).end();
   });
@@ -14988,97 +15252,121 @@ function registerClipsRoutes(app2) {
       });
     }
   });
-  app2.get("/api/clips/movie-recap", async (_req, res) => {
-    const jobs = await listMovieRecapJobs();
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ success: true, jobs });
-  });
-  app2.get("/api/clips/movie-recap/:jobId", async (req, res) => {
-    const job = await getMovieRecapJob(String(req.params.jobId || "").trim());
-    if (!job) {
-      res.status(404).json({ success: false, error: "Movie recap job not found" });
-      return;
-    }
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ success: true, job });
-  });
-  app2.get("/api/clips/movie-recap/:jobId/stream", async (req, res) => {
-    const jobId = String(req.params.jobId || "").trim();
-    const initial = await getMovieRecapJob(jobId);
-    if (!initial) {
-      res.status(404).json({ success: false, error: "Movie recap job not found" });
-      return;
-    }
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-    const sendEvent = (jobSnapshot) => {
-      if (res.writableEnded) return;
-      res.write(`data: ${JSON.stringify(jobSnapshot)}
+  app2.get(
+    "/api/clips/movie-recap",
+    asyncHandler(async (_req, res) => {
+      const jobs = await listMovieRecapJobs();
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, jobs });
+    })
+  );
+  app2.get(
+    "/api/clips/movie-recap/:jobId",
+    asyncHandler(async (req, res) => {
+      const job = await getMovieRecapJob(String(req.params.jobId || "").trim());
+      if (!job) {
+        res.status(404).json({ success: false, error: "Movie recap job not found" });
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, job });
+    })
+  );
+  app2.get(
+    "/api/clips/movie-recap/:jobId/stream",
+    asyncHandler(async (req, res) => {
+      const jobId = String(req.params.jobId || "").trim();
+      const initial = await getMovieRecapJob(jobId);
+      if (!initial) {
+        res.status(404).json({ success: false, error: "Movie recap job not found" });
+        return;
+      }
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders?.();
+      const sendEvent = (jobSnapshot) => {
+        if (res.writableEnded) return;
+        res.write(`data: ${JSON.stringify(jobSnapshot)}
 
 `);
-    };
-    sendEvent(initial);
-    const unsubscribe = subscribeMovieRecapUpdates(jobId, (updatedJob) => {
-      sendEvent(updatedJob);
-    });
-    const heartbeat = setInterval(() => {
-      if (!res.writableEnded) {
-        res.write(": keepalive\n\n");
+      };
+      sendEvent(initial);
+      const unsubscribe = subscribeMovieRecapUpdates(jobId, (updatedJob) => {
+        sendEvent(updatedJob);
+      });
+      const heartbeat = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(": keepalive\n\n");
+        }
+      }, 15e3);
+      req.on("close", () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+        if (!res.writableEnded) res.end();
+      });
+    })
+  );
+  app2.post(
+    "/api/clips/movie-recap/:jobId/cancel",
+    asyncHandler(async (req, res) => {
+      const jobId = String(req.params.jobId || "").trim();
+      const job = await cancelMovieRecapJob(jobId);
+      if (!job) {
+        res.status(404).json({ success: false, error: "Movie recap job not found" });
+        return;
       }
-    }, 15e3);
-    req.on("close", () => {
-      clearInterval(heartbeat);
-      unsubscribe();
-      if (!res.writableEnded) res.end();
-    });
-  });
-  app2.post("/api/clips/movie-recap/:jobId/cancel", async (req, res) => {
-    const jobId = String(req.params.jobId || "").trim();
-    const job = await cancelMovieRecapJob(jobId);
-    if (!job) {
-      res.status(404).json({ success: false, error: "Movie recap job not found" });
-      return;
-    }
-    res.json({ success: true, job });
-  });
-  app2.post("/api/clips/movie-recap/:jobId/parts/:partKey/retry", async (req, res) => {
-    const jobId = String(req.params.jobId || "").trim();
-    const partKey = String(req.params.partKey || "").trim();
-    const job = await retryMovieRecapPart(jobId, partKey);
-    if (!job) {
-      res.status(404).json({ success: false, error: "Movie recap job or part not found" });
-      return;
-    }
-    res.json({ success: true, job });
-  });
-  app2.get("/api/clips/movie-recap/:jobId/video/:partKey", async (req, res) => {
-    const found = await getMovieRecapFile(
-      String(req.params.jobId || "").trim(),
-      String(req.params.partKey || "").trim()
-    );
-    if (!found) {
-      res.status(404).json({ ok: false, error: "Movie recap video part not found" });
-      return;
-    }
-    streamMp4WithByteRanges(found.filePath, found.fileName, req, res);
-  });
-  app2.get("/api/clips/movie-recap/:jobId/poster.jpg", async (req, res) => {
-    const found = await getMovieRecapFile(String(req.params.jobId || "").trim(), "poster.jpg");
-    if (!found) {
-      res.status(404).json({ ok: false, error: "Poster not found" });
-      return;
-    }
-    res.setHeader("Content-Type", "image/jpeg");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.sendFile(found.filePath);
-  });
-  app2.delete("/api/clips/movie-recap/:jobId", async (req, res) => {
-    const deleted = await deleteMovieRecapJob(String(req.params.jobId || "").trim());
-    res.json({ success: deleted });
-  });
+      res.json({ success: true, job });
+    })
+  );
+  app2.post(
+    "/api/clips/movie-recap/:jobId/parts/:partKey/retry",
+    asyncHandler(async (req, res) => {
+      const jobId = String(req.params.jobId || "").trim();
+      const partKey = String(req.params.partKey || "").trim();
+      const job = await retryMovieRecapPart(jobId, partKey);
+      if (!job) {
+        res.status(404).json({ success: false, error: "Movie recap job or part not found" });
+        return;
+      }
+      res.json({ success: true, job });
+    })
+  );
+  app2.get(
+    "/api/clips/movie-recap/:jobId/video/:partKey",
+    asyncHandler(async (req, res) => {
+      const found = await getMovieRecapFile(
+        String(req.params.jobId || "").trim(),
+        String(req.params.partKey || "").trim()
+      );
+      if (!found) {
+        res.status(404).json({ ok: false, error: "Movie recap video part not found" });
+        return;
+      }
+      streamMp4WithByteRanges(found.filePath, found.fileName, req, res);
+    })
+  );
+  app2.get(
+    "/api/clips/movie-recap/:jobId/poster.jpg",
+    asyncHandler(async (req, res) => {
+      const found = await getMovieRecapFile(String(req.params.jobId || "").trim(), "poster.jpg");
+      if (!found) {
+        res.status(404).json({ ok: false, error: "Poster not found" });
+        return;
+      }
+      res.setHeader("Content-Type", "image/jpeg");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.sendFile(found.filePath);
+    })
+  );
+  app2.delete(
+    "/api/clips/movie-recap/:jobId",
+    asyncHandler(async (req, res) => {
+      const deleted = await deleteMovieRecapJob(String(req.params.jobId || "").trim());
+      res.json({ success: deleted });
+    })
+  );
 }
 
 // server/routes/sports.ts
@@ -15147,7 +15435,7 @@ function getFallbackBelixSessionCreds() {
 var belixResolvedAliasCache = new LruTtlCache(200, 2e4);
 
 // server/services/providers/xtreamMultiProviderService.ts
-import { execFile as execFile5, spawn as spawn8 } from "node:child_process";
+import { execFile as execFile5, spawn as spawn9 } from "node:child_process";
 import { promisify } from "node:util";
 
 // server/config/defaultProviders.ts
@@ -16328,7 +16616,7 @@ async function remuxMpegTsBufferToAacIfNeeded(rawBuf) {
   const hasAdtsAac = types.includes(15);
   if (!hasH264 || hasAdtsAac) return rawBuf;
   return await new Promise((resolve) => {
-    const ff = spawn8(FFMPEG_BIN, [
+    const ff = spawn9(FFMPEG_BIN, [
       "-hide_banner",
       "-loglevel",
       "error",

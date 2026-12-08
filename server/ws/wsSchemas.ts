@@ -252,6 +252,7 @@ export const wsGameInviteRespondSchema = z.object({
     'penalty',
     'racing3d',
     'gyrohockey',
+    'motiontv',
     'gyrospace',
     'gyrobowling',
     'gyrotennis',
@@ -290,6 +291,7 @@ export const wsGameSwitchSchema = z.object({
     'penalty',
     'racing3d',
     'gyrohockey',
+    'motiontv',
     'gyrospace',
     'gyrobowling',
     'gyrotennis',
@@ -628,6 +630,80 @@ export const wsCastPlaybackStatusSchema = z.object({
   error: z.string().max(200).optional(),
 });
 
+export const wsMotionCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}$/);
+
+export const wsMotionTvRegisterSchema = z.object({
+  code: wsMotionCodeSchema,
+  deviceName: z.string().trim().min(1).max(60).optional().default('Pantalla TV'),
+});
+
+export const wsMotionCamJoinSchema = z.object({
+  code: wsMotionCodeSchema,
+  senderId: safeIdSchema,
+  deviceName: z.string().trim().max(60).optional().default('Cámara Móvil'),
+});
+
+export const wsMotionCamLeaveSchema = z.object({
+  code: wsMotionCodeSchema,
+  senderId: safeIdSchema.optional(),
+});
+
+export const wsMotionSignalSchema = z.object({
+  code: wsMotionCodeSchema,
+  senderId: safeIdSchema,
+  signalType: z.enum(['offer', 'answer', 'ice', 'fallback']),
+  sdp: z
+    .object({
+      type: z.string().min(1).max(32),
+      sdp: z.string().max(48_000).optional(),
+    })
+    .optional(),
+  candidate: z
+    .object({
+      candidate: z.string().max(4000),
+      sdpMid: z.string().max(128).nullable().optional(),
+      sdpMLineIndex: z.number().int().min(0).max(32).nullable().optional(),
+      usernameFragment: z.string().max(256).nullable().optional(),
+    })
+    .optional(),
+});
+
+export const wsMotionVideoFrameSchema = z.object({
+  code: wsMotionCodeSchema,
+  senderId: safeIdSchema,
+  frameData: z.string().min(32).max(220_000),
+  width: z.number().int().min(64).max(1920).optional(),
+  height: z.number().int().min(64).max(1080).optional(),
+  seq: z.number().int().min(0).max(10_000_000).optional(),
+});
+
+export const wsMotionTrackFrameSchema = z.object({
+  code: wsMotionCodeSchema,
+  senderId: safeIdSchema,
+  frame: z.record(z.string(), z.any()),
+});
+
+export const wsMotionTvCommandSchema = z.object({
+  code: wsMotionCodeSchema,
+  senderId: safeIdSchema.optional(),
+  cmd: z.enum([
+    'switch_camera',
+    'set_quality',
+    'set_mirror',
+    'select_game',
+    'start_game',
+    'pause_game',
+    'restart_game',
+    'clear_canvas',
+    'capture_photo',
+    'request_offer',
+  ]),
+  value: z.union([z.string().max(120), z.number(), z.boolean()]).optional(),
+});
+
 export const wsEnvelopeSchema = z.object({
   type: z.string().trim().min(1).max(48),
   payload: z.record(z.string(), z.any()).optional().default({}),
@@ -680,7 +756,14 @@ const WS_EVENT_LIMITS: Record<string, { max: number; windowMs: number }> = {
   CAST_MEDIA_EVENT: { max: 120, windowMs: 10_000 },
   CAST_FRAME_CHUNK: { max: 180, windowMs: 5_000 },
   CAST_PLAYBACK_STATUS: { max: 60, windowMs: 5_000 },
-  __GLOBAL__: { max: 1200, windowMs: 10_000 },
+  MOTION_TV_REGISTER: { max: 25, windowMs: 10_000 },
+  MOTION_CAM_JOIN: { max: 25, windowMs: 10_000 },
+  MOTION_CAM_LEAVE: { max: 25, windowMs: 10_000 },
+  MOTION_SIGNAL: { max: 300, windowMs: 10_000 },
+  MOTION_VIDEO_FRAME: { max: 220, windowMs: 5_000 },
+  MOTION_TRACK_FRAME: { max: 450, windowMs: 5_000 },
+  MOTION_TV_COMMAND: { max: 80, windowMs: 10_000 },
+  __GLOBAL__: { max: 1400, windowMs: 10_000 },
 };
 
 export class WsRateLimiter {

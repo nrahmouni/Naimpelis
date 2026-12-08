@@ -6,6 +6,7 @@ import type { Express } from 'express';
 import { applyEdgeCacheHeaders } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
 import {
+  areFootballFixtureCategoriesCompatible,
   getRegionLabelFromCcode as getFotmobRegionLabel,
   doFootballTeamNamesMatch,
   fetchFotmobDayIndex,
@@ -19,7 +20,7 @@ import {
   findLiveScoreMatchInPool,
   normalizeSpanishLiveStatusLabel,
 } from '../services/footballHelpers/liveScoreFallback.ts';
-import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import { channelHealthMonitor, probeChannelTrack } from '../services/channelHealthMonitor.ts';
 import {
   dispatchFootballBoardAlerts,
   startFootballGoalPushWatcher,
@@ -86,15 +87,60 @@ export function getCachedFootballBoardSnapshot(): { dateKey: string; matches: an
   return cachedFootballBoard;
 }
 
+const BLOCKED_1001_TRACK_RE = /(?:^|[^0-9])1001(?:[^0-9]|$)/i;
+const THIRD_PARTY_SCRAPER_TRACK_RE =
+  /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd|rojadirecta)/i;
+
+function isBlocked1001Track(ch: { label?: string; sourceUrl?: string } | null | undefined): boolean {
+  if (!ch) return true;
+  return (
+    BLOCKED_1001_TRACK_RE.test(String(ch.label || '')) ||
+    /\b1001\b/i.test(String(ch.sourceUrl || ''))
+  );
+}
+
 function orderBoardChannels(
   channels: any[],
   leagueSlug?: string,
   preferredLang: PreferredSportsTrackLang = 'ES'
 ) {
-  const healthChecked = channelHealthMonitor.prioritizeTracks(channels || []);
+  const clean = (channels || []).filter((c: any) => !isBlocked1001Track(c));
+  const healthChecked = channelHealthMonitor.prioritizeTracks(clean);
   const alive = healthChecked.filter((c: any) => c.health?.status !== 'down');
   const down = healthChecked.filter((c: any) => c.health?.status === 'down');
-  return [...sortTracksWithDaznPriority(alive, leagueSlug, preferredLang), ...down];
+  const prioritized = sortTracksWithDaznPriority(alive, leagueSlug, preferredLang);
+  const healthRank = (c: any) => {
+    const st = c?.health?.status;
+    if (st === 'up') return 0;
+    if (st === 'degraded') return 1;
+    return 2; // unknown / unchecked
+  };
+  const isRbtv = (c: any) =>
+    String(c?.id || '').toLowerCase().includes('-rbtv-') ||
+    String(c?.label || '').toLowerCase().startsWith('rbtv+');
+  const langOrder = (c: any) => {
+    const l = String(c?.lang || 'ES').toUpperCase();
+    if (preferredLang === 'EN') return l === 'EN' ? 0 : l === 'ES' ? 1 : 2;
+    if (preferredLang === 'ZH') return l === 'ZH' ? 0 : l === 'HK' || l === 'TW' ? 1 : l === 'ES' ? 2 : 3;
+    return l === 'ES' || l === 'CAT' ? 0 : l === 'EN' ? 1 : 2;
+  };
+  const indexed = prioritized.map((c: any, idx: number) => ({
+    c,
+    idx,
+    rbtv: isRbtv(c) ? 1 : 0,
+    langRank: langOrder(c),
+    hRank: healthRank(c),
+    latBucket: healthRank(c) === 0 ? Math.floor(Number(c?.health?.latencyMs || 1200) / 400) : 0,
+  }));
+  indexed.sort(
+    (a, b) =>
+      a.rbtv - b.rbtv ||
+      a.langRank - b.langRank ||
+      a.hRank - b.hRank ||
+      a.latBucket - b.latBucket ||
+      a.idx - b.idx
+  );
+  return [...indexed.map((x) => x.c), ...down];
 }
 
 function shiftDateKey(dateKey: string, deltaDays: number): string {
@@ -339,14 +385,38 @@ async function fetchAndCacheFootballBoard(opts: {
       const matchedFotmobIds = new Set<string>();
       const knownFinishedFixtures: Array<{ homeTeam: string; awayTeam: string }> = [];
 
-      const findFotmobMatch = (homeName: string, awayName: string, pool = fotmobMatches) =>
-        pool.find(
-          (fm) =>
+      const MAX_FEED_KICKOFF_DRIFT_MS = 2.5 * 60 * 60 * 1000;
+      const FUTURE_LIVE_GUARD_MS = 20 * 60 * 1000;
+      const boardBuildNowMs = Date.now();
+
+      const findFotmobMatch = (
+        homeName: string,
+        awayName: string,
+        pool = fotmobMatches,
+        opts?: { kickoffMs?: number; competitionContext?: string }
+      ) => {
+        const targetKickoffMs = Number(opts?.kickoffMs || 0);
+        const targetContext = `${opts?.competitionContext || ''} ${homeName} ${awayName}`;
+        return pool.find((fm) => {
+          const candidateContext = `${fm.leagueName || ''} ${fm.homeName} ${fm.awayName}`;
+          if (!areFootballFixtureCategoriesCompatible(targetContext, candidateContext)) {
+            return false;
+          }
+          if (
+            targetKickoffMs > 0 &&
+            fm.kickoffMs > 0 &&
+            Math.abs(targetKickoffMs - fm.kickoffMs) > MAX_FEED_KICKOFF_DRIFT_MS
+          ) {
+            return false;
+          }
+          return (
             (doFootballTeamNamesMatch(homeName, fm.homeName) &&
               doFootballTeamNamesMatch(awayName, fm.awayName)) ||
             (doFootballTeamNamesMatch(homeName, fm.awayName) &&
               doFootballTeamNamesMatch(awayName, fm.homeName))
-        );
+          );
+        });
+      };
 
       for (const { league, json } of responses) {
         const events: any[] = Array.isArray(json?.events) ? json.events : [];
@@ -407,48 +477,68 @@ async function fetchAndCacheFootballBoard(opts: {
             away.team?.shortDisplayName || away.team?.displayName || 'Visitante'
           ).trim();
 
-          const fm = findFotmobMatch(homeTeam, awayTeam);
-          const ls = findLiveScoreMatchInPool(liveScoreItems, homeTeam, awayTeam);
+          const espnKickoffMs = !Number.isNaN(kickoffDate.getTime()) ? kickoffDate.getTime() : 0;
+          const espnCompetitionContext = `${league.slug} ${league.leagueName}`;
+          const isAuthoritativelyFarInFuture =
+            espnKickoffMs > 0 &&
+            rawState !== 'in' &&
+            espnKickoffMs - boardBuildNowMs > FUTURE_LIVE_GUARD_MS;
+
+          const fm = findFotmobMatch(homeTeam, awayTeam, fotmobMatches, {
+            kickoffMs: espnKickoffMs,
+            competitionContext: espnCompetitionContext,
+          });
+          const ls = findLiveScoreMatchInPool(liveScoreItems, homeTeam, awayTeam, {
+            kickoffMs: espnKickoffMs,
+            competitionContext: espnCompetitionContext,
+            nowMs: boardBuildNowMs,
+          });
           if (fm) {
             matchedFotmobIds.add(fm.fotmobId);
-            if (fm.statusState === 'live') {
-              statusState = 'live';
-              if (fm.statusLabel) {
-                statusLabel = normalizeSpanishLiveStatusLabel(fm.statusLabel, 'live');
+            if (!isAuthoritativelyFarInFuture) {
+              if (fm.statusState === 'live') {
+                statusState = 'live';
+                if (fm.statusLabel) {
+                  statusLabel = normalizeSpanishLiveStatusLabel(fm.statusLabel, 'live');
+                }
+              } else if (fm.statusState === 'finished' && statusState !== 'finished') {
+                statusState = 'finished';
+                statusLabel = fm.statusLabel && !/^(ft|full-time)$/i.test(fm.statusLabel)
+                  ? translateFootballStatusLabel(fm.statusLabel, 'finished')
+                  : 'Final';
               }
-            } else if (fm.statusState === 'finished' && statusState !== 'finished') {
-              statusState = 'finished';
-              statusLabel = fm.statusLabel && !/^(ft|full-time)$/i.test(fm.statusLabel)
-                ? translateFootballStatusLabel(fm.statusLabel, 'finished')
-                : 'Final';
             }
           }
-          if (ls && (ls.statusState === 'live' || ls.statusState === 'finished')) {
+          if (!isAuthoritativelyFarInFuture && ls && (ls.statusState === 'live' || ls.statusState === 'finished')) {
             if (statusState === 'upcoming' || ls.statusState === 'live' || ls.statusState === 'finished') {
               statusState = ls.statusState;
               statusLabel = ls.statusLabel || statusLabel;
             }
           }
+          if (isAuthoritativelyFarInFuture) {
+            statusState = 'upcoming';
+            statusLabel = 'Por empezar';
+          }
           statusLabel = normalizeSpanishLiveStatusLabel(statusLabel, statusState);
 
           const resolvedHomeScore =
-            ls && ls.statusState !== 'upcoming'
+            statusState === 'upcoming'
+              ? '-'
+              : ls && ls.statusState !== 'upcoming'
               ? ls.homeScore
               : fm && fm.statusState !== 'upcoming'
               ? fm.homeScore
-              : statusState === 'upcoming'
-              ? '-'
               : String(home.score ?? '0');
           const resolvedAwayScore =
-            ls && ls.statusState !== 'upcoming'
+            statusState === 'upcoming'
+              ? '-'
+              : ls && ls.statusState !== 'upcoming'
               ? ls.awayScore
               : fm && fm.statusState !== 'upcoming'
               ? fm.awayScore
-              : statusState === 'upcoming'
-              ? '-'
               : String(away.score ?? '0');
 
-          const kickoffMs = fm?.kickoffMs || kickoffDate.getTime() || 0;
+          const kickoffMs = espnKickoffMs || fm?.kickoffMs || 0;
           const localizedKickoffDate = kickoffMs > 0 ? new Date(kickoffMs) : kickoffDate;
           const localizedTime = formatKickoffTimeInTimeZone(localizedKickoffDate, timeZone);
           const espnBroadcasts = extractEspnCompBroadcastNames(comp);
@@ -535,13 +625,20 @@ async function fetchAndCacheFootballBoard(opts: {
           );
           if (finishedOnEspn) continue;
 
-          const fmToday = findFotmobMatch(sx.homeTeam, sx.awayTeam, fotmobMatches);
-          const fmPrev = fmToday ? undefined : findFotmobMatch(sx.homeTeam, sx.awayTeam, fotmobYesterdayMatches);
+          const sxMatchOpts = {
+            kickoffMs: Number(sx.kickoffMs || 0) || undefined,
+            competitionContext: sx.leagueName || '',
+            nowMs,
+          };
+          const fmToday = findFotmobMatch(sx.homeTeam, sx.awayTeam, fotmobMatches, sxMatchOpts);
+          const fmPrev = fmToday
+            ? undefined
+            : findFotmobMatch(sx.homeTeam, sx.awayTeam, fotmobYesterdayMatches, sxMatchOpts);
           const fm = fmToday || fmPrev;
           if (fmToday) matchedFotmobIds.add(fmToday.fotmobId);
 
-          const eg = findEspnGlobalMatchInPool(espnGlobalItems, sx.homeTeam, sx.awayTeam);
-          const ls = findLiveScoreMatchInPool(liveScoreItems, sx.homeTeam, sx.awayTeam);
+          const eg = findEspnGlobalMatchInPool(espnGlobalItems, sx.homeTeam, sx.awayTeam, sxMatchOpts);
+          const ls = findLiveScoreMatchInPool(liveScoreItems, sx.homeTeam, sx.awayTeam, sxMatchOpts);
 
           if (fm?.statusState === 'finished' || eg?.statusState === 'finished' || ls?.statusState === 'finished') {
             continue;
@@ -686,14 +783,31 @@ async function fetchAndCacheFootballBoard(opts: {
 
       for (const fm of fotmobMatches) {
         if (matchedFotmobIds.has(fm.fotmobId)) continue;
-        const alreadyInBoard = items.find((it) =>
-          (doFootballTeamNamesMatch(it.homeTeam, fm.homeName) && doFootballTeamNamesMatch(it.awayTeam, fm.awayName)) ||
-          (doFootballTeamNamesMatch(it.homeTeam, fm.awayName) && doFootballTeamNamesMatch(it.awayTeam, fm.homeName))
-        );
+        const fmContext = `${fm.leagueName || ''} ${fm.homeName} ${fm.awayName}`;
+        const alreadyInBoard = items.find((it) => {
+          const itContext = `${it.leagueSlug || ''} ${it.leagueName || ''} ${it.homeTeam} ${it.awayTeam}`;
+          if (!areFootballFixtureCategoriesCompatible(itContext, fmContext)) {
+            return false;
+          }
+          if (
+            it.kickoffMs > 0 &&
+            fm.kickoffMs > 0 &&
+            Math.abs(it.kickoffMs - fm.kickoffMs) > MAX_FEED_KICKOFF_DRIFT_MS
+          ) {
+            return false;
+          }
+          return (
+            (doFootballTeamNamesMatch(it.homeTeam, fm.homeName) && doFootballTeamNamesMatch(it.awayTeam, fm.awayName)) ||
+            (doFootballTeamNamesMatch(it.homeTeam, fm.awayName) && doFootballTeamNamesMatch(it.awayTeam, fm.homeName))
+          );
+        });
         if (alreadyInBoard) {
           matchedFotmobIds.add(fm.fotmobId);
           if (!alreadyInBoard.fotmobMatchId) alreadyInBoard.fotmobMatchId = fm.fotmobId;
-          if (fm.statusState === 'live') {
+          const boardFarInFuture =
+            alreadyInBoard.kickoffMs > 0 &&
+            alreadyInBoard.kickoffMs - boardBuildNowMs > FUTURE_LIVE_GUARD_MS;
+          if (fm.statusState === 'live' && !boardFarInFuture) {
             alreadyInBoard.statusState = 'live';
             if (fm.statusLabel) alreadyInBoard.statusLabel = fm.statusLabel;
             alreadyInBoard.homeScore = fm.homeScore;
@@ -773,11 +887,23 @@ async function fetchAndCacheFootballBoard(opts: {
             verifiedSchedule,
           });
           const existingUrls = new Set(verifiedChannels.map((c) => c.sourceUrl));
+          const hasPrimaryDirectFeeds = verifiedChannels.some(
+            (c) =>
+              c.resolverType === 'tdt_hls' &&
+              !THIRD_PARTY_SCRAPER_TRACK_RE.test(String(c.sourceUrl || ''))
+          );
           for (const extraCh of it.channels || []) {
-            if (extraCh?.sourceUrl && !existingUrls.has(extraCh.sourceUrl)) {
-              existingUrls.add(extraCh.sourceUrl);
-              verifiedChannels.push(extraCh);
+            if (!extraCh?.sourceUrl || existingUrls.has(extraCh.sourceUrl)) continue;
+            if (isBlocked1001Track(extraCh)) continue;
+            if (
+              hasPrimaryDirectFeeds &&
+              (extraCh.resolverType === 'sports_channel' ||
+                THIRD_PARTY_SCRAPER_TRACK_RE.test(String(extraCh.sourceUrl || '')))
+            ) {
+              continue;
             }
+            existingUrls.add(extraCh.sourceUrl);
+            verifiedChannels.push(extraCh);
           }
           it.channels = verifiedChannels;
           it._enriched = true;
@@ -809,11 +935,23 @@ async function fetchAndCacheFootballBoard(opts: {
             verifiedSchedule: fastSchedule,
           });
           const seenFallback = new Set(fallbackChannels.map((c) => c.sourceUrl));
+          const hasPrimaryDirectFallback = fallbackChannels.some(
+            (c) =>
+              c.resolverType === 'tdt_hls' &&
+              !THIRD_PARTY_SCRAPER_TRACK_RE.test(String(c.sourceUrl || ''))
+          );
           for (const extraCh of it.channels || []) {
-            if (extraCh?.sourceUrl && !seenFallback.has(extraCh.sourceUrl)) {
-              seenFallback.add(extraCh.sourceUrl);
-              fallbackChannels.push(extraCh);
+            if (!extraCh?.sourceUrl || seenFallback.has(extraCh.sourceUrl)) continue;
+            if (isBlocked1001Track(extraCh)) continue;
+            if (
+              hasPrimaryDirectFallback &&
+              (extraCh.resolverType === 'sports_channel' ||
+                THIRD_PARTY_SCRAPER_TRACK_RE.test(String(extraCh.sourceUrl || '')))
+            ) {
+              continue;
             }
+            seenFallback.add(extraCh.sourceUrl);
+            fallbackChannels.push(extraCh);
           }
           it.channels = fallbackChannels;
           it._enriched = true;
@@ -1219,5 +1357,78 @@ export function registerSportsRoutes(app: Express): void {
     const stats = getOrGenerateMatchStats(matchId, homeTeam, awayTeam, homeScore, awayScore);
     applyEdgeCacheHeaders(res, 30, 15, 60);
     res.json({ success: true, stats });
+  });
+
+  app.post('/api/sports/verify-match-channels', async (req, res) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+        channels?: Array<{
+          id?: string;
+          label?: string;
+          lang?: string;
+          quality?: string;
+          sourceUrl?: string;
+          resolvedStreamUrl?: string;
+          resolverType?: string;
+        }>;
+        leagueSlug?: string;
+        preferredLang?: string;
+        force?: boolean;
+      };
+      const rawList = Array.isArray(body.channels) ? body.channels.slice(0, 18) : [];
+      const leagueSlug = String(body.leagueSlug || 'uefa.champions').trim();
+      const preferredLang = resolvePreferredSportsTrackLang(String(body.preferredLang || 'es'));
+      const force = Boolean(body.force);
+
+      const safeTracks = rawList.filter((ch) => {
+        if (!ch || typeof ch.sourceUrl !== 'string') return false;
+        if (isBlocked1001Track(ch)) return false;
+        const u = ch.sourceUrl.trim();
+        return (
+          u.startsWith('/api/providers/live/') ||
+          u.startsWith('/api/belix/stream/') ||
+          u.startsWith('/api/iptv/live/') ||
+          /^https:\/\/(?:rtvelivestream\.rtve\.es|directes-tv-int\.3catdirectes\.cat|rmtv\.akamaized\.net|d2w9q46ikgrcwx\.cloudfront\.net)\//i.test(
+            u
+          )
+        );
+      });
+
+      const prioritizedInitial = orderBoardChannels(safeTracks, leagueSlug, preferredLang);
+      const toProbe = prioritizedInitial.slice(0, 10);
+
+      await runWithConcurrency(toProbe, 5, async (track) => {
+        const prev = force ? undefined : channelHealthMonitor.getTrackHealth(track.sourceUrl);
+        const health = await probeChannelTrack(
+          {
+            sourceUrl: track.sourceUrl,
+            resolverType: track.resolverType,
+          },
+          {
+            timeoutMs: 3200,
+            previous: prev,
+          }
+        );
+        channelHealthMonitor.setTrackHealth(track.sourceUrl, health);
+      });
+
+      const reordered = orderBoardChannels(safeTracks, leagueSlug, preferredLang);
+      const summary = {
+        up: reordered.filter((c: any) => c.health?.status === 'up').length,
+        degraded: reordered.filter((c: any) => c.health?.status === 'degraded').length,
+        down: reordered.filter((c: any) => c.health?.status === 'down').length,
+        unknown: reordered.filter((c: any) => !c.health?.status || c.health.status === 'unknown').length,
+      };
+      return res.json({
+        ok: true,
+        success: true,
+        checkedAt: Date.now(),
+        channels: reordered,
+        summary,
+      });
+    } catch (err) {
+      logger.warn({ err }, 'verify_match_channels_error');
+      return res.status(500).json({ ok: false, success: false, error: 'Verification failed' });
+    }
   });
 }

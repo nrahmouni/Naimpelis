@@ -153,11 +153,14 @@ export function isExplicitPriorityChannelTrack(
 ): boolean {
   const src = String(tr.sourceUrl || '');
   const lbl = `${tr.label || ''} ${tr.quality || ''}`;
+  if (src === `/api/iptv/live/${channelId}.m3u8`) return false;
+  if (channelId === 'tdt-la1') {
+    return /\/api\/providers\/live\/ultra-vip\/720072/i.test(src);
+  }
   if (channelId === 'tdt-antena3') {
-    const isIptvM3u = src === '/api/iptv/live/tdt-antena3.m3u8' || /iptv\s*m3u/i.test(lbl);
-    if (isIptvM3u) return true;
     const isUltraFhd =
-      (/ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\/646564/i.test(src)) &&
+      (/ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\/274897/i.test(src)) &&
+      !/646564/.test(src) &&
       /1080|fhd/i.test(`${lbl} ${tr.quality || ''}`);
     return isUltraFhd;
   }
@@ -179,19 +182,30 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
   return [...tracks].sort((a, b) => {
     const score = (tr: T) => {
       const src = String(tr.sourceUrl || '');
+      if (src === `/api/iptv/live/${channelId}.m3u8`) return -60_000;
       const cleanQ = String(tr.quality || '').trim();
       const strippedLbl = String(tr.label || '')
         .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
       const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
       const isBelix = src.startsWith('/api/belix/');
       if (isBelix && !belixActive) return -50_000;
-      const healthStatus = tr.health?.status || channelHealthMonitor.getTrackHealth(src)?.status;
+      const healthInfo = tr.health || channelHealthMonitor.getTrackHealth(src);
+      const healthStatus = healthInfo?.status;
       if (healthStatus === 'down') return -20_000;
       const degradedPenalty = healthStatus === 'degraded' ? -800 : 0;
+      const upBonus =
+        healthStatus === 'up'
+          ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10)))
+          : 0;
       const isHevcTrack =
         /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
         /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
-      if (isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) return 100_000;
+      if (
+        healthStatus !== 'degraded' &&
+        isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })
+      ) {
+        return 100_000 + upBonus;
+      }
       const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
       const isProviderFeed = src.startsWith('/api/providers/');
       const isNativeTdt =
@@ -206,13 +220,32 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         tr.resolverType === 'sports_channel' ||
         /streamxhd|footunder|rojadirectv|tilinhd/i.test(src);
       const trustBonus = !isScraper && (isProviderFeed || isNativeTdt) ? 5_000 : 0;
-      if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + trustBonus + 150 + degradedPenalty;
+      if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + trustBonus + 150 + upBonus + degradedPenalty;
       const isSultVo =
         /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || '');
-      const isPrimaryReliable =
-        /\/api\/providers\/live\/(?:ultra-vip|vod-4k|shark-pro|octopus-tv)\//i.test(src);
-      const providerStabilityBonus = isPrimaryReliable ? 220 : isSultVo ? -180 : 0;
-      return isEs + trustBonus + metaScore + (isNativeTdt ? 80 : 0) + providerStabilityBonus + degradedPenalty;
+      const is24Tv =
+        /\/api\/providers\/live\/24tv\//i.test(src) || /\b24tv\b/i.test(tr.label || '');
+      const isFastPrimary =
+        /\/api\/providers\/live\/(?:ultra-vip|octopus-tv|vod-4k)\//i.test(src);
+      const isSharkPro = /\/api\/providers\/live\/shark-pro\//i.test(src);
+      const providerStabilityBonus = isFastPrimary
+        ? 260
+        : isSharkPro
+        ? 140
+        : is24Tv
+        ? -240
+        : isSultVo
+        ? -180
+        : 0;
+      return (
+        isEs +
+        trustBonus +
+        metaScore +
+        (isNativeTdt ? 80 : 0) +
+        providerStabilityBonus +
+        upBonus +
+        degradedPenalty
+      );
     };
     return score(b) - score(a);
   });
@@ -543,7 +576,7 @@ export function registerIptvAndTdtRoutes(
           officialLogo && /^https?:\/\//i.test(officialLogo)
             ? officialLogo
             : `${publicOrigin}/api/iptv/logo/${encodeURIComponent(ch.id)}.png`;
-        const streamUrl = `${publicOrigin}/api/iptv/live/${encodeURIComponent(ch.id)}.m3u8`;
+        const streamUrl = `${publicOrigin}/api/iptv/live/${encodeURIComponent(ch.id)}.m3u8?abs=1`;
         const safeName = String(ch.name || ch.id).replace(/[\r\n,]+/g, ' ').trim();
 
         lines.push(
@@ -691,7 +724,7 @@ export function registerIptvAndTdtRoutes(
       return res.status(404).send('Channel not found');
     }
 
-    const publicOrigin = getPublicOrigin(req);
+    const publicOrigin = req.query.abs === '1' ? getPublicOrigin(req) : '';
     const forceAacOverride = req.query.aac === '1';
     const isProbeReq =
       req.method === 'HEAD' ||
@@ -1047,7 +1080,7 @@ export function registerIptvAndTdtRoutes(
       }
     }
 
-    return res.status(503).send('Canal temporalmente sin señal disponible');
+    return res.status(424).send('Canal temporalmente sin señal disponible');
   });
 
   app.get(['/epg.xml', '/riffantv-epg.xml', '/api/iptv/epg.xml'], async (req, res) => {

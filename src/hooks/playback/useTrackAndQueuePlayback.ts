@@ -171,14 +171,14 @@ export function createTrackAndQueuePlaybackHandlers(
           let probeStatus = 0;
           try {
             const timeoutCtrl = new AbortController();
-            const timer = setTimeout(() => timeoutCtrl.abort(), 2_500);
+            const timer = setTimeout(() => timeoutCtrl.abort(), 5_500);
             signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
             try {
               const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
               probeStatus = probeRes.status;
               if (probeRes.ok) {
                 const body = await probeRes.text();
-                probeOk = body.includes('#EXTM3U');
+                probeOk = body.includes('#EXTM3U') && !/<!doctype|<html\b/i.test(body);
               }
             } finally {
               clearTimeout(timer);
@@ -192,7 +192,10 @@ export function createTrackAndQueuePlaybackHandlers(
             setIsExtracting(false);
             if (!selectOpts?.isAutoFailover) {
               const isBusySingleSlot =
-                probeStatus === 502 || probeStatus === 503 || /sult[\s-]*vo/i.test(targetTrack.label);
+                probeStatus === 424 ||
+                probeStatus === 502 ||
+                probeStatus === 503 ||
+                /sult[\s-]*vo/i.test(targetTrack.label);
               showLanguageNotice({
                 type: 'warning',
                 title: isBusySingleSlot
@@ -539,6 +542,41 @@ export function createTrackAndQueuePlaybackHandlers(
     );
 
     try {
+      if (rawUrl.startsWith('/api/cinestudio/')) {
+        const headRes = await fetch(rawUrl, { method: 'HEAD', signal }).catch(() => null);
+        if (reqSeq !== extractionReqSeqRef.current) return;
+        if (!headRes || !headRes.ok) {
+          clearExtractionSnapshot();
+          setExtractionError(
+            'El archivo MP4 temporal ya no está en el servidor. Pulsa «Re-Renderizar Master HD» en CineStudio Pro.'
+          );
+          return;
+        }
+        const nextState: VideoState = {
+          mode: 'direct',
+          url: rawUrl,
+          rawSourceUrl: rawUrl,
+          title: meta?.title || 'Resumen CineStudio Pro',
+          subtitle: meta?.subtitle || 'MP4 HD Verificado',
+          poster: meta?.poster || undefined,
+          backdrop: meta?.poster || undefined,
+          currentTime: 0,
+          isPlaying: true,
+          isLive: false,
+          tracks: [],
+          activeTrackIndex: 0,
+          seriesMeta: undefined,
+          lastUpdated: Date.now(),
+          updatedBy: profileName,
+        };
+        clearExtractionSnapshot();
+        videoStateUrlRef.current = nextState.url;
+        setVideoState(nextState);
+        commitVideoStateSync('change_url', nextState);
+        playCinemaSound('play');
+        return;
+      }
+
       const params = new URLSearchParams({
         url: rawUrl,
         ...(meta?.title ? { title: meta.title } : {}),

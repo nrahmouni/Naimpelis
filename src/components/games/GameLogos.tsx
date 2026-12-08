@@ -11,6 +11,7 @@ export type UnifiedGameId =
   | 'racing3d'
   | 'pingpong'
   | 'soccerpong'
+  | 'motiontv'
   | 'gyrohockey'
   | 'gyrospace'
   | 'gyrobowling'
@@ -216,6 +217,54 @@ export const GameLogoArtwork: React.FC<GameLogoArtworkProps> = ({
           {/* Classic black & white soccer ball */}
           <circle cx="138" cy="70" r="10.5" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2" />
           <polygon points="138,64 143,68 141,74 135,74 133,68" fill="#1E293B" />
+        </svg>
+      );
+
+    case 'motiontv':
+      return (
+        <svg viewBox="0 0 240 140" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id="mt-bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#051624" />
+              <stop offset="52%" stopColor="#140D32" />
+              <stop offset="100%" stopColor="#260A24" />
+            </linearGradient>
+            <linearGradient id="mt-slash" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#22D3EE" />
+              <stop offset="55%" stopColor="#A855F7" />
+              <stop offset="100%" stopColor="#F43F5E" />
+            </linearGradient>
+            <radialGradient id="mt-glow" cx="50%" cy="50%" r="55%">
+              <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.32" />
+              <stop offset="100%" stopColor="#22D3EE" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="240" height="140" fill="url(#mt-bg)" />
+          <rect width="240" height="140" fill="url(#mt-glow)" />
+          {/* Live HD Camera Viewfinder Frame */}
+          <path d="M22 34 V18 H40 M218 34 V18 H200 M22 106 V122 H40 M218 106 V122 H200" fill="none" stroke="#22D3EE" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          {/* REC HD 60FPS live badge */}
+          <circle cx="44" cy="30" r="4" fill="#F43F5E" />
+          <text x="53" y="33.5" fontSize="9.5" fontWeight="900" fill="#F8FAFC" letterSpacing="0.8">LIVE HD</text>
+          {/* Split neon fruit target */}
+          <g transform="translate(154, 64)">
+            <path d="M-22 -2 A22 22 0 0 1 18 -14 Z" fill="#FB7185" stroke="#FFF1F2" strokeWidth="1.8" />
+            <path d="M-16 14 A22 22 0 0 0 22 4 Z" fill="#10B981" stroke="#ECFDF5" strokeWidth="1.8" />
+            <circle cx="-4" cy="-6" r="2.2" fill="#0F172A" />
+            <circle cx="8" cy="10" r="2.2" fill="#0F172A" />
+          </g>
+          {/* Tracked skeleton hand silhouette */}
+          <g transform="translate(76, 82)" stroke="#38BDF8" strokeWidth="2.4" strokeLinecap="round" fill="none">
+            <path d="M0 16 V-14 M-10 14 L-16 -8 M10 14 L14 -12 M18 18 L26 0" />
+            <circle cx="0" cy="-16" r="3.5" fill="#FDE047" stroke="none" />
+            <circle cx="-16" cy="-10" r="3" fill="#22D3EE" stroke="none" />
+            <circle cx="14" cy="-14" r="3" fill="#22D3EE" stroke="none" />
+            <circle cx="26" cy="-2" r="3" fill="#22D3EE" stroke="none" />
+            <circle cx="0" cy="16" r="5" fill="#A855F7" stroke="#FFFFFF" strokeWidth="1.5" />
+          </g>
+          {/* Katana energy slash across canvas */}
+          <path d="M46 112 Q122 66 202 28" fill="none" stroke="url(#mt-slash)" strokeWidth="6" strokeLinecap="round" />
+          <path d="M46 112 Q122 66 202 28" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.85" />
         </svg>
       );
 

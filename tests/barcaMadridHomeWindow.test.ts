@@ -6,8 +6,20 @@ import {
   getBarcaMadridHomeMatches,
   getPreferredBarcaMadridChannelIndex,
   isBarcaOrMadridHomeReadyMatch,
+  isBlocked1001TrackLabel,
   isFirstTeamBarcelonaOrRealMadridName,
+  pickTodaySpecialMatch,
 } from '../src/components/home/barcaMadridHomeHelper';
+import { sortTracksWithDaznPriority } from '../server/routes/sportsHelpers/footballTeamMatcher';
+import {
+  areFootballFixtureCategoriesCompatible,
+  doFootballTeamNamesMatch,
+} from '../server/services/footballHelpers/teamMatchingAndFotmobDay';
+import {
+  findLiveScoreMatchInPool,
+  parseLiveScoreEsdToMs,
+  type LiveScoreFixtureHit,
+} from '../server/services/footballHelpers/liveScoreFallback';
 
 function makeMatch(overrides: Partial<SportsMatch> & {
   homeTeam?: string;
@@ -80,7 +92,8 @@ describe('Barcelona / Real Madrid Home 30-minute direct playback window', () => 
     expect(isFirstTeamBarcelonaOrRealMadridName('Barcelona SC')).toBe(false);
     expect(isFirstTeamBarcelonaOrRealMadridName('Barcelona Atlètic')).toBe(false);
     expect(isFirstTeamBarcelonaOrRealMadridName('FC Barcelona Femení')).toBe(false);
-    expect(isFirstTeamBarcelonaOrRealMadridName('Atlético Madrid')).toBe(false);
+    expect(isFirstTeamBarcelonaOrRealMadridName('Atlético Madrid')).toBe(true);
+    expect(isFirstTeamBarcelonaOrRealMadridName('Sevilla FC')).toBe(false);
   });
 
   it('hides match at 30m01s before kickoff and shows it at exact 30m00s before kickoff', () => {
@@ -222,5 +235,147 @@ describe('Barcelona / Real Madrid Home 30-minute direct playback window', () => 
     });
     expect(getPreferredBarcaMadridChannelIndex(match, 'es')).toBe(1);
     expect(getPreferredBarcaMadridChannelIndex(match, 'en')).toBe(0);
+  });
+
+  it('rejects a future match (>30m away) even if erroneously tagged live upstream', () => {
+    const prematureLive = makeMatch({
+      id: 'fb-401915285',
+      homeTeam: 'Barcelona',
+      awayTeam: 'Man City',
+      leagueSlug: 'uefa.champions',
+      leagueName: 'Champions League',
+      statusState: 'live',
+      statusLabel: 'Descanso',
+      isLive: true,
+      kickoffMs: baseNow + 8 * 60 * 60 * 1000,
+    });
+    prematureLive.matchMeta!.homeScore = '1';
+    prematureLive.matchMeta!.awayScore = '3';
+
+    expect(isBarcaOrMadridHomeReadyMatch(prematureLive, baseNow)).toBe(false);
+    const meta = getBarcaMadridBannerDisplayMeta(prematureLive, baseNow, 'es');
+    expect(meta.isLiveNow).toBe(false);
+    expect(meta.hasScore).toBe(false);
+  });
+});
+
+describe('Football live score anti-contamination (Youth U19 / Women / Kickoff drift)', () => {
+  it('never matches senior clubs with U19 / reserve squads', () => {
+    expect(doFootballTeamNamesMatch('Barcelona', 'Barcelona U19')).toBe(false);
+    expect(doFootballTeamNamesMatch('Man City', 'Manchester City U19')).toBe(false);
+    expect(doFootballTeamNamesMatch('Real Madrid', 'Real Madrid Castilla')).toBe(false);
+    expect(doFootballTeamNamesMatch('Barcelona', 'Barcelona B')).toBe(false);
+    expect(doFootballTeamNamesMatch('Barcelona U19', 'FC Barcelona U19')).toBe(true);
+    expect(doFootballTeamNamesMatch('Barcelona', 'FC Barcelona')).toBe(true);
+    expect(doFootballTeamNamesMatch('Man City', 'Manchester City')).toBe(true);
+  });
+
+  it('prevents UEFA Youth League live halftime score from overwriting evening Champions League fixture', () => {
+    const youthKickoffMs = parseLiveScoreEsdToMs('20261208110000');
+    const seniorKickoffMs = Date.UTC(2026, 11, 8, 20, 0, 0);
+    const middayNowMs = Date.UTC(2026, 11, 8, 11, 53, 0);
+
+    expect(youthKickoffMs).toBe(Date.UTC(2026, 11, 8, 11, 0, 0));
+    expect(
+      areFootballFixtureCategoriesCompatible(
+        'uefa.champions Champions League Barcelona Man City',
+        'UEFA Youth League · Champions League Path Barcelona U19 Manchester City U19'
+      )
+    ).toBe(false);
+
+    const pool: LiveScoreFixtureHit[] = [
+      {
+        source: 'livescore',
+        liveScoreId: 'youth-1',
+        tournamentName: 'UEFA Youth League · Champions League Path',
+        homeTeam: 'Barcelona U19',
+        awayTeam: 'Manchester City U19',
+        homeScore: '1',
+        awayScore: '3',
+        statusState: 'live',
+        statusLabel: 'Descanso',
+        kickoffMs: youthKickoffMs,
+      },
+      {
+        source: 'livescore',
+        liveScoreId: 'senior-1',
+        tournamentName: 'Champions League · League Phase',
+        homeTeam: 'Barcelona',
+        awayTeam: 'Manchester City',
+        homeScore: '2',
+        awayScore: '1',
+        statusState: 'live',
+        statusLabel: "62'",
+        kickoffMs: seniorKickoffMs,
+      },
+    ];
+
+    // At 11:53 UTC, senior 20:00Z match must NOT match Youth U19 OR any live fixture 8h ahead
+    const middayHit = findLiveScoreMatchInPool(pool, 'Barcelona', 'Man City', {
+      kickoffMs: seniorKickoffMs,
+      competitionContext: 'uefa.champions Champions League',
+      nowMs: middayNowMs,
+    });
+    expect(middayHit).toBeNull();
+
+    // At 21:05 UTC (during the real senior match), it DOES match the real senior fixture
+    const realLiveHit = findLiveScoreMatchInPool(pool, 'Barcelona', 'Man City', {
+      kickoffMs: seniorKickoffMs,
+      competitionContext: 'uefa.champions Champions League',
+      nowMs: seniorKickoffMs + 65 * 60 * 1000,
+    });
+    expect(realLiveHit?.liveScoreId).toBe('senior-1');
+    expect(realLiveHit?.homeScore).toBe('2');
+    expect(realLiveHit?.awayScore).toBe('1');
+  });
+
+  it('picks Barcelona vs Man City as today special match all day and rejects 1001 channels + prioritizes M+ Liga de Campeones', () => {
+    const nowMs = Date.UTC(2026, 11, 8, 13, 0, 0);
+    const barcaCity = makeMatch({
+      id: 'fb-401915285',
+      homeTeam: 'Barcelona',
+      awayTeam: 'Man City',
+      leagueSlug: 'uefa.champions',
+      leagueName: 'Champions League',
+      statusState: 'upcoming',
+      kickoffMs: Date.UTC(2026, 11, 8, 20, 0, 0),
+    });
+    const youthBarca = makeMatch({
+      id: 'fb-youth',
+      homeTeam: 'Barcelona U19',
+      awayTeam: 'Man City U19',
+      leagueSlug: 'uefa.youth',
+      leagueName: 'UEFA Youth League',
+      statusState: 'live',
+      isLive: true,
+      kickoffMs: Date.UTC(2026, 11, 8, 11, 0, 0),
+    });
+    const atleti = makeMatch({
+      id: 'fb-atleti',
+      homeTeam: 'Atlético Madrid',
+      awayTeam: 'Sevilla',
+      leagueSlug: 'esp.1',
+      leagueName: 'LaLiga EA Sports',
+      statusState: 'upcoming',
+      kickoffMs: Date.UTC(2026, 11, 8, 18, 0, 0),
+    });
+
+    expect(pickTodaySpecialMatch([youthBarca, atleti, barcaCity], nowMs)?.id).toBe('fb-401915285');
+
+    expect(isBlocked1001TrackLabel('1001 La liga 1 FHD')).toBe(true);
+    expect(isBlocked1001TrackLabel('1001 La liga 2 FHD')).toBe(true);
+    expect(isBlocked1001TrackLabel('AR:1001 Sport')).toBe(true);
+    expect(isBlocked1001TrackLabel('M+ Liga de Campeones FHD · Ultra VIP')).toBe(false);
+
+    const orderedUcl = sortTracksWithDaznPriority(
+      [
+        { id: 'dazn-1', label: 'ES: Dazn 1 FHD · VOD 4K', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/1.m3u8', resolverType: 'tdt_hls' },
+        { id: 'mplus', label: 'ES| M+ PLUS FHD · Shark Pro', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/2.m3u8', resolverType: 'tdt_hls' },
+        { id: 'mucl', label: 'ES| M+ Liga de Campeones FHD · Ultra VIP', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/ultra-vip/3.m3u8', resolverType: 'tdt_hls' },
+      ],
+      'uefa.champions',
+      'ES'
+    );
+    expect(orderedUcl.map((t) => t.id)).toEqual(['mucl', 'mplus', 'dazn-1']);
   });
 });

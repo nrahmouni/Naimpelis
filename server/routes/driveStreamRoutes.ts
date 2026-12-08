@@ -147,7 +147,7 @@ export function registerDriveStreamRoutes(app: express.Application): void {
       const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
       nodeStream.on('error', () => {
         if (!res.headersSent) {
-          res.status(502).end();
+          res.status(424).end();
         } else {
           res.destroy();
         }
@@ -157,7 +157,7 @@ export function registerDriveStreamRoutes(app: express.Application): void {
       if ((err as Error)?.name === 'AbortError') return;
       logger.warn({ err: (err as Error)?.message }, 'drive_media_proxy_failed');
       if (!res.headersSent) {
-        res.status(502).json({ ok: false, error: 'Failed to stream file from Google Drive' });
+        res.status(424).json({ ok: false, error: 'Failed to stream file from Google Drive' });
       }
     }
   };

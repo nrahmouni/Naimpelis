@@ -76,6 +76,11 @@ const CineStudioProWorldView = lazyWithRetry(() =>
     default: m.CineStudioProWorldView,
   }))
 );
+const SpecialMatchRoomWorldView = lazyWithRetry(() =>
+  import('./sports/SpecialMatchRoomWorldView').then((m) => ({
+    default: m.SpecialMatchRoomWorldView,
+  }))
+);
 
 interface AppWorldsContentProps {
   controller: ReturnType<typeof useAppController>;
@@ -290,6 +295,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         tab === 'pactometro'
           ? 'Sumar Gobierno · Pactómetro 29N — RiffanTV'
           : 'Especial 29N · Escrutinio, Mapa y Canales TV — RiffanTV';
+    } else if (activeWorld === 'especial') {
+      target = { kind: 'world', world: 'especial' };
+      title = 'Especial Champions League · Directo y Señales — RiffanTV';
     } else if (activeWorld === 'mas') {
       target = { kind: 'world', world: 'mas' };
       title = 'RiffanTV · Más y Servidores';
@@ -348,7 +356,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 world === 'music' ||
                 world === 'champions' ||
                 world === 'server' ||
-                world === 'elecciones29n',
+                world === 'elecciones29n' ||
+                world === 'especial',
               originRect,
             })
           }
@@ -810,6 +819,41 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             void playback.handleLaunchMultiMatchPreset(sources);
           }}
           onCloseAllMultiScreens={playback.handleCloseAllSecondaryStreams}
+        />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'especial') {
+    return (
+      <WorldShell
+        world="especial"
+        title={pickLang(lang, {
+          es: 'Especial Champions League',
+          ca: 'Especial Champions League',
+          en: 'Champions League Special',
+        })}
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <SpecialMatchRoomWorldView
+          lang={lang}
+          liveMatches={homeFootballMatches}
+          activeVideoRawUrl={roomState.videoState.rawSourceUrl}
+          loadingItemId={playback.loadingItemId}
+          onPlaySportsMatch={(match, idx = 0) => {
+            void playback.handlePlaySportsMatch(match, idx);
+          }}
+          onOpenChampionsHub={() => enterWorld('champions', { withPortal: true })}
+          onOpenFootballHub={() => enterWorld('futbol', { withPortal: true })}
         />
       </WorldShell>
     );

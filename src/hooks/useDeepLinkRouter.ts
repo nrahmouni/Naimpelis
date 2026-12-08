@@ -525,6 +525,8 @@ export function useDeepLinkRouter({
         world: 'elecciones29n',
         eleccionesTab: useAppStore.getState().eleccionesTab,
       });
+    } else if (activeWorld === 'especial') {
+      nextRoute = '/especial-partido';
     } else if (activeWorld === 'server') {
       nextRoute = buildCanonicalRoute({
         kind: 'world',
@@ -635,6 +637,7 @@ export function useDeepLinkRouter({
       drive: 'RiffanTV · Mi Drive y Resúmenes',
       cinestudio: 'Riffan CineStudio Pro · Editor NLE de Resúmenes',
       elecciones29n: 'RiffanTV · Especial 29N',
+      especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',
     };
 

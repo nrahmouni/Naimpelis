@@ -294,7 +294,8 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
         label: 'Señal Oficial DAZN Combat HD',
         lang: 'EN',
         quality: '1080p',
-        sourceUrl: 'https://jmp2.uk/plu-64d626ac9b414d000820e2fc.m3u8',
+        sourceUrl:
+          '/api/hls-proxy?url=https%3A%2F%2Fjmp2.uk%2Fplu-64d626ac9b414d000820e2fc.m3u8&referer=https%3A%2F%2Fjmp2.uk%2F',
         resolverType: 'tdt_hls',
       },
     ],

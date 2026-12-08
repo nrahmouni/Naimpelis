@@ -263,9 +263,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     };
 
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
-      // Never auto-switch linear TV/IPTV dials on Smart TV while watching a channel; recover in-place instead.
       const isLinearTvDial = isTvMode || Boolean(videoState.channelId && /^tdt-/.test(videoState.channelId));
-      if (videoState.isLive && isLinearTvDial) {
+      const hasBackups = (videoState.tracks?.length || 0) > 1 || Boolean(videoState.backupStreamUrl);
+      if (videoState.isLive && isLinearTvDial && !hasBackups) {
         return false;
       }
       const now = Date.now();
@@ -475,14 +475,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         startFragPrefetch: isTvClient ? false : netProfile.allowPrefetch,
         capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
-        liveSyncDurationCount: videoState.isLive ? (isTvClient || useLowLatency ? 2 : 3) : 3,
+        liveSyncDurationCount: isDvbLiveUrl
+          ? 1
+          : videoState.isLive
+          ? isTvClient || useLowLatency
+            ? 2
+            : 3
+          : 3,
         liveMaxLatencyDurationCount:
           videoState.isLive && liveDvrNow
             ? Infinity
+            : isDvbLiveUrl
+            ? 5
             : useLowLatency
-            ? isDvbLiveUrl
-              ? 5
-              : 4
+            ? 4
             : isTvClient
             ? 7
             : 8,
@@ -524,11 +530,44 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         hlsDvrBufferRef.current = dvrBuf;
       }
 
+      let preManifestTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        if (cancelled || hlsRef.current !== hls) return;
+        if (video.readyState < 2 || video.videoWidth === 0) {
+          reportQoeLiveFailover('manifest_startup_timeout');
+          if (!triggerBackupSwitch('manifest_startup_timeout', () => {
+            clearBufferingIndicator();
+            setStreamError(
+              pickLang(lang, {
+                es: 'Esta señal tarda demasiado o no responde en origen. Pulsa Reintentar o elige otro servidor.',
+                ca: 'Aquest senyal triga massa o no respon a l’origen. Prem Reintentar o tria un altre servidor.',
+                en: 'This stream timed out at the source. Press Retry or select another server.',
+              })
+            );
+          })) {
+            clearBufferingIndicator();
+            setStreamError(
+              pickLang(lang, {
+                es: 'Esta señal no responde ahora mismo. Pulsa Reintentar o elige otro canal.',
+                ca: 'Aquest senyal no respon ara mateix. Prem Reintentar o tria un altre canal.',
+                en: 'This stream is not responding right now. Press Retry or choose another channel.',
+              })
+            );
+          }
+        }
+      }, videoState.isLive ? 7_800 : 9_500);
+      const clearPreManifestTimer = () => {
+        if (preManifestTimer) {
+          clearTimeout(preManifestTimer);
+          preManifestTimer = null;
+        }
+      };
+
       hls.loadSource(playbackUrl);
       hls.attachMedia(video);
 
       const onHlsCanPlayOrPlaying = () => {
         if (cancelled || hlsRef.current !== hls) return;
+        clearPreManifestTimer();
         if (videoState.isPlaying && video.paused) {
           void startPlaybackSafely();
         }
@@ -541,12 +580,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       video.addEventListener('playing', onHlsCanPlayOrPlaying);
       const prevDirectCleanupHls = cleanupDirectListeners;
       cleanupDirectListeners = () => {
+        clearPreManifestTimer();
         video.removeEventListener('canplay', onHlsCanPlayOrPlaying);
         video.removeEventListener('playing', onHlsCanPlayOrPlaying);
         prevDirectCleanupHls?.();
       };
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        clearPreManifestTimer();
         playlistTracker.reset();
         ptsGuard.reset();
         const rawLevels = data.levels || [];
@@ -622,19 +663,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         startPlaybackSafely();
 
-        // Watchdog: detect black-screen startup stalls (00:00 or videoWidth===0) on VOD and recover or switch cleanly
+        // Watchdog: detect black-screen startup stalls (readyState < 2 or videoWidth===0) on BOTH live and VOD
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
           if (cancelled || !video || hlsRef.current !== hls) return;
           if (videoState.isPlaying && video.paused) {
             void startPlaybackSafely();
           }
-          const isStuckVodStartup =
-            !videoState.isLive &&
-            (video.readyState < 2 || video.videoWidth === 0 || (video.currentTime || 0) <= 0.1);
+          const isStuckStartup =
+            video.readyState < 2 ||
+            video.videoWidth === 0 ||
+            (!videoState.isLive && (video.currentTime || 0) <= 0.1);
           const isAudioOnlyBlack =
             !video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0;
-          if (isStuckVodStartup || isAudioOnlyBlack) {
+          if (isStuckStartup || isAudioOnlyBlack) {
             try {
               if (!videoState.isLive && (hls.levels?.length || 0) > 1 && hls.currentLevel !== 0) {
                 hls.nextLevel = 0;
@@ -647,33 +689,69 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             }
             videoWatchdogTimer = setTimeout(() => {
               if (cancelled || !video || hlsRef.current !== hls) return;
-              const stillStuckVod =
-                !videoState.isLive &&
-                (video.readyState < 2 || video.videoWidth === 0 || (video.currentTime || 0) <= 0.15);
+              const stillStuckStartup =
+                video.readyState < 2 ||
+                video.videoWidth === 0 ||
+                (!videoState.isLive && (video.currentTime || 0) <= 0.15);
               const stillBlack =
                 !video.paused && video.readyState >= 2 && video.currentTime > 2.2 && video.videoWidth === 0;
-              if (stillStuckVod || stillBlack) {
-                if (!triggerBackupSwitch(stillStuckVod ? 'vod_startup_black_screen' : 'black_screen_video_width_zero')) {
-                  try {
-                    hls.stopLoad();
-                    hls.loadSource(playbackUrl);
-                    hls.startLoad(-1);
-                  } catch {
-                    // ignore
-                  }
+              if (stillStuckStartup || stillBlack) {
+                const reason = stillBlack
+                  ? 'black_screen_video_width_zero'
+                  : videoState.isLive
+                  ? 'live_startup_black_screen'
+                  : 'vod_startup_black_screen';
+                reportQoeLiveFailover(reason);
+                if (
+                  !triggerBackupSwitch(reason, () => {
+                    clearBufferingIndicator();
+                    setStreamError(
+                      pickLang(lang, {
+                        es: 'Esta señal no logra iniciar vídeo compatible en este dispositivo. Pulsa Reintentar o elige otro servidor.',
+                        ca: 'Aquest senyal no aconsegueix iniciar vídeo compatible en aquest dispositiu. Prem Reintentar o tria un altre servidor.',
+                        en: 'This stream could not start compatible video on this device. Press Retry or pick another server.',
+                      })
+                    );
+                  })
+                ) {
+                  clearBufferingIndicator();
+                  setStreamError(
+                    pickLang(lang, {
+                      es: 'Esta señal no logra iniciar vídeo en este dispositivo. Pulsa Reintentar o elige otro canal.',
+                      ca: 'Aquest senyal no aconsegueix iniciar vídeo en aquest dispositiu. Prem Reintentar o tria un altre canal.',
+                      en: 'This stream failed to start video on this device. Press Retry or try another channel.',
+                    })
+                  );
                 }
               }
-            }, 4000);
+            }, 3500);
           }
-        }, 6500);
+        }, 6200);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
           liveHealthMonitor.reset();
           frameHealthInterval = setInterval(() => {
-            if (cancelled || !video || video.paused || hlsRef.current !== hls) return;
-            void liveAudioGuardTriggered;
-            void manifestHasAudioCodec;
+            if (cancelled || !video || hlsRef.current !== hls) return;
+            if (video.paused && video.readyState >= 2) return;
+            const decodedAudioBytes = (video as HTMLVideoElement & { webkitAudioDecodedByteCount?: number })
+              .webkitAudioDecodedByteCount;
+            if (
+              !liveAudioGuardTriggered &&
+              !video.paused &&
+              !video.muted &&
+              video.readyState >= 3 &&
+              video.currentTime > 4.5 &&
+              typeof decodedAudioBytes === 'number' &&
+              decodedAudioBytes === 0 &&
+              manifestHasAudioCodec
+            ) {
+              liveAudioGuardTriggered = true;
+              reportQoeLiveFailover('live_no_audio_decoded');
+              if (triggerBackupSwitch('live_no_audio_decoded')) {
+                return;
+              }
+            }
             const res = liveHealthMonitor.check(video, Date.now());
             if (res.isStalled) {
               setIsBuffering(true);
@@ -840,11 +918,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let mediaRecoveries = 0;
       let networkRecoveries = 0;
       let liveNetworkStallBurst = 0;
+      let liveExhaustedReconnects = 0;
       let lastNonFatalRecoverAt = 0;
 
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        clearPreManifestTimer();
         networkRecoveries = 0;
         liveNetworkStallBurst = 0;
+        liveExhaustedReconnects = 0;
         setStreamError(null);
         if (video.readyState >= 2 && (videoState.isLive || video.videoWidth > 0)) {
           clearStartupBufferingTimer();
@@ -1035,11 +1116,31 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         );
         const maxMediaRecoveries = isAndroidChrome ? 2 : 3;
 
+        const isHtmlManifestError =
+          data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
+          /<!doctype|<html\b|manifestparsing/i.test(`${errMsg} ${String(data.details || '')}`);
         const isFastFailProviderStatus =
           videoState.isLive &&
-          (errResponseCode === 502 || errResponseCode === 503 || errResponseCode === 404) &&
-          (video.videoWidth === 0 || (video.currentTime || 0) < 0.5);
-        if (isFastFailProviderStatus && triggerBackupSwitch(`live_http_${errResponseCode}`)) {
+          ((errResponseCode === 424 ||
+            errResponseCode === 410 ||
+            errResponseCode === 502 ||
+            errResponseCode === 503 ||
+            errResponseCode === 404 ||
+            isHtmlManifestError) &&
+            (video.videoWidth === 0 || (video.currentTime || 0) < 0.5));
+        if (isFastFailProviderStatus) {
+          clearPreManifestTimer();
+          if (triggerBackupSwitch(`live_http_${errResponseCode || 'html'}`)) {
+            return;
+          }
+          clearBufferingIndicator();
+          setStreamError(
+            pickLang(lang, {
+              es: 'Esta señal no está disponible en este momento. Pulsa Reintentar o elige otra señal.',
+              ca: 'Aquest senyal no està disponible en aquest moment. Prem Reintentar o tria un altre senyal.',
+              en: 'This stream is unavailable right now. Press Retry or select another channel.',
+            })
+          );
           return;
         }
 
@@ -1056,6 +1157,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             }
           }, backoffMs);
         } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && videoState.isLive && triggerBackupSwitch('live_fatal_network_error')) {
+          clearPreManifestTimer();
           return;
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries) {
           mediaRecoveries += 1;
@@ -1106,13 +1208,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             },
             { once: true }
           );
-        } else if (videoState.isLive) {
-          // Keep live match alive even on single-track network drops: bounded reconnect with backoff
+        } else if (videoState.isLive && video.videoWidth > 0 && liveExhaustedReconnects < 1) {
+          liveExhaustedReconnects += 1;
           setStreamError(null);
           setStreamRefreshPhase('reconnecting');
           setIsBuffering(true);
           if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
-          const liveReconnectMs = computeRetryBackoffMs(networkRecoveries, 1800, 6000);
+          const liveReconnectMs = computeRetryBackoffMs(networkRecoveries, 1800, 4500);
           liveAutoReconnectTimer = setTimeout(() => {
             if (cancelled || hlsRef.current !== hls) return;
             networkRecoveries = 0;
@@ -1128,6 +1230,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }, liveReconnectMs);
         } else {
           if (!video.paused && video.readyState >= 3) return;
+          clearPreManifestTimer();
           clearBufferingIndicator();
           setStreamError(
             pickLang(lang, {
@@ -1546,7 +1649,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     try {
       hls.config.backBufferLength = liveDvrEnabled ? 600 : 30;
       hls.config.lowLatencyMode = useLowLatency && !isDvbLiveUrl;
-      hls.config.liveSyncDurationCount = useLowLatency ? 2 : 3;
+      hls.config.liveSyncDurationCount = isDvbLiveUrl ? 1 : useLowLatency ? 2 : 3;
       hls.config.liveMaxLatencyDurationCount = liveDvrEnabled
         ? Infinity
         : useLowLatency

@@ -165,6 +165,16 @@ const GAME_INVITE_META: Record<RoomGameInviteType, GameInviteMeta> = {
       en: '3D stadium · 1P/2P duel with phone or remote',
     },
   },
+  motiontv: {
+    emoji: '📷',
+    accent: '#22D3EE',
+    title: { es: 'Motion Arena AR · Cámara HD', ca: 'Motion Arena AR · Càmera HD', en: 'Motion Arena AR · HD Camera' },
+    subtitle: {
+      es: '5 juegos AR en vivo con la cámara HD de tu móvil: corta fruta, dibuja y juega con cara y manos',
+      ca: '5 jocs AR en directe amb la càmera HD del mòbil: talla fruita, dibuixa i juga amb mans i cara',
+      en: '5 live HD mobile camera AR games: slice fruit, draw in mid-air, and play with hands & face',
+    },
+  },
   gyrohockey: {
     emoji: '🏒',
     accent: '#22D3EE',

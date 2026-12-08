@@ -27,6 +27,7 @@ import {
 import {
   buildDvbSessionKey,
   dvbRollingPlaylistMap,
+  getDvbHostKey,
   getXtreamSlotKey,
   isDvbUpstreamCoolingDown,
   isXtreamLiveStreamUrl,
@@ -101,6 +102,22 @@ export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
   const targetSlotKey = getXtreamSlotKey(cleanUpstream);
   for (const sess of liveDvbSessions.values()) {
     if (!sess.dead && getXtreamSlotKey(sess.upstreamUrl) === targetSlotKey) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasActiveDvbSessionForProviderHost(baseUrl: string): boolean {
+  const targetHost = getDvbHostKey(baseUrl);
+  if (!targetHost) return false;
+  const now = Date.now();
+  for (const sess of liveDvbSessions.values()) {
+    if (
+      !sess.dead &&
+      now - sess.lastAccessAt < DVB_SESSION_IDLE_MS + 10_000 &&
+      getDvbHostKey(sess.upstreamUrl) === targetHost
+    ) {
       return true;
     }
   }

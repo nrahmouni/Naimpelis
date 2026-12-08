@@ -236,6 +236,15 @@ export function resolveSafePublicOrigin(
     hostWithoutPort === '127.0.0.1' ||
     hostWithoutPort.startsWith('192.168.')
   ) {
+    if (
+      safeProto === 'https' &&
+      (hostWithoutPort === '127.0.0.1' || hostWithoutPort === 'localhost') &&
+      fallbackDomain &&
+      !fallbackDomain.includes('localhost') &&
+      !fallbackDomain.includes('127.0.0.1')
+    ) {
+      return `https://${fallbackDomain}`;
+    }
     return `${safeProto}://${rawHost}`;
   }
 

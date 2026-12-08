@@ -15,6 +15,8 @@ export const AppEarlyRouteBridge: React.FC<{
     controllerPairCode,
     isCastPage,
     castPairCode,
+    isMotionCamPage,
+    motionCamPairCode,
     isTvPairLobby,
     inRoom,
     hasEnteredApp,
@@ -45,6 +47,7 @@ export const AppEarlyRouteBridge: React.FC<{
     setIsWebOsPage,
     setIsControllerPage,
     setIsCastPage,
+    setIsMotionCamPage,
     setIsTvPairLobby,
     setIsTvMode,
     setTvAuthToken,
@@ -73,6 +76,8 @@ export const AppEarlyRouteBridge: React.FC<{
       controllerPairCode={controllerPairCode}
       isCastPage={isCastPage}
       castPairCode={castPairCode}
+      isMotionCamPage={isMotionCamPage}
+      motionCamPairCode={motionCamPairCode}
       isTvPairLobby={isTvPairLobby}
       inRoom={inRoom}
       hasEnteredApp={hasEnteredApp}
@@ -110,6 +115,7 @@ export const AppEarlyRouteBridge: React.FC<{
       setIsWebOsPage={setIsWebOsPage}
       setIsControllerPage={setIsControllerPage}
       setIsCastPage={setIsCastPage}
+      setIsMotionCamPage={setIsMotionCamPage}
       setIsTvPairLobby={setIsTvPairLobby}
       setIsTvMode={setIsTvMode}
       setTvAuthToken={setTvAuthToken}

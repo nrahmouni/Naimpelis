@@ -461,6 +461,13 @@ export function sortTracksWithDaznPriority<
           : 0;
       const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || '')).score;
 
+      const isMovistarChampions =
+        /(?:m\+|movistar)\s*(?:liga\s*de\s*campeones|lcampeons|campeones)|\bliga\s*de\s*campeones\b|\blcampeons\b/i.test(
+          lbl
+        );
+      const isMovistarPlus = /\b(?:movistar\s*plus\+?|m\+\s*plus|m\+\s*2\s*plus)\b/i.test(lbl);
+      const isChampionsOrEuropa = slugLower.includes('champions') || slugLower.includes('europa');
+
       let tier = 6;
       if (preferredLang === 'EN') {
         const isSkyPl = /sky sports premier league/.test(lbl);
@@ -490,7 +497,23 @@ export function sortTracksWithDaznPriority<
         }
       } else {
         // Preferred ES (used for es, ca, rif)
-        if (isLaLiga) {
+        if (isChampionsOrEuropa) {
+          tier = isMovistarChampions
+            ? 0
+            : isMovistarPlus
+              ? 1
+              : isMovistar
+                ? 2
+                : isDazn
+                  ? 3
+                  : isRtve
+                    ? 4
+                    : isEs
+                      ? 5
+                      : isEn
+                        ? 6
+                        : 7;
+        } else if (isLaLiga) {
           tier = isDaznLaLiga ? 0 : isDazn ? 1 : isMovistar ? 2 : isEs ? 3 : isEn ? 4 : isHk || isTw ? 5 : 6;
         } else if (slugLower.startsWith('uefa.nations') || slugLower.startsWith('fifa.') || slugLower.startsWith('uefa.euro')) {
           tier = isRtve ? 0 : isDazn ? 1 : isMovistar ? 2 : isEs ? 3 : isEn ? 4 : isHk || isTw ? 5 : 6;
@@ -1187,7 +1210,7 @@ export function buildFootballMatchChannels(params: {
     if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(String(track.label || ''))) {
       return;
     }
-    if (/\b1001\b/i.test(String(track.label || '')) || /\b1001\b/i.test(rawUrl)) {
+    if (/(?:^|[^0-9])1001(?:[^0-9]|$)/i.test(String(track.label || '')) || /\b1001\b/i.test(rawUrl)) {
       return;
     }
     seenUrls.add(rawUrl);
@@ -1195,6 +1218,9 @@ export function buildFootballMatchChannels(params: {
   };
 
   const targetKickoff = kickoffMs && kickoffMs > 0 ? kickoffMs : Date.now();
+  const isTargetYouthFixture = /\b(?:youth\s*league|u-?1[6-9]|u-?2[0-3]|sub-?\s*1[6-9]|sub-?\s*2[0-3]|juvenil)\b/i.test(
+    `${league.slug || ''} ${league.leagueName || ''} ${homeTeam} ${awayTeam}`
+  );
   const epgMatches =
     verifiedSchedule?.epgMatches && verifiedSchedule.epgMatches.length > 0
       ? verifiedSchedule.epgMatches
@@ -1207,7 +1233,12 @@ export function buildFootballMatchChannels(params: {
     kickoffMs: targetKickoff,
     preferredLangs: [preferredLang],
     limit: 10,
-    matchesFixtureTitle: (title) => doesScrapedEventMatchFixture(homeTeam, awayTeam, { title }),
+    matchesFixtureTitle: (title) => {
+      if (!isTargetYouthFixture && /\b(?:youth\s*league|u-?1[6-9]|u-?2[0-3]|juvenil)\b/i.test(title)) {
+        return false;
+      }
+      return doesScrapedEventMatchFixture(homeTeam, awayTeam, { title });
+    },
   })) {
     pushTrack({
       ...xtEvent,

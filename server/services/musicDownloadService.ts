@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 import type { Request, Response } from 'express';
+import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
 import { resolveTrackPlayback } from './riffanMusicService.ts';
 import { logger } from '../utils/logger.ts';
 
@@ -22,14 +22,6 @@ export interface Mp3DownloadFxOptions {
 }
 
 const EQ_BANDS_HZ = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
-
-function getFfmpegBinary(): string {
-  const envBin = String(process.env.FFMPEG_PATH || '').trim();
-  if (envBin && fs.existsSync(envBin)) return envBin;
-  if (fs.existsSync('/usr/bin/ffmpeg')) return '/usr/bin/ffmpeg';
-  if (fs.existsSync('/usr/local/bin/ffmpeg')) return '/usr/local/bin/ffmpeg';
-  return 'ffmpeg';
-}
 
 function clamp(n: unknown, min: number, max: number, fallback: number): number {
   const v = Number(n);
@@ -237,8 +229,7 @@ export async function handleMp3DownloadRequest(req: Request, res: Response): Pro
       'pipe:1',
     ];
 
-    const ffmpegBin = getFfmpegBinary();
-    const proc = spawn(ffmpegBin, ffmpegArgs, {
+    const proc = spawn(FFMPEG_BIN, ffmpegArgs, {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 

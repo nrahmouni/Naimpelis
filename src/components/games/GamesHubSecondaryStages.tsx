@@ -73,6 +73,9 @@ const TvTriviaStage = lazyWithRetry(() =>
 const Racing3DStage = lazyWithRetry(() =>
   import('./racing/Racing3DStage').then((m) => ({ default: m.Racing3DStage }))
 );
+const MotionTvArenaStage = lazyWithRetry(() =>
+  import('./motion/MotionTvArenaStage').then((m) => ({ default: m.MotionTvArenaStage }))
+);
 
 interface GamesHubSecondaryStagesProps {
   selectedGame: UnifiedGameId;
@@ -196,6 +199,24 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
   onResignBoardGame,
   onResetBoardGame,
 }) => {
+  if (selectedGame === 'motiontv') {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="w-full h-[540px] rounded-xl bg-[#050812] border border-white/10 flex items-center justify-center text-xs font-bold text-cyan-200">
+            Iniciando Riffan Motion Arena AR...
+          </div>
+        }
+      >
+        <MotionTvArenaStage
+          lang={lang}
+          userName={currentUser.name}
+          onClose={handleBackToGames}
+        />
+      </React.Suspense>
+    );
+  }
+
   if (selectedGame === 'penalty') {
     return (
       <PenaltyShootoutStage

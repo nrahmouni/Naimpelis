@@ -595,8 +595,17 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     },
   };
 
+  useEffect(() => {
+    if (streamError && languageNotice?.type === 'connecting') {
+      onDismissLanguageNotice?.();
+    }
+  }, [streamError, languageNotice?.type, onDismissLanguageNotice]);
+
   const canUseNativePiPOrCast = videoState.mode === 'hls' || videoState.mode === 'direct';
-  const activeLanguagePopup = localLangPopup || languageNotice;
+  const activeLanguagePopup =
+    streamError && (localLangPopup || languageNotice)?.type === 'connecting'
+      ? null
+      : localLangPopup || languageNotice;
   const activeTrackObj = videoState.tracks?.[videoState.activeTrackIndex];
   const activeTrackLangCode = resolveTrackLang(activeTrackObj, {
     subtitle: videoState.subtitle,

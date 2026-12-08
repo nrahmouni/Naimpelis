@@ -521,6 +521,30 @@ export function classifyHttpOrMediaFailure(params: {
   }
 
   const status = params.httpStatus ?? 0;
+  if (status === 404) {
+    return {
+      kind: 'network',
+      retryable: false,
+      requiresReResolution: false,
+      message: 'El archivo de vídeo ya no está disponible en el servidor (404). Si es un resumen, vuelve a renderizarlo.',
+    };
+  }
+  if (status === 424) {
+    return {
+      kind: 'network',
+      retryable: true,
+      requiresReResolution: true,
+      message: 'Esta señal no está disponible en origen ahora mismo (HTTP 424).',
+    };
+  }
+  if (status >= 500) {
+    return {
+      kind: 'network',
+      retryable: true,
+      requiresReResolution: false,
+      message: `Error temporal del servidor de vídeo (HTTP ${status}).`,
+    };
+  }
   if (status === 401 || status === 403 || status === 410) {
     return {
       kind: 'signed_url_expired',

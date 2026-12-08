@@ -305,6 +305,7 @@
   .world-tint-music { background-image: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(37, 99, 235, 0.2), rgba(96, 165, 250, 0.08) 48%, transparent 75%); }
   .world-tint-server { background-image: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(139, 92, 246, 0.16), rgba(56, 189, 248, 0.08) 48%, transparent 75%); }
   .world-tint-elecciones29n { background-image: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(225, 29, 72, 0.18), rgba(56, 189, 248, 0.10) 48%, transparent 75%); }
+  .world-tint-especial { background-image: radial-gradient(ellipse 82% 48% at 50% -10%, rgba(37, 99, 235, 0.22), rgba(145, 70, 255, 0.12) 48%, transparent 76%); }
 
   .nc-specular-surface {
     background: color-mix(in srgb, var(--nc-bg-elevated) 94%, transparent);

@@ -10,6 +10,8 @@ import {
   Maximize,
   Minimize,
   ListVideo,
+  Camera,
+  Sparkles,
 } from 'lucide-react';
 import { AppLanguage } from '../types';
 import { NaimBrandLogo } from './NaimBrandLogo';
@@ -20,7 +22,16 @@ import {
   getDisplayAppHost,
   getDisplayTvPairingLabel,
 } from '../utils/shortLink';
+import { isTizenTvRuntime } from '../utils/tvSpatialNav';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { clearStaleCachesAndReload } from '../utils/versionSync';
+import { motionAudio } from './games/motion/motionAudio';
+
+const MotionTvArenaStage = lazyWithRetry(() =>
+  import('./games/motion/MotionTvArenaStage').then((m) => ({
+    default: m.MotionTvArenaStage,
+  }))
+);
 
 interface TvReceiverPairingScreenProps {
   lang: AppLanguage;
@@ -37,6 +48,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
   onPaired,
   onExitTvLobby,
 }) => {
+  const isTizen = isTizenTvRuntime();
   const [pairingCode, setPairingCode] = useState<string>('');
   const [connected, setConnected] = useState<boolean>(false);
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
@@ -44,6 +56,14 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [pairedByBanner, setPairedByBanner] = useState<string | null>(null);
   const [showIptvModal, setShowIptvModal] = useState<boolean>(false);
+  const [showMotionArena, setShowMotionArena] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return new URLSearchParams(window.location.search).get('motion') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [lastSavedRoom] = useState<{
     roomId: string;
     roomName: string;
@@ -356,13 +376,44 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
     });
   };
 
+  const openMotionArenaFromTv = () => {
+    unlockTvAudioGesture();
+    motionAudio.unlock();
+    setShowMotionArena(true);
+  };
+
+  if (showMotionArena) {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="fixed inset-0 bg-[#05070E] flex items-center justify-center text-base font-bold text-cyan-300">
+            Iniciando Riffan Motion Arena AR...
+          </div>
+        }
+      >
+        <MotionTvArenaStage
+          lang={lang}
+          userName="Smart TV"
+          tvMode
+          onClose={() => setShowMotionArena(false)}
+        />
+      </React.Suspense>
+    );
+  }
+
   const digits = pairingCode ? pairingCode.split('') : ['•', '•', '•', '•'];
 
   return (
-    <div className="min-h-screen w-full bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex flex-col justify-between p-5 sm:p-10 lg:p-12 relative overflow-x-clip select-none">
-      {/* Ambient Aurora & Broadcast Lighting */}
+    <div
+      className={`min-h-[100dvh] w-full bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex flex-col justify-between ${
+        isTizen ? 'p-4 sm:p-7 tv-10foot-stage' : 'p-5 sm:p-10 lg:p-12'
+      } relative overflow-x-clip select-none`}
+    >
+      {/* Ambient Aurora & Broadcast Lighting (skip expensive blur on Tizen TV GPU) */}
       <div className="pointer-events-none fixed inset-0 nc-aurora-ambient" />
-      <div className="pointer-events-none fixed -top-48 left-1/2 -translate-x-1/2 w-[780px] h-[360px] rounded-full bg-[var(--brand-primary)]/16 blur-[150px]" />
+      {!isTizen && (
+        <div className="pointer-events-none fixed -top-48 left-1/2 -translate-x-1/2 w-[780px] h-[360px] rounded-full bg-[var(--brand-primary)]/16 blur-[150px]" />
+      )}
 
       {/* Top TV Header */}
       <header className="relative z-10 flex flex-wrap items-center justify-between gap-4">
@@ -383,7 +434,23 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={openMotionArenaFromTv}
+            className="min-h-[44px] px-4 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-[#04111A] text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-colors shadow-[0_8px_24px_rgba(34,211,238,0.28)]"
+          >
+            <Camera className="w-4 h-4" />
+            <span>
+              {pickLang(lang, {
+                es: 'Juegos Cámara AR',
+                ca: 'Jocs Càmera AR',
+                en: 'AR Camera Games',
+              })}
+            </span>
+          </button>
+
           <div
             className={`px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium flex items-center gap-2 ${
               connected || pairingCode
@@ -409,6 +476,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
 
           <button
             type="button"
+            data-tv-focusable="true"
             onClick={onExitTvLobby}
             className="min-h-[44px] px-4 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs sm:text-sm font-semibold text-zinc-200 flex items-center gap-2 cursor-pointer transition-colors"
           >
@@ -425,8 +493,12 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
       </header>
 
       {/* Center 10-Foot Giant 4-Digit Code Display */}
-      <main className="relative z-10 my-auto py-6 max-w-4xl mx-auto w-full flex flex-col items-center text-center space-y-7">
-        <div className="space-y-2.5 max-w-2xl">
+      <main
+        className={`relative z-10 my-auto ${
+          isTizen ? 'py-2 space-y-3' : 'py-5 space-y-6'
+        } max-w-4xl mx-auto w-full flex flex-col items-center text-center`}
+      >
+        <div className="space-y-2 max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--brand-glow)] tracking-wide uppercase">
             <Tv className="w-4 h-4 text-[#8B5CF6]" />
             <span>
@@ -444,7 +516,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
               en: 'Enter these 4 digits on your phone',
             })}
           </h1>
-          <p className="text-sm sm:text-lg text-zinc-400 leading-relaxed">
+          <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
             {pickLang(lang, {
               es: 'En tu móvil entra a tu sala de RiffanTV, toca el botón TV y escribe este código:',
               ca: 'Al teu mòbil entra a la teva sala de RiffanTV, toca el botó TV i escriu aquest codi:',
@@ -455,7 +527,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
 
         {/* 4 Giant Illuminated Specular Broadcast Digit Tiles */}
         <div
-          className="flex items-center justify-center gap-3 sm:gap-6"
+          className="flex items-center justify-center gap-3 sm:gap-5"
           aria-label={
             pairingCode
               ? pickLang(lang, {
@@ -469,11 +541,55 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
           {digits.map((digit, index) => (
             <div
               key={index}
-              className="w-20 h-28 sm:w-28 sm:h-36 lg:w-36 lg:h-44 rounded-xl bg-[var(--bg-surface)] border border-[var(--brand-primary)]/45 shadow-[0_24px_80px_rgba(0,0,0,0.9),0_0_40px_rgba(124,58,237,0.22),inset_0_1px_0_rgba(255,255,255,0.12)] flex items-center justify-center font-mono font-bold text-5xl sm:text-7xl lg:text-8xl text-white tabular-nums"
+              className={`${
+                isTizen
+                  ? 'w-20 h-24 sm:w-24 sm:h-32 lg:w-32 lg:h-36 text-5xl sm:text-6xl lg:text-7xl'
+                  : 'w-20 h-28 sm:w-28 sm:h-36 lg:w-36 lg:h-40 text-5xl sm:text-7xl lg:text-8xl'
+              } rounded-xl bg-[var(--bg-surface)] border border-[var(--brand-primary)]/45 shadow-[0_24px_80px_rgba(0,0,0,0.9),0_0_40px_rgba(124,58,237,0.22),inset_0_1px_0_rgba(255,255,255,0.12)] flex items-center justify-center font-mono font-bold text-white tabular-nums`}
             >
               {digit}
             </div>
           ))}
+        </div>
+
+        {/* Direct 10-Foot Motion Arena AR Launch Card */}
+        <div className="w-full max-w-2xl rounded-2xl bg-gradient-to-r from-[#071D2E] via-[#131036] to-[#230B27] border border-cyan-400/45 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-left shadow-[0_14px_40px_rgba(0,0,0,0.65)]">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-cyan-400/18 border border-cyan-400/45 flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5 text-cyan-300" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-extrabold text-white">
+                {pickLang(lang, {
+                  es: 'Motion Arena AR · Juega con la Cámara de tu Móvil',
+                  ca: 'Motion Arena AR · Juga amb la Càmera del Mòbil',
+                  en: 'Motion Arena AR · Play with Your Phone Camera',
+                })}
+              </div>
+              <div className="text-xs sm:text-sm text-zinc-300 mt-0.5">
+                {pickLang(lang, {
+                  es: 'Katana Fruta, Lienzo en el Aire, Lluvia Glotona, Pulso 2P y Espejo Mágico en directo.',
+                  ca: 'Katana Fruita, Llenç a l’Aire, Pluja Goluda, Pols 2P i Mirall Màgic en directe.',
+                  en: 'Fruit Katana, Air Canvas, Greedy Rain, 2P Beat & Magic Mirror live in HD.',
+                })}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={openMotionArenaFromTv}
+            className="w-full sm:w-auto min-h-[48px] px-5 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-[#04111A] font-extrabold text-sm flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-colors"
+          >
+            <Camera className="w-4 h-4" />
+            <span>
+              {pickLang(lang, {
+                es: 'Jugar Ahora (OK)',
+                ca: 'Jugar Ara (OK)',
+                en: 'Play Now (OK)',
+              })}
+            </span>
+          </button>
         </div>
 
         {/* 1-Touch Smart Reconnect to Previous Room */}
@@ -481,6 +597,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
           <div className="pt-2">
             <button
               type="button"
+              data-tv-focusable="true"
               onClick={() => {
                 unlockTvAudioGesture();
                 onPaired({
@@ -512,6 +629,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
+                data-tv-focusable="true"
                 onClick={unlockTvAudioGesture}
                 className={`min-h-[52px] px-6 rounded-lg border font-semibold text-sm sm:text-base flex items-center gap-2.5 cursor-pointer transition-all ${
                   audioUnlocked
@@ -546,6 +664,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
 
               <button
                 type="button"
+                data-tv-focusable="true"
                 onClick={toggleTvBrowserFullscreen}
                 className="min-h-[52px] px-5 rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.1] border border-white/[0.12] text-white text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors"
               >
@@ -576,6 +695,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
 
               <button
                 type="button"
+                data-tv-focusable="true"
                 onClick={requestFreshCode}
                 className="min-h-[52px] px-5 rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.1] border border-white/[0.08] text-sm font-semibold text-zinc-200 flex items-center gap-2 cursor-pointer transition-colors"
               >
@@ -590,6 +710,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
               </button>
               <button
                 type="button"
+                data-tv-focusable="true"
                 onClick={() => setShowIptvModal(true)}
                 className="min-h-[52px] px-5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-sm font-semibold text-emerald-200 flex items-center gap-2 cursor-pointer transition-colors"
               >
@@ -605,6 +726,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
 
               <button
                 type="button"
+                data-tv-focusable="true"
                 onClick={() => {
                   void clearStaleCachesAndReload({ force: true });
                 }}
@@ -636,6 +758,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
               <div className="flex items-center gap-2 w-full sm:flex-1">
                 <input
                   type="text"
+                  data-tv-focusable="true"
                   value={directRoomDraft}
                   onChange={(e) => setDirectRoomDraft(e.target.value)}
                   placeholder={pickLang(lang, {
@@ -653,6 +776,7 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
                 />
                 <button
                   type="submit"
+                  data-tv-focusable="true"
                   disabled={!directRoomDraft.trim()}
                   className="h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white disabled:opacity-35 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer disabled:cursor-not-allowed transition-colors"
                 >

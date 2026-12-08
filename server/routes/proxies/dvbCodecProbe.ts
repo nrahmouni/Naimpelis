@@ -3,7 +3,7 @@ import { spawn } from 'child_process';
 import { fetch as undiciFetch } from 'undici';
 import { TDT_DVB_UA } from '../../extractors/httpHelpers.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
-import { FFPROBE_BIN } from './proxyUtils.ts';
+import { FFPROBE_BIN, HAS_FFPROBE_BIN, probeMediaViaFfmpeg, type FfmpegParsedProbeInfo } from './proxyUtils.ts';
 import {
   getSpainFfmpegHttpProxyArgs,
   getSpainProxyDispatcherForTarget,
@@ -166,6 +166,33 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
   }
 }
 
+function mapFfmpegProbeToDvbInfo(parsed: FfmpegParsedProbeInfo): ProbedStreamCodecInfo | null {
+  if (!parsed.probed || !parsed.video || !parsed.video.codec) return null;
+  const aStream = parsed.audioStreams[0];
+  return {
+    videoCodec: parsed.video.codec,
+    videoProfile: parsed.video.profile || '',
+    videoLevel: parsed.video.level || 0,
+    hasBFrames: parsed.video.hasBFrames || 0,
+    hasZeroAvgFrameRate: false,
+    pixFmt: parsed.video.pixFmt || 'yuv420p',
+    fieldOrder: parsed.video.fieldOrder || 'progressive',
+    width: parsed.video.width,
+    height: parsed.video.height,
+    fps: parsed.video.fps || 25,
+    audioCodec: aStream?.codec || '',
+    audioProfile: aStream?.profile || '',
+    hasAudio: Boolean(aStream),
+    ...(aStream
+      ? {
+          audioSampleRate: aStream.sampleRate || 0,
+          audioChannels: aStream.channels || 0,
+          audioStreamIndex: 0,
+        }
+      : {}),
+  };
+}
+
 export async function probeDvbStreamFromBuffer(
   preamble: Buffer,
   cacheKeyUrl = ''
@@ -175,6 +202,22 @@ export async function probeDvbStreamFromBuffer(
     if (cached) return cached;
   }
   if (!preamble || preamble.length < 188) return null;
+
+  if (!HAS_FFPROBE_BIN) {
+    const parsed = await probeMediaViaFfmpeg('pipe:0', {
+      preInputArgs: ['-f', 'mpegts', '-analyzeduration', '1200000', '-probesize', String(preamble.length)],
+      stdinBuffer: preamble,
+      timeoutMs: 1600,
+    });
+    const info = mapFfmpegProbeToDvbInfo(parsed);
+    const incompleteAudioProbe = Boolean(
+      info?.hasAudio && ((info.audioSampleRate ?? 0) <= 0 || (info.audioChannels ?? 0) <= 0)
+    );
+    if (info && cacheKeyUrl && !incompleteAudioProbe) {
+      probedStreamCache.set(cacheKeyUrl, info);
+    }
+    return info;
+  }
 
   return await new Promise<ProbedStreamCodecInfo | null>((resolve) => {
     let settled = false;
@@ -241,28 +284,44 @@ export async function probeDvbStreamCodec(
   const cached = probedStreamCache.get(cleanUpstream);
   if (cached) return cached;
 
-  const probeArgs = [
-    '-v',
-    'error',
+  const baseHeadersArgs = [
     ...(isXtreamLive ? [] : getSpainFfmpegHttpProxyArgs(cleanUpstream)),
     '-user_agent',
     isXtreamLive ? 'IPTVSmartersPlayer' : TDT_DVB_UA,
   ];
   if (referer && /^https?:\/\//i.test(referer)) {
-    probeArgs.push('-headers', `Referer: ${referer}\r\n`);
+    baseHeadersArgs.push('-headers', `Referer: ${referer}\r\n`);
   }
-  probeArgs.push(
+  baseHeadersArgs.push(
     '-rw_timeout',
     '1800000',
     '-analyzeduration',
     '550000',
     '-probesize',
-    '350000',
+    '350000'
+  );
+
+  if (!HAS_FFPROBE_BIN) {
+    const parsed = await probeMediaViaFfmpeg(cleanUpstream, {
+      headersArgs: baseHeadersArgs,
+      timeoutMs: 1900,
+    });
+    const info = mapFfmpegProbeToDvbInfo(parsed);
+    if (info) {
+      probedStreamCache.set(cleanUpstream, info);
+    }
+    return info;
+  }
+
+  const probeArgs = [
+    '-v',
+    'error',
+    ...baseHeadersArgs,
     '-show_streams',
     '-of',
     'json',
-    cleanUpstream
-  );
+    cleanUpstream,
+  ];
 
   return await new Promise<ProbedStreamCodecInfo | null>((resolve) => {
     let settled = false;
