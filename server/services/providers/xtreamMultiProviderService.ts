@@ -21,6 +21,7 @@ import type {
 } from '../../../src/types/providers.ts';
 import type { SpanishTdtChannel } from '../../../src/typesMediaAndSports.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpers.ts';
@@ -39,11 +40,13 @@ import {
 import { normalizeDvbUpstream } from '../../routes/proxies/dvbUpstreamHelpers.ts';
 import {
   applyProxyCorsHeaders,
+  classifyStreamErrorReason,
   FFMPEG_BIN,
   FFPROBE_BIN,
   getOrCreateRequestId,
   HAS_FFPROBE_BIN,
   probeMediaViaFfmpeg,
+  sanitizeUrlForDiagnosticLog,
 } from '../../routes/proxies/proxyUtils.ts';
 import { channelHealthMonitor } from '../channelHealthMonitor.ts';
 import {
@@ -3067,8 +3070,14 @@ async function prefetchProviderSegmentBuffer(
 async function fetchProviderPlaylistText(
   targetUrl: string,
   referer: string,
-  timeoutMs = 5200
-): Promise<{ text: string; baseUrl: string; rejectedAuth?: boolean; status?: number } | null> {
+  timeoutMs = 6500
+): Promise<{
+  text: string;
+  baseUrl: string;
+  rejectedAuth?: boolean;
+  status?: number;
+  reason?: string;
+} | null> {
   await assertSafeProxyUrl(targetUrl);
   const headers: Record<string, string> = {
     Accept: '*/*',
@@ -3077,10 +3086,14 @@ async function fetchProviderPlaylistText(
   };
 
   let httpResponded = false;
+  let lastStatus: number | undefined;
+  let lastReason = 'network_error';
+  let allowCurlFallbackOnHttp = false;
   const startedAt = Date.now();
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
     httpResponded = true;
+    lastStatus = res.status;
     if (
       res.status === 401 ||
       res.status === 403 ||
@@ -3089,32 +3102,73 @@ async function fetchProviderPlaylistText(
       res.status === 509
     ) {
       void res.body?.cancel().catch(() => {});
-      return { text: '', baseUrl: targetUrl, rejectedAuth: true, status: res.status };
-    }
-    if (res.status === 404) {
+      lastReason = classifyStreamErrorReason(null, res.status);
+      // Some IPTV edges/WAFs reject Node's undici fingerprint with 403 on datacenter IPs; allow quick curl retry if budget remains
+      if (res.status === 403 && Date.now() - startedAt < timeoutMs - 900) {
+        allowCurlFallbackOnHttp = true;
+      } else {
+        return {
+          text: '',
+          baseUrl: targetUrl,
+          rejectedAuth: true,
+          status: res.status,
+          reason: lastReason,
+        };
+      }
+    } else if (res.status === 404) {
       void res.body?.cancel().catch(() => {});
-      return { text: '', baseUrl: targetUrl, rejectedAuth: false, status: res.status };
-    }
-    if (res.ok) {
+      return {
+        text: '',
+        baseUrl: targetUrl,
+        rejectedAuth: false,
+        status: res.status,
+        reason: 'http_404_offline',
+      };
+    } else if (res.ok) {
       const text = await res.text();
       if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
         const finalUrl = res.url || targetUrl;
         await assertSafeProxyUrl(finalUrl);
-        return { text, baseUrl: finalUrl };
+        return { text, baseUrl: finalUrl, status: res.status };
       }
-      return { text: '', baseUrl: targetUrl, rejectedAuth: false, status: res.status };
+      return {
+        text: '',
+        baseUrl: targetUrl,
+        rejectedAuth: false,
+        status: res.status,
+        reason: /nosignal/i.test(text) ? 'nosignal_placeholder' : 'invalid_manifest_html',
+      };
+    } else {
+      void res.body?.cancel().catch(() => {});
+      return {
+        text: '',
+        baseUrl: targetUrl,
+        rejectedAuth: false,
+        status: res.status,
+        reason: classifyStreamErrorReason(null, res.status),
+      };
     }
-    void res.body?.cancel().catch(() => {});
-    return { text: '', baseUrl: targetUrl, rejectedAuth: false, status: res.status };
-  } catch {
-    // Only fall back to curl when an HTTPS target failed quickly due to TLS/handshake quirks
+  } catch (err) {
+    lastReason = classifyStreamErrorReason(err);
   }
 
-  if (httpResponded || targetUrl.startsWith('http://') || Date.now() - startedAt >= timeoutMs - 250) {
-    return null;
+  const remainingMs = timeoutMs - (Date.now() - startedAt);
+  if (
+    (!allowCurlFallbackOnHttp && httpResponded) ||
+    (!allowCurlFallbackOnHttp && targetUrl.startsWith('http://') && lastReason === 'timeout') ||
+    remainingMs < 500
+  ) {
+    return {
+      text: '',
+      baseUrl: targetUrl,
+      rejectedAuth: allowCurlFallbackOnHttp,
+      status: lastStatus,
+      reason: lastReason,
+    };
   }
 
-  const fb = await curlGetText(targetUrl, headers, 3, false, true).catch(() => ({
+  const curlTimeoutSec = Math.max(2, Math.min(5, Math.floor(remainingMs / 1000)));
+  const fb = await curlGetText(targetUrl, headers, curlTimeoutSec, false, true).catch(() => ({
     text: '',
     effectiveUrl: targetUrl,
   }));
@@ -3123,7 +3177,13 @@ async function fetchProviderPlaylistText(
     await assertSafeProxyUrl(finalUrl);
     return { text: fb.text, baseUrl: finalUrl };
   }
-  return null;
+  return {
+    text: '',
+    baseUrl: targetUrl,
+    rejectedAuth: allowCurlFallbackOnHttp,
+    status: lastStatus,
+    reason: lastReason,
+  };
 }
 
 const activeProviderViewerUntilMap = new Map<string, number>();
@@ -3230,7 +3290,7 @@ export async function resolveProviderLiveManifest(
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
   const preferAac = Boolean(options?.preferAac);
-  const maxBudgetMs = typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0 ? options.maxBudgetMs : 6_900;
+  const maxBudgetMs = typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0 ? options.maxBudgetMs : 11_000;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
@@ -3291,9 +3351,16 @@ export async function resolveProviderLiveManifest(
     let skippedForActiveViewer = false;
     let sawConfirmedOfflineStatus = false;
     let sawRejectedAuthOnly = false;
+    let lastHttpStatus = 0;
+    let lastFailureReason = 'upstream_unavailable';
+    let accountsTried = 0;
     for (let attemptIdx = 0; attemptIdx < rotatedAccounts.length; attemptIdx++) {
       const { account, index } = rotatedAccounts[attemptIdx];
-      if (Date.now() > resolveDeadline) break;
+      if (Date.now() > resolveDeadline) {
+        lastFailureReason = 'budget_timeout';
+        break;
+      }
+      accountsTried += 1;
       const u = encodeURIComponent(account.username);
       const p = encodeURIComponent(account.password);
       const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
@@ -3355,20 +3422,22 @@ export async function resolveProviderLiveManifest(
       }
 
       if (preferredProto === 'm3u8' || accountIsCooling) {
-        const remainingMs = Math.max(800, resolveDeadline - Date.now());
+        const remainingMs = Math.max(900, resolveDeadline - Date.now());
         const baseTimeout = isTestEnv
           ? 1800
           : accountIsCooling
-          ? 2200
+          ? 3000
           : attemptIdx === 0
-          ? 3600
-          : 2200;
+          ? 5200
+          : 3400;
         const m3u8Timeout = Math.min(baseTimeout, remainingMs);
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
           m3u8Timeout
         ).catch(() => null);
+        if (loaded?.status) lastHttpStatus = loaded.status;
+        if (loaded?.reason) lastFailureReason = loaded.reason;
         if (loaded && loaded.text) {
           const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
           let needsInlineDvbTranscode = shouldEnsureCleanDvb;
@@ -3453,8 +3522,10 @@ export async function resolveProviderLiveManifest(
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : !allowDvbTranscode ? 2000 : 1600
+          isTestEnv ? 2200 : !allowDvbTranscode ? 3000 : 3200
         ).catch(() => null);
+        if (loaded?.status) lastHttpStatus = loaded.status;
+        if (loaded?.reason) lastFailureReason = loaded.reason;
         if (loaded && loaded.text) {
           const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
           let needsInlineDvbTranscode = shouldEnsureCleanDvb;
@@ -3526,6 +3597,22 @@ export async function resolveProviderLiveManifest(
       probeSkippedActiveViewerSet.set(streamKey, true);
       return null;
     }
+    if (!isTestEnv) {
+      const target = sanitizeUrlForDiagnosticLog(cleanOrigin);
+      logger.warn(
+        {
+          providerId: provider.id,
+          streamId: cleanId,
+          host: target.host,
+          httpStatus: lastHttpStatus,
+          reason: lastFailureReason,
+          accountsTried,
+          allowDvbTranscode,
+          elapsedMs: Date.now() - startedAt,
+        },
+        'provider_live_resolve_failed'
+      );
+    }
     if (sawConfirmedOfflineStatus || (!sawRejectedAuthOnly && allowDvbTranscode)) {
       brokenLiveStreamCache.set(streamKey, true);
       if (!isTestEnv) {
@@ -3550,8 +3637,22 @@ export async function resolveProviderSubPlaylist(
   const token = String(tokenWithExt || '').replace(/\.m3u8$/i, '').trim();
   const entry = opaqueSubPlaylistCache.get(token);
   if (!entry) return null;
-  const loaded = await fetchProviderPlaylistText(entry.rawUrl, entry.referer, 1200).catch(() => null);
-  if (!loaded || !loaded.text) return null;
+  const startedAt = Date.now();
+  const loaded = await fetchProviderPlaylistText(entry.rawUrl, entry.referer, 4500).catch(() => null);
+  if (!loaded || !loaded.text) {
+    const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
+    logger.warn(
+      {
+        host: target.host,
+        path: target.path,
+        httpStatus: loaded?.status ?? 0,
+        reason: loaded?.reason || 'sub_playlist_fetch_failed',
+        elapsedMs: Date.now() - startedAt,
+      },
+      'provider_sub_playlist_failed'
+    );
+    return null;
+  }
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
   return rewriteProviderPlaylist(
     loaded.text,
@@ -3605,9 +3706,12 @@ export async function fetchProviderOpaqueSegment(
     }
   }
 
+  const startedAt = Date.now();
   const reqTimeoutMs = opts?.timeoutMs || 12_000;
   const controller = new AbortController();
   const hardTimer = setTimeout(() => controller.abort(), reqTimeoutMs);
+  let lastHttpStatus = 0;
+  let lastReason = 'segment_fetch_failed';
 
   try {
     const res = await streamingFetch(entry.rawUrl, {
@@ -3615,6 +3719,7 @@ export async function fetchProviderOpaqueSegment(
       timeoutMs: reqTimeoutMs,
       signal: controller.signal,
     });
+    lastHttpStatus = res.status;
     if (res.ok || res.status === 206) {
       let buf: Buffer;
       if (maxBytes > 0 && res.body) {
@@ -3651,11 +3756,13 @@ export async function fetchProviderOpaqueSegment(
           buffer: buf,
         };
       }
+      lastReason = 'empty_segment_body';
     } else {
+      lastReason = classifyStreamErrorReason(null, res.status);
       void res.body?.cancel().catch(() => {});
     }
-  } catch {
-    // curl fallback below unless skipped
+  } catch (err) {
+    lastReason = classifyStreamErrorReason(err);
   } finally {
     clearTimeout(hardTimer);
   }
@@ -3676,6 +3783,17 @@ export async function fetchProviderOpaqueSegment(
       buffer: cleanBuf,
     };
   }
+  const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
+  logger.warn(
+    {
+      host: target.host,
+      path: target.path,
+      httpStatus: curlRes.status || lastHttpStatus,
+      reason: lastReason,
+      elapsedMs: Date.now() - startedAt,
+    },
+    'provider_segment_fetch_failed'
+  );
   return null;
 }
 

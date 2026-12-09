@@ -1,10 +1,13 @@
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 import {
+  fetchProviderOpaqueSegment,
   isProviderViewerActive,
   resolveProviderLiveManifest,
+  resolveProviderSubPlaylist,
 } from './providers/xtreamMultiProviderService.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
+import { classifyStreamErrorReason } from '../routes/proxies/proxyUtils.ts';
 import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
 
 export type ChannelHealthStatus = 'up' | 'degraded' | 'down' | 'unknown';
@@ -15,6 +18,7 @@ export interface TrackHealthInfo {
   failCount?: number;
   checkedAt?: number;
   statusCode?: number;
+  failureReason?: string;
   qoeRebuffers?: number;
   qoeFailures?: number;
   hasVideo?: boolean;
@@ -113,8 +117,8 @@ export const STATUS_RANK: Record<ChannelHealthStatus, number> = {
   down: 3,
 };
 
-export const DEGRADED_LATENCY_MS = 1800;
-export const PROBE_TIMEOUT_MS = 1500;
+export const DEGRADED_LATENCY_MS = 2600;
+export const PROBE_TIMEOUT_MS = 3000;
 export const DEFAULT_STALE_MS = 150_000;
 
 export function normalizeTrackUrl(sourceUrl: string): string {
@@ -180,9 +184,93 @@ export async function probeChannelTrack(
   }
 
   if (/^\/api\/(?:xtream\/stream\/|providers\/(?:stream|live)\/[^/]+\/|stream\b)/i.test(cleanUrl)) {
-    if (options?.previous?.checkedAt && now - options.previous.checkedAt < 5 * 60 * 1000 && typeof options.previous.latencyMs === 'number') {
+    const providerCacheWindowMs = options?.previous?.status === 'up' ? 90_000 : 45_000;
+    if (
+      options?.previous?.checkedAt &&
+      now - options.previous.checkedAt < providerCacheWindowMs &&
+      typeof options.previous.latencyMs === 'number'
+    ) {
       return { ...options.previous, checkedAt: now };
     }
+
+    const verifyProviderManifestPlayable = async (
+      manifest: string,
+      t0: number,
+      segTimeoutMs: number
+    ): Promise<TrackHealthInfo> => {
+      let mediaManifest = manifest;
+      if (mediaManifest.includes('#EXT-X-STREAM-INF')) {
+        const subMatch = mediaManifest.match(/\/api\/providers\/sub\/([a-f0-9]+)\.m3u8/i);
+        if (subMatch?.[1]) {
+          const subManifest = await Promise.race([
+            resolveProviderSubPlaylist(subMatch[1]).catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.min(2500, segTimeoutMs))),
+          ]);
+          if (subManifest && subManifest.includes('#EXTM3U')) {
+            mediaManifest = subManifest;
+          } else {
+            return {
+              status: 'down',
+              latencyMs: Math.max(1, Date.now() - t0),
+              statusCode: 502,
+              failureReason: 'provider_sub_unreachable',
+              failCount: prevFails + 1,
+              checkedAt: Date.now(),
+            };
+          }
+        }
+      }
+
+      if (!/\/api\/dvb-live\//i.test(mediaManifest)) {
+        const segMatch = mediaManifest.match(/\/api\/providers\/seg\/([a-f0-9]+)\.[a-z0-9]+/i);
+        if (segMatch?.[1]) {
+          const seg = await Promise.race([
+            fetchProviderOpaqueSegment(segMatch[1], 'bytes=0-4095', {
+              maxBytes: 4096,
+              timeoutMs: segTimeoutMs,
+              skipCurl: true,
+            }).catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), segTimeoutMs + 100)),
+          ]);
+          const validSeg = Boolean(seg && seg.buffer && seg.buffer.length >= 188);
+          if (!validSeg) {
+            return {
+              status: 'down',
+              latencyMs: Math.max(1, Date.now() - t0),
+              statusCode: 502,
+              failureReason: 'provider_segment_unreachable',
+              failCount: prevFails + 1,
+              checkedAt: Date.now(),
+            };
+          }
+          const headText = seg!.buffer
+            .subarray(0, Math.min(64, seg!.buffer.length))
+            .toString('utf8')
+            .trimStart()
+            .toLowerCase();
+          if (headText.startsWith('<!doc') || headText.startsWith('<html') || headText.startsWith('{"')) {
+            return {
+              status: 'down',
+              latencyMs: Math.max(1, Date.now() - t0),
+              statusCode: 502,
+              failureReason: 'provider_segment_html_error',
+              failCount: prevFails + 1,
+              checkedAt: Date.now(),
+            };
+          }
+        }
+      }
+
+      const latencyMs = Math.max(1, Date.now() - t0);
+      return {
+        status: latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
+        latencyMs,
+        statusCode: 200,
+        failCount: 0,
+        checkedAt: Date.now(),
+      };
+    };
+
     const provMatch = cleanUrl.match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
     if (provMatch) {
       const targetProviderId = decodeURIComponent(provMatch[1]);
@@ -192,26 +280,32 @@ export async function probeChannelTrack(
           : { status: 'unknown', checkedAt: now, failCount: prevFails };
       }
       const t0 = Date.now();
+      const probeBudget = options?.timeoutMs ?? 3600;
       const manifest = await Promise.race([
         resolveProviderLiveManifest(targetProviderId, decodeURIComponent(provMatch[2]), '', {
           allowDvbTranscode: false,
+          maxBudgetMs: probeBudget,
         }),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2600)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), probeBudget + 150)),
       ]).catch(() => null);
-      const latencyMs = Math.max(1, Date.now() - t0);
       if (manifest && manifest.includes('#EXTM3U')) {
-        return {
-          status: latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
-          latencyMs,
-          statusCode: 200,
-          failCount: 0,
-          checkedAt: Date.now(),
-        };
+        if (options?.fetchImpl) {
+          const latencyMs = Math.max(1, Date.now() - t0);
+          return {
+            status: latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
+            latencyMs,
+            statusCode: 200,
+            failCount: 0,
+            checkedAt: Date.now(),
+          };
+        }
+        return verifyProviderManifestPlayable(manifest, t0, 2800);
       }
       return {
         status: 'down',
-        latencyMs,
+        latencyMs: Math.max(1, Date.now() - t0),
         statusCode: 503,
+        failureReason: 'provider_manifest_unavailable',
         failCount: prevFails + 1,
         checkedAt: Date.now(),
       };
@@ -238,24 +332,32 @@ export async function probeChannelTrack(
       return { status: 'unknown', checkedAt: now, failCount: prevFails };
     }
     const t0 = Date.now();
+    const probeBudget = options?.timeoutMs ?? 3400;
     const manifest = await Promise.race([
-      resolveProviderLiveManifest(providerId, streamId, '', { allowDvbTranscode: false }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2500)),
+      resolveProviderLiveManifest(providerId, streamId, '', {
+        allowDvbTranscode: false,
+        maxBudgetMs: probeBudget,
+      }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), probeBudget + 150)),
     ]).catch(() => null);
-    const latencyMs = Math.max(1, Date.now() - t0);
     if (manifest && manifest.includes('#EXTM3U')) {
-      return {
-        status: latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
-        latencyMs,
-        statusCode: 200,
-        failCount: 0,
-        checkedAt: Date.now(),
-      };
+      if (options?.fetchImpl) {
+        const latencyMs = Math.max(1, Date.now() - t0);
+        return {
+          status: latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
+          latencyMs,
+          statusCode: 200,
+          failCount: 0,
+          checkedAt: Date.now(),
+        };
+      }
+      return verifyProviderManifestPlayable(manifest, t0, 2800);
     }
     return {
       status: 'down',
-      latencyMs,
+      latencyMs: Math.max(1, Date.now() - t0),
       statusCode: 503,
+      failureReason: 'provider_manifest_unavailable',
       failCount: prevFails + 1,
       checkedAt: Date.now(),
     };
@@ -351,6 +453,7 @@ export async function probeChannelTrack(
           status: 'down',
           latencyMs,
           statusCode: res.status,
+          failureReason: classifyStreamErrorReason(null, res.status),
           failCount: prevFails + 1,
           checkedAt: Date.now(),
         };
@@ -362,6 +465,7 @@ export async function probeChannelTrack(
           status: 'down',
           latencyMs,
           statusCode: res.status,
+          failureReason: /nosignal/i.test(bodyText) ? 'nosignal_placeholder' : 'invalid_manifest_html',
           failCount: prevFails + 1,
           checkedAt: Date.now(),
         };
@@ -449,6 +553,7 @@ export async function probeChannelTrack(
                   status: 'down',
                   latencyMs,
                   statusCode: segStatus,
+                  failureReason: `seg_${classifyStreamErrorReason(null, segStatus)}`,
                   failCount: prevFails + 1,
                   checkedAt: Date.now(),
                 };
@@ -458,15 +563,17 @@ export async function probeChannelTrack(
                 status: 'degraded',
                 latencyMs,
                 statusCode: res.status,
+                failureReason: 'empty_playlist',
                 failCount: prevFails + 1,
                 checkedAt: Date.now(),
               };
             }
           }
-        } catch {
+        } catch (segErr) {
           return {
             status: 'down',
             latencyMs,
+            failureReason: `seg_${classifyStreamErrorReason(segErr)}`,
             failCount: prevFails + 1,
             checkedAt: Date.now(),
           };
@@ -496,6 +603,7 @@ export async function probeChannelTrack(
         status: 'down',
         latencyMs,
         statusCode: res.status,
+        failureReason: classifyStreamErrorReason(null, res.status),
         failCount: prevFails + 1,
         checkedAt: Date.now(),
       };
@@ -507,14 +615,16 @@ export async function probeChannelTrack(
       failCount: 0,
       checkedAt: Date.now(),
     };
-  } catch {
+  } catch (err) {
     const latencyMs = Math.max(1, Date.now() - startedAt);
+    const reason = classifyStreamErrorReason(err);
     if (probeHostBucket) {
-      recordProviderOutcome(probeHostBucket, false, latencyMs, 'probe_network_error');
+      recordProviderOutcome(probeHostBucket, false, latencyMs, reason);
     }
     return {
       status: 'down',
       latencyMs,
+      failureReason: reason,
       failCount: prevFails + 1,
       checkedAt: Date.now(),
     };

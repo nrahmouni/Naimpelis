@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
   buildHlsProxyUrl,
   curlGetText,
@@ -559,18 +560,21 @@ export async function verifySignalHealth(opts: {
     let manifestText = '';
     let explicitDead = false;
     try {
-      const res = await fetch(cleanUrl, { headers, signal: AbortSignal.timeout(2200) });
-      if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410) {
+      const res = await streamingFetch(cleanUrl, { headers, timeoutMs: 3600 });
+      if (res.status === 401 || res.status === 404 || res.status === 410) {
         explicitDead = true;
+        void res.body?.cancel?.().catch(() => {});
       } else if (res.ok) {
         manifestText = await res.text();
+      } else {
+        void res.body?.cancel?.().catch(() => {});
       }
     } catch {
       // fallback to curl
     }
 
     if (!manifestText && !explicitDead) {
-      const fb = await curlGetText(cleanUrl, headers, 2.5, isChineseIptvStream(cleanUrl)).catch(() => ({
+      const fb = await curlGetText(cleanUrl, headers, 4, isChineseIptvStream(cleanUrl)).catch(() => ({
         text: '',
       }));
       manifestText = fb.text || '';
@@ -1054,7 +1058,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         expectedProgram,
       });
 
-      let belixProbeChain: Promise<any> = Promise.resolve();
+      let belixProbeChain: Promise<unknown> = Promise.resolve();
 
       const verifyOne = async (entry: { tr: typeof rawTracks[number]; origIdx: number }) => {
         const isBelix = entry.tr.sourceUrl.startsWith('/api/belix/');
@@ -1069,7 +1073,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
-        const timeoutMs = isBelix ? 3_400 : 3_600;
+        const timeoutMs = isBelix ? 4_500 : 4_800;
         let wrapperTimedOut = false;
         const sig = await Promise.race([
           sigPromise,

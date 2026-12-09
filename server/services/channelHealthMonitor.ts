@@ -408,11 +408,21 @@ export class ChannelHealthMonitor {
       this.emitHealthChange();
 
       const summary = this.getSummary();
+      const failureBreakdown: Record<string, number> = {};
+      for (const info of this.trackHealth.values()) {
+        if (info.status === 'down' || info.status === 'degraded') {
+          const reasonKey =
+            info.failureReason ||
+            (info.statusCode ? `http_${info.statusCode}` : info.status === 'degraded' ? 'high_latency' : 'unknown');
+          failureBreakdown[reasonKey] = (failureBreakdown[reasonKey] || 0) + 1;
+        }
+      }
       logger.info(
         {
           probed: normalQueue.length + dvbQueue.length,
           durationMs: this.lastSweepDurationMs,
           counts: summary.counts,
+          failureBreakdown,
         },
         'channel_health_sweep_complete'
       );

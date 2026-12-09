@@ -24,6 +24,7 @@ import {
   releaseHtmlVideoElement,
   selectPlayableHlsLevelIndices,
   shouldUseLowMemoryTvBuffer,
+  toHttpsSafeLiveStreamUrl,
 } from '../../utils/videoPlaybackStateMachine';
 import { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
@@ -179,7 +180,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       return;
     }
 
-    const playbackUrl = sourceCheck.normalizedUrl;
+    const isHttpsPage =
+      typeof window !== 'undefined' && window.location.protocol === 'https:';
+    const rawValidatedUrl = sourceCheck.normalizedUrl;
+    const playbackUrl =
+      videoState.mode === 'hls' || (isHttpsPage && /^http:\/\//i.test(rawValidatedUrl))
+        ? toHttpsSafeLiveStreamUrl(rawValidatedUrl)
+        : rawValidatedUrl;
+    let activeSourceUrl = playbackUrl;
+    let didFallbackExternalToProxy = false;
     const effectAbortCtrl = new AbortController();
     let cancelled = false;
     let videoWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -285,7 +294,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setIsBuffering(false);
             setStreamRefreshPhase('idle');
           }
-        }, 4_500);
+        }, 12_000);
         const liveOrCurrentSec = videoState.isLive
           ? 0
           : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
@@ -509,13 +518,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
         abrEwmaDefaultEstimate: adaptiveAbrEstimate,
-        manifestLoadingTimeOut: isDvbLiveUrl ? 9000 : 12000,
-        manifestLoadingMaxRetry: isDvbLiveUrl ? 4 : 6,
-        manifestLoadingRetryDelay: 200,
-        levelLoadingTimeOut: 11000,
+        manifestLoadingTimeOut: videoState.isLive ? 14_000 : 12_000,
+        manifestLoadingMaxRetry: isDvbLiveUrl ? 3 : 5,
+        manifestLoadingRetryDelay: 300,
+        levelLoadingTimeOut: 14_000,
         levelLoadingMaxRetry: 5,
-        levelLoadingRetryDelay: 200,
-        fragLoadingTimeOut: 15000,
+        levelLoadingRetryDelay: 250,
+        fragLoadingTimeOut: 18_000,
         fragLoadingMaxRetry: 6,
         fragLoadingRetryDelay: 250,
       });
@@ -554,7 +563,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             );
           }
         }
-      }, videoState.isLive ? 7_800 : 9_500);
+      }, videoState.isLive ? 13_500 : 11_000);
       const clearPreManifestTimer = () => {
         if (preManifestTimer) {
           clearTimeout(preManifestTimer);
@@ -724,9 +733,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   );
                 }
               }
-            }, 3500);
+            }, videoState.isLive ? 4_000 : 3_500);
           }
-        }, 6200);
+        }, videoState.isLive ? 9_000 : 6_200);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
@@ -795,7 +804,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               setIsBuffering(true);
               try {
                 hls.stopLoad();
-                hls.loadSource(videoState.url);
+                hls.loadSource(activeSourceUrl);
                 hls.startLoad(-1);
                 video.play().catch(() => {});
               } catch {
@@ -810,7 +819,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 setIsBuffering(true);
                 try {
                   hls.stopLoad();
-                  hls.loadSource(videoState.url);
+                  hls.loadSource(activeSourceUrl);
                   hls.startLoad(-1);
                   video.play().catch(() => {});
                 } catch {
@@ -1142,6 +1151,27 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             })
           );
           return;
+        }
+
+        const isExternalDirectHls =
+          /^https?:\/\//i.test(activeSourceUrl) && !activeSourceUrl.includes('/api/hls-proxy');
+        if (
+          data.type === Hls.ErrorTypes.NETWORK_ERROR &&
+          isExternalDirectHls &&
+          !didFallbackExternalToProxy
+        ) {
+          didFallbackExternalToProxy = true;
+          activeSourceUrl = `/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(activeSourceUrl)}`;
+          setStreamRefreshPhase('reconnecting');
+          setIsBuffering(true);
+          try {
+            hls.stopLoad();
+            hls.loadSource(activeSourceUrl);
+            hls.startLoad(-1);
+            return;
+          } catch {
+            // fall through to normal recovery/failover
+          }
         }
 
         const maxNetRecoveries = videoState.isLive ? (video.videoWidth === 0 ? 1 : 2) : 5;

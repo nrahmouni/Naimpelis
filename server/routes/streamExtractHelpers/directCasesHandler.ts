@@ -1,5 +1,11 @@
 import type express from 'express';
 import { parseYouTubeVideoId } from '../youtubeCatalog.ts';
+import { logger } from '../../utils/logger.ts';
+import { streamingFetch } from '../../utils/tlsFetch.ts';
+import {
+  classifyStreamErrorReason,
+  sanitizeUrlForDiagnosticLog,
+} from '../proxies/proxyUtils.ts';
 import {
   buildHlsProxyUrl,
   buildTsProxyUrl,
@@ -375,29 +381,44 @@ export async function handleDirectExtractCases(params: {
         cleanCheckUrl
       );
 
+    const checkStartedAt = Date.now();
     let isAlive = false;
     let isExplicitDeadStatus = false;
     let manifestText = '';
+    let lastHttpStatus = 0;
+    let lastReason = 'upstream_hls_error';
     try {
-      const chk = await fetch(cleanCheckUrl, {
+      const checkTimeoutMs = isDvb ? 5500 : 3500;
+      const chk = await streamingFetch(cleanCheckUrl, {
         headers: checkHeaders,
-        signal: AbortSignal.timeout(isDvb ? 4500 : 1900),
+        timeoutMs: checkTimeoutMs,
       });
-      if (chk.status === 401 || chk.status === 403 || chk.status === 404 || chk.status === 410) {
+      lastHttpStatus = chk.status;
+      if (chk.status === 401 || chk.status === 404 || chk.status === 410) {
         isExplicitDeadStatus = true;
-      }
-      if (chk.ok) {
+        lastReason = classifyStreamErrorReason(null, chk.status);
+        void chk.body?.cancel?.().catch(() => {});
+      } else if (chk.status === 403 || chk.status === 429) {
+        // Allow curl fallback for WAF/TLS fingerprint 403/429 responses on datacenter IPs
+        lastReason = classifyStreamErrorReason(null, chk.status);
+        void chk.body?.cancel?.().catch(() => {});
+      } else if (chk.ok) {
         const txt = await chk.text();
         if (txt.includes('#EXTM3U') && !/nosignal/i.test(txt)) {
           isAlive = true;
           manifestText = txt;
+        } else {
+          lastReason = /nosignal/i.test(txt) ? 'nosignal_placeholder' : 'invalid_manifest_html';
         }
+      } else {
+        lastReason = classifyStreamErrorReason(null, chk.status);
+        void chk.body?.cancel?.().catch(() => {});
       }
-    } catch {
-      // fallback to curl below
+    } catch (err) {
+      lastReason = classifyStreamErrorReason(err);
     }
     if (!isAlive && !isExplicitDeadStatus) {
-      const fb = await curlGetText(cleanCheckUrl, checkHeaders, isCnStream || isDvb ? 4 : 2, isCnStream).catch(() => ({
+      const fb = await curlGetText(cleanCheckUrl, checkHeaders, isCnStream || isDvb ? 5 : 4, isCnStream).catch(() => ({
         text: '',
       }));
       if (fb.text && fb.text.includes('#EXTM3U') && !/nosignal/i.test(fb.text)) {
@@ -407,7 +428,7 @@ export async function handleDirectExtractCases(params: {
     }
     if (!isAlive && isCnStream && !isExplicitDeadStatus) {
       await new Promise((r) => setTimeout(r, 150));
-      const fb2 = await curlGetText(cleanCheckUrl, checkHeaders, 4, true).catch(() => ({
+      const fb2 = await curlGetText(cleanCheckUrl, checkHeaders, 5, true).catch(() => ({
         text: '',
       }));
       if (fb2.text && fb2.text.includes('#EXTM3U') && !/nosignal/i.test(fb2.text)) {
@@ -426,9 +447,22 @@ export async function handleDirectExtractCases(params: {
       !manifestText.includes('#EXT-X-STREAM-INF')
     ) {
       isAlive = false;
+      lastReason = 'empty_playlist';
     }
 
     if (!isAlive) {
+      const target = sanitizeUrlForDiagnosticLog(cleanCheckUrl);
+      logger.warn(
+        {
+          host: target.host,
+          path: target.path,
+          httpStatus: lastHttpStatus,
+          reason: lastReason,
+          isDvb,
+          elapsedMs: Date.now() - checkStartedAt,
+        },
+        'direct_tdt_extract_failed'
+      );
       return sendErr(
         404,
         'Esta señal TDT está temporalmente sin emisión. Prueba la señal alternativa.'

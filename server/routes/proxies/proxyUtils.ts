@@ -251,9 +251,81 @@ export function applyProxyCorsHeaders(res: express.Response, reqId: string): voi
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader(
     'Access-Control-Expose-Headers',
-    'Content-Length, Content-Range, Content-Type, Accept-Ranges, X-Naim-Request-Id'
+    'Content-Length, Content-Range, Content-Type, Accept-Ranges, X-Naim-Request-Id, X-Riffan-Failure-Reason'
   );
   res.setHeader('X-Naim-Request-Id', reqId);
+}
+
+export interface SanitizedDiagnosticTarget {
+  host: string;
+  path: string;
+  protocol: string;
+}
+
+export function sanitizeUrlForDiagnosticLog(rawUrl: string): SanitizedDiagnosticTarget {
+  const input = String(rawUrl || '').trim();
+  if (!input) {
+    return { host: 'unknown', path: '', protocol: '' };
+  }
+  try {
+    const parsed = new URL(input);
+    const maskedPath = parsed.pathname.replace(
+      /\/(live|movie|series)\/[^/]+\/[^/]+\//i,
+      '/$1/***/***/'
+    );
+    return {
+      host: parsed.host.toLowerCase(),
+      path: maskedPath.slice(0, 140),
+      protocol: parsed.protocol.replace(/:$/, ''),
+    };
+  } catch {
+    return {
+      host: 'invalid-url',
+      path: input.replace(/\/(live|movie|series)\/[^/]+\/[^/]+\//gi, '/$1/***/***/').slice(0, 120),
+      protocol: '',
+    };
+  }
+}
+
+export function classifyStreamErrorReason(err: unknown, httpStatus?: number): string {
+  if (typeof httpStatus === 'number' && httpStatus > 0) {
+    if (httpStatus === 401) return 'http_401_unauthorized';
+    if (httpStatus === 403) return 'http_403_blocked';
+    if (httpStatus === 404) return 'http_404_offline';
+    if (httpStatus === 407) return 'http_407_proxy_auth';
+    if (httpStatus === 410) return 'http_410_gone';
+    if (httpStatus === 429) return 'http_429_rate_limited';
+    if (httpStatus === 509) return 'http_509_bandwidth_limit';
+    if (httpStatus >= 500) return `http_${httpStatus}_upstream`;
+    if (httpStatus >= 400) return `http_${httpStatus}`;
+  }
+  const message =
+    err instanceof Error
+      ? `${err.name}: ${err.message} ${err.cause instanceof Error ? err.cause.message : String(err.cause || '')}`
+      : String(err || '');
+  const lower = message.toLowerCase();
+  if (/abort|timeout|timed out|etimedout|headers_timeout|und_err_headers_timeout|und_err_connect_timeout/.test(lower)) {
+    return 'timeout';
+  }
+  if (/enotfound|eai_again|could not resolve|failed to resolve/.test(lower)) {
+    return 'dns_error';
+  }
+  if (/econnrefused|connection refused/.test(lower)) {
+    return 'connection_refused';
+  }
+  if (/econnreset|socket hang up|und_err_socket|closed/.test(lower)) {
+    return 'connection_reset';
+  }
+  if (/cert|ssl|tls|handshake|self_signed|unable_to_verify/.test(lower)) {
+    return 'tls_error';
+  }
+  if (/nosignal|offline placeholder/.test(lower)) {
+    return 'nosignal_placeholder';
+  }
+  if (/not m3u8|invalid_manifest|html/.test(lower)) {
+    return 'invalid_manifest_html';
+  }
+  return 'network_error';
 }
 
 export function findDisguisedTsOffset(buf: Buffer): number {

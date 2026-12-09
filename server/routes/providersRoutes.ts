@@ -2,6 +2,7 @@ import type express from 'express';
 import { z } from 'zod';
 import { getDefaultProviderById } from '../config/defaultProviders.ts';
 import { validateBody, validateQuery } from '../middleware/errorHandler.ts';
+import { logger } from '../utils/logger.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxies/proxyUtils.ts';
@@ -350,8 +351,15 @@ export function registerProvidersRoutes(
       preferAac,
       forceTranscode,
     });
-    recordProviderModeOutcome(providerId, 'live', Boolean(manifest), Date.now() - probeStarted);
+    const elapsedMs = Date.now() - probeStarted;
+    recordProviderModeOutcome(providerId, 'live', Boolean(manifest), elapsedMs);
     if (!manifest) {
+      logger.warn(
+        { reqId, providerId, streamId, isProbeReq, preferAac, forceTranscode, elapsedMs },
+        'provider_live_route_failed'
+      );
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('X-Riffan-Failure-Reason', 'provider_live_unavailable');
       res.status(424).json({ success: false, error: 'Canal no disponible temporalmente' });
       return;
     }
@@ -379,9 +387,16 @@ export function registerProvidersRoutes(
     }
     const token = String(req.params.token || '').trim();
     const absOrigin = req.query.abs === '1' ? getPublicOrigin(req) : '';
+    const startedAt = Date.now();
     const manifest = await resolveProviderSubPlaylist(token, absOrigin);
     if (!manifest) {
-      res.status(404).end();
+      logger.warn(
+        { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
+        'provider_sub_route_failed'
+      );
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('X-Riffan-Failure-Reason', 'provider_sub_unavailable');
+      res.status(424).end();
       return;
     }
     applyProxyCorsHeaders(res, reqId);
@@ -399,9 +414,16 @@ export function registerProvidersRoutes(
     }
     const token = String(req.params.token || '').trim();
     const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+    const startedAt = Date.now();
     const seg = await fetchProviderOpaqueSegment(token, rangeHeader);
     if (!seg) {
-      res.status(404).end();
+      logger.warn(
+        { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
+        'provider_seg_route_failed'
+      );
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('X-Riffan-Failure-Reason', 'provider_seg_unavailable');
+      res.status(424).end();
       return;
     }
     applyProxyCorsHeaders(res, reqId);

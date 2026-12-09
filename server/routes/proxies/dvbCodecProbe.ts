@@ -2,8 +2,17 @@ import os from 'os';
 import { spawn } from 'child_process';
 import { fetch as undiciFetch } from 'undici';
 import { TDT_DVB_UA } from '../../extractors/httpHelpers.ts';
+import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
-import { FFPROBE_BIN, HAS_FFPROBE_BIN, probeMediaViaFfmpeg, type FfmpegParsedProbeInfo } from './proxyUtils.ts';
+import { streamingFetch } from '../../utils/tlsFetch.ts';
+import {
+  classifyStreamErrorReason,
+  FFPROBE_BIN,
+  HAS_FFPROBE_BIN,
+  probeMediaViaFfmpeg,
+  sanitizeUrlForDiagnosticLog,
+  type FfmpegParsedProbeInfo,
+} from './proxyUtils.ts';
 import {
   getSpainFfmpegHttpProxyArgs,
   getSpainProxyDispatcherForTarget,
@@ -599,29 +608,66 @@ export async function openSingleSocketMpegTsStream(options: {
   if (referer && /^https?:\/\//i.test(referer)) {
     headers['Referer'] = referer;
   }
+  const startedAt = Date.now();
   const connectTimer = setTimeout(() => {
     try {
       ac.abort();
     } catch {
       // ignore
     }
-  }, 3_200);
+  }, 5_500);
 
   try {
     const dispatcher = isXtreamLive ? undefined : getSpainProxyDispatcherForTarget(cleanUpstream);
-    const resp = await undiciFetch(cleanUpstream, {
-      method: 'GET',
-      headers,
-      dispatcher,
-      signal: ac.signal,
-    });
-    if (!resp.ok || !resp.body) {
+    let resp: { ok: boolean; status: number; body: ReadableStream<Uint8Array> | null } | null = null;
+    try {
+      const primary = await undiciFetch(cleanUpstream, {
+        method: 'GET',
+        headers,
+        dispatcher,
+        signal: ac.signal,
+      });
+      resp = {
+        ok: primary.ok,
+        status: primary.status,
+        body: primary.body as ReadableStream<Uint8Array> | null,
+      };
+    } catch (primaryErr) {
+      if (ac.signal.aborted || dispatcher) {
+        throw primaryErr;
+      }
+      const fallback = await streamingFetch(cleanUpstream, {
+        method: 'GET',
+        headers,
+        signal: ac.signal,
+        timeoutMs: 5_500,
+      });
+      resp = {
+        ok: fallback.ok,
+        status: fallback.status,
+        body: fallback.body as ReadableStream<Uint8Array> | null,
+      };
+    }
+    if (!resp || !resp.ok || !resp.body) {
       clearTimeout(connectTimer);
-      if (resp.status === 404 || resp.status >= 500) {
-        onError?.(`HTTP ${resp.status}`);
+      const httpStatus = resp?.status ?? 0;
+      const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+      logger.warn(
+        {
+          host: target.host,
+          path: target.path,
+          httpStatus,
+          reason: classifyStreamErrorReason(null, httpStatus),
+          elapsedMs: Date.now() - startedAt,
+          isXtreamLive,
+        },
+        'dvb_mpegts_open_failed'
+      );
+      if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404 || httpStatus === 429 || httpStatus >= 500) {
+        onError?.(`HTTP ${httpStatus}`);
       }
       try {
-        await resp.body?.cancel?.();
+        await resp?.body?.cancel?.();
       } catch {
         // ignore
       }
@@ -634,13 +680,13 @@ export async function openSingleSocketMpegTsStream(options: {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
     const targetPreamble = cachedProbe ? 48_000 : 524_288;
-    const preambleDeadline = Date.now() + (cachedProbe ? 1_400 : 2_000);
+    const preambleDeadline = Date.now() + (cachedProbe ? 1_800 : 2_800);
     const readUntil = async (byteGoal: number) => {
       while (totalBytes < byteGoal && Date.now() < preambleDeadline) {
         let readTimer: ReturnType<typeof setTimeout> | null = null;
         const remainingMs = Math.max(250, preambleDeadline - Date.now());
         const readTimeout = new Promise<{ done: true; value: undefined }>((resolve) => {
-          readTimer = setTimeout(() => resolve({ done: true, value: undefined }), Math.min(2_000, remainingMs));
+          readTimer = setTimeout(() => resolve({ done: true, value: undefined }), Math.min(2_500, remainingMs));
         });
         const { done, value } = await Promise.race([reader.read(), readTimeout]).finally(() => {
           if (readTimer) clearTimeout(readTimer);
@@ -686,6 +732,17 @@ export async function openSingleSocketMpegTsStream(options: {
     } catch {
       // ignore
     }
+    const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+    logger.warn(
+      {
+        host: target.host,
+        path: target.path,
+        reason: classifyStreamErrorReason(err),
+        elapsedMs: Date.now() - startedAt,
+        isXtreamLive,
+      },
+      'dvb_mpegts_open_failed'
+    );
     onError?.(err instanceof Error ? err.message : String(err));
     return null;
   }

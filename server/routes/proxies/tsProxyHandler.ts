@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import type express from 'express';
 import { Readable } from 'stream';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
+import { logger } from '../../utils/logger.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import {
   curlGetBuffer,
@@ -13,8 +14,10 @@ import {
 } from '../../extractors/httpHelpers.ts';
 import {
   applyProxyCorsHeaders,
+  classifyStreamErrorReason,
   findDisguisedTsOffset,
   getOrCreateRequestId,
+  sanitizeUrlForDiagnosticLog,
 } from './proxyUtils.ts';
 import { remuxDvbTsToAac } from './dvbTranscoder.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
@@ -103,10 +106,24 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   }
 
   if (effectiveForceAac) {
+    const remuxStartedAt = Date.now();
     try {
       const remuxedBuf = await remuxDvbTsToAac(targetUrl, referer, true);
       if (req.destroyed || res.writableEnded) return;
       if (!remuxedBuf || remuxedBuf.length < 564 || remuxedBuf[0] !== 0x47) {
+        const target = sanitizeUrlForDiagnosticLog(targetUrl);
+        logger.warn(
+          {
+            reqId,
+            host: target.host,
+            path: target.path,
+            reason: 'dvb_aac_remux_empty',
+            elapsedMs: Date.now() - remuxStartedAt,
+          },
+          'ts_proxy_remux_failed'
+        );
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('X-Riffan-Failure-Reason', 'dvb_aac_remux_empty');
         res.status(424).end();
         return;
       }
@@ -132,8 +149,16 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.setHeader('Content-Length', String(remuxedBuf.length));
       res.end(remuxedBuf);
       return;
-    } catch {
+    } catch (remuxErr) {
       if (req.destroyed || res.writableEnded) return;
+      const target = sanitizeUrlForDiagnosticLog(targetUrl);
+      const reason = classifyStreamErrorReason(remuxErr);
+      logger.warn(
+        { reqId, host: target.host, path: target.path, reason, elapsedMs: Date.now() - remuxStartedAt },
+        'ts_proxy_remux_failed'
+      );
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('X-Riffan-Failure-Reason', reason);
       res.status(424).end();
       return;
     }
@@ -178,8 +203,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     headers['Range'] = req.headers.range;
   }
 
+  const startedAt = Date.now();
   const hdrCtrl = new AbortController();
-  const hdrTimer = setTimeout(() => hdrCtrl.abort(), 6500);
+  const hdrTimer = setTimeout(() => hdrCtrl.abort(), 10_000);
   req.on('close', () => {
     if (!res.writableEnded) hdrCtrl.abort();
   });
@@ -196,7 +222,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     let upstream = await streamingFetch(targetUrl, {
       headers,
       signal: hdrCtrl.signal,
-      timeoutMs: 6500,
+      timeoutMs: 10_000,
     });
     if (
       (upstream.status === 400 ||
@@ -452,6 +478,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     clearTimeout(hdrTimer);
     if (req.destroyed || res.writableEnded) return;
     const errMsg = err instanceof Error ? err.message : String(err);
+    const upstreamStatusMatch = errMsg.match(/^TS upstream (\d{3})$/);
+    const upstreamStatus = upstreamStatusMatch ? Number.parseInt(upstreamStatusMatch[1], 10) : 0;
+    const primaryReason = classifyStreamErrorReason(err, upstreamStatus || undefined);
     if (!errMsg.startsWith('TS upstream ') && !errMsg.includes('Use fast curl')) {
       markHostNeedsCurlFallback(targetUrl);
     }
@@ -461,18 +490,40 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
     if (!rangeMatch) {
       await new Promise<void>((resolve) => {
-        const args = ['-4', '-sS', '-L', '-k', '--connect-timeout', '4', '--max-time', '22'];
+        const args = ['-4', '-sS', '-L', '-k', '--connect-timeout', '5', '--max-time', '24'];
         for (const [k, v] of Object.entries(headers)) {
           if (v) args.push('-H', `${k}: ${v}`);
         }
         args.push(targetUrl);
-        const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+        const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'] });
         let headerFlushed = false;
         const headChunks: Buffer[] = [];
         let headLen = 0;
+        let curlStderr = '';
+        child.stderr.on('data', (chunk: Buffer) => {
+          curlStderr = (curlStderr + chunk.toString('utf8')).slice(-240);
+        });
 
-        const finishEarly = (statusCode: number) => {
-          if (!res.headersSent) res.status(statusCode);
+        const finishEarly = (statusCode: number, failReason: string) => {
+          const target = sanitizeUrlForDiagnosticLog(targetUrl);
+          logger.warn(
+            {
+              reqId,
+              host: target.host,
+              path: target.path,
+              upstreamStatus,
+              reason: failReason,
+              primaryReason,
+              curlStderr: curlStderr.trim() || undefined,
+              elapsedMs: Date.now() - startedAt,
+            },
+            'ts_proxy_curl_failed'
+          );
+          if (!res.headersSent) {
+            applyProxyCorsHeaders(res, reqId);
+            res.setHeader('X-Riffan-Failure-Reason', failReason);
+            res.status(statusCode);
+          }
           if (!res.writableEnded) res.end();
           try {
             child.kill('SIGKILL');
@@ -488,11 +539,11 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           const headBuf = Buffer.concat(headChunks);
           headChunks.length = 0;
           if (headBuf.length === 0) {
-            return finishEarly(424);
+            return finishEarly(424, primaryReason || 'curl_empty_body');
           }
           const headProbe = headBuf.subarray(0, Math.min(headBuf.length, 64)).toString('utf8').trimStart();
           if (/^(<!doctype|<html\b|<head\b|<body\b)/i.test(headProbe)) {
-            return finishEarly(424);
+            return finishEarly(424, 'invalid_segment_html');
           }
           const boxType = headBuf.length >= 8 ? headBuf.subarray(4, 8).toString('ascii') : '';
           const isFmp4 =
@@ -556,7 +607,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         });
 
         child.on('error', () => {
-          finishEarly(424);
+          finishEarly(424, 'curl_spawn_error');
         });
       });
       return;
@@ -566,11 +617,39 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const buf = await curlGetBuffer(targetUrl, headers, 18);
       if (req.destroyed || res.writableEnded) return;
       if (!buf || buf.length === 0) {
+        const target = sanitizeUrlForDiagnosticLog(targetUrl);
+        logger.warn(
+          {
+            reqId,
+            host: target.host,
+            path: target.path,
+            upstreamStatus,
+            reason: primaryReason || 'curl_empty_body',
+            elapsedMs: Date.now() - startedAt,
+          },
+          'ts_proxy_upstream_failed'
+        );
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('X-Riffan-Failure-Reason', primaryReason || 'curl_empty_body');
         res.status(424).end();
         return;
       }
       const headProbe = buf.subarray(0, Math.min(buf.length, 64)).toString('utf8').trimStart();
       if (/^(<!doctype|<html\b|<head\b|<body\b)/i.test(headProbe)) {
+        const target = sanitizeUrlForDiagnosticLog(targetUrl);
+        logger.warn(
+          {
+            reqId,
+            host: target.host,
+            path: target.path,
+            upstreamStatus,
+            reason: 'invalid_segment_html',
+            elapsedMs: Date.now() - startedAt,
+          },
+          'ts_proxy_upstream_failed'
+        );
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('X-Riffan-Failure-Reason', 'invalid_segment_html');
         res.status(424).end();
         return;
       }

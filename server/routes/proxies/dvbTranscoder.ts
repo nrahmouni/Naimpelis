@@ -3,12 +3,15 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
+import { ENV } from '../../config/env.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
+import { resolveSafePublicOrigin } from '../../utils/ssrfGuard.ts';
 import {
   applyProxyCorsHeaders,
   FFMPEG_BIN,
   getOrCreateRequestId,
+  sanitizeUrlForDiagnosticLog,
 } from './proxyUtils.ts';
 import {
   buildDvbLiveFfmpegArgs,
@@ -302,7 +305,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
       await new Promise((r) => setTimeout(r, 90));
     }
   } else if (isM3u8Input && !probe) {
-    const reachable = await probeDvbUpstreamReachable(cleanUpstream, referer, 1100);
+    const reachable = await probeDvbUpstreamReachable(cleanUpstream, referer, 3200);
     if (!reachable) {
       return null;
     }
@@ -467,12 +470,32 @@ async function startOrReuseLiveDvbCleanHlsSession(
           stderrTail
         );
       if (hadNetworkFailure) {
-        markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 45_000);
-        logger.debug({ key: sessionKey, code }, 'dvb_upstream_unreachable');
+        const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+        markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 25_000);
+        logger.warn(
+          {
+            key: sessionKey,
+            host: target.host,
+            path: target.path,
+            code,
+            stderrTail: stderrTail.slice(-240),
+          },
+          'dvb_upstream_unreachable'
+        );
       } else if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio) {
         logger.info({ key: sessionKey, code }, 'dvb_ffmpeg_audio_header_retry');
       } else {
-        logger.warn({ key: sessionKey, code, stderrTail }, 'dvb_ffmpeg_exited_early');
+        const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+        logger.warn(
+          {
+            key: sessionKey,
+            host: target.host,
+            path: target.path,
+            code,
+            stderrTail: stderrTail.slice(-240),
+          },
+          'dvb_ffmpeg_exited_early'
+        );
       }
     }
     session.dead = true;
@@ -483,7 +506,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
   });
 
   session.readyPromise = new Promise<boolean>((resolve) => {
-    const deadline = Date.now() + (isXtreamLive ? 9_500 : 10_500);
+    const deadline = Date.now() + 11_500;
     let inTick = false;
     const poll = setInterval(async () => {
       if (session.dead) {
@@ -493,6 +516,18 @@ async function startOrReuseLiveDvbCleanHlsSession(
       }
       if (Date.now() > deadline) {
         clearInterval(poll);
+        const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+        logger.warn(
+          {
+            key: sessionKey,
+            host: target.host,
+            path: target.path,
+            elapsedMs: Date.now() - session.startedAt,
+            reason: 'ffmpeg_startup_timeout',
+            stderrTail: stderrTail.slice(-240),
+          },
+          'dvb_session_start_failed'
+        );
         destroyLiveDvbSession(sessionKey);
         resolve(false);
         return;
@@ -639,13 +674,16 @@ export const handleDvbLive = async (
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     if (req.query.abs === '1') {
-      const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
-        .split(',')[0]
-        .trim();
-      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-        .split(',')[0]
-        .trim();
-      const origin = host ? `${proto}://${host}` : '';
+      const origin = resolveSafePublicOrigin(
+        {
+          queryOrigin: String(req.query.origin || ''),
+          forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
+          forwardedHost: String(req.headers['x-forwarded-host'] || ''),
+          hostHeader: String(req.get('host') || ''),
+          protocol: req.protocol,
+        },
+        ENV.publicDomain || undefined
+      );
       const absPlaylist = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, origin);
       if (absPlaylist) {
         if (req.method === 'HEAD') {

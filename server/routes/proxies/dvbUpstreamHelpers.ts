@@ -2,8 +2,10 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getPreferredUpstreamUa } from '../../extractors/httpHelpers.ts';
+import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { classifyStreamErrorReason, sanitizeUrlForDiagnosticLog } from './proxyUtils.ts';
 
 export interface RollingDvbSeg {
   seq: number;
@@ -73,9 +75,9 @@ export function isDvbUpstreamCoolingDown(rawUrl: string): boolean {
   return false;
 }
 
-export function markDvbUpstreamDown(rawUrl: string, reason: string, ttlMs = 45_000): void {
+export function markDvbUpstreamDown(rawUrl: string, reason: string, ttlMs = 30_000): void {
   const key = getDvbCooldownKey(rawUrl);
-  const effectiveTtl = isXtreamLiveStreamUrl(rawUrl) ? Math.min(ttlMs, 12_000) : ttlMs;
+  const effectiveTtl = isXtreamLiveStreamUrl(rawUrl) ? Math.min(ttlMs, 12_000) : Math.min(ttlMs, 30_000);
   dvbHostDownCache.set(key, { until: Date.now() + effectiveTtl, reason });
   dvbHostUpCache.delete(key);
 }
@@ -83,7 +85,7 @@ export function markDvbUpstreamDown(rawUrl: string, reason: string, ttlMs = 45_0
 export async function probeDvbUpstreamReachable(
   cleanUpstream: string,
   referer: string,
-  timeoutMs = 2600
+  timeoutMs = 3400
 ): Promise<boolean> {
   const streamKey = getDvbCooldownKey(cleanUpstream);
   if (isDvbUpstreamCoolingDown(cleanUpstream)) return false;
@@ -97,6 +99,7 @@ export async function probeDvbUpstreamReachable(
     headers['Referer'] = referer;
   }
 
+  const startedAt = Date.now();
   try {
     const resp = await streamingFetch(cleanUpstream, {
       method: 'GET',
@@ -120,13 +123,36 @@ export async function probeDvbUpstreamReachable(
       resp.status === 429 ||
       resp.status >= 500
     ) {
-      markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 25_000);
+      const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+      const reason = classifyStreamErrorReason(null, resp.status);
+      logger.warn(
+        {
+          host: target.host,
+          path: target.path,
+          httpStatus: resp.status,
+          reason,
+          elapsedMs: Date.now() - startedAt,
+        },
+        'dvb_upstream_probe_failed'
+      );
+      markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 20_000);
       return false;
     }
     return true;
   } catch (err) {
+    const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+    const reason = classifyStreamErrorReason(err);
     const msg = err instanceof Error ? err.message : String(err);
-    markDvbUpstreamDown(cleanUpstream, msg, 45_000);
+    logger.warn(
+      {
+        host: target.host,
+        path: target.path,
+        reason,
+        elapsedMs: Date.now() - startedAt,
+      },
+      'dvb_upstream_probe_failed'
+    );
+    markDvbUpstreamDown(cleanUpstream, msg, reason === 'timeout' ? 18_000 : 25_000);
     return false;
   }
 }

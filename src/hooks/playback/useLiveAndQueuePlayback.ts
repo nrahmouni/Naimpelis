@@ -17,6 +17,7 @@ import { extractTrackHostKey, mergeCustomTdtTracks } from '../../utils/customTdt
 import { isGoogleTvEnvironment, isTizenTvRuntime } from '../../utils/tvSpatialNav';
 import { isWebOsTvRuntime } from '../../utils/webosRuntime';
 import { rankTdtTracksForTv } from '../../utils/tvTrackPreferences';
+import { toHttpsSafeLiveStreamUrl } from '../../utils/videoPlaybackStateMachine';
 
 interface LiveQueueExtras {
   handlePlayMovie: (
@@ -299,7 +300,11 @@ export function useLiveAndQueuePlayback(
         /^\/api\/(?:providers\/live|iptv\/live|dvb-live)\//i.test(directUrlCandidate);
 
       if (isDirectIptvSignal && directUrlCandidate) {
-        const nextBackup = orderedCandidates
+        const safeDirectUrl = toHttpsSafeLiveStreamUrl(
+          directUrlCandidate,
+          (directCandidate as { referer?: string }).referer
+        );
+        const nextBackupRaw = orderedCandidates
           .slice(1)
           .map((item) => item.ch.resolvedStreamUrl || item.ch.sourceUrl)
           .find(
@@ -308,11 +313,12 @@ export function useLiveAndQueuePlayback(
               u !== directUrlCandidate &&
               isInstantDirectTdtStream(u, 'tdt_hls')
           );
+        const safeBackupUrl = nextBackupRaw ? toHttpsSafeLiveStreamUrl(nextBackupRaw) : null;
         data = {
           success: true,
-          streamUrl: directUrlCandidate,
-          backupStreamUrl: nextBackup || null,
-          mode: /\.(mp4|mkv|webm)(\?|$)/i.test(directUrlCandidate) ? 'direct' : 'hls',
+          streamUrl: safeDirectUrl,
+          backupStreamUrl: safeBackupUrl,
+          mode: /\.(mp4|mkv|webm)(\?|$)/i.test(safeDirectUrl) ? 'direct' : 'hls',
         };
         resOk = true;
       } else {
@@ -608,7 +614,11 @@ export function useLiveAndQueuePlayback(
 
       if (canZapOptimistically) {
         const cachedClient = getCachedClientExtract(resolvedSigResolver, resolvedSignal.sourceUrl);
-        const optimisticUrl = cachedClient?.streamUrl || resolvedSignal.sourceUrl;
+        const rawOptimisticUrl = cachedClient?.streamUrl || resolvedSignal.sourceUrl;
+        const optimisticUrl = toHttpsSafeLiveStreamUrl(
+          rawOptimisticUrl,
+          (resolvedSignal as { referer?: string }).referer
+        );
         const optimisticTracks: StreamTrack[] = effectiveTdtCh.channels.map((sig, idx) => ({
           id: sig.id,
           label: `${effectiveTdtCh.name} · ${sig.label}`,

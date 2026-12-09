@@ -35,10 +35,11 @@ import {
 import {
   normalizeAndValidateVideoSource,
   resolvePlaybackModeFromTrack,
+  toHttpsSafeLiveStreamUrl,
 } from '../../utils/videoPlaybackStateMachine';
 
 const failedRuntimeUrlsByStream = new Map<string, Map<string, number>>();
-const LIVE_TRACK_FAILURE_COOLDOWN_MS = 45_000;
+const LIVE_TRACK_FAILURE_COOLDOWN_MS = 30_000;
 
 interface TrackQueueDeps {
   handlePlayYouTubeVideo: (item: YouTubeSearchItem) => void;
@@ -153,13 +154,16 @@ export function createTrackAndQueuePlaybackHandlers(
         nextMode
       );
       if (urlCheck.valid && urlCheck.normalizedUrl) {
-        const chosenTrackUrl = urlCheck.normalizedUrl;
+        const chosenTrackUrl =
+          videoState.isLive && nextMode === 'hls'
+            ? toHttpsSafeLiveStreamUrl(urlCheck.normalizedUrl)
+            : urlCheck.normalizedUrl;
         const { reqSeq, signal } = beginMediaExtraction();
         const isAutoFailover = Boolean(selectOpts?.isAutoFailover);
         const shouldProbeLivePlaylist =
           isAutoFailover &&
           videoState.isLive &&
-          /^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(chosenTrackUrl);
+          /^\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy)\b/i.test(chosenTrackUrl);
 
         if (shouldProbeLivePlaylist) {
           showLanguageNotice({
@@ -171,7 +175,7 @@ export function createTrackAndQueuePlaybackHandlers(
           let probeStatus = 0;
           try {
             const timeoutCtrl = new AbortController();
-            const timer = setTimeout(() => timeoutCtrl.abort(), 5_500);
+            const timer = setTimeout(() => timeoutCtrl.abort(), 9_000);
             signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
             try {
               const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
@@ -412,11 +416,13 @@ export function createTrackAndQueuePlaybackHandlers(
       if (isGoogleTvEnvironment()) {
         recordTvTrackFailure(videoState.title, currentRawUrl, reason);
       }
-      // Never mark all same-origin /api/providers/live/ tracks as dead when only one specific provider stream ID fails
+      // Never mark all same-origin /api/... proxy routes as dead, and skip host-wide poisoning on transient startup timeouts
       const isLocalProxyRoute =
         currentRawUrl.startsWith('/') ||
-        /\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|dvb-live)\//i.test(currentRawUrl);
-      const deadHostKey = isLocalProxyRoute ? '' : extractTrackHostKey(currentRawUrl);
+        /\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|dvb-live)\b/i.test(currentRawUrl);
+      const isTransientStartupTimeout = reason === 'manifest_startup_timeout';
+      const deadHostKey =
+        isLocalProxyRoute || isTransientStartupTimeout ? '' : extractTrackHostKey(currentRawUrl);
       if (deadHostKey) {
         for (const tr of videoState.tracks) {
           const normTrackUrl = normalizeFailureTrackUrl(tr.sourceUrl);

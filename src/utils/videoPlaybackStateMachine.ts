@@ -788,6 +788,50 @@ export function normalizeAndValidateVideoSource(
   return { valid: false, normalizedUrl: '', reason: 'malformed_url' };
 }
 
+const VERIFIED_CORS_PUBLIC_CDN_RE =
+  /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i;
+
+export function isVerifiedCorsPublicCdnUrl(rawUrl: string): boolean {
+  return VERIFIED_CORS_PUBLIC_CDN_RE.test(String(rawUrl || '').trim());
+}
+
+/**
+ * Ensures live HLS/TS URLs played on HTTPS origins (such as https://riffantv.duckdns.org)
+ * never trigger browser Mixed Content (http://) or third-party CORS failures.
+ * Same-origin /api/... routes and verified CORS HTTPS CDNs pass through unchanged;
+ * all other external http(s):// stream URLs are routed through same-origin /api/hls-proxy or /api/ts-proxy.
+ */
+export function toHttpsSafeLiveStreamUrl(rawUrl: string, referer?: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') || trimmed.startsWith('blob:')) {
+    return trimmed;
+  }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (isVerifiedCorsPublicCdnUrl(trimmed)) {
+    return trimmed;
+  }
+  const isDirectVideoFile = /\.(?:mp4|mkv|webm)(?:\?|$)/i.test(trimmed);
+  if (isDirectVideoFile) {
+    if (/^http:\/\//i.test(trimmed)) {
+      const refParam =
+        referer && /^https?:\/\//i.test(referer)
+          ? `&referer=${encodeURIComponent(referer)}`
+          : '';
+      return `/api/ts-proxy/video.mp4?url=${encodeURIComponent(trimmed)}${refParam}`;
+    }
+    return trimmed;
+  }
+  const refParam =
+    referer && /^https?:\/\//i.test(referer)
+      ? `&referer=${encodeURIComponent(referer)}`
+      : '';
+  const aacParam = trimmed.includes('90.163.85.113:8093') ? '&aac=1' : '';
+  return `/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(trimmed)}${refParam}${aacParam}`;
+}
+
 export function computeRetryBackoffMs(
   attempt: number,
   baseMs = 600,

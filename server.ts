@@ -157,7 +157,7 @@ function getPublicOrigin(req: express.Request): string {
 // ============================================================================
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+app.set('trust proxy', true);
 app.set('etag', 'strong');
 const httpServer = createServer(app);
 httpServer.keepAliveTimeout = 65_000;
