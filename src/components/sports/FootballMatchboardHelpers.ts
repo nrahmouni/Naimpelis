@@ -95,7 +95,7 @@ export function isBarcaOrRealMadridMatch(homeTeam: string, awayTeam: string): bo
   if (/\b(guayaquil|ecuador|barcelona sc|barca atletic|barcelona b|castilla|real madrid [bc])\b/.test(hay)) {
     return false;
   }
-  return /\b(fc barcelona|f\.?c\.? barcelona|barcelona|barca|real madrid)\b/.test(hay);
+  return /\b(fc barcelona|f\.?c\.? barcelona|barcelona|barca|real madrid|r\.?\s*madrid)\b/.test(hay);
 }
 
 export function isAtleticoMadridMatch(homeTeam: string, awayTeam: string): boolean {

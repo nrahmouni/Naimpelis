@@ -20,6 +20,7 @@ import {
   findGnulaHdUrlByTitle,
 } from '../../extractors/gnulaHdExtractor.ts';
 import { sniffStreamWithHeadless } from '../../extractors/sportsExtractor.ts';
+import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiProviderService.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -159,6 +160,17 @@ export async function resolveOrderedCandidateTracks(opts: {
 
     if (candidate.resolvedStreamUrl) {
       const u = candidate.resolvedStreamUrl;
+      if (
+        process.env.NODE_ENV !== 'test' &&
+        !process.env.VITEST &&
+        /^\/api\/providers\/(?:vod|series-stream)\//i.test(u)
+      ) {
+        const alive = await withExtractTimeout(probeProviderStreamAlive(u), 2400, false);
+        if (!alive) {
+          deadTrackIndices.add(idx);
+          return null;
+        }
+      }
       return {
         idx,
         streamUrl: u,
@@ -252,12 +264,42 @@ export async function resolveOrderedCandidateTracks(opts: {
 
   if (!primaryStreamUrl) return null;
 
-  const validTracks = orderedTracks.filter(
-    (tr, idx) =>
-      !deadTrackIndices.has(idx) &&
-      tr.resolverType !== 'web_embed' &&
-      tr.resolverType !== 'bingetrix_en'
-  );
+  const verifiedIdxSet = new Set<number>();
+  for (let i = 0; i < orderedTracks.length; i++) {
+    const tr = orderedTracks[i];
+    if (
+      tr.resolvedStreamUrl &&
+      !/^\/api\/providers\/(?:vod|series-stream)\//i.test(tr.resolvedStreamUrl)
+    ) {
+      verifiedIdxSet.add(i);
+    } else if (resolvedTrack && tr.id === resolvedTrack.id) {
+      verifiedIdxSet.add(i);
+    }
+  }
+
+  const validTracks = orderedTracks
+    .map((tr, idx) => ({ tr, idx }))
+    .filter(
+      ({ tr, idx }) =>
+        !deadTrackIndices.has(idx) &&
+        tr.resolverType !== 'web_embed' &&
+        tr.resolverType !== 'bingetrix_en'
+    )
+    .sort((a, b) => {
+      if (resolvedTrack) {
+        if (a.tr.id === resolvedTrack.id && b.tr.id !== resolvedTrack.id) return -1;
+        if (b.tr.id === resolvedTrack.id && a.tr.id !== resolvedTrack.id) return 1;
+      }
+      const aUnprobedProv =
+        !verifiedIdxSet.has(a.idx) &&
+        /^\/api\/providers\/(?:vod|series-stream)\//i.test(a.tr.resolvedStreamUrl || a.tr.sourceUrl || '');
+      const bUnprobedProv =
+        !verifiedIdxSet.has(b.idx) &&
+        /^\/api\/providers\/(?:vod|series-stream)\//i.test(b.tr.resolvedStreamUrl || b.tr.sourceUrl || '');
+      if (aUnprobedProv !== bUnprobedProv) return aUnprobedProv ? 1 : -1;
+      return a.idx - b.idx;
+    })
+    .map(({ tr }) => tr);
 
   return {
     primaryStreamUrl,

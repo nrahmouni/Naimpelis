@@ -1,5 +1,6 @@
 import { LruTtlCache } from '../utils/lruCache.ts';
 import {
+  areTitlesStrictlyEqual,
   CHROME_UA,
   decodeBasicHtmlEntities,
   fetchTextWithCurlFallback,
@@ -221,7 +222,13 @@ async function resolveSeriesMetroEpisodeForMirror(
     let m: RegExpExecArray | null;
     while ((m = re.exec(sHtml)) !== null) {
       const s = m[1];
-      if (s && !directSlugs.includes(s) && !candidateSlugs.includes(s)) {
+      if (!s || directSlugs.includes(s) || candidateSlugs.includes(s)) continue;
+      const slugWords = s.replace(/-\d+$/, '').replace(/-/g, ' ').trim();
+      const cleanHints = titleHints
+        .map((h) => String(h || '').replace(/\s*\([^)]*\)/g, '').trim())
+        .filter((h) => h.length >= 2);
+      const matchesHint = areTitlesStrictlyEqual(slugWords, cleanHints);
+      if (matchesHint) {
         candidateSlugs.push(s);
       }
     }

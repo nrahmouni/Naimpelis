@@ -278,8 +278,35 @@ export function registerStreamExtractRoute(
         }),
       ]);
       if (finalOutcome.ok) {
+        logger.info(
+          {
+            tmdbId: tmdbIdParam || undefined,
+            mediaType: mediaTypeParam,
+            title: titleHint || undefined,
+            season: seasonParam || undefined,
+            episode: episodeParam || undefined,
+            mode: finalOutcome.payload.mode,
+            resolvedLang: finalOutcome.payload.resolvedLang,
+            streamUrl: finalOutcome.payload.streamUrl?.slice(0, 140),
+            trackCount: finalOutcome.payload.tracks?.length || 0,
+          },
+          'extract_stream_completed'
+        );
         return res.json(formatResp(req, finalOutcome.payload));
       }
+      logger.warn(
+        {
+          status: finalOutcome.status,
+          tmdbId: tmdbIdParam || undefined,
+          mediaType: mediaTypeParam,
+          title: titleHint || undefined,
+          season: seasonParam || undefined,
+          episode: episodeParam || undefined,
+          rawUrl: rawInput ? rawInput.slice(0, 120) : undefined,
+          error: (finalOutcome.body as { error?: string })?.error,
+        },
+        'extract_stream_failed'
+      );
       return res.status(finalOutcome.status).json(finalOutcome.body);
     } finally {
       if (deadlineTimer) clearTimeout(deadlineTimer);

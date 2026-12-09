@@ -310,7 +310,13 @@ export function inferProviderTrackLang(categoryName: string, itemName: string): 
   if (/\b(?:pt|portugal|portugues|português|brasil|brazil|sport\s*tv|eleven\s*pt|mega\s*pix)\b|(?:^|[\s|\[])(?:pt|br)(?:[\s|:\-\]])/i.test(hay) && !hasExplicitSpanish) {
     return 'PT';
   }
-  if (/\b(?:ar|arab|arabic|arabe|árabe|mena|maroc|maghreb|mbc|shahid|ssc|algeria)\b|(?:^|[\s|\[])(?:ar|dz)(?:[\s|:\-\]])/i.test(hay) && !hasExplicitSpanish) {
+  if (
+    (/\b(?:ar|arab|arabic|arabe|árabe|mena|maroc|maghreb|mbc|shahid|ssc|algeria)\b|(?:^|[\s|\[])(?:ar|dz)(?:[\s|:\-\]])/i.test(
+      hay
+    ) ||
+      /[\u0600-\u06ff]/.test(hay)) &&
+    !hasExplicitSpanish
+  ) {
     return 'AR';
   }
   if (/\b(?:it|italy|italia|italian|italiano|rai|mediaset|sky\s*sport\s*it|rsi\s*la)\b|(?:^|[\s|\[])it(?:[\s|:\-\]])/i.test(hay) && !hasExplicitSpanish) {

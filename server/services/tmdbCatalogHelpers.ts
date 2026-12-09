@@ -508,6 +508,10 @@ export function extractLocalizedTmdbTitleHints(tmJson: any): string[] {
     ? tmJson.alternative_titles.results
     : [];
   for (const alt of rawAltList) {
+    const altType = String(alt?.type || '').trim();
+    if (/working\s*title|temp(?:orary)?\s*title|fake\s*title|internal/i.test(altType)) {
+      continue;
+    }
     const altTitle = String(alt?.title || alt?.name || '').trim();
     if (!altTitle) continue;
     const countryCode = String(alt?.iso_3166_1 || '').toUpperCase();

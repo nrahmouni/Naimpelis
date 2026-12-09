@@ -69,6 +69,7 @@ import {
   waitForWarmLiveCatalogs,
 } from '../services/providers/xtreamMultiProviderService.ts';
 import { getOrGenerateMatchStats } from '../services/matchStatsService.ts';
+import { fetchFutbolVivoCatalog } from '../services/futbolVivoService.ts';
 
 const championsHubCache = new Map<string, { payload: any; ts: number }>();
 
@@ -327,6 +328,7 @@ async function fetchAndCacheFootballBoard(opts: {
         espnGlobalItems,
         _epgReady,
         _warmLiveReady,
+        _futbolVivoReady,
         ...responses
       ] = await Promise.all([
         isToday
@@ -366,6 +368,12 @@ async function fetchAndCacheFootballBoard(opts: {
           : Promise.resolve([] as any[]),
         ensureEpgScheduleReady(2200),
         waitForWarmLiveCatalogs(2600).catch(() => []),
+        isToday && !process.env.VITEST
+          ? Promise.race([
+              fetchFutbolVivoCatalog().catch(() => null),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
+            ])
+          : Promise.resolve(null),
         ...SOCCER_BOARD_LEAGUES.flatMap((league) =>
           fetchEspnDates.map((espnDate) =>
             fetch(

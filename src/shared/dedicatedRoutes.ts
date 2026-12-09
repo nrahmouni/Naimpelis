@@ -5,6 +5,8 @@
  * Shared across frontend (React router / share actions) and backend (deepLinkResolver / OG SSR).
  */
 
+const DEFAULT_PUBLIC_ORIGIN = 'https://riffantv.duckdns.org';
+
 const CONFIGURED_PUBLIC_BASE_URL =
   typeof import.meta !== 'undefined' &&
   typeof (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_BASE_URL === 'string'
@@ -15,14 +17,14 @@ const CONFIGURED_PUBLIC_BASE_URL =
 
 export const PUBLIC_PRODUCTION_ORIGIN =
   CONFIGURED_PUBLIC_BASE_URL ||
-  (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+  (typeof window !== 'undefined' &&
+  window.location?.origin?.startsWith('http') &&
+  !/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(window.location.host || '')
     ? window.location.origin.replace(/\/+$/, '')
-    : '');
+    : DEFAULT_PUBLIC_ORIGIN);
 export const PUBLIC_PRODUCTION_DOMAIN = PUBLIC_PRODUCTION_ORIGIN
   ? PUBLIC_PRODUCTION_ORIGIN.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
-  : typeof window !== 'undefined' && window.location?.host
-    ? window.location.host
-    : '';
+  : 'riffantv.duckdns.org';
 export const PUBLIC_PRODUCTION_ALT_DOMAIN = PUBLIC_PRODUCTION_DOMAIN;
 
 export function slugify(text: string): string {
@@ -1381,10 +1383,14 @@ export function resolveConfiguredPublicOrigin(): string {
   if (CONFIGURED_PUBLIC_BASE_URL) {
     return CONFIGURED_PUBLIC_BASE_URL;
   }
-  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin?.startsWith('http') &&
+    !/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(window.location.host || '')
+  ) {
     return window.location.origin.replace(/\/+$/, '');
   }
-  return PUBLIC_PRODUCTION_ORIGIN;
+  return PUBLIC_PRODUCTION_ORIGIN || DEFAULT_PUBLIC_ORIGIN;
 }
 
 export function parseTimestampParam(search: string): number | null {

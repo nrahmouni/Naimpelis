@@ -84,6 +84,12 @@ function getSignalHealthBadge(
       badgeClass: 'bg-blue-500/15 border-blue-500/40 text-blue-300',
     };
   }
+  if (url.includes('/api/futbolvivo/live/') || rawLbl.startsWith('futbolvivo')) {
+    return {
+      label: pickLang(lang, { es: 'FutbolVivo · Directo', ca: 'FutbolVivo · Directe', en: 'FutbolVivo · Live' }),
+      badgeClass: 'bg-teal-500/15 border-teal-500/40 text-teal-300',
+    };
+  }
   if (/pig\.footunder|streamxhd|footunder|tilinhd/i.test(url)) {
     return {
       label: pickLang(lang, { es: 'Sat / Web', ca: 'Sat / Web', en: 'Sat / Web' }),

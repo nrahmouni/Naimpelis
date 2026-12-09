@@ -97,13 +97,24 @@ const resolvedProxyScope: 'auto_spanish' | 'all_streaming' | 'off' =
     ? rawProxyScope
     : 'auto_spanish';
 
+const DEFAULT_PUBLIC_DOMAIN = 'riffantv.duckdns.org';
+const DEFAULT_PUBLIC_BASE_URL = `https://${DEFAULT_PUBLIC_DOMAIN}`;
 const resolvedPublicBaseUrl = normalizePublicBaseUrl(
-  String(process.env.PUBLIC_BASE_URL || '')
+  String(
+    process.env.PUBLIC_BASE_URL ||
+      (process.env.NODE_ENV === 'test' ? '' : DEFAULT_PUBLIC_BASE_URL)
+  )
 );
-const resolvedLegacyAppUrl = normalizePublicBaseUrl(String(process.env.APP_URL || ''));
+const resolvedLegacyAppUrl = normalizePublicBaseUrl(
+  String(
+    process.env.APP_URL ||
+      (process.env.NODE_ENV === 'test' ? '' : DEFAULT_PUBLIC_BASE_URL)
+  )
+);
 const resolvedPublicDomain =
   String(process.env.PUBLIC_APP_DOMAIN || '').trim() ||
-  deriveHostFromUrl(resolvedPublicBaseUrl);
+  deriveHostFromUrl(resolvedPublicBaseUrl) ||
+  DEFAULT_PUBLIC_DOMAIN;
 
 const defaultVapidHost = resolvedPublicDomain
   ? resolvedPublicDomain.replace(/:\d+$/, '')

@@ -7,7 +7,7 @@
  */
 import crypto from 'crypto';
 import zlib from 'zlib';
-import type { TrackRecord } from '../extractors/httpHelpers.ts';
+import { curlGetText, type TrackRecord } from '../extractors/httpHelpers.ts';
 import {
   isSafePublicHttpUrl,
   safeFetchFollowingRedirects,
@@ -573,23 +573,53 @@ function buildSignalRecord(params: {
 async function fetchStrmApiJson<T>(path: string, timeoutMs = 4500): Promise<T | null> {
   const sep = path.includes('?') ? '&' : '?';
   const url = `${STRM_API_BASE}/${path}${sep}t=${buildCacheBusterTs()}`;
+  const reqHeaders = {
+    'User-Agent': CHROME_UA,
+    Origin: 'https://futbolvivo.tv',
+    Referer: 'https://futbolvivo.tv/',
+    Accept: '*/*',
+  };
+  let raw = '';
+  let lastStatus = 0;
   try {
     const res = await fetch(url, {
-      headers: {
-        'User-Agent': CHROME_UA,
-        Origin: 'https://futbolvivo.tv',
-        Referer: 'https://futbolvivo.tv/',
-        Accept: '*/*',
-      },
+      headers: reqHeaders,
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return null;
-    const raw = await res.text();
-    if (!raw) return null;
-    return decryptFutbolVivoPayload<T>(raw);
-  } catch {
+    lastStatus = res.status;
+    if (res.ok) {
+      raw = await res.text();
+    }
+  } catch (err) {
+    logger.debug({ path, err: (err as Error)?.message }, 'futbolvivo_api_native_fetch_error');
+  }
+
+  if (!raw) {
+    try {
+      const curlRes = await curlGetText(url, reqHeaders, Math.max(4, Math.ceil(timeoutMs / 1000)));
+      raw = curlRes.text;
+    } catch (curlErr) {
+      logger.warn(
+        { path, httpStatus: lastStatus, err: (curlErr as Error)?.message },
+        'futbolvivo_api_fetch_failed'
+      );
+      return null;
+    }
+  }
+
+  if (!raw || !raw.trim()) {
+    logger.warn({ path, httpStatus: lastStatus }, 'futbolvivo_api_empty_response');
     return null;
   }
+
+  const parsed = decryptFutbolVivoPayload<T>(raw.trim());
+  if (!parsed) {
+    logger.warn(
+      { path, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
+      'futbolvivo_api_decrypt_failed'
+    );
+  }
+  return parsed;
 }
 
 async function fetchKoraMatchChannels(matchId: string): Promise<{

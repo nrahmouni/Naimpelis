@@ -295,6 +295,8 @@ interface OpaqueProxyEntry {
   rawUrl: string;
   referer: string;
   ts: number;
+  providerId?: string;
+  streamId?: string;
 }
 
 const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(2500, 15 * 60 * 1000);
@@ -2827,7 +2829,8 @@ export function rewriteProviderPlaylist(
   baseUrl: string,
   referer: string,
   originPrefix = '',
-  prefetchLiveSegment = false
+  prefetchLiveSegment = false,
+  meta?: { providerId?: string; streamId?: string }
 ): string {
   const lines = manifestText.split(/\r?\n/);
   let nextIsPlaylist = false;
@@ -2848,10 +2851,22 @@ export function rewriteProviderPlaylist(
             const absUri = new URL(uriVal, baseUrl).href;
             const token = createOpaqueToken(absUri);
             if (trimmed.startsWith('#EXT-X-MEDIA') || /\.m3u8(\?|$)/i.test(absUri)) {
-              opaqueSubPlaylistCache.set(token, { rawUrl: absUri, referer, ts: now });
+              opaqueSubPlaylistCache.set(token, {
+                rawUrl: absUri,
+                referer,
+                ts: now,
+                providerId: meta?.providerId,
+                streamId: meta?.streamId,
+              });
               return `URI="${originPrefix}/api/providers/sub/${token}.m3u8${absSuffix}"`;
             }
-            opaqueSegmentCache.set(token, { rawUrl: absUri, referer, ts: now });
+            opaqueSegmentCache.set(token, {
+              rawUrl: absUri,
+              referer,
+              ts: now,
+              providerId: meta?.providerId,
+              streamId: meta?.streamId,
+            });
             return `URI="${originPrefix}/api/providers/seg/${token}.bin"`;
           } catch {
             return _m;
@@ -2871,12 +2886,24 @@ export function rewriteProviderPlaylist(
       const token = createOpaqueToken(absUrl);
       const absSuffix = originPrefix ? '?abs=1' : '';
       if (isPlaylist) {
-        opaqueSubPlaylistCache.set(token, { rawUrl: absUrl, referer, ts: now });
+        opaqueSubPlaylistCache.set(token, {
+          rawUrl: absUrl,
+          referer,
+          ts: now,
+          providerId: meta?.providerId,
+          streamId: meta?.streamId,
+        });
         out.push(`${originPrefix}/api/providers/sub/${token}.m3u8${absSuffix}`);
       } else {
         const extMatch = absUrl.match(/\.(m4s|mp4|aac|ts)(\?|$)/i);
         const ext = extMatch ? extMatch[1].toLowerCase() : 'ts';
-        opaqueSegmentCache.set(token, { rawUrl: absUrl, referer, ts: now });
+        opaqueSegmentCache.set(token, {
+          rawUrl: absUrl,
+          referer,
+          ts: now,
+          providerId: meta?.providerId,
+          streamId: meta?.streamId,
+        });
         writtenSegmentTokens.push({ token, rawUrl: absUrl, referer });
         out.push(`${originPrefix}/api/providers/seg/${token}.${ext}`);
       }
@@ -3196,18 +3223,30 @@ async function fetchProviderPlaylistText(
 
 const activeProviderViewerUntilMap = new Map<string, number>();
 
-export function markProviderViewerActive(providerId: string, ttlMs = 25_000): void {
+export function markProviderViewerActive(providerId: string, ttlMs = 45_000): void {
   const clean = String(providerId || '').trim();
   if (!clean) return;
-  activeProviderViewerUntilMap.set(clean, Date.now() + ttlMs);
+  const expiresAt = Date.now() + ttlMs;
+  activeProviderViewerUntilMap.set(clean, expiresAt);
+  // Also protect sibling mirror providers that share the same Xtream edge accounts (e.g. sult-vo <-> vod-4k, shark-pro <-> octopus-tv)
+  const siblings = SIBLING_PROVIDER_MIRRORS[clean] || [];
+  for (const sib of siblings) {
+    activeProviderViewerUntilMap.set(sib, expiresAt);
+  }
 }
 
 export function isProviderViewerActive(providerId: string): boolean {
   const clean = String(providerId || '').trim();
   if (!clean) return false;
+  const now = Date.now();
   const until = activeProviderViewerUntilMap.get(clean) || 0;
-  if (until > Date.now()) return true;
+  if (until > now) return true;
   if (until > 0) activeProviderViewerUntilMap.delete(clean);
+  const siblings = SIBLING_PROVIDER_MIRRORS[clean] || [];
+  for (const sib of siblings) {
+    const sibUntil = activeProviderViewerUntilMap.get(sib) || 0;
+    if (sibUntil > now) return true;
+  }
   const provider = getDefaultProviderById(clean);
   return provider ? hasActiveDvbSessionForProviderHost(provider.baseUrl) : false;
 }
@@ -3467,7 +3506,7 @@ export async function resolveProviderLiveManifest(
       }
     }
 
-    if (!allowDvbTranscode && !isTestEnv && provider.accounts.length <= 1 && isProviderViewerActive(provider.id)) {
+    if (!allowDvbTranscode && !isTestEnv && isProviderViewerActive(provider.id)) {
       probeSkippedActiveViewerSet.set(streamKey, true);
       return null;
     }
@@ -3510,7 +3549,7 @@ export async function resolveProviderLiveManifest(
           skippedForActiveViewer = true;
           continue;
         }
-        if (targetProvider.accounts.length <= 1 && isProviderViewerActive(targetProvider.id)) {
+        if (isProviderViewerActive(targetProvider.id)) {
           probeSkippedActiveViewerSet.set(streamKey, true);
           return null;
         }
@@ -3581,7 +3620,8 @@ export async function resolveProviderLiveManifest(
           loaded.baseUrl,
           referer,
           originPrefix,
-          allowSegmentPrefetch && !isMasterManifest
+          allowSegmentPrefetch && !isMasterManifest,
+          { providerId: targetProvider.id, streamId: cleanId }
         );
         liveManifestResponseCache.set(cacheKey, rewritten);
         return recordSuccess(rewritten, targetProvider.id);
@@ -3708,6 +3748,9 @@ export async function resolveProviderSubPlaylist(
   const token = String(tokenWithExt || '').replace(/\.m3u8$/i, '').trim();
   const entry = opaqueSubPlaylistCache.get(token);
   if (!entry) return null;
+  if (entry.providerId) {
+    markProviderViewerActive(entry.providerId, 45_000);
+  }
   const startedAt = Date.now();
   const loaded = await fetchProviderPlaylistText(entry.rawUrl, entry.referer, 4500).catch(() => null);
   if (!loaded || !loaded.text) {
@@ -3729,7 +3772,8 @@ export async function resolveProviderSubPlaylist(
     loaded.baseUrl,
     entry.referer,
     originPrefix,
-    false
+    false,
+    { providerId: entry.providerId, streamId: entry.streamId }
   );
 }
 
@@ -3805,6 +3849,9 @@ export async function streamProviderOpaqueSegment(
 
   const entry = opaqueSegmentCache.get(token);
   if (!entry) return false;
+  if (entry.providerId) {
+    markProviderViewerActive(entry.providerId, 45_000);
+  }
 
   await assertSafeProxyUrl(entry.rawUrl);
   const startedAt = Date.now();
@@ -4032,9 +4079,16 @@ export async function streamProviderOpaqueSegment(
     return true;
   }
 
+  if (lastHttpStatus === 403 && entry.providerId && entry.streamId) {
+    // Evict cached manifest so HLS.js's next manifest refresh gets a fresh token immediately
+    liveManifestResponseCache.delete(`${entry.providerId}:${entry.streamId}:`);
+  }
+
   const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
   logger.warn(
     {
+      providerId: entry.providerId,
+      streamId: entry.streamId,
       host: target.host,
       path: target.path,
       httpStatus: lastHttpStatus,
@@ -4322,6 +4376,10 @@ export async function streamProviderVodOrSeries(
         );
       }
     }
+    logger.warn(
+      { reqId, kind, providerId: provider.id, streamId, ext, strategy: 'm3u8', reason: 'm3u8_manifest_unavailable' },
+      'provider_vod_stream_failed'
+    );
     res.status(424).json({ success: false, error: 'Stream no disponible temporalmente' });
     return;
   }
@@ -4550,6 +4608,10 @@ export async function streamProviderVodOrSeries(
     }
 
     if (!res.writableEnded) {
+      logger.warn(
+        { reqId, kind, providerId: provider.id, streamId, ext, strategy, reason: 'ffmpeg_remux_failed' },
+        'provider_vod_stream_failed'
+      );
       res.status(424).json({ success: false, error: 'Stream VOD no disponible temporalmente' });
     }
     return;
@@ -4650,6 +4712,10 @@ export async function streamProviderVodOrSeries(
   }
 
   if (!res.writableEnded) {
+    logger.warn(
+      { reqId, kind, providerId: provider.id, streamId, ext, strategy, reason: 'all_accounts_failed' },
+      'provider_vod_stream_failed'
+    );
     res.status(424).json({ success: false, error: 'Stream no disponible temporalmente' });
   }
 }

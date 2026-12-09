@@ -113,9 +113,9 @@ export async function handleDirectExtractCases(params: {
     return sendOk(megaResult);
   }
 
-  // CASE -1: Internal proxy / Belix / Providers stream URLs must never pass through external host resolvers
+  // CASE -1: Internal proxy / Belix / FutbolVivo / Providers stream URLs must never pass through external host resolvers
   if (
-    /^\/api\/(?:vod-manifest|hls-proxy|belix\/stream|belix\/xtream\/play|providers\/(?:live|vod|series-stream))\//i.test(
+    /^\/api\/(?:vod-manifest|hls-proxy|belix\/stream|belix\/xtream\/play|futbolvivo\/live|providers\/(?:live|vod|series-stream))\//i.test(
       rawInput
     ) ||
     rawInput.startsWith('/api/hls-proxy?')
@@ -590,8 +590,14 @@ export async function handleDirectExtractCases(params: {
     return sendOk(result);
   }
 
-  // CASE 1A: Direct Vidhide / Embed69 track switch
-  if (resolverType === 'vidhide_hls') {
+  // CASE 1A: Direct Vidhide / Embed69 / Byse / Vidara / Fastream / FileLions / StreamWish track switch
+  if (
+    resolverType === 'vidhide_hls' ||
+    (rawInput &&
+      /^https?:\/\/[^/]*(?:byse|bysevepoin|vidaraa?\.|fastream\.|vidhide|smoothpre|earnvids|morencius|filelions|streamwish|hglink|hlswish|wishembed|dood|luluvdo)/i.test(
+        rawInput
+      ))
+  ) {
     const unpacked = await unpackVidhideToHls(rawInput);
     if (!unpacked) {
       return sendErr(404, 'La pista seleccionada no está activa.');
