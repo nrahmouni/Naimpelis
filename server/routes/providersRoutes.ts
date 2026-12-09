@@ -10,7 +10,6 @@ import {
   browseWarmProviderCatalog,
   buildLiteProviderCatalogSnapshot,
   decryptOpaqueArtworkToken,
-  fetchProviderOpaqueSegment,
   fetchProviderSeriesInfo,
   fetchXtreamJsonAction,
   getAllWarmProviderCatalogs,
@@ -21,6 +20,7 @@ import {
   markProviderViewerActive,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
+  streamProviderOpaqueSegment,
   streamProviderVodOrSeries,
   syncProviderCatalog,
 } from '../services/providers/xtreamMultiProviderService.ts';
@@ -418,10 +418,9 @@ export function registerProvidersRoutes(
       return;
     }
     const token = String(req.params.token || '').trim();
-    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
     const startedAt = Date.now();
-    const seg = await fetchProviderOpaqueSegment(token, rangeHeader);
-    if (!seg) {
+    const streamed = await streamProviderOpaqueSegment(req, res, token, reqId);
+    if (!streamed && !res.headersSent) {
       logger.warn(
         { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
         'provider_seg_route_failed'
@@ -429,17 +428,7 @@ export function registerProvidersRoutes(
       applyProxyCorsHeaders(res, reqId);
       res.setHeader('X-Riffan-Failure-Reason', 'provider_seg_unavailable');
       res.status(424).end();
-      return;
     }
-    applyProxyCorsHeaders(res, reqId);
-    res.setHeader('Content-Type', seg.contentType);
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (rangeHeader && seg.status === 200 && req.headers.range) {
-      // keep consistent headers for Safari/WebKit segment probes
-      res.setHeader('Content-Length', String(seg.buffer.length));
-    }
-    res.setHeader('Cache-Control', 'public, max-age=120');
-    res.status(seg.status).send(seg.buffer);
   });
 
   app.all('/api/providers/vod/:providerId/:streamIdExt', async (req, res) => {

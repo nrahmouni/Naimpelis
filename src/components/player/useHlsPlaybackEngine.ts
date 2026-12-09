@@ -480,8 +480,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         : netProfile.maxMaxBufferLength;
       const hls = new Hls({
         enableWorker: !isTvClient,
+        progressive: true,
         lowLatencyMode: useLowLatency && !isDvbLiveUrl,
-        startFragPrefetch: isTvClient ? false : netProfile.allowPrefetch,
+        startFragPrefetch: videoState.isLive || isTvClient ? false : netProfile.allowPrefetch,
         capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
         liveSyncDurationCount: isDvbLiveUrl
@@ -524,7 +525,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         levelLoadingTimeOut: 14_000,
         levelLoadingMaxRetry: 5,
         levelLoadingRetryDelay: 250,
-        fragLoadingTimeOut: 18_000,
+        fragLoadingTimeOut: videoState.isLive ? 28_000 : 18_000,
         fragLoadingMaxRetry: 6,
         fragLoadingRetryDelay: 250,
       });
@@ -563,7 +564,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             );
           }
         }
-      }, videoState.isLive ? 13_500 : 11_000);
+      }, videoState.isLive ? 19_000 : 11_000);
       const clearPreManifestTimer = () => {
         if (preManifestTimer) {
           clearTimeout(preManifestTimer);

@@ -14133,7 +14133,7 @@ var opaqueSegmentCache2 = new LruTtlCache(8e3, 8 * 60 * 1e3);
 var liveManifestResponseCache = new LruTtlCache(400, 5500);
 var inFlightLiveManifestMap = /* @__PURE__ */ new Map();
 var providerLiveProtoPreference = /* @__PURE__ */ new Map();
-var prefetchedProviderSegmentCache = new LruTtlCache(36, 9e3);
+var prefetchedProviderSegmentCache = new LruTtlCache(18, 25e3);
 var inFlightProviderSegmentPrefetch = /* @__PURE__ */ new Map();
 function markAccountCooldown(providerId, account, durationMs = ACCOUNT_COOLDOWN_MS) {
   const key = buildAccountMetaKey(providerId, account);
@@ -16122,14 +16122,15 @@ function detectMpegTsStreamTypes(buf) {
   }
   return Array.from(types);
 }
-async function remuxMpegTsBufferToAacIfNeeded(rawBuf) {
+function needsMpegTsAudioRemux(rawBuf) {
   const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (isTestEnv || !rawBuf || rawBuf.length < 376) return rawBuf;
+  if (isTestEnv || !rawBuf || rawBuf.length < 376) return false;
   const types = detectMpegTsStreamTypes(rawBuf);
-  if (types.length === 0) return rawBuf;
-  const hasH264 = types.includes(27);
-  const hasAdtsAac = types.includes(15);
-  if (!hasH264 || hasAdtsAac) return rawBuf;
+  if (types.length === 0) return false;
+  return types.includes(27) && !types.includes(15);
+}
+async function remuxMpegTsBufferToAacIfNeeded(rawBuf) {
+  if (!needsMpegTsAudioRemux(rawBuf)) return rawBuf;
   return await new Promise((resolve) => {
     const ff = spawn5(FFMPEG_BIN, [
       "-hide_banner",
@@ -16362,7 +16363,6 @@ var SIBLING_PROVIDER_MIRRORS = {
   "vod-4k": ["sult-vo"],
   "sult-vo": ["vod-4k"]
 };
-var STRICT_SINGLE_SLOT_PROVIDERS = /* @__PURE__ */ new Set(["octopus-tv", "shark-pro", "24tv"]);
 async function resolveProviderLiveManifest(providerId, streamId, originPrefix = "", options) {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
@@ -16418,7 +16418,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       );
     };
     const candidates = [];
-    const maxPrimaryAccounts = !allowDvbTranscode ? Math.min(2, provider.accounts.length) : provider.accounts.length;
+    const maxPrimaryAccounts = Math.min(2, provider.accounts.length);
     for (const entry of getRotatedAccountOrder(provider).slice(0, maxPrimaryAccounts)) {
       candidates.push({
         targetProvider: provider,
@@ -16430,10 +16430,11 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     if (allowDvbTranscode && !isTestEnv) {
       const siblingIds = SIBLING_PROVIDER_MIRRORS[provider.id] || [];
       for (const sibId of siblingIds) {
+        if (candidates.length >= 3) break;
         if (isProviderCircuitOpen(sibId) || isProviderCircuitOpen(`${sibId}:live`)) continue;
         const sibProv = getDefaultProviderById(sibId);
         if (!sibProv) continue;
-        for (const entry of getRotatedAccountOrder(sibProv).slice(0, 2)) {
+        for (const entry of getRotatedAccountOrder(sibProv).slice(0, 1)) {
           const duplicateCred = candidates.some(
             (c) => c.targetProvider.baseUrl === sibProv.baseUrl && c.account.username === entry.account.username
           );
@@ -16448,9 +16449,12 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         }
       }
     }
+    if (!allowDvbTranscode && !isTestEnv && provider.accounts.length <= 1 && isProviderViewerActive(provider.id)) {
+      probeSkippedActiveViewerSet.set(streamKey, true);
+      return null;
+    }
     let skippedForActiveViewer = false;
     let sawConfirmedOfflineStatus = false;
-    let sawRejectedAuthOnly = false;
     let sawGlobalProvider512 = false;
     let lastHttpStatus = 0;
     let lastFailureReason = "upstream_unavailable";
@@ -16490,7 +16494,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         }
       }
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-      const allowSegmentPrefetch = !isTestEnv && targetProvider.accounts.length > 1 && !STRICT_SINGLE_SLOT_PROVIDERS.has(targetProvider.id);
+      const allowSegmentPrefetch = false;
       if (forceTranscode && allowDvbTranscode && !isTestEnv) {
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer).catch(() => null);
         if (dvbPath) {
@@ -16537,7 +16541,6 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       }
       if (loaded?.status === 512 || loaded?.status === 451 || loaded?.status === 458) {
         sawGlobalProvider512 = true;
-        sawRejectedAuthOnly = true;
         applyRejectedCooldown(targetProvider, account, loaded.status);
         if (!isTestEnv && !isSiblingMirror) {
           recordProviderOutcome(
@@ -16563,7 +16566,6 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         continue;
       }
       if (loaded?.rejectedAuth) {
-        sawRejectedAuthOnly = true;
         applyRejectedCooldown(targetProvider, account, loaded.status);
         continue;
       }
@@ -16641,28 +16643,305 @@ async function resolveProviderSubPlaylist(tokenWithExt, originPrefix = "") {
     );
     return null;
   }
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   return rewriteProviderPlaylist(
     loaded.text,
     loaded.baseUrl,
     entry.referer,
     originPrefix,
-    !isTestEnv && !loaded.text.includes("#EXT-X-STREAM-INF")
+    false
   );
+}
+function buildProviderSegmentHeaders(rawUrl, referer, rangeHeader, flipReferer = false) {
+  let isRawIpHost = false;
+  try {
+    const parsed = new URL(rawUrl);
+    isRawIpHost = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname);
+  } catch {
+    isRawIpHost = false;
+  }
+  const sendReferer = flipReferer ? isRawIpHost : !isRawIpHost;
+  const headers = {
+    "User-Agent": "IPTVSmartersPlayer",
+    Accept: "*/*"
+  };
+  if (sendReferer && referer) {
+    headers["Referer"] = referer;
+  }
+  if (rangeHeader) {
+    headers["Range"] = rangeHeader;
+  }
+  return headers;
+}
+function waitForExpressDrain(res, signal) {
+  return new Promise((resolve) => {
+    if (signal.aborted || res.destroyed || res.writableEnded) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      res.off("drain", done);
+      res.off("close", done);
+      res.off("error", done);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    res.once("drain", done);
+    res.once("close", done);
+    res.once("error", done);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+async function streamProviderOpaqueSegment(req, res, tokenWithExt, reqId) {
+  const token = String(tokenWithExt || "").replace(/\.[a-z0-9]+$/i, "").trim();
+  const rangeHeader = typeof req.headers.range === "string" ? req.headers.range : void 0;
+  if (!rangeHeader) {
+    const cachedSeg = prefetchedProviderSegmentCache.get(token);
+    if (cachedSeg) {
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader("Content-Type", cachedSeg.contentType);
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Content-Length", String(cachedSeg.buffer.length));
+      res.setHeader("Cache-Control", "public, max-age=120");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.status(cachedSeg.status).send(cachedSeg.buffer);
+      return true;
+    }
+  }
+  const entry = opaqueSegmentCache2.get(token);
+  if (!entry) return false;
+  await assertSafeProxyUrl(entry.rawUrl);
+  const startedAt = Date.now();
+  const connectTimeoutMs = 1e4;
+  const idleStallMs = 12e3;
+  const maxTotalMs = 38e3;
+  const HEAD_PROBE_BYTES = 65536;
+  const MAX_CACHEABLE_BYTES = 16 * 1024 * 1024;
+  const controller = new AbortController();
+  let stallReason = null;
+  let idleTimer = null;
+  const totalTimer = setTimeout(() => {
+    stallReason = "timeout";
+    controller.abort();
+  }, maxTotalMs);
+  const resetIdleTimer = (ms) => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      stallReason = "timeout";
+      controller.abort();
+    }, ms);
+  };
+  let clientClosed = false;
+  const onClientClose = () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      controller.abort();
+    }
+  };
+  res.once("close", onClientClose);
+  let lastHttpStatus = 0;
+  let lastReason = "segment_fetch_failed";
+  let bytesReceived = 0;
+  let headersSent = false;
+  try {
+    resetIdleTimer(connectTimeoutMs);
+    let upstreamRes = await streamingFetch(entry.rawUrl, {
+      headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, false),
+      timeoutMs: connectTimeoutMs,
+      signal: controller.signal
+    });
+    if (upstreamRes.status === 403 && !controller.signal.aborted) {
+      void upstreamRes.body?.cancel().catch(() => {
+      });
+      resetIdleTimer(connectTimeoutMs);
+      upstreamRes = await streamingFetch(entry.rawUrl, {
+        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, true),
+        timeoutMs: connectTimeoutMs,
+        signal: controller.signal
+      });
+    }
+    lastHttpStatus = upstreamRes.status;
+    if (!upstreamRes.ok && upstreamRes.status !== 206) {
+      lastReason = classifyStreamErrorReason(null, upstreamRes.status);
+      void upstreamRes.body?.cancel().catch(() => {
+      });
+    } else if (upstreamRes.body) {
+      const contentType = upstreamRes.headers.get("content-type") || "video/mp2t";
+      const upstreamContentLength = upstreamRes.headers.get("content-length");
+      const upstreamContentRange = upstreamRes.headers.get("content-range");
+      const reader = upstreamRes.body.getReader();
+      try {
+        const headChunks = [];
+        let headBytes = 0;
+        let streamDone = false;
+        while (headBytes < HEAD_PROBE_BYTES) {
+          resetIdleTimer(idleStallMs);
+          const { done, value } = await reader.read();
+          if (done || !value) {
+            streamDone = true;
+            break;
+          }
+          const piece = Buffer.from(value);
+          if (piece.length > 0) {
+            headChunks.push(piece);
+            headBytes += piece.length;
+            bytesReceived += piece.length;
+          }
+        }
+        const headBuf = headChunks.length === 1 ? headChunks[0] : Buffer.concat(headChunks, headBytes);
+        if (headBuf.length === 0) {
+          lastReason = "empty_segment_body";
+        } else {
+          const needsRemux = !rangeHeader && needsMpegTsAudioRemux(headBuf);
+          if (!needsRemux) {
+            applyProxyCorsHeaders(res, reqId);
+            res.setHeader("Content-Type", contentType);
+            res.setHeader("Accept-Ranges", "bytes");
+            res.setHeader("Cache-Control", "public, max-age=120");
+            res.setHeader("X-Accel-Buffering", "no");
+            if (upstreamContentLength) {
+              res.setHeader("Content-Length", upstreamContentLength);
+            }
+            if (upstreamRes.status === 206 && upstreamContentRange) {
+              res.setHeader("Content-Range", upstreamContentRange);
+            }
+            res.status(upstreamRes.status);
+            res.flushHeaders();
+            headersSent = true;
+            const cacheChunks = !rangeHeader && headBuf.length <= MAX_CACHEABLE_BYTES ? [headBuf] : null;
+            let cacheTotal = headBuf.length;
+            if (!res.write(headBuf)) {
+              await waitForExpressDrain(res, controller.signal);
+            }
+            while (!streamDone && !controller.signal.aborted && !res.destroyed) {
+              resetIdleTimer(idleStallMs);
+              const { done, value } = await reader.read();
+              if (done || !value) {
+                streamDone = true;
+                break;
+              }
+              const piece = Buffer.from(value);
+              if (piece.length === 0) continue;
+              bytesReceived += piece.length;
+              if (cacheChunks) {
+                if (cacheTotal + piece.length <= MAX_CACHEABLE_BYTES) {
+                  cacheChunks.push(piece);
+                  cacheTotal += piece.length;
+                } else {
+                  cacheChunks.length = 0;
+                }
+              }
+              if (!res.write(piece)) {
+                await waitForExpressDrain(res, controller.signal);
+              }
+            }
+            if (!res.writableEnded && !res.destroyed) {
+              res.end();
+            }
+            if (streamDone && cacheChunks && cacheChunks.length > 0 && cacheTotal > 0) {
+              prefetchedProviderSegmentCache.set(token, {
+                status: upstreamRes.status,
+                contentType,
+                buffer: cacheChunks.length === 1 ? cacheChunks[0] : Buffer.concat(cacheChunks, cacheTotal)
+              });
+            }
+            return true;
+          }
+          const allChunks = [headBuf];
+          let totalBytes = headBuf.length;
+          while (!streamDone && !controller.signal.aborted) {
+            resetIdleTimer(idleStallMs);
+            const { done, value } = await reader.read();
+            if (done || !value) {
+              streamDone = true;
+              break;
+            }
+            const piece = Buffer.from(value);
+            if (piece.length > 0) {
+              allChunks.push(piece);
+              totalBytes += piece.length;
+              bytesReceived += piece.length;
+            }
+          }
+          if (totalBytes > 0 && !clientClosed) {
+            const rawBuf = Buffer.concat(allChunks, totalBytes);
+            const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(rawBuf);
+            if (cleanBuf.length <= MAX_CACHEABLE_BYTES) {
+              prefetchedProviderSegmentCache.set(token, {
+                status: upstreamRes.status,
+                contentType,
+                buffer: cleanBuf
+              });
+            }
+            applyProxyCorsHeaders(res, reqId);
+            res.setHeader("Content-Type", contentType);
+            res.setHeader("Accept-Ranges", "bytes");
+            res.setHeader("Content-Length", String(cleanBuf.length));
+            res.setHeader("Cache-Control", "public, max-age=120");
+            res.setHeader("X-Accel-Buffering", "no");
+            res.status(upstreamRes.status).send(cleanBuf);
+            return true;
+          }
+        }
+      } finally {
+        void reader.cancel().catch(() => {
+        });
+      }
+    }
+  } catch (err) {
+    lastReason = stallReason || classifyStreamErrorReason(err);
+    if (headersSent) {
+      if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
+      if (!clientClosed) {
+        const target2 = sanitizeUrlForDiagnosticLog(entry.rawUrl);
+        logger.warn(
+          {
+            host: target2.host,
+            path: target2.path,
+            httpStatus: lastHttpStatus,
+            reason: lastReason,
+            bytesReceived,
+            elapsedMs: Date.now() - startedAt
+          },
+          "provider_segment_stream_interrupted"
+        );
+      }
+      return true;
+    }
+  } finally {
+    res.off("close", onClientClose);
+    if (idleTimer) clearTimeout(idleTimer);
+    clearTimeout(totalTimer);
+  }
+  if (clientClosed || headersSent) {
+    return true;
+  }
+  const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
+  logger.warn(
+    {
+      host: target.host,
+      path: target.path,
+      httpStatus: lastHttpStatus,
+      reason: lastReason,
+      bytesReceived,
+      elapsedMs: Date.now() - startedAt
+    },
+    "provider_segment_fetch_failed"
+  );
+  return false;
 }
 async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
   const token = String(tokenWithExt || "").replace(/\.[a-z0-9]+$/i, "").trim();
   if (!rangeHeader) {
     const cachedSeg = prefetchedProviderSegmentCache.get(token);
     if (cachedSeg) {
-      prefetchedProviderSegmentCache.delete(token);
       return cachedSeg;
     }
     const inFlightSeg = inFlightProviderSegmentPrefetch.get(token);
     if (inFlightSeg) {
       const awaitedSeg = await inFlightSeg.catch(() => null);
       if (awaitedSeg) {
-        prefetchedProviderSegmentCache.delete(token);
         return awaitedSeg;
       }
     }
@@ -16670,12 +16949,7 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
   const entry = opaqueSegmentCache2.get(token);
   if (!entry) return null;
   await assertSafeProxyUrl(entry.rawUrl);
-  const headers = {
-    "User-Agent": "IPTVSmartersPlayer",
-    Accept: "*/*",
-    Referer: entry.referer
-  };
-  if (rangeHeader) headers["Range"] = rangeHeader;
+  const headers = buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, false);
   let maxBytes = opts?.maxBytes || 0;
   if (!maxBytes && rangeHeader) {
     const rm = rangeHeader.match(/bytes=0-(\d+)/i);
@@ -16687,7 +16961,7 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
     }
   }
   const startedAt = Date.now();
-  const reqTimeoutMs = opts?.timeoutMs || 9e3;
+  const reqTimeoutMs = opts?.timeoutMs || 2e4;
   const controller = new AbortController();
   const hardTimer = setTimeout(() => controller.abort(), reqTimeoutMs);
   let lastHttpStatus = 0;
@@ -16698,17 +16972,12 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
       timeoutMs: reqTimeoutMs,
       signal: controller.signal
     });
-    if (res.status === 403 && headers.Referer && !controller.signal.aborted) {
+    if (res.status === 403 && !controller.signal.aborted) {
       void res.body?.cancel().catch(() => {
       });
-      const noRefHeaders = {
-        "User-Agent": "IPTVSmartersPlayer",
-        Accept: "*/*"
-      };
-      if (rangeHeader) noRefHeaders["Range"] = rangeHeader;
       res = await streamingFetch(entry.rawUrl, {
-        headers: noRefHeaders,
-        timeoutMs: Math.max(2500, reqTimeoutMs - (Date.now() - startedAt)),
+        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, true),
+        timeoutMs: Math.max(3500, reqTimeoutMs - (Date.now() - startedAt)),
         signal: controller.signal
       });
     }
@@ -67364,10 +67633,9 @@ function registerProvidersRoutes(app2, opts) {
       return;
     }
     const token = String(req.params.token || "").trim();
-    const rangeHeader = typeof req.headers.range === "string" ? req.headers.range : void 0;
     const startedAt = Date.now();
-    const seg = await fetchProviderOpaqueSegment(token, rangeHeader);
-    if (!seg) {
+    const streamed = await streamProviderOpaqueSegment(req, res, token, reqId);
+    if (!streamed && !res.headersSent) {
       logger.warn(
         { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
         "provider_seg_route_failed"
@@ -67375,16 +67643,7 @@ function registerProvidersRoutes(app2, opts) {
       applyProxyCorsHeaders(res, reqId);
       res.setHeader("X-Riffan-Failure-Reason", "provider_seg_unavailable");
       res.status(424).end();
-      return;
     }
-    applyProxyCorsHeaders(res, reqId);
-    res.setHeader("Content-Type", seg.contentType);
-    res.setHeader("Accept-Ranges", "bytes");
-    if (rangeHeader && seg.status === 200 && req.headers.range) {
-      res.setHeader("Content-Length", String(seg.buffer.length));
-    }
-    res.setHeader("Cache-Control", "public, max-age=120");
-    res.status(seg.status).send(seg.buffer);
   });
   app2.all("/api/providers/vod/:providerId/:streamIdExt", async (req, res) => {
     const reqId = getOrCreateRequestId(req);

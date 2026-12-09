@@ -305,7 +305,7 @@ const providerLiveProtoPreference = new Map<string, 'm3u8' | 'ts'>();
 const prefetchedProviderSegmentCache = new LruTtlCache<
   string,
   { status: number; contentType: string; buffer: Buffer }
->(36, 9_000);
+>(18, 25_000);
 const inFlightProviderSegmentPrefetch = new Map<
   string,
   Promise<{ status: number; contentType: string; buffer: Buffer } | null>
@@ -2944,15 +2944,17 @@ function detectMpegTsStreamTypes(buf: Buffer): number[] {
   return Array.from(types);
 }
 
-async function remuxMpegTsBufferToAacIfNeeded(rawBuf: Buffer): Promise<Buffer> {
+function needsMpegTsAudioRemux(rawBuf: Buffer): boolean {
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  if (isTestEnv || !rawBuf || rawBuf.length < 376) return rawBuf;
+  if (isTestEnv || !rawBuf || rawBuf.length < 376) return false;
   const types = detectMpegTsStreamTypes(rawBuf);
-  if (types.length === 0) return rawBuf;
-  // 0x1b = H.264, 0x0f = ADTS AAC. When stream has H.264 video with MP2 (0x03/0x04) or AC-3/EAC-3 (0x06/0x81/0x87) or LATM (0x11), remux audio to stereo AAC-LC while copying H.264 video and PTS/DTS.
-  const hasH264 = types.includes(0x1b);
-  const hasAdtsAac = types.includes(0x0f);
-  if (!hasH264 || hasAdtsAac) return rawBuf;
+  if (types.length === 0) return false;
+  // 0x1b = H.264, 0x0f = ADTS AAC. Remux only when H.264 carries non-AAC audio (MP2/AC-3/EAC-3/LATM).
+  return types.includes(0x1b) && !types.includes(0x0f);
+}
+
+async function remuxMpegTsBufferToAacIfNeeded(rawBuf: Buffer): Promise<Buffer> {
+  if (!needsMpegTsAudioRemux(rawBuf)) return rawBuf;
 
   return await new Promise<Buffer>((resolve) => {
     const ff = spawn(FFMPEG_BIN, [
@@ -3265,8 +3267,6 @@ const SIBLING_PROVIDER_MIRRORS: Record<string, readonly string[]> = {
   'sult-vo': ['vod-4k'],
 };
 
-const STRICT_SINGLE_SLOT_PROVIDERS = new Set<string>(['octopus-tv', 'shark-pro', '24tv']);
-
 export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
@@ -3360,7 +3360,7 @@ export async function resolveProviderLiveManifest(
     }
 
     const candidates: AttemptCandidate[] = [];
-    const maxPrimaryAccounts = !allowDvbTranscode ? Math.min(2, provider.accounts.length) : provider.accounts.length;
+    const maxPrimaryAccounts = Math.min(2, provider.accounts.length);
     for (const entry of getRotatedAccountOrder(provider).slice(0, maxPrimaryAccounts)) {
       candidates.push({
         targetProvider: provider,
@@ -3373,10 +3373,11 @@ export async function resolveProviderLiveManifest(
     if (allowDvbTranscode && !isTestEnv) {
       const siblingIds = SIBLING_PROVIDER_MIRRORS[provider.id] || [];
       for (const sibId of siblingIds) {
+        if (candidates.length >= 3) break;
         if (isProviderCircuitOpen(sibId) || isProviderCircuitOpen(`${sibId}:live`)) continue;
         const sibProv = getDefaultProviderById(sibId);
         if (!sibProv) continue;
-        for (const entry of getRotatedAccountOrder(sibProv).slice(0, 2)) {
+        for (const entry of getRotatedAccountOrder(sibProv).slice(0, 1)) {
           const duplicateCred = candidates.some(
             (c) =>
               c.targetProvider.baseUrl === sibProv.baseUrl &&
@@ -3444,10 +3445,9 @@ export async function resolveProviderLiveManifest(
       }
 
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-      const allowSegmentPrefetch =
-        !isTestEnv &&
-        targetProvider.accounts.length > 1 &&
-        !STRICT_SINGLE_SLOT_PROVIDERS.has(targetProvider.id);
+      // Never prefetch Xtream live segments in the background: edges like 192.142.30.82 and 103.163.132.49
+      // bind HLS tokens to active slots and revoke them with HTTP 403 when hit concurrently.
+      const allowSegmentPrefetch = false;
 
       // Only run FFmpeg DVB relay BEFORE .m3u8 when explicitly requested via ?transcode=1 / ?aac=1
       if (forceTranscode && allowDvbTranscode && !isTestEnv) {
@@ -3638,14 +3638,327 @@ export async function resolveProviderSubPlaylist(
     );
     return null;
   }
-  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
   return rewriteProviderPlaylist(
     loaded.text,
     loaded.baseUrl,
     entry.referer,
     originPrefix,
-    !isTestEnv && !loaded.text.includes('#EXT-X-STREAM-INF')
+    false
   );
+}
+
+function buildProviderSegmentHeaders(
+  rawUrl: string,
+  referer: string,
+  rangeHeader?: string,
+  flipReferer = false
+): Record<string, string> {
+  let isRawIpHost = false;
+  try {
+    const parsed = new URL(rawUrl);
+    isRawIpHost = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname);
+  } catch {
+    isRawIpHost = false;
+  }
+  const sendReferer = flipReferer ? isRawIpHost : !isRawIpHost;
+  const headers: Record<string, string> = {
+    'User-Agent': 'IPTVSmartersPlayer',
+    Accept: '*/*',
+  };
+  if (sendReferer && referer) {
+    headers['Referer'] = referer;
+  }
+  if (rangeHeader) {
+    headers['Range'] = rangeHeader;
+  }
+  return headers;
+}
+
+function waitForExpressDrain(res: express.Response, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted || res.destroyed || res.writableEnded) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      res.off('drain', done);
+      res.off('close', done);
+      res.off('error', done);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    res.once('drain', done);
+    res.once('close', done);
+    res.once('error', done);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+export async function streamProviderOpaqueSegment(
+  req: express.Request,
+  res: express.Response,
+  tokenWithExt: string,
+  reqId: string
+): Promise<boolean> {
+  const token = String(tokenWithExt || '').replace(/\.[a-z0-9]+$/i, '').trim();
+  const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+
+  if (!rangeHeader) {
+    const cachedSeg = prefetchedProviderSegmentCache.get(token);
+    if (cachedSeg) {
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('Content-Type', cachedSeg.contentType);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Length', String(cachedSeg.buffer.length));
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.status(cachedSeg.status).send(cachedSeg.buffer);
+      return true;
+    }
+  }
+
+  const entry = opaqueSegmentCache.get(token);
+  if (!entry) return false;
+
+  await assertSafeProxyUrl(entry.rawUrl);
+  const startedAt = Date.now();
+  const connectTimeoutMs = 10_000;
+  const idleStallMs = 12_000;
+  const maxTotalMs = 38_000;
+  const HEAD_PROBE_BYTES = 65_536;
+  const MAX_CACHEABLE_BYTES = 16 * 1024 * 1024;
+
+  const controller = new AbortController();
+  let stallReason: string | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const totalTimer = setTimeout(() => {
+    stallReason = 'timeout';
+    controller.abort();
+  }, maxTotalMs);
+
+  const resetIdleTimer = (ms: number) => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      stallReason = 'timeout';
+      controller.abort();
+    }, ms);
+  };
+
+  let clientClosed = false;
+  const onClientClose = () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      controller.abort();
+    }
+  };
+  res.once('close', onClientClose);
+
+  let lastHttpStatus = 0;
+  let lastReason = 'segment_fetch_failed';
+  let bytesReceived = 0;
+  let headersSent = false;
+
+  try {
+    resetIdleTimer(connectTimeoutMs);
+    let upstreamRes = await streamingFetch(entry.rawUrl, {
+      headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, false),
+      timeoutMs: connectTimeoutMs,
+      signal: controller.signal,
+    });
+    if (upstreamRes.status === 403 && !controller.signal.aborted) {
+      void upstreamRes.body?.cancel().catch(() => {});
+      resetIdleTimer(connectTimeoutMs);
+      upstreamRes = await streamingFetch(entry.rawUrl, {
+        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, true),
+        timeoutMs: connectTimeoutMs,
+        signal: controller.signal,
+      });
+    }
+
+    lastHttpStatus = upstreamRes.status;
+    if (!upstreamRes.ok && upstreamRes.status !== 206) {
+      lastReason = classifyStreamErrorReason(null, upstreamRes.status);
+      void upstreamRes.body?.cancel().catch(() => {});
+    } else if (upstreamRes.body) {
+      const contentType = upstreamRes.headers.get('content-type') || 'video/mp2t';
+      const upstreamContentLength = upstreamRes.headers.get('content-length');
+      const upstreamContentRange = upstreamRes.headers.get('content-range');
+      const reader = upstreamRes.body.getReader();
+
+      try {
+        // Read only the first 64 KB to check MPEG-TS PMT audio codec before deciding pass-through vs remux
+        const headChunks: Buffer[] = [];
+        let headBytes = 0;
+        let streamDone = false;
+
+        while (headBytes < HEAD_PROBE_BYTES) {
+          resetIdleTimer(idleStallMs);
+          const { done, value } = await reader.read();
+          if (done || !value) {
+            streamDone = true;
+            break;
+          }
+          const piece = Buffer.from(value);
+          if (piece.length > 0) {
+            headChunks.push(piece);
+            headBytes += piece.length;
+            bytesReceived += piece.length;
+          }
+        }
+
+        const headBuf = headChunks.length === 1 ? headChunks[0] : Buffer.concat(headChunks, headBytes);
+        if (headBuf.length === 0) {
+          lastReason = 'empty_segment_body';
+        } else {
+          const needsRemux = !rangeHeader && needsMpegTsAudioRemux(headBuf);
+
+          if (!needsRemux) {
+            // Fast zero-buffering streaming passthrough: flush HTTP 200 + first 64 KB immediately!
+            applyProxyCorsHeaders(res, reqId);
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Cache-Control', 'public, max-age=120');
+            res.setHeader('X-Accel-Buffering', 'no');
+            if (upstreamContentLength) {
+              res.setHeader('Content-Length', upstreamContentLength);
+            }
+            if (upstreamRes.status === 206 && upstreamContentRange) {
+              res.setHeader('Content-Range', upstreamContentRange);
+            }
+            res.status(upstreamRes.status);
+            res.flushHeaders();
+            headersSent = true;
+
+            const cacheChunks: Buffer[] | null =
+              !rangeHeader && headBuf.length <= MAX_CACHEABLE_BYTES ? [headBuf] : null;
+            let cacheTotal = headBuf.length;
+
+            if (!res.write(headBuf)) {
+              await waitForExpressDrain(res, controller.signal);
+            }
+
+            while (!streamDone && !controller.signal.aborted && !res.destroyed) {
+              resetIdleTimer(idleStallMs);
+              const { done, value } = await reader.read();
+              if (done || !value) {
+                streamDone = true;
+                break;
+              }
+              const piece = Buffer.from(value);
+              if (piece.length === 0) continue;
+              bytesReceived += piece.length;
+              if (cacheChunks) {
+                if (cacheTotal + piece.length <= MAX_CACHEABLE_BYTES) {
+                  cacheChunks.push(piece);
+                  cacheTotal += piece.length;
+                } else {
+                  cacheChunks.length = 0;
+                }
+              }
+              if (!res.write(piece)) {
+                await waitForExpressDrain(res, controller.signal);
+              }
+            }
+
+            if (!res.writableEnded && !res.destroyed) {
+              res.end();
+            }
+            if (streamDone && cacheChunks && cacheChunks.length > 0 && cacheTotal > 0) {
+              prefetchedProviderSegmentCache.set(token, {
+                status: upstreamRes.status,
+                contentType,
+                buffer: cacheChunks.length === 1 ? cacheChunks[0] : Buffer.concat(cacheChunks, cacheTotal),
+              });
+            }
+            return true;
+          }
+
+          // Remux path (only when PMT genuinely shows H.264 + MP2/AC-3/EAC-3 audio)
+          const allChunks: Buffer[] = [headBuf];
+          let totalBytes = headBuf.length;
+          while (!streamDone && !controller.signal.aborted) {
+            resetIdleTimer(idleStallMs);
+            const { done, value } = await reader.read();
+            if (done || !value) {
+              streamDone = true;
+              break;
+            }
+            const piece = Buffer.from(value);
+            if (piece.length > 0) {
+              allChunks.push(piece);
+              totalBytes += piece.length;
+              bytesReceived += piece.length;
+            }
+          }
+          if (totalBytes > 0 && !clientClosed) {
+            const rawBuf = Buffer.concat(allChunks, totalBytes);
+            const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(rawBuf);
+            if (cleanBuf.length <= MAX_CACHEABLE_BYTES) {
+              prefetchedProviderSegmentCache.set(token, {
+                status: upstreamRes.status,
+                contentType,
+                buffer: cleanBuf,
+              });
+            }
+            applyProxyCorsHeaders(res, reqId);
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Content-Length', String(cleanBuf.length));
+            res.setHeader('Cache-Control', 'public, max-age=120');
+            res.setHeader('X-Accel-Buffering', 'no');
+            res.status(upstreamRes.status).send(cleanBuf);
+            return true;
+          }
+        }
+      } finally {
+        void reader.cancel().catch(() => {});
+      }
+    }
+  } catch (err) {
+    lastReason = stallReason || classifyStreamErrorReason(err);
+    if (headersSent) {
+      if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
+      if (!clientClosed) {
+        const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
+        logger.warn(
+          {
+            host: target.host,
+            path: target.path,
+            httpStatus: lastHttpStatus,
+            reason: lastReason,
+            bytesReceived,
+            elapsedMs: Date.now() - startedAt,
+          },
+          'provider_segment_stream_interrupted'
+        );
+      }
+      return true;
+    }
+  } finally {
+    res.off('close', onClientClose);
+    if (idleTimer) clearTimeout(idleTimer);
+    clearTimeout(totalTimer);
+  }
+
+  if (clientClosed || headersSent) {
+    return true;
+  }
+
+  const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
+  logger.warn(
+    {
+      host: target.host,
+      path: target.path,
+      httpStatus: lastHttpStatus,
+      reason: lastReason,
+      bytesReceived,
+      elapsedMs: Date.now() - startedAt,
+    },
+    'provider_segment_fetch_failed'
+  );
+  return false;
 }
 
 export async function fetchProviderOpaqueSegment(
@@ -3657,14 +3970,12 @@ export async function fetchProviderOpaqueSegment(
   if (!rangeHeader) {
     const cachedSeg = prefetchedProviderSegmentCache.get(token);
     if (cachedSeg) {
-      prefetchedProviderSegmentCache.delete(token);
       return cachedSeg;
     }
     const inFlightSeg = inFlightProviderSegmentPrefetch.get(token);
     if (inFlightSeg) {
       const awaitedSeg = await inFlightSeg.catch(() => null);
       if (awaitedSeg) {
-        prefetchedProviderSegmentCache.delete(token);
         return awaitedSeg;
       }
     }
@@ -3673,12 +3984,7 @@ export async function fetchProviderOpaqueSegment(
   if (!entry) return null;
 
   await assertSafeProxyUrl(entry.rawUrl);
-  const headers: Record<string, string> = {
-    'User-Agent': 'IPTVSmartersPlayer',
-    Accept: '*/*',
-    Referer: entry.referer,
-  };
-  if (rangeHeader) headers['Range'] = rangeHeader;
+  const headers = buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, false);
 
   let maxBytes = opts?.maxBytes || 0;
   if (!maxBytes && rangeHeader) {
@@ -3692,7 +3998,7 @@ export async function fetchProviderOpaqueSegment(
   }
 
   const startedAt = Date.now();
-  const reqTimeoutMs = opts?.timeoutMs || 9_000;
+  const reqTimeoutMs = opts?.timeoutMs || 20_000;
   const controller = new AbortController();
   const hardTimer = setTimeout(() => controller.abort(), reqTimeoutMs);
   let lastHttpStatus = 0;
@@ -3704,17 +4010,11 @@ export async function fetchProviderOpaqueSegment(
       timeoutMs: reqTimeoutMs,
       signal: controller.signal,
     });
-    // Raw-IP Xtream edges (e.g. 103.163.132.49) after 302 redirect may reject cross-host Referer with 403
-    if (res.status === 403 && headers.Referer && !controller.signal.aborted) {
+    if (res.status === 403 && !controller.signal.aborted) {
       void res.body?.cancel().catch(() => {});
-      const noRefHeaders: Record<string, string> = {
-        'User-Agent': 'IPTVSmartersPlayer',
-        Accept: '*/*',
-      };
-      if (rangeHeader) noRefHeaders['Range'] = rangeHeader;
       res = await streamingFetch(entry.rawUrl, {
-        headers: noRefHeaders,
-        timeoutMs: Math.max(2_500, reqTimeoutMs - (Date.now() - startedAt)),
+        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, true),
+        timeoutMs: Math.max(3_500, reqTimeoutMs - (Date.now() - startedAt)),
         signal: controller.signal,
       });
     }

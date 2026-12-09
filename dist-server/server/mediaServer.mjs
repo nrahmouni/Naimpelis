@@ -16731,7 +16731,7 @@ var opaqueSegmentCache2 = new LruTtlCache(8e3, 8 * 60 * 1e3);
 var liveManifestResponseCache = new LruTtlCache(400, 5500);
 var inFlightLiveManifestMap = /* @__PURE__ */ new Map();
 var providerLiveProtoPreference = /* @__PURE__ */ new Map();
-var prefetchedProviderSegmentCache = new LruTtlCache(36, 9e3);
+var prefetchedProviderSegmentCache = new LruTtlCache(18, 25e3);
 var inFlightProviderSegmentPrefetch = /* @__PURE__ */ new Map();
 function markAccountCooldown(providerId, account, durationMs = ACCOUNT_COOLDOWN_MS) {
   const key = buildAccountMetaKey(providerId, account);
@@ -17411,14 +17411,15 @@ function detectMpegTsStreamTypes(buf) {
   }
   return Array.from(types);
 }
-async function remuxMpegTsBufferToAacIfNeeded(rawBuf) {
+function needsMpegTsAudioRemux(rawBuf) {
   const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (isTestEnv || !rawBuf || rawBuf.length < 376) return rawBuf;
+  if (isTestEnv || !rawBuf || rawBuf.length < 376) return false;
   const types = detectMpegTsStreamTypes(rawBuf);
-  if (types.length === 0) return rawBuf;
-  const hasH264 = types.includes(27);
-  const hasAdtsAac = types.includes(15);
-  if (!hasH264 || hasAdtsAac) return rawBuf;
+  if (types.length === 0) return false;
+  return types.includes(27) && !types.includes(15);
+}
+async function remuxMpegTsBufferToAacIfNeeded(rawBuf) {
+  if (!needsMpegTsAudioRemux(rawBuf)) return rawBuf;
   return await new Promise((resolve) => {
     const ff = spawn9(FFMPEG_BIN, [
       "-hide_banner",
@@ -17651,7 +17652,6 @@ var SIBLING_PROVIDER_MIRRORS = {
   "vod-4k": ["sult-vo"],
   "sult-vo": ["vod-4k"]
 };
-var STRICT_SINGLE_SLOT_PROVIDERS = /* @__PURE__ */ new Set(["octopus-tv", "shark-pro", "24tv"]);
 async function resolveProviderLiveManifest(providerId, streamId, originPrefix = "", options) {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
@@ -17707,7 +17707,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       );
     };
     const candidates = [];
-    const maxPrimaryAccounts = !allowDvbTranscode ? Math.min(2, provider.accounts.length) : provider.accounts.length;
+    const maxPrimaryAccounts = Math.min(2, provider.accounts.length);
     for (const entry of getRotatedAccountOrder(provider).slice(0, maxPrimaryAccounts)) {
       candidates.push({
         targetProvider: provider,
@@ -17719,10 +17719,11 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     if (allowDvbTranscode && !isTestEnv) {
       const siblingIds = SIBLING_PROVIDER_MIRRORS[provider.id] || [];
       for (const sibId of siblingIds) {
+        if (candidates.length >= 3) break;
         if (isProviderCircuitOpen(sibId) || isProviderCircuitOpen(`${sibId}:live`)) continue;
         const sibProv = getDefaultProviderById(sibId);
         if (!sibProv) continue;
-        for (const entry of getRotatedAccountOrder(sibProv).slice(0, 2)) {
+        for (const entry of getRotatedAccountOrder(sibProv).slice(0, 1)) {
           const duplicateCred = candidates.some(
             (c) => c.targetProvider.baseUrl === sibProv.baseUrl && c.account.username === entry.account.username
           );
@@ -17737,9 +17738,12 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         }
       }
     }
+    if (!allowDvbTranscode && !isTestEnv && provider.accounts.length <= 1 && isProviderViewerActive(provider.id)) {
+      probeSkippedActiveViewerSet.set(streamKey, true);
+      return null;
+    }
     let skippedForActiveViewer = false;
     let sawConfirmedOfflineStatus = false;
-    let sawRejectedAuthOnly = false;
     let sawGlobalProvider512 = false;
     let lastHttpStatus = 0;
     let lastFailureReason = "upstream_unavailable";
@@ -17779,7 +17783,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         }
       }
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-      const allowSegmentPrefetch = !isTestEnv && targetProvider.accounts.length > 1 && !STRICT_SINGLE_SLOT_PROVIDERS.has(targetProvider.id);
+      const allowSegmentPrefetch = false;
       if (forceTranscode && allowDvbTranscode && !isTestEnv) {
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer).catch(() => null);
         if (dvbPath) {
@@ -17826,7 +17830,6 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       }
       if (loaded?.status === 512 || loaded?.status === 451 || loaded?.status === 458) {
         sawGlobalProvider512 = true;
-        sawRejectedAuthOnly = true;
         applyRejectedCooldown(targetProvider, account, loaded.status);
         if (!isTestEnv && !isSiblingMirror) {
           recordProviderOutcome(
@@ -17852,7 +17855,6 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         continue;
       }
       if (loaded?.rejectedAuth) {
-        sawRejectedAuthOnly = true;
         applyRejectedCooldown(targetProvider, account, loaded.status);
         continue;
       }
@@ -17930,28 +17932,46 @@ async function resolveProviderSubPlaylist(tokenWithExt, originPrefix = "") {
     );
     return null;
   }
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   return rewriteProviderPlaylist(
     loaded.text,
     loaded.baseUrl,
     entry.referer,
     originPrefix,
-    !isTestEnv && !loaded.text.includes("#EXT-X-STREAM-INF")
+    false
   );
+}
+function buildProviderSegmentHeaders(rawUrl, referer, rangeHeader, flipReferer = false) {
+  let isRawIpHost = false;
+  try {
+    const parsed = new URL(rawUrl);
+    isRawIpHost = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname);
+  } catch {
+    isRawIpHost = false;
+  }
+  const sendReferer = flipReferer ? isRawIpHost : !isRawIpHost;
+  const headers = {
+    "User-Agent": "IPTVSmartersPlayer",
+    Accept: "*/*"
+  };
+  if (sendReferer && referer) {
+    headers["Referer"] = referer;
+  }
+  if (rangeHeader) {
+    headers["Range"] = rangeHeader;
+  }
+  return headers;
 }
 async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
   const token = String(tokenWithExt || "").replace(/\.[a-z0-9]+$/i, "").trim();
   if (!rangeHeader) {
     const cachedSeg = prefetchedProviderSegmentCache.get(token);
     if (cachedSeg) {
-      prefetchedProviderSegmentCache.delete(token);
       return cachedSeg;
     }
     const inFlightSeg = inFlightProviderSegmentPrefetch.get(token);
     if (inFlightSeg) {
       const awaitedSeg = await inFlightSeg.catch(() => null);
       if (awaitedSeg) {
-        prefetchedProviderSegmentCache.delete(token);
         return awaitedSeg;
       }
     }
@@ -17959,12 +17979,7 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
   const entry = opaqueSegmentCache2.get(token);
   if (!entry) return null;
   await assertSafeProxyUrl(entry.rawUrl);
-  const headers = {
-    "User-Agent": "IPTVSmartersPlayer",
-    Accept: "*/*",
-    Referer: entry.referer
-  };
-  if (rangeHeader) headers["Range"] = rangeHeader;
+  const headers = buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, false);
   let maxBytes = opts?.maxBytes || 0;
   if (!maxBytes && rangeHeader) {
     const rm = rangeHeader.match(/bytes=0-(\d+)/i);
@@ -17976,7 +17991,7 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
     }
   }
   const startedAt = Date.now();
-  const reqTimeoutMs = opts?.timeoutMs || 9e3;
+  const reqTimeoutMs = opts?.timeoutMs || 2e4;
   const controller = new AbortController();
   const hardTimer = setTimeout(() => controller.abort(), reqTimeoutMs);
   let lastHttpStatus = 0;
@@ -17987,17 +18002,12 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
       timeoutMs: reqTimeoutMs,
       signal: controller.signal
     });
-    if (res.status === 403 && headers.Referer && !controller.signal.aborted) {
+    if (res.status === 403 && !controller.signal.aborted) {
       void res.body?.cancel().catch(() => {
       });
-      const noRefHeaders = {
-        "User-Agent": "IPTVSmartersPlayer",
-        Accept: "*/*"
-      };
-      if (rangeHeader) noRefHeaders["Range"] = rangeHeader;
       res = await streamingFetch(entry.rawUrl, {
-        headers: noRefHeaders,
-        timeoutMs: Math.max(2500, reqTimeoutMs - (Date.now() - startedAt)),
+        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, true),
+        timeoutMs: Math.max(3500, reqTimeoutMs - (Date.now() - startedAt)),
         signal: controller.signal
       });
     }
