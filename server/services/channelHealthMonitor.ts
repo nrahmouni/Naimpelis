@@ -353,8 +353,21 @@ export class ChannelHealthMonitor {
 
       const normalQueue: Array<[string, HealthProbeTrack]> = [];
       const dvbQueue: Array<[string, HealthProbeTrack]> = [];
+      const providerQueues = new Map<string, Array<[string, HealthProbeTrack]>>();
       for (const entry of uniqueTracks.entries()) {
-        if (entry[0].includes('90.163.85.113:8093')) {
+        const provMatch = entry[0].match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\//i);
+        if (provMatch) {
+          const provId = decodeURIComponent(provMatch[1]).toLowerCase();
+          let q = providerQueues.get(provId);
+          if (!q) {
+            q = [];
+            providerQueues.set(provId, q);
+          }
+          // Cap per-provider probes in a single sweep to avoid exhausting tight Xtream max_connections
+          if (q.length < 6 || Boolean(options?.fetchImpl)) {
+            q.push(entry);
+          }
+        } else if (entry[0].includes('90.163.85.113:8093')) {
           if (process.env.DISABLE_DVB_PROBE !== '1' || Boolean(options?.fetchImpl)) {
             dvbQueue.push(entry);
           }
@@ -390,6 +403,22 @@ export class ChannelHealthMonitor {
         }
       };
 
+      const providerWorker = async (queue: Array<[string, HealthProbeTrack]>) => {
+        for (let i = 0; i < queue.length; i++) {
+          const [key, track] = queue[i];
+          const previous = this.trackHealth.get(key);
+          const result = await probeChannelTrack(track, {
+            timeoutMs: options?.timeoutMs ?? 4_200,
+            fetchImpl: options?.fetchImpl,
+            previous,
+          });
+          this.trackHealth.set(key, result);
+          if (!options?.fetchImpl && i + 1 < queue.length) {
+            await new Promise((r) => setTimeout(r, 180));
+          }
+        }
+      };
+
       const tasks: Promise<void>[] = [];
       const workerCount = Math.min(concurrency, normalQueue.length);
       for (let i = 0; i < workerCount; i++) {
@@ -398,8 +427,18 @@ export class ChannelHealthMonitor {
       if (dvbQueue.length > 0) {
         tasks.push(dvbWorker());
       }
+      for (const queue of providerQueues.values()) {
+        if (queue.length > 0) {
+          tasks.push(providerWorker(queue));
+        }
+      }
       if (tasks.length > 0) {
         await Promise.all(tasks);
+      }
+
+      let totalProviderProbed = 0;
+      for (const queue of providerQueues.values()) {
+        totalProviderProbed += queue.length;
       }
 
       this.lastSweepAt = Date.now();
@@ -419,7 +458,7 @@ export class ChannelHealthMonitor {
       }
       logger.info(
         {
-          probed: normalQueue.length + dvbQueue.length,
+          probed: normalQueue.length + dvbQueue.length + totalProviderProbed,
           durationMs: this.lastSweepDurationMs,
           counts: summary.counts,
           failureBreakdown,

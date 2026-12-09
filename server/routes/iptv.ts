@@ -21,6 +21,7 @@ import {
   refreshLiveIptvRegistry,
 } from '../services/iptvPlaylistService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import { isProviderCircuitOpen } from '../services/providerCircuitBreaker.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { loadSpanishEpgSchedule } from '../services/epgService.ts';
 import { getAllIptvChannels, getIptvChannelById, invalidateIptvChannelCache } from './iptvHelpers/iptvChannelRegistry.ts';
@@ -192,6 +193,13 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const healthInfo = tr.health || channelHealthMonitor.getTrackHealth(src);
       const healthStatus = healthInfo?.status;
       if (healthStatus === 'down') return -20_000;
+      const provMatch = src.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
+      const providerId = provMatch ? decodeURIComponent(provMatch[1]).toLowerCase() : '';
+      const providerCircuitTripped = Boolean(
+        providerId &&
+          (isProviderCircuitOpen(providerId) || isProviderCircuitOpen(`${providerId}:live`))
+      );
+      if (providerCircuitTripped) return -25_000;
       const degradedPenalty = healthStatus === 'degraded' ? -800 : 0;
       const upBonus =
         healthStatus === 'up'
@@ -202,6 +210,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
       if (
         healthStatus !== 'degraded' &&
+        !providerCircuitTripped &&
         isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })
       ) {
         return 100_000 + upBonus;
@@ -225,23 +234,25 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || '');
       const is24Tv =
         /\/api\/providers\/live\/24tv\//i.test(src) || /\b24tv\b/i.test(tr.label || '');
+      const isUltraVip = /\/api\/providers\/live\/ultra-vip\//i.test(src);
       const isFastPrimary =
-        /\/api\/providers\/live\/(?:ultra-vip|octopus-tv|vod-4k)\//i.test(src);
-      const isSharkPro = /\/api\/providers\/live\/shark-pro\//i.test(src);
+        /\/api\/providers\/live\/(?:octopus-tv|vod-4k|shark-pro)\//i.test(src);
       const providerStabilityBonus = isFastPrimary
         ? 260
-        : isSharkPro
-        ? 140
+        : isSultVo
+        ? 120
+        : isUltraVip
+        ? healthStatus === 'up'
+          ? 180
+          : -320
         : is24Tv
         ? -240
-        : isSultVo
-        ? -180
         : 0;
       return (
         isEs +
         trustBonus +
         metaScore +
-        (isNativeTdt ? 80 : 0) +
+        (isNativeTdt ? 140 : 0) +
         providerStabilityBonus +
         upBonus +
         degradedPenalty

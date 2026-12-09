@@ -182,32 +182,16 @@ export async function resolveBelixManifestForSession(
     if (warmManifest) return warmManifest;
   }
 
-  // In live runtime, Xtream .ts streams push a pre-buffered MPEG-TS burst in ~0.5-2.4s and allow
-  // clean 2-second monotonic HLS segments with a single portal connection (while .m3u8 edges often
-  // stall or return static MEDIA-SEQUENCE:0 10s chunks). Keep .m3u8 first in Vitest unit tests or probes.
-  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  const preferTsRelay = !isTestEnv && allowDvbTranscode;
-  if (preferTsRelay) {
-    const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
-    if (dvbPath) {
-      const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
-      if (tsManifest) return tsManifest;
-    }
-  }
-
-  // Native upstream HLS manifest fallback (or primary in mocked unit tests)
+  // Prefer direct upstream HLS .m3u8 first (0.3-2.5s startup, zero VPS CPU burn).
+  // Fall back to FFmpeg .ts relay only when .m3u8 fails and DVB transcode is permitted.
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
-  const loaded = await fetchBelixPlaylistText(
-    targetUrl,
-    referer,
-    preferTsRelay ? 1600 : 2400,
-    preferTsRelay
-  ).catch(() => null);
+  const loaded = await fetchBelixPlaylistText(targetUrl, referer, 4200, false).catch(() => null);
   if (loaded) {
     return rewritePlaylistWithOpaqueTokens(loaded.text, loaded.baseUrl, referer, originPrefix);
   }
 
-  if (!preferTsRelay && allowDvbTranscode) {
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  if (!isTestEnv && allowDvbTranscode) {
     const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
     if (dvbPath) {
       return readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
@@ -245,7 +229,16 @@ export async function fetchBelixOpaqueSegment(
   if (rangeHeader) headers['Range'] = rangeHeader;
 
   try {
-    const res = await streamingFetch(entry.rawUrl, { headers, timeoutMs: 8000 });
+    let res = await streamingFetch(entry.rawUrl, { headers, timeoutMs: 8000 });
+    if (res.status === 403 && headers.Referer) {
+      void res.body?.cancel().catch(() => {});
+      const noRefHeaders: Record<string, string> = {
+        'User-Agent': 'IPTVSmartersPlayer',
+        Accept: '*/*',
+      };
+      if (rangeHeader) noRefHeaders['Range'] = rangeHeader;
+      res = await streamingFetch(entry.rawUrl, { headers: noRefHeaders, timeoutMs: 6000 });
+    }
     if (res.ok || res.status === 206) {
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > 0) {

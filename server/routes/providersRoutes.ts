@@ -337,9 +337,13 @@ export function registerProvidersRoutes(
     const isProbeReq =
       req.query.probe === '1' || req.headers['x-riffan-probe'] === '1';
     const ua = String(req.headers['user-agent'] || '');
-    const isStrictClientUa =
-      /\b(?:Tizen|SMART-TV|Web0S|webOS|iPhone|iPad|iPod|Android)\b/i.test(ua) ||
-      (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua));
+    const isSmartTvUa = /\b(?:Tizen|SMART-TV|SmartTV|Web0S|webOS|Android\s*TV|Google\s*TV|BRAVIA|VIDAA|NetCast)\b/i.test(
+      ua
+    );
+    const isAppleNativeHlsUa =
+      /\b(?:iPhone|iPad|iPod)\b/i.test(ua) ||
+      (/Safari/i.test(ua) && !/Chrome|Chromium|Edg|Firefox|Android/i.test(ua));
+    const isStrictClientUa = isSmartTvUa || isAppleNativeHlsUa;
     const preferAac = req.query.aac === '1' || isStrictClientUa;
     const forceTranscode = req.query.transcode === '1' || req.query.aac === '1';
     if (!isProbeReq) {
@@ -350,6 +354,7 @@ export function registerProvidersRoutes(
       allowDvbTranscode: !isProbeReq,
       preferAac,
       forceTranscode,
+      maxBudgetMs: isProbeReq ? 4_200 : 14_000,
     });
     const elapsedMs = Date.now() - probeStarted;
     recordProviderModeOutcome(providerId, 'live', Boolean(manifest), elapsedMs);

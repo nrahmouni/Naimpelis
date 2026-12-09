@@ -36,6 +36,7 @@ import { extractLiveSportsHlsDirect, fetchSportsHtmlHop } from '../extractors/sp
 import { verifyM3u8AudioAndVideo } from '../extractors/h264FrameValidator.ts';
 import { probeDvbStreamCodec } from '../routes/proxies/dvbCodecProbe.ts';
 import { channelHealthMonitor } from './channelHealthMonitor.ts';
+import { isProviderCircuitOpen } from './providerCircuitBreaker.ts';
 import {
   rankVerifiedSignals,
   sanitizeSignalErrorReason,
@@ -992,6 +993,15 @@ export function registerPrePlaybackRoutes(app: Express): void {
         else p += 15;
         if (!belixConnectedNow && src.startsWith('/api/belix/')) {
           p += 2500;
+        }
+        const provTrackMatch = src.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
+        if (provTrackMatch?.[1]) {
+          const provId = decodeURIComponent(provTrackMatch[1]).toLowerCase();
+          if (isProviderCircuitOpen(provId) || isProviderCircuitOpen(`${provId}:live`)) {
+            p += 3000;
+          } else if (provId === 'ultra-vip') {
+            p += 80;
+          }
         }
         if (isTvClient) {
           if (

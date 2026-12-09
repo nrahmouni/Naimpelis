@@ -663,21 +663,33 @@ export function useLiveAndQueuePlayback(
         commitVideoStateSync('change_url', optimisticState);
         playCinemaSound('play');
 
-        // Run non-blocking background verification to hydrate EPG + backup mirror
-        void verifyChannelPreplay({
-          channelId: effectiveTdtCh.id,
-          channelName: effectiveTdtCh.name,
-          preferLang: resolvedSignal.lang || 'ES',
-          expectedProgram: liveProgramHint || '',
-          tracks: orderedCandidates.map(({ sig }) => ({
-            id: sig.id,
-            label: sig.label,
-            lang: sig.lang || 'ES',
-            sourceUrl: sig.sourceUrl,
-            resolverType: sig.resolverType || 'tdt_hls',
-          })),
-          signal,
-        })
+        // Avoid opening competing Xtream/Belix sockets in the background while the player is
+        // actively tuning a single-slot provider stream (prevents 403 token revocation & timeouts).
+        const isSingleSlotProviderZap = /^\/api\/(?:providers\/live|belix\/stream)\//i.test(
+          resolvedSignal.sourceUrl
+        );
+        const bgPreflightTracks = isSingleSlotProviderZap
+          ? orderedCandidates.filter(
+              ({ sig }) => !/^\/api\/(?:providers\/live|belix\/stream)\//i.test(sig.sourceUrl)
+            )
+          : orderedCandidates;
+
+        if (bgPreflightTracks.length > 0) {
+          // Run non-blocking background verification to hydrate EPG + backup mirror
+          void verifyChannelPreplay({
+            channelId: effectiveTdtCh.id,
+            channelName: effectiveTdtCh.name,
+            preferLang: resolvedSignal.lang || 'ES',
+            expectedProgram: liveProgramHint || '',
+            tracks: bgPreflightTracks.map(({ sig }) => ({
+              id: sig.id,
+              label: sig.label,
+              lang: sig.lang || 'ES',
+              sourceUrl: sig.sourceUrl,
+              resolverType: sig.resolverType || 'tdt_hls',
+            })),
+            signal,
+          })
           .then((preflight) => {
             if (signal.aborted || reqSeq !== extractionReqSeqRef.current) {
               return;
@@ -687,7 +699,7 @@ export function useLiveAndQueuePlayback(
             }
             const vInfo = preflight.verification;
             const discardedBg = new Set(preflight.discardedTrackUrls || []);
-            const pickedCandidate = orderedCandidates[preflight.selectedTrackIndex];
+            const pickedCandidate = bgPreflightTracks[preflight.selectedTrackIndex];
             const verifiedUrl = preflight.resolvedStreamUrl || pickedCandidate?.sig.sourceUrl;
             const shouldSwitchToVerified =
               Boolean(verifiedUrl) &&
@@ -746,6 +758,7 @@ export function useLiveAndQueuePlayback(
             });
           })
           .catch(() => {});
+        }
         return;
       }
 

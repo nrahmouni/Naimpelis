@@ -498,14 +498,15 @@ export function buildDvbLiveFfmpegArgs(options: {
     vfParts.push('format=yuv420p');
 
     const lock25Fps = isUhd4kStream || isHighFps || isTizenSensitiveDvbVideo;
+    const useUltraFastLive = isFastProfile || isXtreamLive;
     codecArgs = [
       '-vf',
       vfParts.join(','),
       '-c:v',
       'libx264',
       '-preset',
-      isFastProfile ? 'ultrafast' : 'veryfast',
-      ...(isFastProfile ? ['-tune', 'zerolatency'] : []),
+      useUltraFastLive ? 'ultrafast' : 'veryfast',
+      ...(useUltraFastLive ? ['-tune', 'zerolatency'] : []),
       '-profile:v',
       'main',
       '-level:v',
@@ -515,11 +516,11 @@ export function buildDvbLiveFfmpegArgs(options: {
       '-bf',
       '0',
       '-crf',
-      isFastProfile ? '19' : '18',
+      useUltraFastLive ? '21' : '18',
       '-maxrate',
-      isFastProfile ? '3800k' : '5500k',
+      isFastProfile ? '3800k' : '5000k',
       '-bufsize',
-      isFastProfile ? '7600k' : '11000k',
+      isFastProfile ? '7600k' : '10000k',
       ...(lock25Fps
         ? ['-r', '25', '-g', '50', '-keyint_min', '25']
         : ['-g', '50', '-keyint_min', '25']),
@@ -576,7 +577,7 @@ export function buildDvbLiveFfmpegArgs(options: {
     '-hls_list_size',
     '24',
     '-hls_flags',
-    'delete_segments+independent_segments+omit_endlist+temp_file',
+    'delete_segments+independent_segments+omit_endlist+temp_file+split_by_time',
     '-hls_segment_filename',
     segmentPattern,
     playlistPath
