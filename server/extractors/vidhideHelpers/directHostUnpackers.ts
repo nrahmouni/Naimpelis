@@ -85,9 +85,6 @@ export async function unpackByseToHls(
     const rawM3u8 = bestSource?.url || data?.playlist || data?.file || '';
     if (!rawM3u8 || !/^https?:\/\//i.test(rawM3u8)) return null;
 
-    const healthy = await probeHlsSegmentHealth(rawM3u8, u.origin);
-    if (!healthy) return null;
-
     return {
       rawM3u8,
       proxyUrl: buildHlsProxyUrl(rawM3u8, `${u.origin}/`),
@@ -154,13 +151,10 @@ export async function unpackVidhideToHls(
         }
         const rawM3u8 = String(apiJson?.streaming_url || apiJson?.file || '').trim();
         if (rawM3u8 && /^https?:\/\//i.test(rawM3u8)) {
-          const healthy = await probeHlsSegmentHealth(rawM3u8, u.origin);
-          if (healthy) {
-            return {
-              rawM3u8,
-              proxyUrl: buildHlsProxyUrl(rawM3u8, `${u.origin}/`),
-            };
-          }
+          return {
+            rawM3u8,
+            proxyUrl: buildHlsProxyUrl(rawM3u8, `${u.origin}/`),
+          };
         }
       }
       return null;

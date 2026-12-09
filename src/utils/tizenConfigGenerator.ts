@@ -82,7 +82,7 @@ export function generateTizenConfigXml(options: TizenConfigOptions = {}): string
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://riffantv.local/${escapeXml(appSuffix)}" version="${escapeXml(version)}" viewmodes="fullscreen">`,
+    `<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://riffantv.duckdns.org/${escapeXml(appSuffix)}" version="${escapeXml(version)}" viewmodes="fullscreen">`,
     `    <access origin="*" subdomains="true"/>`,
     `    <tizen:allow-navigation>*</tizen:allow-navigation>`,
     `    <tizen:application id="${escapeXml(fullAppId)}" package="${escapeXml(packageId)}" required_version="${escapeXml(requiredVersion)}"/>`,

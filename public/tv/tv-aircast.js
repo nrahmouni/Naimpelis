@@ -848,9 +848,7 @@
     container.innerHTML = '';
 
     var code = (typeof pairingCode === 'string' && pairingCode.length === 4) ? pairingCode : '••••';
-    var origin = (window.location && window.location.origin && window.location.origin.indexOf('http') === 0)
-      ? window.location.origin
-      : ((typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__) || '');
+    var origin = (typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__) || 'https://riffantv.duckdns.org';
     var castUrl = origin + '/proyectar' + (code.length === 4 ? ('?code=' + encodeURIComponent(code)) : '');
     var displayHost = origin.replace(/^https?:\/\//i, '') + '/proyectar';
     var qrMarkup = (code.length === 4 && typeof buildQrSvgMarkup === 'function')

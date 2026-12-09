@@ -983,6 +983,31 @@ function loadTvCatalog() {
       } catch (e) {}
     }
     mergeTvLiveCatalog();
+    try {
+      var sp = window.location && window.location.search ? String(window.location.search) : '';
+      var chMatch = sp.match(/[?&]channel=([^&#]+)/i);
+      if (chMatch && chMatch[1] && !window.__RIFFAN_INITIAL_CHANNEL_TUNED__) {
+        var wantCh = decodeURIComponent(chMatch[1]).trim().toLowerCase();
+        var list = catalogData.tdt || [];
+        var found = null;
+        for (var ci = 0; ci < list.length; ci++) {
+          var item = list[ci];
+          if (!item) continue;
+          var cid = String(item.id || '').toLowerCase();
+          var cname = String(item.name || '').toLowerCase().replace(/\s+/g, '');
+          if (cid === wantCh || cid === 'tdt-' + wantCh.replace(/^tdt-/, '') || cname === wantCh.replace(/[-_\s]+/g, '')) {
+            found = item;
+            break;
+          }
+        }
+        if (found && typeof playTdtChannelOnTv === 'function') {
+          window.__RIFFAN_INITIAL_CHANNEL_TUNED__ = true;
+          setTimeout(function () {
+            playTdtChannelOnTv(found, 0);
+          }, 120);
+        }
+      }
+    } catch (eTune) {}
     checkDone();
   });
   xhrJson('GET', '/api/catalog/latest-releases?lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {

@@ -860,7 +860,7 @@ function setElText(id, txt) {
   if (el) el.textContent = txt;
 }
 
-var hostLabel = window.location.host || 'localhost';
+var hostLabel = 'riffantv.duckdns.org';
 
 function applyTvLanguage(nextLang) {
   if (nextLang === 'es' || nextLang === 'ca' || nextLang === 'en') {

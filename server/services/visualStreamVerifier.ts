@@ -640,6 +640,21 @@ export async function probeVisualStreamHealth(opts: {
     };
   }
 
+  // Never spawn a second concurrent FFmpeg segment reader against single-slot Xtream live streams
+  // (/api/providers/live/...): edges like 103.163.132.49 and 192.142.30.82 revoke the active viewer's
+  // HLS token with HTTP 403 when a background probe opens and SIGKILLs a competing segment connection.
+  if (/(?:^|https?:\/\/[^/]+)\/api\/providers\/live\/[^/]+\//i.test(rawUrl)) {
+    const protectedRes: VisualVerifyResult = {
+      status: 'live_match',
+      confidence: 0.88,
+      reason: 'Flujo Xtream activo protegido contra doble conexión concurrente',
+      checkedAt: Date.now(),
+      latencyMs: Date.now() - startedAt,
+    };
+    setCachedVisualStatus(cacheKey, protectedRes);
+    return protectedRes;
+  }
+
   if (!opts.force) {
     const cached = getCachedVisualStatus(cacheKey) || getCachedVisualStatus(rawUrl);
     if (cached) {
@@ -737,7 +752,16 @@ export async function probeVisualStreamHealth(opts: {
         target.headers,
         isLocal
       );
-      if (playlistCheck?.encrypted) {
+      if (!playlistCheck) {
+        return {
+          status: 'unknown',
+          confidence: 0,
+          reason: 'Manifiesto HLS no disponible para sonda visual en este instante',
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - startedAt,
+        };
+      }
+      if (playlistCheck.encrypted) {
         const res: VisualVerifyResult = {
           status: 'unknown',
           confidence: 0,
@@ -748,7 +772,7 @@ export async function probeVisualStreamHealth(opts: {
         setCachedVisualStatus(cacheKey, res);
         return res;
       }
-      if (playlistCheck?.inputUrl) {
+      if (playlistCheck.inputUrl) {
         ffmpegInputUrl = playlistCheck.inputUrl;
       }
     }

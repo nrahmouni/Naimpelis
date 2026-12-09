@@ -71,10 +71,7 @@ export const SamsungTvGuidePage: React.FC<SamsungTvGuidePageProps> = ({
   }, [activeTab]);
 
   const canonicalXml = generateTizenConfigXml();
-  const liveTvUrl =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? `${window.location.origin}/tv`
-      : '/tv';
+  const liveTvUrl = 'https://riffantv.duckdns.org/tv';
 
   const handleCopy = async (text: string, id: string) => {
     triggerHaptic('light');

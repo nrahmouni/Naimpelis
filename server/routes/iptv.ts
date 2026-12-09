@@ -156,14 +156,17 @@ export function isExplicitPriorityChannelTrack(
   const lbl = `${tr.label || ''} ${tr.quality || ''}`;
   if (src === `/api/iptv/live/${channelId}.m3u8`) return false;
   if (channelId === 'tdt-la1') {
-    return /\/api\/providers\/live\/ultra-vip\/720072/i.test(src);
+    return /\/api\/providers\/live\/(?:shark-pro\/743037|octopus-tv\/743037|ultra-vip\/720072)/i.test(src);
   }
   if (channelId === 'tdt-antena3') {
-    const isUltraFhd =
-      (/ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\/274897/i.test(src)) &&
+    const isTopFhd =
+      (/\/api\/providers\/live\/(?:vod-4k\/397605|shark-pro\/743023|octopus-tv\/743023|sult-vo\/397605|ultra-vip\/274897)/i.test(
+        src
+      ) ||
+        /ultra\s*vip/i.test(lbl)) &&
       !/646564/.test(src) &&
       /1080|fhd/i.test(`${lbl} ${tr.quality || ''}`);
-    return isUltraFhd;
+    return isTopFhd;
   }
   if (channelId === 'tdt-lasexta') {
     if (options?.isTvClient) return false;

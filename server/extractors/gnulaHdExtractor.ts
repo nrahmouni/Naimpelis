@@ -197,7 +197,7 @@ export async function extractGnulaHdTracks(
         if (/byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed|fastream/i.test(low)) {
           const shouldEagerUnpack =
             !opts?.skipUnpack &&
-            (hostPriority <= 3 || !langsWithPrimaryDirectHls.has(lang));
+            (hostPriority <= 2 || !langsWithPrimaryDirectHls.has(lang));
           const directHls = shouldEagerUnpack
             ? await Promise.race([
                 unpackVidhideToHls(srcUrl).catch(() => null),

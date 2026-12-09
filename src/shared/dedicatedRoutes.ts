@@ -15,13 +15,7 @@ const CONFIGURED_PUBLIC_BASE_URL =
         .replace(/\/+$/, '')
     : '';
 
-export const PUBLIC_PRODUCTION_ORIGIN =
-  CONFIGURED_PUBLIC_BASE_URL ||
-  (typeof window !== 'undefined' &&
-  window.location?.origin?.startsWith('http') &&
-  !/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(window.location.host || '')
-    ? window.location.origin.replace(/\/+$/, '')
-    : DEFAULT_PUBLIC_ORIGIN);
+export const PUBLIC_PRODUCTION_ORIGIN = CONFIGURED_PUBLIC_BASE_URL || DEFAULT_PUBLIC_ORIGIN;
 export const PUBLIC_PRODUCTION_DOMAIN = PUBLIC_PRODUCTION_ORIGIN
   ? PUBLIC_PRODUCTION_ORIGIN.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
   : 'riffantv.duckdns.org';
@@ -1382,13 +1376,6 @@ export function buildCanonicalRoute(
 export function resolveConfiguredPublicOrigin(): string {
   if (CONFIGURED_PUBLIC_BASE_URL) {
     return CONFIGURED_PUBLIC_BASE_URL;
-  }
-  if (
-    typeof window !== 'undefined' &&
-    window.location?.origin?.startsWith('http') &&
-    !/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(window.location.host || '')
-  ) {
-    return window.location.origin.replace(/\/+$/, '');
   }
   return PUBLIC_PRODUCTION_ORIGIN || DEFAULT_PUBLIC_ORIGIN;
 }

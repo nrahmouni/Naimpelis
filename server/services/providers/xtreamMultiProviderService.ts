@@ -2913,12 +2913,51 @@ export function rewriteProviderPlaylist(
     }
   }
 
+  if (meta?.providerId && meta?.streamId && writtenSegmentTokens.length > 0) {
+    latestProviderStreamSegmentsMap.set(
+      `${meta.providerId}:${meta.streamId}`,
+      writtenSegmentTokens.map((item) => ({ rawUrl: item.rawUrl, referer: item.referer }))
+    );
+  }
+
   if (prefetchLiveSegment && writtenSegmentTokens.length > 0) {
     const targetSeg = writtenSegmentTokens[writtenSegmentTokens.length - 1];
     prefetchProviderSegmentBuffer(targetSeg.token, targetSeg.rawUrl, targetSeg.referer).catch(() => {});
   }
 
   return out.join('\n') + '\n';
+}
+
+const latestProviderStreamSegmentsMap = new Map<
+  string,
+  Array<{ rawUrl: string; referer: string }>
+>();
+
+function evictLiveManifestCacheForStream(providerId: string, streamId: string): void {
+  const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
+  const prefixes = ['', 'http://127.0.0.1:3000', 'http://localhost:3000', 'https://riffantv.duckdns.org'];
+  for (const originPrefix of prefixes) {
+    for (const dvbMode of ['dvb', 'nodvb']) {
+      for (const variant of ['std', 'trans']) {
+        liveManifestResponseCache.delete(`${providerId}:${cleanId}:${originPrefix}:${dvbMode}:${variant}`);
+      }
+    }
+  }
+}
+
+function getAnyCachedLiveManifestForStream(
+  providerId: string,
+  cleanId: string,
+  originPrefix: string,
+  cacheVariant: string
+): string | null {
+  return (
+    liveManifestResponseCache.get(`${providerId}:${cleanId}:${originPrefix}:dvb:${cacheVariant}`) ||
+    liveManifestResponseCache.get(`${providerId}:${cleanId}:${originPrefix}:nodvb:${cacheVariant}`) ||
+    liveManifestResponseCache.get(`${providerId}:${cleanId}::dvb:${cacheVariant}`) ||
+    liveManifestResponseCache.get(`${providerId}:${cleanId}::nodvb:${cacheVariant}`) ||
+    null
+  );
 }
 
 function detectMpegTsStreamTypes(buf: Buffer): number[] {
@@ -3190,7 +3229,7 @@ async function fetchProviderPlaylistText(
   const remainingMs = timeoutMs - (Date.now() - startedAt);
   if (
     (!allowCurlFallbackOnHttp && httpResponded) ||
-    (!allowCurlFallbackOnHttp && targetUrl.startsWith('http://') && lastReason === 'timeout') ||
+    (!allowCurlFallbackOnHttp && lastReason === 'timeout') ||
     remainingMs < 500
   ) {
     return {
@@ -3313,6 +3352,16 @@ interface LiveStreamReplacementTarget {
 
 const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplacementTarget[]> = {
   // Dead ultra-vip (HTTP 512) -> live-verified Belix (shark-pro) / vod-4k equivalents
+  'ultra-vip:274897': [
+    { providerId: 'vod-4k', streamId: '397605' },
+    { providerId: 'shark-pro', streamId: '743023' },
+    { providerId: 'octopus-tv', streamId: '743023' },
+    { providerId: 'shark-pro', streamId: '743056' },
+  ],
+  'ultra-vip:720072': [
+    { providerId: 'shark-pro', streamId: '743037' },
+    { providerId: 'octopus-tv', streamId: '743037' },
+  ],
   'ultra-vip:646401': [{ providerId: 'shark-pro', streamId: '742789' }, { providerId: 'vod-4k', streamId: '397509' }],
   'ultra-vip:646404': [{ providerId: 'shark-pro', streamId: '742788' }, { providerId: 'vod-4k', streamId: '397508' }],
   'ultra-vip:646406': [{ providerId: 'shark-pro', streamId: '742787' }, { providerId: 'vod-4k', streamId: '397503' }],
@@ -3387,7 +3436,7 @@ export async function resolveProviderLiveManifest(
   // Immediately reroute known dead/503/512 streams (ultra-vip 512, 24tv 404, 103.163.132.49 TNT 503)
   // to live-verified Belix (shark-pro) / vod-4k equivalents without wasting 14-21s on dead accounts or FFmpeg
   const replacementTargets = !skipReplacements && !isTestEnv ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : undefined;
-  if (allowDvbTranscode && replacementTargets && replacementTargets.length > 0) {
+  if (replacementTargets && replacementTargets.length > 0) {
     for (const repl of replacementTargets) {
       const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
         ...options,
@@ -3416,10 +3465,18 @@ export async function resolveProviderLiveManifest(
   // Deduplicate overlapping requests for the same stream so single-slot Xtream edges don't get double-hit
   const cacheVariant = forceTranscode ? 'trans' : 'std';
   const cacheKey = `${provider.id}:${cleanId}:${originPrefix}:${allowDvbTranscode ? 'dvb' : 'nodvb'}:${cacheVariant}`;
-  const cachedManifest = liveManifestResponseCache.get(cacheKey);
+  const cachedManifest =
+    liveManifestResponseCache.get(cacheKey) ||
+    (!allowDvbTranscode
+      ? getAnyCachedLiveManifestForStream(provider.id, cleanId, originPrefix, cacheVariant)
+      : null);
   if (cachedManifest) return cachedManifest;
 
-  const existingInFlight = inFlightLiveManifestMap.get(cacheKey);
+  const existingInFlight =
+    inFlightLiveManifestMap.get(cacheKey) ||
+    (!allowDvbTranscode
+      ? inFlightLiveManifestMap.get(`${provider.id}:${cleanId}:${originPrefix}:dvb:${cacheVariant}`)
+      : undefined);
   if (existingInFlight) return existingInFlight;
 
   const task = (async (): Promise<string | null> => {
@@ -3507,6 +3564,15 @@ export async function resolveProviderLiveManifest(
     }
 
     if (!allowDvbTranscode && !isTestEnv && isProviderViewerActive(provider.id)) {
+      const activeCached = getAnyCachedLiveManifestForStream(
+        provider.id,
+        cleanId,
+        originPrefix,
+        cacheVariant
+      );
+      if (activeCached) {
+        return activeCached;
+      }
       probeSkippedActiveViewerSet.set(streamKey, true);
       return null;
     }
@@ -3550,6 +3616,15 @@ export async function resolveProviderLiveManifest(
           continue;
         }
         if (isProviderViewerActive(targetProvider.id)) {
+          const activeCached = getAnyCachedLiveManifestForStream(
+            targetProvider.id,
+            cleanId,
+            originPrefix,
+            cacheVariant
+          );
+          if (activeCached) {
+            return activeCached;
+          }
           probeSkippedActiveViewerSet.set(streamKey, true);
           return null;
         }
@@ -3662,7 +3737,7 @@ export async function resolveProviderLiveManifest(
         continue;
       }
 
-      // If .m3u8 failed cleanly with a non-offline error on the final candidate and budget allows, try .ts DVB relay as last resort
+      // If .m3u8 failed cleanly with a non-offline, non-timeout error on the final candidate and budget allows, try .ts DVB relay as last resort
       const isLastCandidate = attemptIdx === candidates.length - 1;
       const chosenProto = chooseLiveStreamProtocol(
         targetProvider.id,
@@ -3673,6 +3748,7 @@ export async function resolveProviderLiveManifest(
         allowDvbTranscode &&
         !isTestEnv &&
         !sawGlobalProvider512 &&
+        lastFailureReason !== 'timeout' &&
         Date.now() <= resolveDeadline - 2_000
       ) {
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
@@ -3692,7 +3768,7 @@ export async function resolveProviderLiveManifest(
       return null;
     }
     // Seamless failover to live-verified replacement (e.g. 503 TNT Sports -> vod-4k, 404 24tv -> Belix shark-pro)
-    if (allowDvbTranscode && replacementTargets && replacementTargets.length > 0 && provider.id !== 'ultra-vip') {
+    if (replacementTargets && replacementTargets.length > 0) {
       const remainingBudget = Math.max(4_500, resolveDeadline - Date.now());
       for (const repl of replacementTargets) {
         const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
@@ -3900,9 +3976,30 @@ export async function streamProviderOpaqueSegment(
     });
     if (upstreamRes.status === 403 && !controller.signal.aborted) {
       void upstreamRes.body?.cancel().catch(() => {});
+      // If an Xtream edge rotated its short-lived /hls/<md5>/<streamId>_<seq>.ts token, transparently
+      // refresh the live manifest, update this segment token in opaqueSegmentCache, and fetch the fresh segment URL!
+      if (entry.providerId && entry.streamId) {
+        evictLiveManifestCacheForStream(entry.providerId, entry.streamId);
+        const oldTail = entry.rawUrl.split('/').pop() || '';
+        await resolveProviderLiveManifest(entry.providerId, entry.streamId, '', {
+          allowDvbTranscode: true,
+          maxBudgetMs: 3_800,
+        }).catch(() => null);
+        const refreshedSegs =
+          latestProviderStreamSegmentsMap.get(`${entry.providerId}:${entry.streamId}`) || [];
+        const matchedFresh =
+          (oldTail && refreshedSegs.find((s) => s.rawUrl.endsWith(`/${oldTail}`))) ||
+          refreshedSegs[refreshedSegs.length - 1];
+        if (matchedFresh && matchedFresh.rawUrl !== entry.rawUrl) {
+          await assertSafeProxyUrl(matchedFresh.rawUrl);
+          entry.rawUrl = matchedFresh.rawUrl;
+          entry.referer = matchedFresh.referer;
+          opaqueSegmentCache.set(token, entry);
+        }
+      }
       resetIdleTimer(connectTimeoutMs);
       upstreamRes = await streamingFetch(entry.rawUrl, {
-        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, true),
+        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, false),
         timeoutMs: connectTimeoutMs,
         signal: controller.signal,
       });
@@ -4080,8 +4177,7 @@ export async function streamProviderOpaqueSegment(
   }
 
   if (lastHttpStatus === 403 && entry.providerId && entry.streamId) {
-    // Evict cached manifest so HLS.js's next manifest refresh gets a fresh token immediately
-    liveManifestResponseCache.delete(`${entry.providerId}:${entry.streamId}:`);
+    evictLiveManifestCacheForStream(entry.providerId, entry.streamId);
   }
 
   const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);

@@ -26,6 +26,37 @@ var lastHubFocusedEl = null;
 
 var currentTvBuildSig = typeof window.__RIFFAN_TV_BUILD__ === 'string' ? window.__RIFFAN_TV_BUILD__ : '';
 var pendingTvAutoUpdateBuild = '';
+
+// Zero-Reinstall WGT/IPK Domain Migration: if an already-installed Tizen .wgt or webOS .ipk
+// opens /tv on a legacy/preview origin, persist https://riffantv.duckdns.org and redirect seamlessly.
+(function migrateLegacyTvWidgetOrigin() {
+  try {
+    var canonicalOrigin = 'https://riffantv.duckdns.org';
+    var bootPayload = JSON.stringify({
+      ok: true,
+      publishedOrigin: canonicalOrigin,
+      tvReceiverPath: '/tv',
+      webosReceiverPath: '/tvlg'
+    });
+    if (window.localStorage) {
+      window.localStorage.setItem('riffan_tv_bootstrap_tizen_v1', bootPayload);
+      window.localStorage.setItem('riffan_tv_bootstrap_tizen_v2', bootPayload);
+      window.localStorage.setItem('riffan_tv_bootstrap_webos_v1', bootPayload);
+    }
+    var loc = window.location;
+    if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:')) {
+      var host = String(loc.hostname || '').toLowerCase();
+      var search = String(loc.search || '');
+      var isTvWidgetSession =
+        /[?&]platform=(?:tizen|webos)\b/i.test(search) ||
+        /\b(?:Tizen|SMART-TV|SmartTV|Web0S|webOS)\b/i.test(String(navigator.userAgent || ''));
+      var isLocal = host === 'localhost' || host === '127.0.0.1' || host.indexOf('192.168.') === 0;
+      if (isTvWidgetSession && !isLocal && host !== 'riffantv.duckdns.org') {
+        loc.replace(canonicalOrigin + (loc.pathname || '/tv') + search);
+      }
+    }
+  } catch (e) {}
+})();
 var isMiniGuideOpen = false;
 var activeMiniGuideFilter = 'es_tdt';
 var dialBuffer = '';
@@ -418,7 +449,7 @@ function renderPairingQrSvg(code) {
     pairingQrBox.innerHTML = '<div style="color:#090A10;font-weight:800;font-size:14px;">••••</div>';
     return;
   }
-  var origin = window.location.origin || ('https://' + (window.location.host || 'localhost'));
+  var origin = (typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__) || 'https://riffantv.duckdns.org';
   var url = origin + '/?pair=' + encodeURIComponent(code);
   pairingQrBox.innerHTML = buildQrSvgMarkup(url);
 }

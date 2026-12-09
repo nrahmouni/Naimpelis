@@ -14,7 +14,7 @@ on:
       public_api_origin:
         description: 'Public Backend Origin for Live TV/VOD APIs'
         required: false
-        default: 'https://tvriffan.ai.studio'
+        default: 'https://riffantv.duckdns.org'
   push:
     branches:
       - main
@@ -51,7 +51,7 @@ jobs:
         env:
           PKG_ID: ${{ github.event.inputs.package_id || 'RiffanTv01' }}
           APP_NAME: ${{ github.event.inputs.app_name || 'RiffanTV' }}
-          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://tvriffan.ai.studio' }}
+          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://riffantv.duckdns.org' }}
         run: |
           rm -rf tizen-build && mkdir -p tizen-build
           cp -r dist/* tizen-build/
@@ -76,7 +76,7 @@ jobs:
               .replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
 
             const origin = process.env.PUBLIC_ORIGIN.replace(/\/+$/, "");
-            const bootShim = `<script>(function(){if(window.location.protocol==="file:"){window.__RIFFAN_TIZEN_WIDGET__=true;window.__RIFFAN_API_ORIGIN__=${JSON.stringify(origin)};if(typeof window.fetch==="function"){var origFetch=window.fetch;window.fetch=function(input,init){if(typeof input==="string"&&input.charAt(0)==="/"){input=${JSON.stringify(origin)}+input;}return origFetch.call(this,input,init);};}}try{if(window.tizen&&window.tizen.tvinputdevice&&window.tizen.tvinputdevice.registerKeyBatch){window.tizen.tvinputdevice.registerKeyBatch(["MediaPlayPause","MediaPlay","MediaPause","MediaStop","MediaRewind","MediaFastForward","ChannelUp","ChannelDown"]);}}catch(e){}})();</script>`;
+            const bootShim = `<script>(function(){window.__RIFFAN_TIZEN_WIDGET__=true;window.__RIFFAN_API_ORIGIN__=${JSON.stringify(origin)};if(window.location&&window.location.protocol!=="http:"&&window.location.protocol!=="https:"){if(typeof window.fetch==="function"){var origFetch=window.fetch;window.fetch=function(input,init){if(typeof input==="string"&&input.charAt(0)==="/"){input=${JSON.stringify(origin)}+input;}return origFetch.call(this,input,init);};}if(typeof window.XMLHttpRequest==="function"&&window.XMLHttpRequest.prototype){var origOpen=window.XMLHttpRequest.prototype.open;window.XMLHttpRequest.prototype.open=function(m,u){var nextU=(typeof u==="string"&&u.charAt(0)==="/")?(${JSON.stringify(origin)}+u):u;var args=Array.prototype.slice.call(arguments);args[1]=nextU;return origOpen.apply(this,args);};}}try{if(window.tizen&&window.tizen.tvinputdevice&&window.tizen.tvinputdevice.registerKeyBatch){window.tizen.tvinputdevice.registerKeyBatch(["MediaPlayPause","MediaPlay","MediaPause","MediaStop","MediaRewind","MediaFastForward","ChannelUp","ChannelDown"]);}}catch(e){}})();</script>`;
             html = html.replace("<head>", "<head>" + bootShim);
             fs.writeFileSync(htmlPath, html, "utf8");
 

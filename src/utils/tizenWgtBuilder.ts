@@ -13,6 +13,7 @@ export interface BuildTizenWgtOptions {
   version?: string;
   targetOrigin?: string;
   packageMode?: TizenPackageMode;
+  initialChannelId?: string;
   onProgress?: (stepLabel: string, progressPct: number) => void;
 }
 
@@ -45,17 +46,14 @@ export function hasPngSignature(bytes: Uint8Array): boolean {
  * so file:// widgets map API requests safely to targetOrigin and register hardware remote keys.
  */
 export function buildTizenRuntimeShimScript(targetOrigin: string): string {
-  const fallbackOrigin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? window.location.origin
-      : '';
+  const fallbackOrigin = 'https://riffantv.duckdns.org';
   const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
   return [
     '<script>',
     '(function(){',
     '  window.__RIFFAN_TIZEN_WIDGET__ = true;',
     `  window.__RIFFAN_API_ORIGIN__ = ${JSON.stringify(safeOrigin)};`,
-      '  if (window.location && window.location.protocol === "file:") {',
+    '  if (window.location && window.location.protocol !== "http:" && window.location.protocol !== "https:") {',
     '    if (typeof window.fetch === "function") {',
     '      var origFetch = window.fetch;',
     '      window.fetch = function(input, init) {',
@@ -121,14 +119,16 @@ export function rewriteHtmlForTizenFileProtocol(html: string, targetOrigin: stri
  * Generates a lightweight standalone 10-foot Tizen TV HTML launcher (ES5 safe)
  * that redirects cleanly into the live hosted RiffanTV experience with remote control shim.
  */
-export function buildHostedTizenLauncherHtml(appName: string, targetOrigin: string): string {
-  const fallbackOrigin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? window.location.origin
-      : '';
+export function buildHostedTizenLauncherHtml(
+  appName: string,
+  targetOrigin: string,
+  initialChannelId?: string
+): string {
+  const fallbackOrigin = 'https://riffantv.duckdns.org';
   const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
-  const launchUrl = `${safeOrigin}/?tizen=1&tv=1`;
-  const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen`;
+  const channelQuery = initialChannelId ? `&channel=${encodeURIComponent(initialChannelId)}` : '';
+  const launchUrl = `${safeOrigin}/?tizen=1&tv=1${channelQuery}`;
+  const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen${channelQuery}`;
   const escapedName = appName.replace(/[<>&"]/g, '');
 
   return [
@@ -200,14 +200,13 @@ export interface HostedTizenLauncherAssets {
  */
 export function buildHostedTizenLauncherAssets(
   appName: string,
-  targetOrigin: string
+  targetOrigin: string,
+  initialChannelId?: string
 ): HostedTizenLauncherAssets {
-  const fallbackOrigin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? window.location.origin
-      : '';
+  const fallbackOrigin = 'https://riffantv.duckdns.org';
   const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
-  const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen`;
+  const channelQuery = initialChannelId ? `&channel=${encodeURIComponent(initialChannelId)}` : '';
+  const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen${channelQuery}`;
   const healthUrl = `${safeOrigin}/api/health`;
   const escapedName = appName.replace(/[<>&"]/g, '');
 
@@ -283,15 +282,22 @@ export function buildHostedTizenLauncherAssets(
     'window.onload = function () {',
     `  var baseOrigin = ${JSON.stringify(safeOrigin)};`,
     `  var targetUrl = ${JSON.stringify(tvReceiverUrl)};`,
+    `  var channelQuery = ${JSON.stringify(channelQuery)};`,
     '  var manifestUrl = baseOrigin + "/api/tv/bootstrap-manifest";',
     `  var healthUrl = ${JSON.stringify(healthUrl)};`,
-    '  var cacheKey = "riffan_tv_bootstrap_tizen_v1";',
+    '  var cacheKey = "riffan_tv_bootstrap_tizen_v2";',
     '  try {',
+    '    if (window.localStorage) {',
+    '      window.localStorage.removeItem("riffan_tv_bootstrap_tizen_v1");',
+    '    }',
     '    var cachedRaw = window.localStorage && window.localStorage.getItem(cacheKey);',
     '    if (cachedRaw) {',
     '      var cachedCfg = JSON.parse(cachedRaw);',
     '      if (cachedCfg && cachedCfg.publishedOrigin && cachedCfg.tvReceiverPath) {',
-    '        targetUrl = String(cachedCfg.publishedOrigin).replace(/\\/+$/, "") + cachedCfg.tvReceiverPath + "?platform=tizen";',
+    '        var nextOrigin = String(cachedCfg.publishedOrigin).replace(/\\/+$/, "");',
+    '        if (nextOrigin.indexOf("riffantv.duckdns.org") !== -1 || nextOrigin === baseOrigin) {',
+    '          targetUrl = nextOrigin + cachedCfg.tvReceiverPath + "?platform=tizen" + channelQuery;',
+    '        }',
     '      }',
     '    }',
     '  } catch (e) {}',
@@ -349,8 +355,14 @@ export function buildHostedTizenLauncherAssets(
     '            if (xhr.responseText && xhr.responseText.indexOf("publishedOrigin") !== -1) {',
     '              var cfg = JSON.parse(xhr.responseText);',
     '              if (cfg && cfg.publishedOrigin && cfg.tvReceiverPath) {',
-    '                targetUrl = String(cfg.publishedOrigin).replace(/\\/+$/, "") + cfg.tvReceiverPath + "?platform=tizen";',
-    '                if (window.localStorage) window.localStorage.setItem(cacheKey, JSON.stringify(cfg));',
+    '                var resolvedOrigin = String(cfg.publishedOrigin).replace(/\\/+$/, "");',
+    '                if (resolvedOrigin.indexOf("riffantv.duckdns.org") !== -1 || resolvedOrigin === baseOrigin) {',
+    '                  targetUrl = resolvedOrigin + cfg.tvReceiverPath + "?platform=tizen" + channelQuery;',
+    '                  if (window.localStorage) {',
+    '                    window.localStorage.setItem(cacheKey, JSON.stringify(cfg));',
+    '                    window.localStorage.setItem("riffan_tv_bootstrap_tizen_v1", JSON.stringify(cfg));',
+    '                  }',
+    '                }',
     '              }',
     '            }',
     '          } catch (parseErr) {}',
@@ -509,12 +521,9 @@ export async function buildTizenWgtArchive(
   const appName = (options.appName || 'RiffanTV').trim().slice(0, 48) || 'RiffanTV';
   const version = options.version || '1.0.0';
   const mode: TizenPackageMode = options.packageMode || 'full_bundle';
-  const currentOrigin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? window.location.origin
-      : '';
-  const defaultOrigin = currentOrigin;
+  const defaultOrigin = 'https://riffantv.duckdns.org';
   const targetOrigin = (options.targetOrigin || defaultOrigin).replace(/\/+$/, '');
+  const initialChannelId = options.initialChannelId ? String(options.initialChannelId).trim() : undefined;
   const onProgress = options.onProgress;
 
   onProgress?.('Inicializando empaquetador JSZip...', 8);
@@ -543,7 +552,7 @@ export async function buildTizenWgtArchive(
 
   if (mode === 'hosted_launcher') {
     onProgress?.('Generando lanzador estable Tizen (app.css + main.js)...', 65);
-    const launcherAssets = buildHostedTizenLauncherAssets(appName, targetOrigin);
+    const launcherAssets = buildHostedTizenLauncherAssets(appName, targetOrigin, initialChannelId);
     zip.file('index.html', launcherAssets.indexHtml);
     zip.file('app.css', launcherAssets.appCss);
     zip.file('main.js', launcherAssets.mainJs);
@@ -672,7 +681,7 @@ export async function buildTizenWgtArchive(
 
       zip.file(
         'index.html',
-        capturedHtml || buildHostedTizenLauncherHtml(appName, targetOrigin)
+        capturedHtml || buildHostedTizenLauncherHtml(appName, targetOrigin, initialChannelId)
       );
       fileCount += 1;
     }

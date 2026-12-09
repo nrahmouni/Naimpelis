@@ -31,31 +31,39 @@ export function ensureSigningCert(): CertMaterial {
   const certDerPath = path.join(certDir, 'naimcine-release.cert.der');
 
   if (!fs.existsSync(keyPemPath) || !fs.existsSync(certPemPath) || !fs.existsSync(certDerPath)) {
-    execFileSync('openssl', [
-      'req',
-      '-x509',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-keyout',
-      keyPemPath,
-      '-out',
-      certPemPath,
-      '-days',
-      '9125',
-      '-sha256',
-      '-subj',
-      '/CN=NAIMCINE/O=NAIMCINE Media/C=ES',
-    ]);
-    execFileSync('openssl', [
-      'x509',
-      '-in',
-      certPemPath,
-      '-outform',
-      'DER',
-      '-out',
-      certDerPath,
-    ]);
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        keyPemPath,
+        '-out',
+        certPemPath,
+        '-days',
+        '9125',
+        '-sha256',
+        '-subj',
+        '/CN=NAIMCINE/O=NAIMCINE Media/C=ES',
+      ],
+      { stdio: 'ignore' }
+    );
+    execFileSync(
+      'openssl',
+      [
+        'x509',
+        '-in',
+        certPemPath,
+        '-outform',
+        'DER',
+        '-out',
+        certDerPath,
+      ],
+      { stdio: 'ignore' }
+    );
   }
 
   cachedCertMaterial = {

@@ -1,5 +1,6 @@
 import type express from 'express';
 import { ENV } from '../../config/env.ts';
+import { logger } from '../../utils/logger.ts';
 import { fetchAndCacheSubtitles } from '../detailsAndSubtitles.ts';
 import {
   buildHlsProxyUrl,
@@ -724,6 +725,36 @@ export async function handleCatalogMediaExtract(
     isSandboxedFrame,
     directOnly: true,
   });
+
+  if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+    logger.info(
+      {
+        tmdbId: resolvedTmdbId || null,
+        mediaType: effectiveMediaType,
+        season: effectiveMediaType === 'tv' ? effectiveSeason : undefined,
+        episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
+        preferLang,
+        titleHints: combinedTitleHints.slice(0, 4),
+        gnulaUrl: effectiveGnulaUrl || null,
+        movidyUrl: effectiveMovidyUrl || null,
+        sourceCounts: {
+          gnula: gnulaTracks.length,
+          seriesMetro: spanishSeriesTracks.length,
+          movidy: movidyTracks.length,
+          providers: providerTracks.length,
+          montepinar: montepinarTracks.length,
+          embed69: esTracks.length,
+          clipbox: clipboxExtracted.tracks.length,
+          vidrock: vidrockTracks.length,
+          totalCandidateTracks: orderedTracks.length,
+        },
+        resolved: Boolean(resolvedSelection),
+        selectedTrackId: resolvedSelection?.resolvedTrack?.id || null,
+        selectedResolver: resolvedSelection?.resolvedTrack?.resolverType || null,
+      },
+      resolvedSelection ? 'catalog_extract_sources_summary' : 'catalog_extract_sources_empty'
+    );
+  }
 
   if (resolvedSelection) {
     const result = await buildResolvedCatalogStreamResult({

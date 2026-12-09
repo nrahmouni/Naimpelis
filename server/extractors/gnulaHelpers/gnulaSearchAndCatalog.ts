@@ -57,7 +57,7 @@ export async function searchGnulaHd(query: string): Promise<GnulaSearchResultIte
         );
         if (text && text.trim().startsWith('{')) {
           const json = JSON.parse(text);
-          if (Array.isArray(json?.results)) {
+          if (Array.isArray(json?.results) && json.results.length > 0) {
             setActiveGnulaOrigin(origin);
             return json.results.map((r: any) => ({
               title: String(r.title || '').trim(),
@@ -230,8 +230,53 @@ export async function findGnulaHdUrlByTitle(
     return adjacentFallback;
   };
 
+  // Fast direct slug probe (/ver/<kebab-slug>/) in parallel with search API so VPS IP search blocks never hide valid pages
+  const candidateSlugs = Array.from(
+    new Set(
+      hints
+        .slice(0, 3)
+        .map((h) =>
+          h
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+        )
+        .filter((s) => s.length >= 2)
+    )
+  );
+
+  const directSlugPromise = (async (): Promise<string | null> => {
+    const mirrors = await getOrderedGnulaMirrors();
+    const primaryOrigin = mirrors[0] || 'https://ww3.gnulahd.nu';
+    for (const slug of candidateSlugs) {
+      const candidateUrl = `${primaryOrigin}/ver/${slug}/`;
+      const pageMeta = await fetchGnulaPageMetadata(candidateUrl).catch(() => null);
+      if (!pageMeta) continue;
+      const verdict = verifyGnulaMetaMatch(pageMeta, {
+        titleHints: hints,
+        expectedYear,
+        expectedDirector: opts?.expectedDirector,
+        expectedRuntimeMin: opts?.expectedRuntimeMin,
+        expectedMediaType: opts?.expectedMediaType,
+      });
+      if (verdict.ok) {
+        return pageMeta.resolvedUrl || candidateUrl;
+      }
+    }
+    return null;
+  })();
+
   // Query top 4 hints concurrently for low latency (covers English + non-literal ES translations)
-  const firstBatchResults = await Promise.all(hints.slice(0, 4).map((term) => searchGnulaHd(term)));
+  const [firstBatchResults, directSlugHit] = await Promise.all([
+    Promise.all(hints.slice(0, 4).map((term) => searchGnulaHd(term))),
+    directSlugPromise,
+  ]);
+  if (directSlugHit) {
+    gnulaTitleLookupCache.set(lookupKey, { url: directSlugHit, ts: Date.now() });
+    return directSlugHit;
+  }
   const mergedFirst = Array.from(
     new Map(firstBatchResults.flat().map((r) => [r.url, r])).values()
   );

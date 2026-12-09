@@ -153,12 +153,20 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
       const JSZip = JSZipMod.default || JSZipMod;
       const zip = new JSZip();
 
+      const channelParam = typeof req.query.channel === 'string' ? req.query.channel.trim() : '';
+      const isAntena3Preset = /^(:?tdt-)?antena-?3$/i.test(channelParam);
+      const defaultPkg = isAntena3Preset ? 'Antena3Tv1' : 'RiffanTv01';
+      const defaultAppName = isAntena3Preset ? 'Antena 3 HD' : 'RiffanTV';
+      const initialChannelId = isAntena3Preset
+        ? 'tdt-antena3'
+        : channelParam || undefined;
+
       const packageId = typeof req.query.packageId === 'string' && req.query.packageId.trim()
         ? req.query.packageId.replace(/[^A-Za-z0-9]/g, '').slice(0, 10).padEnd(10, '0')
-        : 'RiffanTv01';
+        : defaultPkg;
       const appName = typeof req.query.appName === 'string' && req.query.appName.trim()
         ? req.query.appName.trim().slice(0, 48)
-        : 'RiffanTV';
+        : defaultAppName;
       const explicitOrigin = String(req.query.origin || '').trim();
       const targetOrigin = resolveSafePublicOrigin(
         {
@@ -168,7 +176,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
           hostHeader: String(req.get('host') || ''),
           protocol: req.protocol,
         },
-        ENV.publicDomain || undefined
+        ENV.publicDomain || 'https://riffantv.duckdns.org'
       );
 
       // 1. config.xml
@@ -220,7 +228,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
         }
       } else {
         const { buildHostedTizenLauncherAssets } = await import('../../src/utils/tizenWgtBuilder.ts');
-        const launcherAssets = buildHostedTizenLauncherAssets(appName, targetOrigin);
+        const launcherAssets = buildHostedTizenLauncherAssets(appName, targetOrigin, initialChannelId);
         zip.file('index.html', launcherAssets.indexHtml);
         zip.file('app.css', launcherAssets.appCss);
         zip.file('main.js', launcherAssets.mainJs);
@@ -232,8 +240,9 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
         compressionOptions: { level: 6 },
       });
 
+      const safeFileSlug = appName.replace(/[^A-Za-z0-9_-]/g, '') || 'RiffanTV';
       res.setHeader('Content-Type', 'application/x-widget');
-      res.setHeader('Content-Disposition', `attachment; filename="${appName}-${packageId}.wgt"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFileSlug}-${packageId}.wgt"`);
       res.setHeader('Cache-Control', 'no-cache');
       return res.send(buf);
     } catch (err) {

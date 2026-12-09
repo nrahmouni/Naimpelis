@@ -1198,7 +1198,8 @@ function applyVideoState(vs, forceReload) {
           hls.loadSource(absProxied);
           return;
         }
-        if (isLive && netErrorCount <= 3) {
+        var isHardHttpFailure = httpStatus === 404 || httpStatus === 410 || httpStatus === 424 || httpStatus === 502 || httpStatus === 503 || httpStatus === 512;
+        if (isLive && !isHardHttpFailure && netErrorCount <= 2) {
           setTimeout(function () {
             if (hlsInstance === hls) {
               try {
@@ -1207,13 +1208,11 @@ function applyVideoState(vs, forceReload) {
                 hls.startLoad(-1);
               } catch (e) {}
             }
-          }, 900 * netErrorCount);
-        } else if (!isLive && netErrorCount <= 1 && httpStatus !== 502 && httpStatus !== 503 && httpStatus !== 404) {
+          }, 700 * netErrorCount);
+        } else if (!isLive && netErrorCount <= 1 && !isHardHttpFailure) {
           setTimeout(function () {
             if (hlsInstance === hls) hls.startLoad();
           }, 350);
-        } else if (isLive) {
-          showStandbyError((activeLiveChannel && activeLiveChannel.name) || hudTitle.textContent, tvT('signalTempUnavail') + ' (Señal de red interrumpida).');
         } else {
           triggerPlaybackFailover('Señal de red interrumpida');
         }
@@ -1223,16 +1222,12 @@ function applyVideoState(vs, forceReload) {
           hls.recoverMediaError();
         } else if (videoEl.canPlayType && videoEl.canPlayType('application/vnd.apple.mpegurl')) {
           switchToNativeHls();
-        } else if (isLive) {
-          showStandbyError((activeLiveChannel && activeLiveChannel.name) || hudTitle.textContent, tvT('signalTempUnavail') + ' (Error de códec de vídeo).');
         } else {
           triggerPlaybackFailover('Error de códec de vídeo');
         }
       } else {
         if (videoEl.canPlayType && videoEl.canPlayType('application/vnd.apple.mpegurl')) {
           switchToNativeHls();
-        } else if (isLive) {
-          showStandbyError((activeLiveChannel && activeLiveChannel.name) || hudTitle.textContent, tvT('signalTempUnavail') + ' (Error de formato HLS).');
         } else {
           triggerPlaybackFailover('Error de formato HLS');
         }

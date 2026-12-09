@@ -4,10 +4,7 @@
  * Supports legacy LG TVs (webOS 3.0 - 5.0, Chromium 38 - 68) and modern LG TVs (webOS 6.0 - 24+, Chromium 79+).
  */
 
-export const PUBLISHED_RIFFAN_ORIGIN =
-  typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-    ? window.location.origin.replace(/\/+$/, '')
-    : '';
+export const PUBLISHED_RIFFAN_ORIGIN = 'https://riffantv.duckdns.org';
 
 export function isEphemeralPreviewHost(hostname?: string): boolean {
   const host = String(hostname || '').trim().toLowerCase();
@@ -17,18 +14,17 @@ export function isEphemeralPreviewHost(hostname?: string): boolean {
 
 export function resolvePublishedRiffanOrigin(rawOrigin?: string): string {
   const candidate = String(rawOrigin || '').trim().replace(/\/+$/, '');
-  const browserOrigin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? window.location.origin.replace(/\/+$/, '')
-      : PUBLISHED_RIFFAN_ORIGIN;
   if (!candidate) {
-    return browserOrigin;
+    return PUBLISHED_RIFFAN_ORIGIN;
   }
   try {
     const parsed = new URL(candidate);
+    if (isEphemeralPreviewHost(parsed.hostname)) {
+      return PUBLISHED_RIFFAN_ORIGIN;
+    }
     return `${parsed.protocol}//${parsed.host}`;
   } catch {
-    return browserOrigin;
+    return PUBLISHED_RIFFAN_ORIGIN;
   }
 }
 

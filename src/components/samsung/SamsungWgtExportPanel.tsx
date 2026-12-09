@@ -28,17 +28,14 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
   compact = false,
   onOpenFullGuide,
 }) => {
-  const currentOrigin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-      ? window.location.origin
-      : '';
-  const defaultOrigin = currentOrigin;
+  const defaultOrigin = 'https://riffantv.duckdns.org';
 
   const [appName, setAppName] = useState('RiffanTV');
   const [packageId, setPackageId] = useState('RiffanTv01');
   const [version, setVersion] = useState('1.0.0');
   const [targetOrigin, setTargetOrigin] = useState(defaultOrigin);
   const [packageMode, setPackageMode] = useState<TizenPackageMode>('hosted_launcher');
+  const [initialChannelId, setInitialChannelId] = useState<string>('');
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [building, setBuilding] = useState(false);
@@ -47,7 +44,11 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
   const [lastResult, setLastResult] = useState<BuildTizenWgtResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleBuildAndDownload = async () => {
+  const handleBuildAndDownload = async (presetOverride?: {
+    appName: string;
+    packageId: string;
+    initialChannelId?: string;
+  }) => {
     if (building) return;
     triggerHaptic('medium');
     setBuilding(true);
@@ -56,14 +57,20 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
     setStatusLabel('Preparando empaquetado Tizen...');
 
     try {
-      const normalizedPkg = normalizeTizenPackageId(packageId);
-      setPackageId(normalizedPkg);
+      const effectiveAppName = presetOverride?.appName || appName;
+      const effectivePkg = normalizeTizenPackageId(presetOverride?.packageId || packageId);
+      const effectiveChannelId =
+        presetOverride !== undefined ? presetOverride.initialChannelId : initialChannelId || undefined;
+      if (!presetOverride) {
+        setPackageId(effectivePkg);
+      }
       const result = await buildTizenWgtArchive({
-        appName,
-        packageId: normalizedPkg,
+        appName: effectiveAppName,
+        packageId: effectivePkg,
         version,
-        targetOrigin,
+        targetOrigin: targetOrigin || defaultOrigin,
         packageMode,
+        initialChannelId: effectiveChannelId,
         onProgress: (label, pct) => {
           setStatusLabel(label);
           setProgressPct(pct);
@@ -217,25 +224,50 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
 
       {/* Main CTA */}
       <div className="space-y-2.5">
-        <button
-          type="button"
-          data-tv-focusable="true"
-          disabled={building}
-          onClick={() => void handleBuildAndDownload()}
-          className="w-full min-h-[52px] px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all duration-150 shadow-[0_12px_36px_-6px_rgba(124,58,237,0.55)]"
-        >
-          {building ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span className="tabular-nums">Empaquetando .wgt ({progressPct}%)</span>
-            </>
-          ) : (
-            <>
-              <Download className="w-4 h-4" />
-              <span>Descargar paquete Samsung TV (.wgt)</span>
-            </>
-          )}
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            data-tv-focusable="true"
+            disabled={building}
+            onClick={() => {
+              setInitialChannelId('');
+              void handleBuildAndDownload();
+            }}
+            className="w-full min-h-[52px] px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all duration-150 shadow-[0_12px_36px_-6px_rgba(124,58,237,0.55)]"
+          >
+            {building ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span className="tabular-nums">Empaquetando .wgt ({progressPct}%)</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 shrink-0" />
+                <span>Descargar RiffanTV (.wgt)</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-tv-focusable="true"
+            disabled={building}
+            onClick={() => {
+              setAppName('Antena 3 HD');
+              setPackageId('Antena3Tv1');
+              setInitialChannelId('tdt-antena3');
+              void handleBuildAndDownload({
+                appName: 'Antena 3 HD',
+                packageId: 'Antena3Tv1',
+                initialChannelId: 'tdt-antena3',
+              });
+            }}
+            className="w-full min-h-[52px] px-4 rounded-lg bg-[#EA580C] hover:bg-[#F97316] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all duration-150 shadow-[0_12px_36px_-6px_rgba(234,88,12,0.45)]"
+          >
+            <Tv className="w-4 h-4 shrink-0" />
+            <span>Descargar Antena 3 (.wgt)</span>
+          </button>
+        </div>
 
         {building && (
           <div className="space-y-1.5 px-1">
