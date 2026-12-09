@@ -234,7 +234,7 @@ async function fetchJsonSafe<T>(url: string, timeoutMs = 6500, headers: Record<s
   try {
     const res = await fetch(url, {
       headers: {
-        'User-Agent': 'RiffanMusic/1.0 (+https://tvriffan.ai.studio)',
+        'User-Agent': 'RiffanMusic/1.0',
         Accept: 'application/json',
         ...headers,
       },
@@ -2753,7 +2753,7 @@ export async function generateAiMoodPlaylist(params: {
   const ai = params.apiKey
     ? new (await import('@google/genai')).GoogleGenAI({
         apiKey: params.apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        httpOptions: { headers: { 'User-Agent': 'riffantv-server' } },
       })
     : createGeminiClientSafe();
   if (ai) {

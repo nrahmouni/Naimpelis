@@ -1,5 +1,5 @@
 import React from 'react';
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { User as FirebaseUser } from '../firebase';
 import type { AppLanguage } from '../types';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';

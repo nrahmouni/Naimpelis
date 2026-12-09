@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { User } from 'firebase/auth';
+import type { User } from '../firebase';
 import { motion } from 'motion/react';
 import {
   Check,

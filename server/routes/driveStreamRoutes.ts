@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Readable } from 'stream';
 import express from 'express';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
+import { isFeatureFlagEnabledSync } from '../services/featureFlags.ts';
 import { logger } from '../utils/logger.ts';
 
 const DRIVE_FILE_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
@@ -41,6 +42,14 @@ const ticketRateLimit = createSlidingWindowRateLimiter({
 
 export function registerDriveStreamRoutes(app: express.Application): void {
   app.post('/api/drive/playback-ticket', ticketRateLimit, express.json({ limit: '8kb' }), (req, res) => {
+    if (!isFeatureFlagEnabledSync('google_drive_enabled')) {
+      res.status(503).json({
+        ok: false,
+        disabled: true,
+        error: 'Google Drive está desactivado en este servidor (modo autohospedado).',
+      });
+      return;
+    }
     const authHeader = String(req.headers.authorization || '').trim();
     const bearerMatch = authHeader.match(/^Bearer\s+([^\s]{16,4096})$/i);
     const token = bearerMatch?.[1];
@@ -81,6 +90,14 @@ export function registerDriveStreamRoutes(app: express.Application): void {
   });
 
   const handleDriveMedia = async (req: express.Request, res: express.Response) => {
+    if (!isFeatureFlagEnabledSync('google_drive_enabled')) {
+      res.status(503).json({
+        ok: false,
+        disabled: true,
+        error: 'Google Drive está desactivado en este servidor (modo autohospedado).',
+      });
+      return;
+    }
     const ticket = String(req.params.ticketId || '').trim();
     if (!TICKET_ID_RE.test(ticket)) {
       res.status(400).json({ ok: false, error: 'Invalid playback ticket' });

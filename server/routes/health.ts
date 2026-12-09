@@ -131,7 +131,7 @@ export function registerOperationalRoutes(
   app: express.Express,
   deps: HealthRouteDeps
 ): void {
-  // Health & Readiness endpoints (including Cloud Run / GCP health probe aliases)
+  // Health & Readiness endpoints (Docker / Dokploy / Traefik healthchecks, zero external calls)
   app.get(['/health', '/healthz', '/_ah/health', '/api/health'], (_req, res) => {
     const stats = deps.getStats();
     const snap = runtimeMetrics.getSnapshot();

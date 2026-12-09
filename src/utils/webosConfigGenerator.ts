@@ -4,39 +4,31 @@
  * Supports legacy LG TVs (webOS 3.0 - 5.0, Chromium 38 - 68) and modern LG TVs (webOS 6.0 - 24+, Chromium 79+).
  */
 
-export const PUBLISHED_RIFFAN_ORIGIN = 'https://tvriffan.ai.studio';
+export const PUBLISHED_RIFFAN_ORIGIN =
+  typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+    ? window.location.origin.replace(/\/+$/, '')
+    : '';
 
 export function isEphemeralPreviewHost(hostname?: string): boolean {
   const host = String(hostname || '').trim().toLowerCase();
   if (!host) return true;
-  return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '0.0.0.0' ||
-    host.startsWith('ais-dev-') ||
-    host.startsWith('ais-pre-') ||
-    host.endsWith('.run.app')
-  );
+  return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0';
 }
 
 export function resolvePublishedRiffanOrigin(rawOrigin?: string): string {
   const candidate = String(rawOrigin || '').trim().replace(/\/+$/, '');
+  const browserOrigin =
+    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+      ? window.location.origin.replace(/\/+$/, '')
+      : PUBLISHED_RIFFAN_ORIGIN;
   if (!candidate) {
-    if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
-      return isEphemeralPreviewHost(window.location.hostname)
-        ? PUBLISHED_RIFFAN_ORIGIN
-        : window.location.origin.replace(/\/+$/, '');
-    }
-    return PUBLISHED_RIFFAN_ORIGIN;
+    return browserOrigin;
   }
   try {
     const parsed = new URL(candidate);
-    if (isEphemeralPreviewHost(parsed.hostname)) {
-      return PUBLISHED_RIFFAN_ORIGIN;
-    }
     return `${parsed.protocol}//${parsed.host}`;
   } catch {
-    return PUBLISHED_RIFFAN_ORIGIN;
+    return browserOrigin;
   }
 }
 

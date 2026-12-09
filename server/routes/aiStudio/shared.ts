@@ -3,10 +3,12 @@ import type { Response } from 'express';
 import { logger } from '../../utils/logger.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import {
+  createGeminiClientSafe,
   getSanitizedGeminiApiKey,
   isGeminiKeyCircuitOpen,
   markGeminiKeyUnavailableIfAuthError,
 } from '../../services/geminiKeyState.ts';
+import { isFeatureFlagEnabledSync } from '../../services/featureFlags.ts';
 
 export type AllowedChatModel =
   | 'gemini-4-hydrogen'
@@ -44,7 +46,14 @@ function markModelCooldown(model: string, err: unknown): void {
   MODEL_COOLDOWN_UNTIL.set(model, Date.now() + ttlMs);
 }
 
+export function getGenAiClientSafe(): GoogleGenAI | null {
+  return createGeminiClientSafe();
+}
+
 export function getGenAiClient(): GoogleGenAI {
+  if (!isFeatureFlagEnabledSync('gemini_ai_enabled')) {
+    throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
+  }
   const apiKey = getSanitizedGeminiApiKey();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
@@ -58,7 +67,7 @@ export function getGenAiClient(): GoogleGenAI {
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'aistudio-build',
+        'User-Agent': 'riffantv-server',
       },
     },
   });
@@ -84,16 +93,14 @@ export function extractErrorDetails(err: unknown): {
     return {
       status: 429,
       code: 'SPENDING_CAP_EXCEEDED',
-      message:
-        'El proyecto ha alcanzado su límite mensual de gasto en AI Studio. Gestiona el presupuesto en https://ai.studio/spend para reactivar la IA.',
+      message: 'La clave opcional de Gemini ha alcanzado su límite de gasto configurado.',
     };
   }
   if (statusFromErr === 429 || /429|RESOURCE_EXHAUSTED|quota|rate\s*limit/i.test(msg)) {
     return {
       status: 429,
       code: 'QUOTA_EXCEEDED',
-      message:
-        'Cuota temporal agotada en la API de Gemini. Espera unos segundos o revisa tus límites en AI Studio.',
+      message: 'Cuota temporal agotada en la API de Gemini. Usando respaldo local.',
     };
   }
   if (
@@ -119,7 +126,7 @@ export function extractErrorDetails(err: unknown): {
     };
   }
   if (/GEMINI_API_KEY no está configurada/i.test(msg)) {
-    return { status: 500, code: 'MISSING_API_KEY', message: msg };
+    return { status: 503, code: 'MISSING_API_KEY', message: msg };
   }
   return { status: 500, code: 'INTERNAL_ERROR', message: msg.slice(0, 260) };
 }

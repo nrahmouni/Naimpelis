@@ -1,5 +1,6 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { ENV } from '../config/env.ts';
 
 export function isPrivateIpAddress(rawIp: string): boolean {
   const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
@@ -177,23 +178,33 @@ export async function safeFetchFollowingRedirects(
   throw err;
 }
 
+const VALID_HOST_WITH_PORT_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::\d{1,5})?$/i;
+
+function getConfiguredPublicHostname(): string {
+  const baseUrl = String(process.env.PUBLIC_BASE_URL || ENV.publicBaseUrl || '').trim();
+  if (baseUrl) {
+    try {
+      return new URL(baseUrl).hostname.toLowerCase();
+    } catch {
+      // ignore invalid PUBLIC_BASE_URL
+    }
+  }
+  const publicDomain = String(process.env.PUBLIC_DOMAIN || ENV.publicDomain || '').trim();
+  if (publicDomain) {
+    return publicDomain.toLowerCase().split(':')[0];
+  }
+  return '';
+}
+
 export function isAllowedPublicOriginHostname(hostname: string, extraDomain?: string): boolean {
   const low = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!low) return false;
+  if (!low || !VALID_HOST_WITH_PORT_RE.test(low)) return false;
   if (low === 'localhost' || low === '127.0.0.1' || low.startsWith('192.168.')) {
     return true;
   }
-  if (
-    low === 'tvriffan.ai.studio' ||
-    low === 'riffantv.ai.studio' ||
-    low === 'tvriffan.aimstudio' ||
-    low === 'riffantv.aimstudio' ||
-    low.endsWith('.run.app') ||
-    low.endsWith('.ai.studio') ||
-    low.endsWith('.aimstudio') ||
-    low.endsWith('.web.app') ||
-    low.endsWith('.firebaseapp.com')
-  ) {
+  const configuredHost = getConfiguredPublicHostname();
+  if (configuredHost && (low === configuredHost || low.endsWith(`.${configuredHost}`))) {
     return true;
   }
   const cleanExtra = (extraDomain || '').trim().toLowerCase().split(':')[0];
@@ -208,13 +219,35 @@ export function resolveSafePublicOrigin(
     hostHeader?: string;
     protocol?: string;
   },
-  fallbackDomain = 'tvriffan.ai.studio'
+  fallbackDomain?: string
 ): string {
+  const configuredBaseUrl = String(process.env.PUBLIC_BASE_URL || ENV.publicBaseUrl || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const cleanFallbackDomain = String(fallbackDomain || ENV.publicDomain || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+
+  const rawProto = String(params.forwardedProto || params.protocol || 'http')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const safeProto = rawProto === 'https' ? 'https' : 'http';
+  const rawHost = String(params.forwardedHost || params.hostHeader || '')
+    .split(',')[0]
+    .trim();
+  const validRawHost = VALID_HOST_WITH_PORT_RE.test(rawHost) ? rawHost : '';
+  const hostWithoutPort = validRawHost.split(':')[0].toLowerCase();
+
   const overrideOrigin = String(params.queryOrigin || '').trim();
-  if (/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(overrideOrigin)) {
+  if (/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(overrideOrigin)) {
     try {
       const parsed = new URL(overrideOrigin);
-      if (isAllowedPublicOriginHostname(parsed.hostname, fallbackDomain)) {
+      const matchesRequestHost =
+        Boolean(validRawHost) && parsed.host.toLowerCase() === validRawHost.toLowerCase();
+      if (isAllowedPublicOriginHostname(parsed.hostname, cleanFallbackDomain) || matchesRequestHost) {
         return overrideOrigin.replace(/\/+$/, '');
       }
     } catch {
@@ -222,35 +255,47 @@ export function resolveSafePublicOrigin(
     }
   }
 
-  const rawProto = String(params.forwardedProto || params.protocol || 'http')
-    .split(',')[0]
-    .trim();
-  const safeProto = rawProto === 'https' ? 'https' : 'http';
-  const rawHost = String(params.forwardedHost || params.hostHeader || 'localhost:3000')
-    .split(',')[0]
-    .trim();
-  const hostWithoutPort = rawHost.split(':')[0].toLowerCase();
-
-  if (
-    hostWithoutPort === 'localhost' ||
-    hostWithoutPort === '127.0.0.1' ||
-    hostWithoutPort.startsWith('192.168.')
-  ) {
-    if (
-      safeProto === 'https' &&
-      (hostWithoutPort === '127.0.0.1' || hostWithoutPort === 'localhost') &&
-      fallbackDomain &&
-      !fallbackDomain.includes('localhost') &&
-      !fallbackDomain.includes('127.0.0.1')
-    ) {
-      return `https://${fallbackDomain}`;
-    }
-    return `${safeProto}://${rawHost}`;
+  if (configuredBaseUrl && /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(configuredBaseUrl)) {
+    return configuredBaseUrl;
   }
 
-  const domain = isAllowedPublicOriginHostname(hostWithoutPort, fallbackDomain)
-    ? rawHost
-    : fallbackDomain || 'tvriffan.ai.studio';
-  const proto = domain.includes('localhost') ? 'http' : 'https';
-  return `${proto}://${domain}`;
+  if (validRawHost) {
+    const isLocalHost =
+      hostWithoutPort === 'localhost' ||
+      hostWithoutPort === '127.0.0.1' ||
+      hostWithoutPort.startsWith('192.168.');
+
+    if (isLocalHost) {
+      if (
+        safeProto === 'https' &&
+        (hostWithoutPort === '127.0.0.1' || hostWithoutPort === 'localhost') &&
+        cleanFallbackDomain &&
+        !cleanFallbackDomain.includes('localhost') &&
+        !cleanFallbackDomain.includes('127.0.0.1')
+      ) {
+        return `https://${cleanFallbackDomain}`;
+      }
+      return `${safeProto}://${validRawHost}`;
+    }
+
+    if (cleanFallbackDomain && !isAllowedPublicOriginHostname(hostWithoutPort, cleanFallbackDomain)) {
+      const fallbackProto =
+        cleanFallbackDomain.startsWith('localhost') || cleanFallbackDomain.startsWith('127.0.0.1')
+          ? 'http'
+          : 'https';
+      return `${fallbackProto}://${cleanFallbackDomain}`;
+    }
+
+    return `${safeProto}://${validRawHost}`;
+  }
+
+  if (cleanFallbackDomain) {
+    const fallbackProto =
+      cleanFallbackDomain.startsWith('localhost') || cleanFallbackDomain.startsWith('127.0.0.1')
+        ? 'http'
+        : 'https';
+    return `${fallbackProto}://${cleanFallbackDomain}`;
+  }
+
+  return `http://127.0.0.1:${ENV.port}`;
 }

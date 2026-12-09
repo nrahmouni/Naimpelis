@@ -1,8 +1,7 @@
-import { Timestamp } from 'firebase/firestore';
 import { sanitizeItemKey } from '../../utils/storage';
 
 // ============================================================================
-// DEFENSIVE PAYLOAD SANITIZERS (SYNCHRONIZED WITH firebase-blueprint.json)
+// DEFENSIVE PAYLOAD SANITIZERS FOR SELF-HOSTED LOCAL SYNC
 // ============================================================================
 export function clampString(val: unknown, maxLen: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback;
@@ -43,7 +42,11 @@ export function sanitizeHexColor(raw: unknown): string {
 }
 
 export function toMillis(ts: unknown, fallback = Date.now()): number {
-  if (ts instanceof Timestamp) return ts.toMillis();
+  if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) return ts;
+  if (typeof ts === 'string' && ts.trim()) {
+    const parsed = Date.parse(ts);
+    if (Number.isFinite(parsed)) return parsed;
+  }
   if (
     ts &&
     typeof ts === 'object' &&
@@ -80,7 +83,8 @@ export function isNotFoundError(error: unknown): boolean {
   return (
     code === 'not-found' ||
     msg.includes('No document to update') ||
-    msg.includes('not-found')
+    msg.includes('not-found') ||
+    msg.includes('404')
   );
 }
 
@@ -90,7 +94,6 @@ export function normalizePreferLang(raw: unknown): 'ES' | 'LAT' | 'VOSE' | 'EN' 
   return 'ES';
 }
 
-// Track which composite document IDs are confirmed to exist in Firestore
 export const knownHistoryDocIds = new Set<string>();
 export const knownFavoriteDocIds = new Set<string>();
 export const knownFavoriteTitleKeys = new Set<string>();
@@ -98,12 +101,13 @@ export const favoriteTitleToRawFavIds = new Map<string, Set<string>>();
 export const knownSavedRoomDocIds = new Set<string>();
 export const knownFriendDocIds = new Set<string>();
 
-// Per-document write queue to eliminate concurrent create/update race conditions
 export const pendingDocQueues = new Map<string, Promise<void>>();
 
 export function clearCloudSyncCaches(): void {
   knownHistoryDocIds.clear();
   knownFavoriteDocIds.clear();
+  knownFavoriteTitleKeys.clear();
+  favoriteTitleToRawFavIds.clear();
   knownSavedRoomDocIds.clear();
   knownFriendDocIds.clear();
   pendingDocQueues.clear();

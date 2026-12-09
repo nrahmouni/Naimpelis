@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import type { User } from 'firebase/auth';
+import type { User } from '../firebase';
 import type {
   AppLanguage,
   CatalogMovie,

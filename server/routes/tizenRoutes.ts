@@ -37,26 +37,14 @@ function walkSafeDistFiles(baseDir: string, currentDir: string, out: string[]): 
 
 export function registerTizenRoutes(app: express.Express, rootDir: string): void {
   app.get('/api/tv/bootstrap-manifest', (req, res) => {
-    const rawReqHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
-      .split(',')[0]
-      .trim()
-      .split(':')[0]
-      .toLowerCase();
-    const isDevHost =
-      !rawReqHost ||
-      rawReqHost === 'localhost' ||
-      rawReqHost === '127.0.0.1' ||
-      rawReqHost.startsWith('ais-dev-');
-    const publishedFallback = `https://${ENV.publicDomain || 'tvriffan.ai.studio'}`;
     const publishedOrigin = resolveSafePublicOrigin(
       {
-        queryOrigin: isDevHost ? publishedFallback : '',
         forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
         forwardedHost: String(req.headers['x-forwarded-host'] || ''),
         hostHeader: String(req.get('host') || ''),
         protocol: req.protocol,
       },
-      ENV.publicDomain || 'tvriffan.ai.studio'
+      ENV.publicDomain || undefined
     );
 
     res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -171,34 +159,16 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
       const appName = typeof req.query.appName === 'string' && req.query.appName.trim()
         ? req.query.appName.trim().slice(0, 48)
         : 'RiffanTV';
-      const rawReqHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
-        .split(',')[0]
-        .trim()
-        .split(':')[0]
-        .toLowerCase();
-      const isDevHost =
-        !rawReqHost ||
-        rawReqHost === 'localhost' ||
-        rawReqHost === '127.0.0.1' ||
-        rawReqHost.startsWith('ais-dev-');
       const explicitOrigin = String(req.query.origin || '').trim();
-      const publishedFallback = `https://${ENV.publicDomain || 'tvriffan.ai.studio'}`;
-      let safeExplicitOrigin = '';
-      if (explicitOrigin) {
-        const probe = resolveSafePublicOrigin({ queryOrigin: explicitOrigin }, ENV.publicDomain || 'tvriffan.ai.studio');
-        if (probe === explicitOrigin.replace(/\/+$/, '')) {
-          safeExplicitOrigin = probe;
-        }
-      }
       const targetOrigin = resolveSafePublicOrigin(
         {
-          queryOrigin: safeExplicitOrigin || (isDevHost ? publishedFallback : ''),
+          queryOrigin: explicitOrigin,
           forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
           forwardedHost: String(req.headers['x-forwarded-host'] || ''),
           hostHeader: String(req.get('host') || ''),
           protocol: req.protocol,
         },
-        ENV.publicDomain || 'tvriffan.ai.studio'
+        ENV.publicDomain || undefined
       );
 
       // 1. config.xml

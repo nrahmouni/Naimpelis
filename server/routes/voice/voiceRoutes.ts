@@ -519,7 +519,7 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
 
       const ai = getGeminiClient();
       if (!ai) {
-        return res.json({ success: false, transcript: '', reason: 'no_api_key' });
+        return res.json({ success: false, fallback: true, transcript: '', reason: 'no_api_key' });
       }
 
       const hintLang =
@@ -586,7 +586,7 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
 
       const ai = getGeminiClient();
       if (!ai) {
-        return res.json({ success: false, reason: 'no_api_key' });
+        return res.json({ success: false, fallback: true, reason: 'no_api_key' });
       }
 
       const synthesizeWithModel = async (modelId: string) => {

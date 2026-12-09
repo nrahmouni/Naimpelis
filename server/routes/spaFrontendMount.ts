@@ -121,40 +121,53 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
 
   let cachedDistIndexHtml: string | null = null;
   let cachedDistIndexMtimeMs = 0;
+  const publicDir = path.resolve(rootDir, 'public');
+
+  const staticCacheOptions: Parameters<typeof express.static>[1] = {
+    maxAge: '30d',
+    etag: true,
+    lastModified: true,
+    setHeaders: (res, filePath) => {
+      if (
+        filePath.endsWith('.html') ||
+        filePath.endsWith('sw.js') ||
+        filePath.endsWith('manifest.webmanifest') ||
+        filePath.includes(`${path.sep}tv${path.sep}`)
+      ) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        return;
+      }
+      if (
+        filePath.includes(`${path.sep}assets${path.sep}`) &&
+        /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)
+      ) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    },
+  };
 
   if (fs.existsSync(distDir)) {
-    app.use(
-      express.static(distDir, {
-        maxAge: '30d',
-        etag: true,
-        lastModified: true,
-        setHeaders: (res, filePath) => {
-          if (
-            filePath.endsWith('.html') ||
-            filePath.endsWith('sw.js') ||
-            filePath.includes(`${path.sep}tv${path.sep}`)
-          ) {
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-            return;
-          }
-          if (
-            filePath.includes(`${path.sep}assets${path.sep}`) &&
-            /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)
-          ) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          }
-        },
-      })
-    );
+    app.use(express.static(distDir, staticCacheOptions));
   } else {
     logger.warn({ distDir }, 'production_dist_directory_missing');
+  }
+
+  if (fs.existsSync(publicDir)) {
+    app.use(express.static(publicDir, staticCacheOptions));
   }
 
   app.get('*', async (req, res) => {
     if (req.path.startsWith('/api')) {
       return res.status(404).json({ success: false, error: 'Endpoint API no encontrado' });
     }
-    if (req.path === '/tv' || req.path === '/tv/') {
+    if (
+      req.path === '/tv' ||
+      req.path === '/tv/' ||
+      req.path === '/tvlg' ||
+      req.path === '/tvlg/' ||
+      req.path === '/lgtv' ||
+      req.path === '/lgtv/'
+    ) {
       return sendSmartTvReceiverHtml(res);
     }
     // If a live browser tab requests an older hashed chunk `/assets/Foo-OLDHASH.js` right after a rebuild,

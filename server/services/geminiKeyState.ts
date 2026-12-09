@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
 import { logger } from '../utils/logger.ts';
+import { isFeatureFlagEnabledSync } from './featureFlags.ts';
 
 const CIRCUIT_TTL_MS = 15 * 60_000;
 
@@ -70,6 +71,7 @@ export function markGeminiKeyUnavailableIfAuthError(err: unknown, context: strin
 }
 
 export function createGeminiClientSafe(options?: { apiVersion?: string }): GoogleGenAI | null {
+  if (!isFeatureFlagEnabledSync('gemini_ai_enabled')) return null;
   const apiKey = getSanitizedGeminiApiKey();
   if (!apiKey || isGeminiKeyCircuitOpen()) return null;
   return new GoogleGenAI({
@@ -77,7 +79,7 @@ export function createGeminiClientSafe(options?: { apiVersion?: string }): Googl
     ...(options?.apiVersion ? { apiVersion: options.apiVersion } : {}),
     httpOptions: {
       headers: {
-        'User-Agent': 'aistudio-build',
+        'User-Agent': 'riffantv-server',
       },
     },
   });

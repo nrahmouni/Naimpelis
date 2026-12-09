@@ -45,7 +45,11 @@ export function hasPngSignature(bytes: Uint8Array): boolean {
  * so file:// widgets map API requests safely to targetOrigin and register hardware remote keys.
  */
 export function buildTizenRuntimeShimScript(targetOrigin: string): string {
-  const safeOrigin = String(targetOrigin || 'https://tvriffan.ai.studio').replace(/\/+$/, '');
+  const fallbackOrigin =
+    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+      ? window.location.origin
+      : '';
+  const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
   return [
     '<script>',
     '(function(){',
@@ -118,7 +122,11 @@ export function rewriteHtmlForTizenFileProtocol(html: string, targetOrigin: stri
  * that redirects cleanly into the live hosted RiffanTV experience with remote control shim.
  */
 export function buildHostedTizenLauncherHtml(appName: string, targetOrigin: string): string {
-  const safeOrigin = String(targetOrigin || 'https://tvriffan.ai.studio').replace(/\/+$/, '');
+  const fallbackOrigin =
+    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+      ? window.location.origin
+      : '';
+  const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
   const launchUrl = `${safeOrigin}/?tizen=1&tv=1`;
   const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen`;
   const escapedName = appName.replace(/[<>&"]/g, '');
@@ -194,7 +202,11 @@ export function buildHostedTizenLauncherAssets(
   appName: string,
   targetOrigin: string
 ): HostedTizenLauncherAssets {
-  const safeOrigin = String(targetOrigin || 'https://tvriffan.ai.studio').replace(/\/+$/, '');
+  const fallbackOrigin =
+    typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+      ? window.location.origin
+      : '';
+  const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
   const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen`;
   const healthUrl = `${safeOrigin}/api/health`;
   const escapedName = appName.replace(/[<>&"]/g, '');
@@ -501,16 +513,7 @@ export async function buildTizenWgtArchive(
     typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
       ? window.location.origin
       : '';
-  const currentHost =
-    typeof window !== 'undefined' && window.location?.hostname
-      ? window.location.hostname.toLowerCase()
-      : '';
-  const isDevOrigin =
-    !currentHost ||
-    currentHost === 'localhost' ||
-    currentHost === '127.0.0.1' ||
-    currentHost.startsWith('ais-dev-');
-  const defaultOrigin = isDevOrigin ? 'https://tvriffan.ai.studio' : currentOrigin;
+  const defaultOrigin = currentOrigin;
   const targetOrigin = (options.targetOrigin || defaultOrigin).replace(/\/+$/, '');
   const onProgress = options.onProgress;
 

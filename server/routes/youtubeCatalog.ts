@@ -1,4 +1,5 @@
 import type express from 'express';
+import { isFeatureFlagEnabledSync } from '../services/featureFlags.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
 
@@ -80,6 +81,10 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
             },
           ],
         });
+      }
+
+      if (!isFeatureFlagEnabledSync('youtube_catalog_enabled')) {
+        return res.json({ success: true, disabled: true, videos: [] });
       }
 
       const ytRes = await fetch(

@@ -4,13 +4,14 @@ import {
   ALLOWED_CHAT_MODELS,
   checkAiIpRateLimit,
   generateContentWithResilience,
-  getGenAiClient,
+  getGenAiClientSafe,
   isAiFallbackEligibleError,
   parseGeminiJson,
   sendAiEndpointError,
   type AllowedChatModel,
 } from './shared.ts';
 import { buildTelemetryMatchInsights } from './matchAnalyticsFallback.ts';
+import { buildFallbackVoicePlan } from '../voice/fallbackPlanner.ts';
 import { searchTmdbTitlesRanked } from '../voice/tmdbSearch.ts';
 
 interface GroundingSource {
@@ -135,22 +136,51 @@ export function registerAiMediaRoutes(app: Express): void {
         }
       }
 
-      const ai = getGenAiClient();
-      const response = await generateContentWithResilience(ai, { model, contents, config });
-      const reply = String(response.text || '').trim();
-      const rawChunks = (response.candidates?.[0]?.groundingMetadata?.groundingChunks || []) as RawGroundingChunk[];
-      const mapsWidgetToken =
-        (response.candidates?.[0]?.groundingMetadata as { googleMapsWidgetContextToken?: string } | undefined)
-          ?.googleMapsWidgetContextToken || null;
+      const lastUserMessage =
+        [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || cleanedMessages[cleanedMessages.length - 1].text;
+      const sendLocalChatFallback = () => {
+        const plan = buildFallbackVoicePlan(lastUserMessage, String(body.lang || 'es'));
+        res.json({
+          ok: true,
+          engineMode: 'local-fallback',
+          reply: plan.spokenReply,
+          model: 'local-fallback',
+          grounding: 'none',
+          sources: [],
+          mapsWidgetToken: null,
+        });
+      };
 
-      res.json({
-        ok: true,
-        reply: reply || 'Sin respuesta generada.',
-        model,
-        grounding,
-        sources: collectGroundingSources(rawChunks),
-        mapsWidgetToken,
-      });
+      const ai = getGenAiClientSafe();
+      if (!ai) {
+        sendLocalChatFallback();
+        return;
+      }
+
+      try {
+        const response = await generateContentWithResilience(ai, { model, contents, config });
+        const reply = String(response.text || '').trim();
+        const rawChunks = (response.candidates?.[0]?.groundingMetadata?.groundingChunks || []) as RawGroundingChunk[];
+        const mapsWidgetToken =
+          (response.candidates?.[0]?.groundingMetadata as { googleMapsWidgetContextToken?: string } | undefined)
+            ?.googleMapsWidgetContextToken || null;
+
+        res.json({
+          ok: true,
+          engineMode: 'gemini',
+          reply: reply || 'Sin respuesta generada.',
+          model,
+          grounding,
+          sources: collectGroundingSources(rawChunks),
+          mapsWidgetToken,
+        });
+      } catch (aiErr) {
+        if (isAiFallbackEligibleError(aiErr)) {
+          sendLocalChatFallback();
+          return;
+        }
+        throw aiErr;
+      }
     } catch (err) {
       sendAiEndpointError(res, 'ai_studio_chat', err);
     }
@@ -212,7 +242,11 @@ export function registerAiMediaRoutes(app: Express): void {
         .slice(-5);
 
       try {
-        const ai = getGenAiClient();
+        const ai = getGenAiClientSafe();
+        if (!ai) {
+          res.json(buildTelemetryMatchInsights(body));
+          return;
+        }
         const hasLiveTelemetry = statsList.length >= 2 || eventsList.length >= 1;
         let searchBrief = '';
         let sources: GroundingSource[] = [];
@@ -398,33 +432,35 @@ export function registerAiMediaRoutes(app: Express): void {
       let suggestedTitles: string[] = [query];
       let reason = '';
 
-      try {
-        const ai = getGenAiClient();
-        const planResp = await generateContentWithResilience(ai, {
-          model: 'gemini-3.1-flash-lite',
-          contents: `El usuario busca cine/series en lenguaje natural: "${query}". Sugiere entre 1 y 4 títulos oficiales exactos (en idioma original o español conocido) y una frase breve en ${resolveChatLangLabel(lang)} explicando la coincidencia.`,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                titles: { type: Type.ARRAY, items: { type: Type.STRING } },
-                explanation: { type: Type.STRING },
+      const ai = getGenAiClientSafe();
+      if (ai) {
+        try {
+          const planResp = await generateContentWithResilience(ai, {
+            model: 'gemini-3.1-flash-lite',
+            contents: `El usuario busca cine/series en lenguaje natural: "${query}". Sugiere entre 1 y 4 títulos oficiales exactos (en idioma original o español conocido) y una frase breve en ${resolveChatLangLabel(lang)} explicando la coincidencia.`,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  titles: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  explanation: { type: Type.STRING },
+                },
+                required: ['titles', 'explanation'],
               },
-              required: ['titles', 'explanation'],
             },
-          },
-        });
-        const parsed = parseGeminiJson<{ titles?: string[]; explanation?: string }>(
-          String(planResp.text || '{}'),
-          {}
-        );
-        if (Array.isArray(parsed.titles) && parsed.titles.length > 0) {
-          suggestedTitles = parsed.titles.map((t) => String(t).trim()).filter(Boolean).slice(0, 4);
+          });
+          const parsed = parseGeminiJson<{ titles?: string[]; explanation?: string }>(
+            String(planResp.text || '{}'),
+            {}
+          );
+          if (Array.isArray(parsed.titles) && parsed.titles.length > 0) {
+            suggestedTitles = parsed.titles.map((t) => String(t).trim()).filter(Boolean).slice(0, 4);
+          }
+          reason = String(parsed.explanation || '').trim();
+        } catch {
+          // Fallback: direct query search
         }
-        reason = String(parsed.explanation || '').trim();
-      } catch {
-        // Fallback: direct query search
       }
 
       const settled = await Promise.allSettled(
@@ -433,7 +469,7 @@ export function registerAiMediaRoutes(app: Express): void {
         )
       );
       const seenIds = new Set<string>();
-      const results: any[] = [];
+      const results: Awaited<ReturnType<typeof searchTmdbTitlesRanked>> = [];
       for (const s of settled) {
         if (s.status !== 'fulfilled') continue;
         for (const item of s.value) {
@@ -445,9 +481,10 @@ export function registerAiMediaRoutes(app: Express): void {
       }
       return res.json({
         ok: true,
+        engineMode: ai ? 'gemini' : 'local-fallback',
         query,
         suggestedTitles,
-        explanation: reason || `Resultados semánticos para "${query}"`,
+        explanation: reason || `Resultados locales para "${query}"`,
         results: results.slice(0, 10),
       });
     } catch (err) {
@@ -479,20 +516,41 @@ export function registerAiMediaRoutes(app: Express): void {
           ? `minuto ${body.minute}`
           : 'inicio del visionado';
 
-      const ai = getGenAiClient();
-      const resp = await generateContentWithResilience(ai, {
-        model: 'gemini-3.1-flash-lite',
-        contents: `Obra: "${mediaTitle}". Progreso actual del espectador: ${progressCtx}.\nPregunta: "${question}"`,
-        config: {
-          systemInstruction: `Eres el guía SIN SPOILERS de RiffanTV. Responde ÚNICAMENTE con hechos ocurridos ANTES o EN ${progressCtx} de "${mediaTitle}". Jamás reveles giros, muertes ni tramas posteriores. Si la respuesta implica spoiler futuro, advierte amablemente que se desvelará más adelante. Responde en ${resolveChatLangLabel(body.lang)}.`,
-        },
-      });
-      return res.json({
-        ok: true,
-        spoilerFree: true,
-        progressContext: progressCtx,
-        answer: String(resp.text || '').trim() || 'No puedo responder sin arriesgar spoilers en este punto.',
-      });
+      const sendSpoilerFallback = () =>
+        res.json({
+          ok: true,
+          engineMode: 'local-fallback',
+          spoilerFree: true,
+          progressContext: progressCtx,
+          answer: `Modo sin spoilers local activo para "${mediaTitle}" (${progressCtx}). El asistente generativo opcional no está configurado en este servidor.`,
+        });
+
+      const ai = getGenAiClientSafe();
+      if (!ai) {
+        return sendSpoilerFallback();
+      }
+
+      try {
+        const resp = await generateContentWithResilience(ai, {
+          model: 'gemini-3.1-flash-lite',
+          contents: `Obra: "${mediaTitle}". Progreso actual del espectador: ${progressCtx}.\nPregunta: "${question}"`,
+          config: {
+            systemInstruction: `Eres el guía SIN SPOILERS de RiffanTV. Responde ÚNICAMENTE con hechos ocurridos ANTES o EN ${progressCtx} de "${mediaTitle}". Jamás reveles giros, muertes ni tramas posteriores. Si la respuesta implica spoiler futuro, advierte amablemente que se desvelará más adelante. Responde en ${resolveChatLangLabel(body.lang)}.`,
+          },
+        });
+        return res.json({
+          ok: true,
+          engineMode: 'gemini',
+          spoilerFree: true,
+          progressContext: progressCtx,
+          answer: String(resp.text || '').trim() || 'No puedo responder sin arriesgar spoilers en este punto.',
+        });
+      } catch (aiErr) {
+        if (isAiFallbackEligibleError(aiErr)) {
+          return sendSpoilerFallback();
+        }
+        throw aiErr;
+      }
     } catch (err) {
       sendAiEndpointError(res, 'ai_spoiler_free_qa', err);
     }

@@ -168,7 +168,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
         })}
       </div>
 
-      {/* Destination server selector (defaults to Publish tvriffan.ai.studio) */}
+      {/* Destination server selector */}
       <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-between gap-2.5 flex-wrap">
         <div className="min-w-0">
           <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
@@ -177,21 +177,23 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
           <div className="text-xs font-mono font-bold text-[var(--semantic-win)] truncate">{targetOrigin}</div>
         </div>
         <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-          <button
-            type="button"
-            data-tv-focusable="true"
-            onClick={() => {
-              triggerHaptic('light');
-              setTargetOrigin(PUBLISHED_RIFFAN_ORIGIN);
-            }}
-            className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-              targetOrigin === PUBLISHED_RIFFAN_ORIGIN
-                ? 'bg-[var(--brand-primary)] border-[var(--brand-glow)] text-white'
-                : 'bg-black border-white/10 text-zinc-300 hover:text-white'
-            }`}
-          >
-            Publish (tvriffan.ai.studio)
-          </button>
+          {PUBLISHED_RIFFAN_ORIGIN && (
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={() => {
+                triggerHaptic('light');
+                setTargetOrigin(PUBLISHED_RIFFAN_ORIGIN);
+              }}
+              className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                targetOrigin === PUBLISHED_RIFFAN_ORIGIN
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-glow)] text-white'
+                  : 'bg-black border-white/10 text-zinc-300 hover:text-white'
+              }`}
+            >
+              Dominio actual
+            </button>
+          )}
           {currentOrigin && currentOrigin !== PUBLISHED_RIFFAN_ORIGIN && (
             <button
               type="button"

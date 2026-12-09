@@ -5,9 +5,25 @@
  * Shared across frontend (React router / share actions) and backend (deepLinkResolver / OG SSR).
  */
 
-export const PUBLIC_PRODUCTION_DOMAIN = 'tvriffan.ai.studio';
-export const PUBLIC_PRODUCTION_ALT_DOMAIN = 'tvriffan.aimstudio';
-export const PUBLIC_PRODUCTION_ORIGIN = `https://${PUBLIC_PRODUCTION_DOMAIN}`;
+const CONFIGURED_PUBLIC_BASE_URL =
+  typeof import.meta !== 'undefined' &&
+  typeof (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_BASE_URL === 'string'
+    ? String((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_BASE_URL || '')
+        .trim()
+        .replace(/\/+$/, '')
+    : '';
+
+export const PUBLIC_PRODUCTION_ORIGIN =
+  CONFIGURED_PUBLIC_BASE_URL ||
+  (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+    ? window.location.origin.replace(/\/+$/, '')
+    : '');
+export const PUBLIC_PRODUCTION_DOMAIN = PUBLIC_PRODUCTION_ORIGIN
+  ? PUBLIC_PRODUCTION_ORIGIN.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  : typeof window !== 'undefined' && window.location?.host
+    ? window.location.host
+    : '';
+export const PUBLIC_PRODUCTION_ALT_DOMAIN = PUBLIC_PRODUCTION_DOMAIN;
 
 export function slugify(text: string): string {
   return String(text || '')
@@ -1362,18 +1378,11 @@ export function buildCanonicalRoute(
 }
 
 export function resolveConfiguredPublicOrigin(): string {
-  if (typeof window !== 'undefined') {
-    const host = (window.location.hostname || '').toLowerCase();
-    if (
-      host === PUBLIC_PRODUCTION_DOMAIN ||
-      host.endsWith(`.${PUBLIC_PRODUCTION_DOMAIN}`) ||
-      host === PUBLIC_PRODUCTION_ALT_DOMAIN ||
-      host.endsWith(`.${PUBLIC_PRODUCTION_ALT_DOMAIN}`) ||
-      host.endsWith('.aimstudio') ||
-      host.endsWith('.ai.studio')
-    ) {
-      return window.location.origin;
-    }
+  if (CONFIGURED_PUBLIC_BASE_URL) {
+    return CONFIGURED_PUBLIC_BASE_URL;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    return window.location.origin.replace(/\/+$/, '');
   }
   return PUBLIC_PRODUCTION_ORIGIN;
 }

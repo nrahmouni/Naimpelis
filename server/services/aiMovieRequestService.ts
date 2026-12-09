@@ -270,8 +270,17 @@ Respond strictly in JSON matching the schema.`,
 
   const response = await Promise.race([geminiPromise, timeoutPromise]);
 
+  interface RawAiMovieCandidate {
+    spanishTitle?: unknown;
+    originalTitle?: unknown;
+    releaseYear?: unknown;
+    mediaType?: unknown;
+    altQueries?: unknown;
+    note?: unknown;
+  }
+
   const rawText = (response.text || '{}').trim();
-  const parsed = JSON.parse(rawText) as { candidates?: any[] };
+  const parsed = JSON.parse(rawText) as { candidates?: RawAiMovieCandidate[] };
   if (!Array.isArray(parsed?.candidates)) return [];
 
   return parsed.candidates
@@ -281,7 +290,7 @@ Respond strictly in JSON matching the schema.`,
       releaseYear: String(c.releaseYear || '').replace(/\D/g, '').slice(0, 4) || undefined,
       mediaType: (String(c.mediaType).toLowerCase() === 'tv' ? 'tv' : 'movie') as 'movie' | 'tv',
       altQueries: Array.isArray(c.altQueries)
-        ? c.altQueries.map((x: any) => String(x || '').trim()).filter(Boolean)
+        ? c.altQueries.map((x: unknown) => String(x || '').trim()).filter(Boolean)
         : [],
       note: String(c.note || '').trim(),
     }))
@@ -379,9 +388,10 @@ async function runAiSearchPipeline(
       let aiSuggestions: AiCandidateSuggestion[] = [];
       try {
         aiSuggestions = await askGeminiForMovieCandidates(query, preferredType, triedTitles, lang);
-      } catch (aiErr: any) {
+      } catch (aiErr: unknown) {
+        const aiErrMsg = aiErr instanceof Error ? aiErr.message : String(aiErr || '');
         if (!markGeminiKeyUnavailableIfAuthError(aiErr, 'ai_movie_request')) {
-          logger.info({ reason: String(aiErr?.message || '').slice(0, 140), query }, 'gemini_movie_request_fallback');
+          logger.info({ reason: aiErrMsg.slice(0, 140), query }, 'gemini_movie_request_fallback');
         }
         aiSuggestions = await buildSmartHeuristicAndWikipediaCandidates(
           query,
@@ -545,8 +555,8 @@ async function runAiSearchPipeline(
         'Could not locate that title after AI search. Try adding the release year or original title.'
       ),
     });
-  } catch (err: any) {
-    const errMsg = String(err?.message || '');
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err || '');
     if (/429|RESOURCE_EXHAUSTED|spending\s*cap|quota|timeout/i.test(errMsg)) {
       logger.warn({ err: errMsg, query }, 'ai_movie_request_limited');
     } else {
@@ -554,7 +564,7 @@ async function runAiSearchPipeline(
     }
     updateJob(job, {
       status: 'error',
-      error: err?.message || 'AI search error',
+      error: errMsg || 'AI search error',
       progressLabel: localizedStep(
         lang,
         'Ocurrió un error al buscar con IA. Inténtalo de nuevo.',

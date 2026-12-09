@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
-import type { User } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth, type User } from '../firebase';
 import type {
   CatalogMovie,
   CloudSavedRoom,

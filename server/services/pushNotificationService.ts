@@ -1,11 +1,10 @@
 import crypto from 'crypto';
-import fs from 'fs';
 import { createRequire } from 'module';
-import path from 'path';
 import type webpushTypes from 'web-push';
-import { ENV, ROOT_DIR } from '../config/env.ts';
+import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
+import { readJsonFileSync, writeJsonFileAtomic } from './localDataStore.ts';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof webpushTypes;
@@ -61,9 +60,8 @@ interface VapidKeyPair {
   subject: string;
 }
 
-const CACHE_DIR = path.join(ROOT_DIR, '.cache');
-const VAPID_KEYS_FILE = path.join(CACHE_DIR, 'vapid-keys.json');
-const SUBSCRIPTIONS_FILE = path.join(CACHE_DIR, 'push-subscriptions.json');
+const VAPID_KEYS_REL_PATH = 'vapid-keys.json';
+const SUBSCRIPTIONS_REL_PATH = 'push-subscriptions.json';
 const MAX_STORED_SUBSCRIPTIONS = 2500;
 
 const ALLOWED_PUSH_EXACT_HOSTS = new Set([
@@ -183,23 +181,13 @@ function hashEndpoint(endpoint: string): string {
   return crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 32);
 }
 
-function ensureCacheDir(): void {
-  try {
-    if (!fs.existsSync(CACHE_DIR)) {
-      fs.mkdirSync(CACHE_DIR, { recursive: true });
-    }
-  } catch {
-    // ignore
-  }
-}
-
 let cachedVapidKeys: VapidKeyPair | null = null;
 let vapidConfigured = false;
 
 export function getOrInitVapidKeys(): VapidKeyPair {
   if (cachedVapidKeys) return cachedVapidKeys;
 
-  const subject = ENV.vapidSubject || 'mailto:soporte@tvriffan.ai.studio';
+  const subject = ENV.vapidSubject || 'mailto:admin@localhost';
   if (ENV.vapidPublicKey && ENV.vapidPrivateKey) {
     cachedVapidKeys = {
       publicKey: ENV.vapidPublicKey,
@@ -208,15 +196,13 @@ export function getOrInitVapidKeys(): VapidKeyPair {
     };
   } else {
     try {
-      if (fs.existsSync(VAPID_KEYS_FILE)) {
-        const parsed = JSON.parse(fs.readFileSync(VAPID_KEYS_FILE, 'utf8')) as Partial<VapidKeyPair>;
-        if (parsed.publicKey && parsed.privateKey) {
-          cachedVapidKeys = {
-            publicKey: parsed.publicKey,
-            privateKey: parsed.privateKey,
-            subject,
-          };
-        }
+      const parsed = readJsonFileSync<Partial<VapidKeyPair> | null>(VAPID_KEYS_REL_PATH, null);
+      if (parsed?.publicKey && parsed?.privateKey) {
+        cachedVapidKeys = {
+          publicKey: parsed.publicKey,
+          privateKey: parsed.privateKey,
+          subject,
+        };
       }
     } catch {
       // generate fresh keys below
@@ -230,14 +216,12 @@ export function getOrInitVapidKeys(): VapidKeyPair {
         subject,
       };
       if (ENV.nodeEnv !== 'test') {
-        ensureCacheDir();
-        try {
-          fs.writeFileSync(VAPID_KEYS_FILE, JSON.stringify(cachedVapidKeys, null, 2), {
-            mode: 0o600,
-          });
-        } catch (err) {
+        void writeJsonFileAtomic(VAPID_KEYS_REL_PATH, cachedVapidKeys, {
+          mode: 0o600,
+          pretty: true,
+        }).catch((err) => {
           logger.warn({ err }, 'vapid_keys_persist_failed');
-        }
+        });
       }
     }
   }
@@ -284,10 +268,8 @@ function loadSubscriptionsFromDisk(): void {
   }
   diskLoaded = true;
   try {
-    if (fs.existsSync(SUBSCRIPTIONS_FILE)) {
-      const raw = JSON.parse(fs.readFileSync(SUBSCRIPTIONS_FILE, 'utf8'));
-      mergeSubscriptions(raw);
-    }
+    const raw = readJsonFileSync<unknown>(SUBSCRIPTIONS_REL_PATH, []);
+    mergeSubscriptions(raw);
   } catch (err) {
     logger.warn({ err }, 'push_subscriptions_load_failed');
   }
@@ -308,13 +290,9 @@ function schedulePersistSubscriptions(): void {
   persistTimer = setTimeout(() => {
     persistTimer = null;
     const entries = Array.from(subscriptions.values()).slice(-MAX_STORED_SUBSCRIPTIONS);
-    const payload = JSON.stringify(entries);
-    const tmpFile = `${SUBSCRIPTIONS_FILE}.tmp-${process.pid}`;
     persistChain = persistChain
       .then(async () => {
-        await fs.promises.mkdir(CACHE_DIR, { recursive: true });
-        await fs.promises.writeFile(tmpFile, payload, { mode: 0o600 });
-        await fs.promises.rename(tmpFile, SUBSCRIPTIONS_FILE);
+        await writeJsonFileAtomic(SUBSCRIPTIONS_REL_PATH, entries, { mode: 0o600 });
         await saveDistributedKey(PUSH_DISTRIBUTED_KEY, entries, 30 * 24 * 3600);
       })
       .catch((err) => {

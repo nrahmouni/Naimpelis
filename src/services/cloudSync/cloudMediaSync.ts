@@ -1,18 +1,4 @@
-import {
-  deleteDoc,
-  doc,
-  getDoc,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
-import {
-  auth,
-  db,
-  handleFirestoreError,
-  isTransientFirestoreError,
-  OperationType,
-} from '../../firebase';
+import { auth, buildAuthHeaders } from '../../firebase';
 import {
   CatalogMovie,
   FavoriteChannelItem,
@@ -31,17 +17,14 @@ import {
   clampString,
   enqueueDocWrite,
   favoriteTitleToRawFavIds,
-  isNotFoundError,
   knownFavoriteDocIds,
   knownFavoriteTitleKeys,
   knownHistoryDocIds,
   normalizePreferLang,
   optionalClampedString,
-  shouldSkipStaleCloudWrite,
-  toMillis,
 } from './cloudSyncSanitizers';
 
-function buildWatchHistoryFields(uid: string, item: WatchHistoryItem) {
+function buildWatchHistoryPayload(item: WatchHistoryItem) {
   const itemId = canonicalizeHistoryItemId(item);
   const mediaType = item.mediaType === 'tv' ? 'tv' : 'movie';
   const preferLang = normalizePreferLang(item.preferLang);
@@ -52,8 +35,8 @@ function buildWatchHistoryFields(uid: string, item: WatchHistoryItem) {
     safePoster || '/icon.svg'
   );
 
-  const base: Record<string, unknown> = {
-    uid,
+  const payload: Record<string, unknown> = {
+    id: itemId,
     itemId,
     mediaType,
     title: clampString(item.title, 200, 'RiffanTV'),
@@ -66,130 +49,58 @@ function buildWatchHistoryFields(uid: string, item: WatchHistoryItem) {
   };
 
   const tmdbId = clampOptionalPositiveInt(item.tmdbId, 1, 999999999);
-  if (tmdbId !== undefined) base.tmdbId = tmdbId;
+  if (tmdbId !== undefined) payload.tmdbId = tmdbId;
 
   const year = optionalClampedString(item.year, 16);
-  if (year) base.year = year;
+  if (year) payload.year = year;
 
   const season = clampOptionalPositiveInt(item.season, 1, 200);
-  if (season !== undefined) base.season = season;
+  if (season !== undefined) payload.season = season;
 
   const episode = clampOptionalPositiveInt(item.episode, 1, 5000);
-  if (episode !== undefined) base.episode = episode;
+  if (episode !== undefined) payload.episode = episode;
 
   const episodeTitle = optionalClampedString(item.episodeTitle, 200);
-  if (episodeTitle) base.episodeTitle = episodeTitle;
+  if (episodeTitle) payload.episodeTitle = episodeTitle;
 
   const bingetrixUrl = optionalClampedString(item.bingetrixUrl, 600);
-  if (bingetrixUrl) base.bingetrixUrl = bingetrixUrl;
+  if (bingetrixUrl) payload.bingetrixUrl = bingetrixUrl;
 
   const movidyUrl = optionalClampedString(item.movidyUrl, 600);
-  if (movidyUrl) base.movidyUrl = movidyUrl;
+  if (movidyUrl) payload.movidyUrl = movidyUrl;
 
-  return { itemId, base };
+  return { itemId, payload };
 }
 
-export async function upsertCloudWatchHistory(
-  item: WatchHistoryItem
-): Promise<void> {
+export async function upsertCloudWatchHistory(item: WatchHistoryItem): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
-  const { itemId, base } = buildWatchHistoryFields(user.uid, item);
+  const { itemId, payload } = buildWatchHistoryPayload(item);
   const docId = `${user.uid}_${itemId}`;
-  const path = `watchHistory/${docId}`;
-  const docRef = doc(db, 'watchHistory', docId);
+  const queueKey = `watchHistory/${docId}`;
 
-  const mutableFields: Record<string, unknown> = { ...base };
-  delete mutableFields.uid;
-  delete mutableFields.itemId;
-  delete mutableFields.mediaType;
-  mutableFields.updatedAt = serverTimestamp();
-
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(queueKey, async () => {
     if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
-
-    if (knownHistoryDocIds.has(docId)) {
-      try {
-        await updateDoc(docRef, mutableFields);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          knownHistoryDocIds.delete(docId);
-        } else {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        }
-      }
-    }
-
-    let existsOnServer = false;
-    let serverUpdatedMs = 0;
     try {
-      const existingSnap = await getDoc(docRef);
-      existsOnServer = existingSnap.exists();
-      if (existsOnServer) {
-        const d = existingSnap.data();
-        serverUpdatedMs = toMillis(d?.updatedAt || d?.createdAt, 0);
-        const clientUpdatedMs = typeof item.watchedAt === 'number' ? item.watchedAt : 0;
-        const serverResume = typeof d?.resumeTimeSec === 'number' ? d.resumeTimeSec : 0;
-        const clientResume = typeof base.resumeTimeSec === 'number' ? base.resumeTimeSec : 0;
-        if (
-          shouldSkipStaleCloudWrite({
-            serverUpdatedMs,
-            clientUpdatedMs,
-            serverResumeSec: serverResume,
-            clientResumeSec: clientResume,
-          })
-        ) {
-          knownHistoryDocIds.add(docId);
-          return;
-        }
-      }
-    } catch (error) {
-      if (isTransientFirestoreError(error)) return;
-      handleFirestoreError(error, OperationType.GET, path);
-    }
-
-    if (existsOnServer) {
-      knownHistoryDocIds.add(docId);
-      try {
-        await updateDoc(docRef, mutableFields);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          knownHistoryDocIds.delete(docId);
-        } else {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        }
-      }
-    }
-
-    try {
-      await setDoc(docRef, {
-        ...base,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await fetch('/api/user/watch-history', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
       });
-      knownHistoryDocIds.add(docId);
-    } catch (createError) {
-      try {
-        const retrySnap = await getDoc(docRef);
-        if (retrySnap.exists()) {
-          knownHistoryDocIds.add(docId);
-          await updateDoc(docRef, mutableFields);
-          return;
-        }
-      } catch {
-        // Fall through and report original createError
+      if (res.ok) {
+        knownHistoryDocIds.add(docId);
       }
-      handleFirestoreError(createError, OperationType.CREATE, path);
+    } catch {
+      // non-fatal offline sync
     }
   });
 }
 
 const PROGRESS_THROTTLE_MS = 15_000;
 const lastProgressWriteAt = new Map<string, number>();
-const pendingProgressWrites = new Map<string, { resume: number; duration: number }>();
+const pendingProgressWrites = new Map<string, { itemId: string; resume: number; duration: number }>();
 
 export async function updateCloudWatchProgressOnly(
   rawItemId: string,
@@ -198,7 +109,7 @@ export async function updateCloudWatchProgressOnly(
   forceFlush = false
 ): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const itemId = sanitizeItemKey(rawItemId);
   const docId = `${user.uid}_${itemId}`;
@@ -212,55 +123,51 @@ export async function updateCloudWatchProgressOnly(
   const now = Date.now();
   const lastWrite = lastProgressWriteAt.get(docId) ?? 0;
   if (!forceFlush && now - lastWrite < PROGRESS_THROTTLE_MS) {
-    pendingProgressWrites.set(docId, { resume: finalResume, duration: safeDuration });
+    pendingProgressWrites.set(docId, { itemId, resume: finalResume, duration: safeDuration });
     return;
   }
 
   pendingProgressWrites.delete(docId);
   lastProgressWriteAt.set(docId, now);
 
-  const path = `watchHistory/${docId}`;
-  const docRef = doc(db, 'watchHistory', docId);
-
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`watchHistory/${docId}`, async () => {
     if (!knownHistoryDocIds.has(docId)) return;
     try {
-      await updateDoc(docRef, {
-        resumeTimeSec: finalResume,
-        durationSec: safeDuration,
-        updatedAt: serverTimestamp(),
+      const res = await fetch(`/api/user/watch-history/${encodeURIComponent(itemId)}/progress`, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ resumeTimeSec: finalResume, durationSec: safeDuration }),
       });
-    } catch (error) {
-      if (isNotFoundError(error)) {
+      if (res.status === 404) {
         knownHistoryDocIds.delete(docId);
-        return;
       }
-      if (isTransientFirestoreError(error)) return;
-      handleFirestoreError(error, OperationType.UPDATE, path);
+    } catch {
+      // non-fatal offline progress update
     }
   });
 }
 
 export async function flushPendingCloudWatchProgress(): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified || pendingProgressWrites.size === 0) return;
+  if (!user || pendingProgressWrites.size === 0) return;
   const entries = Array.from(pendingProgressWrites.entries());
   pendingProgressWrites.clear();
+
   await Promise.all(
     entries.map(([docId, data]) => {
-      const path = `watchHistory/${docId}`;
-      const docRef = doc(db, 'watchHistory', docId);
       lastProgressWriteAt.set(docId, Date.now());
-      return enqueueDocWrite(path, async () => {
+      return enqueueDocWrite(`watchHistory/${docId}`, async () => {
         if (!knownHistoryDocIds.has(docId)) return;
         try {
-          await updateDoc(docRef, {
-            resumeTimeSec: data.resume,
-            durationSec: data.duration,
-            updatedAt: serverTimestamp(),
+          await fetch(`/api/user/watch-history/${encodeURIComponent(data.itemId)}/progress`, {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ resumeTimeSec: data.resume, durationSec: data.duration }),
           });
         } catch {
-          // Non-blocking flush on unload/pause
+          // non-blocking flush
         }
       });
     })
@@ -269,162 +176,95 @@ export async function flushPendingCloudWatchProgress(): Promise<void> {
 
 export async function deleteCloudWatchHistoryItem(rawItemId: string): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const itemId = sanitizeItemKey(rawItemId);
   const docId = `${user.uid}_${itemId}`;
-  const path = `watchHistory/${docId}`;
 
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`watchHistory/${docId}`, async () => {
     try {
-      await deleteDoc(doc(db, 'watchHistory', docId));
+      await fetch(`/api/user/watch-history/${encodeURIComponent(itemId)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders(),
+      });
       knownHistoryDocIds.delete(docId);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+    } catch {
+      // non-fatal
     }
   });
 }
 
 export async function clearCloudWatchHistoryItems(
-  items: WatchHistoryItem[]
+  _items: WatchHistoryItem[]
 ): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
-  await Promise.all(
-    items.map((item) => deleteCloudWatchHistoryItem(item.id))
-  );
+  try {
+    await fetch('/api/user/watch-history', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: buildAuthHeaders(),
+    });
+    knownHistoryDocIds.clear();
+  } catch {
+    // non-fatal
+  }
 }
 
-export async function upsertCloudCatalogFavorite(
-  item: CatalogMovie
-): Promise<void> {
+export async function upsertCloudCatalogFavorite(item: CatalogMovie): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const canonical = mergeCatalogItemMetadata(item);
   const favId = getCatalogFavoriteKey(canonical);
-  const kind = canonical.mediaType === 'tv' ? 'series' : 'movie';
   const docId = `${user.uid}_${favId}`;
-  const path = `favorites/${docId}`;
-  const docRef = doc(db, 'favorites', docId);
 
-  const base: Record<string, unknown> = {
-    uid: user.uid,
+  const payload: Record<string, unknown> = {
     favId,
-    kind,
+    id: canonical.id || favId,
+    mediaType: canonical.mediaType === 'tv' ? 'tv' : 'movie',
     title: clampString(canonical.title, 200, 'Favorito'),
-    subtitle: clampString(
-      canonical.year || (kind === 'series' ? 'Serie TV' : 'HD'),
-      240,
-      'HD'
-    ),
+    year: clampString(canonical.year, 16, canonical.mediaType === 'tv' ? 'TV' : 'HD'),
+    rating: clampString(canonical.rating, 16, ''),
+    overview: clampString(canonical.overview, 400, ''),
     poster: clampString(canonical.poster, 600, '/icon.svg'),
+    backdrop: clampString(canonical.backdrop || canonical.poster, 600, '/icon.svg'),
+    languages: canonical.languages || ['Castellano', 'Latino', 'EN'],
   };
 
   const tmdbId = clampOptionalPositiveInt(canonical.tmdbId, 1, 999999999);
-  if (tmdbId !== undefined) base.tmdbId = tmdbId;
-  const backdrop = optionalClampedString(canonical.backdrop, 600);
-  if (backdrop) base.backdrop = backdrop;
-  const year = optionalClampedString(canonical.year, 16);
-  if (year) base.year = year;
-  const rating = optionalClampedString(canonical.rating, 16);
-  if (rating) base.rating = rating;
+  if (tmdbId !== undefined) payload.tmdbId = tmdbId;
+  const movidyUrl = optionalClampedString(canonical.movidyUrl, 600);
+  if (movidyUrl) payload.movidyUrl = movidyUrl;
+  const bingetrixUrl = optionalClampedString(canonical.bingetrixUrl, 600);
+  if (bingetrixUrl) payload.bingetrixUrl = bingetrixUrl;
 
-  const sourceMediaUrl = optionalClampedString(
-    canonical.movidyUrl || canonical.bingetrixUrl,
-    600
-  );
-  if (sourceMediaUrl) {
-    base.channelUrl = sourceMediaUrl;
-  }
-
-  const mutable: Record<string, unknown> = { ...base, updatedAt: serverTimestamp() };
-  delete mutable.uid;
-  delete mutable.favId;
-  delete mutable.kind;
-
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`favorites/${docId}`, async () => {
     if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
-
-    if (knownFavoriteDocIds.has(docId)) {
-      try {
-        await updateDoc(docRef, mutable);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          knownFavoriteDocIds.delete(docId);
-        } else {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        }
-      }
-    }
-
-    let existsOnServer = false;
     try {
-      const existingSnap = await getDoc(docRef);
-      existsOnServer = existingSnap.exists();
-      if (existsOnServer) {
-        const d = existingSnap.data();
-        const serverUpdatedMs = toMillis(d?.updatedAt || d?.createdAt, 0);
-        const clientUpdatedMs = typeof item.addedAt === 'number' ? item.addedAt : 0;
-        if (shouldSkipStaleCloudWrite({ serverUpdatedMs, clientUpdatedMs })) {
-          knownFavoriteDocIds.add(docId);
-          return;
-        }
-      }
-    } catch (error) {
-      if (isTransientFirestoreError(error)) return;
-      handleFirestoreError(error, OperationType.GET, path);
-    }
-
-    if (existsOnServer) {
-      knownFavoriteDocIds.add(docId);
-      try {
-        await updateDoc(docRef, mutable);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          knownFavoriteDocIds.delete(docId);
-        } else {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        }
-      }
-    }
-
-    try {
-      await setDoc(docRef, {
-        ...base,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await fetch('/api/user/favorites/catalog', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
       });
-      knownFavoriteDocIds.add(docId);
-    } catch (createError) {
-      try {
-        const retrySnap = await getDoc(docRef);
-        if (retrySnap.exists()) {
-          knownFavoriteDocIds.add(docId);
-          await updateDoc(docRef, mutable);
-          return;
-        }
-      } catch {
-        // Fall through
+      if (res.ok) {
+        knownFavoriteDocIds.add(docId);
       }
-      handleFirestoreError(createError, OperationType.CREATE, path);
+    } catch {
+      // non-fatal
     }
   });
 }
 
-export async function upsertCloudChannelFavorite(
-  ch: FavoriteChannelItem
-): Promise<void> {
+export async function upsertCloudChannelFavorite(ch: FavoriteChannelItem): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const favId = sanitizeItemKey(ch.favId);
   const docId = `${user.uid}_${favId}`;
-  const path = `favorites/${docId}`;
-  const docRef = doc(db, 'favorites', docId);
 
   const validSport =
     ch.sport === 'soccer' ||
@@ -435,109 +275,51 @@ export async function upsertCloudChannelFavorite(
       ? ch.sport
       : 'soccer';
 
-  const base: Record<string, unknown> = {
-    uid: user.uid,
+  const payload = {
     favId,
-    kind: 'channel',
     title: clampString(ch.title, 200, ch.channelLabel || 'Canal en Directo'),
-    subtitle: clampString(ch.competition || '24/7 Directo', 240, 'Directo'),
-    poster: clampString(ch.poster, 600, '/icon.svg'),
-    channelUrl: clampString(ch.channelUrl, 600, '/icon.svg'),
     channelLabel: clampString(ch.channelLabel, 120, 'Señal HD'),
+    channelUrl: clampString(ch.channelUrl, 600, ''),
     competition: clampString(ch.competition, 120, 'Deportes'),
     sport: validSport,
+    poster: optionalClampedString(ch.poster, 600),
   };
 
-  const mutable: Record<string, unknown> = { ...base, updatedAt: serverTimestamp() };
-  delete mutable.uid;
-  delete mutable.favId;
-  delete mutable.kind;
-
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`favorites/${docId}`, async () => {
     if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
-
-    if (knownFavoriteDocIds.has(docId)) {
-      try {
-        await updateDoc(docRef, mutable);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          knownFavoriteDocIds.delete(docId);
-        } else {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        }
-      }
-    }
-
-    let existsOnServer = false;
     try {
-      const existingSnap = await getDoc(docRef);
-      existsOnServer = existingSnap.exists();
-      if (existsOnServer) {
-        const d = existingSnap.data();
-        const serverUpdatedMs = toMillis(d?.updatedAt || d?.createdAt, 0);
-        const clientUpdatedMs = typeof ch.addedAt === 'number' ? ch.addedAt : 0;
-        if (shouldSkipStaleCloudWrite({ serverUpdatedMs, clientUpdatedMs })) {
-          knownFavoriteDocIds.add(docId);
-          return;
-        }
-      }
-    } catch (error) {
-      if (isTransientFirestoreError(error)) return;
-      handleFirestoreError(error, OperationType.GET, path);
-    }
-
-    if (existsOnServer) {
-      knownFavoriteDocIds.add(docId);
-      try {
-        await updateDoc(docRef, mutable);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          knownFavoriteDocIds.delete(docId);
-        } else {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        }
-      }
-    }
-
-    try {
-      await setDoc(docRef, {
-        ...base,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await fetch('/api/user/favorites/channel', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
       });
-      knownFavoriteDocIds.add(docId);
-    } catch (createError) {
-      try {
-        const retrySnap = await getDoc(docRef);
-        if (retrySnap.exists()) {
-          knownFavoriteDocIds.add(docId);
-          await updateDoc(docRef, mutable);
-          return;
-        }
-      } catch {
-        // Fall through
+      if (res.ok) {
+        knownFavoriteDocIds.add(docId);
       }
-      handleFirestoreError(createError, OperationType.CREATE, path);
+    } catch {
+      // non-fatal
     }
   });
 }
 
 export async function deleteCloudFavoriteById(rawFavId: string): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const favId = sanitizeItemKey(rawFavId);
   const docId = `${user.uid}_${favId}`;
-  const path = `favorites/${docId}`;
 
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`favorites/${docId}`, async () => {
     try {
-      await deleteDoc(doc(db, 'favorites', docId));
+      await fetch(`/api/user/favorites/${encodeURIComponent(favId)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders(),
+      });
       knownFavoriteDocIds.delete(docId);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+    } catch {
+      // non-fatal
     }
   });
 }
@@ -547,7 +329,7 @@ export async function deleteCloudCatalogFavoriteAndDuplicates(
   extraRawKeys: string[] = []
 ): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const keysToDelete = new Set<string>();
   keysToDelete.add(getCatalogFavoriteKey(item));

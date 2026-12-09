@@ -4,9 +4,7 @@ import type express from 'express';
 import { ENV } from '../config/env.ts';
 import { resolveSafePublicOrigin } from '../utils/ssrfGuard.ts';
 import {
-  PUBLISHED_RIFFAN_ORIGIN,
   generateWebOsAppInfoJson,
-  isEphemeralPreviewHost,
   normalizeWebOsAppId,
   normalizeWebOsVersion,
   type WebOsTargetTier,
@@ -154,35 +152,16 @@ export function registerWebOsRoutes(app: express.Express, rootDir: string): void
       const targetTier = parseTargetTier(req.query.tier);
       const format = String(req.query.format || 'ipk').toLowerCase() === 'zip' ? 'zip' : 'ipk';
 
-      const rawReqHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
-        .split(',')[0]
-        .trim()
-        .split(':')[0]
-        .toLowerCase();
-      const isDevHost = isEphemeralPreviewHost(rawReqHost);
       const explicitOrigin = String(req.query.origin || '').trim();
-      const publishedFallback = ENV.publicDomain
-        ? `https://${ENV.publicDomain}`
-        : PUBLISHED_RIFFAN_ORIGIN;
-      let safeExplicitOrigin = '';
-      if (explicitOrigin) {
-        const probe = resolveSafePublicOrigin(
-          { queryOrigin: explicitOrigin },
-          ENV.publicDomain || 'tvriffan.ai.studio'
-        );
-        if (probe === explicitOrigin.replace(/\/+$/, '')) {
-          safeExplicitOrigin = probe;
-        }
-      }
       const targetOrigin = resolveSafePublicOrigin(
         {
-          queryOrigin: safeExplicitOrigin || (isDevHost ? publishedFallback : ''),
+          queryOrigin: explicitOrigin,
           forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
           forwardedHost: String(req.headers['x-forwarded-host'] || ''),
           hostHeader: String(req.get('host') || ''),
           protocol: req.protocol,
         },
-        ENV.publicDomain || 'tvriffan.ai.studio'
+        ENV.publicDomain || undefined
       );
 
       const files: IpkInputFile[] = [];

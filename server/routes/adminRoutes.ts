@@ -36,6 +36,7 @@ import {
   claimInitialAdminPasscode,
   getAdminAuthStatus,
   requireAdminRequest,
+  verifyAdminEmailPassword,
   verifyAdminPasscode,
   verifyFirebaseAdminIdToken,
   type AdminSessionClaims,
@@ -227,6 +228,25 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     res.json({ ok: true, ...status });
   });
 
+  app.post('/api/admin/auth/login', authRateLimit, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const email = String(req.body?.email || '').trim();
+    const password = String(req.body?.password || '');
+    const result = await verifyAdminEmailPassword(email, password);
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, error: result.error });
+      return;
+    }
+    await persistAdminAuditEvent({
+      actor: result.claims.email,
+      action: 'admin_login_local',
+      target: '/admin',
+      severity: 'info',
+      details: { method: result.claims.method },
+    });
+    res.json({ ok: true, token: result.token, claims: result.claims });
+  });
+
   app.post('/api/admin/auth/firebase', authRateLimit, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const idToken = String(req.body?.idToken || '').trim();
@@ -237,7 +257,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     }
     await persistAdminAuditEvent({
       actor: result.claims.email,
-      action: 'admin_login_google',
+      action: 'admin_login_jwt',
       target: '/admin',
       severity: 'info',
       details: { method: result.claims.method },

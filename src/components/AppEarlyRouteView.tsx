@@ -1,6 +1,6 @@
 import React from 'react';
 import { MotionConfig } from 'motion/react';
-import type { User } from 'firebase/auth';
+import type { User } from '../firebase';
 import type {
   AppLanguage,
   CloudBrowserState,

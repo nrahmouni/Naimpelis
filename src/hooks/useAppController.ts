@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { User } from 'firebase/auth';
+import type { User } from '../firebase';
 import { detectNativeApkContext, type NativeApkUpdateAvailable } from '../utils/versionSync';
 import {
   AppLanguage,

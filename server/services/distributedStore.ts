@@ -1,13 +1,18 @@
-import fs from 'fs';
 import { logger } from '../utils/logger.ts';
+import {
+  deleteDataFile,
+  readJsonFile,
+  readJsonFileSync,
+  safeFileKey,
+  writeJsonFileAtomic,
+} from './localDataStore.ts';
 
 /**
- * Distributed Room & Smart TV Pairing Persistence Adapter
+ * Room, KV, and Smart TV Pairing Persistence Adapter
  *
- * Uses fast local RAM L1 + /tmp snapshot by default, and transparently replicates
- * rooms, TV pairing codes, and TV auth tokens to Redis/Upstash REST when configured
- * (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` or `REDIS_REST_URL`)
- * so Cloud Run multi-instance autoscaling keeps room & TV pairing state synchronized.
+ * Persists rooms and KV records atomically to local disk under DATA_DIR by default,
+ * and transparently replicates to Redis/Upstash REST when configured
+ * (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` or `REDIS_REST_URL`).
  */
 const UPSTASH_URL = String(
   process.env.UPSTASH_REDIS_REST_URL || process.env.REDIS_REST_URL || ''
@@ -18,7 +23,12 @@ const UPSTASH_TOKEN = String(
   process.env.UPSTASH_REDIS_REST_TOKEN || process.env.REDIS_REST_TOKEN || ''
 ).trim();
 
-const ROOMS_SNAPSHOT_PATH = '/tmp/naimcine-rooms-v1.json';
+const ROOMS_SNAPSHOT_REL_PATH = 'rooms.json';
+
+interface LocalKvEnvelope<T> {
+  value: T;
+  expiresAt: number | null;
+}
 
 export function isDistributedStoreEnabled(): boolean {
   return Boolean(UPSTASH_URL && UPSTASH_TOKEN);
@@ -45,24 +55,47 @@ async function redisRestCommand<T = unknown>(args: Array<string | number>): Prom
   }
 }
 
+function kvRelPath(key: string): string {
+  return `kv/${safeFileKey(key)}.json`;
+}
+
 export async function saveDistributedKey(
   key: string,
   value: unknown,
   ttlSeconds = 86400
 ): Promise<void> {
-  if (!isDistributedStoreEnabled()) return;
-  await redisRestCommand(['SET', `naimcine:${key}`, JSON.stringify(value), 'EX', ttlSeconds]);
+  if (isDistributedStoreEnabled()) {
+    await redisRestCommand(['SET', `naimcine:${key}`, JSON.stringify(value), 'EX', ttlSeconds]);
+  }
+  if (process.env.VITEST) return;
+  const expiresAt =
+    Number.isFinite(ttlSeconds) && ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : null;
+  const envelope: LocalKvEnvelope<unknown> = { value, expiresAt };
+  await writeJsonFileAtomic(kvRelPath(key), envelope, { mode: 0o600 }).catch((err) => {
+    logger.debug({ err, key }, 'local_kv_write_failed');
+  });
 }
 
 export async function loadDistributedKey<T = unknown>(key: string): Promise<T | null> {
-  if (!isDistributedStoreEnabled()) return null;
-  const raw = await redisRestCommand<string>(['GET', `naimcine:${key}`]);
-  if (!raw || typeof raw !== 'string') return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
+  if (isDistributedStoreEnabled()) {
+    const raw = await redisRestCommand<string>(['GET', `naimcine:${key}`]);
+    if (raw && typeof raw === 'string') {
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        // fall through to local disk
+      }
+    }
+  }
+  if (process.env.VITEST) return null;
+  const rel = kvRelPath(key);
+  const envelope = await readJsonFile<LocalKvEnvelope<T> | null>(rel, null);
+  if (!envelope || typeof envelope !== 'object' || !('value' in envelope)) return null;
+  if (typeof envelope.expiresAt === 'number' && Date.now() > envelope.expiresAt) {
+    void deleteDataFile(rel);
     return null;
   }
+  return envelope.value;
 }
 
 const localRamLists = new Map<string, string[]>();
@@ -133,13 +166,12 @@ export async function readDistributedList<T = unknown>(
 export function loadRoomsSnapshotFromDisk<T extends { id: string }>(
   onRoomLoaded: (room: T) => void
 ): void {
+  if (process.env.VITEST) return;
   try {
-    if (!fs.existsSync(ROOMS_SNAPSHOT_PATH)) return;
-    const raw = fs.readFileSync(ROOMS_SNAPSHOT_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
+    const parsed = readJsonFileSync<unknown>(ROOMS_SNAPSHOT_REL_PATH, []);
     if (!Array.isArray(parsed)) return;
     for (const item of parsed.slice(0, 120)) {
-      if (item && typeof item.id === 'string') {
+      if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
         onRoomLoaded(item as T);
       }
     }
@@ -148,13 +180,9 @@ export function loadRoomsSnapshotFromDisk<T extends { id: string }>(
   }
 }
 
-let snapshotWriteQueue: Promise<void> = Promise.resolve();
-
 export function writeRoomsSnapshotToDisk(serializable: unknown[]): void {
-  const payload = JSON.stringify(serializable);
-  snapshotWriteQueue = snapshotWriteQueue
-    .then(() => fs.promises.writeFile(ROOMS_SNAPSHOT_PATH, payload, 'utf8'))
-    .catch(() => {
-      // ignore disk write error
-    });
+  if (process.env.VITEST) return;
+  void writeJsonFileAtomic(ROOMS_SNAPSHOT_REL_PATH, serializable, { mode: 0o600 }).catch(() => {
+    // ignore disk write error
+  });
 }

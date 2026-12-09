@@ -288,8 +288,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
 
   const handleCopyGoalLink = (item: GoalReplayItem) => {
     triggerHaptic('light');
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://tvriffan.ai.studio';
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const targetId = item.clip.sharedId || item.id;
     const link = `${origin}/gol/${encodeURIComponent(targetId)}`;
     if (navigator.clipboard?.writeText) {

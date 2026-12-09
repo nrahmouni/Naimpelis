@@ -1,33 +1,15 @@
-import {
-  deleteDoc,
-  deleteField,
-  doc,
-  getDoc,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
-import {
-  auth,
-  db,
-  handleFirestoreError,
-  isTransientFirestoreError,
-  OperationType,
-} from '../../firebase';
+import { auth, buildAuthHeaders } from '../../firebase';
 import type { RoomQueueItem, SavedFriend } from '../../types';
 import { deriveFriendCode, sanitizeItemKey } from '../../utils/storage';
 import {
   clampOptionalPositiveInt,
   clampString,
   enqueueDocWrite,
-  isNotFoundError,
   knownFriendDocIds,
   knownSavedRoomDocIds,
   normalizePreferLang,
   optionalClampedString,
   sanitizeHexColor,
-  shouldSkipStaleCloudWrite,
-  toMillis,
 } from './cloudSyncSanitizers';
 
 function sanitizePersistedQueue(items: RoomQueueItem[]): Record<string, unknown>[] {
@@ -70,7 +52,7 @@ export async function upsertCloudSavedRoom(params: {
   queueItems: RoomQueueItem[];
 }): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const cleanCode = params.roomCode
     .trim()
@@ -83,102 +65,39 @@ export async function upsertCloudSavedRoom(params: {
     params.hasPin && typeof params.pinCode === 'string' && /^[0-9]{4}$/.test(params.pinCode)
       ? params.pinCode
       : undefined;
-  const effectiveHasPin = Boolean(validPin);
 
   const docId = `${user.uid}_${cleanCode}`;
-  const path = `savedRooms/${docId}`;
-  const docRef = doc(db, 'savedRooms', docId);
-
-  const safeRoomName = clampString(params.roomName, 60, `Sala ${cleanCode.toUpperCase()}`);
-  const safeQueue = sanitizePersistedQueue(params.queueItems);
-  const safeLastTitle = optionalClampedString(params.lastActiveTitle, 200);
-
-  const updatePayload: Record<string, unknown> = {
-    roomName: safeRoomName,
-    hasPin: effectiveHasPin,
-    pinCode: effectiveHasPin ? validPin : deleteField(),
+  const payload = {
+    roomCode: cleanCode,
+    roomName: clampString(params.roomName, 60, `Sala ${cleanCode.toUpperCase()}`),
+    hasPin: Boolean(validPin),
+    pinCode: validPin,
     hostOnlyControl: Boolean(params.hostOnlyControl),
-    queueItems: safeQueue,
-    updatedAt: serverTimestamp(),
+    lastActiveTitle: optionalClampedString(params.lastActiveTitle, 200),
+    queueItems: sanitizePersistedQueue(params.queueItems),
   };
-  if (safeLastTitle) updatePayload.lastActiveTitle = safeLastTitle;
 
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`savedRooms/${docId}`, async () => {
     if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
-
-    if (knownSavedRoomDocIds.has(docId)) {
-      try {
-        await updateDoc(docRef, updatePayload);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) knownSavedRoomDocIds.delete(docId);
-        else handleFirestoreError(error, OperationType.UPDATE, path);
-      }
-    }
-
-    let existsOnServer = false;
     try {
-      const existingSnap = await getDoc(docRef);
-      existsOnServer = existingSnap.exists();
-      if (existsOnServer) {
-        const d = existingSnap.data();
-        const serverUpdatedMs = toMillis(d?.updatedAt || d?.createdAt, 0);
-        if (shouldSkipStaleCloudWrite({ serverUpdatedMs, clientUpdatedMs: 0 })) {
-          knownSavedRoomDocIds.add(docId);
-          return;
-        }
+      const res = await fetch('/api/user/saved-rooms', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        knownSavedRoomDocIds.add(docId);
       }
-    } catch (error) {
-      if (isTransientFirestoreError(error)) return;
-      handleFirestoreError(error, OperationType.GET, path);
-    }
-
-    if (existsOnServer) {
-      knownSavedRoomDocIds.add(docId);
-      try {
-        await updateDoc(docRef, updatePayload);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) knownSavedRoomDocIds.delete(docId);
-        else handleFirestoreError(error, OperationType.UPDATE, path);
-      }
-    }
-
-    const createPayload: Record<string, unknown> = {
-      uid: user.uid,
-      roomCode: cleanCode,
-      roomName: safeRoomName,
-      hasPin: effectiveHasPin,
-      hostOnlyControl: Boolean(params.hostOnlyControl),
-      queueItems: safeQueue,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (effectiveHasPin && validPin) createPayload.pinCode = validPin;
-    if (safeLastTitle) createPayload.lastActiveTitle = safeLastTitle;
-
-    try {
-      await setDoc(docRef, createPayload);
-      knownSavedRoomDocIds.add(docId);
-    } catch (createError) {
-      try {
-        const retrySnap = await getDoc(docRef);
-        if (retrySnap.exists()) {
-          knownSavedRoomDocIds.add(docId);
-          await updateDoc(docRef, updatePayload);
-          return;
-        }
-      } catch {
-        // Fall through
-      }
-      handleFirestoreError(createError, OperationType.CREATE, path);
+    } catch {
+      // non-fatal
     }
   });
 }
 
 export async function deleteCloudSavedRoom(rawRoomCode: string): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const cleanCode = rawRoomCode
     .trim()
@@ -188,125 +107,78 @@ export async function deleteCloudSavedRoom(rawRoomCode: string): Promise<void> {
   if (cleanCode.length < 2) return;
 
   const docId = `${user.uid}_${cleanCode}`;
-  const path = `savedRooms/${docId}`;
 
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`savedRooms/${docId}`, async () => {
     try {
-      await deleteDoc(doc(db, 'savedRooms', docId));
+      await fetch(`/api/user/saved-rooms/${encodeURIComponent(cleanCode)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders(),
+      });
       knownSavedRoomDocIds.delete(docId);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+    } catch {
+      // non-fatal
     }
   });
 }
 
 export async function upsertCloudFriend(friend: SavedFriend): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const cleanFriendId = sanitizeItemKey(friend.friendId);
   if (!cleanFriendId || cleanFriendId === user.uid) return;
 
   const docId = `${user.uid}_${cleanFriendId}`;
-  const path = `friends/${docId}`;
-  const docRef = doc(db, 'friends', docId);
-
-  const safeFriendName = clampString(friend.name, 40, 'Amigo');
-  const safeFriendAvatar = clampString(friend.avatar || '🍿', 16, '🍿');
-  const safeFriendColor = sanitizeHexColor(friend.color);
-  const safeFriendCode = clampString(
-    (friend.friendCode || deriveFriendCode(cleanFriendId)).replace(/[^a-zA-Z0-9_-]/g, ''),
-    24,
-    deriveFriendCode(cleanFriendId)
-  );
-
-  const updatePayload: Record<string, unknown> = {
-    friendName: safeFriendName,
-    friendAvatar: safeFriendAvatar,
-    friendColor: safeFriendColor,
-    friendCode: safeFriendCode,
-    updatedAt: serverTimestamp(),
+  const payload = {
+    friendId: cleanFriendId,
+    name: clampString(friend.name, 40, 'Amigo'),
+    avatar: clampString(friend.avatar || '🍿', 16, '🍿'),
+    color: sanitizeHexColor(friend.color),
+    friendCode: clampString(
+      (friend.friendCode || deriveFriendCode(cleanFriendId)).replace(/[^a-zA-Z0-9_-]/g, ''),
+      24,
+      deriveFriendCode(cleanFriendId)
+    ),
   };
 
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`friends/${docId}`, async () => {
     if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
-
-    if (knownFriendDocIds.has(docId)) {
-      try {
-        await updateDoc(docRef, updatePayload);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) knownFriendDocIds.delete(docId);
-        else handleFirestoreError(error, OperationType.UPDATE, path);
-      }
-    }
-
-    let existsOnServer = false;
     try {
-      const existingSnap = await getDoc(docRef);
-      existsOnServer = existingSnap.exists();
-    } catch (error) {
-      if (isTransientFirestoreError(error)) return;
-      handleFirestoreError(error, OperationType.GET, path);
-    }
-
-    if (existsOnServer) {
-      knownFriendDocIds.add(docId);
-      try {
-        await updateDoc(docRef, updatePayload);
-        return;
-      } catch (error) {
-        if (isNotFoundError(error)) knownFriendDocIds.delete(docId);
-        else handleFirestoreError(error, OperationType.UPDATE, path);
+      const res = await fetch('/api/user/friends', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        knownFriendDocIds.add(docId);
       }
-    }
-
-    const createPayload: Record<string, unknown> = {
-      uid: user.uid,
-      friendId: cleanFriendId,
-      friendName: safeFriendName,
-      friendAvatar: safeFriendAvatar,
-      friendColor: safeFriendColor,
-      friendCode: safeFriendCode,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    try {
-      await setDoc(docRef, createPayload);
-      knownFriendDocIds.add(docId);
-    } catch (createError) {
-      try {
-        const retrySnap = await getDoc(docRef);
-        if (retrySnap.exists()) {
-          knownFriendDocIds.add(docId);
-          await updateDoc(docRef, updatePayload);
-          return;
-        }
-      } catch {
-        // Fall through
-      }
-      handleFirestoreError(createError, OperationType.CREATE, path);
+    } catch {
+      // non-fatal
     }
   });
 }
 
 export async function deleteCloudFriend(rawFriendId: string): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user) return;
 
   const cleanFriendId = sanitizeItemKey(rawFriendId);
   if (!cleanFriendId) return;
 
   const docId = `${user.uid}_${cleanFriendId}`;
-  const path = `friends/${docId}`;
 
-  return enqueueDocWrite(path, async () => {
+  return enqueueDocWrite(`friends/${docId}`, async () => {
     try {
-      await deleteDoc(doc(db, 'friends', docId));
+      await fetch(`/api/user/friends/${encodeURIComponent(cleanFriendId)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: buildAuthHeaders(),
+      });
       knownFriendDocIds.delete(docId);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+    } catch {
+      // non-fatal
     }
   });
 }

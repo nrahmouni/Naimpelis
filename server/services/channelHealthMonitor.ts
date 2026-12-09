@@ -1,6 +1,6 @@
-import fs from 'fs';
 import { logger } from '../utils/logger.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
+import { readJsonFileSync, writeJsonFileAtomic } from './localDataStore.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import {
   type ChannelHealthStatus,
@@ -32,7 +32,7 @@ export {
   type TrackHealthInfo,
 };
 
-const CHANNEL_HEALTH_SNAPSHOT_PATH = '/tmp/naimcine-channel-health-v1.json';
+const CHANNEL_HEALTH_SNAPSHOT_REL_PATH = 'channel-health.json';
 const HEALTH_HYDRATE_MAX_AGE_MS = 20 * 60 * 1000;
 
 export class ChannelHealthMonitor {
@@ -69,8 +69,11 @@ export class ChannelHealthMonitor {
   private hydrateFromDisk(): void {
     if (process.env.VITEST) return;
     try {
-      if (fs.existsSync(CHANNEL_HEALTH_SNAPSHOT_PATH)) {
-        const parsed = JSON.parse(fs.readFileSync(CHANNEL_HEALTH_SNAPSHOT_PATH, 'utf8'));
+      const parsed = readJsonFileSync<Record<string, TrackHealthInfo> | null>(
+        CHANNEL_HEALTH_SNAPSHOT_REL_PATH,
+        null
+      );
+      if (parsed) {
         this.importTrackStatuses(parsed);
       }
     } catch {
@@ -101,9 +104,7 @@ export class ChannelHealthMonitor {
       this.persistTimer = null;
       const snapshot = this.getAllTrackStatuses();
       if (Object.keys(snapshot).length === 0) return;
-      void fs.promises
-        .writeFile(CHANNEL_HEALTH_SNAPSHOT_PATH, JSON.stringify(snapshot), 'utf8')
-        .catch(() => {});
+      void writeJsonFileAtomic(CHANNEL_HEALTH_SNAPSHOT_REL_PATH, snapshot).catch(() => {});
       void saveDistributedKey('channel-health:v1', snapshot, 1800).catch(() => {});
     }, 20_000);
     this.persistTimer.unref?.();

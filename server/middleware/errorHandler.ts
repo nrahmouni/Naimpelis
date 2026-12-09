@@ -1,5 +1,6 @@
 import type express from 'express';
 import type { ZodType } from 'zod';
+import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 
 export function securityHeadersMiddleware(
@@ -14,9 +15,13 @@ export function securityHeadersMiddleware(
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'on');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  const extraFrameAncestors = String(process.env.CSP_FRAME_ANCESTORS || '').trim();
+  const frameAncestors = ["'self'", ENV.publicBaseUrl || '', extraFrameAncestors]
+    .filter(Boolean)
+    .join(' ');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app https://tvriffan.aimstudio https://*.aimstudio https://tvriffan.ai.studio https://*.ai.studio;"
+    `default-src 'self' https: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors ${frameAncestors};`
   );
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

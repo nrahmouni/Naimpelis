@@ -315,9 +315,6 @@ export default defineConfig(() => {
             if (id.includes('node_modules/zod/')) {
               return 'vendor-zod';
             }
-            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
-              return 'vendor-firebase';
-            }
             if (id.includes('node_modules/hls.js/')) {
               return 'vendor-media';
             }
@@ -359,9 +356,6 @@ export default defineConfig(() => {
         'react/jsx-dev-runtime',
         '@tanstack/react-query',
         '@tanstack/react-virtual',
-        'firebase/app',
-        'firebase/auth',
-        'firebase/firestore',
         'gsap',
         'hls.js',
         'motion/react',

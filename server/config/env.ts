@@ -14,23 +14,54 @@ function resolveWorkspaceRootDir(): string {
   ];
   for (const dir of candidates) {
     try {
-      if (fs.existsSync(path.join(dir, 'package.json')) && fs.existsSync(path.join(dir, 'server'))) {
+      if (
+        fs.existsSync(path.join(dir, 'package.json')) &&
+        (fs.existsSync(path.join(dir, 'dist')) ||
+          fs.existsSync(path.join(dir, 'public')) ||
+          fs.existsSync(path.join(dir, 'server')))
+      ) {
         return dir;
       }
     } catch {
       // keep probing candidates
     }
   }
-  return path.resolve(__dirname, '../..');
+  return process.cwd();
 }
 
 export const ROOT_DIR = resolveWorkspaceRootDir();
+
+function normalizePublicBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+function deriveHostFromUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return '';
+  }
+}
 
 export interface AppEnvironmentConfig {
   port: number;
   nodeEnv: 'development' | 'production' | 'test';
   isProd: boolean;
+  dataDir: string;
+  jwtSecret: string;
+  adminEmail: string;
+  adminPassword: string;
   tmdbApiKey: string;
+  publicBaseUrl: string;
   publicDomain: string;
   appUrl: string;
   spotifyClientId: string;
@@ -66,12 +97,25 @@ const resolvedProxyScope: 'auto_spanish' | 'all_streaming' | 'off' =
     ? rawProxyScope
     : 'auto_spanish';
 
+const resolvedPublicBaseUrl = normalizePublicBaseUrl(
+  String(process.env.PUBLIC_BASE_URL || '')
+);
+const resolvedLegacyAppUrl = normalizePublicBaseUrl(String(process.env.APP_URL || ''));
+const resolvedPublicDomain =
+  String(process.env.PUBLIC_APP_DOMAIN || '').trim() ||
+  deriveHostFromUrl(resolvedPublicBaseUrl);
+
+const defaultVapidHost = resolvedPublicDomain
+  ? resolvedPublicDomain.replace(/:\d+$/, '')
+  : 'localhost';
+
+const rawDataDir = String(process.env.DATA_DIR || './data').trim() || './data';
+const resolvedDataDir = path.isAbsolute(rawDataDir)
+  ? path.resolve(rawDataDir)
+  : path.resolve(ROOT_DIR, rawDataDir);
+
 export const ENV: AppEnvironmentConfig = {
-  port: isProdEnv
-    ? parsedEnvPort || 3000
-    : parsedEnvPort && parsedEnvPort !== 8080
-      ? parsedEnvPort
-      : 3000,
+  port: Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3000,
   nodeEnv:
     isProdEnv
       ? 'production'
@@ -79,9 +123,14 @@ export const ENV: AppEnvironmentConfig = {
         ? 'test'
         : 'development',
   isProd: isProdEnv,
+  dataDir: resolvedDataDir,
+  jwtSecret: String(process.env.JWT_SECRET || '').trim(),
+  adminEmail: String(process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
+  adminPassword: String(process.env.ADMIN_PASSWORD || '').trim(),
   tmdbApiKey: process.env.TMDB_API_KEY || '90b2cae8d7161e8ba0f3836240d7d352',
-  publicDomain: process.env.PUBLIC_APP_DOMAIN || '',
-  appUrl: (process.env.APP_URL || '').replace(/\/+$/, ''),
+  publicBaseUrl: resolvedPublicBaseUrl,
+  publicDomain: resolvedPublicDomain,
+  appUrl: resolvedPublicBaseUrl || resolvedLegacyAppUrl,
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || '').trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || '').trim(),
   appVersionName: process.env.NAIM_APP_VERSION || '5.0.0',
@@ -108,5 +157,5 @@ export const ENV: AppEnvironmentConfig = {
   urbanVpnApiPass: String(process.env.URBAN_VPN_API_PASS || '').trim(),
   vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
   vapidPrivateKey: String(process.env.VAPID_PRIVATE_KEY || '').trim(),
-  vapidSubject: String(process.env.VAPID_SUBJECT || 'mailto:soporte@tvriffan.ai.studio').trim(),
+  vapidSubject: String(process.env.VAPID_SUBJECT || `mailto:admin@${defaultVapidHost}`).trim(),
 };

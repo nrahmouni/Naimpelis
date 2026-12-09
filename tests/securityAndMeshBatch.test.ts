@@ -102,16 +102,16 @@ describe('Service Mesh Circuit Breaker & Middleware Enforcement', () => {
 
 describe('Public Origin Allowlist & Telemetry TTL Pruning', () => {
   it('validates allowed public domains and blocks untrusted query origin overrides', () => {
-    expect(isAllowedPublicOriginHostname('riffantv.ai.studio')).toBe(true);
-    expect(isAllowedPublicOriginHostname('tvriffan.ai.studio')).toBe(true);
-    expect(isAllowedPublicOriginHostname('svc-123.us-central1.run.app')).toBe(true);
-    expect(isAllowedPublicOriginHostname('evil.example.com')).toBe(false);
+    expect(isAllowedPublicOriginHostname('localhost')).toBe(true);
+    expect(isAllowedPublicOriginHostname('midominio.top', 'midominio.top')).toBe(true);
+    expect(isAllowedPublicOriginHostname('tv.midominio.top', 'midominio.top')).toBe(true);
+    expect(isAllowedPublicOriginHostname('evil.example.com', 'midominio.top')).toBe(false);
 
-    const safeFromQuery = resolveSafePublicOrigin({
-      queryOrigin: 'https://riffantv.ai.studio',
-      hostHeader: 'localhost:3000',
+    const safeFromReverseProxy = resolveSafePublicOrigin({
+      forwardedProto: 'https',
+      forwardedHost: 'midominio.top',
     });
-    expect(safeFromQuery).toBe('https://riffantv.ai.studio');
+    expect(safeFromReverseProxy).toBe('https://midominio.top');
 
     const rejectedUntrustedQuery = resolveSafePublicOrigin(
       {
@@ -119,9 +119,9 @@ describe('Public Origin Allowlist & Telemetry TTL Pruning', () => {
         forwardedProto: 'https',
         forwardedHost: 'attacker.invalid',
       },
-      'riffantv.ai.studio'
+      'midominio.top'
     );
-    expect(rejectedUntrustedQuery).toBe('https://riffantv.ai.studio');
+    expect(rejectedUntrustedQuery).toBe('https://midominio.top');
   });
 
   it('executes pruneOldTelemetryRecords safely without throwing', async () => {

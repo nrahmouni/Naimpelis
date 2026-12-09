@@ -1,4 +1,3 @@
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
 import { auth } from '../firebase';
 import type { MusicTrack } from '../types/music';
 
@@ -37,21 +36,16 @@ export const YOUTUBE_PROVIDER_CUSTOM_PARAMS = {
   include_granted_scopes: 'false',
 } as const;
 
-const youtubeGoogleProvider = new GoogleAuthProvider();
-youtubeGoogleProvider.addScope(YOUTUBE_READONLY_SCOPE);
-youtubeGoogleProvider.setCustomParameters({ ...YOUTUBE_PROVIDER_CUSTOM_PARAMS });
-
 // Tokens held strictly in JS memory (never persisted in localStorage/sessionStorage)
-let cachedYoutubeAccessToken: string | null = null;
 let cachedSpotifySessionToken: string | null = null;
 let authListenerInitialized = false;
 
-export function initMusicOAuthMemoryCleanup() {
+export function initMusicOAuthMemoryCleanup(): void {
   if (authListenerInitialized || typeof window === 'undefined') return;
   authListenerInitialized = true;
-  onAuthStateChanged(auth, (user) => {
+  auth.onAuthStateChanged((user) => {
     if (!user) {
-      cachedYoutubeAccessToken = null;
+      cachedSpotifySessionToken = null;
     }
   });
 }
@@ -65,7 +59,13 @@ export async function fetchSpotifyOAuthStatus(): Promise<SpotifyOAuthStatus> {
   if (!res.ok) {
     throw new Error('No se pudo consultar el estado de Spotify OAuth.');
   }
-  const data = await res.json();
+  const data = (await res.json()) as {
+    configured?: boolean;
+    pkceMode?: boolean;
+    activeCallbackUrl?: string;
+    devCallbackUrl?: string;
+    scopes?: string[];
+  };
   return {
     configured: Boolean(data?.configured),
     pkceMode: Boolean(data?.pkceMode),
@@ -77,74 +77,9 @@ export async function fetchSpotifyOAuthStatus(): Promise<SpotifyOAuthStatus> {
 
 export async function connectAndImportYoutubeAccount(): Promise<FullOAuthImportResult> {
   initMusicOAuthMemoryCleanup();
-  let result;
-  try {
-    result = await signInWithPopup(auth, youtubeGoogleProvider);
-  } catch (err: unknown) {
-    const code =
-      typeof err === 'object' && err && 'code' in err
-        ? String((err as { code?: unknown }).code || '')
-        : '';
-    const msg = err instanceof Error ? err.message : String(err || '');
-
-    if (code === 'auth/popup-blocked') {
-      throw new Error(
-        'El navegador bloqueó la ventana de Google. Permite popups e inténtalo de nuevo.'
-      );
-    }
-    if (
-      code === 'auth/popup-closed-by-user' ||
-      code === 'auth/cancelled-popup-request'
-    ) {
-      throw new Error(
-        'Se cerró el inicio de sesión de Google antes de completarse. Si Google mostró "Error 403: access_denied (verificación de Google)", añade ese correo en "Usuarios de prueba" (Test users) de Google Cloud Console o usa la pestaña "Enlace" para importar tu playlist sin login.'
-      );
-    }
-    if (code === 'auth/unauthorized-domain') {
-      throw new Error(
-        'Este dominio no está autorizado en Firebase Authentication (Authorized domains).'
-      );
-    }
-    if (msg.toLowerCase().includes('access_denied')) {
-      throw new Error(
-        'Google bloqueó el acceso (Error 403: app en modo prueba). Añade el correo en Google Cloud Console → OAuth consent screen → Test users, o importa por enlace público.'
-      );
-    }
-    throw new Error(
-      'No se pudo completar el inicio de sesión con Google / YouTube. Inténtalo de nuevo o pega tu enlace de playlist en la pestaña "Enlace".'
-    );
-  }
-
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const accessToken = credential?.accessToken || cachedYoutubeAccessToken;
-
-  if (!accessToken) {
-    throw new Error(
-      'Google no devolvió el permiso de lectura de YouTube. Acepta el permiso en el popup para continuar.'
-    );
-  }
-
-  cachedYoutubeAccessToken = accessToken;
-
-  const importRes = await fetch('/api/music/oauth/youtube/import', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-  });
-
-  const payload = (await importRes.json().catch(() => null)) as FullOAuthImportResult | null;
-  if (!importRes.ok || !payload?.ok) {
-    if (importRes.status === 401) {
-      cachedYoutubeAccessToken = null;
-    }
-    throw new Error(
-      payload?.error || 'No se pudieron importar tus listas y gustos de YouTube Music.'
-    );
-  }
-
-  return payload;
+  throw new Error(
+    'El inicio de sesión con Google/YouTube está desactivado en modo servidor propio. Usa la pestaña "Enlace" para importar cualquier playlist pública de YouTube sin credenciales.'
+  );
 }
 
 export async function connectAndImportSpotifyAccount(): Promise<FullOAuthImportResult> {
@@ -153,7 +88,10 @@ export async function connectAndImportSpotifyAccount(): Promise<FullOAuthImportR
     `/api/music/oauth/spotify/url?origin=${encodeURIComponent(origin)}`,
     { cache: 'no-store' }
   );
-  const urlData = await urlRes.json().catch(() => null);
+  const urlData = (await urlRes.json().catch(() => null)) as {
+    url?: string;
+    error?: string;
+  } | null;
   if (!urlRes.ok || !urlData?.url) {
     throw new Error(
       urlData?.error || 'Spotify OAuth no está configurado en el servidor todavía.'
@@ -190,20 +128,21 @@ export async function connectAndImportSpotifyAccount(): Promise<FullOAuthImportR
 
     const onMessage = (event: MessageEvent) => {
       const msgOrigin = String(event.origin || '');
-      const trusted =
-        msgOrigin === window.location.origin ||
-        msgOrigin.endsWith('.run.app') ||
-        msgOrigin.endsWith('.ai.studio') ||
-        msgOrigin.includes('localhost');
-      if (!trusted) return;
+      if (msgOrigin !== window.location.origin) return;
 
-      if (event.data?.type === 'SPOTIFY_OAUTH_SUCCESS' && event.data?.sessionToken) {
+      const payloadData = event.data as {
+        type?: string;
+        sessionToken?: string;
+        error?: string;
+      } | null;
+
+      if (payloadData?.type === 'SPOTIFY_OAUTH_SUCCESS' && payloadData.sessionToken) {
         if (settled) return;
         settled = true;
         cleanup();
-        resolve(String(event.data.sessionToken));
-      } else if (event.data?.type === 'SPOTIFY_OAUTH_ERROR') {
-        fail(String(event.data?.error || 'No se completó el inicio de sesión en Spotify.'));
+        resolve(String(payloadData.sessionToken));
+      } else if (payloadData?.type === 'SPOTIFY_OAUTH_ERROR') {
+        fail(String(payloadData.error || 'No se completó el inicio de sesión en Spotify.'));
       }
     };
 

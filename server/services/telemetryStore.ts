@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import { desc, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -10,6 +8,7 @@ import {
   loadDistributedKey,
   saveDistributedKey,
 } from './distributedStore.ts';
+import { readJsonFile, writeJsonFileAtomic } from './localDataStore.ts';
 import type { QoeSample } from '../routes/health.ts';
 
 export type PersistenceDriver = 'postgres-drizzle' | 'redis-rest' | 'memory-disk';
@@ -24,7 +23,7 @@ export interface StoredAuditEvent {
   createdAt: number;
 }
 
-const AUDIT_DISK_PATH = '/tmp/riffantv-admin-audit-v1.json';
+const AUDIT_DISK_REL_PATH = 'admin-audit.json';
 
 let pgPool: pg.Pool | null = null;
 let drizzleDb: ReturnType<typeof drizzle> | null = null;
@@ -49,19 +48,16 @@ function resolvePostgresConnectionString(): string | null {
 export async function initializeTelemetryStore(): Promise<void> {
   // Hydrate disk audit fallback first so startup is instant
   try {
-    if (fs.existsSync(AUDIT_DISK_PATH)) {
-      const raw = await fs.promises.readFile(AUDIT_DISK_PATH, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        for (const item of parsed.slice(0, 100)) {
-          if (item && typeof item.eventId === 'string') {
-            memoryAuditLog.push(item as StoredAuditEvent);
-          }
+    const parsed = await readJsonFile<unknown>(AUDIT_DISK_REL_PATH, []);
+    if (Array.isArray(parsed)) {
+      for (const item of parsed.slice(0, 100)) {
+        if (item && typeof item === 'object' && typeof (item as { eventId?: unknown }).eventId === 'string') {
+          memoryAuditLog.push(item as StoredAuditEvent);
         }
       }
     }
   } catch {
-    // ignore corrupted /tmp audit cache
+    // ignore corrupted audit cache
   }
 
   const connStr = resolvePostgresConnectionString();
@@ -119,7 +115,7 @@ export function getTelemetryStorageStatus() {
     postgresReady,
     postgresInitError,
     redisRestConfigured: isDistributedStoreEnabled(),
-    diskFallbackPath: path.basename(AUDIT_DISK_PATH),
+    diskFallbackPath: AUDIT_DISK_REL_PATH,
     auditLogCount: memoryAuditLog.length,
   };
 }
@@ -183,9 +179,7 @@ export async function persistAdminAuditEvent(
     void saveDistributedKey('admin:audit-recent', memoryAuditLog.slice(0, 50), 86400).catch(() => {});
   }
 
-  void fs.promises
-    .writeFile(AUDIT_DISK_PATH, JSON.stringify(memoryAuditLog.slice(0, 100)), 'utf8')
-    .catch(() => {});
+  void writeJsonFileAtomic(AUDIT_DISK_REL_PATH, memoryAuditLog.slice(0, 100)).catch(() => {});
 
   return full;
 }
@@ -235,9 +229,7 @@ export async function pruneOldTelemetryRecords(maxAgeDays = 14): Promise<{ remov
   }
 
   if (removedMemory > 0) {
-    void fs.promises
-      .writeFile(AUDIT_DISK_PATH, JSON.stringify(memoryAuditLog.slice(0, 100)), 'utf8')
-      .catch(() => {});
+    void writeJsonFileAtomic(AUDIT_DISK_REL_PATH, memoryAuditLog.slice(0, 100)).catch(() => {});
   }
 
   if (drizzleDb && postgresReady) {

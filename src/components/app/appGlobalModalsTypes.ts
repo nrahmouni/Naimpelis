@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { User } from 'firebase/auth';
+import type { User } from '../../firebase';
 import type { PortalOriginRect, WorldPortalKind } from '../home/WorldPortalTransition';
 import type { ProfileHubTab } from '../UserProfileHubModal';
 import type { ActiveMovieContext } from '../MoviePlaybackDock';

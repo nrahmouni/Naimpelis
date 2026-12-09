@@ -144,30 +144,44 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <a
-              href="https://tvriffan.ai.studio/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-mono font-bold text-[#D8B4FE] inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Globe className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
-              <span>tvriffan.ai.studio</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                void navigator.clipboard?.writeText('https://tvriffan.ai.studio/').then(() => {
-                  setExportNotice('Enlace copiado: https://tvriffan.ai.studio/');
-                  setTimeout(() => setExportNotice(null), 2500);
-                });
-              }}
-              className="min-h-10 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              title="Copiar enlace oficial"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copiar link</span>
-            </button>
+            {(() => {
+              const liveOrigin =
+                typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+                  ? `${window.location.origin}/`
+                  : '/';
+              const liveHost =
+                typeof window !== 'undefined' && window.location?.host
+                  ? window.location.host
+                  : 'RiffanTV';
+              return (
+                <>
+                  <a
+                    href={liveOrigin}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-mono font-bold text-[#D8B4FE] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
+                    <span>{liveHost}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      void navigator.clipboard?.writeText(liveOrigin).then(() => {
+                        setExportNotice(`Enlace copiado: ${liveOrigin}`);
+                        setTimeout(() => setExportNotice(null), 2500);
+                      });
+                    }}
+                      className="min-h-10 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      title="Copiar enlace oficial"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar link</span>
+                    </button>
+                  </>
+                );
+              })()}
             {onClose && (
               <SecondaryButton onClick={onClose}>
                 <ArrowLeft className="w-4 h-4" />

@@ -155,8 +155,10 @@ export function setupGeminiLiveWebSocket(
     const ai = createGeminiClient();
     if (!ai) {
       sendJson(clientWs, {
-        error: 'GEMINI_API_KEY missing on server; fallback REST voice mode active.',
+        ok: false,
         fallback: true,
+        mode: 'local-rest',
+        message: 'Gemini Live desactivado en este servidor; modo asistente local activo.',
       });
       clientWs.close();
       return;
@@ -173,8 +175,7 @@ export function setupGeminiLiveWebSocket(
     const voiceName =
       lang === 'en' ? 'Kore' : lang === 'zh' ? 'Aoede' : lang === 'ca' ? 'Leda' : 'Zephyr';
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let liveSession: any = null;
+    let liveSession: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
     let isClosed = false;
 
     const handleToolCall = async (call: {
@@ -237,7 +238,7 @@ export function setupGeminiLiveWebSocket(
             toolItems: items,
             autoPlay: args.autoPlay !== false && items.length > 0,
           });
-          return { found: items.length, tracks: items.map((i: any) => i.title) };
+          return { found: items.length, tracks: items.map((i) => i.title) };
         }
 
         if (name === 'search_movies_by_person') {
@@ -464,8 +465,8 @@ Reglas clave de herramientas:
             }
             sendJson(clientWs, {
               error: isLimit
-                ? 'Límite mensual de gasto o cuota alcanzado en AI Studio; activando modo voz local.'
-                : 'Gemini Live session error',
+                ? 'Límite de cuota alcanzado en Gemini; activando modo voz local.'
+                : 'Gemini Live no disponible; activando modo voz local.',
               fallback: true,
             });
           },
@@ -484,8 +485,8 @@ Reglas clave de herramientas:
       }
       sendJson(clientWs, {
         error: isLimit
-          ? 'Límite mensual de gasto o cuota alcanzado en AI Studio; modo voz local activo.'
-          : 'Unable to connect Gemini Live session',
+          ? 'Límite de cuota alcanzado en Gemini; modo voz local activo.'
+          : 'No se pudo conectar con Gemini Live; modo voz local activo.',
         fallback: true,
       });
       clientWs.close();

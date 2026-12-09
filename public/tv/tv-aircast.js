@@ -850,7 +850,7 @@
     var code = (typeof pairingCode === 'string' && pairingCode.length === 4) ? pairingCode : '••••';
     var origin = (window.location && window.location.origin && window.location.origin.indexOf('http') === 0)
       ? window.location.origin
-      : ((typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__) || 'https://tvriffan.ai.studio');
+      : ((typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__) || '');
     var castUrl = origin + '/proyectar' + (code.length === 4 ? ('?code=' + encodeURIComponent(code)) : '');
     var displayHost = origin.replace(/^https?:\/\//i, '') + '/proyectar';
     var qrMarkup = (code.length === 4 && typeof buildQrSvgMarkup === 'function')

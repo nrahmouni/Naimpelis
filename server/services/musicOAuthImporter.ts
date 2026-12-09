@@ -71,19 +71,19 @@ export function isTrustedAppOrigin(rawOrigin: string): boolean {
     const u = new URL(clean);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
     const host = u.hostname.toLowerCase();
-    if (ENV.appUrl) {
+    for (const configured of [ENV.publicBaseUrl, ENV.appUrl]) {
+      if (!configured) continue;
       try {
-        if (new URL(ENV.appUrl).origin === u.origin) return true;
+        if (new URL(configured).origin === u.origin) return true;
       } catch {
-        // ignore invalid APP_URL
+        // ignore invalid configured URL
       }
     }
     if (
       host === 'localhost' ||
       host === '127.0.0.1' ||
-      host.endsWith('.run.app') ||
-      host.endsWith('.ai.studio') ||
-      (ENV.publicDomain && host === ENV.publicDomain.toLowerCase())
+      (ENV.publicDomain && host === ENV.publicDomain.toLowerCase()) ||
+      (u.protocol === 'https:' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host))
     ) {
       return true;
     }
@@ -98,10 +98,13 @@ function resolveSpotifyBaseOrigin(requestedOrigin?: string): string {
   if (candidate && isTrustedAppOrigin(candidate)) {
     return candidate;
   }
+  if (ENV.publicBaseUrl) {
+    return ENV.publicBaseUrl;
+  }
   if (ENV.appUrl) {
     return ENV.appUrl;
   }
-  return 'http://localhost:3000';
+  return `http://127.0.0.1:${ENV.port}`;
 }
 
 export function getSpotifyOAuthStatus(requestedOrigin?: string) {

@@ -15,6 +15,7 @@ import { PlayerStageContainer } from './components/PlayerStageContainer';
 import { useAppController } from './hooks/useAppController';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { GlobalMusicLayer } from './components/music/GlobalMusicLayer';
+import { LocalAuthModal } from './components/LocalAuthModal';
 import { useMusicStore } from './store/useMusicStore';
 import { useAppStore } from './store/useAppStore';
 import {
@@ -624,6 +625,7 @@ export function App() {
           onOpenMusicWorld={handleOpenMusicWorldFromBar}
         />
       )}
+      <LocalAuthModal />
     </MotionConfig>
   );
 }

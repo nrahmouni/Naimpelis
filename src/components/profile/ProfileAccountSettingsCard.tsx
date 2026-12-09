@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { User } from 'firebase/auth';
+import type { User } from '../../firebase';
 import {
   Cloud,
   LogIn,
@@ -370,21 +370,21 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
         </div>
       </div>
 
-      {/* Google Cloud Account */}
+      {/* Self-Hosted Account Sync */}
       <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
         <div className="flex items-center gap-2 text-xs font-medium text-white">
           <Cloud className={`w-4 h-4 ${authUser ? 'text-[var(--semantic-win)]' : 'text-zinc-400'}`} />
           <span>
             {authUser
               ? pickLang(lang, {
-                  es: 'Cuenta de Google vinculada',
-                  ca: 'Compte de Google vinculat',
-                  en: 'Google account linked',
+                  es: `Cuenta conectada (${authUser.email || authUser.displayName})`,
+                  ca: `Compte connectat (${authUser.email || authUser.displayName})`,
+                  en: `Account connected (${authUser.email || authUser.displayName})`,
                 })
               : pickLang(lang, {
-                  es: 'Sincronización con Google',
-                  ca: 'Sincronització amb Google',
-                  en: 'Google Cloud Sync',
+                  es: 'Cuenta y sincronización local',
+                  ca: 'Compte i sincronització local',
+                  en: 'Account & Server Sync',
                 })}
           </span>
         </div>
@@ -420,9 +420,9 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
               <LogIn className="w-3.5 h-3.5" />
               <span>
                 {pickLang(lang, {
-                  es: 'Iniciar sesión con Google',
-                  ca: 'Iniciar sessió amb Google',
-                  en: 'Sign in with Google',
+                  es: 'Iniciar sesión / Crear cuenta',
+                  ca: 'Iniciar sessió / Crear compte',
+                  en: 'Sign in / Create account',
                 })}
               </span>
             </button>

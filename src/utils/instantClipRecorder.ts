@@ -1116,7 +1116,7 @@ export async function shareClipToSocial({
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://tvriffan.ai.studio';
+      : '';
   const resolvedClipUrl = clip.sharedId
     ? `${origin}/gol/${encodeURIComponent(clip.sharedId)}`
     : targetUrl && !targetUrl.startsWith('blob:')

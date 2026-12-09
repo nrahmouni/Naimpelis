@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
+import { readJsonFileSync, writeJsonFileAtomic } from './localDataStore.ts';
 
 export interface RiffanMixItem {
   id: string;
@@ -23,7 +24,30 @@ export interface RiffanMix {
   createdAt: number;
 }
 
+const MIXES_FILE = 'mixes.json';
 const memoryMixes = new Map<string, RiffanMix>();
+let mixesHydrated = false;
+
+function hydrateMixesFromDisk(): void {
+  if (mixesHydrated) return;
+  mixesHydrated = true;
+  const persisted = readJsonFileSync<RiffanMix[]>(MIXES_FILE, []);
+  if (Array.isArray(persisted)) {
+    for (const mix of persisted) {
+      if (mix && typeof mix.id === 'string' && typeof mix.slug === 'string') {
+        memoryMixes.set(mix.id, mix);
+        memoryMixes.set(mix.slug, mix);
+      }
+    }
+  }
+}
+
+async function persistMixesToDisk(): Promise<void> {
+  const unique = Array.from(new Set(memoryMixes.values())).slice(-200);
+  await writeJsonFileAtomic(MIXES_FILE, unique);
+}
+
+hydrateMixesFromDisk();
 
 export async function createRiffanMix(params: {
   title: string;
@@ -31,6 +55,7 @@ export async function createRiffanMix(params: {
   author?: string;
   items: RiffanMixItem[];
 }): Promise<RiffanMix> {
+  hydrateMixesFromDisk();
   const id = `mix-${crypto.randomBytes(4).toString('hex')}`;
   const slug = params.title
     .toLowerCase()
@@ -55,13 +80,17 @@ export async function createRiffanMix(params: {
   memoryMixes.set(id, mix);
   memoryMixes.set(mix.slug, mix);
 
-  await saveDistributedKey(`mix:${id}`, mix, 86400 * 30);
-  await saveDistributedKey(`mix:${mix.slug}`, mix, 86400 * 30);
+  await Promise.all([
+    saveDistributedKey(`mix:${id}`, mix, 86400 * 30),
+    saveDistributedKey(`mix:${mix.slug}`, mix, 86400 * 30),
+    persistMixesToDisk(),
+  ]);
 
   return mix;
 }
 
 export async function getRiffanMix(idOrSlug: string): Promise<RiffanMix | null> {
+  hydrateMixesFromDisk();
   const norm = String(idOrSlug || '').trim().toLowerCase();
   const cached = memoryMixes.get(norm);
   if (cached) {
@@ -80,8 +109,8 @@ export async function getRiffanMix(idOrSlug: string): Promise<RiffanMix | null> 
 }
 
 export function listFeaturedRiffanMixes(): RiffanMix[] {
+  hydrateMixesFromDisk();
   if (memoryMixes.size === 0) {
-    // Seed default top mixes
     const defaultMix: RiffanMix = {
       id: 'mix-cinefilo',
       slug: 'obras-maestras-cine',

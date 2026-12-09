@@ -118,6 +118,8 @@ import { livePushHub, registerLivePushRoutes } from './server/services/livePushH
 import { workerBridge } from './server/services/workerBridge.ts';
 import { roomPubSubBridge } from './server/services/roomPubSubBridge.ts';
 import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
+import { registerAuthRoutes } from './server/routes/authRoutes.ts';
+import { ensureInitialAdminUser } from './server/services/localAuthService.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
@@ -146,7 +148,7 @@ function getPublicOrigin(req: express.Request): string {
       hostHeader: String(req.get('host') || ''),
       protocol: req.protocol,
     },
-    ENV.publicDomain || 'tvriffan.ai.studio'
+    ENV.publicDomain || undefined
   );
 }
 
@@ -225,7 +227,36 @@ app.use(
 app.use(securityHeadersMiddleware);
 app.use('/api', (req, res, next) => {
   const rawOrigin = String(req.headers.origin || '').trim();
-  if (rawOrigin) {
+  const isSensitivePath =
+    req.path.startsWith('/auth') ||
+    req.path.startsWith('/user') ||
+    req.path.startsWith('/admin');
+
+  if (isSensitivePath) {
+    if (rawOrigin) {
+      let allowed = false;
+      try {
+        const originHost = new URL(rawOrigin).host.toLowerCase();
+        const forwardedHost = String(req.headers['x-forwarded-host'] || '')
+          .split(',')[0]
+          .trim()
+          .toLowerCase();
+        const requestHost = forwardedHost || String(req.get('host') || '').trim().toLowerCase();
+        const configuredHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : '';
+        allowed = Boolean(
+          (requestHost && originHost === requestHost) ||
+          (configuredHost && originHost === configuredHost)
+        );
+      } catch {
+        allowed = false;
+      }
+      if (allowed) {
+        res.setHeader('Access-Control-Allow-Origin', rawOrigin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Vary', 'Origin');
+      }
+    }
+  } else if (rawOrigin) {
     res.setHeader('Access-Control-Allow-Origin', rawOrigin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
@@ -330,6 +361,7 @@ registerOperationalRoutes(app, {
 });
 
 registerLivePushRoutes(app);
+registerAuthRoutes(app);
 registerAdminRoutes(app, {
   getRoomStats: () => roomHub.getStats(),
   getPublicOrigin,
@@ -647,6 +679,7 @@ async function startServer() {
       if (ENV.nodeEnv !== 'test') {
         setTimeout(() => {
           try {
+            void ensureInitialAdminUser().catch((err) => logger.warn({ err }, 'initial_admin_seed_failed'));
             void initializeTelemetryStore().then(() => pruneOldTelemetryRecords(14)).catch(() => {});
             livePushHub.start();
             workerBridge.start();

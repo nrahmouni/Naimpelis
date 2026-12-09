@@ -1,9 +1,8 @@
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { auth } from '../firebase';
 
 /**
- * Strictly request ONLY the non-restricted `drive.file` scope so Google OAuth
- * never mixes incompatible scopes (e.g. youtube.readonly) or triggers restricted-scope blocks.
+ * Strictly request ONLY the non-restricted `drive.file` scope when Google Drive
+ * OAuth is enabled by the server administrator.
  */
 export const DRIVE_SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 
@@ -35,19 +34,13 @@ export const DRIVE_PROVIDER_CUSTOM_PARAMS = {
   include_granted_scopes: 'false',
 } as const;
 
-const driveGoogleProvider = new GoogleAuthProvider();
-for (const scope of DRIVE_SCOPES) {
-  driveGoogleProvider.addScope(scope);
-}
-driveGoogleProvider.setCustomParameters({ ...DRIVE_PROVIDER_CUSTOM_PARAMS });
-
 // Strict in-memory token cache (never persisted in localStorage/sessionStorage)
 let cachedDriveAccessToken: string | null = null;
 let cachedFolders: RiffanDriveFolders | null = null;
 let driveAuthListenerRegistered = false;
 
 export class DriveAuthRequiredError extends Error {
-  constructor(message = 'Conecta tu cuenta de Google Drive para continuar.') {
+  constructor(message = 'Google Drive está desactivado en este servidor autohospedado.') {
     super(message);
     this.name = 'DriveAuthRequiredError';
   }
@@ -56,7 +49,7 @@ export class DriveAuthRequiredError extends Error {
 export function initDriveAuthCleanup(onSignedOut?: () => void): void {
   if (driveAuthListenerRegistered || typeof window === 'undefined') return;
   driveAuthListenerRegistered = true;
-  onAuthStateChanged(auth, (user) => {
+  auth.onAuthStateChanged((user) => {
     if (!user) {
       cachedDriveAccessToken = null;
       cachedFolders = null;
@@ -80,64 +73,13 @@ export async function signInWithGoogleDrive(): Promise<{
   photoURL: string | null;
 }> {
   initDriveAuthCleanup();
-  let result;
-  try {
-    result = await signInWithPopup(auth, driveGoogleProvider);
-  } catch (err: unknown) {
-    const code =
-      typeof err === 'object' && err && 'code' in err
-        ? String((err as { code?: unknown }).code || '')
-        : '';
-    const rawMsg = err instanceof Error ? err.message : String(err || '');
-
-    if (code === 'auth/popup-blocked') {
-      throw new Error(
-        'El navegador bloqueó la ventana de Google. Permite los popups e inténtalo de nuevo.'
-      );
-    }
-    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      throw new Error(
-        'Se canceló el inicio de sesión con Google antes de completar los permisos de Drive.'
-      );
-    }
-    if (code === 'auth/unauthorized-domain') {
-      throw new Error(
-        'Este dominio no está autorizado en Firebase Authentication (Authorized domains).'
-      );
-    }
-    if (/invalid_request|cannot be requested together/i.test(rawMsg)) {
-      throw new Error(
-        'Google rechazó la combinación de permisos OAuth. Recarga la página e inicia sesión solo con Drive.'
-      );
-    }
-    if (/access_denied|403/i.test(rawMsg)) {
-      throw new Error(
-        'Google bloqueó el acceso (modo prueba). Asegúrate de estar en Test users de Google Cloud Console.'
-      );
-    }
-    throw new Error('No se pudo autorizar Google Drive. Inténtalo de nuevo.');
-  }
-
-  const cred = GoogleAuthProvider.credentialFromResult(result);
-  if (!cred?.accessToken) {
-    throw new Error(
-      'Google no devolvió el token de acceso para Google Drive. Acepta los permisos e inténtalo de nuevo.'
-    );
-  }
-
-  cachedDriveAccessToken = cred.accessToken;
-  cachedFolders = null;
-
-  return {
-    email: result.user.email || '',
-    displayName: result.user.displayName || result.user.email || 'Usuario Google',
-    photoURL: result.user.photoURL || null,
-  };
+  throw new DriveAuthRequiredError(
+    'Google Drive OAuth no está habilitado en este servidor. Los clips y datos se guardan localmente en el servidor.'
+  );
 }
 
 export async function disconnectGoogleDrive(): Promise<void> {
   clearInMemoryDriveToken();
-  await signOut(auth).catch(() => {});
 }
 
 async function driveFetch(url: string, init: RequestInit = {}): Promise<Response> {

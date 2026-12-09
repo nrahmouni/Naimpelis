@@ -6,7 +6,10 @@ export type FeatureFlagKey =
   | 'v2_home'
   | 'v2_worldshell'
   | 'v2_mediacard'
-  | 'v2_command_palette';
+  | 'v2_command_palette'
+  | 'gemini_ai_enabled'
+  | 'google_drive_enabled'
+  | 'youtube_catalog_enabled';
 
 export interface FeatureFlagDescriptor {
   key: FeatureFlagKey;
@@ -53,6 +56,27 @@ const DEFAULT_FLAGS: Record<FeatureFlagKey, Omit<FeatureFlagDescriptor, 'updated
     description: 'Búsqueda global instantánea por teclado sobre mundos, canales, películas y partidos.',
     phase: 'F3',
     enabled: true,
+  },
+  gemini_ai_enabled: {
+    key: 'gemini_ai_enabled',
+    label: 'Integración Opcional Gemini AI',
+    description: 'Activa respuestas generativas con GEMINI_API_KEY; si está inactivo usa planificador y analítica locales.',
+    phase: 'OPS',
+    enabled: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+  },
+  google_drive_enabled: {
+    key: 'google_drive_enabled',
+    label: 'Proxy Opcional Google Drive',
+    description: 'Habilita el proxy de reproducción de Google Drive (requiere ENABLE_GOOGLE_DRIVE=true y OAuth externo).',
+    phase: 'OPS',
+    enabled: String(process.env.ENABLE_GOOGLE_DRIVE || '').trim().toLowerCase() === 'true',
+  },
+  youtube_catalog_enabled: {
+    key: 'youtube_catalog_enabled',
+    label: 'Búsqueda Pública de Catálogo YouTube',
+    description: 'Permite buscar resultados públicos de YouTube sin API Key de Google Cloud.',
+    phase: 'OPS',
+    enabled: String(process.env.DISABLE_YOUTUBE_CATALOG || '').trim() !== '1',
   },
 };
 
@@ -113,6 +137,11 @@ export async function getFeatureFlagMap(): Promise<Record<FeatureFlagKey, boolea
     out[item.key] = item.enabled;
   }
   return out;
+}
+
+export function isFeatureFlagEnabledSync(key: FeatureFlagKey): boolean {
+  ensureDefaults();
+  return memoryFlags.get(key)?.enabled ?? DEFAULT_FLAGS[key].enabled;
 }
 
 export function isFeatureFlagKey(raw: string): raw is FeatureFlagKey {

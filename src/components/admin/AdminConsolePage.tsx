@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { User } from '../../firebase';
 import {
   Activity,
   ArrowLeft,
@@ -61,6 +61,8 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [adminLoginEmail, setAdminLoginEmail] = useState<string>('');
+  const [adminLoginPassword, setAdminLoginPassword] = useState<string>('');
   const [passcodeInput, setPasscodeInput] = useState<string>('');
   const [claimPasscodeInput, setClaimPasscodeInput] = useState<string>('');
 
@@ -101,11 +103,39 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
       setAdminToken(data.token);
       setAdminEmail(data.claims?.email || user.email || 'Admin');
     } catch {
-      setAuthError('Error al verificar sesión Google en el servidor.');
+      setAuthError('Error al verificar la sesión en el servidor.');
     } finally {
       setAuthBusy(false);
     }
   }, []);
+
+  const handleLocalAdminLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/admin/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: adminLoginEmail.trim(),
+          password: adminLoginPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data?.token) {
+        setAuthError(data?.error || 'Credenciales de administrador inválidas.');
+        return;
+      }
+      setAdminToken(data.token);
+      setAdminEmail(data.claims?.email || adminLoginEmail.trim());
+      setAdminLoginPassword('');
+    } catch {
+      setAuthError('Error de conexión al iniciar sesión de administrador.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!authUser || authUser.isAnonymous || adminToken || authBusy) return;
@@ -375,25 +405,45 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
             )}
 
             <div className="space-y-3">
-              {authUser ? (
+              {authUser && (
                 <button
                   type="button"
                   disabled={authBusy}
                   onClick={() => void authenticateWithFirebaseUser(authUser)}
                   className="w-full py-2.5 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium transition-colors disabled:opacity-50"
                 >
-                  {authBusy ? 'Verificando...' : `Entrar con Google (${authUser.email || authUser.displayName})`}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={() => void onGoogleSignIn()}
-                  className="w-full py-2.5 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium transition-colors disabled:opacity-50"
-                >
-                  Iniciar sesión con Google Admin
+                  {authBusy ? 'Verificando...' : `Entrar con tu cuenta (${authUser.email || authUser.displayName})`}
                 </button>
               )}
+
+              <form onSubmit={handleLocalAdminLoginSubmit} className="space-y-2.5">
+                <div className="text-xs text-zinc-300 font-medium">
+                  Acceso de administrador (correo y contraseña)
+                </div>
+                <input
+                  type="email"
+                  required
+                  value={adminLoginEmail}
+                  onChange={(e) => setAdminLoginEmail(e.target.value)}
+                  placeholder="ADMIN_EMAIL (ej. admin@midominio.top)"
+                  className="w-full px-3 py-2 text-sm rounded-lg bg-[#090A0F] border border-white/15 text-white focus:outline-none focus:border-violet-500"
+                />
+                <input
+                  type="password"
+                  required
+                  value={adminLoginPassword}
+                  onChange={(e) => setAdminLoginPassword(e.target.value)}
+                  placeholder="Contraseña de administrador"
+                  className="w-full px-3 py-2 text-sm rounded-lg bg-[#090A0F] border border-white/15 text-white focus:outline-none focus:border-violet-500"
+                />
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full py-2.5 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium transition-colors disabled:opacity-50"
+                >
+                  {authBusy ? 'Verificando...' : 'Entrar como administrador'}
+                </button>
+              </form>
             </div>
 
             <div className="border-t border-white/10 pt-5 space-y-3">

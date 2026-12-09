@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { User } from '../firebase';
 import { LogOut } from 'lucide-react';
 import {
   AppLanguage,
