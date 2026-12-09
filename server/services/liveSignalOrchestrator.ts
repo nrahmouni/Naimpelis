@@ -132,6 +132,14 @@ export class ProviderCircuitRegistry {
     return { ...entry };
   }
 
+  releaseHalfOpenProbe(providerKey: string): void {
+    const clean = String(providerKey || 'unknown').trim().toLowerCase() || 'unknown';
+    const entry = this.circuits.get(clean);
+    if (entry && entry.state === 'HALF_OPEN') {
+      entry.halfOpenProbing = false;
+    }
+  }
+
   isOpen(providerKey: string, now = Date.now()): boolean {
     return this.getState(providerKey, now).state === 'OPEN';
   }
@@ -176,6 +184,7 @@ export function getProviderDiversityKey(track: Pick<OrchestratorTrackLike, 'sour
   }
 
   if (src.startsWith('/api/belix/')) return 'belix';
+  if (src.startsWith('/api/futbolvivo/')) return 'futbolvivo';
   if (low.includes('90.163.85.113:8093') || src.startsWith('/api/dvb-live/')) return 'dvb-headend';
   if (low.includes('rtvelivestream.rtve.es') || low.includes('rtve.es')) return 'rtve';
   if (low.includes('atresplayer.com') || low.includes('a3directo')) return 'atresplayer';
@@ -223,6 +232,7 @@ export function classifyTransportTier(
     /\.m3u8(\?|$)/i.test(low) ||
     src.startsWith('/api/providers/live/') ||
     src.startsWith('/api/belix/stream/') ||
+    src.startsWith('/api/futbolvivo/live/') ||
     resolver === 'tdt_hls' ||
     resolver === 'direct_hls'
   ) {
@@ -467,7 +477,8 @@ export async function raceHedgedLiveTracks<T extends OrchestratorTrackLike>(
   const usedProv = new Set<string>();
   for (const tr of ordered) {
     const pKey = getProviderDiversityKey(tr);
-    if (!registry.canAttempt(pKey)) continue;
+    const snap = registry.getState(pKey);
+    if (snap.state === 'OPEN' || (snap.state === 'HALF_OPEN' && snap.halfOpenProbing)) continue;
     if (usedProv.has(pKey)) continue;
     usedProv.add(pKey);
     raceCandidates.push(tr);
@@ -492,6 +503,7 @@ export async function raceHedgedLiveTracks<T extends OrchestratorTrackLike>(
   return new Promise<HedgedProbeResult<T>>((resolve) => {
     let settled = false;
     let activeControllers: AbortController[] = [];
+    const activeHalfOpenKeys = new Set<string>();
     let pendingCount = 0;
     let wave2Launched = false;
     let wave2Timer: ReturnType<typeof setTimeout> | null = null;
@@ -508,6 +520,10 @@ export async function raceHedgedLiveTracks<T extends OrchestratorTrackLike>(
         }
       }
       activeControllers = [];
+      for (const pKey of activeHalfOpenKeys) {
+        registry.releaseHalfOpenProbe(pKey);
+      }
+      activeHalfOpenKeys.clear();
     };
 
     const finish = (winner: T | null, resolvedUrl: string | null, waveUsed: 1 | 2 | 0) => {
@@ -546,12 +562,18 @@ export async function raceHedgedLiveTracks<T extends OrchestratorTrackLike>(
     const launchCandidate = (track: T, waveNum: 1 | 2) => {
       if (settled) return;
       const pKey = getProviderDiversityKey(track);
+      const beforeSnap = registry.getState(pKey);
+      if (beforeSnap.state === 'HALF_OPEN') {
+        if (!registry.canAttempt(pKey)) return;
+        activeHalfOpenKeys.add(pKey);
+      }
       const ctrl = new AbortController();
       activeControllers.push(ctrl);
       pendingCount += 1;
 
       void resolveCandidate(track, ctrl.signal)
         .then((url) => {
+          activeHalfOpenKeys.delete(pKey);
           if (settled) return;
           if (url) {
             registry.recordSuccess(pKey);
@@ -561,6 +583,7 @@ export async function raceHedgedLiveTracks<T extends OrchestratorTrackLike>(
           registry.recordFailure(pKey, 'empty_manifest');
         })
         .catch(() => {
+          activeHalfOpenKeys.delete(pKey);
           if (!settled) {
             registry.recordFailure(pKey, 'probe_error');
           }

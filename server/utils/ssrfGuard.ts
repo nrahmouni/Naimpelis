@@ -77,6 +77,25 @@ export function isDisallowedHostnameSyntax(hostname: string): boolean {
   return false;
 }
 
+export function isSafePublicHttpUrl(rawUrl: string): boolean {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  return !isDisallowedHostnameSyntax(host);
+}
+
 const PUBLIC_DNS_HOST_CACHE = new Map<string, number>();
 const PUBLIC_DNS_TTL_MS = 90_000;
 

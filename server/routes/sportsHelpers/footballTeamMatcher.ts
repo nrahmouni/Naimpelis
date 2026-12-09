@@ -11,6 +11,7 @@ import {
   getCuratedRbtvChannels,
   isDisallowedRbtvTrack,
 } from '../../services/rbtv/rbtvLiveCurator.ts';
+import { findFutbolVivoTracksForFixture } from '../../services/futbolVivoService.ts';
 import type { SoccerLeagueFeedDef } from './sportsChannels247.ts';
 
 const COUNTRY_NAME_TO_ISO2: Record<string, string> = {
@@ -1246,6 +1247,30 @@ export function buildFootballMatchChannels(params: {
     });
   }
 
+  // 1b. DIRECT MATCH-EVENT STREAMS FROM FUTBOLVIVO LIVE CATALOG (Latin + Kora + GSC direct HLS)
+  for (const fvTrack of findFutbolVivoTracksForFixture({
+    matchId,
+    homeTeam,
+    awayTeam,
+    kickoffMs: targetKickoff,
+    leagueContext: league.leagueName,
+    preferredLang: preferredLang === 'EN' ? 'EN' : preferredLang === 'ZH' ? 'ZH' : 'ES',
+    limit: 6,
+    matchesFixture: (candidate) => {
+      if (
+        !isTargetYouthFixture &&
+        /\b(?:youth\s*league|u-?1[6-9]|u-?2[0-3]|juvenil)\b/i.test(
+          `${candidate.leagueName} ${candidate.title}`
+        )
+      ) {
+        return false;
+      }
+      return doesScrapedEventMatchFixture(homeTeam, awayTeam, candidate);
+    },
+  })) {
+    pushTrack(fvTrack);
+  }
+
   // 2. WARM SERVER SPORTS FEEDS MATCHING CONFIRMED BROADCASTERS (DIRECT HLS, NO EMBEDS)
   const allEsNames = [
     ...(verifiedSchedule?.esBroadcasterNames || []),
@@ -1374,7 +1399,7 @@ export function buildFootballMatchChannels(params: {
     return (
       !isScraperHost &&
       tr.resolverType !== 'sports_channel' &&
-      (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(u) ||
+      (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream|futbolvivo\/live)\//i.test(u) ||
         (tr.resolverType === 'tdt_hls' && (tr.lang === 'ES' || tr.lang === 'EN')))
     );
   };
@@ -1434,7 +1459,7 @@ export function buildFootballMatchChannels(params: {
     return (
       !isScraperHost &&
       tr.resolverType !== 'sports_channel' &&
-      (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(u) ||
+      (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream|futbolvivo\/live)\//i.test(u) ||
         (tr.resolverType === 'tdt_hls' && (tr.lang === 'ES' || tr.lang === 'EN')))
     );
   };

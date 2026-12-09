@@ -198,11 +198,13 @@ export class ChannelHealthMonitor {
       const isResidentialDvb = unwrapped.includes('90.163.85.113:8093');
       const isProvidersLive = src.startsWith('/api/providers/live/');
       const isBelix = src.startsWith('/api/belix/stream/');
+      const isFutbolVivo = src.startsWith('/api/futbolvivo/live/');
       const isWebEmbed =
         (resolver === 'web_embed' || resolver === 'sports_channel') &&
         !/\.m3u8(\?|$)/i.test(unwrapped) &&
         !isProvidersLive &&
-        !isBelix;
+        !isBelix &&
+        !isFutbolVivo;
       const isHttpsCdn = /^https:\/\//i.test(unwrapped) && !isResidentialDvb && !isWebEmbed;
       const qualityTier = isUhdHevc
         ? 4
@@ -222,7 +224,7 @@ export class ChannelHealthMonitor {
         (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
       );
       const status = health?.status ?? ('unknown' as ChannelHealthStatus);
-      const isNativePrimary = isBelix || isHttpsCdn || isResidentialDvb;
+      const isNativePrimary = isBelix || isFutbolVivo || isHttpsCdn || isResidentialDvb;
       const effectiveStatusRank =
         status === 'unknown' && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
       return {
@@ -233,6 +235,7 @@ export class ChannelHealthMonitor {
         isHttpsCdn,
         isWebEmbed,
         isBelix,
+        isFutbolVivo,
         isProvidersLive,
         status,
         effectiveStatusRank,
@@ -257,6 +260,9 @@ export class ChannelHealthMonitor {
       if (a.isBelix && b.isBelix && a.status === b.status) {
         return a.originalIndex - b.originalIndex;
       }
+      if (a.isFutbolVivo && b.isFutbolVivo && a.status === b.status) {
+        return a.originalIndex - b.originalIndex;
+      }
       if (a.effectiveStatusRank === 0 && b.effectiveStatusRank === 0) {
         if (a.isHttpsCdn !== b.isHttpsCdn) {
           return a.isHttpsCdn ? -1 : 1;
@@ -266,6 +272,9 @@ export class ChannelHealthMonitor {
         }
         if (a.isBelix !== b.isBelix) {
           return a.isBelix ? -1 : 1;
+        }
+        if (a.isFutbolVivo !== b.isFutbolVivo) {
+          return a.isFutbolVivo ? -1 : 1;
         }
         if (a.isResidentialDvb !== b.isResidentialDvb) {
           return a.isResidentialDvb ? -1 : 1;
@@ -364,6 +373,15 @@ export class ChannelHealthMonitor {
             providerQueues.set(provId, q);
           }
           // Cap per-provider probes in a single sweep to avoid exhausting tight Xtream max_connections
+          if (q.length < 6 || Boolean(options?.fetchImpl)) {
+            q.push(entry);
+          }
+        } else if (entry[0].startsWith('/api/futbolvivo/live/')) {
+          let q = providerQueues.get('futbolvivo');
+          if (!q) {
+            q = [];
+            providerQueues.set('futbolvivo', q);
+          }
           if (q.length < 6 || Boolean(options?.fetchImpl)) {
             q.push(entry);
           }

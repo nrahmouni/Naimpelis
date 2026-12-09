@@ -3267,15 +3267,71 @@ const SIBLING_PROVIDER_MIRRORS: Record<string, readonly string[]> = {
   'sult-vo': ['vod-4k'],
 };
 
+interface LiveStreamReplacementTarget {
+  readonly providerId: string;
+  readonly streamId: string;
+}
+
+const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplacementTarget[]> = {
+  // Dead ultra-vip (HTTP 512) -> live-verified Belix (shark-pro) / vod-4k equivalents
+  'ultra-vip:646401': [{ providerId: 'shark-pro', streamId: '742789' }, { providerId: 'vod-4k', streamId: '397509' }],
+  'ultra-vip:646404': [{ providerId: 'shark-pro', streamId: '742788' }, { providerId: 'vod-4k', streamId: '397508' }],
+  'ultra-vip:646406': [{ providerId: 'shark-pro', streamId: '742787' }, { providerId: 'vod-4k', streamId: '397503' }],
+  'ultra-vip:646408': [{ providerId: 'shark-pro', streamId: '742786' }, { providerId: 'vod-4k', streamId: '397502' }],
+  'ultra-vip:646477': [{ providerId: 'shark-pro', streamId: '742674' }, { providerId: 'octopus-tv', streamId: '742674' }],
+  'ultra-vip:646455': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
+  'ultra-vip:646460': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
+  'ultra-vip:692711': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
+  'ultra-vip:646471': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
+  'ultra-vip:646470': [{ providerId: 'shark-pro', streamId: '769033' }, { providerId: 'shark-pro', streamId: '742765' }],
+  'ultra-vip:646472': [{ providerId: 'shark-pro', streamId: '769035' }, { providerId: 'shark-pro', streamId: '769033' }],
+  'ultra-vip:646433': [{ providerId: 'shark-pro', streamId: '742687' }, { providerId: 'shark-pro', streamId: '742686' }],
+  'ultra-vip:646432': [{ providerId: 'shark-pro', streamId: '742687' }, { providerId: 'shark-pro', streamId: '742686' }],
+  'ultra-vip:646435': [{ providerId: 'shark-pro', streamId: '742686' }, { providerId: 'shark-pro', streamId: '742687' }],
+  'ultra-vip:646437': [{ providerId: 'shark-pro', streamId: '742685' }, { providerId: 'shark-pro', streamId: '742687' }],
+  'ultra-vip:646487': [{ providerId: 'shark-pro', streamId: '743042' }, { providerId: 'shark-pro', streamId: '743041' }],
+  'ultra-vip:646486': [{ providerId: 'shark-pro', streamId: '743041' }, { providerId: 'shark-pro', streamId: '743042' }],
+  'ultra-vip:646485': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743042' }],
+  'ultra-vip:346252': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743042' }],
+  'ultra-vip:720484': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743040' }],
+  'ultra-vip:646421': [{ providerId: 'shark-pro', streamId: '729721' }, { providerId: 'shark-pro', streamId: '729724' }],
+  'ultra-vip:646423': [{ providerId: 'shark-pro', streamId: '742723' }, { providerId: 'shark-pro', streamId: '742722' }],
+  'ultra-vip:646445': [{ providerId: 'shark-pro', streamId: '742723' }, { providerId: 'shark-pro', streamId: '742722' }],
+  'ultra-vip:646447': [{ providerId: 'shark-pro', streamId: '742722' }, { providerId: 'shark-pro', streamId: '742723' }],
+  'ultra-vip:646415': [{ providerId: 'shark-pro', streamId: '742667' }, { providerId: 'vod-4k', streamId: '397523' }],
+  'ultra-vip:646416': [{ providerId: 'shark-pro', streamId: '742666' }, { providerId: 'vod-4k', streamId: '397522' }],
+  'ultra-vip:646417': [{ providerId: 'shark-pro', streamId: '742666' }, { providerId: 'vod-4k', streamId: '397522' }],
+  'ultra-vip:646419': [{ providerId: 'shark-pro', streamId: '742667' }, { providerId: 'vod-4k', streamId: '397522' }],
+  // Dead 24tv (HTTP 404) Champions League IDs -> Belix / vod-4k
+  '24tv:182817': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
+  '24tv:182820': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
+  '24tv:182835': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
+  '24tv:182837': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
+  // UK TNT Sports 1-3 returning 503 on 103.163.132.49 -> live-verified vod-4k TNT Sports HD
+  'octopus-tv:771635': [{ providerId: 'vod-4k', streamId: '397641' }, { providerId: 'sult-vo', streamId: '397641' }],
+  'shark-pro:771635': [{ providerId: 'vod-4k', streamId: '397641' }, { providerId: 'sult-vo', streamId: '397641' }],
+  'octopus-tv:771636': [{ providerId: 'vod-4k', streamId: '397639' }, { providerId: 'sult-vo', streamId: '397639' }],
+  'shark-pro:771636': [{ providerId: 'vod-4k', streamId: '397639' }, { providerId: 'sult-vo', streamId: '397639' }],
+  'octopus-tv:771637': [{ providerId: 'vod-4k', streamId: '397640' }, { providerId: 'sult-vo', streamId: '397640' }],
+  'shark-pro:771637': [{ providerId: 'vod-4k', streamId: '397640' }, { providerId: 'sult-vo', streamId: '397640' }],
+};
+
 export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
   originPrefix = '',
-  options?: { allowDvbTranscode?: boolean; preferAac?: boolean; forceTranscode?: boolean; maxBudgetMs?: number }
+  options?: {
+    allowDvbTranscode?: boolean;
+    preferAac?: boolean;
+    forceTranscode?: boolean;
+    maxBudgetMs?: number;
+    skipReplacements?: boolean;
+  }
 ): Promise<string | null> {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
   const preferAac = Boolean(options?.preferAac);
+  const skipReplacements = Boolean(options?.skipReplacements);
   const maxBudgetMs =
     typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0
       ? options.maxBudgetMs
@@ -3288,6 +3344,22 @@ export async function resolveProviderLiveManifest(
   const streamKey = `${provider.id}:${cleanId}`;
   if (DEAD_XTREAM_STREAM_IDS.has(streamKey)) return null;
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+
+  // Immediately reroute known dead/503/512 streams (ultra-vip 512, 24tv 404, 103.163.132.49 TNT 503)
+  // to live-verified Belix (shark-pro) / vod-4k equivalents without wasting 14-21s on dead accounts or FFmpeg
+  const replacementTargets = !skipReplacements && !isTestEnv ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : undefined;
+  if (allowDvbTranscode && replacementTargets && replacementTargets.length > 0) {
+    for (const repl of replacementTargets) {
+      const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
+        ...options,
+        skipReplacements: true,
+        maxBudgetMs: Math.min(maxBudgetMs, 9_000),
+      }).catch(() => null);
+      if (replManifest) {
+        return replManifest;
+      }
+    }
+  }
 
   // Skip hammering providers whose upstream panel is down/returning 512 during background probes
   if (
@@ -3578,6 +3650,20 @@ export async function resolveProviderLiveManifest(
     if (skippedForActiveViewer) {
       probeSkippedActiveViewerSet.set(streamKey, true);
       return null;
+    }
+    // Seamless failover to live-verified replacement (e.g. 503 TNT Sports -> vod-4k, 404 24tv -> Belix shark-pro)
+    if (allowDvbTranscode && replacementTargets && replacementTargets.length > 0 && provider.id !== 'ultra-vip') {
+      const remainingBudget = Math.max(4_500, resolveDeadline - Date.now());
+      for (const repl of replacementTargets) {
+        const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
+          ...options,
+          skipReplacements: true,
+          maxBudgetMs: Math.min(remainingBudget, 8_000),
+        }).catch(() => null);
+        if (replManifest) {
+          return recordSuccess(replManifest, repl.providerId);
+        }
+      }
     }
     if (!isTestEnv) {
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);

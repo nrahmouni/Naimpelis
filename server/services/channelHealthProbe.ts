@@ -9,6 +9,11 @@ import {
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import { classifyStreamErrorReason } from '../routes/proxies/proxyUtils.ts';
 import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
+import {
+  fetchFutbolVivoSegment,
+  resolveFutbolVivoManifest,
+  resolveFutbolVivoSubPlaylist,
+} from './futbolVivoService.ts';
 
 export type ChannelHealthStatus = 'up' | 'degraded' | 'down' | 'unknown';
 
@@ -181,6 +186,132 @@ export async function probeChannelTrack(
     return belixReady
       ? { status: 'up', latencyMs: 650, checkedAt: now, failCount: 0 }
       : { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
+  }
+
+  const fvMatch = cleanUrl.match(/^\/api\/futbolvivo\/live\/([a-zA-Z0-9_-]{8,64})(?:\.m3u8)?/i);
+  if (fvMatch) {
+    const fvCacheWindowMs = options?.previous?.status === 'up' ? 90_000 : 45_000;
+    if (
+      options?.previous?.checkedAt &&
+      now - options.previous.checkedAt < fvCacheWindowMs &&
+      typeof options.previous.latencyMs === 'number'
+    ) {
+      return { ...options.previous, checkedAt: now };
+    }
+    const t0 = Date.now();
+    const probeBudget = options?.timeoutMs ?? 3800;
+    try {
+      let manifest = await Promise.race([
+        resolveFutbolVivoManifest(fvMatch[1]),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), probeBudget)),
+      ]);
+      if (!manifest || !manifest.includes('#EXTM3U')) {
+        return {
+          status: 'down',
+          latencyMs: Math.max(1, Date.now() - t0),
+          statusCode: 503,
+          failureReason: 'futbolvivo_manifest_unavailable',
+          failCount: prevFails + 1,
+          checkedAt: Date.now(),
+        };
+      }
+      if (manifest.includes('#EXT-X-STREAM-INF')) {
+        const subMatch = manifest.match(/\/api\/futbolvivo\/sub\/([a-zA-Z0-9_-]+)\.m3u8/i);
+        if (!subMatch?.[1]) {
+          return {
+            status: 'down',
+            latencyMs: Math.max(1, Date.now() - t0),
+            statusCode: 502,
+            failureReason: 'futbolvivo_sub_unreachable',
+            failCount: prevFails + 1,
+            checkedAt: Date.now(),
+          };
+        }
+        const sub = await Promise.race([
+          resolveFutbolVivoSubPlaylist(subMatch[1]),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2400)),
+        ]);
+        if (!sub || !sub.includes('#EXTM3U')) {
+          return {
+            status: 'down',
+            latencyMs: Math.max(1, Date.now() - t0),
+            statusCode: 502,
+            failureReason: 'futbolvivo_sub_unreachable',
+            failCount: prevFails + 1,
+            checkedAt: Date.now(),
+          };
+        }
+        manifest = sub;
+      }
+      const segMatch = manifest.match(/\/api\/futbolvivo\/seg\/([a-zA-Z0-9_-]+)\.[a-z0-9]+/i);
+      if (!segMatch?.[1] && !/#EXTINF:/i.test(manifest)) {
+        return {
+          status: 'down',
+          latencyMs: Math.max(1, Date.now() - t0),
+          statusCode: 502,
+          failureReason: 'futbolvivo_empty_playlist',
+          failCount: prevFails + 1,
+          checkedAt: Date.now(),
+        };
+      }
+      if (!options?.fetchImpl && segMatch?.[1]) {
+        const seg = await Promise.race([
+          fetchFutbolVivoSegment(segMatch[1]),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3200)),
+        ]);
+        if (!seg || !seg.buffer || seg.buffer.length < 188) {
+          return {
+            status: 'down',
+            latencyMs: Math.max(1, Date.now() - t0),
+            statusCode: 502,
+            failureReason: 'futbolvivo_segment_unavailable',
+            failCount: prevFails + 1,
+            checkedAt: Date.now(),
+          };
+        }
+        const headText = seg.buffer
+          .subarray(0, Math.min(64, seg.buffer.length))
+          .toString('utf8')
+          .trimStart()
+          .toLowerCase();
+        if (headText.startsWith('<!doc') || headText.startsWith('<html') || headText.startsWith('{"')) {
+          return {
+            status: 'down',
+            latencyMs: Math.max(1, Date.now() - t0),
+            statusCode: 502,
+            failureReason: 'futbolvivo_segment_html_error',
+            failCount: prevFails + 1,
+            checkedAt: Date.now(),
+          };
+        }
+      }
+      const codecInfo = inspectHlsCodecManifest(manifest);
+      const latencyMs = Math.max(1, Date.now() - t0);
+      return {
+        status: codecInfo.audioOnly
+          ? 'degraded'
+          : latencyMs <= DEGRADED_LATENCY_MS
+            ? 'up'
+            : 'degraded',
+        latencyMs,
+        statusCode: 200,
+        failCount: 0,
+        hasVideo: codecInfo.hasVideo,
+        audioOnly: codecInfo.audioOnly,
+        videoCodec: codecInfo.videoCodec || 'h264',
+        audioCodec: codecInfo.audioCodec || 'aac',
+        checkedAt: Date.now(),
+      };
+    } catch {
+      return {
+        status: 'down',
+        latencyMs: Math.max(1, Date.now() - t0),
+        statusCode: 503,
+        failureReason: 'futbolvivo_probe_error',
+        failCount: prevFails + 1,
+        checkedAt: Date.now(),
+      };
+    }
   }
 
   if (/^\/api\/(?:xtream\/stream\/|providers\/(?:stream|live)\/[^/]+\/|stream\b)/i.test(cleanUrl)) {

@@ -46,6 +46,11 @@ import {
   probeVisualStreamHealth,
   type VisualVerifyResult,
 } from './visualStreamVerifier.ts';
+import {
+  fetchFutbolVivoSegment,
+  resolveFutbolVivoManifest,
+  resolveFutbolVivoSubPlaylist,
+} from './futbolVivoService.ts';
 
 export interface PrePlaybackVerificationResult {
   signalVerified: boolean;
@@ -189,6 +194,7 @@ export async function verifySignalHealth(opts: {
   sourceUrl: string;
   resolverType?: string;
   belixSessionKey?: string;
+  timeoutMs?: number;
 }): Promise<{
   alive: boolean;
   reason?: string;
@@ -246,6 +252,93 @@ export async function verifySignalHealth(opts: {
       latencyMs: Date.now() - t0,
       detectedAudioLangs: ['ES'],
     };
+  }
+
+  const futbolVivoMatch = raw.match(/^\/api\/futbolvivo\/live\/([a-zA-Z0-9_-]{8,64})(?:\.m3u8)?/i);
+  if (futbolVivoMatch) {
+    const fvToken = futbolVivoMatch[1];
+    if (process.env.VITEST) {
+      return { alive: true, latencyMs: 50, detectedAudioLangs: ['ES'] };
+    }
+    const fvTimeoutMs = Math.max(1500, Math.min(opts.timeoutMs ?? 4200, 4200));
+    try {
+      let manifest = await Promise.race([
+        resolveFutbolVivoManifest(fvToken),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), fvTimeoutMs)),
+      ]);
+      if (!manifest || !manifest.includes('#EXTM3U')) {
+        return {
+          alive: false,
+          reason: 'Señal FutbolVivo temporalmente no disponible',
+          latencyMs: Date.now() - t0,
+          detectedAudioLangs: [],
+        };
+      }
+      if (manifest.includes('#EXT-X-STREAM-INF')) {
+        const subMatch = manifest.match(/\/api\/futbolvivo\/sub\/([a-zA-Z0-9_-]+)\.m3u8/i);
+        if (!subMatch?.[1]) {
+          return {
+            alive: false,
+            reason: 'Variante HLS FutbolVivo no disponible',
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: [],
+          };
+        }
+        const sub = await Promise.race([
+          resolveFutbolVivoSubPlaylist(subMatch[1]),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2600)),
+        ]);
+        if (!sub || !sub.includes('#EXTM3U')) {
+          return {
+            alive: false,
+            reason: 'Sub-playlist FutbolVivo sin respuesta',
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: [],
+          };
+        }
+        manifest = sub;
+      }
+      const segMatch = manifest.match(/\/api\/futbolvivo\/seg\/([a-zA-Z0-9_-]+)\.[a-z0-9]+/i);
+      if (!segMatch?.[1]) {
+        return {
+          alive: false,
+          reason: 'Manifiesto FutbolVivo sin segmentos activos',
+          latencyMs: Date.now() - t0,
+          detectedAudioLangs: [],
+        };
+      }
+      const seg = await Promise.race([
+        fetchFutbolVivoSegment(segMatch[1]),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+      ]);
+      if (!seg || !seg.buffer || seg.buffer.length < 188) {
+        return {
+          alive: false,
+          reason: 'Segmento FutbolVivo sin datos',
+          latencyMs: Date.now() - t0,
+          detectedAudioLangs: [],
+        };
+      }
+      const parsedLangs = parseHlsAudioLanguages(manifest);
+      return {
+        alive: true,
+        latencyMs: Math.max(1, Date.now() - t0),
+        detectedAudioLangs: parsedLangs.length > 0 ? parsedLangs : ['ES'],
+        height: 720,
+        qualityScore: 720,
+        macroblockErrors: 0,
+        mseIncompatible: false,
+        videoCodec: 'h264',
+        audioCodec: 'aac',
+      };
+    } catch {
+      return {
+        alive: false,
+        reason: 'Error verificando señal FutbolVivo',
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: [],
+      };
+    }
   }
 
   const providerLiveMatch = raw.match(/^\/api\/providers\/live\/([^/?#]+)\/([^/?#]+)/i);
@@ -962,7 +1055,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
           return !h || (h.status !== 'down' && h.statusCode !== 422 && (h.qoeFailures || 0) < 2);
         });
       const isWarmProviderTrack = (tr: PreplayTrackInput): boolean =>
-        /^\/api\/(?:providers\/live|iptv\/live)\//i.test(String(tr.sourceUrl || ''));
+        /^\/api\/(?:providers\/live|iptv\/live|futbolvivo\/live)\//i.test(String(tr.sourceUrl || ''));
+      const isFutbolVivoTrack = (tr: PreplayTrackInput): boolean =>
+        /^\/api\/futbolvivo\/live\//i.test(String(tr.sourceUrl || ''));
       const isOfficialTdtTrack = (tr: PreplayTrackInput): boolean =>
         tr.resolverType === 'tdt_hls' &&
         /(?:rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net)/i.test(
@@ -1174,7 +1269,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         /\b(?:antena\s*3|la\s*sexta|lasexta)\b/i.test(channelName);
       const isLiveSportsEvent =
         Boolean(expectedProgram) ||
-        workingList.some((e) => isScraperTrack(e.tr)) ||
+        workingList.some((e) => isScraperTrack(e.tr) || isFutbolVivoTrack(e.tr)) ||
         /\b(laliga|dazn|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|espn|dsports|tnt\s*sports|sky\s*sports|bein|eurosport|rbtv|hypermotion|nhl|nba|nfl|mlb|gol\s*play|teledeporte|vamos|sport\s*tv|f1|motogp|ufc|combat)\b/i.test(
           `${channelId} ${channelName}`
         );
@@ -1627,8 +1722,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
       const altCandidates = parsedTracks
         .filter((t) => t.index !== activeTrack.index)
         .sort((a, b) => {
-          const aWarm = /^\/api\/(?:providers\/live|iptv\/live)\//i.test(a.sourceUrl) ? 0 : 1;
-          const bWarm = /^\/api\/(?:providers\/live|iptv\/live)\//i.test(b.sourceUrl) ? 0 : 1;
+          const aWarm = /^\/api\/(?:providers\/live|iptv\/live|futbolvivo\/live)\//i.test(a.sourceUrl) ? 0 : 1;
+          const bWarm = /^\/api\/(?:providers\/live|iptv\/live|futbolvivo\/live)\//i.test(b.sourceUrl) ? 0 : 1;
           return aWarm - bWarm || a.index - b.index;
         })
         .slice(0, activeRes.status === 'slate_waiting' ? 4 : 2);

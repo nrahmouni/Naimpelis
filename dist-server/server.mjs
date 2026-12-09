@@ -16363,10 +16363,54 @@ var SIBLING_PROVIDER_MIRRORS = {
   "vod-4k": ["sult-vo"],
   "sult-vo": ["vod-4k"]
 };
+var DEAD_STREAM_LIVE_REPLACEMENTS = {
+  // Dead ultra-vip (HTTP 512) -> live-verified Belix (shark-pro) / vod-4k equivalents
+  "ultra-vip:646401": [{ providerId: "shark-pro", streamId: "742789" }, { providerId: "vod-4k", streamId: "397509" }],
+  "ultra-vip:646404": [{ providerId: "shark-pro", streamId: "742788" }, { providerId: "vod-4k", streamId: "397508" }],
+  "ultra-vip:646406": [{ providerId: "shark-pro", streamId: "742787" }, { providerId: "vod-4k", streamId: "397503" }],
+  "ultra-vip:646408": [{ providerId: "shark-pro", streamId: "742786" }, { providerId: "vod-4k", streamId: "397502" }],
+  "ultra-vip:646477": [{ providerId: "shark-pro", streamId: "742674" }, { providerId: "octopus-tv", streamId: "742674" }],
+  "ultra-vip:646455": [{ providerId: "shark-pro", streamId: "729724" }, { providerId: "vod-4k", streamId: "397519" }],
+  "ultra-vip:646460": [{ providerId: "shark-pro", streamId: "729724" }, { providerId: "vod-4k", streamId: "397519" }],
+  "ultra-vip:692711": [{ providerId: "shark-pro", streamId: "742765" }, { providerId: "vod-4k", streamId: "397489" }],
+  "ultra-vip:646471": [{ providerId: "shark-pro", streamId: "742765" }, { providerId: "vod-4k", streamId: "397489" }],
+  "ultra-vip:646470": [{ providerId: "shark-pro", streamId: "769033" }, { providerId: "shark-pro", streamId: "742765" }],
+  "ultra-vip:646472": [{ providerId: "shark-pro", streamId: "769035" }, { providerId: "shark-pro", streamId: "769033" }],
+  "ultra-vip:646433": [{ providerId: "shark-pro", streamId: "742687" }, { providerId: "shark-pro", streamId: "742686" }],
+  "ultra-vip:646432": [{ providerId: "shark-pro", streamId: "742687" }, { providerId: "shark-pro", streamId: "742686" }],
+  "ultra-vip:646435": [{ providerId: "shark-pro", streamId: "742686" }, { providerId: "shark-pro", streamId: "742687" }],
+  "ultra-vip:646437": [{ providerId: "shark-pro", streamId: "742685" }, { providerId: "shark-pro", streamId: "742687" }],
+  "ultra-vip:646487": [{ providerId: "shark-pro", streamId: "743042" }, { providerId: "shark-pro", streamId: "743041" }],
+  "ultra-vip:646486": [{ providerId: "shark-pro", streamId: "743041" }, { providerId: "shark-pro", streamId: "743042" }],
+  "ultra-vip:646485": [{ providerId: "shark-pro", streamId: "743038" }, { providerId: "shark-pro", streamId: "743042" }],
+  "ultra-vip:346252": [{ providerId: "shark-pro", streamId: "743038" }, { providerId: "shark-pro", streamId: "743042" }],
+  "ultra-vip:720484": [{ providerId: "shark-pro", streamId: "743038" }, { providerId: "shark-pro", streamId: "743040" }],
+  "ultra-vip:646421": [{ providerId: "shark-pro", streamId: "729721" }, { providerId: "shark-pro", streamId: "729724" }],
+  "ultra-vip:646423": [{ providerId: "shark-pro", streamId: "742723" }, { providerId: "shark-pro", streamId: "742722" }],
+  "ultra-vip:646445": [{ providerId: "shark-pro", streamId: "742723" }, { providerId: "shark-pro", streamId: "742722" }],
+  "ultra-vip:646447": [{ providerId: "shark-pro", streamId: "742722" }, { providerId: "shark-pro", streamId: "742723" }],
+  "ultra-vip:646415": [{ providerId: "shark-pro", streamId: "742667" }, { providerId: "vod-4k", streamId: "397523" }],
+  "ultra-vip:646416": [{ providerId: "shark-pro", streamId: "742666" }, { providerId: "vod-4k", streamId: "397522" }],
+  "ultra-vip:646417": [{ providerId: "shark-pro", streamId: "742666" }, { providerId: "vod-4k", streamId: "397522" }],
+  "ultra-vip:646419": [{ providerId: "shark-pro", streamId: "742667" }, { providerId: "vod-4k", streamId: "397522" }],
+  // Dead 24tv (HTTP 404) Champions League IDs -> Belix / vod-4k
+  "24tv:182817": [{ providerId: "shark-pro", streamId: "742765" }, { providerId: "vod-4k", streamId: "397489" }],
+  "24tv:182820": [{ providerId: "shark-pro", streamId: "742765" }, { providerId: "vod-4k", streamId: "397489" }],
+  "24tv:182835": [{ providerId: "shark-pro", streamId: "729724" }, { providerId: "vod-4k", streamId: "397519" }],
+  "24tv:182837": [{ providerId: "shark-pro", streamId: "729724" }, { providerId: "vod-4k", streamId: "397519" }],
+  // UK TNT Sports 1-3 returning 503 on 103.163.132.49 -> live-verified vod-4k TNT Sports HD
+  "octopus-tv:771635": [{ providerId: "vod-4k", streamId: "397641" }, { providerId: "sult-vo", streamId: "397641" }],
+  "shark-pro:771635": [{ providerId: "vod-4k", streamId: "397641" }, { providerId: "sult-vo", streamId: "397641" }],
+  "octopus-tv:771636": [{ providerId: "vod-4k", streamId: "397639" }, { providerId: "sult-vo", streamId: "397639" }],
+  "shark-pro:771636": [{ providerId: "vod-4k", streamId: "397639" }, { providerId: "sult-vo", streamId: "397639" }],
+  "octopus-tv:771637": [{ providerId: "vod-4k", streamId: "397640" }, { providerId: "sult-vo", streamId: "397640" }],
+  "shark-pro:771637": [{ providerId: "vod-4k", streamId: "397640" }, { providerId: "sult-vo", streamId: "397640" }]
+};
 async function resolveProviderLiveManifest(providerId, streamId, originPrefix = "", options) {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
   const preferAac = Boolean(options?.preferAac);
+  const skipReplacements = Boolean(options?.skipReplacements);
   const maxBudgetMs = typeof options?.maxBudgetMs === "number" && options.maxBudgetMs > 0 ? options.maxBudgetMs : allowDvbTranscode ? 14e3 : 4200;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
@@ -16374,6 +16418,19 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
   const streamKey = `${provider.id}:${cleanId}`;
   if (DEAD_XTREAM_STREAM_IDS.has(streamKey)) return null;
   const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const replacementTargets = !skipReplacements && !isTestEnv ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : void 0;
+  if (allowDvbTranscode && provider.id === "ultra-vip" && replacementTargets && replacementTargets.length > 0) {
+    for (const repl of replacementTargets) {
+      const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
+        ...options,
+        skipReplacements: true,
+        maxBudgetMs: Math.min(maxBudgetMs, 9e3)
+      }).catch(() => null);
+      if (replManifest) {
+        return replManifest;
+      }
+    }
+  }
   if (!allowDvbTranscode && !isTestEnv && (isProviderCircuitOpen(provider.id) || isProviderCircuitOpen(`${provider.id}:live`))) {
     return null;
   }
@@ -16589,6 +16646,19 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     if (skippedForActiveViewer) {
       probeSkippedActiveViewerSet.set(streamKey, true);
       return null;
+    }
+    if (allowDvbTranscode && replacementTargets && replacementTargets.length > 0 && provider.id !== "ultra-vip") {
+      const remainingBudget = Math.max(4500, resolveDeadline - Date.now());
+      for (const repl of replacementTargets) {
+        const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
+          ...options,
+          skipReplacements: true,
+          maxBudgetMs: Math.min(remainingBudget, 8e3)
+        }).catch(() => null);
+        if (replManifest) {
+          return recordSuccess(replManifest, repl.providerId);
+        }
+      }
     }
     if (!isTestEnv) {
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);
@@ -34750,19 +34820,27 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Canal principal de Movistar Plus+ (#0): partido de la jornada, cine, series y programas propios",
     channels: [
       {
-        id: "mplus-ultravip-1",
-        label: "Se\xF1al Principal M+ (#0) FHD \xB7 Ultra VIP",
+        id: "mplus-sharkpro-1",
+        label: "Se\xF1al Principal M+ (#0) FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646487.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/743042.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "mplus-ultravip-2",
-        label: "Se\xF1al 2 M+ Directo HD \xB7 Ultra VIP",
+        id: "mplus-sharkpro-2",
+        label: "Se\xF1al 2 M+ Directo FHD [BK] \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646486.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/743041.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mplus-octopus-1",
+        label: "Se\xF1al 3 M+ (#0) FHD \xB7 Octopus TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/octopus-tv/743042.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -34779,27 +34857,27 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "El D\xEDa Despu\xE9s, El Tercer Tiempo, noticias deportivas 24h y grandes citas en directo",
     channels: [
       {
-        id: "mvamos-ultravip-1",
-        label: "Se\xF1al Principal Vamos FHD \xB7 Ultra VIP",
+        id: "mvamos-sharkpro-1",
+        label: "Se\xF1al Principal Vamos FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/346252.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/743038.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "mvamos-ultravip-2",
-        label: "Se\xF1al 2 Vamos FHD \xB7 Ultra VIP",
+        id: "mvamos-octopus-1",
+        label: "Se\xF1al 2 Vamos FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646485.m3u8",
+        sourceUrl: "/api/providers/live/octopus-tv/743038.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "mvamos-ultravip-3",
-        label: "Se\xF1al 3 Vamos 2 FHD \xB7 Ultra VIP",
+        id: "mvamos-mplus-bk",
+        label: "Se\xF1al 3 M+ Plus FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/720484.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/743042.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -34816,11 +34894,11 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "LaLiga EA Sports en directo, previas, postpartidos y res\xFAmenes oficiales 24/7",
     channels: [
       {
-        id: "mlaliga-ultravip",
-        label: "Se\xF1al Principal M+ LaLiga FHD \xB7 Ultra VIP",
+        id: "mlaliga-sharkpro",
+        label: "Se\xF1al Principal M+ LaLiga FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646455.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -34832,19 +34910,19 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         resolverType: "tdt_hls"
       },
       {
-        id: "mlaliga-sharkpro",
-        label: "Se\xF1al 3 M+ LaLiga FHD \xB7 Shark Pro",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "mlaliga-sultvo",
-        label: "Se\xF1al 4 M+ LaLiga FHD \xB7 Sult-Vo",
+        label: "Se\xF1al 3 M+ LaLiga FHD \xB7 Sult-Vo",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/sult-vo/397519.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mlaliga-sharkpro-bein",
+        label: "Se\xF1al 4 beIN LaLiga HD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/769033.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -34861,11 +34939,11 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Toda LaLiga Hypermotion, Copa del Rey y f\xFAtbol espa\xF1ol en directo 24/7",
     channels: [
       {
-        id: "mhyper-ultravip",
-        label: "Se\xF1al Principal Hypermotion FHD \xB7 Ultra VIP",
+        id: "mhyper-sharkpro",
+        label: "Se\xF1al Principal LaLiga 2 FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646421.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/729721.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -34898,11 +34976,11 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "UEFA Champions League, Europa League, Conference League y f\xFAtbol europeo en vivo",
     channels: [
       {
-        id: "mucl-ultravip",
-        label: "Se\xF1al Principal M+ Liga de Campeones FHD \xB7 Ultra VIP",
+        id: "mucl-sharkpro",
+        label: "Se\xF1al Principal M+ Liga de Campeones 4K \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/692711.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/742765.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -34922,11 +35000,11 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         resolverType: "tdt_hls"
       },
       {
-        id: "mucl-ultravip-bk",
-        label: "Se\xF1al 4 M+ Liga de Campeones FHD [O] \xB7 Ultra VIP",
+        id: "mucl-octopus",
+        label: "Se\xF1al 4 M+ Liga de Campeones 4K \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646471.m3u8",
+        sourceUrl: "/api/providers/live/octopus-tv/742765.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -34943,19 +35021,27 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Liga Endesa ACB, Euroliga, NBA, ATP Masters 1000, Wimbledon, Rugby y NFL en directo",
     channels: [
       {
-        id: "mdep1-ultravip",
-        label: "Se\xF1al Principal Movistar Deportes FHD \xB7 Ultra VIP",
+        id: "mdep1-sharkpro",
+        label: "Se\xF1al Principal Movistar Deportes 1 FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646433.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/742687.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "mdep1-ultravip-hd",
-        label: "Se\xF1al 2 Movistar Deportes HD \xB7 Ultra VIP",
+        id: "mdep1-octopus",
+        label: "Se\xF1al 2 Movistar Deportes 1 FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646432.m3u8",
+        sourceUrl: "/api/providers/live/octopus-tv/742687.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mdep1-sharkpro-hd",
+        label: "Se\xF1al 3 Movistar Deportes 2 FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742686.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -34972,19 +35058,27 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Multideporte en directo: baloncesto ACB/Euroliga, tenis Grand Slam y atletismo",
     channels: [
       {
-        id: "mdep2-ultravip",
-        label: "Se\xF1al Principal Movistar Deportes 2 FHD \xB7 Ultra VIP",
+        id: "mdep2-sharkpro",
+        label: "Se\xF1al Principal Movistar Deportes 2 FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646435.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/742686.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "mdep2-ultravip-hd",
-        label: "Se\xF1al 2 Movistar Deportes FHD \xB7 Ultra VIP",
+        id: "mdep2-vod4k",
+        label: "Se\xF1al 2 Movistar Deportes 2 HD \xB7 VOD 4K",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646433.m3u8",
+        sourceUrl: "/api/providers/live/vod-4k/397492.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mdep2-sharkpro-1",
+        label: "Se\xF1al 3 Movistar Deportes 1 FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742687.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -35001,19 +35095,19 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "PGA Tour, DP World Tour, Ryder Cup, Masters de Augusta y LIV Golf 24 horas en vivo",
     channels: [
       {
-        id: "mgolf-ultravip",
-        label: "Se\xF1al Principal Movistar Golf FHD \xB7 Ultra VIP",
+        id: "mgolf-sharkpro",
+        label: "Se\xF1al Principal Movistar Golf FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646445.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/742723.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "mgolf-ultravip-2",
-        label: "Se\xF1al 2 Movistar Golf 2 FHD \xB7 Ultra VIP",
+        id: "mgolf-sharkpro-2",
+        label: "Se\xF1al 2 Movistar Golf 2 FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646447.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/742722.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -35030,11 +35124,11 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Roland Garros, Open de Australia, Tour de Francia, La Vuelta, UFC y JJ.OO.",
     channels: [
       {
-        id: "euro1-ultravip",
-        label: "Se\xF1al Principal Eurosport 1 FHD \xB7 Ultra VIP",
+        id: "euro1-sharkpro",
+        label: "Se\xF1al Principal Eurosport 1 FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646415.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/742667.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -35042,7 +35136,7 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         label: "Se\xF1al 2 Eurosport 1 FHD \xB7 VOD 4K",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/vod-4k/397522.m3u8",
+        sourceUrl: "/api/providers/live/vod-4k/397523.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -35059,19 +35153,19 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Ciclismo mundial, WEC 24h Le Mans, tenis, snooker y deportes de invierno en vivo",
     channels: [
       {
-        id: "euro2-ultravip",
-        label: "Se\xF1al Principal Eurosport 2 FHD \xB7 Ultra VIP",
+        id: "euro2-sharkpro",
+        label: "Se\xF1al Principal Eurosport 2 FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646417.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/742666.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "euro2-ultravip-hd",
-        label: "Se\xF1al 2 Eurosport 2 HD \xB7 Ultra VIP",
+        id: "euro2-vod4k",
+        label: "Se\xF1al 2 Eurosport 2 HD \xB7 VOD 4K",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646416.m3u8",
+        sourceUrl: "/api/providers/live/vod-4k/397522.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -39243,10 +39337,10 @@ var TDT_BEIN_SPORTS_CHANNELS = [
       },
       {
         id: "bein1-2",
-        label: "Se\xF1al 2 F\xFAtbol Internacional FHD \xB7 Ultra VIP",
+        label: "Se\xF1al 2 beIN Sports LaLiga HD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/692711.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/769033.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -39264,10 +39358,18 @@ var TDT_BEIN_SPORTS_CHANNELS = [
     channels: [
       {
         id: "bein2-1",
-        label: "Se\xF1al beIN SPORTS 2 FHD \xB7 Ultra VIP",
+        label: "Se\xF1al beIN SPORTS LaLiga HD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646470.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/769033.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "bein2-2",
+        label: "Se\xF1al 2 M+ Campeones 4K \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742765.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -39285,10 +39387,18 @@ var TDT_BEIN_SPORTS_CHANNELS = [
     channels: [
       {
         id: "bein3-1",
-        label: "Se\xF1al beIN SPORTS 3 FHD \xB7 Ultra VIP",
+        label: "Se\xF1al beIN SPORTS HD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
-        sourceUrl: "/api/providers/live/ultra-vip/646472.m3u8",
+        sourceUrl: "/api/providers/live/shark-pro/769035.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "bein3-2",
+        label: "Se\xF1al 2 beIN SPORTS LaLiga HD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/769033.m3u8",
         resolverType: "tdt_hls"
       }
     ]

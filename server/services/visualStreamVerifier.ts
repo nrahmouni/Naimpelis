@@ -424,6 +424,7 @@ const ALLOWED_LOCAL_PROXY_PREFIXES = [
   '/api/dvb-live/',
   '/api/iptv/live/',
   '/api/belix/stream/',
+  '/api/futbolvivo/live/',
   '/api/vod-manifest/',
 ];
 
@@ -500,8 +501,9 @@ async function resolveLatestHlsSegmentForVisualProbe(
 ): Promise<{ inputUrl: string; encrypted: boolean } | null> {
   if (depth > 2) return null;
   try {
+    const playlistTimeoutMs = isLocal && playlistUrl.includes('/api/futbolvivo/') ? 2_600 : 1_800;
     const res = isLocal
-      ? await fetch(playlistUrl, { headers, signal: AbortSignal.timeout(1_800) })
+      ? await fetch(playlistUrl, { headers, signal: AbortSignal.timeout(playlistTimeoutMs) })
       : await streamingFetch(playlistUrl, { headers, timeoutMs: 1_800 });
     if (!res.ok) return null;
     const text = await res.text();
@@ -547,7 +549,7 @@ function decodeTwoSmallRgbFrames(
       args.push('-headers', `${headerLines}\r\n`);
     }
     const isHlsInput =
-      /\.m3u8(\?|$)|\/api\/(?:providers\/live|hls-proxy|dvb-live|iptv\/live|belix\/stream)/i.test(
+      /\.m3u8(\?|$)|\/api\/(?:providers\/live|hls-proxy|dvb-live|iptv\/live|belix\/stream|futbolvivo\/(?:live|sub))/i.test(
         inputUrl
       );
     args.push('-rw_timeout', '2600000');

@@ -55,6 +55,8 @@ import { registerStreamExtractRoute } from './server/routes/streamExtractRoutes.
 import { registerClipboxRoutes } from './server/routes/clipboxRoutes.ts';
 import { registerRbtvRoutes } from './server/routes/rbtvRoutes.ts';
 import { registerBelixRoutes } from './server/routes/belixRoutes.ts';
+import { registerFutbolVivoRoutes } from './server/routes/futbolVivoRoutes.ts';
+import { fetchFutbolVivoCatalog } from './server/services/futbolVivoService.ts';
 import { registerProvidersRoutes } from './server/routes/providersRoutes.ts';
 import { registerAtresplayerRoutes } from './server/routes/atresplayerRoutes.ts';
 import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.ts';
@@ -206,6 +208,9 @@ app.use(
         p.startsWith('/api/belix/stream') ||
         p.startsWith('/api/belix/sub') ||
         p.startsWith('/api/belix/seg') ||
+        p.startsWith('/api/futbolvivo/live') ||
+        p.startsWith('/api/futbolvivo/sub') ||
+        p.startsWith('/api/futbolvivo/seg') ||
         p.startsWith('/api/providers/live') ||
         p.startsWith('/api/providers/sub') ||
         p.startsWith('/api/providers/seg') ||
@@ -380,6 +385,7 @@ registerYouTubeCatalogRoutes(app);
 registerClipboxRoutes(app);
 registerRbtvRoutes(app);
 registerBelixRoutes(app, { getPublicOrigin });
+registerFutbolVivoRoutes(app, { getPublicOrigin });
 registerProvidersRoutes(app, { getPublicOrigin });
 registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
@@ -737,6 +743,7 @@ async function startServer() {
             setTimeout(() => {
               void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
               void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
+              void fetchFutbolVivoCatalog().catch((err) => logger.warn({ err }, 'prewarm_futbolvivo_failed'));
             }, 2200).unref?.();
             setTimeout(() => {
               channelHealthMonitor.startScheduler(
