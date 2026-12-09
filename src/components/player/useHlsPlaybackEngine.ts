@@ -29,6 +29,7 @@ import {
 import { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
 import { formatSportsAudioTrackName } from './trackLabelUtils';
+import { reportClientTelemetryEvent } from '../../utils/clientTelemetry';
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
@@ -964,6 +965,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         if (causal.kind === 'signed_url_expired') {
           reportQoeLiveFailover('signed_url_expired');
+          reportClientTelemetryEvent({
+            component: 'stream',
+            severity: 'warn',
+            source: 'hls:signed_url_expired',
+            message: `${videoState.title || 'Stream'}: URL firmada expirada (${errResponseCode || 'token'})`,
+          });
           if (triggerBackupSwitch('signed_url_expired')) {
             return;
           }
@@ -1139,6 +1146,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             isHtmlManifestError) &&
             (video.videoWidth === 0 || (video.currentTime || 0) < 0.5));
         if (isFastFailProviderStatus) {
+          reportClientTelemetryEvent({
+            component: 'stream',
+            severity: 'error',
+            source: `hls:fast_fail_${errResponseCode || 'html'}`,
+            message: `${videoState.title || 'Canal'}: fallo rápido HTTP ${errResponseCode || 'HTML'} (${String(data.details || '')})`,
+          });
           clearPreManifestTimer();
           if (triggerBackupSwitch(`live_http_${errResponseCode || 'html'}`)) {
             return;
@@ -1152,6 +1165,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             })
           );
           return;
+        }
+
+        if (data.fatal) {
+          reportClientTelemetryEvent({
+            component: 'stream',
+            severity: 'error',
+            source: `hls:${String(data.type || 'unknown')}:${String(data.details || 'fatal')}`,
+            message: `${videoState.title || 'Player'} fatal HLS: ${String(data.details || data.type)}${errResponseCode ? ` (HTTP ${errResponseCode})` : ''}${errMsg ? ` - ${errMsg}` : ''}`,
+          });
         }
 
         const isExternalDirectHls =

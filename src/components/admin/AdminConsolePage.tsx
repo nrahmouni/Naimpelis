@@ -23,9 +23,12 @@ import {
   formatBytesCompact,
   formatTimeShort,
   formatUptime,
+  HostRamMonitorCard,
   StatusLabel,
   TelemetryTrendChart,
 } from './AdminChartsAndMetrics';
+import { AdminOllamaPanel } from './AdminOllamaPanel';
+import { AdminObservabilityAndDataPanel } from './AdminObservabilityAndDataPanel';
 
 interface AdminConsolePageProps {
   authUser: User | null;
@@ -74,8 +77,10 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [channelFilter, setChannelFilter] = useState<string>('');
   const [logSeverityFilter, setLogSeverityFilter] = useState<'all' | 'info' | 'warn' | 'error'>('all');
+  const [livePollingPaused, setLivePollingPaused] = useState<boolean>(false);
 
   const streamAbortRef = useRef<AbortController | null>(null);
+  const sseConnectedRef = useRef<boolean>(false);
   const attemptedFirebaseUidRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -224,6 +229,11 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
   useEffect(() => {
     if (!adminToken) return;
     void fetchOverviewOnce(adminToken);
+    if (livePollingPaused) {
+      setSseConnected(false);
+      sseConnectedRef.current = false;
+      return;
+    }
 
     const ctrl = new AbortController();
     streamAbortRef.current = ctrl;
@@ -237,9 +247,11 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
         });
         if (!res.ok || !res.body) {
           setSseConnected(false);
+          sseConnectedRef.current = false;
           return;
         }
         setSseConnected(true);
+        sseConnectedRef.current = true;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -271,17 +283,28 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
       } catch {
         // abort or transient reconnect
       } finally {
-        if (active) setSseConnected(false);
+        if (active) {
+          setSseConnected(false);
+          sseConnectedRef.current = false;
+        }
       }
     };
 
     void connectSse();
+    const fallbackTimer = setInterval(() => {
+      if (active && !sseConnectedRef.current) {
+        void fetchOverviewOnce(adminToken);
+      }
+    }, 4000);
+
     return () => {
       active = false;
+      clearInterval(fallbackTimer);
       ctrl.abort();
       setSseConnected(false);
+      sseConnectedRef.current = false;
     };
-  }, [adminToken, fetchOverviewOnce]);
+  }, [adminToken, livePollingPaused, fetchOverviewOnce]);
 
   const runAdminAction = async (
     actionKey: 'probe-channels' | 'refresh-catalog' | 'cleanup-dvb' | 'clear-caches',
@@ -669,6 +692,77 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Live VPS RAM & Disk Monitor */}
+                  {cp?.memory && (
+                    <HostRamMonitorCard
+                      memory={cp.memory}
+                      disk={cp.storageDisk}
+                      history={snapshot.latencyHistory}
+                      livePollingPaused={livePollingPaused}
+                      onToggleLivePolling={() => setLivePollingPaused((prev) => !prev)}
+                      onManualRefresh={() => void fetchOverviewOnce(adminToken)}
+                      loading={loadingSnapshot}
+                    />
+                  )}
+
+                  {/* Subsystem Health & Latency Rollup */}
+                  {Array.isArray(snapshot.subsystems) && snapshot.subsystems.length > 0 && (
+                    <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)] overflow-x-auto">
+                      <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-white">
+                          Resumen Rápido por Subsistema (Estado, Último Fallo y Latencias)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('rooms_logs')}
+                          className="text-xs text-violet-300 hover:text-violet-200"
+                        >
+                          Ver visor de logs y archivos /app/data →
+                        </button>
+                      </div>
+                      <table className="w-full text-left text-xs">
+                        <thead className="text-zinc-400 border-b border-white/10">
+                          <tr>
+                            <th className="py-2.5 px-4 font-medium">Subsistema</th>
+                            <th className="py-2.5 px-4 font-medium">Estado</th>
+                            <th className="py-2.5 px-4 font-medium text-right">Fallos (15m)</th>
+                            <th className="py-2.5 px-4 font-medium text-right">Latencia Última / Media</th>
+                            <th className="py-2.5 px-4 font-medium">Último Error / Hora</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5">
+                          {snapshot.subsystems.map((sub) => (
+                            <tr key={sub.component} className="hover:bg-white/[0.02]">
+                              <td className="py-2.5 px-4 text-zinc-200 font-medium whitespace-nowrap">
+                                {sub.label}
+                              </td>
+                              <td className="py-2.5 px-4 whitespace-nowrap">
+                                <StatusLabel state={sub.status} />
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-300">
+                                {sub.recentErrorCount} err · {sub.recentWarnCount} warn
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono tabular-nums text-zinc-300 whitespace-nowrap">
+                                {sub.lastLatencyMs !== null ? `${sub.lastLatencyMs} ms` : '—'} /{' '}
+                                {sub.avgLatencyMs !== null ? `${sub.avgLatencyMs} ms` : '—'}
+                              </td>
+                              <td className="py-2.5 px-4 text-zinc-400 max-w-[420px] truncate" title={sub.lastErrorMessage || ''}>
+                                {sub.lastErrorAt ? (
+                                  <span>
+                                    <strong className="font-mono text-zinc-300">{formatTimeShort(sub.lastErrorAt)}</strong>{' '}
+                                    · {sub.lastErrorMessage}
+                                  </span>
+                                ) : (
+                                  'Sin incidencias recientes'
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
 
                   {/* Quick Operations */}
                   <div className="flex flex-wrap items-center gap-3 p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
@@ -1160,11 +1254,26 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  <AdminOllamaPanel
+                    adminToken={adminToken}
+                    ollama={snapshot.ollama || snapshot.verticals.aiEngine.ollama}
+                    onActionFeedback={setActionFeedback}
+                    onRefreshOverview={() => void fetchOverviewOnce(adminToken)}
+                  />
                 </div>
               )}
 
               {activeTab === 'rooms_logs' && (
                 <div className="space-y-6">
+                  <AdminObservabilityAndDataPanel
+                    adminToken={adminToken}
+                    logFiles={snapshot.logFiles}
+                    storageDisk={cp?.storageDisk}
+                    onActionFeedback={setActionFeedback}
+                    onRefreshOverview={() => void fetchOverviewOnce(adminToken)}
+                  />
+
                   <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)]">
                     <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                       <div className="text-sm font-medium text-white">
@@ -1207,14 +1316,21 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                           ) : (
                             filteredRuntimeEvents.map((ev) => (
                               <tr key={ev.id} className="hover:bg-white/[0.02]">
-                                <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-400">
+                                <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-400 whitespace-nowrap">
                                   {formatTimeShort(ev.ts)}
                                 </td>
-                                <td className="py-2.5 px-4">
+                                <td className="py-2.5 px-4 whitespace-nowrap">
                                   <StatusLabel state={ev.severity === 'error' ? 'error' : ev.severity === 'warn' ? 'warn' : 'up'} />
                                 </td>
-                                <td className="py-2.5 px-4 font-mono text-zinc-300">{ev.category}</td>
-                                <td className="py-2.5 px-4 text-zinc-200">{ev.message}</td>
+                                <td className="py-2.5 px-4 font-mono text-zinc-300 whitespace-nowrap">{ev.category}</td>
+                                <td className="py-2.5 px-4 text-zinc-200">
+                                  <span>{ev.message}</span>
+                                  {ev.actor && (
+                                    <span className="ml-2 font-mono text-[11px] text-zinc-400">
+                                      ({ev.actor})
+                                    </span>
+                                  )}
+                                </td>
                               </tr>
                             ))
                           )}

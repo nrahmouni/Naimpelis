@@ -1,5 +1,8 @@
+import fs from 'fs';
 import os from 'os';
 import { monitorEventLoopDelay, type IntervalHistogram } from 'perf_hooks';
+import { ENV } from '../config/env.ts';
+import { observability } from './observabilityService.ts';
 
 export type AppPlatformVertical =
   | 'web'
@@ -66,11 +69,113 @@ export interface MediaPlaneMetrics {
   dvbTranscodeErrors: number;
 }
 
+export interface HostMemorySnapshot {
+  rssMb: number;
+  heapUsedMb: number;
+  heapTotalMb: number;
+  externalMb: number;
+  systemFreeMb: number;
+  systemAvailableMb: number;
+  systemUsedMb: number;
+  systemTotalMb: number;
+  systemUsedPct: number;
+  buffersCachedMb: number;
+  systemSwapTotalMb?: number;
+  systemSwapFreeMb?: number;
+  memorySource: 'proc-meminfo' | 'os-mem';
+}
+
+export interface StorageDiskSnapshot {
+  path: string;
+  totalGb: number;
+  freeGb: number;
+  availableGb: number;
+  usedPct: number;
+}
+
+function readHostMemorySnapshot(): HostMemorySnapshot {
+  const mem = process.memoryUsage();
+  const rssMb = Math.round(mem.rss / (1024 * 1024));
+  const heapUsedMb = Math.round(mem.heapUsed / (1024 * 1024));
+  const heapTotalMb = Math.round(mem.heapTotal / (1024 * 1024));
+  const externalMb = Math.round(mem.external / (1024 * 1024));
+
+  try {
+    if (process.platform === 'linux' && fs.existsSync('/proc/meminfo')) {
+      const raw = fs.readFileSync('/proc/meminfo', 'utf8');
+      const parseKb = (key: string): number => {
+        const match = raw.match(new RegExp(`^${key}:\\s+(\\d+)\\s+kB`, 'm'));
+        return match ? Number.parseInt(match[1], 10) : 0;
+      };
+      const totalKb = parseKb('MemTotal');
+      const freeKb = parseKb('MemFree');
+      const availKb = parseKb('MemAvailable') || freeKb;
+      const buffersKb = parseKb('Buffers');
+      const cachedKb = parseKb('Cached');
+      const swapTotalKb = parseKb('SwapTotal');
+      const swapFreeKb = parseKb('SwapFree');
+
+      if (totalKb > 0) {
+        const totalMb = Math.round(totalKb / 1024);
+        const availableMb = Math.round(availKb / 1024);
+        const freeMb = Math.round(freeKb / 1024);
+        const usedMb = Math.max(0, totalMb - availableMb);
+        const usedPct = Number(((usedMb / Math.max(1, totalMb)) * 100).toFixed(1));
+        return {
+          rssMb,
+          heapUsedMb,
+          heapTotalMb,
+          externalMb,
+          systemFreeMb: freeMb,
+          systemAvailableMb: availableMb,
+          systemUsedMb: usedMb,
+          systemTotalMb: totalMb,
+          systemUsedPct: usedPct,
+          buffersCachedMb: Math.round((buffersKb + cachedKb) / 1024),
+          systemSwapTotalMb: Math.round(swapTotalKb / 1024),
+          systemSwapFreeMb: Math.round(swapFreeKb / 1024),
+          memorySource: 'proc-meminfo',
+        };
+      }
+    }
+  } catch {
+    // fallback cleanly to Node os.totalmem/os.freemem
+  }
+
+  const totalMb = Math.round(os.totalmem() / (1024 * 1024));
+  const freeMb = Math.round(os.freemem() / (1024 * 1024));
+  const usedMb = Math.max(0, totalMb - freeMb);
+  const usedPct = Number(((usedMb / Math.max(1, totalMb)) * 100).toFixed(1));
+
+  return {
+    rssMb,
+    heapUsedMb,
+    heapTotalMb,
+    externalMb,
+    systemFreeMb: freeMb,
+    systemAvailableMb: freeMb,
+    systemUsedMb: usedMb,
+    systemTotalMb: totalMb,
+    systemUsedPct: usedPct,
+    buffersCachedMb: 0,
+    memorySource: 'os-mem',
+  };
+}
+
 class RuntimeMetricsCollector {
   private eventLoopMonitor: IntervalHistogram | null = null;
   private lastCpuUsage = process.cpuUsage();
   private lastCpuSampleAt = Date.now();
   private latestCpuPercent = 0;
+
+  private lastDiskProbeAt = 0;
+  private cachedDiskSnapshot: StorageDiskSnapshot = {
+    path: ENV.dataDir,
+    totalGb: 0,
+    freeGb: 0,
+    availableGb: 0,
+    usedPct: 0,
+  };
 
   private readonly httpCounters = {
     totalRequests: 0,
@@ -117,7 +222,18 @@ class RuntimeMetricsCollector {
 
   private readonly clientVitals: ClientVitalsSample[] = [];
   private readonly adminEvents: AdminEventRecord[] = [];
-  private readonly latencyHistory: Array<{ ts: number; eventLoopP95Ms: number; httpAvgMs: number; rssMb: number }> = [];
+  private readonly latencyHistory: Array<{
+    ts: number;
+    eventLoopP95Ms: number;
+    httpAvgMs: number;
+    rssMb: number;
+    systemUsedMb: number;
+    systemUsedPct: number;
+  }> = [];
+
+  private lastEventLoopAlertAt = 0;
+  private lastHighMaxLoopMs = 0;
+  private lastRamAlertAt = 0;
 
   constructor() {
     try {
@@ -126,6 +242,35 @@ class RuntimeMetricsCollector {
     } catch {
       this.eventLoopMonitor = null;
     }
+  }
+
+  async refreshDiskSnapshot(force = false): Promise<StorageDiskSnapshot> {
+    const now = Date.now();
+    if (!force && now - this.lastDiskProbeAt < 5000 && this.cachedDiskSnapshot.totalGb > 0) {
+      return this.cachedDiskSnapshot;
+    }
+    this.lastDiskProbeAt = now;
+    try {
+      await fs.promises.mkdir(ENV.dataDir, { recursive: true }).catch(() => {});
+      const stat = await fs.promises.statfs(ENV.dataDir);
+      const bsize = Number(stat.bsize || 4096);
+      const totalBytes = Number(stat.blocks || 0) * bsize;
+      const freeBytes = Number(stat.bfree || 0) * bsize;
+      const availBytes = Number(stat.bavail || 0) * bsize;
+      const toGb = (b: number) => Number((b / (1024 * 1024 * 1024)).toFixed(2));
+      const usedPct =
+        totalBytes > 0 ? Number((((totalBytes - availBytes) / totalBytes) * 100).toFixed(1)) : 0;
+      this.cachedDiskSnapshot = {
+        path: ENV.dataDir,
+        totalGb: toGb(totalBytes),
+        freeGb: toGb(freeBytes),
+        availableGb: toGb(availBytes),
+        usedPct,
+      };
+    } catch {
+      // keep previous snapshot on transient statfs error
+    }
+    return this.cachedDiskSnapshot;
   }
 
   sampleSystemTick(): void {
@@ -139,16 +284,54 @@ class RuntimeMetricsCollector {
     const pct = (totalMicros / (elapsedMs * 1000 * cpuCount)) * 100;
     this.latestCpuPercent = Number(Math.min(100, Math.max(0, pct)).toFixed(1));
 
-    const mem = process.memoryUsage();
+    const memSnap = readHostMemorySnapshot();
     const el = this.getEventLoopStats();
     this.latencyHistory.push({
       ts: now,
       eventLoopP95Ms: el.p95Ms,
       httpAvgMs: this.httpCounters.avgLatencyMs,
-      rssMb: Math.round(mem.rss / (1024 * 1024)),
+      rssMb: memSnap.rssMb,
+      systemUsedMb: memSnap.systemUsedMb,
+      systemUsedPct: memSnap.systemUsedPct,
     });
     if (this.latencyHistory.length > 60) {
       this.latencyHistory.shift();
+    }
+    if (
+      (el.p95Ms >= 350 || (el.maxMs >= 1500 && el.maxMs > this.lastHighMaxLoopMs + 250)) &&
+      now - this.lastEventLoopAlertAt >= 30_000
+    ) {
+      this.lastEventLoopAlertAt = now;
+      this.lastHighMaxLoopMs = Math.max(this.lastHighMaxLoopMs, el.maxMs);
+      const loopMsg = `Pico de Event Loop detectado (p95 ${el.p95Ms} ms · max ${el.maxMs} ms)`;
+      observability.record({
+        level: 'warn',
+        component: 'http',
+        durationMs: Math.round(Math.max(el.p95Ms, el.maxMs)),
+        message: loopMsg,
+        context: {
+          eventLoopP95Ms: el.p95Ms,
+          eventLoopP99Ms: el.p99Ms,
+          eventLoopMaxMs: el.maxMs,
+          rssMb: memSnap.rssMb,
+        },
+      });
+    }
+    if (memSnap.systemUsedPct >= 88 && now - this.lastRamAlertAt >= 120_000) {
+      this.lastRamAlertAt = now;
+      observability.record({
+        level: 'warn',
+        component: 'storage',
+        message: `RAM VPS elevada: ${memSnap.systemUsedPct}% (${memSnap.systemUsedMb}/${memSnap.systemTotalMb} MB)`,
+        context: {
+          systemUsedPct: memSnap.systemUsedPct,
+          systemAvailableMb: memSnap.systemAvailableMb,
+          rssMb: memSnap.rssMb,
+        },
+      });
+    }
+    if (now - this.lastDiskProbeAt >= 15_000) {
+      void this.refreshDiskSnapshot(false);
     }
   }
 
@@ -279,7 +462,6 @@ class RuntimeMetricsCollector {
   }
 
   getSnapshot() {
-    const mem = process.memoryUsage();
     return {
       ts: Date.now(),
       uptimeSec: Math.round(process.uptime()),
@@ -287,14 +469,8 @@ class RuntimeMetricsCollector {
       pid: process.pid,
       cpuPercent: this.latestCpuPercent,
       cpuCores: os.cpus()?.length || 1,
-      memory: {
-        rssMb: Math.round(mem.rss / (1024 * 1024)),
-        heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
-        heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
-        externalMb: Math.round(mem.external / (1024 * 1024)),
-        systemFreeMb: Math.round(os.freemem() / (1024 * 1024)),
-        systemTotalMb: Math.round(os.totalmem() / (1024 * 1024)),
-      },
+      memory: readHostMemorySnapshot(),
+      storageDisk: { ...this.cachedDiskSnapshot },
       eventLoop: this.getEventLoopStats(),
       http: { ...this.httpCounters },
       media: { ...this.media },

@@ -3161,103 +3161,125 @@ async function fetchProviderPlaylistText(
   let lastReason = 'network_error';
   let allowCurlFallbackOnHttp = false;
   const startedAt = Date.now();
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => {
+    controller.abort(new DOMException(`Playlist fetch timeout (${timeoutMs}ms)`, 'TimeoutError'));
+  }, timeoutMs);
+
   try {
-    const res = await streamingFetch(targetUrl, { headers, timeoutMs });
-    httpResponded = true;
-    lastStatus = res.status;
-    if (
-      res.status === 401 ||
-      res.status === 403 ||
-      res.status === 407 ||
-      res.status === 429 ||
-      res.status === 451 ||
-      res.status === 458 ||
-      res.status === 509 ||
-      res.status === 512
-    ) {
-      void res.body?.cancel().catch(() => {});
-      lastReason = classifyStreamErrorReason(null, res.status);
-      // Some IPTV edges/WAFs reject Node's undici fingerprint with 403 on datacenter IPs; allow quick curl retry if budget remains
-      if (res.status === 403 && Date.now() - startedAt < timeoutMs - 900) {
-        allowCurlFallbackOnHttp = true;
-      } else {
+    try {
+      const res = await streamingFetch(targetUrl, {
+        headers,
+        timeoutMs,
+        signal: controller.signal,
+      });
+      httpResponded = true;
+      lastStatus = res.status;
+      if (
+        res.status === 401 ||
+        res.status === 403 ||
+        res.status === 407 ||
+        res.status === 429 ||
+        res.status === 451 ||
+        res.status === 458 ||
+        res.status === 509 ||
+        res.status === 512
+      ) {
+        void res.body?.cancel().catch(() => {});
+        lastReason = classifyStreamErrorReason(null, res.status);
+        // Some IPTV edges/WAFs reject Node's undici fingerprint with 403 on datacenter IPs; allow quick curl retry if budget remains
+        if (res.status === 403 && Date.now() - startedAt < timeoutMs - 1_400) {
+          allowCurlFallbackOnHttp = true;
+        } else {
+          return {
+            text: '',
+            baseUrl: targetUrl,
+            rejectedAuth: true,
+            status: res.status,
+            reason: lastReason,
+          };
+        }
+      } else if (res.status === 404) {
+        void res.body?.cancel().catch(() => {});
         return {
           text: '',
           baseUrl: targetUrl,
-          rejectedAuth: true,
+          rejectedAuth: false,
           status: res.status,
-          reason: lastReason,
+          reason: 'http_404_offline',
+        };
+      } else if (res.ok) {
+        const text = await res.text();
+        if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
+          const finalUrl = res.url || targetUrl;
+          await assertSafeProxyUrl(finalUrl);
+          return { text, baseUrl: finalUrl, status: res.status };
+        }
+        return {
+          text: '',
+          baseUrl: targetUrl,
+          rejectedAuth: false,
+          status: res.status,
+          reason: /nosignal/i.test(text) ? 'nosignal_placeholder' : 'invalid_manifest_html',
+        };
+      } else {
+        void res.body?.cancel().catch(() => {});
+        return {
+          text: '',
+          baseUrl: targetUrl,
+          rejectedAuth: false,
+          status: res.status,
+          reason: classifyStreamErrorReason(null, res.status),
         };
       }
-    } else if (res.status === 404) {
-      void res.body?.cancel().catch(() => {});
+    } catch (err) {
+      lastReason = controller.signal.aborted ? 'timeout' : classifyStreamErrorReason(err);
+    }
+
+    const remainingMs = timeoutMs - (Date.now() - startedAt);
+    if (
+      controller.signal.aborted ||
+      (!allowCurlFallbackOnHttp && httpResponded) ||
+      (!allowCurlFallbackOnHttp && lastReason === 'timeout') ||
+      remainingMs < 1_400
+    ) {
       return {
         text: '',
         baseUrl: targetUrl,
-        rejectedAuth: false,
-        status: res.status,
-        reason: 'http_404_offline',
-      };
-    } else if (res.ok) {
-      const text = await res.text();
-      if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
-        const finalUrl = res.url || targetUrl;
-        await assertSafeProxyUrl(finalUrl);
-        return { text, baseUrl: finalUrl, status: res.status };
-      }
-      return {
-        text: '',
-        baseUrl: targetUrl,
-        rejectedAuth: false,
-        status: res.status,
-        reason: /nosignal/i.test(text) ? 'nosignal_placeholder' : 'invalid_manifest_html',
-      };
-    } else {
-      void res.body?.cancel().catch(() => {});
-      return {
-        text: '',
-        baseUrl: targetUrl,
-        rejectedAuth: false,
-        status: res.status,
-        reason: classifyStreamErrorReason(null, res.status),
+        rejectedAuth: allowCurlFallbackOnHttp,
+        status: lastStatus,
+        reason: lastReason,
       };
     }
-  } catch (err) {
-    lastReason = classifyStreamErrorReason(err);
-  }
 
-  const remainingMs = timeoutMs - (Date.now() - startedAt);
-  if (
-    (!allowCurlFallbackOnHttp && httpResponded) ||
-    (!allowCurlFallbackOnHttp && lastReason === 'timeout') ||
-    remainingMs < 500
-  ) {
+    const curlTimeoutSec = Math.max(1, Math.min(4, Math.floor(remainingMs / 1000)));
+    const preferCurlCli = targetUrl.startsWith('http://');
+    const fb = await curlGetText(
+      targetUrl,
+      headers,
+      curlTimeoutSec,
+      preferCurlCli,
+      true,
+      controller.signal
+    ).catch(() => ({
+      text: '',
+      effectiveUrl: targetUrl,
+    }));
+    if (fb.text && fb.text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(fb.text)) {
+      const finalUrl = fb.effectiveUrl || targetUrl;
+      await assertSafeProxyUrl(finalUrl);
+      return { text: fb.text, baseUrl: finalUrl };
+    }
     return {
       text: '',
       baseUrl: targetUrl,
       rejectedAuth: allowCurlFallbackOnHttp,
       status: lastStatus,
-      reason: lastReason,
+      reason: controller.signal.aborted ? 'timeout' : lastReason,
     };
+  } finally {
+    clearTimeout(abortTimer);
   }
-
-  const curlTimeoutSec = Math.max(2, Math.min(5, Math.floor(remainingMs / 1000)));
-  const fb = await curlGetText(targetUrl, headers, curlTimeoutSec, false, true).catch(() => ({
-    text: '',
-    effectiveUrl: targetUrl,
-  }));
-  if (fb.text && fb.text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(fb.text)) {
-    const finalUrl = fb.effectiveUrl || targetUrl;
-    await assertSafeProxyUrl(finalUrl);
-    return { text: fb.text, baseUrl: finalUrl };
-  }
-  return {
-    text: '',
-    baseUrl: targetUrl,
-    rejectedAuth: allowCurlFallbackOnHttp,
-    status: lastStatus,
-    reason: lastReason,
-  };
 }
 
 const activeProviderViewerUntilMap = new Map<string, number>();
@@ -3528,7 +3550,7 @@ export async function resolveProviderLiveManifest(
     }
 
     const candidates: AttemptCandidate[] = [];
-    const maxPrimaryAccounts = Math.min(2, provider.accounts.length);
+    const maxPrimaryAccounts = Math.min(3, provider.accounts.length);
     for (const entry of getRotatedAccountOrder(provider).slice(0, maxPrimaryAccounts)) {
       candidates.push({
         targetProvider: provider,
@@ -3586,8 +3608,9 @@ export async function resolveProviderLiveManifest(
 
     for (let attemptIdx = 0; attemptIdx < candidates.length; attemptIdx++) {
       const { targetProvider, account, index, isSiblingMirror } = candidates[attemptIdx];
-      if (Date.now() > resolveDeadline) {
-        lastFailureReason = 'budget_timeout';
+      if (Date.now() > resolveDeadline - 350) {
+        lastFailureReason =
+          accountsTried > 0 && lastFailureReason === 'timeout' ? 'timeout' : 'budget_timeout';
         break;
       }
       accountsTried += 1;
@@ -3651,15 +3674,20 @@ export async function resolveProviderLiveManifest(
 
       // Always prefer fast native .m3u8 first (0.3-3.5s vs 11.5s libx264 FFmpeg startup on VPS CPUs).
       // Per-segment remuxMpegTsBufferToAacIfNeeded automatically upgrades MP2/AC-3 audio to AAC-LC with -c:v copy.
-      const remainingMs = Math.max(1_200, resolveDeadline - Date.now());
+      const remainingMs = Math.max(700, resolveDeadline - Date.now());
+      const candidatesLeft = Math.max(1, candidates.length - attemptIdx);
+      const fairSliceMs =
+        candidatesLeft > 1
+          ? Math.max(1_250, Math.floor(remainingMs / candidatesLeft) + 200)
+          : remainingMs;
       const baseTimeout = isTestEnv
         ? 1_800
         : !allowDvbTranscode
-        ? 3_200
+        ? 2_200
         : attemptIdx === 0
-        ? 4_400
-        : 3_600;
-      const m3u8Timeout = Math.min(baseTimeout, remainingMs);
+        ? 3_200
+        : 2_600;
+      const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, remainingMs));
       const loaded = await fetchProviderPlaylistText(m3u8Url, referer, m3u8Timeout).catch(() => null);
       if (loaded?.status) lastHttpStatus = loaded.status;
       if (loaded?.reason) lastFailureReason = loaded.reason;
@@ -3737,8 +3765,17 @@ export async function resolveProviderLiveManifest(
         continue;
       }
 
-      // If .m3u8 failed cleanly with a non-offline, non-timeout error on the final candidate and budget allows, try .ts DVB relay as last resort
       const isLastCandidate = attemptIdx === candidates.length - 1;
+      if (!loaded || (!loaded.text && (loaded.reason === 'timeout' || loaded.reason === 'network_error'))) {
+        if (targetProvider.accounts.length > 1) {
+          markAccountCooldown(targetProvider.id, account, 90_000);
+        }
+        if (!isLastCandidate) {
+          continue;
+        }
+      }
+
+      // If .m3u8 failed cleanly with a non-offline, non-timeout error on the final candidate and budget allows, try .ts DVB relay as last resort
       const chosenProto = chooseLiveStreamProtocol(
         targetProvider.id,
         providerLiveProtoPreference.get(targetProvider.id)
@@ -4837,19 +4874,19 @@ export async function probeProviderLiveHealth(
     return { ...cachedProbe, latencyMs: Math.max(1, cachedProbe.latencyMs) };
   }
 
-  const probeDeadline = startedAt + 3_900;
+  const probeDeadline = startedAt + 5_000;
   try {
     let manifestTimedOut = false;
     const manifest = await Promise.race([
       resolveProviderLiveManifest(providerId, cleanId, '', {
         allowDvbTranscode: false,
-        maxBudgetMs: 2_300,
+        maxBudgetMs: 3_600,
       }),
       new Promise<null>((resolve) =>
         setTimeout(() => {
           manifestTimedOut = true;
           resolve(null);
-        }, 2_450)
+        }, 3_750)
       ),
     ]);
     if (!manifest || !manifest.includes('#EXTM3U')) {

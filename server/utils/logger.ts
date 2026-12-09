@@ -1,33 +1,92 @@
 import pino from 'pino';
+import {
+  observability,
+  redactSensitiveText,
+  sanitizeContextValue,
+  type ObservabilityComponent,
+  type ObservabilityLevel,
+} from '../services/observabilityService.ts';
 
 export function maskSensitiveText(val: unknown): unknown {
   if (typeof val !== 'string') return val;
-  return val
-    .replace(
-      /([?&](?:pass|password|pwd|access_token|refresh_token|client_secret|token|api_key|apikey|key|secret)=)[^&\s]+/gi,
-      '$1[REDACTED]'
-    )
-    .replace(
-      /(https?:\/\/[^/\s]+\/(?:live|movie|series|timeshift)\/)([^/\s]+)\/([^/\s]+)(\/)/gi,
-      '$1[REDACTED]/[REDACTED]$4'
-    )
-    .replace(/(Authorization:\s*Bearer\s+)[^\s,;]+/gi, '$1[REDACTED]')
-    .replace(/\b([a-zA-Z0-9._%+-]{2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '$1***@$2');
+  return redactSensitiveText(val);
 }
 
 function sanitizeRecord(obj: Record<string, unknown>, depth = 0): Record<string, unknown> {
-  if (depth > 3) return obj;
-  const copy: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (typeof v === 'string') {
-      copy[k] = maskSensitiveText(v);
-    } else if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Error)) {
-      copy[k] = sanitizeRecord(v as Record<string, unknown>, depth + 1);
-    } else {
-      copy[k] = v;
+  const clean = sanitizeContextValue(obj, depth);
+  if (clean && typeof clean === 'object' && !Array.isArray(clean)) {
+    return clean as Record<string, unknown>;
+  }
+  return {};
+}
+
+function inferObservabilityComponent(message: string, meta?: Record<string, unknown>): ObservabilityComponent {
+  const explicit = typeof meta?.component === 'string' ? meta.component : '';
+  if (
+    explicit === 'stream' ||
+    explicit === 'hls-proxy' ||
+    explicit === 'ffmpeg' ||
+    explicit === 'catalog' ||
+    explicit === 'ollama' ||
+    explicit === 'storage' ||
+    explicit === 'http' ||
+    explicit === 'frontend'
+  ) {
+    return explicit;
+  }
+  const m = message.toLowerCase();
+  if (m.includes('hls_proxy')) return 'hls-proxy';
+  if (m.includes('ts_proxy') || m.includes('provider_') || m.includes('stream_') || m.includes('iptv')) return 'stream';
+  if (m.includes('dvb') || m.includes('ffmpeg')) return 'ffmpeg';
+  if (m.includes('catalog')) return 'catalog';
+  if (m.includes('ollama')) return 'ollama';
+  if (m.includes('local_data') || m.includes('disk') || m.includes('storage')) return 'storage';
+  if (m.includes('client_runtime')) return 'frontend';
+  return 'http';
+}
+
+function forwardPinoToObservability(level: ObservabilityLevel, args: unknown[]): void {
+  let meta: Record<string, unknown> | undefined;
+  let message = '';
+
+  for (const arg of args) {
+    if (typeof arg === 'string') {
+      message = message ? `${message} ${arg}` : arg;
+    } else if (arg instanceof Error) {
+      message = message ? `${message}: ${arg.message}` : arg.message;
+      meta = { ...(meta || {}), errorName: arg.name, errorMessage: arg.message };
+    } else if (arg && typeof arg === 'object' && !Array.isArray(arg)) {
+      meta = { ...(meta || {}), ...(arg as Record<string, unknown>) };
     }
   }
-  return copy;
+
+  if (!message && meta && typeof meta.msg === 'string') {
+    message = meta.msg;
+  }
+  if (!message) message = `${level}_event`;
+
+  // Only persist warn/error or key operational info milestones automatically; explicit component calls go through emitLog
+  if (level === 'warn' || level === 'error') {
+    const reqId = typeof meta?.reqId === 'string'
+      ? meta.reqId
+      : typeof meta?.requestId === 'string'
+        ? meta.requestId
+        : undefined;
+    const durationMs =
+      typeof meta?.elapsedMs === 'number'
+        ? meta.elapsedMs
+        : typeof meta?.durationMs === 'number'
+          ? meta.durationMs
+          : undefined;
+    observability.record({
+      level,
+      component: inferObservabilityComponent(message, meta),
+      requestId: reqId,
+      durationMs,
+      message,
+      context: meta,
+    });
+  }
 }
 
 export const logger = pino({
@@ -37,6 +96,7 @@ export const logger = pino({
       'req.headers.authorization',
       'req.headers.cookie',
       'req.headers["x-api-key"]',
+      'req.headers["x-internal-token"]',
       '*.pin',
       '*.pinCode',
       '*.tvAuthToken',
@@ -48,19 +108,31 @@ export const logger = pino({
       '*.refreshToken',
       '*.clientSecret',
       '*.secret',
+      '*.jwtSecret',
+      '*.adminPassword',
+      '*.cookie',
+      '*.setCookie',
       '*.email',
     ],
     censor: '[REDACTED]',
   },
   hooks: {
-    logMethod(args, method) {
+    logMethod(args, method, levelNum) {
       const sanitized = args.map((arg) => {
         if (typeof arg === 'string') return maskSensitiveText(arg);
+        if (arg instanceof Error) {
+          return { name: arg.name, message: redactSensitiveText(arg.message) };
+        }
         if (arg && typeof arg === 'object' && !Array.isArray(arg)) {
           return sanitizeRecord(arg as Record<string, unknown>);
         }
         return arg;
       });
+      if (levelNum >= 50) {
+        forwardPinoToObservability('error', sanitized);
+      } else if (levelNum >= 40) {
+        forwardPinoToObservability('warn', sanitized);
+      }
       return method.apply(this, sanitized as Parameters<typeof method>);
     },
   },
@@ -68,3 +140,39 @@ export const logger = pino({
     service: 'riffantv-engine',
   },
 });
+
+export function emitStructuredLog(input: {
+  level: ObservabilityLevel;
+  component: ObservabilityComponent;
+  message: string;
+  requestId?: string;
+  durationMs?: number;
+  context?: Record<string, unknown>;
+}): void {
+  const event = observability.record(input);
+  const payload: Record<string, unknown> = {
+    component: event.component,
+    ...(event.requestId ? { requestId: event.requestId } : {}),
+    ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+    ...(event.context || {}),
+  };
+  // Use pino directly with skip-duplicate safeguard (for warn/error pino logs without calling observability twice? Notice hook runs on logger.warn!)
+  // To emit to stdout cleanly for info without triggering double write, pino level 30 skips forwardPinoToObservability.
+  if (input.level === 'info') {
+    logger.info(payload, event.message);
+  } else {
+    // Emit structured JSON line to stderr/stdout directly via pino.info? No, preserve pino level semantics by writing sanitized JSON when needed or avoid double-push
+    process.stdout.write(
+      JSON.stringify({
+        level: input.level === 'error' ? 50 : 40,
+        time: event.ts,
+        service: 'riffantv-engine',
+        component: event.component,
+        requestId: event.requestId,
+        durationMs: event.durationMs,
+        msg: event.message,
+        ...(event.context || {}),
+      }) + '\n'
+    );
+  }
+}

@@ -157,7 +157,8 @@ function isUndiciTimeoutOrConnectError(err: unknown): boolean {
 export function createDecompressedWebStream(
   res: Readable & { complete?: boolean },
   contentEncoding: string,
-  onAbortCleanup: () => void
+  onAbortCleanup: () => void,
+  signal?: AbortSignal
 ): ReadableStream<Uint8Array> {
   let decompressor: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | null = null;
   let stream: Readable = res;
@@ -179,6 +180,7 @@ export function createDecompressedWebStream(
   let onData: ((chunk: Buffer | Uint8Array | string) => void) | null = null;
   let onEnd: (() => void) | null = null;
   let onResClose: (() => void) | null = null;
+  let onSignalAbort: (() => void) | null = null;
 
   const detachDataListeners = () => {
     if (onData) {
@@ -192,6 +194,10 @@ export function createDecompressedWebStream(
     if (onResClose) {
       res.off('close', onResClose);
       onResClose = null;
+    }
+    if (onSignalAbort && signal) {
+      signal.removeEventListener('abort', onSignalAbort);
+      onSignalAbort = null;
     }
   };
 
@@ -237,6 +243,17 @@ export function createDecompressedWebStream(
         }
         onAbortCleanup();
       };
+
+      if (signal) {
+        if (signal.aborted) {
+          errorOnce(signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
+          return;
+        }
+        onSignalAbort = () => {
+          errorOnce(signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
+        };
+        signal.addEventListener('abort', onSignalAbort, { once: true });
+      }
 
       onData = (chunk: Buffer | Uint8Array | string) => {
         if (settled) return;
@@ -317,12 +334,14 @@ function relaxedHttpsRequest(
     headers?: Record<string, string>;
     body?: string | Buffer;
     timeoutMs?: number;
+    deadlineAt?: number;
     redirectCount?: number;
     signal?: AbortSignal;
     rejectUnauthorized?: boolean;
   }
 ): Promise<Response> {
   const timeoutMs = options.timeoutMs ?? 12_000;
+  const deadlineAt = options.deadlineAt ?? Date.now() + timeoutMs;
   const redirectCount = options.redirectCount ?? 0;
 
   return new Promise((resolve, reject) => {
@@ -331,26 +350,63 @@ function relaxedHttpsRequest(
       return;
     }
 
+    const hopRemainingMs = deadlineAt - Date.now();
+    if (hopRemainingMs <= 50) {
+      reject(new DOMException(`Upstream deadline exceeded (${timeoutMs}ms)`, 'TimeoutError'));
+      return;
+    }
+
     const isHttps = targetUrl.protocol === 'https:';
     const mod = isHttps ? https : http;
     let settled = false;
     let req: http.ClientRequest | null = null;
+    let activeRes: http.IncomingMessage | null = null;
+    let wallTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearWallTimer = () => {
+      if (wallTimer) {
+        clearTimeout(wallTimer);
+        wallTimer = null;
+      }
+    };
 
     const onExternalAbort = () => {
+      clearWallTimer();
+      const abortErr = new DOMException('The operation was aborted.', 'AbortError');
+      if (activeRes && !activeRes.destroyed) {
+        activeRes.destroy(abortErr);
+      }
       if (req && !req.destroyed) {
-        req.destroy(new DOMException('The operation was aborted.', 'AbortError'));
+        req.destroy(abortErr);
       }
       if (!settled) {
         settled = true;
-        reject(new DOMException('The operation was aborted.', 'AbortError'));
+        reject(abortErr);
       }
     };
 
     options.signal?.addEventListener('abort', onExternalAbort, { once: true });
 
     const cleanupSignal = () => {
+      clearWallTimer();
       options.signal?.removeEventListener('abort', onExternalAbort);
     };
+
+    wallTimer = setTimeout(() => {
+      wallTimer = null;
+      const err = new DOMException(`Upstream wall timeout after ${timeoutMs}ms`, 'TimeoutError');
+      if (activeRes && !activeRes.destroyed) {
+        activeRes.destroy(err);
+      }
+      if (req && !req.destroyed) {
+        req.destroy(err);
+      }
+      cleanupSignal();
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    }, hopRemainingMs);
 
     req = mod.request(
       targetUrl,
@@ -359,7 +415,7 @@ function relaxedHttpsRequest(
         headers: options.headers,
         family: 4,
         lookup: cachedDnsLookup as never,
-        timeout: timeoutMs,
+        timeout: hopRemainingMs,
         agent: isHttps
           ? options.rejectUnauthorized === false
             ? tlsRelaxedAgent
@@ -368,6 +424,7 @@ function relaxedHttpsRequest(
         ...(isHttps && options.rejectUnauthorized === false ? { rejectUnauthorized: false } : {}),
       },
       (res) => {
+        activeRes = res;
         const status = res.statusCode || 502;
         if (
           [301, 302, 303, 307, 308].includes(status) &&
@@ -382,6 +439,7 @@ function relaxedHttpsRequest(
             .then((safeNextUrl) =>
               relaxedHttpsRequest(safeNextUrl, {
                 ...options,
+                deadlineAt,
                 method: status === 303 ? 'GET' : options.method,
                 redirectCount: redirectCount + 1,
               })
@@ -404,7 +462,7 @@ function relaxedHttpsRequest(
         const bodyStream =
           options.method === 'HEAD'
             ? null
-            : createDecompressedWebStream(res, enc, cleanupSignal);
+            : createDecompressedWebStream(res, enc, cleanupSignal, options.signal);
         if (options.method === 'HEAD') {
           res.resume();
           cleanupSignal();
@@ -425,7 +483,7 @@ function relaxedHttpsRequest(
     );
 
     req.on('timeout', () => {
-      req?.destroy(new Error(`Upstream timeout after ${timeoutMs}ms`));
+      req?.destroy(new DOMException(`Upstream timeout after ${timeoutMs}ms`, 'TimeoutError'));
     });
     req.on('error', (err) => {
       cleanupSignal();

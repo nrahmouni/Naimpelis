@@ -85,10 +85,15 @@ export interface AppEnvironmentConfig {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   vapidSubject: string;
+  ollamaBaseUrl: string;
+  ollamaModel: string;
+  ollamaTimeoutMs: number;
+  ollamaKeepAlive: string;
 }
 
 const isProdEnv = process.env.NODE_ENV === 'production';
 const parsedEnvPort = Number(process.env.PORT);
+const parsedOllamaTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
 const rawProxyScope = String(process.env.RIFFAN_SPAIN_PROXY_SCOPE || 'auto_spanish')
   .trim()
   .toLowerCase();
@@ -124,6 +129,16 @@ const rawDataDir = String(process.env.DATA_DIR || './data').trim() || './data';
 const resolvedDataDir = path.isAbsolute(rawDataDir)
   ? path.resolve(rawDataDir)
   : path.resolve(ROOT_DIR, rawDataDir);
+
+const resolvedOllamaBaseUrl =
+  normalizePublicBaseUrl(String(process.env.OLLAMA_BASE_URL || 'http://riffan-ollama-gmmovx:11434')) ||
+  'http://riffan-ollama-gmmovx:11434';
+const resolvedOllamaModel = String(process.env.OLLAMA_MODEL || 'qwen2.5:1.5b').trim() || 'qwen2.5:1.5b';
+const resolvedOllamaTimeoutMs =
+  Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1000
+    ? Math.min(30_000, Math.round(parsedOllamaTimeout))
+    : 5000;
+const resolvedOllamaKeepAlive = String(process.env.OLLAMA_KEEP_ALIVE || '5m').trim() || '5m';
 
 export const ENV: AppEnvironmentConfig = {
   port: Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3000,
@@ -169,4 +184,8 @@ export const ENV: AppEnvironmentConfig = {
   vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
   vapidPrivateKey: String(process.env.VAPID_PRIVATE_KEY || '').trim(),
   vapidSubject: String(process.env.VAPID_SUBJECT || `mailto:admin@${defaultVapidHost}`).trim(),
+  ollamaBaseUrl: resolvedOllamaBaseUrl,
+  ollamaModel: resolvedOllamaModel,
+  ollamaTimeoutMs: resolvedOllamaTimeoutMs,
+  ollamaKeepAlive: resolvedOllamaKeepAlive,
 };

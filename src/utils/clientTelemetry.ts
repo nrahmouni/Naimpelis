@@ -136,8 +136,13 @@ export function reportClientVitalsOnce(vertical: ClientVerticalKind = 'tv'): voi
   }
 }
 
-const MAX_CLIENT_ERROR_REPORTS = 6;
+const MAX_CLIENT_ERROR_REPORTS = 8;
+const TELEMETRY_RATE_WINDOW_MS = 60_000;
+const TELEMETRY_MAX_IN_WINDOW = 10;
 let errorReporterInstalled = false;
+const recentTelemetryFingerprints = new Map<string, number>();
+let windowStartedAt = 0;
+let windowCount = 0;
 
 export function buildClientErrorFingerprint(message: string, source = ''): string {
   return `${String(message || '').trim().slice(0, 120)}|${String(source || '').trim().slice(0, 80)}`;
@@ -159,6 +164,59 @@ export function shouldReportClientError(
   return true;
 }
 
+export function reportClientTelemetryEvent(input: {
+  message: string;
+  source?: string;
+  stack?: string;
+  component?: 'frontend' | 'stream';
+  severity?: 'warn' | 'error';
+  vertical?: ClientVerticalKind;
+  durationMs?: number;
+}): void {
+  if (typeof window === 'undefined') return;
+  const cleanMsg = String(input.message || '').trim();
+  if (!cleanMsg || /ResizeObserver loop|Script error\.?$/i.test(cleanMsg)) return;
+
+  const now = Date.now();
+  if (now - windowStartedAt > TELEMETRY_RATE_WINDOW_MS) {
+    windowStartedAt = now;
+    windowCount = 0;
+  }
+  if (windowCount >= TELEMETRY_MAX_IN_WINDOW) return;
+
+  const fp = buildClientErrorFingerprint(cleanMsg, input.source || input.component || '');
+  const prevAt = recentTelemetryFingerprints.get(fp);
+  if (prevAt && now - prevAt < 45_000) return;
+
+  recentTelemetryFingerprints.set(fp, now);
+  if (recentTelemetryFingerprints.size > 40) {
+    const oldestKey = recentTelemetryFingerprints.keys().next().value;
+    if (oldestKey) recentTelemetryFingerprints.delete(oldestKey);
+  }
+  windowCount += 1;
+
+  try {
+    void fetch('/api/metrics/client-errors', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: cleanMsg.slice(0, 380),
+        source: input.source ? String(input.source).slice(0, 220) : undefined,
+        stack: input.stack ? String(input.stack).slice(0, 1100) : undefined,
+        platform: detectClientPlatformKind(),
+        vertical: input.vertical || 'tv',
+        component: input.component || 'frontend',
+        severity: input.severity || 'error',
+        durationMs: typeof input.durationMs === 'number' ? Math.max(0, Math.round(input.durationMs)) : undefined,
+        appVersion: CLIENT_APP_VERSION,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // non-fatal telemetry
+  }
+}
+
 export function installGlobalClientErrorReporter(): void {
   if (errorReporterInstalled || typeof window === 'undefined') return;
   errorReporterInstalled = true;
@@ -166,22 +224,13 @@ export function installGlobalClientErrorReporter(): void {
 
   const postError = (message: string, source?: string, stack?: string) => {
     if (!shouldReportClientError(seen, message, source)) return;
-    try {
-      void fetch('/api/metrics/client-errors', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: String(message).slice(0, 380),
-          source: source ? String(source).slice(0, 220) : undefined,
-          stack: stack ? String(stack).slice(0, 1100) : undefined,
-          platform: detectClientPlatformKind(),
-          appVersion: CLIENT_APP_VERSION,
-        }),
-        keepalive: true,
-      }).catch(() => {});
-    } catch {
-      // non-fatal telemetry
-    }
+    reportClientTelemetryEvent({
+      message,
+      source,
+      stack,
+      component: 'frontend',
+      severity: 'error',
+    });
   };
 
   window.addEventListener('error', (event: ErrorEvent) => {

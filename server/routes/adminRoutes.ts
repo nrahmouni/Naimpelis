@@ -24,7 +24,7 @@ import { getIptvSyncMeta, refreshLiveIptvRegistry } from '../services/iptvPlayli
 import { getCatalogRefreshStatus, runRefreshCycle } from '../services/catalogRefreshService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { getImprovementsSummary } from '../services/improvementsRegistry.ts';
-import { runtimeMetrics } from '../services/runtimeMetricsCollector.ts';
+import { runtimeMetrics, type AdminEventRecord } from '../services/runtimeMetricsCollector.ts';
 import { getTelemetryStorageStatus, loadRecentAdminAuditEvents, persistAdminAuditEvent } from '../services/telemetryStore.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
@@ -47,6 +47,18 @@ import {
   isFeatureFlagKey,
   setFeatureFlag,
 } from '../services/featureFlags.ts';
+import {
+  observability,
+  type ObservabilityComponent,
+  type ObservabilityLevel,
+} from '../services/observabilityService.ts';
+import { ollamaService } from '../services/ollamaService.ts';
+import { normalizeCatalogQueryWithOllama } from '../services/ollamaSearchAssist.ts';
+import {
+  deleteManagedDataFile,
+  generatePromoCardSvgAsset,
+  listManagedDataFiles,
+} from '../services/dataAssetsService.ts';
 
 export interface AdminRouteDeps {
   getRoomStats: () => { roomsCount: number; connectedClientsCount: number };
@@ -85,8 +97,25 @@ function summarizeQoeByPlatform() {
   return { totalSamples: samples.length, byPlatform: out, recent: samples.slice(-20).reverse() };
 }
 
+function mapObservabilityComponentToAdminCategory(
+  component: ObservabilityComponent
+): AdminEventRecord['category'] {
+  if (component === 'stream' || component === 'hls-proxy') return 'iptv';
+  if (component === 'ffmpeg') return 'media';
+  if (component === 'catalog') return 'sports';
+  if (component === 'ollama') return 'ai';
+  return 'system';
+}
+
 export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
   runtimeMetrics.sampleSystemTick();
+  const [storageDisk, , auditEvents, featureFlags, logFiles] = await Promise.all([
+    runtimeMetrics.refreshDiskSnapshot(false),
+    ollamaService.checkHealth(false),
+    loadRecentAdminAuditEvents(45),
+    getAllFeatureFlags(),
+    observability.getLogFilesStats(),
+  ]);
   const runtime = runtimeMetrics.getSnapshot();
   const channelSummary = channelHealthMonitor.getSummary();
   const allTrackStatuses = channelHealthMonitor.getAllTrackStatuses();
@@ -108,9 +137,33 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
   const pubSub = roomPubSubBridge.getStats();
   const sseStats = livePushHub.getStats();
   const qoeSummary = summarizeQoeByPlatform();
-  const auditEvents = await loadRecentAdminAuditEvents(45);
   const improvements = getImprovementsSummary();
-  const featureFlags = await getAllFeatureFlags();
+  const ollamaSnapshot = ollamaService.getStatusSnapshot();
+  const subsystems = observability.getSubsystemSummaries();
+
+  const obsEvents = observability.getRecentEvents(80);
+  const mergedEventsMap = new Map<string, AdminEventRecord>();
+  for (const ev of runtime.recentEvents) {
+    mergedEventsMap.set(`${ev.ts}:${ev.message}`, ev);
+  }
+  for (const obs of obsEvents) {
+    const durationSuffix = typeof obs.durationMs === 'number' ? ` (${obs.durationMs} ms)` : '';
+    const mapped: AdminEventRecord = {
+      id: obs.id,
+      ts: obs.ts,
+      severity: obs.level,
+      category: mapObservabilityComponentToAdminCategory(obs.component),
+      message: `[${obs.component}] ${obs.message}${durationSuffix}`,
+      ...(obs.requestId ? { actor: obs.requestId } : {}),
+    };
+    const dedupeKey = `${obs.ts}:${obs.message}`;
+    if (!mergedEventsMap.has(dedupeKey)) {
+      mergedEventsMap.set(dedupeKey, mapped);
+    }
+  }
+  const unifiedRuntimeEvents = Array.from(mergedEventsMap.values())
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, 120);
 
   return {
     ts: Date.now(),
@@ -124,6 +177,7 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
         cpuPercent: runtime.cpuPercent,
         cpuCores: runtime.cpuCores,
         memory: runtime.memory,
+        storageDisk,
         eventLoop: runtime.eventLoop,
         http: runtime.http,
       },
@@ -194,12 +248,16 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
       aiEngine: {
         ...runtime.ai,
         geminiKeyConfigured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+        ollama: ollamaSnapshot,
       },
     },
+    subsystems,
+    logFiles,
+    ollama: ollamaSnapshot,
     qoe: qoeSummary,
     clientVitals: runtime.clientVitals,
     latencyHistory: runtime.latencyHistory,
-    runtimeEvents: runtime.recentEvents,
+    runtimeEvents: unifiedRuntimeEvents,
     auditEvents,
     improvementsTotal: improvements.total,
     improvementsByPhase: improvements.byPhase,
@@ -446,5 +504,189 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       actor,
     });
     res.json({ ok: true, updated, flags, descriptors });
+  });
+
+  app.get('/api/admin/observability/logs', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawLevel = String(req.query.level || 'all').toLowerCase();
+    const level: ObservabilityLevel | 'all' =
+      rawLevel === 'info' || rawLevel === 'warn' || rawLevel === 'error' ? rawLevel : 'all';
+    const rawComp = String(req.query.component || 'all').toLowerCase();
+    const validComps = new Set<ObservabilityComponent>([
+      'stream',
+      'hls-proxy',
+      'ffmpeg',
+      'catalog',
+      'ollama',
+      'storage',
+      'http',
+      'frontend',
+    ]);
+    const component: ObservabilityComponent | 'all' = validComps.has(rawComp as ObservabilityComponent)
+      ? (rawComp as ObservabilityComponent)
+      : 'all';
+    const q = String(req.query.q || '').trim().slice(0, 120);
+    const limit = Math.max(10, Math.min(300, Number(req.query.limit) || 150));
+    const source = req.query.source === 'disk' ? 'disk' : 'memory';
+
+    const [logs, logFiles] = await Promise.all([
+      observability.queryLogs({ level, component, q, limit, source }),
+      observability.getLogFilesStats(),
+    ]);
+    res.json({
+      ok: true,
+      logs,
+      subsystems: observability.getSubsystemSummaries(),
+      logFiles,
+    });
+  });
+
+  app.post('/api/admin/observability/logs/clear', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    const cleared = await observability.clearLogs(actor);
+    const logFiles = await observability.getLogFilesStats();
+    await persistAdminAuditEvent({
+      actor,
+      action: 'clear_observability_logs',
+      target: 'DATA_DIR/logs',
+      severity: 'warn',
+      details: cleared,
+    });
+    res.json({ ok: true, ...cleared, logFiles });
+  });
+
+  app.get('/api/admin/ollama/status', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const force = req.query.force === '1';
+    await ollamaService.checkHealth(force);
+    res.json({ ok: true, status: ollamaService.getStatusSnapshot() });
+  });
+
+  app.post('/api/admin/ollama/test', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    const prompt = String(req.body?.prompt || '').trim().slice(0, 400);
+    const mode = req.body?.mode === 'normalize' ? 'normalize' : 'chat';
+    if (!prompt) {
+      res.status(400).json({ ok: false, error: 'Escribe un texto o consulta para probar qwen2.5:1.5b.' });
+      return;
+    }
+
+    const reqId = (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
+    if (mode === 'normalize') {
+      const normalized = await normalizeCatalogQueryWithOllama(prompt, 'all', reqId);
+      res.json({
+        ok: true,
+        mode,
+        model: ENV.ollamaModel,
+        reply: JSON.stringify(normalized, null, 2),
+        durationMs: normalized.durationMs,
+        fallbackUsed: !normalized.usedOllama,
+        status: ollamaService.getStatusSnapshot(),
+      });
+      return;
+    }
+
+    const chatRes = await ollamaService.chatText({
+      purpose: 'admin_live_test',
+      requestId: reqId,
+      maxTokens: 200,
+      temperature: 0.25,
+      messages: [
+        {
+          role: 'system',
+          content: 'Eres el asistente de diagnóstico de RiffanTV. Responde de forma concisa y útil en español (máximo 3 frases).',
+        },
+        { role: 'user', content: prompt },
+      ],
+    });
+
+    await persistAdminAuditEvent({
+      actor,
+      action: 'ollama_live_test',
+      target: ENV.ollamaModel,
+      severity: chatRes.ok ? 'info' : 'warn',
+      details: { ok: chatRes.ok, durationMs: chatRes.durationMs },
+    });
+
+    res.json({
+      ok: true,
+      mode,
+      model: ENV.ollamaModel,
+      reply: chatRes.ok
+        ? chatRes.data
+        : `Fallback activado (${chatRes.reason}): ${chatRes.error}`,
+      durationMs: chatRes.durationMs,
+      fallbackUsed: !chatRes.ok,
+      status: ollamaService.getStatusSnapshot(),
+    });
+  });
+
+  app.get('/api/admin/data-files', requireAdminRequest, async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const [listing, disk] = await Promise.all([
+      listManagedDataFiles(),
+      runtimeMetrics.refreshDiskSnapshot(true),
+    ]);
+    res.json({ ok: true, ...listing, disk });
+  });
+
+  app.post('/api/admin/data-files/generate-asset', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    const title = String(req.body?.title || '').trim().slice(0, 60);
+    let subtitle = String(req.body?.subtitle || '').trim().slice(0, 80);
+    const badge = String(req.body?.badge || 'LIVE HD').trim().slice(0, 18);
+    if (!title) {
+      res.status(400).json({ ok: false, error: 'Indica un título para generar la carátula.' });
+      return;
+    }
+    if (!subtitle && req.body?.useOllamaSubtitle && ollamaService.isConfigured()) {
+      const subRes = await ollamaService.chatText({
+        purpose: 'asset_tagline',
+        maxTokens: 32,
+        temperature: 0.3,
+        messages: [
+          { role: 'system', content: 'Escribe un subtítulo promocional corto (máximo 8 palabras en español) para esta tarjeta de TV/cine, sin comillas.' },
+          { role: 'user', content: title },
+        ],
+      });
+      if (subRes.ok && subRes.data) {
+        subtitle = subRes.data.slice(0, 72);
+      }
+    }
+    const asset = await generatePromoCardSvgAsset({
+      title,
+      subtitle: subtitle || 'RiffanTV · Persistencia /app/data',
+      badge,
+    });
+    await persistAdminAuditEvent({
+      actor,
+      action: 'generate_data_asset',
+      target: asset.relativePath,
+      severity: 'info',
+      details: { sizeBytes: asset.sizeBytes },
+    });
+    res.status(201).json({ ok: true, asset });
+  });
+
+  app.delete('/api/admin/data-files', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    const relativePath = String(req.body?.relativePath || req.query.path || '').trim();
+    const deleted = await deleteManagedDataFile(relativePath);
+    if (!deleted.ok) {
+      res.status(400).json({ ok: false, error: deleted.error });
+      return;
+    }
+    await persistAdminAuditEvent({
+      actor,
+      action: 'delete_data_file',
+      target: relativePath,
+      severity: 'warn',
+      details: {},
+    });
+    res.json({ ok: true, relativePath });
   });
 }

@@ -59,6 +59,8 @@ export function getTvBuildSignature(rootDir: string): string {
     path.resolve(rootDir, 'src', 'App.tsx'),
     path.resolve(rootDir, 'src', 'main.tsx'),
     path.resolve(rootDir, 'dist', 'index.html'),
+    path.resolve(rootDir, 'dist', 'sw.js'),
+    path.resolve(rootDir, 'dist', 'manifest.webmanifest'),
   ]) {
     if (fs.existsSync(srvFile)) {
       candidatePaths.push(srvFile);

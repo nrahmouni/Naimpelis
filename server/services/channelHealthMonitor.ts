@@ -1,4 +1,5 @@
-import { logger } from '../utils/logger.ts';
+import { emitStructuredLog, logger } from '../utils/logger.ts';
+import { observability, redactSensitiveText } from './observabilityService.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
 import { readJsonFileSync, writeJsonFileAtomic } from './localDataStore.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
@@ -38,6 +39,7 @@ const HEALTH_HYDRATE_MAX_AGE_MS = 20 * 60 * 1000;
 export class ChannelHealthMonitor {
   private readonly trackHealth = new Map<string, TrackHealthInfo>();
   private readonly listeners = new Set<() => void>();
+  private readonly lastTrackAlertAt = new Map<string, number>();
   private sweepPromise: Promise<void> | null = null;
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private initialTimer: ReturnType<typeof setTimeout> | null = null;
@@ -155,6 +157,24 @@ export class ChannelHealthMonitor {
       qoeRebuffers,
       qoeFailures,
     });
+    if (feedback.failed && nextStatus === 'down') {
+      const now = Date.now();
+      const lastAlert = this.lastTrackAlertAt.get(key) || 0;
+      if (now - lastAlert >= 300_000) {
+        this.lastTrackAlertAt.set(key, now);
+        emitStructuredLog({
+          level: 'warn',
+          component: 'stream',
+          durationMs: feedback.startupMs,
+          message: 'channel_playback_qoe_down',
+          context: {
+            url: redactSensitiveText(key),
+            qoeFailures,
+            qoeRebuffers,
+          },
+        });
+      }
+    }
     this.schedulePersist();
     this.emitHealthChange();
   }
@@ -459,6 +479,7 @@ export class ChannelHealthMonitor {
         totalProviderProbed += queue.length;
       }
 
+      const probedCount = normalQueue.length + dvbQueue.length + totalProviderProbed;
       this.lastSweepAt = Date.now();
       this.lastSweepDurationMs = this.lastSweepAt - startedAt;
       this.schedulePersist();
@@ -466,23 +487,61 @@ export class ChannelHealthMonitor {
 
       const summary = this.getSummary();
       const failureBreakdown: Record<string, number> = {};
-      for (const info of this.trackHealth.values()) {
+      const problemAlerts: Array<{ url: string; info: TrackHealthInfo }> = [];
+      const nowTs = Date.now();
+      for (const [urlKey, info] of this.trackHealth.entries()) {
+        const isSlowOrAudio =
+          info.status === 'degraded' && ((info.latencyMs ?? 0) >= 3500 || Boolean(info.audioOnly));
         if (info.status === 'down' || info.status === 'degraded') {
           const reasonKey =
             info.failureReason ||
             (info.statusCode ? `http_${info.statusCode}` : info.status === 'degraded' ? 'high_latency' : 'unknown');
           failureBreakdown[reasonKey] = (failureBreakdown[reasonKey] || 0) + 1;
         }
+        if ((info.status === 'down' || isSlowOrAudio) && info.checkedAt && nowTs - info.checkedAt < 60_000) {
+          const lastAlert = this.lastTrackAlertAt.get(urlKey) || 0;
+          if (nowTs - lastAlert >= 300_000) {
+            problemAlerts.push({ url: urlKey, info });
+          }
+        }
       }
-      logger.info(
-        {
-          probed: normalQueue.length + dvbQueue.length + totalProviderProbed,
+
+      problemAlerts
+        .sort((a, b) => (b.info.failCount || 0) - (a.info.failCount || 0))
+        .slice(0, 8)
+        .forEach(({ url, info }) => {
+          this.lastTrackAlertAt.set(url, nowTs);
+          emitStructuredLog({
+            level: info.status === 'down' ? 'error' : 'warn',
+            component: 'stream',
+            durationMs: info.latencyMs,
+            message: info.status === 'down' ? 'channel_track_down' : 'channel_track_degraded_latency',
+            context: {
+              url: redactSensitiveText(url),
+              status: info.status,
+              statusCode: info.statusCode,
+              reason: info.failureReason || (info.audioOnly ? 'audio_only' : 'high_latency'),
+              failCount: info.failCount || 0,
+            },
+          });
+        });
+
+      observability.recordLatency('stream', this.lastSweepDurationMs);
+      if (probedCount > 0) {
+        emitStructuredLog({
+          level: summary.counts.down > 0 ? 'warn' : 'info',
+          component: 'stream',
           durationMs: this.lastSweepDurationMs,
-          counts: summary.counts,
-          failureBreakdown,
-        },
-        'channel_health_sweep_complete'
-      );
+          message: summary.counts.down > 0 ? 'channel_health_sweep_degraded' : 'channel_health_sweep_complete',
+          context: {
+            probed: probedCount,
+            up: summary.counts.up,
+            degraded: summary.counts.degraded,
+            down: summary.counts.down,
+            failureBreakdown,
+          },
+        });
+      }
     };
 
     this.sweepPromise = execute().finally(() => {

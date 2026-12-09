@@ -21,6 +21,7 @@ import {
 } from './proxyUtils.ts';
 import { remuxDvbTsToAac } from './dvbTranscoder.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import { observability } from '../../services/observabilityService.ts';
 import { getWarmPrefetchedSegment } from './liveManifestWarmCache.ts';
 
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
@@ -255,6 +256,18 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       }
     }
     clearTimeout(hdrTimer);
+    const upstreamOpenMs = Date.now() - startedAt;
+    if (upstreamOpenMs >= 2500) {
+      const target = sanitizeUrlForDiagnosticLog(targetUrl);
+      observability.recordLatency('stream', upstreamOpenMs, {
+        slowThresholdMs: 2500,
+        requestId: reqId,
+        message: 'ts_proxy_upstream_slow',
+        context: { host: target.host, path: target.path, status: upstream.status },
+      });
+    } else {
+      observability.recordLatency('stream', upstreamOpenMs);
+    }
     if (!upstream.ok || !upstream.body) {
       if (
         isUrlMp4 &&
@@ -263,6 +276,11 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           upstream.status === 404 ||
           upstream.status === 410)
       ) {
+        const target = sanitizeUrlForDiagnosticLog(targetUrl);
+        logger.warn(
+          { component: 'stream', reqId, host: target.host, path: target.path, upstreamStatus: upstream.status, elapsedMs: upstreamOpenMs },
+          'ts_proxy_mp4_http_rejected'
+        );
         try {
           await upstream.body?.cancel?.();
         } catch {

@@ -1,5 +1,7 @@
 import { ENV } from '../config/env.ts';
-import { logger } from '../utils/logger.ts';
+import { emitStructuredLog, logger } from '../utils/logger.ts';
+import { observability } from './observabilityService.ts';
+import { normalizeCatalogQueryWithOllama } from './ollamaSearchAssist.ts';
 import { areTitlesStrictlyEqual, generateSpanishTitleHints } from '../extractors/httpHelpers.ts';
 import { scrapeGnulaCatalog } from '../extractors/gnulaHdExtractor.ts';
 import { fetchMovidyPageMetadata, findMovidyUrlByTitle } from '../extractors/bingetrixMovidy.ts';
@@ -126,25 +128,28 @@ export async function liveOnDemandFallbackSearch(
       });
     }
 
+    type TmdbRawRow = Parameters<typeof mapTmdbRawToIndexed>[0] & { media_type?: unknown };
+    type GnulaLiveItems = Awaited<ReturnType<typeof scrapeGnulaCatalog>>['items'];
+
     const [tmdbPayloads, gnulaLive] = await Promise.all([
       Promise.all(
         tmdbUrls.map(async (reqCfg) => {
           try {
             const r = await fetch(reqCfg.url, { signal: AbortSignal.timeout(4000) });
-            if (!r.ok) return { rows: [] as any[], reqCfg };
-            const json: any = await r.json();
+            if (!r.ok) return { rows: [] as TmdbRawRow[], reqCfg };
+            const json = (await r.json()) as { results?: TmdbRawRow[] };
             return { rows: Array.isArray(json?.results) ? json.results : [], reqCfg };
           } catch {
-            return { rows: [] as any[], reqCfg };
+            return { rows: [] as TmdbRawRow[], reqCfg };
           }
         })
       ),
       Promise.race([
         scrapeGnulaCatalog({ query: tmdbSearchQ, mediaType: wantMediaType }).catch(() => ({
-          items: [],
+          items: [] as GnulaLiveItems,
           hasMore: false,
         })),
-        new Promise<{ items: any[]; hasMore: boolean }>((r) =>
+        new Promise<{ items: GnulaLiveItems; hasMore: boolean }>((r) =>
           setTimeout(() => r({ items: [], hasMore: false }), 3500)
         ),
       ]),
@@ -346,8 +351,74 @@ export async function liveOnDemandFallbackSearch(
       .map((x) => x.entry);
 
     onDemandQueryCache.set(qCacheKey, scored);
+    if (scored.length === 0) {
+      const assisted = await normalizeCatalogQueryWithOllama(cleanQ, wantMediaType).catch(() => null);
+      if (assisted && assisted.usedOllama) {
+        const retryTitles = Array.from(
+          new Set([assisted.normalizedQuery, ...assisted.altTitles].filter((t) => t.length >= 2))
+        );
+        const retryHits: IndexedCatalogEntry[] = [];
+        for (const rt of retryTitles) {
+          const hits = searchIndexedCatalog(rt, { mediaType: wantMediaType, limit: 12 });
+          retryHits.push(...hits);
+        }
+        if (retryHits.length === 0 && ENV.tmdbApiKey && retryTitles[0]) {
+          try {
+            const ep =
+              wantMediaType === 'movie'
+                ? 'search/movie'
+                : wantMediaType === 'tv'
+                  ? 'search/tv'
+                  : 'search/multi';
+            const r = await fetch(
+              `https://api.themoviedb.org/3/${ep}?api_key=${ENV.tmdbApiKey}&language=es-ES&query=${encodeURIComponent(retryTitles[0])}&page=1&include_adult=false`,
+              { signal: AbortSignal.timeout(3500) }
+            );
+            if (r.ok) {
+              const json = (await r.json()) as { results?: Array<Record<string, unknown>> };
+              for (const row of (json.results || []).slice(0, 6)) {
+                const mType: 'movie' | 'tv' | null =
+                  wantMediaType === 'movie'
+                    ? 'movie'
+                    : wantMediaType === 'tv'
+                      ? 'tv'
+                      : row.media_type === 'tv'
+                        ? 'tv'
+                        : row.media_type === 'movie'
+                          ? 'movie'
+                          : null;
+                if (!mType) continue;
+                const entry = mapTmdbRawToIndexed(
+                  row,
+                  mType,
+                  ['bingetrix', 'tmdb'],
+                  ['Castellano', 'Latino', 'VOSE', 'EN']
+                );
+                if (entry) {
+                  upsertIndexedEntry(entry);
+                  retryHits.push(entry);
+                }
+              }
+            }
+          } catch {
+            // ignore fallback fetch error
+          }
+        }
+        if (retryHits.length > 0) {
+          const deduped = Array.from(
+            new Map(retryHits.map((e) => [buildEntryKey(e), e])).values()
+          );
+          onDemandQueryCache.set(qCacheKey, deduped);
+          return deduped;
+        }
+      }
+    }
     return scored;
-  } catch {
+  } catch (err) {
+    logger.warn(
+      { component: 'catalog', query: cleanQ, err: err instanceof Error ? err.message : String(err) },
+      'catalog_ondemand_search_error'
+    );
     return searchIndexedCatalog(cleanQ, { mediaType: wantMediaType, limit: 20 });
   }
 }
@@ -366,22 +437,42 @@ export async function runRefreshCycle(): Promise<RefreshCycleSummary> {
     const [gnulaMetric, seriesKaoMetric] = await refreshGnulaAndSeriesKao();
 
     const finishedAt = Date.now();
+    const durationMs = finishedAt - startedAt;
+    const sources = [vestMetric, bingetrixMetric, movidyMetric, gnulaMetric, seriesKaoMetric];
     const summary: RefreshCycleSummary = {
       startedAt,
       finishedAt,
-      durationMs: finishedAt - startedAt,
+      durationMs,
       totalIndexed: indexedCatalogCache.size,
-      sources: [vestMetric, bingetrixMetric, movidyMetric, gnulaMetric, seriesKaoMetric],
+      sources,
     };
     lastCycleSummary = summary;
-    logger.info(
-      {
-        durationMs: summary.durationMs,
-        totalIndexed: summary.totalIndexed,
-        sources: summary.sources.map((s) => `${s.source}:${s.itemsIndexed}`),
-      },
-      'catalog_refresh_cycle_complete'
-    );
+    observability.recordLatency('catalog', durationMs, {
+      slowThresholdMs: 6_000,
+      message: `Ciclo lento de catálogo (${durationMs} ms · ${summary.totalIndexed} ítems)`,
+      context: { totalIndexed: summary.totalIndexed },
+    });
+    const failedSources = sources.filter((s) => !s.ok).map((s) => s.source);
+    if (failedSources.length > 0) {
+      emitStructuredLog({
+        level: 'warn',
+        component: 'catalog',
+        durationMs,
+        message: 'catalog_refresh_partial_source_failures',
+        context: { failedSources, totalIndexed: summary.totalIndexed },
+      });
+    } else {
+      emitStructuredLog({
+        level: 'info',
+        component: 'catalog',
+        durationMs,
+        message: 'catalog_refresh_cycle_complete',
+        context: {
+          totalIndexed: summary.totalIndexed,
+          sources: sources.map((s) => `${s.source}:${s.itemsIndexed}`),
+        },
+      });
+    }
     return summary;
   })();
 

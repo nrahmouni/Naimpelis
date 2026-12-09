@@ -45,6 +45,9 @@ try {
       for (const key of keys) {
         if (
           key.includes('arcade') ||
+          key.includes('riffantv-studio-v5') ||
+          key.includes('football-board-nf-v5') ||
+          key.includes('riffan-catalog-nf-v5') ||
           key.includes('naim-cine-v1') ||
           key.includes('naim-cine-v2') ||
           key.includes('naim-cine-twitch-v3') ||
@@ -72,10 +75,11 @@ try {
         navigator.serviceWorker
           .register('/sw.js', { scope: '/' })
           .then((reg) => {
+            const isAdminRoute = window.location.pathname.startsWith('/admin');
             const tryAutoApplyTvUpdate = (worker: ServiceWorker | null | undefined) => {
               if (!worker) return;
               useAppStore.getState().setSwUpdate({ waitingWorker: worker });
-              if (isTizenOrTvMode && !isActivelyPlayingMedia()) {
+              if ((isTizenOrTvMode || isAdminRoute) && !isActivelyPlayingMedia()) {
                 worker.postMessage({ type: 'SKIP_WAITING' });
               }
             };
@@ -113,7 +117,8 @@ try {
 
         let reloadedForSw = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (reloadedForSw || !isTizenOrTvMode || isActivelyPlayingMedia()) return;
+          const onAdmin = window.location.pathname.startsWith('/admin');
+          if (reloadedForSw || (!isTizenOrTvMode && !onAdmin) || isActivelyPlayingMedia()) return;
           const lastTs = Number(sessionStorage.getItem('riffan_sw_reload_ts') || '0');
           if (Date.now() - lastTs < 20_000) return;
           reloadedForSw = true;

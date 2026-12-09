@@ -8,6 +8,7 @@ import { parseGeminiJson } from '../aiStudio/shared.ts';
 import type { ParsedVoiceIntent, VoiceChatHistoryTurn } from './types.ts';
 import { parseSeriesSeasonAndEpisode } from './parsers.ts';
 import { buildFallbackVoicePlan } from './fallbackPlanner.ts';
+import { planIntentWithOllama } from '../../services/ollamaSearchAssist.ts';
 
 export function getGeminiClient(): GoogleGenAI | null {
   return createGeminiClientSafe();
@@ -18,11 +19,12 @@ export async function parseIntentWithGemini(
   userName: string,
   lang: string,
   history: VoiceChatHistoryTurn[] = [],
-  activeMediaTitle = ''
+  activeMediaTitle = '',
+  requestId?: string
 ): Promise<ParsedVoiceIntent> {
   const ai = getGeminiClient();
   if (!ai) {
-    return buildFallbackVoicePlan(query, lang);
+    return planIntentWithOllama(query, userName, lang, history, activeMediaTitle, requestId);
   }
 
   const targetLangName =
@@ -233,5 +235,5 @@ DEVUELVE SIEMPRE SOLO JSON ESTRUCTURADO según las reglas:
     }
   }
 
-  return buildFallbackVoicePlan(query, lang);
+  return planIntentWithOllama(query, userName, lang, history, activeMediaTitle, requestId);
 }

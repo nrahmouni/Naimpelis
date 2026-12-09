@@ -6,6 +6,119 @@ export type AdminTabId =
   | 'rooms_logs'
   | 'traceability';
 
+export type ObservabilityComponentId =
+  | 'stream'
+  | 'hls-proxy'
+  | 'ffmpeg'
+  | 'catalog'
+  | 'ollama'
+  | 'storage'
+  | 'http'
+  | 'frontend';
+
+export interface ObservabilityEventItem {
+  id: string;
+  timestamp: string;
+  ts: number;
+  level: 'info' | 'warn' | 'error';
+  component: ObservabilityComponentId;
+  requestId?: string;
+  durationMs?: number;
+  message: string;
+  context?: Record<string, unknown>;
+}
+
+export interface SubsystemSummaryItem {
+  component: ObservabilityComponentId;
+  label: string;
+  status: 'healthy' | 'degraded' | 'error';
+  lastEventAt: number | null;
+  lastErrorAt: number | null;
+  lastErrorMessage: string | null;
+  recentErrorCount: number;
+  recentWarnCount: number;
+  totalErrors: number;
+  totalWarnings: number;
+  lastLatencyMs: number | null;
+  avgLatencyMs: number | null;
+}
+
+export interface LogFilesStatsItem {
+  logsDir: string;
+  appLogBytes: number;
+  errorsLogBytes: number;
+  totalLogBytes: number;
+  maxAppLogBytes: number;
+  maxErrorsLogBytes: number;
+}
+
+export interface OllamaStatusData {
+  configured: boolean;
+  baseUrl: string;
+  model: string;
+  timeoutMs: number;
+  keepAlive: string;
+  maxConcurrent: number;
+  maxQueue: number;
+  activeRequests: number;
+  queuedRequests: number;
+  healthy: boolean;
+  modelAvailable: boolean;
+  installedModels: string[];
+  lastHealthCheckAt: number | null;
+  lastHealthLatencyMs: number | null;
+  totalCalls: number;
+  successCalls: number;
+  fallbackCalls: number;
+  timeoutCalls: number;
+  errorCalls: number;
+  busyRejectedCalls: number;
+  lastLatencyMs: number | null;
+  avgLatencyMs: number | null;
+  lastError: string | null;
+  activeIntegrations: Array<{
+    feature: string;
+    endpoint: string;
+    purpose: string;
+  }>;
+  excludedHotPaths: string[];
+}
+
+export interface ManagedDataFileItem {
+  relativePath: string;
+  name: string;
+  folder: string;
+  sizeBytes: number;
+  updatedAt: number;
+  isImage: boolean;
+  protected: boolean;
+  previewUrl?: string;
+}
+
+export interface StorageDiskInfo {
+  path: string;
+  totalGb: number;
+  freeGb: number;
+  availableGb: number;
+  usedPct: number;
+}
+
+export interface HostMemoryInfo {
+  rssMb: number;
+  heapUsedMb: number;
+  heapTotalMb: number;
+  externalMb: number;
+  systemFreeMb: number;
+  systemAvailableMb: number;
+  systemUsedMb: number;
+  systemTotalMb: number;
+  systemUsedPct: number;
+  buffersCachedMb: number;
+  systemSwapTotalMb?: number;
+  systemSwapFreeMb?: number;
+  memorySource: 'proc-meminfo' | 'os-mem';
+}
+
 export interface AdminOverviewSnapshot {
   ts: number;
   service: string;
@@ -17,14 +130,8 @@ export interface AdminOverviewSnapshot {
       pid: number;
       cpuPercent: number;
       cpuCores: number;
-      memory: {
-        rssMb: number;
-        heapUsedMb: number;
-        heapTotalMb: number;
-        externalMb: number;
-        systemFreeMb: number;
-        systemTotalMb: number;
-      };
+      memory: HostMemoryInfo;
+      storageDisk: StorageDiskInfo;
       eventLoop: {
         minMs: number;
         meanMs: number;
@@ -196,8 +303,12 @@ export interface AdminOverviewSnapshot {
       overload503Count: number;
       liveVoiceSessions: number;
       geminiKeyConfigured: boolean;
+      ollama?: OllamaStatusData;
     };
   };
+  subsystems?: SubsystemSummaryItem[];
+  logFiles?: LogFilesStatsItem;
+  ollama?: OllamaStatusData;
   qoe: {
     totalSamples: number;
     byPlatform: Record<string, PlatformQoeSummary>;
@@ -233,6 +344,8 @@ export interface AdminOverviewSnapshot {
     eventLoopP95Ms: number;
     httpAvgMs: number;
     rssMb: number;
+    systemUsedMb: number;
+    systemUsedPct: number;
   }>;
   runtimeEvents: Array<{
     id: string;

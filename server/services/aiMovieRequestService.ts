@@ -15,6 +15,7 @@ import {
   searchIndexedCatalog,
   upsertIndexedEntry,
 } from './catalogRefreshService.ts';
+import { normalizeCatalogQueryWithOllama } from './ollamaSearchAssist.ts';
 import {
   findVestSeedForMedia,
   listVestCatalogEntries,
@@ -214,7 +215,23 @@ async function askGeminiForMovieCandidates(
 ): Promise<AiCandidateSuggestion[]> {
   const ai = getGeminiClient();
   if (!ai) {
-    return buildSmartHeuristicAndWikipediaCandidates(userQuery, preferredType, lang);
+    const [ollamaNorm, heuristics] = await Promise.all([
+      normalizeCatalogQueryWithOllama(userQuery, preferredType).catch(() => null),
+      buildSmartHeuristicAndWikipediaCandidates(userQuery, preferredType, lang),
+    ]);
+    if (ollamaNorm && ollamaNorm.usedOllama && ollamaNorm.normalizedQuery) {
+      const normalizedType: 'movie' | 'tv' =
+        ollamaNorm.suspectedMediaType === 'tv' || preferredType === 'tv' ? 'tv' : 'movie';
+      const ollamaSuggestion: AiCandidateSuggestion = {
+        spanishTitle: ollamaNorm.altTitles[0] || ollamaNorm.normalizedQuery,
+        originalTitle: ollamaNorm.normalizedQuery,
+        mediaType: normalizedType,
+        altQueries: ollamaNorm.altTitles,
+        note: 'Normalizado localmente con qwen2.5:1.5b',
+      };
+      return [ollamaSuggestion, ...heuristics];
+    }
+    return heuristics;
   }
 
   const excludeClause =

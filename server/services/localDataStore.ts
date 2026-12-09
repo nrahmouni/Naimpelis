@@ -41,7 +41,18 @@ export function readJsonFileSync<T>(relativePath: string, fallback: T): T {
     if (!raw.trim()) return fallback;
     return JSON.parse(raw) as T;
   } catch (err) {
-    logger.debug({ err, relativePath }, 'local_data_read_sync_fallback');
+    const isCorruptJson = err instanceof SyntaxError;
+    if (isCorruptJson) {
+      logger.warn(
+        { component: 'storage', relativePath, err: err.message },
+        'local_data_corrupt_json_sync'
+      );
+    } else {
+      logger.warn(
+        { component: 'storage', relativePath, err: err instanceof Error ? err.message : String(err) },
+        'local_data_read_sync_failed'
+      );
+    }
     return fallback;
   }
 }
@@ -54,7 +65,18 @@ export async function readJsonFile<T>(relativePath: string, fallback: T): Promis
     if (!raw.trim()) return fallback;
     return JSON.parse(raw) as T;
   } catch (err) {
-    logger.debug({ err, relativePath }, 'local_data_read_fallback');
+    const isCorruptJson = err instanceof SyntaxError;
+    if (isCorruptJson) {
+      logger.warn(
+        { component: 'storage', relativePath, err: err.message },
+        'local_data_corrupt_json'
+      );
+    } else {
+      logger.warn(
+        { component: 'storage', relativePath, err: err instanceof Error ? err.message : String(err) },
+        'local_data_read_failed'
+      );
+    }
     return fallback;
   }
 }
@@ -72,11 +94,23 @@ export function writeJsonFileAtomic(
   const next = prev
     .catch(() => {})
     .then(async () => {
-      const parentDir = path.dirname(fullPath);
-      await fs.promises.mkdir(parentDir, { recursive: true, mode: 0o750 });
-      const tmpPath = `${fullPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-      await fs.promises.writeFile(tmpPath, serialized, { encoding: 'utf8', mode });
-      await fs.promises.rename(tmpPath, fullPath);
+      try {
+        const parentDir = path.dirname(fullPath);
+        await fs.promises.mkdir(parentDir, { recursive: true, mode: 0o750 });
+        const tmpPath = `${fullPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        await fs.promises.writeFile(tmpPath, serialized, { encoding: 'utf8', mode });
+        await fs.promises.rename(tmpPath, fullPath);
+      } catch (err) {
+        logger.error(
+          {
+            component: 'storage',
+            relativePath,
+            err: err instanceof Error ? err.message : String(err),
+          },
+          'local_data_write_failed'
+        );
+        throw err;
+      }
     })
     .finally(() => {
       if (writeChains.get(fullPath) === next) {

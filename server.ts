@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import dns from 'dns';
 import fs from 'fs';
 import express from 'express';
@@ -8,7 +9,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { ENV, ROOT_DIR } from './server/config/env.ts';
 import { resolveOfficialChannelLogoUrl } from './src/shared/channelLogos.ts';
-import { logger } from './server/utils/logger.ts';
+import { emitStructuredLog, logger } from './server/utils/logger.ts';
+import { observability } from './server/services/observabilityService.ts';
+import { readGeneratedAssetSafe } from './server/services/dataAssetsService.ts';
 import {
   applyPublicCacheHeaders,
   createSlidingWindowRateLimiter,
@@ -289,13 +292,57 @@ app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api')) return next();
+  const existingId = String(req.headers['x-request-id'] || '').trim();
+  const reqId = existingId && existingId.length <= 64 ? existingId : crypto.randomBytes(6).toString('hex');
+  req.headers['x-request-id'] = reqId;
+  res.setHeader('X-Request-Id', reqId);
   const t0 = Date.now();
   res.on('finish', () => {
-    runtimeMetrics.recordHttpRequest(res.statusCode, Date.now() - t0);
+    const durationMs = Date.now() - t0;
+    runtimeMetrics.recordHttpRequest(res.statusCode, durationMs);
+    const isMediaStreamRoute =
+      req.path.startsWith('/api/hls-proxy') ||
+      req.path.startsWith('/api/ts-proxy') ||
+      req.path.startsWith('/api/dvb-live') ||
+      req.path.startsWith('/api/providers/') ||
+      req.path.startsWith('/api/belix/stream') ||
+      req.path.startsWith('/api/belix/seg');
+
+    if (res.statusCode >= 500) {
+      emitStructuredLog({
+        level: 'error',
+        component: 'http',
+        requestId: reqId,
+        durationMs,
+        message: `http_${res.statusCode}_${req.method}_${req.path}`,
+        context: { statusCode: res.statusCode, method: req.method, path: req.path },
+      });
+    } else if (!isMediaStreamRoute && durationMs >= 2000) {
+      observability.recordLatency('http', durationMs, {
+        slowThresholdMs: 2000,
+        requestId: reqId,
+        message: `http_slow_route_${req.method}_${req.path}`,
+        context: { statusCode: res.statusCode, method: req.method, path: req.path },
+      });
+    } else {
+      observability.recordLatency('http', durationMs);
+    }
   });
   next();
 });
 app.use('/api', serviceMeshGatewayMiddleware);
+
+app.get('/api/assets/generated/:filename', async (req, res) => {
+  const asset = await readGeneratedAssetSafe(String(req.params.filename || ''));
+  if (!asset) {
+    res.status(404).json({ ok: false, error: 'Asset not found' });
+    return;
+  }
+  res.setHeader('Content-Type', asset.mimeType);
+  res.setHeader('Content-Length', String(asset.sizeBytes));
+  applyPublicCacheHeaders(res, 3600, 86400);
+  res.sendFile(asset.fullPath);
+});
 
 // Serve ES5 UMD Hls.js locally for Samsung Tizen / LG webOS Smart TVs
 app.get('/vendor/hls.min.js', (_req, res) => {
@@ -833,10 +880,20 @@ const shutdownHandler = createGracefulShutdownHandler({
 });
 
 process.on('uncaughtException', (err) => {
-  logger.error({ err }, 'uncaught_exception');
+  emitStructuredLog({
+    level: 'error',
+    component: 'http',
+    message: `uncaught_exception: ${err instanceof Error ? err.message : String(err)}`,
+    context: { stack: err instanceof Error ? err.stack?.slice(0, 600) : undefined },
+  });
 });
 process.on('unhandledRejection', (reason) => {
-  logger.error({ reason }, 'unhandled_rejection');
+  emitStructuredLog({
+    level: 'error',
+    component: 'http',
+    message: `unhandled_rejection: ${reason instanceof Error ? reason.message : String(reason)}`,
+    context: { stack: reason instanceof Error ? reason.stack?.slice(0, 600) : undefined },
+  });
 });
 process.on('SIGTERM', () => {
   void shutdownHandler('SIGTERM');

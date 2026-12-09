@@ -277,7 +277,9 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
         }
       }
 
-      const plan = await parseIntentWithGemini(query, userName, lang, history, activeMediaTitle);
+      const requestId =
+        (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
+      const plan = await parseIntentWithGemini(query, userName, lang, history, activeMediaTitle, requestId);
 
       // Fast path for fluid open-domain conversation & app/player controls
       if (plan.intent === 'open_world' || plan.intent === 'player_control') {

@@ -96,7 +96,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'riffantv-studio-v5',
+          cacheId: 'riffantv-studio-v6',
           importScripts: ['/sw-push.js'],
           skipWaiting: true,
           clientsClaim: true,
@@ -134,6 +134,7 @@ export default defineConfig(() => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//,
+            /^\/admin(\/|$)/i,
             /^\/ws/,
             /^\/tv(\/|$)/,
             /^\/vendor\//,

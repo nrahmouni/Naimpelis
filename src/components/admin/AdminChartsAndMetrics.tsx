@@ -1,5 +1,5 @@
 import React from 'react';
-import type { AdminOverviewSnapshot } from './adminConsoleTypes';
+import type { AdminOverviewSnapshot, HostMemoryInfo, StorageDiskInfo } from './adminConsoleTypes';
 
 export function formatBytesCompact(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -62,6 +62,150 @@ export const StatusLabel: React.FC<{
             : 'Sin datos');
 
   return <span className={`font-medium text-xs tabular-nums ${colorCls}`}>{label}</span>;
+};
+
+export const HostRamMonitorCard: React.FC<{
+  memory: HostMemoryInfo;
+  disk?: StorageDiskInfo;
+  history: AdminOverviewSnapshot['latencyHistory'];
+  livePollingPaused: boolean;
+  onToggleLivePolling: () => void;
+  onManualRefresh: () => void;
+  loading: boolean;
+}> = ({
+  memory,
+  disk,
+  history,
+  livePollingPaused,
+  onToggleLivePolling,
+  onManualRefresh,
+  loading,
+}) => {
+  const pct = Math.max(0, Math.min(100, memory.systemUsedPct));
+  const barColor =
+    pct >= 88 ? 'bg-rose-500' : pct >= 72 ? 'bg-amber-400' : 'bg-emerald-500';
+  const ramPoints = history.slice(-30);
+  const width = 420;
+  const height = 74;
+  const padX = 6;
+  const padY = 8;
+
+  const ramPath =
+    ramPoints.length >= 2
+      ? ramPoints
+          .map((pt, idx) => {
+            const x = padX + (idx / Math.max(1, ramPoints.length - 1)) * (width - padX * 2);
+            const yVal = Math.max(0, Math.min(100, pt.systemUsedPct || 0));
+            const y = height - padY - (yVal / 100) * (height - padY * 2);
+            return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+          })
+          .join(' ')
+      : '';
+
+  return (
+    <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)] p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-xs font-semibold text-white flex items-center gap-2">
+            <span>Monitor RAM VPS en Tiempo Real</span>
+            <span className="font-mono text-[11px] text-zinc-400">
+              ({memory.memorySource === 'proc-meminfo' ? '/proc/meminfo' : 'os.mem'})
+            </span>
+          </div>
+          <div className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+            Host: <strong className="font-mono text-zinc-200">{memory.systemUsedMb} MB</strong> usados ·{' '}
+            <strong className="font-mono text-emerald-300">{memory.systemAvailableMb} MB</strong> disponibles (MemFree {memory.systemFreeMb} MB) de{' '}
+            <strong className="font-mono text-zinc-200">{memory.systemTotalMb} MB</strong>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleLivePolling}
+            className="px-2.5 py-1.5 rounded-md border border-white/15 hover:bg-white/5 text-xs font-medium text-zinc-200 whitespace-nowrap"
+          >
+            {livePollingPaused ? 'Reanudar en vivo' : 'Pausar en vivo'}
+          </button>
+          <button
+            type="button"
+            onClick={onManualRefresh}
+            disabled={loading}
+            className="px-2.5 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 whitespace-nowrap disabled:opacity-50"
+          >
+            {loading ? 'Leyendo...' : 'Refrescar ahora'}
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-xs tabular-nums">
+          <span className="text-zinc-400">Uso total de RAM del servidor</span>
+          <span className="font-mono font-semibold text-white">{pct.toFixed(1)}%</span>
+        </div>
+        <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+          <div
+            className={`h-full transition-all duration-300 ${barColor}`}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs tabular-nums">
+        <div className="p-2.5 rounded-md bg-[#090A0F] border border-white/[0.08]">
+          <div className="text-zinc-400 text-[11px]">Node RSS</div>
+          <div className="font-mono font-semibold text-white mt-0.5">{memory.rssMb} MB</div>
+        </div>
+        <div className="p-2.5 rounded-md bg-[#090A0F] border border-white/[0.08]">
+          <div className="text-zinc-400 text-[11px]">V8 Heap Usado</div>
+          <div className="font-mono font-semibold text-white mt-0.5">
+            {memory.heapUsedMb} / {memory.heapTotalMb} MB
+          </div>
+        </div>
+        <div className="p-2.5 rounded-md bg-[#090A0F] border border-white/[0.08]">
+          <div className="text-zinc-400 text-[11px]">Buffers/Cache · Swap</div>
+          <div className="font-mono font-semibold text-zinc-200 mt-0.5">
+            {memory.buffersCachedMb} MB
+            {typeof memory.systemSwapTotalMb === 'number' && memory.systemSwapTotalMb > 0
+              ? ` · ${memory.systemSwapTotalMb - (memory.systemSwapFreeMb ?? 0)}/${memory.systemSwapTotalMb} MB`
+              : ''}
+          </div>
+        </div>
+        <div className="p-2.5 rounded-md bg-[#090A0F] border border-white/[0.08]">
+          <div className="text-zinc-400 text-[11px]">Disco {disk?.path || '/app/data'}</div>
+          <div className="font-mono font-semibold text-emerald-300 mt-0.5">
+            {disk && disk.totalGb > 0 ? `${disk.availableGb} GB libres` : 'Calculando...'}
+          </div>
+        </div>
+        <div className="p-2.5 rounded-md bg-[#090A0F] border border-white/[0.08]">
+          <div className="text-zinc-400 text-[11px]">Capacidad Disco</div>
+          <div className="font-mono font-semibold text-zinc-200 mt-0.5">
+            {disk && disk.totalGb > 0 ? `${disk.usedPct}% (${disk.totalGb} GB)` : '—'}
+          </div>
+        </div>
+      </div>
+
+      {ramPoints.length >= 2 && (
+        <div className="pt-1">
+          <div className="text-[11px] text-zinc-400 mb-1 flex justify-between tabular-nums">
+            <span>Evolución reciente RAM Host (%)</span>
+            <span className="font-mono text-zinc-300">
+              {ramPoints.length} muestras · Última {ramPoints[ramPoints.length - 1].systemUsedPct}%
+            </span>
+          </div>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="w-full h-[74px] rounded bg-[#090A0F] border border-white/[0.06]"
+            role="img"
+            aria-label="Evolución reciente de uso de RAM"
+          >
+            <line x1={padX} x2={width - padX} y1={height / 2} y2={height / 2} stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+            <path d={ramPath} fill="none" stroke="#10B981" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const TelemetryTrendChart: React.FC<{

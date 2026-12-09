@@ -200,7 +200,12 @@ export function expressErrorHandler(
   _next: express.NextFunction
 ): void {
   const errMsg = (err as Error)?.message || 'Internal Server Error';
-  logger.error({ err: errMsg, path: req.path, method: req.method }, 'express_request_error');
+  const requestId =
+    (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
+  logger.error(
+    { component: 'http', requestId, err: errMsg, path: req.path, method: req.method },
+    'express_request_error'
+  );
   if (res.headersSent) return;
   res.status(500).json({
     success: false,

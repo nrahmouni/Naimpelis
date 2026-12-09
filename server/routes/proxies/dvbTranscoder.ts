@@ -454,13 +454,14 @@ async function startOrReuseLiveDvbCleanHlsSession(
   proc.stderr?.on('data', (chunk: Buffer) => {
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-400);
   });
-  proc.on('exit', (code) => {
+  proc.on('exit', (code, signal) => {
+    const elapsedMs = Date.now() - session.startedAt;
     try {
       session.abortController?.abort();
     } catch {
       // ignore
     }
-    if (code !== 0 && !session.dead) {
+    if ((code !== 0 || signal) && !session.dead) {
       hadNetworkFailure =
         /connection timed out|connection refused|no route to host|failed to resolve|404 not found|502 bad gateway|503 service/i.test(
           stderrTail
@@ -474,24 +475,30 @@ async function startOrReuseLiveDvbCleanHlsSession(
         markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 25_000);
         logger.warn(
           {
+            component: 'ffmpeg',
             key: sessionKey,
             host: target.host,
             path: target.path,
             code,
+            signal,
+            elapsedMs,
             stderrTail: stderrTail.slice(-240),
           },
           'dvb_upstream_unreachable'
         );
       } else if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio) {
-        logger.info({ key: sessionKey, code }, 'dvb_ffmpeg_audio_header_retry');
+        logger.info({ component: 'ffmpeg', key: sessionKey, code, signal, elapsedMs }, 'dvb_ffmpeg_audio_header_retry');
       } else {
         const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
         logger.warn(
           {
+            component: 'ffmpeg',
             key: sessionKey,
             host: target.host,
             path: target.path,
             code,
+            signal,
+            elapsedMs,
             stderrTail: stderrTail.slice(-240),
           },
           'dvb_ffmpeg_exited_early'
@@ -501,7 +508,10 @@ async function startOrReuseLiveDvbCleanHlsSession(
     session.dead = true;
   });
   proc.on('error', (err) => {
-    logger.warn({ key: sessionKey, err: err?.message }, 'dvb_ffmpeg_spawn_error');
+    logger.error(
+      { component: 'ffmpeg', key: sessionKey, elapsedMs: Date.now() - session.startedAt, err: err?.message },
+      'dvb_ffmpeg_spawn_error'
+    );
     session.dead = true;
   });
 
@@ -519,6 +529,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
         const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
         logger.warn(
           {
+            component: 'ffmpeg',
             key: sessionKey,
             host: target.host,
             path: target.path,

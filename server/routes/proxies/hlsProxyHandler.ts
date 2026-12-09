@@ -31,6 +31,7 @@ import {
 } from './dvbTranscoder.ts';
 import { vodHlsManifestCache } from './vodManifestManager.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import { observability } from '../../services/observabilityService.ts';
 import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.ts';
 import {
   consumeWarmRawManifest,
@@ -194,6 +195,17 @@ async function fetchUpstreamHlsManifestWithFallback(
       elapsedMs: Date.now() - startedAt,
     };
   }
+  const elapsedMs = Date.now() - startedAt;
+  if (elapsedMs >= 2200) {
+    const target = sanitizeUrlForDiagnosticLog(targetUrl);
+    observability.recordLatency('hls-proxy', elapsedMs, {
+      slowThresholdMs: 2200,
+      message: 'hls_proxy_manifest_slow',
+      context: { host: target.host, path: target.path },
+    });
+  } else {
+    observability.recordLatency('hls-proxy', elapsedMs);
+  }
   return { ok: true, baseUrl, manifestText };
 }
 
@@ -306,6 +318,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           logger.warn(
             {
+              component: 'hls-proxy',
               reqId,
               host: target.host,
               path: target.path,

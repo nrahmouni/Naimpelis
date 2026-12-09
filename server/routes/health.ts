@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { ENV, ROOT_DIR } from '../config/env.ts';
 import { createSlidingWindowRateLimiter, validateBody } from '../middleware/errorHandler.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
-import { logger } from '../utils/logger.ts';
+import { emitStructuredLog, logger } from '../utils/logger.ts';
 import { serviceMesh } from '../gateway/serviceMesh.ts';
 import {
   buildSignedApkBuffer,
@@ -29,6 +29,9 @@ export const clientErrorReportSchema = z.object({
   platform: z.string().max(32).optional(),
   vertical: z.string().max(32).optional(),
   appVersion: z.string().max(32).optional(),
+  component: z.enum(['frontend', 'stream']).optional(),
+  severity: z.enum(['warn', 'error']).optional(),
+  durationMs: z.number().finite().min(0).max(600_000).optional(),
 });
 
 const qoeBodySchema = z.object({
@@ -524,10 +527,15 @@ export function registerOperationalRoutes(
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       const body = req.body as z.infer<typeof clientErrorReportSchema>;
+      const severity = body.severity === 'warn' ? 'warn' : 'error';
+      const obsComponent = body.component === 'stream' ? 'stream' : 'frontend';
+      const requestId =
+        (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
+
       const event = runtimeMetrics.pushAdminEvent({
-        severity: 'error',
-        category: 'system',
-        message: `[Client] ${body.message}`,
+        severity,
+        category: obsComponent === 'stream' ? 'media' : 'system',
+        message: `[Client:${obsComponent}] ${body.message}`,
         meta: {
           source: body.source,
           platform: body.platform || 'web',
@@ -536,10 +544,20 @@ export function registerOperationalRoutes(
           stack: body.stack,
         },
       });
-      logger.warn(
-        { eventId: event.id, platform: body.platform, source: body.source },
-        'client_runtime_error_reported'
-      );
+      emitStructuredLog({
+        level: severity,
+        component: obsComponent,
+        requestId,
+        durationMs: body.durationMs,
+        message: body.message,
+        context: {
+          eventId: event.id,
+          platform: body.platform || 'web',
+          vertical: body.vertical || 'tv',
+          source: body.source,
+          appVersion: body.appVersion,
+        },
+      });
       return res.json({ success: true, id: event.id });
     }
   );
