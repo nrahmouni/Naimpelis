@@ -208,7 +208,7 @@ async function scrapeMovidySeriesCatalog(opts: {
         title: rawTitle,
         movidyUrl,
         poster: proxiedPoster,
-        verifyShowOnMovidy: Boolean(query),
+        verifyShowOnMovidy: false,
       });
     }
 
@@ -440,7 +440,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<{ series: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 1600 : 2200)
+          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 950 : 2200)
         ),
       ]);
     };
@@ -456,7 +456,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 1800 : 2600)
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 950 : 2400)
         ),
       ]);
     };
@@ -631,13 +631,17 @@ export async function handleSeriesCatalogRequest(
         0
       );
       const topSeriesHasMovidy = Boolean(combinedSeries[0]?.movidyUrl);
-      const fallbackTv =
-        topScore < 240 || !topSeriesHasMovidy
-          ? await Promise.race([
-              liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []),
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3200)),
-            ])
-          : [];
+      const shouldBlockOnLiveFallback =
+        combinedSeries.length === 0 || (topScore < 130 && indexedTv.length === 0);
+      if (!shouldBlockOnLiveFallback && (topScore < 240 || !topSeriesHasMovidy)) {
+        void liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []);
+      }
+      const fallbackTv = shouldBlockOnLiveFallback
+        ? await Promise.race([
+            liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1200)),
+          ])
+        : [];
 
       for (const extra of [...indexedTv, ...fallbackTv]) {
         if (extra.tmdbId) {

@@ -111,8 +111,8 @@ export function rankCandidateTracks({
     if (!hasExplicitMovidyUrl && hasExplicitGnulaUrl && tr.id.startsWith('gnula-')) return 0;
     if (hasExplicitMovidyUrl && (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed')) return 0;
     if (isSeriesMetroTrack(tr)) return 1;
-    if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 2;
-    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 2;
+    if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 1;
+    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;
     if (tr.id.startsWith('gnula-')) return 2;
     if (tr.id.startsWith('ia-')) return 4;
     if (tr.id.startsWith('dm-')) return 4;

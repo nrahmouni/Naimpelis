@@ -43,20 +43,17 @@ import { useLiveTvAndSportsCatalog } from './catalog/useLiveTvAndSportsCatalog';
 import { RiffanLoaderR } from './ui/RiffanIcons';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
+import { LiveTvWorldView } from './catalog/LiveTvWorldView';
+import { FootballWorldView } from './catalog/FootballWorldView';
+
 const CatalaEpisodePickerModal = lazyWithRetry(() =>
   import('./catalog/CatalaEpisodePickerModal').then((m) => ({ default: m.CatalaEpisodePickerModal }))
-);
-const LiveTvWorldView = lazyWithRetry(() =>
-  import('./catalog/LiveTvWorldView').then((m) => ({ default: m.LiveTvWorldView }))
 );
 const EpgChannelModal = lazyWithRetry(() =>
   import('./catalog/EpgChannelModal').then((m) => ({ default: m.EpgChannelModal }))
 );
 const YouTubeWorldView = lazyWithRetry(() =>
   import('./catalog/YouTubeWorldView').then((m) => ({ default: m.YouTubeWorldView }))
-);
-const FootballWorldView = lazyWithRetry(() =>
-  import('./catalog/FootballWorldView').then((m) => ({ default: m.FootballWorldView }))
 );
 
 export { normalizeCatalogPillar, TV_FILTER_GROUPS };

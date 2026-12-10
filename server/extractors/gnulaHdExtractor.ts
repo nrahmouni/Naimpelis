@@ -68,6 +68,7 @@ export async function extractGnulaHdTracks(
     mediaType?: 'movie' | 'tv';
     season?: number;
     episode?: number;
+    preferLang?: string;
     skipUnpack?: boolean;
   }
 ): Promise<TrackRecord[]> {
@@ -75,10 +76,53 @@ export async function extractGnulaHdTracks(
     let targetUrl = normalizeGnulaUrl(pageUrl);
     if (!targetUrl) return [];
 
-    let meta = await fetchGnulaPageMetadata(targetUrl);
+    // Fast path for TV episodes: when pageUrl is a series hub (/ver/<slug>/), probe the episode page directly in parallel with the hub page!
+    const slugFromVer = targetUrl.match(/\/ver\/([a-z0-9-]+)\/?$/i)?.[1] || '';
+    const isTvHint = opts?.mediaType === 'tv';
+    const sNum = Math.max(1, opts?.season || 1);
+    const eNum = Math.max(1, opts?.episode || 1);
+    const epPadded = String(eNum).padStart(2, '0');
+    const activeOrigin = getActiveGnulaOrigin();
+
+    let meta: GnulaPageMetadata | null = null;
+    if (isTvHint && slugFromVer) {
+      const directEpUrlPadded = `${activeOrigin}/${slugFromVer}-${sNum}x${epPadded}/`;
+      const directEpUrlUnpadded = `${activeOrigin}/${slugFromVer}-${sNum}x${eNum}/`;
+      const [hubMeta, paddedMeta, unpaddedMeta] = await Promise.all([
+        fetchGnulaPageMetadata(targetUrl).catch(() => null),
+        fetchGnulaPageMetadata(directEpUrlPadded).catch(() => null),
+        directEpUrlUnpadded !== directEpUrlPadded
+          ? fetchGnulaPageMetadata(directEpUrlUnpadded).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (hubMeta && opts?.expectedTitleHints && opts.expectedTitleHints.length > 0 && hubMeta.cleanTitle) {
+        const check = verifyGnulaMetaMatch(hubMeta, {
+          titleHints: opts.expectedTitleHints,
+          expectedYear: opts.expectedYear,
+          expectedDirector: opts.expectedDirector,
+          expectedRuntimeMin: opts.expectedRuntimeMin,
+          expectedMediaType: opts.mediaType,
+        });
+        if (!check.ok && !(opts.expectedYear && hubMeta.year === opts.expectedYear)) {
+          return [];
+        }
+      }
+      const fastEp =
+        (paddedMeta?.pid && paddedMeta?.token ? paddedMeta : null) ||
+        (unpaddedMeta?.pid && unpaddedMeta?.token ? unpaddedMeta : null);
+      if (fastEp) {
+        meta = fastEp;
+        targetUrl = fastEp.resolvedUrl || directEpUrlPadded;
+      } else {
+        meta = hubMeta;
+      }
+    } else {
+      meta = await fetchGnulaPageMetadata(targetUrl);
+    }
+
     if (!meta) return [];
 
-    if (opts?.expectedTitleHints && opts.expectedTitleHints.length > 0 && meta.cleanTitle) {
+    if (opts?.expectedTitleHints && opts.expectedTitleHints.length > 0 && meta.cleanTitle && !meta.pid) {
       const check = verifyGnulaMetaMatch(meta, {
         titleHints: opts.expectedTitleHints,
         expectedYear: opts.expectedYear,
@@ -93,12 +137,8 @@ export async function extractGnulaHdTracks(
 
     // If TV series hub (/ver/<slug>/ without _gnrdPid), navigate to the specific episode page
     if ((opts?.mediaType === 'tv' || meta.isTvShow) && (!meta.pid || !meta.token)) {
-      const sNum = Math.max(1, opts?.season || 1);
-      const eNum = Math.max(1, opts?.episode || 1);
       const epKey = `${sNum}x${eNum}`;
-      const epPadded = String(eNum).padStart(2, '0');
       const slug = targetUrl.split('/ver/')[1]?.replace(/\//g, '') || '';
-      const activeOrigin = getActiveGnulaOrigin();
 
       const epCandidates = [
         meta.episodeUrls[epKey],
@@ -129,7 +169,7 @@ export async function extractGnulaHdTracks(
     const playerRes = await fetchGnulaPathWithMirrorFailover(playerPath, {
       referer: targetUrl,
       acceptJson: true,
-      timeoutMs: 4200,
+      timeoutMs: 3600,
     });
     if (!playerRes?.text) return [];
 
@@ -183,8 +223,17 @@ export async function extractGnulaHdTracks(
     const langDisplay = (lang: 'ES' | 'LAT' | 'VOSE') =>
       lang === 'ES' ? 'Castellano' : lang === 'LAT' ? 'Español Latino' : 'Subtitulado VOSE';
 
-    const langsWithPrimaryDirectHls = new Set(
-      jobs.filter((j) => j.hostPriority <= 2).map((j) => j.lang)
+    const prefLangUp = String(opts?.preferLang || 'ES').trim().toUpperCase();
+    const targetEagerLang: 'ES' | 'LAT' | 'VOSE' =
+      (prefLangUp === 'LAT' || prefLangUp === 'VOSE' || prefLangUp === 'ES') &&
+      jobs.some((j) => j.lang === prefLangUp)
+        ? (prefLangUp as 'ES' | 'LAT' | 'VOSE')
+        : jobs.some((j) => j.lang === 'ES')
+        ? 'ES'
+        : jobs[0]?.lang || 'ES';
+
+    const eagerLangHasTopHost = jobs.some(
+      (j) => j.lang === targetEagerLang && j.hostPriority <= 2
     );
 
     const resolvedItems = await Promise.all(
@@ -195,13 +244,15 @@ export async function extractGnulaHdTracks(
         const hostLabel = resolveGnulaServerHostLabel(srvTitle, srcUrl);
 
         if (/byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed|fastream/i.test(low)) {
+          // Only eagerly unpack the preferred language's top 2 hosts (Byse/Vidara/VidHide); other languages unpack on demand if selected
           const shouldEagerUnpack =
             !opts?.skipUnpack &&
-            (hostPriority <= 2 || !langsWithPrimaryDirectHls.has(lang));
+            lang === targetEagerLang &&
+            (hostPriority <= 2 || !eagerLangHasTopHost);
           const directHls = shouldEagerUnpack
             ? await Promise.race([
                 unpackVidhideToHls(srcUrl).catch(() => null),
-                new Promise<null>((r) => setTimeout(() => r(null), 3400)),
+                new Promise<null>((r) => setTimeout(() => r(null), 2400)),
               ])
             : null;
           if (directHls) {

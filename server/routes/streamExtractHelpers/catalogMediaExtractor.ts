@@ -135,6 +135,8 @@ export async function handleCatalogMediaExtract(
     return null;
   }
 
+  const extractStartedAt = Date.now();
+
   const {
     effectiveMediaType,
     effectiveSeason,
@@ -153,6 +155,7 @@ export async function handleCatalogMediaExtract(
     tmdbImdbId,
     tmdbResolvedTitle,
     tmdbOriginalLanguage,
+    tmdbIsLikelyAnime,
     episodeAirDate,
     resolvedEpisodeTitle,
     isUnreleasedEpisode,
@@ -307,9 +310,13 @@ export async function handleCatalogMediaExtract(
         ? 200
         : 160;
       const isPreferredLang = langUp === preferLang || (preferLang === 'ES' && langUp === 'ES');
+      const isVerifiedDirectHlsWinner =
+        (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
+        Boolean(t.resolvedStreamUrl) &&
+        !FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || ''));
       if (isPreferredLang && qScore >= 300) {
         bestFastDirectScore = Math.max(bestFastDirectScore, qScore);
-        if (coreHlsSourcesReady && !fastDirectReadyFired) {
+        if ((coreHlsSourcesReady || isVerifiedDirectHlsWinner) && !fastDirectReadyFired) {
           fastDirectReadyFired = true;
           fastDirectReadyResolve?.();
         }
@@ -337,7 +344,7 @@ export async function handleCatalogMediaExtract(
       season: effectiveSeason,
       episode: effectiveEpisode,
     }),
-    5800,
+    4800,
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
@@ -358,8 +365,9 @@ export async function handleCatalogMediaExtract(
       tmdbRuntimeMin,
       effectiveSeason,
       effectiveEpisode,
+      preferLang,
     }),
-    6400,
+    5000,
     [] as TrackRecord[]
   ).then((res) => {
     gnulaTracks = res;
@@ -381,7 +389,7 @@ export async function handleCatalogMediaExtract(
             preferLang,
             limit: 20,
           }),
-          4200,
+          3800,
           [] as TrackRecord[]
         ).then((res) => {
           providerTracks = res;
@@ -399,7 +407,7 @@ export async function handleCatalogMediaExtract(
             titleHints: combinedTitleHints,
             episodeTitleHint: effectiveEpisodeTitleHint,
           }),
-          6500,
+          4800,
           [] as TrackRecord[]
         ).then((res) => {
           dailymotionTracks = res;
@@ -419,7 +427,7 @@ export async function handleCatalogMediaExtract(
             titleHints: combinedTitleHints,
             originalLanguage: tmdbOriginalLanguage,
           }),
-          4500,
+          4000,
           [] as TrackRecord[]
         ).then((res) => {
           archiveOrgTracks = res;
@@ -438,7 +446,7 @@ export async function handleCatalogMediaExtract(
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
           }),
-          6000,
+          4800,
           [] as TrackRecord[]
         ).then((res) => {
           spanishSeriesTracks = res;
@@ -466,7 +474,7 @@ export async function handleCatalogMediaExtract(
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
           }),
-          5200,
+          4400,
           { tracks: [] as TrackRecord[], subtitles: [] as MontepinarSubtitleItem[] }
         ).then((res) => {
           montepinarExtracted = res;
@@ -486,10 +494,12 @@ export async function handleCatalogMediaExtract(
             yearHint: effectiveYearForExtract,
             directorHint: tmdbDirector || undefined,
             runtimeMinHint: tmdbRuntimeMin || undefined,
+            isLikelyAnimeHint: tmdbIsLikelyAnime,
+            skipTmdbFetch: true,
             force: forceExtract,
             skipGnula: true,
           }),
-          5200,
+          4400,
           [] as TrackRecord[]
         ).then((res) => {
           esTracks = res;
@@ -510,7 +520,7 @@ export async function handleCatalogMediaExtract(
           tmdbApiKey: TMDB_API_KEY,
           buildHlsProxyUrl: (m3u8Url, referer) => buildHlsProxyUrl(m3u8Url, referer),
         }),
-        5500,
+        4400,
         null
       ).then((res) => {
         vestExtractedHolder.value = res;
@@ -529,7 +539,7 @@ export async function handleCatalogMediaExtract(
             originalLanguage: tmdbOriginalLanguage,
             skipStreamProbe: false,
           }),
-          3600,
+          3200,
           { tracks: [], subtitles: [] } as ClipboxDirectExtractResult
         ).then((res) => {
           const normalizedTracks = (res.tracks || []).map((tr) => ({
@@ -554,7 +564,7 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
           }),
-          3200,
+          3000,
           [] as TrackRecord[]
         ).then((res) => {
           vidrockTracks = (res || []).map((tr) => ({
@@ -590,9 +600,14 @@ export async function handleCatalogMediaExtract(
       new Promise<void>((resolve) => setTimeout(resolve, 280)),
     ]);
   } else {
-    // Always let GnulaHD, SeriesMetro, Movidy & warm providers settle (up to 5.2s) before returning
+    // Always let GnulaHD, SeriesMetro, Movidy & warm providers settle within a strict budget, or return immediately (+180ms grace) once a verified direct_hls winner arrives
+    const elapsedBeforeWait = Date.now() - extractStartedAt;
+    const maxWaitForSourcesMs = Math.max(2400, Math.min(4800, 7200 - elapsedBeforeWait));
     await Promise.race([
       primaryAllPromise,
+      fastDirectReadyPromise.then(
+        () => new Promise<void>((resolve) => setTimeout(resolve, 180))
+      ),
       coreSpanishReadyPromise.then(() =>
         Promise.race([
           fastDirectReadyPromise,
@@ -601,7 +616,7 @@ export async function handleCatalogMediaExtract(
           ),
         ])
       ),
-      new Promise<void>((resolve) => setTimeout(resolve, 5200)),
+      new Promise<void>((resolve) => setTimeout(resolve, maxWaitForSourcesMs)),
     ]);
   }
 
@@ -717,6 +732,7 @@ export async function handleCatalogMediaExtract(
     healthMap: channelHealthMonitor.getAllTrackStatuses(),
   });
 
+  const maxResolveBudgetMs = Math.max(1600, Math.min(3400, 9600 - (Date.now() - extractStartedAt)));
   const resolvedSelection = await resolveOrderedCandidateTracks({
     orderedTracks,
     getLangScore,
@@ -724,6 +740,7 @@ export async function handleCatalogMediaExtract(
     getTrackHealthScore,
     isSandboxedFrame,
     directOnly: true,
+    maxResolveBudgetMs,
   });
 
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {

@@ -15,12 +15,8 @@ import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
 import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
 import type { FootballBrandFilter } from './useLiveTvAndSportsCatalog';
-import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useBackInterceptor } from '../../lib/backInterceptor';
-
-const FootballMatchboard = lazyWithRetry(() =>
-  import('../FootballMatchboard').then((m) => ({ default: m.FootballMatchboard }))
-);
+import { FootballMatchboard } from '../FootballMatchboard';
 
 interface PullState {
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -300,18 +296,11 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
       </div>
 
       {effectiveFutbolTab === 'matches' ? (
-        <React.Suspense
-          fallback={
-            <div className="py-10 flex justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-[#9146FF]" />
-            </div>
-          }
-        >
-          <FootballMatchboard
-            lang={lang}
-            shareRoomId={shareRoomId}
-            searchQuery={sportsSearch}
-            onSearchQueryChange={setSportsSearch}
+        <FootballMatchboard
+          lang={lang}
+          shareRoomId={shareRoomId}
+          searchQuery={sportsSearch}
+          onSearchQueryChange={setSportsSearch}
             langFilter={futbolLangFilter}
             leagueFilter={futbolLeagueFilter}
             onSelectLeagueFilter={setFutbolLeagueFilter}
@@ -354,7 +343,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             isChannelFavorited={isChannelFavorited}
             onToggleChannelFavorite={onToggleChannelFavorite}
           />
-        </React.Suspense>
       ) : (
         <div className="space-y-4">
           {loadingTdt && footballSectionLiveChannels.length === 0 ? (

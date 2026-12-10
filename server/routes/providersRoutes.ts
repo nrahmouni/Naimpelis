@@ -20,6 +20,7 @@ import {
   markProviderViewerActive,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
+  searchWarmProviderCatalog,
   streamProviderOpaqueSegment,
   streamProviderVodOrSeries,
   syncProviderCatalog,
@@ -231,6 +232,30 @@ export function registerProvidersRoutes(
     res.json({
       success: true,
       ...result,
+    });
+  });
+
+  app.get('/api/providers/search', (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'private, max-age=30');
+
+    const q = String(req.query.q || '').trim();
+    const rawType = String(req.query.type || 'all').trim().toLowerCase();
+    const type: 'all' | 'live' | 'movie' | 'series' =
+      rawType === 'live'
+        ? 'live'
+        : rawType === 'movies' || rawType === 'movie'
+        ? 'movie'
+        : rawType === 'series'
+        ? 'series'
+        : 'all';
+    const limit = Math.max(8, Math.min(80, parseInt(String(req.query.limit || '30'), 10) || 30));
+
+    const results = searchWarmProviderCatalog(q, type, limit);
+    res.json({
+      success: true,
+      ...results,
     });
   });
 

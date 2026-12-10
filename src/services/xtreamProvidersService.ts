@@ -176,9 +176,9 @@ export async function syncAllDefaultProvidersProgressively(
     return aWarm - bWarm || a - b;
   });
 
-  // Phase 2: Sync remaining servers with bounded concurrency (max 5 simultaneous)
+  // Phase 2: Sync remaining servers with bounded concurrency (max 2 simultaneous to preserve browser connection pool)
   let cursor = 0;
-  const workerCount = Math.min(5, queueIndices.length);
+  const workerCount = Math.min(2, queueIndices.length);
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (cursor < queueIndices.length) {

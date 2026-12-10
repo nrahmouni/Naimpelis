@@ -87,6 +87,7 @@ export async function resolveGnulaTracksForCatalog(opts: {
   tmdbRuntimeMin?: number;
   effectiveSeason: number;
   effectiveEpisode: number;
+  preferLang?: string;
 }): Promise<TrackRecord[]> {
   try {
     let gnUrl = opts.effectiveGnulaUrl;
@@ -111,6 +112,7 @@ export async function resolveGnulaTracksForCatalog(opts: {
       mediaType: opts.effectiveMediaType,
       season: opts.effectiveSeason,
       episode: opts.effectiveEpisode,
+      preferLang: opts.preferLang,
     });
   } catch {
     return [];
@@ -131,11 +133,16 @@ export async function resolveOrderedCandidateTracks(opts: {
   getTrackHealthScore: (tr: TrackRecord) => number;
   isSandboxedFrame?: boolean;
   directOnly?: boolean;
+  maxResolveBudgetMs?: number;
 }): Promise<ResolvedCandidateTracksResult | null> {
   const {
     orderedTracks,
     getLangScore,
   } = opts;
+
+  const deadlineAt = Date.now() + Math.max(1200, opts.maxResolveBudgetMs ?? 3600);
+  const remainingBudget = (capMs: number): number =>
+    Math.min(capMs, Math.max(600, deadlineAt - Date.now()));
 
   let primaryStreamUrl = '';
   let primaryMode: 'hls' | 'direct' = 'hls';
@@ -165,7 +172,12 @@ export async function resolveOrderedCandidateTracks(opts: {
         !process.env.VITEST &&
         /^\/api\/providers\/(?:vod|series-stream)\//i.test(u)
       ) {
-        const alive = await withExtractTimeout(probeProviderStreamAlive(u), 2400, false);
+        if (Date.now() >= deadlineAt) return null;
+        const alive = await withExtractTimeout(
+          probeProviderStreamAlive(u),
+          remainingBudget(2000),
+          false
+        );
         if (!alive) {
           deadTrackIndices.add(idx);
           return null;
@@ -179,10 +191,14 @@ export async function resolveOrderedCandidateTracks(opts: {
       };
     }
 
+    if (Date.now() >= deadlineAt) {
+      return null;
+    }
+
     if (candidate.resolverType === 'movidy_embed') {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        3400,
+        remainingBudget(2600),
         null
       );
       if (resolvedMv?.mode === 'hls') {
@@ -196,7 +212,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        3400,
+        remainingBudget(2600),
         null
       );
       if (unpacked) {
@@ -214,7 +230,7 @@ export async function resolveOrderedCandidateTracks(opts: {
       }
       const sniffed = await withExtractTimeout(
         sniffStreamWithHeadless(candidate.sourceUrl),
-        3500,
+        remainingBudget(2800),
         null
       );
       if (sniffed) {
@@ -238,6 +254,7 @@ export async function resolveOrderedCandidateTracks(opts: {
   };
 
   for (const tierScore of tierScores) {
+    if (Date.now() >= deadlineAt) break;
     const tierIndices: number[] = [];
     for (let i = 0; i < orderedTracks.length; i++) {
       if (getLangScore(orderedTracks[i].lang) === tierScore) {
@@ -246,6 +263,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     }
 
     for (let b = 0; b < tierIndices.length; b += 3) {
+      if (Date.now() >= deadlineAt && b > 0) break;
       const batchIndices = tierIndices.slice(b, b + 3);
       const batchResults = await Promise.all(
         batchIndices.map((idx) => resolveSingleCandidate(idx, orderedTracks[idx]))

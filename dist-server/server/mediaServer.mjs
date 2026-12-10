@@ -86,7 +86,7 @@ var init_env = __esm({
     resolvedDataDir = path.isAbsolute(rawDataDir) ? path.resolve(rawDataDir) : path.resolve(ROOT_DIR, rawDataDir);
     resolvedOllamaBaseUrl = normalizePublicBaseUrl(String(process.env.OLLAMA_BASE_URL || "http://riffan-ollama-gmmovx:11434")) || "http://riffan-ollama-gmmovx:11434";
     resolvedOllamaModel = String(process.env.OLLAMA_MODEL || "qwen2.5:1.5b").trim() || "qwen2.5:1.5b";
-    resolvedOllamaTimeoutMs = Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1e3 ? Math.min(6e4, Math.round(parsedOllamaTimeout)) : 2e4;
+    resolvedOllamaTimeoutMs = Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1e3 ? Math.min(6e4, Math.round(parsedOllamaTimeout)) : 22e3;
     resolvedOllamaKeepAlive = parseOllamaKeepAlive(process.env.OLLAMA_KEEP_ALIVE);
     ENV = {
       port: Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3e3,
@@ -4160,6 +4160,51 @@ function findDisguisedTsOffset(buf) {
     }
   }
   return 0;
+}
+function sanitizeLiveSegmentPayload(buf, options) {
+  if (!buf || buf.length === 0) {
+    return { ok: false, reason: "empty_segment_body" };
+  }
+  const probeLen = Math.min(buf.length, 96);
+  const headText = buf.subarray(0, probeLen).toString("utf8").trimStart();
+  if (/^(<!doctype|<html\b|<head\b|<body\b|nosignal\b)/i.test(headText)) {
+    return { ok: false, reason: "invalid_segment_html" };
+  }
+  if (/^(#EXTM3U\b|<\?xml\b|\{\s*"(?:error|status|message|code)"\s*:)/i.test(headText)) {
+    return { ok: false, reason: "invalid_segment_text_payload" };
+  }
+  if (options?.isRangeRequest) {
+    return { ok: true, offset: 0, kind: "raw" };
+  }
+  if (buf.length >= 8) {
+    const boxType = buf.subarray(4, 8).toString("ascii");
+    if (boxType === "ftyp" || boxType === "styp" || boxType === "moof" || boxType === "sidx" || boxType === "emsg" || boxType === "prft") {
+      return { ok: true, offset: 0, kind: "fmp4" };
+    }
+  }
+  if (buf.length >= 3 && buf[0] === 73 && buf[1] === 68 && buf[2] === 51 || buf.length >= 2 && buf[0] === 255 && (buf[1] & 246) === 240) {
+    return { ok: true, offset: 0, kind: "id3" };
+  }
+  if (buf[0] === 71 && (buf.length < 189 || buf[188] === 71)) {
+    return { ok: true, offset: 0, kind: "ts" };
+  }
+  const disguisedOff = findDisguisedTsOffset(buf);
+  if (disguisedOff > 0) {
+    return { ok: true, offset: disguisedOff, kind: "ts" };
+  }
+  if (buf.length >= 564) {
+    const limit = Math.min(buf.length - 376, 4096);
+    for (let i = 1; i < limit; i++) {
+      if (buf[i] === 71 && buf[i + 188] === 71 && buf[i + 376] === 71) {
+        return { ok: true, offset: i, kind: "ts" };
+      }
+    }
+    return { ok: false, reason: "invalid_segment_no_ts_sync" };
+  }
+  if (buf.length < 188 || buf[0] !== 71) {
+    return { ok: false, reason: "invalid_segment_truncated" };
+  }
+  return { ok: true, offset: 0, kind: "ts" };
 }
 
 // server/routes/proxies/dvbTranscoder.ts
@@ -11726,6 +11771,11 @@ var DEAD_XTREAM_STREAM_IDS = /* @__PURE__ */ new Set([
   "octopus-tv:729721"
 ]);
 var probeSkippedActiveViewerSet = new LruTtlCache(400, 15e3);
+function isKnownDeadOrBrokenProviderStream(providerId, streamId) {
+  const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
+  const streamKey = `${providerId}:${cleanId}`;
+  return DEAD_XTREAM_STREAM_IDS.has(streamKey) || Boolean(DEAD_STREAM_LIVE_REPLACEMENTS[streamKey]) || Boolean(brokenLiveStreamCache.get(streamKey)) || isPromoTrapStream(streamKey);
+}
 var liveHealthProbeCache = new LruTtlCache(400, 9e4);
 async function runWithConcurrencyLimit(items, limit, worker) {
   const results = new Array(items.length);
@@ -12580,7 +12630,12 @@ async function prefetchProviderSegmentBuffer(token, rawUrl, referer) {
       }
       const rawBuf = Buffer.from(await res.arrayBuffer());
       if (rawBuf.length > 0 && rawBuf.length <= 12 * 1024 * 1024) {
-        const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(rawBuf);
+        const sanitized = sanitizeLiveSegmentPayload(rawBuf);
+        if (!sanitized.ok) {
+          return null;
+        }
+        const alignedBuf = sanitized.offset > 0 ? rawBuf.subarray(sanitized.offset) : rawBuf;
+        const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(alignedBuf);
         const entry = {
           status: res.status,
           contentType: res.headers.get("content-type") || "video/mp2t",
@@ -12823,6 +12878,9 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
   const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   const replacementTargets = !skipReplacements && !isTestEnv ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : void 0;
   if (replacementTargets && replacementTargets.length > 0) {
+    if (!allowDvbTranscode) {
+      return null;
+    }
     for (const repl of replacementTargets) {
       const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
         ...options,
@@ -12859,9 +12917,11 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     const recordSuccess = (manifest, resolvedProviderId) => {
       brokenLiveStreamCache.delete(streamKey);
       if (!isTestEnv) {
-        recordProviderOutcome(resolvedProviderId, true, Math.max(1, Date.now() - startedAt));
+        const elapsedMs = Math.max(1, Date.now() - startedAt);
+        recordProviderOutcome(resolvedProviderId, true, elapsedMs);
+        recordProviderOutcome(`${resolvedProviderId}:live`, true, elapsedMs);
         channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, {
-          startupMs: Math.max(1, Date.now() - startedAt),
+          startupMs: elapsedMs,
           failed: false
         });
         if (allowDvbTranscode) {
@@ -12999,8 +13059,13 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       const baseTimeout = isTestEnv ? 1800 : !allowDvbTranscode ? 2200 : attemptIdx === 0 ? 3200 : 2600;
       const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, remainingMs));
       const loaded = await fetchProviderPlaylistText(m3u8Url, referer, m3u8Timeout).catch(() => null);
-      if (loaded?.status) lastHttpStatus = loaded.status;
-      if (loaded?.reason) lastFailureReason = loaded.reason;
+      if (loaded) {
+        lastHttpStatus = typeof loaded.status === "number" ? loaded.status : 0;
+        if (loaded.reason) lastFailureReason = loaded.reason;
+      } else {
+        lastHttpStatus = 0;
+        lastFailureReason = "timeout";
+      }
       if (loaded && loaded.text) {
         const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
         if (promoManifestRe.test(`${loaded.baseUrl}
@@ -13115,6 +13180,10 @@ ${loaded.text}`)) {
       }
     }
     if (!isTestEnv) {
+      const elapsedMs = Math.max(1, Date.now() - startedAt);
+      if (!sawConfirmedOfflineStatus) {
+        recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
+      }
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);
       const provStabilityKey = `prov:${streamKey}`;
       const wasHealthy = Boolean(getStreamStabilitySnapshot(provStabilityKey));
@@ -13128,9 +13197,9 @@ ${loaded.text}`)) {
           streamId: cleanId,
           url: feedbackTrackUrl,
           httpStatus: lastHttpStatus,
-          extraContext: { host: target.host, accountsTried, elapsedMs: Date.now() - startedAt }
+          extraContext: { host: target.host, accountsTried, elapsedMs }
         });
-      } else {
+      } else if (allowDvbTranscode) {
         logger.warn(
           {
             providerId: provider.id,
@@ -13140,9 +13209,23 @@ ${loaded.text}`)) {
             reason: lastFailureReason,
             accountsTried,
             allowDvbTranscode,
-            elapsedMs: Date.now() - startedAt
+            elapsedMs
           },
           "provider_live_resolve_failed"
+        );
+      } else {
+        logger.debug(
+          {
+            providerId: provider.id,
+            streamId: cleanId,
+            host: target.host,
+            httpStatus: lastHttpStatus,
+            reason: lastFailureReason,
+            accountsTried,
+            allowDvbTranscode,
+            elapsedMs
+          },
+          "provider_live_probe_failed"
         );
       }
     }
@@ -13295,7 +13378,14 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
         buf = Buffer.concat(chunks, total);
       } else {
         const rawBuf = Buffer.from(await res.arrayBuffer());
-        buf = !rangeHeader ? await remuxMpegTsBufferToAacIfNeeded(rawBuf) : rawBuf;
+        const sanitized = sanitizeLiveSegmentPayload(rawBuf, { isRangeRequest: Boolean(rangeHeader) });
+        if (!sanitized.ok) {
+          lastReason = sanitized.reason;
+          buf = Buffer.alloc(0);
+        } else {
+          const aligned = sanitized.offset > 0 ? rawBuf.subarray(sanitized.offset) : rawBuf;
+          buf = !rangeHeader && sanitized.kind === "ts" ? await remuxMpegTsBufferToAacIfNeeded(aligned) : aligned;
+        }
       }
       if (buf.length > 0) {
         return {
@@ -13304,7 +13394,9 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
           buffer: buf
         };
       }
-      lastReason = "empty_segment_body";
+      if (!lastReason || lastReason === "segment_fetch_failed") {
+        lastReason = "empty_segment_body";
+      }
     } else {
       lastReason = classifyStreamErrorReason(null, res.status);
       void res.body?.cancel().catch(() => {
@@ -13341,12 +13433,17 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
     status: 502
   }));
   if (curlRes.buf.length > 0 && curlRes.status >= 200 && curlRes.status < 400) {
-    const cleanBuf = !rangeHeader ? await remuxMpegTsBufferToAacIfNeeded(curlRes.buf) : curlRes.buf;
-    return {
-      status: curlRes.status,
-      contentType: "video/mp2t",
-      buffer: cleanBuf
-    };
+    const sanitized = sanitizeLiveSegmentPayload(curlRes.buf, { isRangeRequest: Boolean(rangeHeader) });
+    if (sanitized.ok) {
+      const aligned = sanitized.offset > 0 ? curlRes.buf.subarray(sanitized.offset) : curlRes.buf;
+      const cleanBuf = !rangeHeader && sanitized.kind === "ts" ? await remuxMpegTsBufferToAacIfNeeded(aligned) : aligned;
+      return {
+        status: curlRes.status,
+        contentType: "video/mp2t",
+        buffer: cleanBuf
+      };
+    }
+    lastReason = sanitized.reason;
   }
   const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
   logger.warn(
@@ -14635,6 +14732,20 @@ function isSharedCdnOrMultiTenantHost(hostname) {
   const h = String(hostname || "").toLowerCase();
   return h.endsWith(".easybroadcast.io") || h === "easybroadcast.io" || h.endsWith(".jmp2.uk") || h === "jmp2.uk" || h.endsWith(".amagi.tv") || h === "amagi.tv" || h.endsWith(".gestec-video.com") || h === "gestec-video.com" || h.endsWith(".akamaized.net") || h.endsWith(".akamaihd.net") || h.endsWith(".cloudfront.net") || h.endsWith(".fastly.net") || h.endsWith("rtve.es") || h.endsWith("3catdirectes.cat") || h.endsWith("eitb.eus") || h.endsWith("cdnmedia.tv") || h.endsWith("tv5monde.com") || h.endsWith("xurvani.cfd") || h.endsWith("emisoras.tv") || h.endsWith("tuyapro.es");
 }
+function resolveProbeCircuitBucket(cleanUrl) {
+  try {
+    const parsedUrl = new URL(cleanUrl);
+    const host = parsedUrl.hostname.toLowerCase();
+    if (isSharedCdnOrMultiTenantHost(host)) {
+      const segments = parsedUrl.pathname.split("/").map((s) => s.trim()).filter(Boolean);
+      const scope = segments.slice(0, 2).join("/") || "root";
+      return `probe:${host}:${scope}`;
+    }
+    return `probe:${host}`;
+  } catch {
+    return "";
+  }
+}
 function unwrapProxyTargetUrl(sourceUrl) {
   const clean = normalizeTrackUrl(sourceUrl);
   if (clean.startsWith("/api/hls-proxy") || clean.startsWith("/api/dvb-live")) {
@@ -14877,6 +14988,16 @@ async function probeChannelTrack(track, options) {
       const targetProviderId = decodeURIComponent(provMatch[1]);
       const targetStreamId = decodeURIComponent(provMatch[2]);
       const streamKey2 = `${targetProviderId}:${targetStreamId}`;
+      if (!options?.fetchImpl && isKnownDeadOrBrokenProviderStream(targetProviderId, targetStreamId)) {
+        return {
+          status: "down",
+          latencyMs: 0,
+          statusCode: 404,
+          failureReason: "provider_stream_offline",
+          failCount: Math.max(12, prevFails + 1),
+          checkedAt: now
+        };
+      }
       if (!options?.fetchImpl && (isProviderViewerActive(targetProviderId) || wasProviderSkippedActiveViewer(streamKey2) || isProviderCircuitOpen(targetProviderId) || isProviderCircuitOpen(`${targetProviderId}:live`))) {
         return options?.previous ? { ...options.previous, checkedAt: now } : { status: "unknown", checkedAt: now, failCount: prevFails };
       }
@@ -15007,27 +15128,9 @@ async function probeChannelTrack(track, options) {
   }
   let probeHostBucket = "";
   if (!options?.fetchImpl) {
-    try {
-      const parsedUrl = new URL(cleanUrl);
-      const host = parsedUrl.hostname.toLowerCase();
-      if (isSharedCdnOrMultiTenantHost(host)) {
-        const mount = parsedUrl.pathname.split("/")[1] || "root";
-        probeHostBucket = `probe:${host}:${mount}`;
-      } else {
-        probeHostBucket = `probe:${host}`;
-      }
-    } catch {
-      probeHostBucket = "";
-    }
+    probeHostBucket = resolveProbeCircuitBucket(cleanUrl);
     if (probeHostBucket && isProviderCircuitOpen(probeHostBucket)) {
-      return {
-        status: options?.previous?.status ?? "down",
-        statusCode: 503,
-        failureReason: "circuit_cooldown",
-        latencyMs: 0,
-        checkedAt: now,
-        failCount: prevFails
-      };
+      return options?.previous ? { ...options.previous, checkedAt: now } : { status: "unknown", checkedAt: now, failCount: prevFails };
     }
   }
   const startedAt = Date.now();
@@ -15074,18 +15177,19 @@ async function probeChannelTrack(track, options) {
         effectiveStatus = "degraded";
       }
       if (!options?.fetchImpl && !isDvbHeadend) {
-        const wallDeadlineAt = startedAt + Math.max(timeoutMs, 3600);
+        const wallDeadlineAt = startedAt + Math.max(2400, timeoutMs - 200);
         const remainingMs = () => Math.max(0, wallDeadlineAt - Date.now());
         try {
           let mediaText = bodyText;
           let mediaBase = cleanUrl;
-          if (mediaText.includes("#EXT-X-STREAM-INF")) {
+          if (mediaText.includes("#EXT-X-STREAM-INF") && remainingMs() >= 650) {
             const subLines = mediaText.split(/\r?\n/);
             let nextIsVar = false;
             let pickedVar = "";
             let varAttempts = 0;
+            let sawExplicitVariant4xx = false;
             for (const sl of subLines) {
-              if (remainingMs() < 450 || varAttempts >= 2) break;
+              if (remainingMs() < 450 || varAttempts >= 1) break;
               const st = sl.trim();
               if (!st) continue;
               if (st.startsWith("#EXT-X-STREAM-INF")) {
@@ -15095,7 +15199,7 @@ async function probeChannelTrack(track, options) {
                 varAttempts += 1;
                 try {
                   const candidate = new URL(st, mediaBase).href;
-                  const stepTimeout = Math.min(timeoutMs, remainingMs());
+                  const stepTimeout = Math.max(400, Math.min(1800, remainingMs()));
                   const vRes = await fetchFn(candidate, {
                     method: "GET",
                     headers,
@@ -15110,6 +15214,9 @@ async function probeChannelTrack(track, options) {
                       break;
                     }
                   } else {
+                    if (vRes.status === 403 || vRes.status === 404 || vRes.status === 410) {
+                      sawExplicitVariant4xx = true;
+                    }
                     await vRes.body?.cancel?.().catch(() => {
                     });
                   }
@@ -15117,17 +15224,18 @@ async function probeChannelTrack(track, options) {
                 }
               }
             }
-            if (!pickedVar) {
+            if (!pickedVar && sawExplicitVariant4xx) {
               return {
                 status: "down",
                 latencyMs: Math.max(latencyMs, Date.now() - startedAt),
                 statusCode: 404,
+                failureReason: "sub_http_404_offline",
                 failCount: prevFails + 1,
                 checkedAt: Date.now()
               };
             }
           }
-          if (!mediaText.includes("#EXT-X-STREAM-INF") && remainingMs() >= 450) {
+          if (!mediaText.includes("#EXT-X-STREAM-INF") && remainingMs() >= 650) {
             const mLines = mediaText.split(/\r?\n/);
             let segUrl = "";
             for (let i = mLines.length - 1; i >= 0; i--) {
@@ -15140,10 +15248,11 @@ async function probeChannelTrack(track, options) {
               }
             }
             if (segUrl) {
+              const segStepTimeout = Math.max(400, Math.min(1600, remainingMs()));
               const segRes = await fetchFn(segUrl, {
                 method: "GET",
                 headers: { ...headers, Range: "bytes=0-4095" },
-                signal: AbortSignal.timeout(Math.min(timeoutMs, remainingMs()))
+                signal: AbortSignal.timeout(segStepTimeout)
               });
               const segStatus = segRes.status;
               await segRes.body?.cancel?.().catch(() => {
@@ -15170,13 +15279,18 @@ async function probeChannelTrack(track, options) {
             }
           }
         } catch (segErr) {
-          return {
-            status: "down",
-            latencyMs,
-            failureReason: `seg_${classifyStreamErrorReason(segErr)}`,
-            failCount: prevFails + 1,
-            checkedAt: Date.now()
-          };
+          const segReason = classifyStreamErrorReason(segErr);
+          if (segReason === "timeout") {
+            effectiveStatus = "degraded";
+          } else {
+            return {
+              status: "down",
+              latencyMs: Math.max(latencyMs, Date.now() - startedAt),
+              failureReason: `seg_${segReason}`,
+              failCount: prevFails + 1,
+              checkedAt: Date.now()
+            };
+          }
         }
       }
       return {
@@ -15526,9 +15640,29 @@ var ChannelHealthMonitor = class {
       const futbolVivoQueue = [];
       const providerQueues = /* @__PURE__ */ new Map();
       for (const entry of uniqueTracks.entries()) {
-        const provMatch = entry[0].match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\//i);
+        const provMatch = entry[0].match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
         if (provMatch) {
           const provId = decodeURIComponent(provMatch[1]).toLowerCase();
+          const streamId = decodeURIComponent(provMatch[2]).trim();
+          if (!options?.fetchImpl && isKnownDeadOrBrokenProviderStream(provId, streamId)) {
+            const existing = this.trackHealth.get(entry[0]);
+            const deadInfo = {
+              status: "down",
+              statusCode: 404,
+              failureReason: "provider_stream_offline",
+              latencyMs: 0,
+              failCount: Math.max(12, (existing?.failCount || 0) + 1),
+              checkedAt: sweepCheckNow
+            };
+            this.trackHealth.set(entry[0], deadInfo);
+            this.channelQuarantineMap.set(entry[0], {
+              until: sweepCheckNow + 120 * 6e4,
+              failCount: deadInfo.failCount || 12,
+              backoffMs: 120 * 6e4,
+              reason: "provider_stream_offline"
+            });
+            continue;
+          }
           if (!options?.fetchImpl && isProviderViewerActive(provId)) {
             const existing = this.trackHealth.get(entry[0]);
             if (existing) {
@@ -15557,7 +15691,12 @@ var ChannelHealthMonitor = class {
           normalQueue.push(entry);
         }
       }
-      const recordProbeOutcome = (key, previous, result) => {
+      const recordProbeOutcome = (key, previous, rawResult) => {
+        const isFirstTransientTimeoutOnHealthy = !options?.fetchImpl && previous?.status === "up" && rawResult.status === "down" && (rawResult.failCount || 1) === 1 && !rawResult.statusCode && (rawResult.failureReason === "timeout" || rawResult.failureReason === "probe_wall_timeout" || rawResult.failureReason === "seg_timeout");
+        const result = isFirstTransientTimeoutOnHealthy ? {
+          ...rawResult,
+          status: "degraded"
+        } : rawResult;
         this.trackHealth.set(key, result);
         const now = Date.now();
         if (result.status === "up" || result.status === "degraded") {
@@ -15607,10 +15746,8 @@ var ChannelHealthMonitor = class {
         const isCircuitCooldown = result.failureReason === "circuit_cooldown";
         const shouldQuarantine = !isCircuitCooldown && result.status === "down" && failCount >= 3 && (result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 503 || result.statusCode === 512 || result.statusCode === 410 || /timeout|promo_trap|unavailable|unreachable/i.test(reason));
         if (shouldQuarantine) {
-          const backoffMs = Math.min(
-            15 * 6e4,
-            6e4 * Math.pow(2, Math.min(4, failCount - 3))
-          );
+          const isPermanentReject = result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 410;
+          const backoffMs = failCount >= 12 && isPermanentReject ? 120 * 6e4 : failCount >= 6 ? Math.min(60 * 6e4, 15 * 6e4 * Math.pow(2, Math.min(2, failCount - 6))) : Math.min(15 * 6e4, 6e4 * Math.pow(2, Math.min(4, failCount - 3)));
           const existingQ = this.channelQuarantineMap.get(key);
           this.channelQuarantineMap.set(key, {
             until: now + backoffMs,
@@ -15636,7 +15773,7 @@ var ChannelHealthMonitor = class {
         }
       };
       const runBoundedTrackProbe = async (track, previous, probeTimeoutMs) => {
-        const wallDeadlineMs = Math.min(5200, probeTimeoutMs + 900);
+        const wallDeadlineMs = Math.min(6500, probeTimeoutMs + 2200);
         return Promise.race([
           probeChannelTrack(track, {
             timeoutMs: probeTimeoutMs,
@@ -15787,17 +15924,20 @@ var ChannelHealthMonitor = class {
           const reasonKey = info.failureReason || (info.statusCode ? `http_${info.statusCode}` : info.status === "degraded" ? "high_latency" : "unknown");
           failureBreakdown[reasonKey] = (failureBreakdown[reasonKey] || 0) + 1;
         }
-        if ((info.status === "down" || isSlowOrAudio) && info.checkedAt && nowTs - info.checkedAt < 6e4) {
+        if ((info.status === "down" || isSlowOrAudio) && info.failureReason !== "circuit_cooldown" && info.failureReason !== "provider_stream_offline" && info.checkedAt && nowTs - info.checkedAt < 6e4) {
           const lastAlert = this.lastTrackAlertAt.get(urlKey) || 0;
-          if (nowTs - lastAlert >= 3e5) {
+          const isChronicDead = (info.failCount || 0) >= 10;
+          const minAlertIntervalMs = isChronicDead ? 60 * 6e4 : 3e5;
+          if (nowTs - lastAlert >= minAlertIntervalMs) {
             problemAlerts.push({ url: urlKey, info });
           }
         }
       }
-      problemAlerts.sort((a, b) => (b.info.failCount || 0) - (a.info.failCount || 0)).slice(0, 8).forEach(({ url, info }) => {
+      problemAlerts.sort((a, b) => (a.info.failCount || 0) - (b.info.failCount || 0)).slice(0, 8).forEach(({ url, info }) => {
         this.lastTrackAlertAt.set(url, nowTs);
+        const isChronicDead = (info.failCount || 0) >= 10;
         emitStructuredLog({
-          level: info.status === "down" ? "error" : "warn",
+          level: info.status === "down" && !isChronicDead ? "error" : "warn",
           component: "stream",
           durationMs: info.latencyMs,
           message: info.status === "down" ? "channel_track_down" : "channel_track_degraded_latency",
@@ -15986,6 +16126,7 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
   const pitchTotalPixels = Math.max(1, (pitchYEnd - pitchYStart) * width);
   let darkPixels = 0;
   let coolDarkGlowPixels = 0;
+  let lateralDarkPixels = 0;
   let warmChromaticPixels = 0;
   let pitchGreenPixels = 0;
   let vividBluePixels = 0;
@@ -16007,11 +16148,15 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const chromaDiff = Math.max(r, g, b) - Math.min(r, g, b);
       const isSyntheticNeonGreen = g >= 188 && r < 110 && b < 110 || g >= 155 && g - Math.max(r, b) >= 52 && Math.abs(r - b) <= 45 || g - Math.max(r, b) > 95 && b < 85;
-      const isPromoEmeraldGreen = !isSyntheticNeonGreen && g >= 86 && g > r + 20 && g >= b + 8 && r < 115 && b < 135;
+      const isPromoEmeraldGreen = !isSyntheticNeonGreen && r <= 42 && g >= 110 && g > r * 2.3 && g >= b + 10 && b >= 40 && b <= 155;
       const isVividBlueOrCyan = b >= 145 && b > r + 65 && r < 85 || b >= 132 && g >= 115 && b > r + 32 && g > r + 18 && r < 140;
       const isWarmChromatic = r >= 102 && r > b + 20 && r >= g - 12;
       if (isWarmChromatic) {
         warmChromaticPixels += 1;
+      }
+      const isLateralZone = x < Math.floor(width * 0.22) || x >= Math.floor(width * 0.78);
+      if (isLateralZone && (lum < 38 || lum < 150 && b >= r + 4 && r < 122 && chromaDiff <= 70)) {
+        lateralDarkPixels += 1;
       }
       if (lum < 34) {
         darkPixels += 1;
@@ -16027,7 +16172,7 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
         otherChromaticPixels += 1;
       }
       if (inPitchZone) {
-        const isNaturalTurfGreen = !isSyntheticNeonGreen && g > r + 9 && g > b + 12 && g >= 54 && g <= 198 && r >= 24 && r <= 158 && b >= 18 && b <= 145 && !(r <= 24 && b <= 24 && g >= 62 && g <= 104);
+        const isNaturalTurfGreen = !isSyntheticNeonGreen && !isPromoEmeraldGreen && g > r + 9 && g > b + 12 && g >= 54 && g <= 198 && r >= 24 && r <= 158 && b >= 18 && b <= 145 && !(r <= 24 && b <= 24 && g >= 62 && g <= 104);
         if (isNaturalTurfGreen) {
           pitchGreenPixels += 1;
         }
@@ -16064,6 +16209,8 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
   const coolDarkGlowRatio = coolDarkGlowPixels / totalPixels;
   const warmChromaticRatio = warmChromaticPixels / totalPixels;
   const darkOrCoolSlateRatio = darkRatio + coolDarkGlowRatio;
+  const totalLateralPixels = Math.max(1, 2 * Math.floor(width * 0.22) * height);
+  const lateralDarkRatio = lateralDarkPixels / totalLateralPixels;
   const pitchGreenRatio = pitchGreenPixels / pitchTotalPixels;
   const vividBlueRatio = vividBluePixels / totalPixels;
   const vividGreenRatio = vividGreenPixels / totalPixels;
@@ -16089,7 +16236,8 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
     promoGreenRatio: Number(promoGreenRatio.toFixed(4)),
     coolDarkGlowRatio: Number(coolDarkGlowRatio.toFixed(4)),
     warmChromaticRatio: Number(warmChromaticRatio.toFixed(4)),
-    otherChromaticRatio: Number(otherChromaticRatio.toFixed(4))
+    otherChromaticRatio: Number(otherChromaticRatio.toFixed(4)),
+    lateralDarkRatio: Number(lateralDarkRatio.toFixed(4))
   };
   const isStatic = hasSecondFrame && frameDiffRatio < 0.015;
   if (colorBarScore >= 0.45) {
@@ -16116,10 +16264,11 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
       metrics
     };
   }
-  if (darkOrCoolSlateRatio >= 0.54 && pitchGreenRatio < 0.035 && warmChromaticRatio < 0.03 && (promoGreenRatio >= 25e-4 || vividGreenRatio >= 25e-4) && otherChromaticRatio < 0.18 && scoreboardHudScore < 0.35 && frameDiffRatio < 0.18) {
+  const isCenteredCardOrPhoneGraphic = lateralDarkRatio >= 0.45 && darkOrCoolSlateRatio >= 0.4 && warmChromaticRatio < 0.038 && pitchGreenRatio < 0.06;
+  if (isCenteredCardOrPhoneGraphic || darkOrCoolSlateRatio >= 0.44 && pitchGreenRatio < 0.055 && warmChromaticRatio < 0.035 && (promoGreenRatio >= 14e-4 || vividGreenRatio >= 18e-4) && otherChromaticRatio < 0.22 && scoreboardHudScore < 0.28 && frameDiffRatio < 0.25) {
     return {
       status: "promo_trap",
-      confidence: 0.96,
+      confidence: 0.98,
       reason: "Se\xF1al trampa o bucle promocional detectado (canal tipo 1001)",
       metrics
     };
@@ -16173,7 +16322,8 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
     };
   }
   const isMoving = !hasSecondFrame || frameDiffRatio >= 0.015;
-  if (isMoving && (pitchGreenRatio >= 0.16 || pitchGreenRatio >= 0.085 && scoreboardHudScore >= 0.18)) {
+  const hasLiveStadiumComposition = darkOrCoolSlateRatio < 0.38 || warmChromaticRatio >= 0.05 && scoreboardHudScore >= 0.2;
+  if (isMoving && hasLiveStadiumComposition && (pitchGreenRatio >= 0.14 || pitchGreenRatio >= 0.08 && scoreboardHudScore >= 0.18)) {
     const conf = Math.min(
       0.98,
       0.62 + Math.min(0.24, pitchGreenRatio * 0.65) + Math.min(0.14, scoreboardHudScore * 0.25)

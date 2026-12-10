@@ -2,13 +2,14 @@ import { streamingFetch } from '../utils/tlsFetch.ts';
 import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 import {
   fetchProviderOpaqueSegment,
+  isKnownDeadOrBrokenProviderStream,
   isProviderViewerActive,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
   wasProviderSkippedActiveViewer,
 } from './providers/xtreamMultiProviderService.ts';
 
-export { isProviderViewerActive, wasProviderSkippedActiveViewer };
+export { isKnownDeadOrBrokenProviderStream, isProviderViewerActive, wasProviderSkippedActiveViewer };
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import { classifyStreamErrorReason } from '../routes/proxies/proxyUtils.ts';
 import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
@@ -480,6 +481,16 @@ export async function probeChannelTrack(
       const targetProviderId = decodeURIComponent(provMatch[1]);
       const targetStreamId = decodeURIComponent(provMatch[2]);
       const streamKey = `${targetProviderId}:${targetStreamId}`;
+      if (!options?.fetchImpl && isKnownDeadOrBrokenProviderStream(targetProviderId, targetStreamId)) {
+        return {
+          status: 'down',
+          latencyMs: 0,
+          statusCode: 404,
+          failureReason: 'provider_stream_offline',
+          failCount: Math.max(12, prevFails + 1),
+          checkedAt: now,
+        };
+      }
       if (
         !options?.fetchImpl &&
         (isProviderViewerActive(targetProviderId) ||
@@ -723,18 +734,21 @@ export async function probeChannelTrack(
       }
 
       if (!options?.fetchImpl && !isDvbHeadend) {
-        const wallDeadlineAt = startedAt + Math.max(timeoutMs, 3_600);
+        // Keep deep variant + segment checks strictly inside timeoutMs so runBoundedTrackProbe
+        // never hits probe_wall_timeout after the primary manifest already succeeded with HTTP 200.
+        const wallDeadlineAt = startedAt + Math.max(2_400, timeoutMs - 200);
         const remainingMs = () => Math.max(0, wallDeadlineAt - Date.now());
         try {
           let mediaText = bodyText;
           let mediaBase = cleanUrl;
-          if (mediaText.includes('#EXT-X-STREAM-INF')) {
+          if (mediaText.includes('#EXT-X-STREAM-INF') && remainingMs() >= 650) {
             const subLines = mediaText.split(/\r?\n/);
             let nextIsVar = false;
             let pickedVar = '';
             let varAttempts = 0;
+            let sawExplicitVariant4xx = false;
             for (const sl of subLines) {
-              if (remainingMs() < 450 || varAttempts >= 2) break;
+              if (remainingMs() < 450 || varAttempts >= 1) break;
               const st = sl.trim();
               if (!st) continue;
               if (st.startsWith('#EXT-X-STREAM-INF')) {
@@ -744,7 +758,7 @@ export async function probeChannelTrack(
                 varAttempts += 1;
                 try {
                   const candidate = new URL(st, mediaBase).href;
-                  const stepTimeout = Math.min(timeoutMs, remainingMs());
+                  const stepTimeout = Math.max(400, Math.min(1_800, remainingMs()));
                   const vRes = await fetchFn(candidate, {
                     method: 'GET',
                     headers,
@@ -759,25 +773,29 @@ export async function probeChannelTrack(
                       break;
                     }
                   } else {
+                    if (vRes.status === 403 || vRes.status === 404 || vRes.status === 410) {
+                      sawExplicitVariant4xx = true;
+                    }
                     await vRes.body?.cancel?.().catch(() => {});
                   }
                 } catch {
-                  // try next variant
+                  // budget exhausted; trust verified master manifest
                 }
               }
             }
-            if (!pickedVar) {
+            if (!pickedVar && sawExplicitVariant4xx) {
               return {
                 status: 'down',
                 latencyMs: Math.max(latencyMs, Date.now() - startedAt),
                 statusCode: 404,
+                failureReason: 'sub_http_404_offline',
                 failCount: prevFails + 1,
                 checkedAt: Date.now(),
               };
             }
           }
 
-          if (!mediaText.includes('#EXT-X-STREAM-INF') && remainingMs() >= 450) {
+          if (!mediaText.includes('#EXT-X-STREAM-INF') && remainingMs() >= 650) {
             const mLines = mediaText.split(/\r?\n/);
             let segUrl = '';
             for (let i = mLines.length - 1; i >= 0; i--) {
@@ -791,10 +809,11 @@ export async function probeChannelTrack(
               }
             }
             if (segUrl) {
+              const segStepTimeout = Math.max(400, Math.min(1_600, remainingMs()));
               const segRes = await fetchFn(segUrl, {
                 method: 'GET',
                 headers: { ...headers, Range: 'bytes=0-4095' },
-                signal: AbortSignal.timeout(Math.min(timeoutMs, remainingMs())),
+                signal: AbortSignal.timeout(segStepTimeout),
               });
               const segStatus = segRes.status;
               await segRes.body?.cancel?.().catch(() => {});
@@ -820,13 +839,20 @@ export async function probeChannelTrack(
             }
           }
         } catch (segErr) {
-          return {
-            status: 'down',
-            latencyMs,
-            failureReason: `seg_${classifyStreamErrorReason(segErr)}`,
-            failCount: prevFails + 1,
-            checkedAt: Date.now(),
-          };
+          const segReason = classifyStreamErrorReason(segErr);
+          // If the master/media manifest already returned 200 OK with valid #EXTM3U, a sub-probe
+          // timeout only degrades latency rather than falsely killing a healthy CDN channel.
+          if (segReason === 'timeout') {
+            effectiveStatus = 'degraded';
+          } else {
+            return {
+              status: 'down',
+              latencyMs: Math.max(latencyMs, Date.now() - startedAt),
+              failureReason: `seg_${segReason}`,
+              failCount: prevFails + 1,
+              checkedAt: Date.now(),
+            };
+          }
         }
       }
 

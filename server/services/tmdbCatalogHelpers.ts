@@ -525,12 +525,24 @@ export function extractLocalizedTmdbTitleHints(tmJson: any): string[] {
     }
   }
 
+  const isLatinUsableTitle = (s: string): boolean => {
+    const t = String(s || '').trim();
+    if (!t) return false;
+    // Must contain at least 2 Latin alphanumeric characters and not be predominantly non-Latin script
+    const latinCount = (t.match(/[a-zA-Z0-9\u00C0-\u024F]/g) || []).length;
+    if (latinCount < 2) return false;
+    const nonLatinScriptRe =
+      /[\u0370-\u03FF\u0400-\u052F\u0590-\u06FF\u0900-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u4E00-\u9FFF\uAC00-\uD7AF]/;
+    if (nonLatinScriptRe.test(t)) return false;
+    return true;
+  };
+
   const ordered =
     esTitles.length > 0 && primary && orig && normalizeTitleForMatch(primary) === normalizeTitleForMatch(orig)
       ? [...esTitles, primary, ...esAltTitles, orig, ...enTitles, ...otherTitles]
       : [primary, ...esTitles, ...esAltTitles, orig, ...enTitles, ...otherTitles];
 
-  return Array.from(new Set(ordered.filter(Boolean)));
+  return Array.from(new Set(ordered.filter(isLatinUsableTitle)));
 }
 
 export async function resolveTmdbIdByTitle(

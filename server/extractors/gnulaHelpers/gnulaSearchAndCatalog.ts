@@ -250,9 +250,14 @@ export async function findGnulaHdUrlByTitle(
   const directSlugPromise = (async (): Promise<string | null> => {
     const mirrors = await getOrderedGnulaMirrors();
     const primaryOrigin = mirrors[0] || 'https://ww3.gnulahd.nu';
-    for (const slug of candidateSlugs) {
-      const candidateUrl = `${primaryOrigin}/ver/${slug}/`;
-      const pageMeta = await fetchGnulaPageMetadata(candidateUrl).catch(() => null);
+    const metaCandidates = await Promise.all(
+      candidateSlugs.map(async (slug) => {
+        const candidateUrl = `${primaryOrigin}/ver/${slug}/`;
+        const pageMeta = await fetchGnulaPageMetadata(candidateUrl).catch(() => null);
+        return { candidateUrl, pageMeta };
+      })
+    );
+    for (const { candidateUrl, pageMeta } of metaCandidates) {
       if (!pageMeta) continue;
       const verdict = verifyGnulaMetaMatch(pageMeta, {
         titleHints: hints,

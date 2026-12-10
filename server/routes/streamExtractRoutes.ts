@@ -235,11 +235,11 @@ export function registerStreamExtractRoute(
           logger.debug({ tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_timeout');
           return {
             ok: false,
-            status: 504,
+            status: 404,
             body: {
               success: false,
               canUseCloudBrowser: false,
-              error: 'Tiempo de espera agotado al comprobar la señal. Prueba otra fuente.',
+              error: 'No se encontró ninguna señal activa para este título en este momento. Prueba otra fuente.',
             },
           };
         }
@@ -264,17 +264,17 @@ export function registerStreamExtractRoute(
     try {
       const timeoutOutcome: CoalescedExtractOutcome = {
         ok: false,
-        status: 504,
+        status: 404,
         body: {
           success: false,
           canUseCloudBrowser: false,
-          error: 'Tiempo de espera agotado al comprobar la señal. Prueba otra fuente.',
+          error: 'No se encontró ninguna señal activa para este título en este momento. Prueba otra fuente.',
         },
       };
       const finalOutcome = await Promise.race([
         extractPromise,
         new Promise<CoalescedExtractOutcome>((resolve) => {
-          deadlineTimer = setTimeout(() => resolve(timeoutOutcome), 11_500);
+          deadlineTimer = setTimeout(() => resolve(timeoutOutcome), 10_500);
         }),
       ]);
       if (finalOutcome.ok) {

@@ -339,9 +339,49 @@ export function registerIptvAndTdtRoutes(
 ): void {
   const { getPublicOrigin } = deps;
 
+  const tdtLastGoodPayloadByKey = new Map<
+    string,
+    { ts: number; warmCount: number; payload: { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] } }
+  >();
+  const inFlightTdtRebuilds = new Map<
+    string,
+    Promise<{ success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] }>
+  >();
+
+  const reprioritizeCachedTdtPayload = (
+    payload: { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] },
+    isTvClient: boolean,
+    belixActive: boolean
+  ) => ({
+    ...payload,
+    channels: channelHealthMonitor.prioritizeChannels(payload.channels).map((ch) => {
+      let nextChannels = sortTdtTracksForProfile(ch.channels || [], ch.id, {
+        isTvClient,
+        belixActive,
+      });
+      if (ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta')) {
+        const prefIdx = nextChannels.findIndex(
+          (tr) =>
+            tr.health?.status !== 'down' &&
+            (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
+            isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
+        );
+        if (prefIdx > 0) {
+          const copy = [...nextChannels];
+          const [picked] = copy.splice(prefIdx, 1);
+          copy.unshift(picked);
+          nextChannels = copy;
+        }
+      }
+      return {
+        ...ch,
+        channels: nextChannels,
+      };
+    }),
+  });
+
   channelHealthMonitor.onHealthChange(() => {
     invalidateIptvChannelCache();
-    tdtCatalogResponseCache.clear();
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
 
@@ -350,6 +390,151 @@ export function registerIptvAndTdtRoutes(
     tdtCatalogResponseCache.clear();
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
+
+  const buildFreshTdtCatalogPayload = async (opts: {
+    cacheKey: string;
+    isTvClient: boolean;
+    belixActive: boolean;
+    belixSessionKey: string;
+    searchQuery: string;
+  }) => {
+    const existingFlight = inFlightTdtRebuilds.get(opts.cacheKey);
+    if (existingFlight) return existingFlight;
+
+    const task = (async () => {
+      const currentWarmLiveCount = getAllWarmProviderCatalogs().filter(
+        (c) => c.liveStreams.length > 0
+      ).length;
+      if (currentWarmLiveCount === 0 && !tdtLastGoodPayloadByKey.has(opts.cacheKey)) {
+        await waitForWarmLiveCatalogs(350).catch(() => []);
+      }
+
+      const baseMerged: SpanishTdtChannel[] = [
+        ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, opts.belixActive),
+        ...getBelixLiveChannels({ sessionKey: opts.belixSessionKey }),
+        ...getCuratedRbtvChannels(),
+      ];
+
+      const [hkTwChannels, chinaChannels] = await Promise.all([
+        Promise.race([
+          getAllServerHkTwLiveChannels({ ensureWarm: false }).catch(() => []),
+          new Promise<SpanishTdtChannel[]>((resolve) => setTimeout(() => resolve([]), 220)),
+        ]),
+        Promise.race([
+          getHydratedChinaLiveChannels({ ensureWarm: false }).catch(() => []),
+          new Promise<SpanishTdtChannel[]>((resolve) => setTimeout(() => resolve([]), 220)),
+        ]),
+      ]);
+
+      const unifiedProviderChannels: SpanishTdtChannel[] = [
+        ...hkTwChannels,
+        ...chinaChannels,
+        ...getUnifiedBestQualityLiveChannels({
+          query: opts.searchQuery,
+          limit: 420,
+        }),
+      ];
+
+      const getChannelLangGroup = (ch: SpanishTdtChannel): string => {
+        const firstLang = String(ch.channels?.[0]?.lang || '').trim().toUpperCase();
+        const cc = String(ch.countryCode || '').trim().toUpperCase();
+        if (
+          /^(?:tdt|cat|mplus|dazn)-/.test(ch.id) ||
+          cc === 'ES' ||
+          firstLang === 'ES' ||
+          firstLang === 'CAT' ||
+          firstLang === 'VOSE'
+        ) {
+          return 'ES';
+        }
+        if (cc === 'HK' || cc === 'TW' || firstLang === 'HK' || firstLang === 'TW') return 'HK_TW';
+        if (cc === 'CN' || firstLang === 'ZH') return 'ZH';
+        return cc || firstLang || 'INT';
+      };
+
+      const mergedByNormName = new Map<string, number>();
+      const merged: SpanishTdtChannel[] = baseMerged.map((ch, idx) => {
+        const norm = normalizeAsianChannelGroupingKey(ch.name);
+        const grp = getChannelLangGroup(ch);
+        if (norm) {
+          const scopedKey = `${grp}::${norm}`;
+          if (!mergedByNormName.has(scopedKey)) mergedByNormName.set(scopedKey, idx);
+        }
+        return { ...ch, channels: [...ch.channels] };
+      });
+
+      for (const pCh of unifiedProviderChannels) {
+        const norm = normalizeAsianChannelGroupingKey(pCh.name);
+        const pGrp = getChannelLangGroup(pCh);
+        const scopedKey = norm ? `${pGrp}::${norm}` : '';
+        const matchIdx = scopedKey ? mergedByNormName.get(scopedKey) : undefined;
+        if (matchIdx !== undefined) {
+          const target = merged[matchIdx];
+          const existingUrls = new Set(target.channels.map((tr) => tr.sourceUrl));
+          const existingSlotKeys = new Set(
+            target.channels.map((tr) => `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`)
+          );
+          const extraTracks = pCh.channels.filter((tr) => {
+            if (existingUrls.has(tr.sourceUrl)) return false;
+            const slotKey = `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`;
+            if (existingSlotKeys.has(slotKey)) return false;
+            existingUrls.add(tr.sourceUrl);
+            existingSlotKeys.add(slotKey);
+            return true;
+          });
+          if (extraTracks.length > 0) {
+            target.channels.push(...extraTracks);
+          }
+          target.channels = sortTdtTracksForProfile(target.channels, target.id, {
+            isTvClient: opts.isTvClient,
+            belixActive: opts.belixActive,
+          });
+          if (!opts.isTvClient && /4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
+            target.quality = pCh.quality;
+          }
+          continue;
+        }
+        if (scopedKey) mergedByNormName.set(scopedKey, merged.length);
+        merged.push(pCh);
+      }
+
+      const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
+        .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')))
+        .map((ch) => ({
+          ...ch,
+          channels: sortTdtTracksForProfile(ch.channels || [], ch.id, {
+            isTvClient: opts.isTvClient,
+            belixActive: opts.belixActive,
+          }),
+          logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
+        }));
+
+      const warmProviderCount = getAllWarmProviderCatalogs().length;
+      const rawPayload = {
+        success: true,
+        iptvMeta: {
+          ...getIptvSyncMeta(),
+          warmProviderCount,
+        },
+        channels: withPriorityXtream,
+      };
+      const payload = reprioritizeCachedTdtPayload(rawPayload, opts.isTvClient, opts.belixActive);
+      tdtCatalogResponseCache.set(opts.cacheKey, payload);
+      tdtLastGoodPayloadByKey.set(opts.cacheKey, {
+        ts: Date.now(),
+        warmCount: warmProviderCount,
+        payload,
+      });
+      return payload;
+    })().finally(() => {
+      if (inFlightTdtRebuilds.get(opts.cacheKey) === task) {
+        inFlightTdtRebuilds.delete(opts.cacheKey);
+      }
+    });
+
+    inFlightTdtRebuilds.set(opts.cacheKey, task);
+    return task;
+  };
 
   app.get(['/api/catalog/tdt', '/api/tdt/channels'], async (req, res) => {
     const forceRefresh = req.query.refresh === '1';
@@ -372,153 +557,41 @@ export function registerIptvAndTdtRoutes(
     const currentWarmLiveCount = getAllWarmProviderCatalogs().filter(
       (c) => c.liveStreams.length > 0
     ).length;
+
     if (!forceRefresh) {
       const cachedPayload = tdtCatalogResponseCache.get(cacheKey);
       const cachedWarmCount = Number(
         (cachedPayload?.iptvMeta as { warmProviderCount?: number } | undefined)?.warmProviderCount || 0
       );
-      if (cachedPayload && cachedWarmCount >= Math.max(1, Math.min(4, currentWarmLiveCount))) {
+      if (cachedPayload && cachedWarmCount >= currentWarmLiveCount) {
         res.setHeader('Cache-Control', 'public, max-age=60');
-        return res.json(cachedPayload);
+        return res.json(reprioritizeCachedTdtPayload(cachedPayload, isTvClient, belixActive));
+      }
+      const lastGood = tdtLastGoodPayloadByKey.get(cacheKey);
+      if (lastGood && Date.now() - lastGood.ts < 15 * 60 * 1000) {
+        void buildFreshTdtCatalogPayload({
+          cacheKey,
+          isTvClient,
+          belixActive,
+          belixSessionKey,
+          searchQuery,
+        }).catch(() => undefined);
+        res.setHeader('Cache-Control', 'public, max-age=30');
+        return res.json(reprioritizeCachedTdtPayload(lastGood.payload, isTvClient, belixActive));
       }
     }
-    if (currentWarmLiveCount < 4) {
-      await waitForWarmLiveCatalogs(2_600).catch(() => []);
-    }
-    const baseMerged: SpanishTdtChannel[] = [
-      ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, belixActive),
-      ...getBelixLiveChannels({ sessionKey: belixSessionKey }),
-      ...getCuratedRbtvChannels(),
-    ];
 
-    const [hkTwChannels, chinaChannels] = await Promise.all([
-      Promise.race([
-        getAllServerHkTwLiveChannels({ ensureWarm: false }).catch(() => []),
-        new Promise<SpanishTdtChannel[]>((resolve) => setTimeout(() => resolve([]), 300)),
-      ]),
-      Promise.race([
-        getHydratedChinaLiveChannels({ ensureWarm: false }).catch(() => []),
-        new Promise<SpanishTdtChannel[]>((resolve) => setTimeout(() => resolve([]), 300)),
-      ]),
-    ]);
-
-    const unifiedProviderChannels: SpanishTdtChannel[] = [
-      ...hkTwChannels,
-      ...chinaChannels,
-      ...getUnifiedBestQualityLiveChannels({
-        query: String(req.query.q || '').trim(),
-        limit: 420,
-      }),
-    ];
-
-    const getChannelLangGroup = (ch: SpanishTdtChannel): string => {
-      const firstLang = String(ch.channels?.[0]?.lang || '').trim().toUpperCase();
-      const cc = String(ch.countryCode || '').trim().toUpperCase();
-      if (
-        /^(?:tdt|cat|mplus|dazn)-/.test(ch.id) ||
-        cc === 'ES' ||
-        firstLang === 'ES' ||
-        firstLang === 'CAT' ||
-        firstLang === 'VOSE'
-      ) {
-        return 'ES';
-      }
-      if (cc === 'HK' || cc === 'TW' || firstLang === 'HK' || firstLang === 'TW') return 'HK_TW';
-      if (cc === 'CN' || firstLang === 'ZH') return 'ZH';
-      return cc || firstLang || 'INT';
-    };
-
-    const mergedByNormName = new Map<string, number>();
-    const merged: SpanishTdtChannel[] = baseMerged.map((ch, idx) => {
-      const norm = normalizeAsianChannelGroupingKey(ch.name);
-      const grp = getChannelLangGroup(ch);
-      if (norm) {
-        const scopedKey = `${grp}::${norm}`;
-        if (!mergedByNormName.has(scopedKey)) mergedByNormName.set(scopedKey, idx);
-      }
-      return { ...ch, channels: [...ch.channels] };
+    const payload = await buildFreshTdtCatalogPayload({
+      cacheKey,
+      isTvClient,
+      belixActive,
+      belixSessionKey,
+      searchQuery,
     });
-
-    for (const pCh of unifiedProviderChannels) {
-      const norm = normalizeAsianChannelGroupingKey(pCh.name);
-      const pGrp = getChannelLangGroup(pCh);
-      const scopedKey = norm ? `${pGrp}::${norm}` : '';
-      const matchIdx = scopedKey ? mergedByNormName.get(scopedKey) : undefined;
-      if (matchIdx !== undefined) {
-        const target = merged[matchIdx];
-        const existingUrls = new Set(target.channels.map((tr) => tr.sourceUrl));
-        const existingSlotKeys = new Set(
-          target.channels.map((tr) => `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`)
-        );
-        const extraTracks = pCh.channels.filter((tr) => {
-          if (existingUrls.has(tr.sourceUrl)) return false;
-          const slotKey = `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`;
-          if (existingSlotKeys.has(slotKey)) return false;
-          existingUrls.add(tr.sourceUrl);
-          existingSlotKeys.add(slotKey);
-          return true;
-        });
-        if (extraTracks.length > 0) {
-          target.channels.push(...extraTracks);
-        }
-        target.channels = sortTdtTracksForProfile(target.channels, target.id, {
-          isTvClient,
-          belixActive,
-        });
-        if (!isTvClient && /4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
-          target.quality = pCh.quality;
-        }
-        continue;
-      }
-      if (scopedKey) mergedByNormName.set(scopedKey, merged.length);
-      merged.push(pCh);
-    }
-
-    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
-      .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')))
-      .map((ch) => ({
-        ...ch,
-        channels: sortTdtTracksForProfile(ch.channels || [], ch.id, {
-          isTvClient,
-          belixActive,
-        }),
-      }));
-
-    const warmProviderCount = getAllWarmProviderCatalogs().length;
-    const payload = {
-      success: true,
-      iptvMeta: {
-        ...getIptvSyncMeta(),
-        warmProviderCount,
-      },
-      channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => {
-        let nextChannels = sortTdtTracksForProfile(ch.channels || [], ch.id, {
-          isTvClient,
-          belixActive,
-        });
-        if (ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta')) {
-          const prefIdx = nextChannels.findIndex(
-            (tr) =>
-              tr.health?.status !== 'down' &&
-              (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
-              isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
-          );
-          if (prefIdx > 0) {
-            const copy = [...nextChannels];
-            const [picked] = copy.splice(prefIdx, 1);
-            copy.unshift(picked);
-            nextChannels = copy;
-          }
-        }
-        return {
-          ...ch,
-          channels: nextChannels,
-          logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
-        };
-      }),
-    };
+    const warmProviderCount = Number(
+      (payload.iptvMeta as { warmProviderCount?: number } | undefined)?.warmProviderCount || 0
+    );
     if (warmProviderCount > 0) {
-      tdtCatalogResponseCache.set(cacheKey, payload);
       res.setHeader('Cache-Control', 'public, max-age=60');
     } else {
       res.setHeader('Cache-Control', 'no-store');

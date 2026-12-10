@@ -13,6 +13,7 @@ import {
   type HealthProbeTrack,
   type HlsCodecInspection,
   inspectHlsCodecManifest,
+  isKnownDeadOrBrokenProviderStream,
   isProviderViewerActive,
   normalizeTrackUrl,
   PROBE_TIMEOUT_MS,
@@ -417,9 +418,29 @@ export class ChannelHealthMonitor {
       const futbolVivoQueue: Array<[string, HealthProbeTrack]> = [];
       const providerQueues = new Map<string, Array<[string, HealthProbeTrack]>>();
       for (const entry of uniqueTracks.entries()) {
-        const provMatch = entry[0].match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\//i);
+        const provMatch = entry[0].match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
         if (provMatch) {
           const provId = decodeURIComponent(provMatch[1]).toLowerCase();
+          const streamId = decodeURIComponent(provMatch[2]).trim();
+          if (!options?.fetchImpl && isKnownDeadOrBrokenProviderStream(provId, streamId)) {
+            const existing = this.trackHealth.get(entry[0]);
+            const deadInfo: TrackHealthInfo = {
+              status: 'down',
+              statusCode: 404,
+              failureReason: 'provider_stream_offline',
+              latencyMs: 0,
+              failCount: Math.max(12, (existing?.failCount || 0) + 1),
+              checkedAt: sweepCheckNow,
+            };
+            this.trackHealth.set(entry[0], deadInfo);
+            this.channelQuarantineMap.set(entry[0], {
+              until: sweepCheckNow + 120 * 60_000,
+              failCount: deadInfo.failCount || 12,
+              backoffMs: 120 * 60_000,
+              reason: 'provider_stream_offline',
+            });
+            continue;
+          }
           if (!options?.fetchImpl && isProviderViewerActive(provId)) {
             // Keep existing health info without probing during active viewing to protect max_connections
             const existing = this.trackHealth.get(entry[0]);
@@ -451,7 +472,22 @@ export class ChannelHealthMonitor {
         }
       }
 
-      const recordProbeOutcome = (key: string, previous: TrackHealthInfo | undefined, result: TrackHealthInfo) => {
+      const recordProbeOutcome = (key: string, previous: TrackHealthInfo | undefined, rawResult: TrackHealthInfo) => {
+        const isFirstTransientTimeoutOnHealthy =
+          !options?.fetchImpl &&
+          previous?.status === 'up' &&
+          rawResult.status === 'down' &&
+          (rawResult.failCount || 1) === 1 &&
+          !rawResult.statusCode &&
+          (rawResult.failureReason === 'timeout' ||
+            rawResult.failureReason === 'probe_wall_timeout' ||
+            rawResult.failureReason === 'seg_timeout');
+        const result: TrackHealthInfo = isFirstTransientTimeoutOnHealthy
+          ? {
+              ...rawResult,
+              status: 'degraded',
+            }
+          : rawResult;
         this.trackHealth.set(key, result);
         const now = Date.now();
         if (result.status === 'up' || result.status === 'degraded') {
@@ -553,7 +589,7 @@ export class ChannelHealthMonitor {
         previous: TrackHealthInfo | undefined,
         probeTimeoutMs: number
       ): Promise<TrackHealthInfo> => {
-        const wallDeadlineMs = Math.min(5_200, probeTimeoutMs + 900);
+        const wallDeadlineMs = Math.min(6_500, probeTimeoutMs + 2_200);
         return Promise.race([
           probeChannelTrack(track, {
             timeoutMs: probeTimeoutMs,
@@ -725,6 +761,7 @@ export class ChannelHealthMonitor {
         if (
           (info.status === 'down' || isSlowOrAudio) &&
           info.failureReason !== 'circuit_cooldown' &&
+          info.failureReason !== 'provider_stream_offline' &&
           info.checkedAt &&
           nowTs - info.checkedAt < 60_000
         ) {

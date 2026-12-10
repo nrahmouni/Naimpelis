@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppLanguage,
   ChannelLiveEpg,
@@ -38,7 +38,47 @@ interface UseLiveTvAndSportsCatalogArgs {
   onResetWatchlistOnly: () => void;
 }
 
-let cachedLiveTvChannels: SpanishTdtChannel[] = [];
+const LIVE_TV_SNAPSHOT_STORAGE_KEY = 'riffan_live_tv_snapshot_v1';
+
+function readPersistedLiveTvSnapshot(): SpanishTdtChannel[] {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(LIVE_TV_SNAPSHOT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { ts?: number; channels?: SpanishTdtChannel[] } | null;
+    if (
+      parsed &&
+      Array.isArray(parsed.channels) &&
+      parsed.channels.length > 0 &&
+      Date.now() - Number(parsed.ts || 0) < 24 * 60 * 60 * 1000
+    ) {
+      return parsed.channels;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return [];
+}
+
+function writePersistedLiveTvSnapshot(channels: SpanishTdtChannel[]): void {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined' || channels.length === 0) {
+    return;
+  }
+  try {
+    const slim = channels.slice(0, 160).map((ch) => ({
+      ...ch,
+      channels: Array.isArray(ch.channels) ? ch.channels.slice(0, 3) : [],
+    }));
+    localStorage.setItem(
+      LIVE_TV_SNAPSHOT_STORAGE_KEY,
+      JSON.stringify({ ts: Date.now(), channels: slim })
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+let cachedLiveTvChannels: SpanishTdtChannel[] = readPersistedLiveTvSnapshot();
 
 async function fetchJsonWithTimeout(
   url: string,
@@ -166,7 +206,9 @@ export function useLiveTvAndSportsCatalog({
     }
 
     const run = (async () => {
-      setLoadingTdt(true);
+      if (cachedLiveTvChannels.length === 0) {
+        setLoadingTdt(true);
+      }
       const buckets: {
         base: SpanishTdtChannel[];
         rbtv: SpanishTdtChannel[];
@@ -193,6 +235,9 @@ export function useLiveTvAndSportsCatalog({
         if (merged.length > 0) {
           resolvedCount = merged.length;
           cachedLiveTvChannels = merged;
+          if (buckets.base.length > 0) {
+            writePersistedLiveTvSnapshot(merged);
+          }
           tdtRetryCountRef.current = 0;
           setTdtChannels(merged);
           setLoadingTdt(false);
@@ -337,8 +382,12 @@ export function useLiveTvAndSportsCatalog({
     return () => window.removeEventListener('belix-channels-synced', onBelixSynced);
   }, [fetchTdtCatalog]);
 
+  const initialFetchStartedRef = useRef(false);
   useEffect(() => {
-    if (needsTdtCatalog && tdtChannels.length === 0) {
+    if (needsTdtCatalog && !initialFetchStartedRef.current) {
+      initialFetchStartedRef.current = true;
+      void fetchTdtCatalog();
+    } else if (needsTdtCatalog && tdtChannels.length === 0) {
       void fetchTdtCatalog();
     }
   }, [needsTdtCatalog, tdtChannels.length, fetchTdtCatalog]);
@@ -412,6 +461,9 @@ export function useLiveTvAndSportsCatalog({
     }));
   }, [tdtChannels]);
 
+  const deferredSportsSearch = useDeferredValue(sportsSearch);
+  const deferredTdtSearch = useDeferredValue(tdtSearch);
+
   const footballSectionLiveChannels = useMemo(() => {
     const allowedCats = new Set([
       'dazn',
@@ -427,7 +479,7 @@ export function useLiveTvAndSportsCatalog({
       'world_cricket',
       'rbtv_sports',
     ]);
-    const trimmedSearch = sportsSearch.trim();
+    const trimmedSearch = deferredSportsSearch.trim();
     const normQuery = trimmedSearch ? normalizeForSearch(trimmedSearch) : '';
     const useQueryFilter =
       Boolean(normQuery) &&
@@ -477,10 +529,40 @@ export function useLiveTvAndSportsCatalog({
       return cat === 'dazn' ? 0 : cat === 'movistar' ? 1 : 2;
     };
     return filtered.sort((a, b) => catRank(a.category) - catRank(b.category));
-  }, [indexedTdtChannels, footballLiveBrand, sportsSearch, lang]);
+  }, [indexedTdtChannels, footballLiveBrand, deferredSportsSearch, lang]);
 
-  const trimmedTdtSearch = tdtSearch.trim();
+  const trimmedTdtSearch = deferredTdtSearch.trim();
   const needsEpgForFilter = epgFilter !== 'all' || trimmedTdtSearch.length > 0;
+
+  const indexedEpgSearchByChannelId = useMemo(() => {
+    const map = new Map<
+      string,
+      { normHaystack: string; isAiringSports: boolean; isAiringCinema: boolean }
+    >();
+    const channelIds = Object.keys(epgMap);
+    for (let i = 0; i < channelIds.length; i++) {
+      const channelId = channelIds[i];
+      const chEpg = getChannelLiveEpg(channelId);
+      if (!chEpg) continue;
+      const rawHaystack = `${chEpg.now?.title || ''} ${chEpg.now?.category || ''} ${
+        chEpg.now?.description || ''
+      } ${chEpg.next?.title || ''}`;
+      const normHaystack = normalizeForSearch(rawHaystack);
+      if (!normHaystack) continue;
+      map.set(channelId, {
+        normHaystack,
+        isAiringSports:
+          /deporte|futbol|laliga|champions|f1|formula|motogp|tenis|baloncesto|nba|acb|ciclismo|golf|motor|directo|liga|cricket/.test(
+            normHaystack
+          ),
+        isAiringCinema:
+          /cine|pelicula|serie|thriller|drama|comedia|accion|ficcion|temporada|episodio|capitulo/.test(
+            normHaystack
+          ),
+      });
+    }
+    return map;
+  }, [epgMap, getChannelLiveEpg]);
 
   const filteredTdtChannels = useMemo(() => {
     const nonTdtCats = new Set([
@@ -531,15 +613,7 @@ export function useLiveTvAndSportsCatalog({
         continue;
       }
 
-      let epgHaystack = '';
-      if (needsEpgForFilter) {
-        const chEpg = getChannelLiveEpg(ch.id);
-        if (chEpg) {
-          epgHaystack = `${chEpg.now?.title || ''} ${chEpg.now?.category || ''} ${
-            chEpg.now?.description || ''
-          } ${chEpg.next?.title || ''}`.toLowerCase();
-        }
-      }
+      const epgMeta = needsEpgForFilter ? indexedEpgSearchByChannelId.get(ch.id) : undefined;
 
       if (epgFilter === 'sports_now') {
         const isSportsChannel =
@@ -562,12 +636,7 @@ export function useLiveTvAndSportsCatalog({
           ch.id.includes('tdp') ||
           ch.id.includes('gol') ||
           ch.id.includes('rmtv');
-        const isAiringSports =
-          epgHaystack.length > 0 &&
-          /deporte|f[uú]tbol|laliga|champions|f1|f[oó]rmula|motogp|tenis|baloncesto|nba|acb|ciclismo|golf|motor|directo|liga|cricket/i.test(
-            epgHaystack
-          );
-        if (!isSportsChannel && !isAiringSports) continue;
+        if (!isSportsChannel && !epgMeta?.isAiringSports) continue;
       } else if (epgFilter === 'cinema_now') {
         const isCinemaChannel =
           ch.category === 'cine_series' ||
@@ -577,18 +646,13 @@ export function useLiveTvAndSportsCatalog({
           ch.id === 'mplus-estrenos' ||
           ch.id === 'mplus-accion' ||
           ch.id === 'mplus-series';
-        const isAiringCinema =
-          epgHaystack.length > 0 &&
-          /cine|pel[ií]cula|serie|thriller|drama|comedia|acci[oó]n|ficci[oó]n|temporada|episodio|cap[ií]tulo/i.test(
-            epgHaystack
-          );
-        if (!isCinemaChannel && !isAiringCinema) continue;
+        if (!isCinemaChannel && !epgMeta?.isAiringCinema) continue;
       }
 
       if (normQuery) {
         const matchesMeta = normFullKey.includes(normQuery);
         const matchesEpg =
-          !matchesMeta && epgHaystack.length > 0 && normalizeForSearch(epgHaystack).includes(normQuery);
+          !matchesMeta && Boolean(epgMeta && epgMeta.normHaystack.includes(normQuery));
         if (!matchesMeta && !matchesEpg) continue;
       }
 
@@ -612,7 +676,7 @@ export function useLiveTvAndSportsCatalog({
     adrarCountryFilter,
     tdtCategory,
     needsEpgForFilter,
-    getChannelLiveEpg,
+    indexedEpgSearchByChannelId,
     epgFilter,
     trimmedTdtSearch,
     lang,

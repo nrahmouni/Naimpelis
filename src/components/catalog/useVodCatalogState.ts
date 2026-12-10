@@ -307,145 +307,148 @@ export function useVodCatalogState({
         sourceTag: p.providerName || 'VIP',
       }));
 
-    Promise.all([
-      safeFetchJson<{ movies?: CatalogMovie[]; items?: CatalogMovie[] }>(movieEndpoint, {
-        signal: controller.signal,
-      })
-        .then((r) => r.data || ({ movies: [] } as { movies?: CatalogMovie[]; items?: CatalogMovie[] }))
-        .catch(() => ({ movies: [] } as { movies?: CatalogMovie[]; items?: CatalogMovie[] })),
-      safeFetchJson<{
-        items?: Array<{
-          id?: string;
-          tmdbId?: number;
-          title?: string;
-          mediaType?: string;
-          poster?: string;
-          backdrop?: string;
-          year?: string;
-          rating?: string;
-          overview?: string;
-        }>;
-      }>(`/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`, {
-        signal: controller.signal,
-      })
-        .then((r) => r.data || { items: [] })
-        .catch(() => ({ items: [] })),
-      safeFetchJson<{
-        items?: Array<{
-          id?: string;
-          name?: string;
-          poster?: string;
-          providerName?: string;
-          categoryName?: string;
-          playbackUrl?: string;
-        }>;
-      }>(
-        `/api/providers/browse?scope=all&tab=movies&limit=12&q=${encodeURIComponent(
-          debouncedHomeQuery
-        )}`,
-        { signal: controller.signal }
-      )
-        .then((r) => r.data || { items: [] })
-        .catch(() => ({ items: [] })),
-    ])
-      .then(([mData, cbData, provData]) => {
-        if (!active) return;
-        const primaryRaw: CatalogMovie[] = Array.isArray(mData?.movies)
-          ? mData.movies
-          : Array.isArray(mData?.items)
-          ? mData.items
-          : [];
-        const extraRaw = [
-          ...mapClipboxHits(Array.isArray(cbData?.items) ? cbData.items : [], 'movie'),
-          ...mapProviderHits(Array.isArray(provData?.items) ? provData.items : [], 'movie'),
-        ];
-        setHomeMovieResults(
-          mergeAndRankCatalogResults(primaryRaw, extraRaw, debouncedHomeQuery, {
-            limit: 18,
-            prefer4k: movieSort === '4k',
-            minLocalScore: 20,
-          })
-        );
-      })
-      .catch(() => {
-        if (active && !controller.signal.aborted) setHomeMovieResults([]);
-      })
-      .finally(() => {
-        if (active) setLoadingHomeMovies(false);
-      });
-
     const apiSeriesLang =
       !effectiveCineCastellano && (seriesLangMode === 'EN' || seriesLangMode === 'VOSE')
         ? 'en'
         : 'es';
-    Promise.all([
-      safeFetchJson<{ series?: CatalogMovie[]; items?: CatalogMovie[] }>(
-        `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
-          seriesSort
-        )}&page=1&lang=${apiSeriesLang}&query=${encodeURIComponent(debouncedHomeQuery)}`,
-        { signal: controller.signal }
-      )
-        .then((r) => r.data || ({ series: [] } as { series?: CatalogMovie[]; items?: CatalogMovie[] }))
-        .catch(() => ({ series: [] } as { series?: CatalogMovie[]; items?: CatalogMovie[] })),
-      safeFetchJson<{
-        items?: Array<{
-          id?: string;
-          tmdbId?: number;
-          title?: string;
-          mediaType?: string;
-          poster?: string;
-          backdrop?: string;
-          year?: string;
-          rating?: string;
-          overview?: string;
-        }>;
-      }>(`/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`, {
-        signal: controller.signal,
-      })
-        .then((r) => r.data || { items: [] })
-        .catch(() => ({ items: [] })),
-      safeFetchJson<{
-        items?: Array<{
-          id?: string;
-          name?: string;
-          cover?: string;
-          providerName?: string;
-          categoryName?: string;
-        }>;
-      }>(
-        `/api/providers/browse?scope=all&tab=series&limit=12&q=${encodeURIComponent(
-          debouncedHomeQuery
-        )}`,
-        { signal: controller.signal }
-      )
-        .then((r) => r.data || { items: [] })
-        .catch(() => ({ items: [] })),
-    ])
-      .then(([sData, cbData, provData]) => {
+
+    let primaryMovieHits: CatalogMovie[] = [];
+    let primarySeriesHits: CatalogMovie[] = [];
+    let clipboxRawItems: Array<{
+      id?: string;
+      tmdbId?: number;
+      title?: string;
+      mediaType?: string;
+      poster?: string;
+      backdrop?: string;
+      year?: string;
+      rating?: string;
+      overview?: string;
+    }> = [];
+    let providerMovieHits: Array<{
+      id?: string;
+      name?: string;
+      poster?: string;
+      providerName?: string;
+      categoryName?: string;
+      playbackUrl?: string;
+    }> = [];
+    let providerSeriesHits: Array<{
+      id?: string;
+      name?: string;
+      cover?: string;
+      providerName?: string;
+      categoryName?: string;
+    }> = [];
+
+    const emitMovies = (markDone = false) => {
+      if (!active) return;
+      const extraRaw = [
+        ...mapClipboxHits(clipboxRawItems, 'movie'),
+        ...mapProviderHits(providerMovieHits, 'movie'),
+      ];
+      const merged = mergeAndRankCatalogResults(primaryMovieHits, extraRaw, debouncedHomeQuery, {
+        limit: 18,
+        prefer4k: movieSort === '4k',
+        minLocalScore: 20,
+      });
+      if (merged.length > 0 || markDone) {
+        setHomeMovieResults(merged);
+      }
+      if (merged.length > 0 || markDone) {
+        setLoadingHomeMovies(false);
+      }
+    };
+
+    const emitSeries = (markDone = false) => {
+      if (!active) return;
+      const extraRaw = [
+        ...mapClipboxHits(clipboxRawItems, 'tv'),
+        ...mapProviderHits(providerSeriesHits, 'tv'),
+      ];
+      const merged = mergeAndRankCatalogResults(primarySeriesHits, extraRaw, debouncedHomeQuery, {
+        limit: 18,
+        prefer4k: seriesSort === '4k',
+        minLocalScore: 20,
+      });
+      if (merged.length > 0 || markDone) {
+        setHomeSeriesResults(merged);
+      }
+      if (merged.length > 0 || markDone) {
+        setLoadingHomeSeries(false);
+      }
+    };
+
+    const moviePrimaryPromise = safeFetchJson<{ movies?: CatalogMovie[]; items?: CatalogMovie[] }>(
+      movieEndpoint,
+      { signal: controller.signal }
+    )
+      .then((r) => {
         if (!active) return;
-        const primaryRaw: CatalogMovie[] = Array.isArray(sData?.series)
+        const mData = r.data;
+        primaryMovieHits = Array.isArray(mData?.movies)
+          ? mData.movies
+          : Array.isArray(mData?.items)
+          ? mData.items
+          : [];
+        emitMovies(false);
+      })
+      .catch(() => undefined);
+
+    const seriesPrimaryPromise = safeFetchJson<{ series?: CatalogMovie[]; items?: CatalogMovie[] }>(
+      `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
+        seriesSort
+      )}&page=1&lang=${apiSeriesLang}&query=${encodeURIComponent(debouncedHomeQuery)}`,
+      { signal: controller.signal }
+    )
+      .then((r) => {
+        if (!active) return;
+        const sData = r.data;
+        primarySeriesHits = Array.isArray(sData?.series)
           ? sData.series
           : Array.isArray(sData?.items)
           ? sData.items
           : [];
-        const extraRaw = [
-          ...mapClipboxHits(Array.isArray(cbData?.items) ? cbData.items : [], 'tv'),
-          ...mapProviderHits(Array.isArray(provData?.items) ? provData.items : [], 'tv'),
-        ];
-        setHomeSeriesResults(
-          mergeAndRankCatalogResults(primaryRaw, extraRaw, debouncedHomeQuery, {
-            limit: 18,
-            prefer4k: seriesSort === '4k',
-            minLocalScore: 20,
-          })
-        );
+        emitSeries(false);
       })
-      .catch(() => {
-        if (active && !controller.signal.aborted) setHomeSeriesResults([]);
+      .catch(() => undefined);
+
+    const sharedProvidersPromise = safeFetchJson<{
+      movies?: typeof providerMovieHits;
+      series?: typeof providerSeriesHits;
+    }>(`/api/providers/search?q=${encodeURIComponent(debouncedHomeQuery)}&limit=14`, {
+      signal: controller.signal,
+    })
+      .then((r) => {
+        if (!active) return;
+        providerMovieHits = Array.isArray(r.data?.movies) ? r.data.movies : [];
+        providerSeriesHits = Array.isArray(r.data?.series) ? r.data.series : [];
+        if (providerMovieHits.length > 0) emitMovies(false);
+        if (providerSeriesHits.length > 0) emitSeries(false);
       })
-      .finally(() => {
-        if (active) setLoadingHomeSeries(false);
-      });
+      .catch(() => undefined);
+
+    const sharedClipboxPromise = safeFetchJson<{ items?: typeof clipboxRawItems }>(
+      `/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`,
+      { signal: controller.signal }
+    )
+      .then((r) => {
+        if (!active) return;
+        clipboxRawItems = Array.isArray(r.data?.items) ? r.data.items : [];
+        if (clipboxRawItems.length > 0) {
+          emitMovies(false);
+          emitSeries(false);
+        }
+      })
+      .catch(() => undefined);
+
+    Promise.all([moviePrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+      emitMovies(true);
+    });
+
+    Promise.all([seriesPrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+      emitSeries(true);
+    });
 
     return () => {
       active = false;

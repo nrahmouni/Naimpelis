@@ -94,7 +94,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           hasMore: false,
         })),
         new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 2400 : 3200)
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 950 : 2800)
         ),
       ]);
     };
@@ -107,7 +107,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           hasMore: false,
         })),
         new Promise<{ movies: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ movies: [], hasMore: false }), query ? 1900 : 2800)
+          setTimeout(() => resolve({ movies: [], hasMore: false }), query ? 950 : 2400)
         ),
       ]);
 
@@ -203,13 +203,17 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         0
       );
       const topMovieHasMovidy = Boolean(combinedMovies[0]?.movidyUrl);
-      const fallbackHits =
-        topExistingScore < 240 || !topMovieHasMovidy
-          ? await Promise.race([
-              liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []),
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3200)),
-            ])
-          : [];
+      const shouldBlockOnLiveFallback =
+        combinedMovies.length === 0 || (topExistingScore < 130 && indexedHits.length === 0);
+      if (!shouldBlockOnLiveFallback && (topExistingScore < 240 || !topMovieHasMovidy)) {
+        void liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []);
+      }
+      const fallbackHits = shouldBlockOnLiveFallback
+        ? await Promise.race([
+            liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1200)),
+          ])
+        : [];
 
       for (const extra of [...indexedHits, ...fallbackHits]) {
         if (extra.tmdbId) {

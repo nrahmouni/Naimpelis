@@ -182,18 +182,25 @@ async function resolveSeriesMetroEpisodeForMirror(
     if (hit) return hit;
   }
 
-  // Test direct episode URLs for ALL title hints concurrently (e.g., "Nocturno" -> "nocturno" misses ep 7, "The Pitt" -> "the-pitt" hits immediately!)
+  // Test direct episode URLs for ALL title hints concurrently, resolving as soon as the first valid episode page responds
   const directSlugs = Array.from(
     new Set(titleHints.map((t) => toKebabSlug(t)).filter((s) => s.length >= 2))
-  ).slice(0, 4);
+  ).slice(0, 3);
 
-  const directHits = await Promise.all(
-    directSlugs.map((slug) => fetchSeriesMetroEpisodePage(origin, slug, season, episode))
-  );
-  const directMatch = directHits.find(Boolean) || null;
-  if (directMatch) {
-    seriesMetroSlugCache.set(slugCacheKey, directMatch.slug);
-    return directMatch;
+  try {
+    const directMatch = await Promise.any(
+      directSlugs.map(async (slug) => {
+        const res = await fetchSeriesMetroEpisodePage(origin, slug, season, episode);
+        if (!res) throw new Error('miss');
+        return res;
+      })
+    );
+    if (directMatch) {
+      seriesMetroSlugCache.set(slugCacheKey, directMatch.slug);
+      return directMatch;
+    }
+  } catch {
+    // None of the direct slugs hit; fall through to search
   }
 
   // Fallback: parallel search across top title hints and probe unique /serie/ slugs for this exact episode

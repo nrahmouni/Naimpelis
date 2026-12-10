@@ -100,6 +100,8 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
 
     const sultVo = DEFAULT_PROVIDERS.find((p) => p.id === 'sult-vo')!;
     expect(sultVo.accounts.map((a) => a.username)).toEqual([
+      '3178886199166690',
+      '3143047387607546',
       '4426530274896970',
     ]);
     expect(sultVo.accounts.some((a) => a.username === '4453758394245202')).toBe(false);

@@ -158,9 +158,13 @@ const footballBoardByTzDateCache = new Map<
 >();
 
 onWarmCatalogUpdated(() => {
-  footballBoardByTzDateCache.clear();
+  for (const [key, entry] of footballBoardByTzDateCache.entries()) {
+    footballBoardByTzDateCache.set(key, {
+      ...entry,
+      ts: Math.min(entry.ts, Date.now() - 25 * 1000),
+    });
+  }
   championsHubCache.clear();
-  cachedFootballBoard = null;
   cachedSportsSchedule = null;
 });
 
@@ -213,7 +217,7 @@ export async function getFootballBoardMatches(opts?: {
     }
   }
 
-  const staleWindowMs = isToday ? 10 * 60 * 1000 : 15 * 60 * 1000;
+  const staleWindowMs = isToday ? 6 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
   const localizeAndPrioritizeBoard = (matches: any[]) =>
     matches.map((m) => {
       const hasValidKickoff = Number(m.kickoffMs || 0) > 0;
@@ -257,9 +261,9 @@ export async function getFootballBoardMatches(opts?: {
   const cachedEntry = footballBoardByTzDateCache.get(flightKey);
   const cacheUnderWarmed =
     cachedEntry && (cachedEntry.warmCount || 0) < Math.min(4, currentWarmLiveCount);
-  if (!opts?.forceRefresh && cachedEntry && cachedEntry.dateKey === dateKey && !cacheUnderWarmed) {
+  if (!opts?.forceRefresh && cachedEntry && cachedEntry.dateKey === dateKey) {
     const ageMs = Date.now() - cachedEntry.ts;
-    if (ageMs < cacheTtlMs) {
+    if (!cacheUnderWarmed && ageMs < cacheTtlMs) {
       return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
     }
     if (ageMs < staleWindowMs && cachedEntry.matches.length > 0) {
@@ -320,6 +324,10 @@ async function fetchAndCacheFootballBoard(opts: {
         ? [dateKey]
         : [shiftDateKey(dateKey, -1), dateKey, shiftDateKey(dateKey, 1)];
 
+      const hasWarmLiveAlready = getAllWarmProviderCatalogs().some(
+        (c) => c.liveStreams.length > 0
+      );
+
       const [
         liveFeeds,
         fotmobMatches,
@@ -335,24 +343,24 @@ async function fetchAndCacheFootballBoard(opts: {
           ? Promise.race([
               fetchLiveSportsAgendaFeeds(),
               new Promise<{ rojaMatches: any[]; streamXhdFootball: any[] }>((resolve) =>
-                setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 3200)
+                setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 2200)
               ),
             ])
           : Promise.resolve({ rojaMatches: [], streamXhdFootball: [] }),
         Promise.race([
           fetchFotmobDayIndex(dateKey).catch(() => []),
-          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2800)),
+          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2000)),
         ]),
         isToday
           ? Promise.race([
               fetchFotmobDayIndex(shiftDateKey(dateKey, -1)).catch(() => []),
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2400)),
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1800)),
             ])
           : Promise.resolve([] as any[]),
         isToday
           ? Promise.race([
               fetchLiveScoreLiveIndex().catch(() => []),
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2800)),
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2000)),
             ])
           : Promise.resolve([] as any[]),
         isToday
@@ -363,15 +371,17 @@ async function fetchAndCacheFootballBoard(opts: {
               ])
                 .then(([todayList, prevList]) => [...todayList, ...prevList])
                 .catch(() => []),
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3000)),
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2200)),
             ])
           : Promise.resolve([] as any[]),
-        ensureEpgScheduleReady(2200),
-        waitForWarmLiveCatalogs(2600).catch(() => []),
+        ensureEpgScheduleReady(350),
+        hasWarmLiveAlready
+          ? Promise.resolve([])
+          : waitForWarmLiveCatalogs(350).catch(() => []),
         isToday && !process.env.VITEST
           ? Promise.race([
               fetchFutbolVivoCatalog().catch(() => null),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 1600)),
             ])
           : Promise.resolve(null),
         ...SOCCER_BOARD_LEAGUES.flatMap((league) =>

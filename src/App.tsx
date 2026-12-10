@@ -75,21 +75,15 @@ export function App() {
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
   useEffect(() => {
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(() => ensureXtreamCatalogSyncStarted(false), {
-        timeout: 1200,
-      });
-      return () => win.cancelIdleCallback?.(idleId);
+    if (activeWorld === 'server') {
+      ensureXtreamCatalogSyncStarted(false);
+      return;
     }
     const timer = window.setTimeout(() => {
       ensureXtreamCatalogSyncStarted(false);
-    }, 600);
+    }, 12_000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [activeWorld]);
 
   const activeClipboxTab = resolveActiveClipboxTab({
     activeWorld,
