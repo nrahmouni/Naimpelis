@@ -23,14 +23,6 @@ export const TDT_BEIN_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
         sourceUrl: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
         resolverType: 'tdt_hls',
       },
-      {
-        id: 'beines-2',
-        label: 'Señal 2 beIN SPORTS XTRA HD',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: 'https://bein-xtra-bein.amagi.tv/playlist.m3u8',
-        resolverType: 'tdt_hls',
-      },
     ],
   },
   {
@@ -49,7 +41,15 @@ export const TDT_BEIN_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
         label: 'Señal Directa beIN XTRA 1080p',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: 'https://bein-xtra-bein.amagi.tv/playlist.m3u8',
+        sourceUrl: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'beinxtra-2',
+        label: 'Señal 2 beIN SPORTS LaLiga HD · Belix',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/shark-pro/769033.m3u8',
         resolverType: 'tdt_hls',
       },
     ],
@@ -71,14 +71,6 @@ export const TDT_BEIN_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'EN',
         quality: 'HD',
         sourceUrl: 'https://tvsen6.aynaott.com/beinsports/index.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
-        id: 'beinusa-2',
-        label: 'Señal 2 beIN SPORTS XTRA HD',
-        lang: 'EN',
-        quality: '1080p',
-        sourceUrl: 'https://bein-xtra-bein.amagi.tv/playlist.m3u8',
         resolverType: 'tdt_hls',
       },
     ],
@@ -183,10 +175,10 @@ export const TDT_BEIN_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     channels: [
       {
         id: 'bein4-1',
-        label: 'Señal beIN SPORTS 4 FHD · Ultra VIP',
+        label: 'Señal beIN SPORTS 4 FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/providers/live/ultra-vip/646401.m3u8',
+        sourceUrl: '/api/providers/live/shark-pro/769033.m3u8',
         resolverType: 'tdt_hls',
       },
     ],
@@ -204,10 +196,10 @@ export const TDT_BEIN_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     channels: [
       {
         id: 'bein5-1',
-        label: 'Señal beIN SPORTS 5 FHD · Ultra VIP',
+        label: 'Señal beIN SPORTS 5 FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/providers/live/ultra-vip/646404.m3u8',
+        sourceUrl: '/api/providers/live/shark-pro/769035.m3u8',
         resolverType: 'tdt_hls',
       },
     ],
@@ -225,10 +217,10 @@ export const TDT_BEIN_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     channels: [
       {
         id: 'bein6-1',
-        label: 'Señal beIN SPORTS 6 FHD · Ultra VIP',
+        label: 'Señal beIN SPORTS 6 FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/providers/live/ultra-vip/646406.m3u8',
+        sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
         resolverType: 'tdt_hls',
       },
     ],
@@ -246,10 +238,10 @@ export const TDT_BEIN_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     channels: [
       {
         id: 'bein7-1',
-        label: 'Señal beIN SPORTS 7 FHD · Ultra VIP',
+        label: 'Señal beIN SPORTS 7 FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/providers/live/ultra-vip/646408.m3u8',
+        sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
         resolverType: 'tdt_hls',
       },
     ],

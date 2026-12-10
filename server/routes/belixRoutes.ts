@@ -157,6 +157,8 @@ export function registerBelixRoutes(
         channelHealthMonitor.recordPlaybackFeedback(trackKey, {
           failed: true,
           startupMs: Math.max(1, Date.now() - startedAt),
+          reason: 'belix_manifest_unavailable',
+          statusCode: 424,
         });
       }
       return res.status(424).send('Belix live stream unavailable');

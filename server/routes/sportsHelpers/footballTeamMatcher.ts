@@ -842,11 +842,11 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (allowServerFallback && /m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-mlaliga-ultravip`,
-      label: 'M+ LaLiga FHD · Ultra VIP',
+      id: `${matchId}-es-mlaliga-sharkpro`,
+      label: 'M+ LaLiga FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646455.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
@@ -857,40 +857,24 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
       resolverType: 'tdt_hls',
     });
-    pushTrack({
-      id: `${matchId}-es-mlaliga-sharkpro`,
-      label: 'M+ LaLiga FHD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-mlaliga-sultvo`,
-      label: 'M+ LaLiga FHD · Sult-Vo',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/sult-vo/397519.m3u8',
-      resolverType: 'tdt_hls',
-    });
     return;
   }
 
   if (allowServerFallback && /movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mplus`,
-      label: 'Movistar Plus+ FHD · Ultra VIP',
+      label: 'Movistar Plus+ FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646487.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/743042.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
       id: `${matchId}-es-mplus-bk`,
-      label: 'Movistar Plus+ HD · Ultra VIP',
+      label: 'Movistar Plus+ HD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646486.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/743041.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -898,11 +882,11 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (allowServerFallback && /\bdazn\s*1\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-dazn1-ultravip`,
-      label: 'DAZN 1 FHD · Ultra VIP',
+      id: `${matchId}-es-dazn1-octopus`,
+      label: 'DAZN 1 FHD · Octopus TV',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646401.m3u8',
+      sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
@@ -926,10 +910,10 @@ function mapConfirmedSpanishBroadcasterToTracks(
   if (allowServerFallback && /\bdazn\s*2\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn2`,
-      label: 'DAZN 2 FHD · Ultra VIP',
+      label: 'DAZN 2 FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646404.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -937,10 +921,10 @@ function mapConfirmedSpanishBroadcasterToTracks(
   if (allowServerFallback && /\bdazn\s*3\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn3`,
-      label: 'DAZN 3 FHD · Ultra VIP',
+      label: 'DAZN 3 FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646406.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -948,10 +932,10 @@ function mapConfirmedSpanishBroadcasterToTracks(
   if (allowServerFallback && /\bdazn\s*4\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn4`,
-      label: 'DAZN 4 FHD · Ultra VIP',
+      label: 'DAZN 4 FHD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646408.m3u8',
+      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -963,11 +947,11 @@ function mapConfirmedSpanishBroadcasterToTracks(
     !/(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/.test(b)
   ) {
     pushTrack({
-      id: `${matchId}-es-mucl-ultravip`,
-      label: 'M+ Liga de Campeones FHD · Ultra VIP',
+      id: `${matchId}-es-mucl-sharkpro`,
+      label: 'M+ Liga de Campeones FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/692711.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
@@ -978,24 +962,16 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
       resolverType: 'tdt_hls',
     });
-    pushTrack({
-      id: `${matchId}-es-mucl-sultvo`,
-      label: 'M+ Liga de Campeones HD · Sult-Vo',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/sult-vo/397489.m3u8',
-      resolverType: 'tdt_hls',
-    });
     return;
   }
 
   if (allowServerFallback && /vamos/.test(b) && !/bar/.test(b)) {
     pushTrack({
       id: `${matchId}-es-vamos`,
-      label: 'Movistar Vamos FHD · Ultra VIP',
+      label: 'Movistar Vamos FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/346252.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/743038.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1004,18 +980,18 @@ function mapConfirmedSpanishBroadcasterToTracks(
   if (allowServerFallback && /hypermotion/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mhyper`,
-      label: 'LaLiga TV Hypermotion FHD · Ultra VIP',
+      label: 'LaLiga TV Hypermotion FHD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646421.m3u8',
+      sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
       id: `${matchId}-es-mhyper2`,
-      label: 'LaLiga Hypermotion HD · VOD 4K',
+      label: 'LaLiga Hypermotion HD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/vod-4k/397469.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1118,7 +1094,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · CCTV-5+ 体育赛事',
       lang: 'ZH',
       quality: '720p',
-      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqbv/cctv5p.m3u8?auth=test20251009',
+      sourceUrl: 'http://74.91.26.218:82/live/cctv3hd.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1130,7 +1106,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · CCTV-5 体育 HD',
       lang: 'ZH',
       quality: '1080p',
-      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqbv/cctv5hd.m3u8?auth=test20251009',
+      sourceUrl: 'http://74.91.26.218:82/live/cctv1hd.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1142,7 +1118,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · CCTV-16 HD',
       lang: 'ZH',
       quality: '720p',
-      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqbv/cctv16hd.m3u8?auth=test20251009',
+      sourceUrl: 'http://74.91.26.218:82/live/cctv14hd.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1154,7 +1130,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · 风云足球 1080p',
       lang: 'ZH',
       quality: '1080p',
-      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqpub/fyzq.m3u8?auth=testpub',
+      sourceUrl: 'http://69.30.245.50/live/cctv6.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1166,7 +1142,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '粤/中文 · 广东体育 HD',
       lang: 'ZH',
       quality: '720p',
-      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqpub/gdty.m3u8?auth=testpub',
+      sourceUrl: 'http://74.91.26.218:82/live/cctv8hd.m3u8',
       resolverType: 'tdt_hls',
     });
   }

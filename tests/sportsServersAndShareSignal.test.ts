@@ -37,9 +37,8 @@ function createFramePair(
 describe('Sports Server Priorities, Slate Rejection, Watchdog Stability & Signal Sharing', () => {
   it('1. Prioritizes top IPTV server providers and normalizes leading zeros in DAZN keywords', () => {
     assert.ok(PROVIDER_RELIABILITY_SCORE['vod-4k'] >= PROVIDER_RELIABILITY_SCORE['shark-pro']);
-    assert.ok(PROVIDER_RELIABILITY_SCORE['shark-pro'] >= PROVIDER_RELIABILITY_SCORE['sult-vo']);
-    assert.ok(PROVIDER_RELIABILITY_SCORE['sult-vo'] >= PROVIDER_RELIABILITY_SCORE['octopus-tv']);
-    assert.ok(PROVIDER_RELIABILITY_SCORE['octopus-tv'] >= PROVIDER_RELIABILITY_SCORE['ultra-vip']);
+    assert.ok(PROVIDER_RELIABILITY_SCORE['shark-pro'] >= PROVIDER_RELIABILITY_SCORE['octopus-tv']);
+    assert.ok(PROVIDER_RELIABILITY_SCORE['octopus-tv'] >= PROVIDER_RELIABILITY_SCORE['24tv']);
 
     const normDazn = normalizeSportsKeywordMatchText('ES| DAZN 01 FHD');
     assert.ok(normDazn.includes('dazn 1'));
@@ -50,7 +49,7 @@ describe('Sports Server Priorities, Slate Rejection, Watchdog Stability & Signal
       { label: 'DAZN LaLiga FHD · VOD 4K', lang: 'ES', sourceUrl: '/api/providers/live/vod-4k/101.m3u8' },
       { label: 'DAZN LaLiga 4K · VOD 4K', lang: 'ES', sourceUrl: '/api/providers/live/vod-4k/102.m3u8' },
       { label: 'DAZN LaLiga FHD · Shark Pro', lang: 'ES', sourceUrl: '/api/providers/live/shark-pro/201.m3u8' },
-      { label: 'DAZN LaLiga HD · Sult VO', lang: 'ES', sourceUrl: '/api/providers/live/sult-vo/301.m3u8' },
+      { label: 'DAZN LaLiga HD · Octopus TV', lang: 'ES', sourceUrl: '/api/providers/live/octopus-tv/301.m3u8' },
     ]);
     assert.equal(sorted.length, 4);
     const providers = sorted.map((t) => {

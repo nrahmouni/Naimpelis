@@ -222,10 +222,10 @@ export function resolveDomainHeaderProfile(
     host.includes('sharkpro.ink') ||
     host.includes('vod4k') ||
     host.includes('octopustv') ||
-    host.includes('ultra-vip') ||
-    host.includes('sult-vo') ||
-    host.includes('24tv') ||
-    host === '212.5.144.156'
+    host.includes('2m2h') ||
+    host.includes('dana4kpro') ||
+    host.includes('activecdns') ||
+    host.includes('24tv')
   ) {
     profileId = 'xtream-panel';
     defaultUa = DEFAULT_XTREAM_UA;

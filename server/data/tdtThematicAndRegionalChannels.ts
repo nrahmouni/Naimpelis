@@ -473,14 +473,6 @@ export const TDT_THEMATIC_AND_REGIONAL_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
-        id: '24h-ottera-ads',
-        label: 'Señal Alternativa Ottera FHD',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: 'https://stream.ads.ottera.tv/playlist.m3u8?network_id=15621',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: '24h-dvb-hd',
         label: 'Señal Directa TDT FHD 1080p',
         lang: 'ES',
@@ -515,14 +507,6 @@ export const TDT_THEMATIC_AND_REGIONAL_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'https://lge-lgtdp.otteravision.com/lge/lgtdp/lgtdp.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
-        id: 'tdp-ottera-ads',
-        label: 'Señal Alternativa HD (Teledeporte)',
-        lang: 'ES',
-        quality: '720p',
-        sourceUrl: 'https://stream.ads.ottera.tv/playlist.m3u8?network_id=15601',
         resolverType: 'tdt_hls',
       },
       {
@@ -597,14 +581,6 @@ export const TDT_THEMATIC_AND_REGIONAL_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'https://lge-lgla2.otteravision.com/lge/lgcla/lgcla.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
-        id: 'clan-ottera-ads',
-        label: 'Señal Alternativa HD (Clan)',
-        lang: 'ES',
-        quality: '720p',
-        sourceUrl: 'https://stream.ads.ottera.tv/playlist.m3u8?network_id=15620',
         resolverType: 'tdt_hls',
       },
       {

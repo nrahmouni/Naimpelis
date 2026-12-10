@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-test('iptv route promotes Shark Pro 720p for Antena 3 and Ultra VIP 4K UHD for laSexta on standard clients', () => {
+test('iptv route promotes Shark Pro 720p for Antena 3 and 4K UHD for laSexta on standard clients', () => {
   const iptvSrc = fs.readFileSync(path.join(process.cwd(), 'server/routes/iptv.ts'), 'utf8');
   assert.ok(iptvSrc.includes("if (channelId === 'tdt-antena3')"));
   assert.ok(iptvSrc.includes('shark-pro'));
   assert.ok(iptvSrc.includes("if (channelId === 'tdt-lasexta')"));
-  assert.ok(iptvSrc.includes('ultra-vip'));
+  assert.ok(iptvSrc.includes('vod-4k'));
   assert.ok(iptvSrc.includes("ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta')"));
 });
 

@@ -1097,15 +1097,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           const provId = decodeURIComponent(provTrackMatch[1]).toLowerCase();
           if (isProviderCircuitOpen(provId) || isProviderCircuitOpen(`${provId}:live`)) {
             p += 3000;
-          } else if (provId === 'ultra-vip') {
-            p += 80;
           }
         }
         if (isTvClient) {
-          if (
-            /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl) ||
-            /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
-          ) {
+          if (/\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl)) {
             p += 50;
           }
         }
@@ -1114,7 +1109,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
       scoredWorking.sort((a, b) => a.penalty - b.penalty || a.entry.origIdx - b.entry.origIdx);
 
       // Interleave warm IPTV server providers round-robin within identical penalty tiers
-      // so Wave 1 tests diverse servers (e.g. vod-4k, shark-pro, sult-vo, octopus-tv) immediately.
+      // so Wave 1 tests diverse servers (e.g. vod-4k, shark-pro, 24tv, octopus-tv) immediately.
       const workingList: typeof workingBase = [];
       let wCursor = 0;
       while (wCursor < scoredWorking.length) {
@@ -1234,7 +1229,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           audioCodec: sig.audioCodec,
           ...trackEpg,
         };
-        if (!sig.alive) {
+        if (!sig.alive && !wrapperTimedOut) {
           channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, {
             startupMs: sig.latencyMs,
             failed: true,
@@ -1375,14 +1370,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
       };
 
       const runBatchedPreplay = async () => {
-        await runWave(workingList.slice(0, 8));
+        await runWave(workingList.slice(0, 6));
         if (
-          workingList.length > 8 &&
+          workingList.length > 6 &&
           (aliveMatches.length === 0 || (!hasCleanHighDef(aliveMatches) && Date.now() - routeStartedAt < 4_200)) &&
           !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) &&
           Date.now() - routeStartedAt < 4_800
         ) {
-          await runWave(workingList.slice(8, 12));
+          await runWave(workingList.slice(6, 12));
         }
       };
 

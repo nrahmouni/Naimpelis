@@ -157,22 +157,20 @@ export function isExplicitPriorityChannelTrack(
   const lbl = `${tr.label || ''} ${tr.quality || ''}`;
   if (src === `/api/iptv/live/${channelId}.m3u8`) return false;
   if (channelId === 'tdt-la1') {
-    return /\/api\/providers\/live\/(?:shark-pro\/743037|octopus-tv\/743037|ultra-vip\/720072)/i.test(src);
+    return /\/api\/providers\/live\/(?:shark-pro\/743037|octopus-tv\/743037)/i.test(src);
   }
   if (channelId === 'tdt-antena3') {
     const isTopFhd =
-      (/\/api\/providers\/live\/(?:vod-4k\/397605|shark-pro\/743023|octopus-tv\/743023|sult-vo\/397605|ultra-vip\/274897)/i.test(
-        src
-      ) ||
-        /ultra\s*vip/i.test(lbl)) &&
+      /\/api\/providers\/live\/(?:vod-4k\/397605|shark-pro\/743023|octopus-tv\/743023)/i.test(src) &&
       !/646564/.test(src) &&
       /1080|fhd/i.test(`${lbl} ${tr.quality || ''}`);
     return isTopFhd;
   }
   if (channelId === 'tdt-lasexta') {
     if (options?.isTvClient) return false;
-    const isUltra = /ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\//i.test(src);
-    return isUltra && /\b(?:4k|uhd|2160)\b/i.test(lbl);
+    const isActivePortal =
+      /\/api\/providers\/live\/(?:vod-4k|shark-pro|octopus-tv)\//i.test(src);
+    return isActivePortal && /\b(?:4k|uhd|2160)\b/i.test(lbl);
   }
   return false;
 }
@@ -190,7 +188,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       if (src === `/api/iptv/live/${channelId}.m3u8`) return -60_000;
       const cleanQ = String(tr.quality || '').trim();
       const strippedLbl = String(tr.label || '')
-        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
+        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|24tv)\b/gi, ' ');
       const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
       const isBelix = src.startsWith('/api/belix/');
       if (isBelix && !belixActive) return -50_000;
@@ -209,9 +207,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         healthStatus === 'up'
           ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10)))
           : 0;
-      const isHevcTrack =
-        /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
-        /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+      const isHevcTrack = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`);
       if (
         healthStatus !== 'degraded' &&
         !providerCircuitTripped &&
@@ -234,21 +230,12 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         /streamxhd|footunder|rojadirectv|tilinhd/i.test(src);
       const trustBonus = !isScraper && (isProviderFeed || isNativeTdt) ? 5_000 : 0;
       if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + trustBonus + 150 + upBonus + degradedPenalty;
-      const isSultVo =
-        /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || '');
       const is24Tv =
         /\/api\/providers\/live\/24tv\//i.test(src) || /\b24tv\b/i.test(tr.label || '');
-      const isUltraVip = /\/api\/providers\/live\/ultra-vip\//i.test(src);
       const isFastPrimary =
         /\/api\/providers\/live\/(?:octopus-tv|vod-4k|shark-pro)\//i.test(src);
       const providerStabilityBonus = isFastPrimary
         ? 260
-        : isSultVo
-        ? 120
-        : isUltraVip
-        ? healthStatus === 'up'
-          ? 180
-          : -320
         : is24Tv
         ? -240
         : 0;
@@ -527,11 +514,21 @@ export function registerIptvAndTdtRoutes(
         payload,
       });
       if (!opts.searchQuery && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
-        void redisSetJson(`catalog:tdt:${opts.cacheKey}`, {
-          ts: Date.now(),
-          warmCount: warmProviderCount,
-          payload,
-        }, 300).catch(() => {});
+        setImmediate(() => {
+          try {
+            const snapshot = {
+              ts: Date.now(),
+              warmCount: warmProviderCount,
+              payload,
+            };
+            const bytes = Buffer.byteLength(JSON.stringify(snapshot), 'utf8');
+            if (bytes <= 512 * 1024) {
+              void redisSetJson(`catalog:tdt:${opts.cacheKey}`, snapshot, 300).catch(() => {});
+            }
+          } catch {
+            // ignore non-fatal Redis TDT cache error
+          }
+        });
       }
       return payload;
     })().finally(() => {

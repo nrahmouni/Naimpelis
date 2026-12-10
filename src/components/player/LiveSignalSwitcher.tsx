@@ -64,11 +64,7 @@ function getSignalHealthBadge(
   }
   const url = String(track.sourceUrl || '').toLowerCase();
   const rawLbl = String(track.label || '').toLowerCase();
-  const is50fps =
-    /50fps|60fps/i.test(rawLbl) ||
-    /\/ultra-vip\/(?:646401|646400|646399)\b/.test(url) ||
-    (resLabel === '1080p' && /ultra-vip/i.test(url));
-  const isSultVo = /\/sult-vo\//i.test(url) || /sult[\s-]*vo/i.test(rawLbl);
+  const is50fps = /50fps|60fps/i.test(rawLbl);
   const isVod4k = /\/vod-4k\//i.test(url) || /vod\s*4k/i.test(rawLbl);
 
   if (idx === 0) {
@@ -83,12 +79,6 @@ function getSignalHealthBadge(
     return {
       label: pickLang(lang, { es: '50 fps Fluido', ca: '50 fps Fluid', en: '50 fps Smooth' }),
       badgeClass: 'bg-[#9146FF]/20 border-[#A78BFA]/40 text-[#C4B5FD]',
-    };
-  }
-  if (isSultVo) {
-    return {
-      label: pickLang(lang, { es: '1 Conexión máx', ca: '1 Connexió màx', en: '1 Conn max' }),
-      badgeClass: 'bg-amber-500/15 border-amber-500/40 text-amber-300',
     };
   }
   if (isVod4k) {

@@ -61,11 +61,7 @@ export function extractTvTrackHostKey(rawUrl: string): string {
 
 export function isHevcOr4kTrackCandidate(track: Pick<TvRankableTrack, 'label' | 'quality' | 'sourceUrl'>): boolean {
   const text = `${track.label || ''} ${track.quality || ''}`;
-  const src = String(track.sourceUrl || '');
-  return (
-    /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(text) ||
-    /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
-  );
+  return /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(text);
 }
 
 export function readTvBadTrackMap(nowMs = Date.now(), storage: Storage | null = getSafeStorage()): Record<string, TvBadTrackEntry> {

@@ -867,7 +867,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
         expectedProgram: epgLabel,
         device: 'tv',
         platform: getTvChannelPlatformParam(),
-        tracks: preplayCandidates.slice(0, 6)
+        tracks: preplayCandidates.slice(0, 8)
       };
       xhrJson('POST', '/api/verify/preplay', bgPreplayReq, function (preErr, preData) {
         if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;

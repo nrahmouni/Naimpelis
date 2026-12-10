@@ -83,9 +83,15 @@ function extractNormalizedHost(targetOrHost: string): string {
   return clean.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase() || 'unknown';
 }
 
+export function isHostInteractiveActive(urlOrHost: string): boolean {
+  const host = extractNormalizedHost(urlOrHost);
+  const state = hostTrafficMap.get(host);
+  return state ? state.activeInteractive > 0 : false;
+}
+
 function getHostLimit(host: string): number {
   if (
-    /90\.163\.85\.113|212\.5\.144\.156|sharkpro|vod4k|octopustv|ultra-vip|sult-vo|24tv|xurvani/i.test(
+    /90\.163\.85\.113|sharkpro|vod4k|octopustv|2m2h|dana4kpro|activecdns|24tv|xurvani/i.test(
       host
     )
   ) {

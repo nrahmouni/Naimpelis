@@ -455,7 +455,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   kidsModeEnabled: false,
   kidsPin: '0000',
   ambientScreensaverEnabled: true,
-  liveDvrEnabled: false,
+  liveDvrEnabled: true,
   pinnedMatchIds: [],
   pendingDeepLinkStartSec: null,
   miniPlayerDismissed: false,

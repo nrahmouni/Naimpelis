@@ -46,7 +46,7 @@ describe('401/404 provider cleanup & signal quality ranking fixes', () => {
   it('ranks browser MSE-compatible H.264+AAC signals strictly ahead of HEVC/10-bit/E-AC3 signals', () => {
     const ranked = rankVerifiedSignals([
       {
-        id: 'ultra-vip-hevc-4k',
+        id: 'xtream-hevc-4k',
         langVerified: true,
         mseIncompatible: true,
         videoCodec: 'hevc',
@@ -70,7 +70,7 @@ describe('401/404 provider cleanup & signal quality ranking fixes', () => {
     ]);
 
     assert.equal(ranked[0].id, 'belix-h264-1080p');
-    assert.equal(ranked[1].id, 'ultra-vip-hevc-4k');
+    assert.equal(ranked[1].id, 'xtream-hevc-4k');
   });
 
   it('penalizes HEVC/RAW Xtream channels below clean H.264 channels during injection', () => {

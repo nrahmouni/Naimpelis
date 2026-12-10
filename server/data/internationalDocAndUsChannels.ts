@@ -16,16 +16,8 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
     description: 'Documentales emblemáticos de ciencia, exploración espacial, historia y naturaleza',
     channels: [
       {
-        id: 'doc-natgeo-us-primary',
-        label: 'Señal National Geographic US HD',
-        lang: 'EN',
-        quality: '1080p',
-        sourceUrl: 'http://212.5.144.156:8080/natgeo/index.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'doc-natgeo-hd-alt',
-        label: 'Señal Alternativa FHD',
+        label: 'Señal National Geographic FHD',
         lang: 'EN',
         quality: '1080p',
         sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/595705.m3u8',
@@ -116,14 +108,6 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
     description: 'Ingeniería, supervivencia, motor y ciencia en directo',
     channels: [
       {
-        id: 'doc-discovery-us-hd',
-        label: 'Señal Discovery Channel US HD',
-        lang: 'EN',
-        quality: '1080p',
-        sourceUrl: 'http://212.5.144.156:8080/discovery/index.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'doc-discovery-it-hd',
         label: 'Señal Discovery Italia CMAF HD',
         lang: 'IT',
@@ -193,27 +177,6 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
         lang: 'EN',
         quality: '1080p',
         sourceUrl: 'https://jmp2.uk/plu-563a970aa1a1f7fe7c9daad7.m3u8',
-        resolverType: 'tdt_hls',
-      },
-    ],
-  },
-  {
-    id: 'doc-history',
-    dial: 349,
-    name: 'History Channel',
-    shortMark: 'HISTORY',
-    brandTone: '#B45309',
-    network: 'History',
-    category: 'documentales',
-    quality: '1080p HD',
-    description: 'Historia mundial, civilizaciones antiguas, arqueología y grandes enigmas',
-    channels: [
-      {
-        id: 'doc-history-1',
-        label: 'Señal History Channel US HD',
-        lang: 'EN',
-        quality: '1080p',
-        sourceUrl: 'http://212.5.144.156:8080/history/index.m3u8',
         resolverType: 'tdt_hls',
       },
     ],

@@ -158,7 +158,7 @@ https://relay.videm.buzz/seg?u=https%3A%2F%2Fcdn.test%2Fseg1.png&r=https%3A%2F%2
 
 describe('Chinese Football (中文) IPTV stream detection & channel definitions', () => {
   it('assigns okhttp/4.12.0 User-Agent to Chinese IPTV feeds and Chrome UA to generic HLS', () => {
-    const cnUrl = 'http://38.75.136.137:98/gslb/dsdqbv/cctv5hd.m3u8?auth=test20251009';
+    const cnUrl = 'http://74.91.26.218:82/live/cctv1hd.m3u8';
     const cnBfgd = 'http://120.76.248.139/live/bfgd/4200000249.m3u8';
     const genericUrl = 'https://rtvelivestream.rtve.es/rtvesec/la1/la1_main.m3u8';
 

@@ -17,8 +17,8 @@ describe('Microservice Gateway & Service Mesh', () => {
     expect(mapPathToServiceId('/api/catalog/discover')).toBe('catalog-discovery');
     expect(mapPathToServiceId('/api/extract/stream')).toBe('stream-extractor');
     expect(mapPathToServiceId('/api/hls-proxy')).toBe('stream-extractor');
-    expect(mapPathToServiceId('/api/providers/live/ultra-vip/736389.m3u8')).toBe('stream-extractor');
-    expect(mapPathToServiceId('/api/providers/vod/ultra-vip/123.mp4')).toBe('stream-extractor');
+    expect(mapPathToServiceId('/api/providers/live/shark-pro/736389.m3u8')).toBe('stream-extractor');
+    expect(mapPathToServiceId('/api/providers/vod/shark-pro/123.mp4')).toBe('stream-extractor');
     expect(mapPathToServiceId('/api/dvb-live/abc/index.m3u8')).toBe('stream-extractor');
     expect(mapPathToServiceId('/api/providers/browse')).toBe('live-media-epg');
     expect(mapPathToServiceId('/api/epg/now')).toBe('live-media-epg');
@@ -69,8 +69,8 @@ describe('Microservice Gateway & Service Mesh', () => {
 
       const req = {
         headers: {},
-        originalUrl: '/api/providers/live/ultra-vip/736389.m3u8',
-        path: '/api/providers/live/ultra-vip/736389.m3u8',
+        originalUrl: '/api/providers/live/shark-pro/736389.m3u8',
+        path: '/api/providers/live/shark-pro/736389.m3u8',
       };
 
       let nextCalled = false;

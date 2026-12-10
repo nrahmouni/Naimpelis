@@ -19,6 +19,9 @@ const XTREAM_REDIS_TTL_SEC = 6 * 3600;
 const XTREAM_MAX_DIRECT_REDIS_BYTES = 900 * 1024;
 const XTREAM_REDIS_CHUNK_CHAR_SIZE = 700_000;
 
+const XTREAM_MAX_REDIS_B64_CHARS = 6 * 1024 * 1024;
+const yieldLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 interface RedisChunkedCatalogMeta {
   gzipBase64Chunks: number;
   syncedAt: number;
@@ -39,8 +42,13 @@ async function writeCatalogToRedisChunkedOrDirect(
   }
 
   try {
-    const gz = await gzipAsync(Buffer.from(serialized, 'utf8'), { level: 6 });
+    const gz = await gzipAsync(Buffer.from(serialized, 'utf8'), { level: 4 });
+    await yieldLoop();
     const b64 = gz.toString('base64');
+    if (b64.length > XTREAM_MAX_REDIS_B64_CHARS) {
+      // PG + /tmp disk cache handle multi-MB snapshots cleanly without saturating Redis chunks
+      return;
+    }
     if (b64.length <= XTREAM_REDIS_CHUNK_CHAR_SIZE) {
       await redisSetJson(
         `xtream:catalog:${catalog.providerId}:gz`,
@@ -61,6 +69,7 @@ async function writeCatalogToRedisChunkedOrDirect(
         slice,
         XTREAM_REDIS_TTL_SEC
       ).catch(() => {});
+      if (i % 3 === 2) await yieldLoop();
     }
     const meta: RedisChunkedCatalogMeta = {
       gzipBase64Chunks: chunkCount,
@@ -214,11 +223,11 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
           expiresAt: Math.min(now + syncTtlMs, Number(fromRedis.syncedAt || now) + syncTtlMs),
         });
         hydrated += 1;
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await yieldLoop();
         continue;
       }
 
-      // PostgreSQL 18 6h persistent catalog cache hydration
+      // PostgreSQL 18 6h persistent catalog cache hydration (no synchronous JSON.stringify/Redis repush)
       const fromPg = await loadProviderCatalogSnapshotFromPostgres<ProviderCatalogData>(
         provider.id,
         XTREAM_DISK_CACHE_MAX_AGE_MS
@@ -235,23 +244,20 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
           data: pgCatalog,
           expiresAt: Math.min(now + syncTtlMs, Number(pgCatalog.syncedAt || now) + syncTtlMs),
         });
-        void writeCatalogToRedisChunkedOrDirect(pgCatalog, JSON.stringify(pgCatalog)).catch(
-          () => {}
-        );
         hydrated += 1;
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await yieldLoop();
         continue;
       }
 
       if (!diskDirExists) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await yieldLoop();
         continue;
       }
 
       const filePath = path.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
       try {
         const rawText = await fs.promises.readFile(filePath, 'utf8');
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await yieldLoop();
         const raw = JSON.parse(rawText) as ProviderCatalogData;
         if (
           !raw ||
@@ -265,12 +271,11 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
           data: raw,
           expiresAt: Math.min(now + syncTtlMs, Number(raw.syncedAt || now) + syncTtlMs),
         });
-        void writeCatalogToRedisChunkedOrDirect(raw, rawText).catch(() => {});
         hydrated += 1;
       } catch {
         // ignore missing or corrupt cache file
       }
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await yieldLoop();
     }
   } catch {
     // ignore fs errors
@@ -278,14 +283,26 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
   return hydrated;
 }
 
-export function persistWarmProviderCatalogToDisk(catalog: ProviderCatalogData): void {
-  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return;
-  if (catalog.status !== 'ready') return;
-  setImmediate(() => {
-    void (async () => {
+const pendingPersistCatalogs = new Map<string, ProviderCatalogData>();
+const persistQueueOrder: string[] = [];
+let persistWorkerActive = false;
+
+async function drainPersistQueue(): Promise<void> {
+  if (persistWorkerActive) return;
+  persistWorkerActive = true;
+  try {
+    while (persistQueueOrder.length > 0) {
+      const nextId = persistQueueOrder.shift();
+      if (!nextId) continue;
+      const catalog = pendingPersistCatalogs.get(nextId);
+      pendingPersistCatalogs.delete(nextId);
+      if (!catalog || catalog.status !== 'ready') continue;
       try {
+        await yieldLoop();
         const serialized = JSON.stringify(catalog);
+        await yieldLoop();
         await writeCatalogToRedisChunkedOrDirect(catalog, serialized);
+        await yieldLoop();
         await saveProviderCatalogSnapshotToPostgres({
           providerId: catalog.providerId,
           syncedAt: catalog.syncedAt,
@@ -298,6 +315,7 @@ export function persistWarmProviderCatalogToDisk(catalog: ProviderCatalogData): 
           },
           payload: catalog as unknown as Record<string, unknown>,
         }).catch(() => false);
+        await yieldLoop();
         await fs.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
         const targetPath = path.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
         const tmpPath = `${targetPath}.${process.pid}.tmp`;
@@ -306,6 +324,21 @@ export function persistWarmProviderCatalogToDisk(catalog: ProviderCatalogData): 
       } catch {
         // non-fatal disk/redis/pg persistence
       }
-    })();
+      await yieldLoop();
+    }
+  } finally {
+    persistWorkerActive = false;
+  }
+}
+
+export function persistWarmProviderCatalogToDisk(catalog: ProviderCatalogData): void {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return;
+  if (catalog.status !== 'ready') return;
+  if (!pendingPersistCatalogs.has(catalog.providerId)) {
+    persistQueueOrder.push(catalog.providerId);
+  }
+  pendingPersistCatalogs.set(catalog.providerId, catalog);
+  setImmediate(() => {
+    void drainPersistQueue();
   });
 }

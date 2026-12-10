@@ -158,7 +158,7 @@ test('matchPrioritySpanishChannelKey & inferProviderTrackLang reject foreign lea
   }
 });
 
-test('scorePriorityLiveTrack prefers low-latency ES H.264 FHD on reliable portals over ultra-vip or HEVC', () => {
+test('scorePriorityLiveTrack prefers low-latency ES H.264 FHD on reliable portals over HEVC or lower-tier portals', () => {
   const octopusFhd = scorePriorityLiveTrack({
     name: 'ES| ANTENA 3 FHD',
     categoryName: 'ESPAÑA',
@@ -177,12 +177,12 @@ test('scorePriorityLiveTrack prefers low-latency ES H.264 FHD on reliable portal
     freeSlots: 1,
     latencyMs: 120,
   });
-  const ultraVip4k = scorePriorityLiveTrack({
+  const activeCdns4k = scorePriorityLiveTrack({
     name: 'ES| ANTENA 3 4K',
     categoryName: 'ESPAÑA',
     langTag: 'ES',
     qualityLabel: '4K UHD',
-    providerScore: getProviderReliabilityScore('ultra-vip'),
+    providerScore: getProviderReliabilityScore('active-cdns'),
     freeSlots: 1,
     latencyMs: 120,
   });
@@ -196,8 +196,8 @@ test('scorePriorityLiveTrack prefers low-latency ES H.264 FHD on reliable portal
     latencyMs: 1200,
   });
   assert.ok(sharkFhd > octopusFhd);
-  assert.ok(octopusFhd > ultraVip4k);
-  assert.ok(ultraVip4k > slowHevc);
+  assert.ok(octopusFhd > activeCdns4k);
+  assert.ok(activeCdns4k > slowHevc);
 });
 
 test('parseVodLanguageAndQuality extracts clean badges for VOD cards', () => {

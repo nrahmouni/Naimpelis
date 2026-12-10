@@ -363,7 +363,8 @@ export function analyzeVisualFramePair(
     lateralDarkRatio >= 0.45 &&
     darkOrCoolSlateRatio >= 0.40 &&
     warmChromaticRatio < 0.038 &&
-    pitchGreenRatio < 0.06;
+    pitchGreenRatio < 0.06 &&
+    (promoGreenRatio >= 0.0012 || vividGreenRatio >= 0.0015);
 
   if (
     isCenteredCardOrPhoneGraphic ||

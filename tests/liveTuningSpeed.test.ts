@@ -105,11 +105,11 @@ test('normalizeAsianChannelGroupingKey unifies Chinese sports variants cleanly',
 
 test('Chinese and mainland sports streams never route through Spain egress proxy', () => {
   assert.equal(
-    shouldRouteThroughSpainProxy('http://38.75.136.137:98/gslb/dsdqpub/fyzq.m3u8?auth=testpub'),
+    shouldRouteThroughSpainProxy('http://74.91.26.218:82/live/cctv1hd.m3u8'),
     false
   );
   assert.equal(
-    shouldRouteThroughSpainProxy('http://63.141.230.178:82/gslb/zbdq5.m3u8?id=fyzq'),
+    shouldRouteThroughSpainProxy('http://69.30.245.50/live/cctv6.m3u8'),
     false
   );
 });

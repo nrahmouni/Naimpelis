@@ -112,8 +112,9 @@ const BYPASS_PROXY_HOST_PATTERNS: RegExp[] = [
   /(?:^|\.)sharkpro\.ink$/i,
   /(?:^|\.)vod4k\.cc$/i,
   /(?:^|\.)octopustv\.xyz$/i,
-  /(?:^|\.)ultra-vip\.net$/i,
-  /(?:^|\.)sult-vo\.(?:xyz|com)$/i,
+  /(?:^|\.)2m2h\.im$/i,
+  /(?:^|\.)dana4kpro\.com$/i,
+  /(?:^|\.)activecdns\.net$/i,
   /(?:^|\.)24tv\.tn$/i,
   /(?:^|\.)fotmob\.com$/i,
   /(?:^|\.)espn\.com$/i,
@@ -130,8 +131,8 @@ const IPTV_AND_FOOTBALL_BYPASS_PATH_RE =
   /\/(?:player_api\.php|xmltv\.php|get\.php)\b|^\/(?:live|movie|series|hlsr|hls|play)\//i;
 
 const CHINA_BYPASS_PROXY_PATTERNS: RegExp[] = [
-  /^38\.75\.136\.137$/i,
-  /^63\.141\.230\.178$/i,
+  /^74\.91\.26\.218$/i,
+  /^69\.30\.245\.50$/i,
   /^120\.76\.248\.139$/i,
   /^153\.0\.171\.163$/i,
   /^223\.112\.114\.228$/i,

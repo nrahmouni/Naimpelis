@@ -20,6 +20,7 @@ import {
   resolveBelixManifestDetailedForSession,
   resolveBelixSubPlaylist,
 } from './belixProxyHelpers.ts';
+import { acquireHostTrafficSlot, isHostInteractiveActive } from '../hostTrafficController.ts';
 
 export interface BelixXtreamCategory {
   id: string;
@@ -377,61 +378,70 @@ async function probeXtreamLiveM3u8(
     Referer: `${session.origin}/`,
   };
 
+  const release = await acquireHostTrafficSlot(targetUrl, {
+    priority: 'background',
+    jitterMs: 50,
+  }).catch(() => null);
+
   try {
-    const res = await streamingFetch(targetUrl, {
-      method: 'GET',
-      headers,
-      timeoutMs: Math.min(timeoutMs, 1800),
-    });
-    if (res.ok) {
-      const ct = String(res.headers.get('content-type') || '').toLowerCase();
-      if (!ct.includes('text/html')) {
-        const txt = await res.text();
-        if (txt.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(txt)) {
+    try {
+      const res = await streamingFetch(targetUrl, {
+        method: 'GET',
+        headers,
+        timeoutMs: Math.min(timeoutMs, 1800),
+      });
+      if (res.ok) {
+        const ct = String(res.headers.get('content-type') || '').toLowerCase();
+        if (!ct.includes('text/html')) {
+          const txt = await res.text();
+          if (txt.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(txt)) {
+            return { ok: true, latencyMs: Date.now() - t0 };
+          }
+        }
+      }
+    } catch {
+      // fallback to .ts probe below
+    }
+
+    // Fallback probe: check MPEG-TS .ts stream sync byte (0x47) with short Range/abort read
+    try {
+      const tsRes = await streamingFetch(`${baseStream}.ts`, {
+        method: 'GET',
+        headers: { ...headers, Range: 'bytes=0-3759' },
+        timeoutMs,
+      });
+      if (tsRes.ok || tsRes.status === 206) {
+        const reader = tsRes.body?.getReader?.();
+        if (reader) {
+          try {
+            const { value } = await reader.read();
+            await reader.cancel().catch(() => {});
+            if (value && value.length >= 188 && value[0] === 0x47) {
+              return { ok: true, latencyMs: Date.now() - t0 };
+            }
+          } catch {
+            await reader.cancel().catch(() => {});
+          }
+        }
+        if (String(tsRes.headers.get('content-type') || '').toLowerCase().includes('mp2t')) {
           return { ok: true, latencyMs: Date.now() - t0 };
         }
       }
+    } catch {
+      // try lightweight curl fallback once
     }
-  } catch {
-    // fallback to .ts probe below
-  }
 
-  // Fallback probe: check MPEG-TS .ts stream sync byte (0x47) with short Range/abort read
-  try {
-    const tsRes = await streamingFetch(`${baseStream}.ts`, {
-      method: 'GET',
-      headers: { ...headers, Range: 'bytes=0-3759' },
-      timeoutMs,
-    });
-    if (tsRes.ok || tsRes.status === 206) {
-      const reader = tsRes.body?.getReader?.();
-      if (reader) {
-        try {
-          const { value } = await reader.read();
-          await reader.cancel().catch(() => {});
-          if (value && value.length >= 188 && value[0] === 0x47) {
-            return { ok: true, latencyMs: Date.now() - t0 };
-          }
-        } catch {
-          await reader.cancel().catch(() => {});
-        }
-      }
-      if (String(tsRes.headers.get('content-type') || '').toLowerCase().includes('mp2t')) {
-        return { ok: true, latencyMs: Date.now() - t0 };
-      }
+    try {
+      const fb = await curlGetText(targetUrl, headers, 3, false, true);
+      const ok = Boolean(
+        fb.text && fb.text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(fb.text)
+      );
+      return { ok, latencyMs: Date.now() - t0 };
+    } catch {
+      return { ok: false, latencyMs: Date.now() - t0 };
     }
-  } catch {
-    // try lightweight curl fallback once
-  }
-
-  try {
-    const fb = await curlGetText(targetUrl, headers, 3, false, true);
-    const ok = Boolean(
-      fb.text && fb.text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(fb.text)
-    );
-    return { ok, latencyMs: Date.now() - t0 };
-  } catch {
-    return { ok: false, latencyMs: Date.now() - t0 };
+  } finally {
+    release?.();
   }
 }
 
@@ -519,6 +529,10 @@ async function probeCandidatesIntoSession(
   const workers = Array.from({ length: Math.min(concurrency, candidates.length) }, async () => {
     while (cursor < candidates.length) {
       if (slot.session !== session || slot.probeSeq !== seq) return;
+      if (isHostInteractiveActive(session.origin)) {
+        await new Promise((r) => setTimeout(r, 400));
+        if (slot.session !== session || slot.probeSeq !== seq) return;
+      }
       const item = candidates[cursor++];
       if (!item || stableIds.has(item.streamId)) continue;
       const res = await probeXtreamLiveM3u8(session, item.streamId, 2400);
@@ -744,10 +758,9 @@ export async function connectBelixSession(params: {
     slot.updatedAt = Date.now();
 
     if (rawCandidates.length > 0) {
-      const initialSliceCount = slotsFull ? Math.min(4, rawCandidates.length) : 48;
-      const probeConcurrency = slotsFull ? 2 : 6;
+      const initialSliceCount = slotsFull ? Math.min(4, rawCandidates.length) : Math.min(24, rawCandidates.length);
+      const probeConcurrency = 2;
       const initialBatch = rawCandidates.slice(0, initialSliceCount);
-      const remaining = slotsFull ? [] : rawCandidates.slice(initialSliceCount, 300);
 
       nextSession.probing = true;
       const runInitial = probeCandidatesIntoSession(
@@ -757,18 +770,13 @@ export async function connectBelixSession(params: {
         seq,
         probeConcurrency
       );
-      if (rawCandidates.length <= 12) {
+      if (rawCandidates.length <= 8) {
         await runInitial.catch(() => undefined);
         if (slot.session === nextSession && slot.probeSeq === seq) {
           nextSession.probing = false;
         }
       } else {
         void runInitial
-          .then(async () => {
-            if (remaining.length > 0 && slot.session === nextSession && slot.probeSeq === seq) {
-              await probeCandidatesIntoSession(slot, nextSession, remaining, seq, 4);
-            }
-          })
           .catch(() => undefined)
           .finally(() => {
             if (slot.session === nextSession && slot.probeSeq === seq) {

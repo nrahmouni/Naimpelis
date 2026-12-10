@@ -45,6 +45,25 @@ export {
 const CHANNEL_HEALTH_SNAPSHOT_REL_PATH = 'channel-health.json';
 const HEALTH_HYDRATE_MAX_AGE_MS = 20 * 60 * 1000;
 
+export function isObsoleteHealthTrackKey(key: string): boolean {
+  const lower = String(key || '').toLowerCase();
+  return (
+    lower.includes('ultra-vip') ||
+    lower.includes('sult-vo') ||
+    lower.includes('38.75.136.137') ||
+    lower.includes('63.141.230.178') ||
+    lower.includes('212.5.144.156') ||
+    lower.includes('45.134.141.161') ||
+    lower.includes('45.184.109.10') ||
+    lower.includes('177.10.184.193') ||
+    lower.includes('stream.ads.ottera.tv') ||
+    lower.includes('bein-xtra-bein.amagi.tv') ||
+    lower.includes('a3live-lh.akamaihd.net') ||
+    lower.includes('livehlsdai-i.akamaihd.net') ||
+    lower.includes('mdslivehls-i.akamaihd.net')
+  );
+}
+
 export class ChannelHealthMonitor {
   private readonly trackHealth = new Map<string, TrackHealthInfo>();
   private readonly listeners = new Set<() => void>();
@@ -109,6 +128,7 @@ export class ChannelHealthMonitor {
     const now = Date.now();
     for (const [key, info] of Object.entries(statuses)) {
       if (!key || !info || typeof info.status !== 'string') continue;
+      if (isObsoleteHealthTrackKey(key)) continue;
       if (info.checkedAt && now - info.checkedAt > HEALTH_HYDRATE_MAX_AGE_MS) continue;
       this.trackHealth.set(key, info);
     }
@@ -149,7 +169,13 @@ export class ChannelHealthMonitor {
 
   recordPlaybackFeedback(
     sourceUrl: string,
-    feedback: { startupMs?: number; rebufferCount?: number; failed?: boolean }
+    feedback: {
+      startupMs?: number;
+      rebufferCount?: number;
+      failed?: boolean;
+      reason?: string;
+      statusCode?: number;
+    }
   ): void {
     const key = normalizeTrackUrl(sourceUrl);
     if (!key) return;
@@ -159,9 +185,11 @@ export class ChannelHealthMonitor {
     const qoeFailures = feedback.failed ? prevQoeFails + 1 : Math.max(0, prevQoeFails - 1);
     const qoeRebuffers = prevRebuffers + (feedback.rebufferCount || 0);
     const nextStatus: ChannelHealthStatus =
-      feedback.failed && qoeFailures >= 2
+      feedback.failed && qoeFailures >= 3
         ? 'down'
-        : feedback.failed || (feedback.startupMs && feedback.startupMs > DEGRADED_LATENCY_MS) || (feedback.rebufferCount || 0) >= 2
+        : feedback.failed ||
+            (feedback.startupMs && feedback.startupMs > DEGRADED_LATENCY_MS) ||
+            (feedback.rebufferCount || 0) >= 2
           ? 'degraded'
           : prev?.status || 'up';
 
@@ -170,7 +198,12 @@ export class ChannelHealthMonitor {
       latencyMs: feedback.startupMs ?? prev?.latencyMs,
       failCount: feedback.failed ? (prev?.failCount || 0) + 1 : 0,
       checkedAt: Date.now(),
-      statusCode: prev?.statusCode,
+      statusCode: feedback.statusCode ?? prev?.statusCode,
+      failureReason:
+        feedback.reason ??
+        (feedback.failed
+          ? prev?.failureReason || 'qoe_playback_failure'
+          : prev?.failureReason),
       qoeRebuffers,
       qoeFailures,
     });
@@ -236,12 +269,11 @@ export class ChannelHealthMonitor {
       const q = String(track.quality || '').toLowerCase();
       const resolver = String(track.resolverType || '').toLowerCase();
       const cleanLabelForUhd = String(track.label || '')
-        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ')
+        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|24tv|2m2h|activecdns)\b/gi, ' ')
         .toLowerCase();
       const isUhdHevc =
         /90\.163\.85\.113:8093\/stream\/6[4568]\//i.test(unwrapped) ||
-        /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${q} ${cleanLabelForUhd}`) ||
-        /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(unwrapped);
+        /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${q} ${cleanLabelForUhd}`);
       const isResidentialDvb = unwrapped.includes('90.163.85.113:8093');
       const isProvidersLive = src.startsWith('/api/providers/live/');
       const isBelix = src.startsWith('/api/belix/stream/');
@@ -394,12 +426,21 @@ export class ChannelHealthMonitor {
       const staleMs = options?.staleMs ?? DEFAULT_STALE_MS;
       const concurrency = Math.max(1, Math.min(16, options?.concurrency ?? 8));
 
+      // Prune dead obsolete tracks from health state
+      for (const k of this.trackHealth.keys()) {
+        if (isObsoleteHealthTrackKey(k)) {
+          this.trackHealth.delete(k);
+          this.channelQuarantineMap.delete(k);
+          this.lastTrackAlertAt.delete(k);
+        }
+      }
+
       const uniqueTracks = new Map<string, HealthProbeTrack>();
       const sweepCheckNow = Date.now();
       for (const ch of channels) {
         for (const tr of ch.channels || []) {
           const key = normalizeTrackUrl(tr.sourceUrl);
-          if (!key || uniqueTracks.has(key)) continue;
+          if (!key || isObsoleteHealthTrackKey(key) || uniqueTracks.has(key)) continue;
           if (!options?.force && !options?.fetchImpl) {
             const qEntry = this.channelQuarantineMap.get(key);
             if (qEntry && qEntry.until > sweepCheckNow) {
@@ -416,7 +457,6 @@ export class ChannelHealthMonitor {
 
       const resolveProviderMirrorGroup = (provId: string): string => {
         if (provId === 'shark-pro' || provId === 'octopus-tv') return 'mirror:shark-octopus';
-        if (provId === 'vod-4k' || provId === 'sult-vo') return 'mirror:vod-sult';
         return `prov:${provId}`;
       };
 
@@ -596,7 +636,7 @@ export class ChannelHealthMonitor {
         previous: TrackHealthInfo | undefined,
         probeTimeoutMs: number
       ): Promise<TrackHealthInfo> => {
-        const wallDeadlineMs = Math.min(6_500, probeTimeoutMs + 2_200);
+        const wallDeadlineMs = Math.max(8_500, probeTimeoutMs + 4_000);
         const executeProbe = async (): Promise<TrackHealthInfo> => {
           if (options?.fetchImpl) {
             return probeChannelTrack(track, {
@@ -884,7 +924,13 @@ export class ChannelHealthMonitor {
               url: redactSensitiveText(url),
               status: info.status,
               statusCode: info.statusCode,
-              reason: info.failureReason || (info.audioOnly ? 'audio_only' : 'high_latency'),
+              reason:
+                info.failureReason ||
+                (info.audioOnly
+                  ? 'audio_only'
+                  : info.status === 'down'
+                    ? 'unreachable'
+                    : 'high_latency'),
               failCount: info.failCount || 0,
             },
           });

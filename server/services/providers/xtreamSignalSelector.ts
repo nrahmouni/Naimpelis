@@ -15,7 +15,7 @@ export interface RankedAccountEntry {
   cooling: boolean;
 }
 
-export const TS_FIRST_PROVIDER_IDS = new Set<string>();
+export const TS_FIRST_PROVIDER_IDS = new Set<string>(['octopus-tv']);
 
 export function chooseLiveStreamProtocol(
   providerId: string,
@@ -267,14 +267,12 @@ export function matchPrioritySpanishChannelKey(
 
 export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
   belix: 202,
-  'ultra-vip': 205,
   'vod-4k': 200,
   'shark-pro': 195,
   'octopus-tv': 185,
   'dana-4k-pro': 170,
   '2m2h': 165,
   'active-cdns': 160,
-  'sult-vo': 175,
   '24tv': 60,
 };
 

@@ -105,8 +105,8 @@ export function isDvbHeadendStream(urlStr: string): boolean {
 export function isChineseIptvStream(urlStr: string): boolean {
   const lower = String(urlStr || '').toLowerCase();
   return (
-    lower.includes('38.75.136.137') ||
-    lower.includes('63.141.230.178') ||
+    lower.includes('74.91.26.218') ||
+    lower.includes('69.30.245.50') ||
     lower.includes('120.76.248.139') ||
     lower.includes('153.0.171.163') ||
     lower.includes('223.112.114.228') ||

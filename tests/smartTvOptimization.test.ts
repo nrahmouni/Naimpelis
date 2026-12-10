@@ -65,14 +65,14 @@ test('isSmartTvRequest detects query params and Tizen/webOS/GoogleTV user agents
   );
 });
 
-test('sortTdtTracksForProfile demotes 4K/HEVC Ultra VIP on tdt-lasexta for TV while preserving mobile/web priority', () => {
+test('sortTdtTracksForProfile demotes 4K/HEVC on tdt-lasexta for TV while preserving mobile/web priority', () => {
   const laSextaTracks = [
     {
-      id: 'lasexta-ultra-4k',
-      label: 'Ultra VIP 4K UHD HEVC',
+      id: 'lasexta-vod-4k',
+      label: 'VOD 4K UHD HEVC',
       lang: 'ES',
       quality: '4K UHD',
-      sourceUrl: '/api/providers/live/ultra-vip/738728.m3u8',
+      sourceUrl: '/api/providers/live/vod-4k/738728.m3u8',
       resolverType: 'direct_hls' as const,
     },
     {
@@ -102,7 +102,7 @@ test('sortTdtTracksForProfile demotes 4K/HEVC Ultra VIP on tdt-lasexta for TV wh
     isTvClient: false,
     belixActive: true,
   });
-  assert.equal(webSorted[0].id, 'lasexta-ultra-4k');
+  assert.equal(webSorted[0].id, 'lasexta-vod-4k');
 
   // Smart TV disables Ultra VIP 4K priority and deprioritizes disconnected Belix & HEVC/4K
   assert.equal(
@@ -121,8 +121,8 @@ test('sortTdtTracksForProfile demotes 4K/HEVC Ultra VIP on tdt-lasexta for TV wh
     isTvClient: true,
     belixActive: true,
   });
-  assert.notEqual(tvConnectedBelix[0].id, 'lasexta-ultra-4k');
-  assert.equal(tvConnectedBelix[tvConnectedBelix.length - 1].id, 'lasexta-ultra-4k');
+  assert.notEqual(tvConnectedBelix[0].id, 'lasexta-vod-4k');
+  assert.equal(tvConnectedBelix[tvConnectedBelix.length - 1].id, 'lasexta-vod-4k');
 });
 
 test('Boing DVB primary track uses /api/hls-proxy with aac=1 and direct_hls', () => {
@@ -245,7 +245,7 @@ test('shouldBypassWebGlEnhancer bypasses WebGL2 on TV mode or Smart TV user-agen
 test('tvTrackPreferences handles 20m TTL failure blacklist, channel clear, and good-track memory', () => {
   const storage = createMemoryStorage();
   const tracks: TvRankableTrack[] = [
-    { id: 't0', label: 'Ultra VIP 4K HEVC', quality: '4K', sourceUrl: '/api/providers/live/ultra-vip/738728.m3u8' },
+    { id: 't0', label: 'VOD 4K HEVC', quality: '4K', sourceUrl: '/api/providers/live/vod-4k/738728.m3u8' },
     { id: 't1', label: 'Backup FHD H.264', quality: '1080p', sourceUrl: 'http://cdn1.example.com/live/ch.m3u8' },
     { id: 't2', label: 'Stable HD H.264', quality: '720p', sourceUrl: 'http://cdn2.example.com/live/ch.m3u8' },
   ];

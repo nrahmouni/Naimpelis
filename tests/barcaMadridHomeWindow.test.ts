@@ -365,13 +365,13 @@ describe('Football live score anti-contamination (Youth U19 / Women / Kickoff dr
     expect(isBlocked1001TrackLabel('1001 La liga 1 FHD')).toBe(true);
     expect(isBlocked1001TrackLabel('1001 La liga 2 FHD')).toBe(true);
     expect(isBlocked1001TrackLabel('AR:1001 Sport')).toBe(true);
-    expect(isBlocked1001TrackLabel('M+ Liga de Campeones FHD · Ultra VIP')).toBe(false);
+    expect(isBlocked1001TrackLabel('M+ Liga de Campeones FHD · Octopus TV')).toBe(false);
 
     const orderedUcl = sortTracksWithDaznPriority(
       [
         { id: 'dazn-1', label: 'ES: Dazn 1 FHD · VOD 4K', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/1.m3u8', resolverType: 'tdt_hls' },
         { id: 'mplus', label: 'ES| M+ PLUS FHD · Shark Pro', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/2.m3u8', resolverType: 'tdt_hls' },
-        { id: 'mucl', label: 'ES| M+ Liga de Campeones FHD · Ultra VIP', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/ultra-vip/3.m3u8', resolverType: 'tdt_hls' },
+        { id: 'mucl', label: 'ES| M+ Liga de Campeones FHD · Octopus TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/octopus-tv/3.m3u8', resolverType: 'tdt_hls' },
       ],
       'uefa.champions',
       'ES'

@@ -51,6 +51,7 @@ interface PlayerBottomControlStripProps {
   onToggleBatterySaverTvMode: () => void;
   onDirectCastToTv: () => void;
   onOpenProMenu: () => void;
+  onOpenInstantClip?: () => void;
   visualStatusByUrl?: Record<string, VisualStatusEntry>;
   hasMatchContext?: boolean;
 }
@@ -84,6 +85,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   onToggleBatterySaverTvMode,
   onDirectCastToTv,
   onOpenProMenu,
+  onOpenInstantClip,
   visualStatusByUrl,
   hasMatchContext = false,
 }) => {

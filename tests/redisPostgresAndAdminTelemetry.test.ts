@@ -277,10 +277,10 @@ describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
       },
       {
         id: 't3',
-        label: 'DAZN LaLiga Ultra VIP',
+        label: 'DAZN LaLiga 24TV',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/providers/live/ultra-vip/743023.m3u8',
+        sourceUrl: '/api/providers/live/24tv/743023.m3u8',
         resolverType: 'tdt_hls',
         health: { status: 'down', latencyMs: 9000 },
       },

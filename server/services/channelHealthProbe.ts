@@ -1,5 +1,5 @@
 import { streamingFetch } from '../utils/tlsFetch.ts';
-import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
+import { isAnyBelixConnected, resolveBelixManifest } from './belix/belixXtreamClient.ts';
 import {
   fetchProviderOpaqueSegment,
   isKnownDeadOrBrokenProviderStream,
@@ -260,15 +260,45 @@ export async function probeChannelTrack(
     if (!belixReady) {
       return { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
     }
+    const streamId = belixId;
     if (
       options?.previous &&
       (options.previous.status === 'down' || options.previous.status === 'degraded') &&
-      (options.previous.qoeFailures || 0) > 0 &&
-      now - (options.previous.checkedAt || 0) < 5 * 60_000
+      now - (options.previous.checkedAt || 0) < 45_000
     ) {
       return {
         ...options.previous,
         checkedAt: now,
+      };
+    }
+    if (
+      options?.previous &&
+      (options.previous.status === 'down' || options.previous.status === 'degraded')
+    ) {
+      // Test if Belix stream has recovered by attempting a lightweight manifest resolution
+      try {
+        const probeStart = Date.now();
+        const res = await resolveBelixManifest(streamId, '', 'health_probe', '', {
+          allowDvbTranscode: false,
+          maxBudgetMs: Math.min(3_200, options?.timeoutMs ?? 3_200),
+        });
+        const probeLat = Date.now() - probeStart;
+        if (res && res.length > 20) {
+          return {
+            status: 'up',
+            latencyMs: probeLat,
+            checkedAt: now,
+            failCount: 0,
+            qoeFailures: 0,
+          };
+        }
+      } catch {
+        // stream is still unavailable
+      }
+      return {
+        ...options.previous,
+        checkedAt: now,
+        failCount: (options.previous.failCount || 0) + 1,
       };
     }
     return { status: 'up', latencyMs: options?.previous?.latencyMs ?? 650, checkedAt: now, failCount: 0 };
@@ -663,8 +693,8 @@ export async function probeChannelTrack(
   const fetchFn: FetchLike =
     options?.fetchImpl ?? ((input, init) => streamingFetch(String(input), { ...init, timeoutMs }));
   const isCnStream =
-    cleanUrl.includes('38.75.136.137') ||
-    cleanUrl.includes('63.141.230.178') ||
+    cleanUrl.includes('74.91.26.218') ||
+    cleanUrl.includes('69.30.245.50') ||
     cleanUrl.includes('120.76.248.139') ||
     cleanUrl.includes('153.0.171.163') ||
     cleanUrl.includes('223.112.114.228') ||
@@ -822,21 +852,30 @@ export async function probeChannelTrack(
             }
             if (segUrl) {
               const segStepTimeout = Math.max(400, Math.min(1_600, remainingMs()));
+              const isTsSegment = /\.ts(\?|$)/i.test(segUrl);
+              const segHeaders: Record<string, string> = { ...headers };
+              if (!isTsSegment) {
+                segHeaders['Range'] = 'bytes=0-4095';
+              }
               let segRes = await fetchFn(segUrl, {
                 method: 'GET',
-                headers: { ...headers, Range: 'bytes=0-4095' },
+                headers: segHeaders,
                 signal: AbortSignal.timeout(segStepTimeout),
               });
               let segStatus = segRes.status;
               await segRes.body?.cancel?.().catch(() => {});
               if (segStatus === 403 && remainingMs() >= 450) {
                 const retryTimeout = Math.max(350, Math.min(1_200, remainingMs()));
+                const retryHeaders: Record<string, string> = {
+                  'User-Agent': headers['User-Agent'] || 'VLC/3.0.20 LibVLC/3.0.20',
+                  Accept: '*/*',
+                };
+                if (headers['Referer']) {
+                  retryHeaders['Referer'] = headers['Referer'];
+                }
                 segRes = await fetchFn(segUrl, {
                   method: 'GET',
-                  headers: {
-                    'User-Agent': headers['User-Agent'] || 'VLC/3.0.20 LibVLC/3.0.20',
-                    Accept: '*/*',
-                  },
+                  headers: retryHeaders,
                   signal: AbortSignal.timeout(retryTimeout),
                 });
                 segStatus = segRes.status;

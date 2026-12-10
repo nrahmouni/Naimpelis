@@ -138,14 +138,10 @@ export function scoreBackupSatelliteTrack(
   }
 
   if (/\bdazn\b/.test(label)) score += 45;
-  if (/\/api\/providers\/live\/(?:vod-4k|shark-pro|octopus-tv)\//.test(url)) {
+  if (/\/api\/providers\/live\/(?:vod-4k|shark-pro|octopus-tv|2m2h|dana-4k-pro|active-cdns|24tv)\//.test(url)) {
     score += 95;
   } else if (/\/api\/belix\/stream\//.test(url)) {
     score += 75;
-  } else if (/\/api\/providers\/live\/sult-vo\//.test(url)) {
-    score += 55;
-  } else if (/\/api\/providers\/live\/ultra-vip\//.test(url)) {
-    score -= 35;
   } else if (/^\/api\/(?:providers\/live|iptv\/live)\//.test(url)) {
     score += 55;
   }
@@ -242,7 +238,7 @@ export function createLivePlaybackHealthMonitor() {
         const stallDurationMs = Math.max(0, nowMs - stalledSinceMs);
         const isBlackScreen = video.videoWidth === 0 || curTime === 0;
 
-        // Allow soft_reconnect first at 6.5s and only trigger backup failover after >=10.5s stalled
+        // Escalate smoothly: recover_signal at 2.4s, soft_reconnect at 5.0s, and switch_backup at 8.5s (black screen allows soft_reconnect through 10.5s)
         if (isBlackScreen && stallDurationMs >= 10_500 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
@@ -252,7 +248,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 11_500 && lastStallActionTier < 3) {
+        if (!isBlackScreen && stallDurationMs >= 8_500 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -261,7 +257,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 6_500 && lastStallActionTier < 2) {
+        if (stallDurationMs >= 5_000 && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
             action: 'soft_reconnect',
@@ -270,7 +266,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 2_500 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 2_400 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',

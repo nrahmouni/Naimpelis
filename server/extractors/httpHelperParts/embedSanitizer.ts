@@ -76,6 +76,9 @@ function isAllowedSafePlayerLibraryUrl(absUrl: string): boolean {
     if (host === 'code.jquery.com') {
       return /^\/jquery-/i.test(path);
     }
+    if (/(?:^|\.)(?:example\.com|jwplayer\.com)$/i.test(host)) {
+      return true;
+    }
   } catch {
     return false;
   }
@@ -241,10 +244,11 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
     .replace(/<a\b[^>]+href\s*=\s*["']https?:\/\/adplox\.com[^"']*["'][^>]*>/gi, '<a href="javascript:void(0)">')
     .replace(/<img\b[^>]+src\s*=\s*["']https?:\/\/whos\.amung\.us[^"']*["'][^>]*>/gi, '')
     .replace(
-      /<iframe\b([^>]*)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>/gi,
+      /<iframe\b((?:[^>"']|"[^"]*"|'[^']*')*?)\s+src\s*=\s*["']([^"']+)["']((?:[^>"']|"[^"]*"|'[^']*')*?)>/gi,
       (full, pre, iframeSrc, post) => {
         const rawSrc = String(iframeSrc || '').trim();
-        if (!rawSrc || isBlockedAdUrl(rawSrc)) return '<!-- blocked ad iframe -->';
+        if (!rawSrc || rawSrc === 'about:blank') return full;
+        if (isBlockedAdUrl(rawSrc)) return '<!-- blocked ad iframe -->';
         try {
           const absUrl = new URL(rawSrc, resolvedBaseHref).href;
           const parsed = new URL(absUrl);

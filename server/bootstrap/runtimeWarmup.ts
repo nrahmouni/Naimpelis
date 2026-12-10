@@ -74,31 +74,23 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
         roomPubSubBridge.startSyncLoop();
         void ensureSeededXtreamProviders()
           .catch((err) => logger.warn({ err }, 'xtream_providers_seed_pre_hydrate_failed'))
-          .then(() => hydrateWarmProviderCachesFromDiskAsync())
-          .then((hydratedProviders) => {
-            if (hydratedProviders > 0) {
-              logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
-            }
-          })
-          .catch((err) => logger.warn({ err }, 'xtream_disk_cache_hydrate_failed'))
-          .finally(() => {
+          .then(() => {
             void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
-            if (getAllWarmProviderCatalogs().length < 7) {
-              void prewarmAllLiveProviders().catch((err) =>
-                logger.warn({ err }, 'prewarm_xtream_live_failed')
-              );
-            }
             setTimeout(() => {
-              void prewarmAllDefaultProviders().catch((err) =>
-                logger.warn({ err }, 'prewarm_xtream_providers_failed')
-              );
-            }, 400).unref?.();
+              void hydrateWarmProviderCachesFromDiskAsync()
+                .then((hydratedProviders) => {
+                  if (hydratedProviders > 0) {
+                    logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
+                  }
+                })
+                .catch((err) => logger.warn({ err }, 'xtream_disk_cache_hydrate_failed'));
+            }, 800).unref?.();
           });
 
-        // Stagger cold-start prewarm jobs after HTTP + Vite readiness to avoid blocking boot probes
+        // Stagger cold-start prewarm jobs cleanly to prevent V8 heap spikes and event-loop stalls
         setTimeout(() => {
           void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
-        }, 400).unref?.();
+        }, 1_200).unref?.();
         setTimeout(() => {
           void refreshLiveIptvRegistry(false)
             .then(() =>
@@ -111,10 +103,14 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
               )
             )
             .catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
-        }, 1000).unref?.();
+        }, 2_200).unref?.();
         setTimeout(() => {
-          void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
-        }, 1400).unref?.();
+          if (getAllWarmProviderCatalogs().length < 7) {
+            void prewarmAllLiveProviders().catch((err) =>
+              logger.warn({ err }, 'prewarm_xtream_live_failed')
+            );
+          }
+        }, 4_000).unref?.();
         setTimeout(() => {
           void waitForWarmLiveCatalogs(2800)
             .catch(() => [])
@@ -124,12 +120,23 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
               );
             });
           startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
-        }, 1200).unref?.();
+        }, 6_500).unref?.();
         setTimeout(() => {
           void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
           void fetchFutbolVivoCatalog().catch((err) => logger.warn({ err }, 'prewarm_futbolvivo_failed'));
-        }, 2200).unref?.();
+          void prewarmTopTdtLiveChannels().catch((err) =>
+            logger.warn({ err }, 'prewarm_top_tdt_failed')
+          );
+        }, 9_500).unref?.();
         setTimeout(() => {
+          void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
+        }, 16_000).unref?.();
+        setTimeout(() => {
+          void prewarmAllDefaultProviders().catch((err) =>
+            logger.warn({ err }, 'prewarm_xtream_providers_failed')
+          );
+        }, 20_000).unref?.();
+        topTdtWarmupTimer = setTimeout(() => {
           channelHealthMonitor.startScheduler(
             () => [
               ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
@@ -138,14 +145,9 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
               ...getCachedSportsMatches(),
             ],
             5 * 60 * 1000,
-            18_000
+            22_000
           );
-        }, 4_500).unref?.();
-        topTdtWarmupTimer = setTimeout(() => {
-          void prewarmTopTdtLiveChannels().catch((err) =>
-            logger.warn({ err }, 'prewarm_top_tdt_failed')
-          );
-        }, 6_000);
+        }, 28_000);
         topTdtWarmupTimer.unref?.();
         topTdtWarmupInterval = setInterval(() => {
           void prewarmTopTdtLiveChannels().catch((err) =>

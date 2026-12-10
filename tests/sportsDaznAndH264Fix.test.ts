@@ -236,9 +236,9 @@ describe('Verified TV schedule per match & DAZN priority rules', () => {
         sourceUrl: 'https://streamxhd.sbs/live2.php?stream=laliga',
       },
       {
-        label: 'DAZN LaLiga (VIP)',
+        label: 'DAZN LaLiga (Octopus)',
         lang: 'ES',
-        sourceUrl: '/api/providers/live/ultra-vip/692708.m3u8',
+        sourceUrl: '/api/providers/live/octopus-tv/692708.m3u8',
       },
       {
         label: 'M+ LaLiga HD',
@@ -246,7 +246,7 @@ describe('Verified TV schedule per match & DAZN priority rules', () => {
         sourceUrl: 'https://pig.footunder.online/stream/84',
       },
     ]);
-    expect(trustedOrder[0].sourceUrl).toContain('/api/providers/live/ultra-vip/692708');
+    expect(trustedOrder[0].sourceUrl).toContain('/api/providers/live/octopus-tv/692708');
   });
 
   it('prioritizes FC Barcelona & Real Madrid and resolves quick shortcuts including barça', () => {
@@ -641,10 +641,10 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
     expect(playerSrc).toContain('GoalReplaysGallery');
     expect(playerSrc).toContain('captureGoalToGallery');
 
-    const clipsRouteSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'server/routes/clipsRoutes.ts'),
-      'utf8'
-    );
+    const clipsRouteSrc = [
+      fs.readFileSync(path.resolve(process.cwd(), 'server/routes/clipsRoutes.ts'), 'utf8'),
+      fs.readFileSync(path.resolve(process.cwd(), 'server/services/clipFfmpegRenderer.ts'), 'utf8'),
+    ].join('\n');
     expect(clipsRouteSrc).toContain('RIFFAN TV');
     expect(clipsRouteSrc).toContain('logo-mark.png');
     expect(clipsRouteSrc).toContain("aspect === '9:16' ? 576 : 1024");

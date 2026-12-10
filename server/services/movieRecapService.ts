@@ -1877,8 +1877,8 @@ async function concatMp4FilesSafe(
     chapterLabels: fastCopy ? undefined : opts?.chapterLabels,
     insertTitleCards: fastCopy ? false : Boolean(opts?.insertTitleCards),
     titleCardDurationSec: opts?.titleCardDurationSec ?? 1.5,
-    loudnorm: fastCopy ? false : (opts?.loudnorm ?? false),
-    transitionSec: fastCopy ? 0 : (opts?.transitionSec ?? 0.35),
+    loudnorm: !fastCopy,
+    transitionSec: fastCopy ? 0 : 0.35,
     threads: 1,
     signal: opts?.signal,
   });
@@ -2172,12 +2172,13 @@ async function processMovieRecapJob(
 
     const masterOutPath = path.resolve(jobDir, 'master.mp4');
     if (masterOutPath.startsWith(jobDir + path.sep) && readyPartFiles.length > 0) {
+      const useFastMasterCopy = aspectRatio === '16:9' && speedMode === 'turbo';
       const cardDur = 1.5;
       const xfadeDur = 0.4;
       await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
         aspectRatio,
         resolution: aspectRatio === '9:16' ? '576p' : '720p',
-        fastCopy: false,
+        fastCopy: useFastMasterCopy,
         insertTitleCards: true,
         titleCardDurationSec: cardDur,
         loudnorm: false,
