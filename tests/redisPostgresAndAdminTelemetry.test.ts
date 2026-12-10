@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resolvePostgresConfig } from '../server/db/postgresClient.ts';
+import {
+  redisAcquireLock,
+  redisDel,
+  redisExtendLock,
+  redisGetJson,
+  redisIncrWindow,
+  redisLrangeJson,
+  redisReleaseLock,
+  redisRpushTrim,
+  redisSetJson,
+  resetRedisForTest,
+  resolveRedisConfig,
+} from '../server/db/redisClient.ts';
+import {
+  classifyProjectServiceTag,
+  demuxDockerLogPayload,
+  queryDokployAndContainerLogs,
+} from '../server/services/dokployLogsService.ts';
+import {
+  createSignedOAuthState,
+  verifySignedOAuthState,
+} from '../server/services/googleAuthService.ts';
+import { redactSensitiveText } from '../server/services/observabilityService.ts';
+import { serverMetricsCollector } from '../server/services/serverMetricsService.ts';
+
+describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
+  const savedEnv: Record<string, string | undefined> = {};
+  const envKeys = [
+    'DATABASE_URL',
+    'PGHOST',
+    'PGPORT',
+    'PGDATABASE',
+    'PGUSER',
+    'PGPASSWORD',
+    'REDIS_URL',
+    'REDIS_HOST',
+    'REDIS_PORT',
+    'REDIS_USER',
+    'REDIS_PASSWORD',
+    'REDIS_KEY_PREFIX',
+  ];
+
+  beforeEach(() => {
+    for (const k of envKeys) {
+      savedEnv[k] = process.env[k];
+      delete process.env[k];
+    }
+    resetRedisForTest();
+  });
+
+  afterEach(() => {
+    for (const k of envKeys) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+    resetRedisForTest();
+  });
+
+  it('resolves PostgreSQL config from DATABASE_URL and PG* variables', () => {
+    process.env.DATABASE_URL = 'postgres://testuser:synthetic_pg_pass@pg-internal:5432/testdb';
+    const fromUrl = resolvePostgresConfig();
+    expect(fromUrl.configured).toBe(true);
+    expect(fromUrl.host).toBe('pg-internal');
+    expect(fromUrl.port).toBe(5432);
+    expect(fromUrl.database).toBe('testdb');
+
+    delete process.env.DATABASE_URL;
+    process.env.PGHOST = 'pg-alt-host';
+    process.env.PGPORT = '5433';
+    process.env.PGDATABASE = 'riffan_test';
+    process.env.PGUSER = 'tester';
+    process.env.PGPASSWORD = 'synthetic_alt_password';
+    const fromPgVars = resolvePostgresConfig();
+    expect(fromPgVars.configured).toBe(true);
+    expect(fromPgVars.host).toBe('pg-alt-host');
+    expect(fromPgVars.port).toBe(5433);
+    expect(fromPgVars.database).toBe('riffan_test');
+  });
+
+  it('resolves Redis config from REDIS_URL and REDIS_* variables', () => {
+    process.env.REDIS_URL = 'redis://default:synthetic_redis_pass@redis-internal:6379/2';
+    process.env.REDIS_KEY_PREFIX = 'riffan:';
+    const fromUrl = resolveRedisConfig();
+    expect(fromUrl.configured).toBe(true);
+    expect(fromUrl.host).toBe('redis-internal');
+    expect(fromUrl.port).toBe(6379);
+    expect(fromUrl.db).toBe(2);
+    expect(fromUrl.keyPrefix).toBe('riffan');
+    expect(fromUrl.connectionOptions?.password).toBe('synthetic_redis_pass');
+
+    delete process.env.REDIS_URL;
+    process.env.REDIS_HOST = 'redis-alt';
+    process.env.REDIS_PORT = '6380';
+    process.env.REDIS_USER = 'default';
+    process.env.REDIS_PASSWORD = 'synthetic_alt_redis_pass';
+    const fromVars = resolveRedisConfig();
+    expect(fromVars.configured).toBe(true);
+    expect(fromVars.host).toBe('redis-alt');
+    expect(fromVars.port).toBe(6380);
+    expect(fromVars.connectionOptions?.password).toBe('synthetic_alt_redis_pass');
+  });
+
+  it('provides safe in-memory fallback for Redis JSON cache, lists, locks, and sliding windows', async () => {
+    const stored = await redisSetJson('test:item', { ok: true, score: 42 }, 60);
+    expect(stored).toBe(true);
+    expect(await redisGetJson<{ ok: boolean; score: number }>('test:item')).toEqual({
+      ok: true,
+      score: 42,
+    });
+    await redisDel('test:item');
+    expect(await redisGetJson('test:item')).toBeNull();
+
+    await redisRpushTrim('test:list', { n: 1 }, 2, 60);
+    await redisRpushTrim('test:list', { n: 2 }, 2, 60);
+    await redisRpushTrim('test:list', { n: 3 }, 2, 60);
+    const list = await redisLrangeJson<{ n: number }>('test:list', 0, -1);
+    expect(list).toEqual([{ n: 2 }, { n: 3 }]);
+
+    const lock1 = await redisAcquireLock('lock:test:cinepro', 5000);
+    expect(lock1.acquired).toBe(true);
+    expect(lock1.backend).toBe('memory');
+
+    const lock2 = await redisAcquireLock('lock:test:cinepro', 5000);
+    expect(lock2.acquired).toBe(false);
+
+    expect(await redisExtendLock(lock1, 10_000)).toBe(true);
+    expect(await redisReleaseLock(lock1)).toBe(true);
+
+    const lock3 = await redisAcquireLock('lock:test:cinepro', 5000);
+    expect(lock3.acquired).toBe(true);
+    await redisReleaseLock(lock3);
+
+    const w1 = await redisIncrWindow('ratelimit:test', 10_000);
+    const w2 = await redisIncrWindow('ratelimit:test', 10_000);
+    expect(w1.count).toBe(1);
+    expect(w2.count).toBe(2);
+  });
+
+  it('redacts PostgreSQL/Redis URLs, OAuth client secrets, and Bearer tokens', () => {
+    const raw =
+      'pg=postgres://admin:SuperSecret123@pg-host:5432/db redis=redis://default:RedisSecret456@redis-host:6379 oauth=GOCSPX-fakeSyntheticSecret999 auth=Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig';
+    const safe = redactSensitiveText(raw);
+    expect(safe).not.toContain('SuperSecret123');
+    expect(safe).not.toContain('RedisSecret456');
+    expect(safe).not.toContain('GOCSPX-fakeSyntheticSecret999');
+    expect(safe).not.toContain('eyJhbGciOiJIUzI1NiJ9');
+  });
+
+  it('verifies Google OAuth signed CSRF state and rejects tampered tokens', () => {
+    const state = createSignedOAuthState('/cine');
+    expect(verifySignedOAuthState(state)).toEqual({ valid: true, returnTo: '/cine' });
+    expect(verifySignedOAuthState(`${state}tampered`)).toEqual({ valid: false, returnTo: '/' });
+  });
+
+  it('demuxes Docker frames, classifies services, and falls back gracefully when docker.sock is absent', async () => {
+    expect(classifyProjectServiceTag('riffan-riffan-9yhkmb', 'postgres:18')).toBe('postgres');
+    expect(classifyProjectServiceTag('riffan-riffanredis-zh9hfm', 'redis:8')).toBe('redis');
+    expect(classifyProjectServiceTag('riffan-ollama-gmmovx', 'ollama/ollama')).toBe('ollama');
+    expect(classifyProjectServiceTag('riffantv-engine', 'node:22')).toBe('riffantv');
+
+    const msg = Buffer.from('2026-12-10T10:00:00.000Z ERROR synthetic test\n', 'utf8');
+    const frame = Buffer.alloc(8 + msg.length);
+    frame[0] = 2;
+    frame.writeUInt32BE(msg.length, 4);
+    msg.copy(frame, 8);
+    expect(demuxDockerLogPayload(frame)).toEqual(['2026-12-10T10:00:00.000Z ERROR synthetic test']);
+
+    const logsRes = await queryDokployAndContainerLogs({
+      socketPathOverride: '/nonexistent/path/docker.sock',
+      level: 'all',
+      limit: 20,
+    });
+    expect(logsRes.ok).toBe(true);
+    expect(logsRes.dockerSocketAvailable).toBe(false);
+    expect(logsRes.setupInstructions.length).toBeGreaterThan(0);
+  });
+
+  it('produces server metrics snapshot with CinePro concurrency capped at 1', async () => {
+    const snap = await serverMetricsCollector.getMetricsSnapshot(15);
+    expect(snap.ok).toBe(true);
+    expect(snap.current.cineStudio.maxConcurrentRenders).toBe(1);
+    expect(snap.history.length).toBeGreaterThanOrEqual(1);
+    expect(typeof snap.current.memory.rssMb).toBe('number');
+  });
+});

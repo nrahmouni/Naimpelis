@@ -28,6 +28,8 @@ function inferObservabilityComponent(message: string, meta?: Record<string, unkn
     explicit === 'ffmpeg' ||
     explicit === 'catalog' ||
     explicit === 'ollama' ||
+    explicit === 'database' ||
+    explicit === 'redis' ||
     explicit === 'storage' ||
     explicit === 'http' ||
     explicit === 'frontend'
@@ -40,6 +42,8 @@ function inferObservabilityComponent(message: string, meta?: Record<string, unkn
   if (m.includes('dvb') || m.includes('ffmpeg')) return 'ffmpeg';
   if (m.includes('catalog')) return 'catalog';
   if (m.includes('ollama')) return 'ollama';
+  if (m.includes('redis')) return 'redis';
+  if (m.includes('postgres') || m.includes('pg_') || m.includes('database')) return 'database';
   if (m.includes('local_data') || m.includes('disk') || m.includes('storage')) return 'storage';
   if (m.includes('client_runtime')) return 'frontend';
   return 'http';
@@ -107,6 +111,15 @@ export const logger = pino({
       '*.accessToken',
       '*.refreshToken',
       '*.clientSecret',
+      '*.googleClientSecret',
+      '*.databaseUrl',
+      '*.DATABASE_URL',
+      '*.pgPassword',
+      '*.PGPASSWORD',
+      '*.redisUrl',
+      '*.REDIS_URL',
+      '*.redisPassword',
+      '*.REDIS_PASSWORD',
       '*.secret',
       '*.jwtSecret',
       '*.adminPassword',

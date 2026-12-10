@@ -29,6 +29,8 @@ import {
 } from './AdminChartsAndMetrics';
 import { AdminOllamaPanel } from './AdminOllamaPanel';
 import { AdminObservabilityAndDataPanel } from './AdminObservabilityAndDataPanel';
+import { AdminLiveMetricsPanel } from './AdminLiveMetricsPanel';
+import { AdminDokployLogsPanel } from './AdminDokployLogsPanel';
 
 interface AdminConsolePageProps {
   authUser: User | null;
@@ -706,6 +708,12 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                     />
                   )}
 
+                  {/* Real-time Multi-Service Charts (CPU, RAM, PostgreSQL 18, Redis 8, Ollama, CinePro) */}
+                  <AdminLiveMetricsPanel
+                    adminToken={adminToken}
+                    livePollingPaused={livePollingPaused}
+                  />
+
                   {/* Subsystem Health & Latency Rollup */}
                   {Array.isArray(snapshot.subsystems) && snapshot.subsystems.length > 0 && (
                     <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)] overflow-x-auto">
@@ -1266,6 +1274,8 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
 
               {activeTab === 'rooms_logs' && (
                 <div className="space-y-6">
+                  <AdminDokployLogsPanel adminToken={adminToken} />
+
                   <AdminObservabilityAndDataPanel
                     adminToken={adminToken}
                     logFiles={snapshot.logFiles}

@@ -1,3 +1,13 @@
+import { isPostgresReady } from '../db/postgresClient.ts';
+import {
+  isRedisConfigured,
+  isRedisReady,
+  redisGetJson,
+  redisLrangeJson,
+  redisRpushTrim,
+  redisSetJson,
+} from '../db/redisClient.ts';
+import { loadAppKvFromPostgres, upsertAppKvInPostgres } from '../db/repositories.ts';
 import { logger } from '../utils/logger.ts';
 import {
   deleteDataFile,
@@ -8,11 +18,13 @@ import {
 } from './localDataStore.ts';
 
 /**
- * Room, KV, and Smart TV Pairing Persistence Adapter
+ * Unified Room, KV, and Smart TV Pairing Persistence Adapter
  *
- * Persists rooms and KV records atomically to local disk under DATA_DIR by default,
- * and transparently replicates to Redis/Upstash REST when configured
- * (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` or `REDIS_REST_URL`).
+ * Priority:
+ *  1. Native Redis 8 (ioredis) for fast TTL cache & real-time lists (with memory fallback)
+ *  2. PostgreSQL 18 (`app_kv_state`) for durable cross-restart KV persistence
+ *  3. Optional legacy Upstash REST (if explicitly configured)
+ *  4. Local atomic JSON files under DATA_DIR
  */
 const UPSTASH_URL = String(
   process.env.UPSTASH_REDIS_REST_URL || process.env.REDIS_REST_URL || ''
@@ -30,8 +42,12 @@ interface LocalKvEnvelope<T> {
   expiresAt: number | null;
 }
 
-export function isDistributedStoreEnabled(): boolean {
+function isUpstashRestEnabled(): boolean {
   return Boolean(UPSTASH_URL && UPSTASH_TOKEN);
+}
+
+export function isDistributedStoreEnabled(): boolean {
+  return isRedisReady() || isRedisConfigured() || isPostgresReady() || isUpstashRestEnabled();
 }
 
 async function redisRestCommand<T = unknown>(args: Array<string | number>): Promise<T | null> {
@@ -64,9 +80,16 @@ export async function saveDistributedKey(
   value: unknown,
   ttlSeconds = 86400
 ): Promise<void> {
-  if (isDistributedStoreEnabled()) {
+  await redisSetJson(`kv:${key}`, value, ttlSeconds).catch(() => {});
+
+  if (isPostgresReady()) {
+    await upsertAppKvInPostgres(key, value, ttlSeconds).catch(() => {});
+  }
+
+  if (isUpstashRestEnabled()) {
     await redisRestCommand(['SET', `naimcine:${key}`, JSON.stringify(value), 'EX', ttlSeconds]);
   }
+
   if (process.env.VITEST) return;
   const expiresAt =
     Number.isFinite(ttlSeconds) && ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : null;
@@ -77,7 +100,18 @@ export async function saveDistributedKey(
 }
 
 export async function loadDistributedKey<T = unknown>(key: string): Promise<T | null> {
-  if (isDistributedStoreEnabled()) {
+  const cached = await redisGetJson<T>(`kv:${key}`).catch(() => null);
+  if (cached !== null) return cached;
+
+  if (isPostgresReady()) {
+    const pgVal = await loadAppKvFromPostgres<T>(key).catch(() => null);
+    if (pgVal !== null) {
+      void redisSetJson(`kv:${key}`, pgVal, 600).catch(() => {});
+      return pgVal;
+    }
+  }
+
+  if (isUpstashRestEnabled()) {
     const raw = await redisRestCommand<string>(['GET', `naimcine:${key}`]);
     if (raw && typeof raw === 'string') {
       try {
@@ -87,6 +121,7 @@ export async function loadDistributedKey<T = unknown>(key: string): Promise<T | 
       }
     }
   }
+
   if (process.env.VITEST) return null;
   const rel = kvRelPath(key);
   const envelope = await readJsonFile<LocalKvEnvelope<T> | null>(rel, null);
@@ -98,31 +133,25 @@ export async function loadDistributedKey<T = unknown>(key: string): Promise<T | 
   return envelope.value;
 }
 
-const localRamLists = new Map<string, string[]>();
-
 export async function pushDistributedList(
   key: string,
   value: unknown,
   maxItems = 120,
   ttlSeconds = 300
 ): Promise<boolean> {
-  const fullKey = `naimcine:${key}`;
-  const serialized = JSON.stringify(value);
-  if (!isDistributedStoreEnabled()) {
-    const current = localRamLists.get(fullKey) || [];
-    current.push(serialized);
-    if (current.length > maxItems) {
-      localRamLists.set(fullKey, current.slice(-maxItems));
-    } else {
-      localRamLists.set(fullKey, current);
+  const pushed = await redisRpushTrim(`list:${key}`, value, maxItems, ttlSeconds).catch(
+    () => false
+  );
+  if (isUpstashRestEnabled()) {
+    const fullKey = `naimcine:${key}`;
+    const serialized = JSON.stringify(value);
+    const res = await redisRestCommand<number>(['RPUSH', fullKey, serialized]);
+    if (res !== null) {
+      void redisRestCommand(['LTRIM', fullKey, -Math.max(10, maxItems), -1]);
+      void redisRestCommand(['EXPIRE', fullKey, ttlSeconds]);
     }
-    return true;
   }
-  const res = await redisRestCommand<number>(['RPUSH', fullKey, serialized]);
-  if (res === null) return false;
-  void redisRestCommand(['LTRIM', fullKey, -Math.max(10, maxItems), -1]);
-  void redisRestCommand(['EXPIRE', fullKey, ttlSeconds]);
-  return true;
+  return pushed;
 }
 
 export async function readDistributedList<T = unknown>(
@@ -130,37 +159,28 @@ export async function readDistributedList<T = unknown>(
   start = -60,
   stop = -1
 ): Promise<T[]> {
-  const fullKey = `naimcine:${key}`;
-  if (!isDistributedStoreEnabled()) {
-    const current = localRamLists.get(fullKey) || [];
-    const normalizedStart = start < 0 ? Math.max(0, current.length + start) : start;
-    const normalizedStop = stop < 0 ? current.length + stop + 1 : stop + 1;
-    const sliced = current.slice(normalizedStart, normalizedStop);
-    const out: T[] = [];
-    for (const item of sliced) {
-      try {
-        out.push(JSON.parse(item) as T);
-      } catch {
-        // ignore
+  const fromRedis = await redisLrangeJson<T>(`list:${key}`, start, stop).catch(() => []);
+  if (fromRedis.length > 0) return fromRedis;
+
+  if (isUpstashRestEnabled()) {
+    const rawList = await redisRestCommand<unknown>(['LRANGE', `naimcine:${key}`, start, stop]);
+    if (Array.isArray(rawList)) {
+      const out: T[] = [];
+      for (const item of rawList) {
+        if (typeof item === 'string') {
+          try {
+            out.push(JSON.parse(item) as T);
+          } catch {
+            // skip malformed item
+          }
+        } else if (item && typeof item === 'object') {
+          out.push(item as T);
+        }
       }
-    }
-    return out;
-  }
-  const rawList = await redisRestCommand<unknown>(['LRANGE', fullKey, start, stop]);
-  if (!Array.isArray(rawList)) return [];
-  const out: T[] = [];
-  for (const item of rawList) {
-    if (typeof item === 'string') {
-      try {
-        out.push(JSON.parse(item) as T);
-      } catch {
-        // skip corrupted queue item
-      }
-    } else if (item && typeof item === 'object') {
-      out.push(item as T);
+      return out;
     }
   }
-  return out;
+  return [];
 }
 
 export function loadRoomsSnapshotFromDisk<T extends { id: string }>(

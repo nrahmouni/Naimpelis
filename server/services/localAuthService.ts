@@ -1,5 +1,15 @@
 import crypto from 'crypto';
 import { ENV } from '../config/env.ts';
+import { onPostgresReady } from '../db/postgresClient.ts';
+import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
+import {
+  loadAllUsersFromPostgres,
+  loadUserSyncFromPostgres,
+  saveUserSyncInPostgres,
+  upsertUserInPostgres,
+  type PgUserRow,
+} from '../db/repositories.ts';
+import type { VerifiedGoogleProfile } from './googleAuthService.ts';
 import { logger } from '../utils/logger.ts';
 import {
   readJsonFile,
@@ -8,18 +18,24 @@ import {
 } from './localDataStore.ts';
 
 export type LocalUserRole = 'user' | 'admin';
+export type UserAuthProvider = 'local' | 'google' | 'hybrid';
 
 export interface StoredLocalUser {
   uid: string;
   email: string;
   displayName: string;
   avatar: string;
+  avatarUrl?: string;
   color: string;
   role: LocalUserRole;
+  authProvider?: UserAuthProvider;
+  googleSub?: string;
+  emailVerified?: boolean;
   passwordSalt: string;
   passwordHash: string;
   createdAt: number;
   updatedAt: number;
+  lastLoginAt?: number;
 }
 
 export interface PublicLocalUser {
@@ -27,11 +43,14 @@ export interface PublicLocalUser {
   email: string;
   displayName: string;
   avatar: string;
+  avatarUrl?: string;
   color: string;
   role: LocalUserRole;
+  authProvider: UserAuthProvider;
   emailVerified: boolean;
   createdAt: number;
   updatedAt: number;
+  lastLoginAt?: number;
 }
 
 export interface VerifiedLocalJwt {
@@ -133,10 +152,96 @@ const USERS_STORE_PATH = 'users.json';
 const JWT_SECRET_FILE_PATH = 'jwt-secret.json';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const TOKEN_TTL_SEC = 14 * 24 * 60 * 60; // 14 days
+const USER_REDIS_TTL_SEC = 300;
+const SYNC_REDIS_TTL_SEC = 300;
 
 let cachedJwtSecret: string | null = null;
 let usersMap: Map<string, StoredLocalUser> | null = null;
+let postgresUsersHydrated = false;
 const userSyncCache = new Map<string, UserSyncDocument>();
+
+function normalizeAuthProvider(raw: unknown): UserAuthProvider {
+  if (raw === 'google' || raw === 'hybrid') return raw;
+  return 'local';
+}
+
+function mapPgRowToStoredUser(row: PgUserRow): StoredLocalUser {
+  return {
+    uid: row.uid,
+    email: row.email.trim().toLowerCase(),
+    displayName: row.display_name || 'Usuario',
+    avatar: row.avatar || '🍿',
+    avatarUrl: row.avatar_url || undefined,
+    color: row.color || '#9146FF',
+    role: row.role === 'admin' ? 'admin' : 'user',
+    authProvider: normalizeAuthProvider(row.auth_provider),
+    googleSub: row.google_sub || undefined,
+    emailVerified: row.email_verified !== false,
+    passwordSalt: row.password_salt,
+    passwordHash: row.password_hash,
+    createdAt: Number(row.created_at) || Date.now(),
+    updatedAt: Number(row.updated_at) || Date.now(),
+    lastLoginAt: row.last_login_at !== null ? Number(row.last_login_at) : undefined,
+  };
+}
+
+async function persistSingleUserToPostgresAndRedis(user: StoredLocalUser): Promise<void> {
+  await Promise.all([
+    upsertUserInPostgres({
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+      avatar: user.avatar,
+      avatarUrl: user.avatarUrl ?? null,
+      color: user.color,
+      role: user.role,
+      authProvider: user.authProvider || 'local',
+      googleSub: user.googleSub ?? null,
+      emailVerified: user.emailVerified !== false,
+      passwordSalt: user.passwordSalt,
+      passwordHash: user.passwordHash,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      lastLoginAt: user.lastLoginAt ?? null,
+    }).catch(() => false),
+    redisSetJson(`auth:user:${user.uid}`, toPublicUser(user), USER_REDIS_TTL_SEC).catch(() => 'memory'),
+  ]);
+}
+
+async function hydrateUsersFromPostgres(): Promise<void> {
+  const rows = await loadAllUsersFromPostgres(1000).catch(() => null);
+  if (!rows) return;
+  const map = loadUsersSync();
+  const seenInPg = new Set<string>();
+  let diskNeedsUpdate = false;
+
+  for (const row of rows) {
+    const mapped = mapPgRowToStoredUser(row);
+    seenInPg.add(mapped.uid);
+    const localExisting = map.get(mapped.uid);
+    if (!localExisting || mapped.updatedAt >= localExisting.updatedAt) {
+      map.set(mapped.uid, mapped);
+      diskNeedsUpdate = true;
+    }
+  }
+
+  for (const localUser of map.values()) {
+    if (!seenInPg.has(localUser.uid)) {
+      await persistSingleUserToPostgresAndRedis(localUser);
+    }
+  }
+
+  postgresUsersHydrated = true;
+  if (diskNeedsUpdate) {
+    await persistUsersMapToDisk(map).catch(() => {});
+  }
+}
+
+onPostgresReady(() => {
+  void hydrateUsersFromPostgres().catch((err) => {
+    logger.warn({ err }, 'postgres_users_hydrate_failed');
+  });
+});
 
 function resolveJwtSecret(): string {
   if (cachedJwtSecret) return cachedJwtSecret;
@@ -269,11 +374,14 @@ export function toPublicUser(user: StoredLocalUser): PublicLocalUser {
     email: user.email,
     displayName: user.displayName,
     avatar: user.avatar,
+    avatarUrl: user.avatarUrl,
     color: user.color,
     role: user.role,
-    emailVerified: true,
+    authProvider: user.authProvider || 'local',
+    emailVerified: user.emailVerified !== false,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
+    lastLoginAt: user.lastLoginAt,
   };
 }
 
@@ -288,6 +396,7 @@ function loadUsersSync(): Map<string, StoredLocalUser> {
           ...u,
           email: u.email.trim().toLowerCase(),
           role: u.role === 'admin' ? 'admin' : 'user',
+          authProvider: normalizeAuthProvider(u.authProvider),
         });
       }
     }
@@ -296,8 +405,16 @@ function loadUsersSync(): Map<string, StoredLocalUser> {
   return usersMap;
 }
 
-async function persistUsersMap(map: Map<string, StoredLocalUser>): Promise<void> {
+async function persistUsersMapToDisk(map: Map<string, StoredLocalUser>): Promise<void> {
   await writeJsonFileAtomic(USERS_STORE_PATH, Array.from(map.values()), { mode: 0o600, pretty: true });
+}
+
+async function persistUserMutation(map: Map<string, StoredLocalUser>, user: StoredLocalUser): Promise<void> {
+  map.set(user.uid, user);
+  await Promise.all([
+    persistUsersMapToDisk(map),
+    persistSingleUserToPostgresAndRedis(user),
+  ]);
 }
 
 function findUserByEmail(email: string): StoredLocalUser | null {
@@ -309,7 +426,20 @@ function findUserByEmail(email: string): StoredLocalUser | null {
   return null;
 }
 
+function findUserByGoogleSub(googleSub: string): StoredLocalUser | null {
+  const clean = googleSub.trim();
+  if (!clean) return null;
+  const map = loadUsersSync();
+  for (const user of map.values()) {
+    if (user.googleSub === clean) return user;
+  }
+  return null;
+}
+
 export async function ensureInitialAdminUser(): Promise<void> {
+  if (!postgresUsersHydrated) {
+    await hydrateUsersFromPostgres().catch(() => {});
+  }
   const adminEmail = ENV.adminEmail;
   const adminPassword = ENV.adminPassword;
   if (!adminEmail || !adminPassword) return;
@@ -335,9 +465,10 @@ export async function ensureInitialAdminUser(): Promise<void> {
     }
     if (changed) {
       existing.updatedAt = now;
-      map.set(existing.uid, existing);
-      await persistUsersMap(map);
+      await persistUserMutation(map, existing);
       logger.info({ email: adminEmail }, 'initial_admin_user_updated');
+    } else {
+      await persistSingleUserToPostgresAndRedis(existing);
     }
     return;
   }
@@ -350,13 +481,14 @@ export async function ensureInitialAdminUser(): Promise<void> {
     avatar: '👑',
     color: '#9146FF',
     role: 'admin',
+    authProvider: 'local',
+    emailVerified: true,
     passwordSalt: hashed.salt,
     passwordHash: hashed.hash,
     createdAt: now,
     updatedAt: now,
   };
-  map.set(adminUser.uid, adminUser);
-  await persistUsersMap(map);
+  await persistUserMutation(map, adminUser);
   logger.info({ email: adminEmail }, 'initial_admin_user_created');
 }
 
@@ -408,14 +540,16 @@ export async function registerLocalUser(params: {
     avatar,
     color,
     role: isConfiguredAdminEmail ? 'admin' : 'user',
+    authProvider: 'local',
+    emailVerified: true,
     passwordSalt: salt,
     passwordHash: hash,
     createdAt: now,
     updatedAt: now,
+    lastLoginAt: now,
   };
 
-  map.set(newUser.uid, newUser);
-  await persistUsersMap(map);
+  await persistUserMutation(map, newUser);
 
   const token = signLocalJwt(newUser);
   return { ok: true, user: toPublicUser(newUser), token };
@@ -435,13 +569,74 @@ export async function authenticateLocalUser(params: {
     return { ok: false, status: 400, error: 'Correo o contraseña inválidos.' };
   }
 
+  const map = loadUsersSync();
   const user = findUserByEmail(email);
   if (!user || !verifyPasswordScrypt(password, user.passwordSalt, user.passwordHash)) {
     return { ok: false, status: 401, error: 'Correo o contraseña incorrectos.' };
   }
 
+  user.lastLoginAt = Date.now();
+  user.updatedAt = Date.now();
+  await persistUserMutation(map, user);
+
   const token = signLocalJwt(user);
   return { ok: true, user: toPublicUser(user), token };
+}
+
+export async function upsertGoogleUser(profile: VerifiedGoogleProfile): Promise<{
+  ok: true;
+  user: PublicLocalUser;
+  token: string;
+}> {
+  const map = loadUsersSync();
+  const email = profile.email.trim().toLowerCase();
+  const now = Date.now();
+  const existing = findUserByGoogleSub(profile.sub) || findUserByEmail(email);
+  const isConfiguredAdminEmail = Boolean(ENV.adminEmail && email === ENV.adminEmail);
+
+  if (existing) {
+    existing.googleSub = profile.sub;
+    existing.emailVerified = true;
+    existing.authProvider = existing.authProvider === 'local' ? 'hybrid' : existing.authProvider || 'google';
+    if (profile.picture) {
+      existing.avatarUrl = profile.picture;
+    }
+    if (!existing.displayName || existing.displayName === 'Usuario') {
+      existing.displayName = profile.name.slice(0, 40) || existing.displayName;
+    }
+    if (isConfiguredAdminEmail) {
+      existing.role = 'admin';
+    }
+    existing.lastLoginAt = now;
+    existing.updatedAt = now;
+    await persistUserMutation(map, existing);
+    const token = signLocalJwt(existing);
+    return { ok: true, user: toPublicUser(existing), token };
+  }
+
+  const randomSecret = crypto.randomBytes(32).toString('hex');
+  const { salt, hash } = hashPasswordScrypt(randomSecret);
+  const newUser: StoredLocalUser = {
+    uid: `usr_g_${crypto.randomBytes(10).toString('hex')}`,
+    email,
+    displayName: profile.name.slice(0, 40) || email.split('@')[0].slice(0, 24) || 'Cineasta',
+    avatar: '🎬',
+    avatarUrl: profile.picture,
+    color: '#3B82F6',
+    role: isConfiguredAdminEmail ? 'admin' : 'user',
+    authProvider: 'google',
+    googleSub: profile.sub,
+    emailVerified: true,
+    passwordSalt: salt,
+    passwordHash: hash,
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: now,
+  };
+
+  await persistUserMutation(map, newUser);
+  const token = signLocalJwt(newUser);
+  return { ok: true, user: toPublicUser(newUser), token };
 }
 
 export function getLocalUserById(uid: string): PublicLocalUser | null {
@@ -449,6 +644,36 @@ export function getLocalUserById(uid: string): PublicLocalUser | null {
   if (!cleanUid) return null;
   const user = loadUsersSync().get(cleanUid);
   return user ? toPublicUser(user) : null;
+}
+
+export function getInMemoryUsersSummary(): {
+  totalUsers: number;
+  googleLinkedUsers: number;
+  adminUsers: number;
+  activeLast24h: number;
+} {
+  const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+  const users = Array.from(loadUsersSync().values());
+  let googleLinkedUsers = 0;
+  let adminUsers = 0;
+  let activeLast24h = 0;
+  for (const u of users) {
+    if (u.googleSub || u.authProvider === 'google' || u.authProvider === 'hybrid') {
+      googleLinkedUsers += 1;
+    }
+    if (u.role === 'admin') {
+      adminUsers += 1;
+    }
+    if ((u.lastLoginAt ?? u.updatedAt) >= cutoff24h) {
+      activeLast24h += 1;
+    }
+  }
+  return {
+    totalUsers: users.length,
+    googleLinkedUsers,
+    adminUsers,
+    activeLast24h,
+  };
 }
 
 export async function updateLocalUserProfileMetadata(
@@ -469,8 +694,7 @@ export async function updateLocalUserProfileMetadata(
     existing.color = patch.color.trim();
   }
   existing.updatedAt = Date.now();
-  map.set(uid, existing);
-  await persistUsersMap(map);
+  await persistUserMutation(map, existing);
   return toPublicUser(existing);
 }
 
@@ -501,30 +725,53 @@ function createEmptyUserSync(uid: string): UserSyncDocument {
   };
 }
 
+function normalizeUserSyncDocument(uid: string, loaded: Partial<UserSyncDocument> | null | undefined): UserSyncDocument {
+  const fallback = createEmptyUserSync(uid);
+  const src = loaded || {};
+  return {
+    uid,
+    profile: {
+      displayName: src.profile?.displayName || fallback.profile.displayName,
+      avatar: src.profile?.avatar || fallback.profile.avatar,
+      color: src.profile?.color || fallback.profile.color,
+      updatedAt: Number(src.profile?.updatedAt) || fallback.profile.updatedAt,
+    },
+    watchHistory: Array.isArray(src.watchHistory) ? src.watchHistory : [],
+    watchlist: Array.isArray(src.watchlist) ? src.watchlist : [],
+    favoriteChannels: Array.isArray(src.favoriteChannels) ? src.favoriteChannels : [],
+    savedRooms: Array.isArray(src.savedRooms) ? src.savedRooms : [],
+    friends: Array.isArray(src.friends) ? src.friends : [],
+    musicLibrary: src.musicLibrary && typeof src.musicLibrary === 'object' ? src.musicLibrary : null,
+    updatedAt: Number(src.updatedAt) || fallback.updatedAt,
+  };
+}
+
 export async function loadUserSyncDocument(uid: string): Promise<UserSyncDocument> {
   const cached = userSyncCache.get(uid);
   if (cached) return cached;
 
-  const fallback = createEmptyUserSync(uid);
+  const redisDoc = await redisGetJson<Partial<UserSyncDocument>>(`auth:sync:${uid}`).catch(() => null);
+  if (redisDoc && typeof redisDoc === 'object') {
+    const normalized = normalizeUserSyncDocument(uid, redisDoc);
+    userSyncCache.set(uid, normalized);
+    return normalized;
+  }
+
+  const pgDoc = await loadUserSyncFromPostgres<Partial<UserSyncDocument>>(uid).catch(() => null);
+  if (pgDoc && typeof pgDoc === 'object') {
+    const normalized = normalizeUserSyncDocument(uid, pgDoc);
+    userSyncCache.set(uid, normalized);
+    void redisSetJson(`auth:sync:${uid}`, normalized, SYNC_REDIS_TTL_SEC).catch(() => {});
+    return normalized;
+  }
+
   const loaded = await readJsonFile<Partial<UserSyncDocument>>(safeUserDataRelPath(uid), {});
-  const merged: UserSyncDocument = {
-    uid,
-    profile: {
-      displayName: loaded.profile?.displayName || fallback.profile.displayName,
-      avatar: loaded.profile?.avatar || fallback.profile.avatar,
-      color: loaded.profile?.color || fallback.profile.color,
-      updatedAt: Number(loaded.profile?.updatedAt) || fallback.profile.updatedAt,
-    },
-    watchHistory: Array.isArray(loaded.watchHistory) ? loaded.watchHistory : [],
-    watchlist: Array.isArray(loaded.watchlist) ? loaded.watchlist : [],
-    favoriteChannels: Array.isArray(loaded.favoriteChannels) ? loaded.favoriteChannels : [],
-    savedRooms: Array.isArray(loaded.savedRooms) ? loaded.savedRooms : [],
-    friends: Array.isArray(loaded.friends) ? loaded.friends : [],
-    musicLibrary:
-      loaded.musicLibrary && typeof loaded.musicLibrary === 'object' ? loaded.musicLibrary : null,
-    updatedAt: Number(loaded.updatedAt) || fallback.updatedAt,
-  };
+  const merged = normalizeUserSyncDocument(uid, loaded);
   userSyncCache.set(uid, merged);
+  void Promise.all([
+    saveUserSyncInPostgres(uid, merged, merged.updatedAt).catch(() => false),
+    redisSetJson(`auth:sync:${uid}`, merged, SYNC_REDIS_TTL_SEC).catch(() => 'memory'),
+  ]);
   return merged;
 }
 
@@ -539,6 +786,11 @@ export async function saveUserSyncDocument(doc: UserSyncDocument): Promise<UserS
     updatedAt: Date.now(),
   };
   userSyncCache.set(next.uid, next);
-  await writeJsonFileAtomic(safeUserDataRelPath(next.uid), next, { mode: 0o600 });
+  await Promise.all([
+    writeJsonFileAtomic(safeUserDataRelPath(next.uid), next, { mode: 0o600 }),
+    saveUserSyncInPostgres(next.uid, next, next.updatedAt).catch(() => false),
+    redisSetJson(`auth:sync:${next.uid}`, next, SYNC_REDIS_TTL_SEC).catch(() => 'memory'),
+  ]);
   return next;
 }
+

@@ -2,12 +2,20 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { ENV } from '../config/env.ts';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import {
+  buildGoogleAuthorizationUrl,
+  exchangeGoogleAuthCodeForProfile,
+  getPublicGoogleAuthConfig,
+  verifyGoogleIdToken,
+  verifySignedOAuthState,
+} from '../services/googleAuthService.ts';
+import {
   authenticateLocalUser,
   getLocalUserById,
   loadUserSyncDocument,
   registerLocalUser,
   saveUserSyncDocument,
   updateLocalUserProfileMetadata,
+  upsertGoogleUser,
   verifyLocalJwt,
   type UserFavoriteCatalogRecord,
   type UserFavoriteChannelRecord,
@@ -245,8 +253,77 @@ export function registerAuthRoutes(app: Express): void {
     res.json({ ok: true, authenticated: true, user, token });
   });
 
+  const resolveRequestOrigin = (req: Request): string => {
+    const forwardedHost = String(req.headers['x-forwarded-host'] || '')
+      .split(',')[0]
+      .trim();
+    const host = forwardedHost || String(req.get('host') || '').trim();
+    const proto = isRequestHttps(req) ? 'https' : 'http';
+    if (host) return `${proto}://${host}`;
+    return ENV.publicBaseUrl || '';
+  };
+
+  app.get('/api/auth/google/config', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = getPublicGoogleAuthConfig(resolveRequestOrigin(req));
+    res.json({ ok: true, ...cfg });
+  });
+
+  app.get('/api/auth/google/start', authRateLimit, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const returnTo = typeof req.query.returnTo === 'string' ? req.query.returnTo : '/';
+    const built = buildGoogleAuthorizationUrl({
+      originFallback: resolveRequestOrigin(req),
+      returnTo,
+    });
+    if (!built) {
+      res.status(503).json({ ok: false, error: 'Google OAuth no está configurado en el servidor.' });
+      return;
+    }
+    res.redirect(302, built.url);
+  });
+
+  app.get('/api/auth/google/callback', authRateLimit, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const stateStr = typeof req.query.state === 'string' ? req.query.state : '';
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const stateResult = verifySignedOAuthState(stateStr);
+    if (!stateResult.valid || !code) {
+      res.redirect(302, '/?auth_error=google_state_invalid');
+      return;
+    }
+    const profile = await exchangeGoogleAuthCodeForProfile({
+      code,
+      originFallback: resolveRequestOrigin(req),
+    });
+    if (!profile) {
+      res.redirect(302, '/?auth_error=google_exchange_failed');
+      return;
+    }
+    const authRes = await upsertGoogleUser(profile);
+    setAuthCookie(req, res, authRes.token);
+    res.redirect(302, stateResult.returnTo);
+  });
+
+  app.post('/api/auth/google', authRateLimit, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const idToken = String(req.body?.idToken || req.body?.credential || '').trim();
+    if (!idToken) {
+      res.status(400).json({ ok: false, error: 'Token de Google requerido.' });
+      return;
+    }
+    const profile = await verifyGoogleIdToken(idToken);
+    if (!profile) {
+      res.status(401).json({ ok: false, error: 'Token de Google inválido o expirado.' });
+      return;
+    }
+    const authRes = await upsertGoogleUser(profile);
+    setAuthCookie(req, res, authRes.token);
+    res.json({ ok: true, user: authRes.user, token: authRes.token });
+  });
+
   // ============================================================================
-  // USER LOCAL-DISK SYNC ROUTES (Replaces Firestore collections)
+  // USER SYNC ROUTES (PostgreSQL + Redis cache + local-disk fallback)
   // ============================================================================
   app.get('/api/user/sync', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');

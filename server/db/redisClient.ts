@@ -1,0 +1,853 @@
+import crypto from 'crypto';
+import Redis, { type RedisOptions } from 'ioredis';
+import { ENV } from '../config/env.ts';
+import { emitStructuredLog } from '../utils/logger.ts';
+import { redactSensitiveText } from '../services/observabilityService.ts';
+
+export interface ResolvedRedisConfig {
+  configured: boolean;
+  source: 'redis_url' | 'redis_env' | 'none';
+  host: string;
+  port: number;
+  username: string;
+  db: number;
+  tls: boolean;
+  keyPrefix: string;
+  connectTimeoutMs: number;
+  commandTimeoutMs: number;
+  connectionOptions: RedisOptions | null;
+}
+
+export interface RedisHealthSnapshot {
+  configured: boolean;
+  ready: boolean;
+  mode: 'redis' | 'memory-fallback';
+  source: ResolvedRedisConfig['source'];
+  host: string | null;
+  port: number | null;
+  username: string | null;
+  keyPrefix: string;
+  lastConnectedAt: number | null;
+  lastError: string | null;
+  reconnectAttempts: number;
+  lastLatencyMs: number | null;
+  usedMemoryMb: number | null;
+  connectedClients: number | null;
+  totalCommands: number;
+  failedCommands: number;
+  fallbackHits: number;
+  memoryCacheEntries: number;
+  activeMemoryLocks: number;
+}
+
+export interface DistributedLockHandle {
+  key: string;
+  token: string;
+  acquired: boolean;
+  backend: 'redis' | 'memory';
+}
+
+interface MemoryCacheEntry {
+  raw: string;
+  expiresAt: number;
+}
+
+interface MemoryListEntry {
+  items: string[];
+  expiresAt: number;
+}
+
+interface MemoryLockEntry {
+  token: string;
+  expiresAt: number;
+}
+
+interface MemoryCounterEntry {
+  count: number;
+  expiresAt: number;
+}
+
+type ReadyListener = () => void | Promise<void>;
+
+const MAX_MEMORY_CACHE_ENTRIES = 600;
+const MAX_REDIS_JSON_BYTES = 4 * 1024 * 1024;
+const INFO_REFRESH_MIN_MS = 10_000;
+
+const LUA_RELEASE_LOCK = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("DEL", KEYS[1])
+else
+  return 0
+end
+`;
+
+const LUA_EXTEND_LOCK = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("PEXPIRE", KEYS[1], ARGV[2])
+else
+  return 0
+end
+`;
+
+let sharedClient: Redis | null = null;
+let initInFlight: Promise<boolean> | null = null;
+let ready = false;
+let closing = false;
+let lastConnectedAt: number | null = null;
+let lastError: string | null = null;
+let reconnectAttempts = 0;
+let lastLatencyMs: number | null = null;
+let usedMemoryMb: number | null = null;
+let connectedClients: number | null = null;
+let lastInfoRefreshAt = 0;
+let totalCommands = 0;
+let failedCommands = 0;
+let fallbackHits = 0;
+let resolvedMeta: Omit<ResolvedRedisConfig, 'connectionOptions'> | null = null;
+
+const readyListeners = new Set<ReadyListener>();
+const memoryCache = new Map<string, MemoryCacheEntry>();
+const memoryLists = new Map<string, MemoryListEntry>();
+const memoryLocks = new Map<string, MemoryLockEntry>();
+const memoryCounters = new Map<string, MemoryCounterEntry>();
+
+function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function getKeyPrefix(): string {
+  const raw = resolvedMeta?.keyPrefix || ENV.redisKeyPrefix || 'riffan';
+  return raw.replace(/:+$/, '') || 'riffan';
+}
+
+export function buildRedisKey(key: string): string {
+  const cleanKey = key.replace(/^:+/, '');
+  const prefix = getKeyPrefix();
+  if (cleanKey.startsWith(`${prefix}:`)) return cleanKey;
+  return `${prefix}:${cleanKey}`;
+}
+
+export function resolveRedisConfig(
+  envSource: NodeJS.ProcessEnv = process.env
+): ResolvedRedisConfig {
+  const keyPrefix =
+    String(envSource.REDIS_KEY_PREFIX || ENV.redisKeyPrefix || 'riffan')
+      .trim()
+      .replace(/:+$/, '') || 'riffan';
+  const connectTimeoutMs = clampInt(
+    envSource.REDIS_CONNECT_TIMEOUT_MS,
+    ENV.redisConnectTimeoutMs,
+    800,
+    12_000
+  );
+  const commandTimeoutMs = clampInt(
+    envSource.REDIS_COMMAND_TIMEOUT_MS,
+    ENV.redisCommandTimeoutMs,
+    400,
+    8_000
+  );
+
+  const buildBaseOptions = (params: {
+    host: string;
+    port: number;
+    username: string;
+    password: string;
+    db: number;
+    tls: boolean;
+  }): RedisOptions => ({
+    host: params.host,
+    port: params.port,
+    username: params.username || undefined,
+    password: params.password || undefined,
+    db: params.db,
+    ...(params.tls ? { tls: {} } : {}),
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 1,
+    connectTimeout: connectTimeoutMs,
+    commandTimeout: commandTimeoutMs,
+    keepAlive: 15_000,
+    retryStrategy(times: number): number | null {
+      if (closing || process.env.VITEST || process.env.NODE_ENV === 'test') return null;
+      reconnectAttempts = times;
+      return Math.min(30_000, Math.round(1_500 * Math.pow(1.6, Math.min(times - 1, 7))));
+    },
+  });
+
+  const directUrl = String(envSource.REDIS_URL || '').trim();
+  if (directUrl) {
+    let parsedHost = '';
+    let parsedPort = 6379;
+    let parsedUser = 'default';
+    let parsedPass = '';
+    let parsedDb = 0;
+    let tlsEnabled = false;
+    try {
+      const parsed = new URL(directUrl);
+      tlsEnabled = parsed.protocol === 'rediss:';
+      parsedHost = parsed.hostname;
+      parsedPort = Number(parsed.port || 6379) || 6379;
+      parsedUser = decodeURIComponent(parsed.username || '') || 'default';
+      parsedPass = decodeURIComponent(parsed.password || '');
+      const dbSegment = parsed.pathname.replace(/^\/+/, '');
+      if (/^\d+$/.test(dbSegment)) {
+        parsedDb = Number.parseInt(dbSegment, 10);
+      }
+    } catch {
+      return {
+        configured: false,
+        source: 'none',
+        host: '',
+        port: 6379,
+        username: 'default',
+        db: 0,
+        tls: false,
+        keyPrefix,
+        connectTimeoutMs,
+        commandTimeoutMs,
+        connectionOptions: null,
+      };
+    }
+
+    if (!parsedHost) {
+      return {
+        configured: false,
+        source: 'none',
+        host: '',
+        port: 6379,
+        username: 'default',
+        db: 0,
+        tls: false,
+        keyPrefix,
+        connectTimeoutMs,
+        commandTimeoutMs,
+        connectionOptions: null,
+      };
+    }
+
+    return {
+      configured: true,
+      source: 'redis_url',
+      host: parsedHost,
+      port: parsedPort,
+      username: parsedUser,
+      db: parsedDb,
+      tls: tlsEnabled,
+      keyPrefix,
+      connectTimeoutMs,
+      commandTimeoutMs,
+      connectionOptions: buildBaseOptions({
+        host: parsedHost,
+        port: parsedPort,
+        username: parsedUser,
+        password: parsedPass,
+        db: parsedDb,
+        tls: tlsEnabled,
+      }),
+    };
+  }
+
+  const host = String(envSource.REDIS_HOST || '').trim();
+  if (host) {
+    const port = clampInt(envSource.REDIS_PORT, 6379, 1, 65535);
+    const username = String(envSource.REDIS_USER || 'default').trim() || 'default';
+    const password = String(envSource.REDIS_PASSWORD || '').trim();
+    const db = clampInt(envSource.REDIS_DB, 0, 0, 15);
+    const tls = String(envSource.REDIS_TLS || '').trim() === '1';
+
+    return {
+      configured: true,
+      source: 'redis_env',
+      host,
+      port,
+      username,
+      db,
+      tls,
+      keyPrefix,
+      connectTimeoutMs,
+      commandTimeoutMs,
+      connectionOptions: buildBaseOptions({ host, port, username, password, db, tls }),
+    };
+  }
+
+  return {
+    configured: false,
+    source: 'none',
+    host: '',
+    port: 6379,
+    username: 'default',
+    db: 0,
+    tls: false,
+    keyPrefix,
+    connectTimeoutMs,
+    commandTimeoutMs,
+    connectionOptions: null,
+  };
+}
+
+export function isRedisConfigured(): boolean {
+  return resolveRedisConfig().configured;
+}
+
+export function isRedisReady(): boolean {
+  return ready && sharedClient !== null && sharedClient.status === 'ready';
+}
+
+function getRedisClient(): Redis | null {
+  return isRedisReady() ? sharedClient : null;
+}
+
+export function onRedisReady(listener: ReadyListener): () => void {
+  readyListeners.add(listener);
+  if (isRedisReady()) {
+    void Promise.resolve(listener()).catch(() => {});
+  }
+  return () => {
+    readyListeners.delete(listener);
+  };
+}
+
+async function notifyReadyListeners(): Promise<void> {
+  for (const listener of Array.from(readyListeners)) {
+    try {
+      await listener();
+    } catch {
+      // isolate listener failures
+    }
+  }
+}
+
+function evictExpiredMemoryEntries(): void {
+  const now = Date.now();
+  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    for (const [k, v] of memoryCache.entries()) {
+      if (v.expiresAt <= now) {
+        memoryCache.delete(k);
+      }
+      if (memoryCache.size <= MAX_MEMORY_CACHE_ENTRIES) break;
+    }
+    while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+      const oldestKey = memoryCache.keys().next().value;
+      if (!oldestKey) break;
+      memoryCache.delete(oldestKey);
+    }
+  }
+  for (const [k, v] of memoryLocks.entries()) {
+    if (v.expiresAt <= now) memoryLocks.delete(k);
+  }
+}
+
+export async function pingRedisAndRefreshInfo(force = false): Promise<number | null> {
+  const client = getRedisClient();
+  if (!client) return null;
+  const now = Date.now();
+  if (!force && now - lastInfoRefreshAt < INFO_REFRESH_MIN_MS && lastLatencyMs !== null) {
+    return lastLatencyMs;
+  }
+  lastInfoRefreshAt = now;
+  const t0 = Date.now();
+  totalCommands += 1;
+  try {
+    await client.ping();
+    lastLatencyMs = Date.now() - t0;
+    const infoRaw = await client.info('memory').catch(() => '');
+    const memMatch = infoRaw.match(/used_memory:(\d+)/);
+    if (memMatch) {
+      usedMemoryMb = Number((Number(memMatch[1]) / (1024 * 1024)).toFixed(2));
+    }
+    const clientsRaw = await client.info('clients').catch(() => '');
+    const clientsMatch = clientsRaw.match(/connected_clients:(\d+)/);
+    if (clientsMatch) {
+      connectedClients = Number.parseInt(clientsMatch[1], 10);
+    }
+    return lastLatencyMs;
+  } catch (err) {
+    failedCommands += 1;
+    lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+export async function initializeRedis(): Promise<boolean> {
+  if (closing) return false;
+  if (isRedisReady()) return true;
+  if (initInFlight) return initInFlight;
+
+  const cfg = resolveRedisConfig();
+  resolvedMeta = {
+    configured: cfg.configured,
+    source: cfg.source,
+    host: cfg.host,
+    port: cfg.port,
+    username: cfg.username,
+    db: cfg.db,
+    tls: cfg.tls,
+    keyPrefix: cfg.keyPrefix,
+    connectTimeoutMs: cfg.connectTimeoutMs,
+    commandTimeoutMs: cfg.commandTimeoutMs,
+  };
+
+  if (!cfg.configured || !cfg.connectionOptions) {
+    ready = false;
+    lastError = null;
+    return false;
+  }
+
+  const runInit = async (): Promise<boolean> => {
+    const t0 = Date.now();
+    const client = new Redis(cfg.connectionOptions!);
+
+    client.on('ready', () => {
+      ready = true;
+      lastError = null;
+      reconnectAttempts = 0;
+      lastConnectedAt = Date.now();
+      emitStructuredLog({
+        level: 'info',
+        component: 'redis',
+        message: 'redis_connection_ready',
+        context: { source: cfg.source, host: cfg.host, port: cfg.port, keyPrefix: cfg.keyPrefix },
+      });
+      void pingRedisAndRefreshInfo(true);
+      void notifyReadyListeners();
+    });
+
+    client.on('close', () => {
+      if (sharedClient === client) ready = false;
+    });
+
+    client.on('end', () => {
+      if (sharedClient === client) ready = false;
+    });
+
+    client.on('error', (err: Error) => {
+      const safeErr = redactSensitiveText(err.message || 'Redis client error');
+      const changed = lastError !== safeErr;
+      lastError = safeErr;
+      if (changed) {
+        emitStructuredLog({
+          level: 'warn',
+          component: 'redis',
+          message: 'redis_client_error_using_memory_fallback',
+          context: { host: cfg.host, port: cfg.port, error: safeErr },
+        });
+      }
+    });
+
+    const previousClient = sharedClient;
+    sharedClient = client;
+    if (previousClient && previousClient !== client) {
+      try {
+        previousClient.disconnect(false);
+      } catch {
+        // ignore old teardown error
+      }
+    }
+
+    try {
+      await client.connect();
+      const pingMs = await pingRedisAndRefreshInfo(true);
+      ready = client.status === 'ready';
+      if (ready) {
+        lastConnectedAt = Date.now();
+        lastError = null;
+        emitStructuredLog({
+          level: 'info',
+          component: 'redis',
+          durationMs: Date.now() - t0,
+          message: 'redis_connected_and_ready',
+          context: { source: cfg.source, host: cfg.host, port: cfg.port, pingMs, usedMemoryMb },
+        });
+      }
+      return ready;
+    } catch (err) {
+      const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      ready = false;
+      lastError = safeErr;
+      emitStructuredLog({
+        level: 'warn',
+        component: 'redis',
+        durationMs: Date.now() - t0,
+        message: 'redis_connect_failed_using_memory_fallback',
+        context: { host: cfg.host, port: cfg.port, error: safeErr },
+      });
+      return false;
+    } finally {
+      initInFlight = null;
+    }
+  };
+
+  initInFlight = runInit();
+  return initInFlight;
+}
+
+export async function redisGetJson<T>(key: string): Promise<T | null> {
+  const fullKey = buildRedisKey(key);
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const raw = await client.get(fullKey);
+      lastLatencyMs = Date.now() - t0;
+      if (raw !== null) {
+        return JSON.parse(raw) as T;
+      }
+      return null;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  const entry = memoryCache.get(fullKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    memoryCache.delete(fullKey);
+    return null;
+  }
+  try {
+    return JSON.parse(entry.raw) as T;
+  } catch {
+    memoryCache.delete(fullKey);
+    return null;
+  }
+}
+
+export async function redisSetJson(
+  key: string,
+  value: unknown,
+  ttlSeconds = 300
+): Promise<boolean> {
+  const fullKey = buildRedisKey(key);
+  const safeTtlSec = Math.max(5, Math.min(7 * 86_400, Math.round(ttlSeconds)));
+  let raw: string;
+  try {
+    raw = JSON.stringify(value);
+  } catch {
+    return false;
+  }
+  if (Buffer.byteLength(raw, 'utf8') > MAX_REDIS_JSON_BYTES) {
+    return false;
+  }
+
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      await client.set(fullKey, raw, 'EX', safeTtlSec);
+      lastLatencyMs = Date.now() - t0;
+      return true;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  memoryCache.set(fullKey, {
+    raw,
+    expiresAt: Date.now() + safeTtlSec * 1000,
+  });
+  evictExpiredMemoryEntries();
+  return true;
+}
+
+export async function redisDel(key: string): Promise<void> {
+  const fullKey = buildRedisKey(key);
+  memoryCache.delete(fullKey);
+  memoryLists.delete(fullKey);
+  const client = getRedisClient();
+  if (!client) return;
+  totalCommands += 1;
+  try {
+    await client.del(fullKey);
+  } catch (err) {
+    failedCommands += 1;
+    lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function redisRpushTrim(
+  key: string,
+  value: unknown,
+  maxItems = 120,
+  ttlSeconds = 600
+): Promise<boolean> {
+  const fullKey = buildRedisKey(key);
+  const safeMax = Math.max(1, Math.min(500, Math.round(maxItems)));
+  const safeTtlSec = Math.max(10, Math.min(7 * 86_400, Math.round(ttlSeconds)));
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return false;
+  }
+
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const pipe = client.pipeline();
+      pipe.rpush(fullKey, serialized);
+      pipe.ltrim(fullKey, -safeMax, -1);
+      pipe.expire(fullKey, safeTtlSec);
+      await pipe.exec();
+      lastLatencyMs = Date.now() - t0;
+      return true;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  const now = Date.now();
+  const existing = memoryLists.get(fullKey);
+  const items = existing && existing.expiresAt > now ? existing.items : [];
+  items.push(serialized);
+  const trimmed = items.length > safeMax ? items.slice(-safeMax) : items;
+  memoryLists.set(fullKey, { items: trimmed, expiresAt: now + safeTtlSec * 1000 });
+  return true;
+}
+
+export async function redisLrangeJson<T>(key: string, start = -40, stop = -1): Promise<T[]> {
+  const fullKey = buildRedisKey(key);
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const rawItems = await client.lrange(fullKey, start, stop);
+      lastLatencyMs = Date.now() - t0;
+      const parsed: T[] = [];
+      for (const item of rawItems) {
+        try {
+          parsed.push(JSON.parse(item) as T);
+        } catch {
+          // skip malformed
+        }
+      }
+      return parsed;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  const entry = memoryLists.get(fullKey);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    memoryLists.delete(fullKey);
+    return [];
+  }
+  const len = entry.items.length;
+  const normStart = start < 0 ? Math.max(0, len + start) : Math.min(len, start);
+  const normStop = stop < 0 ? Math.max(-1, len + stop) : Math.min(len - 1, stop);
+  if (normStart > normStop) return [];
+  const slice = entry.items.slice(normStart, normStop + 1);
+  const out: T[] = [];
+  for (const item of slice) {
+    try {
+      out.push(JSON.parse(item) as T);
+    } catch {
+      // skip malformed
+    }
+  }
+  return out;
+}
+
+export async function redisAcquireLock(
+  lockKey: string,
+  ttlMs: number
+): Promise<DistributedLockHandle> {
+  const fullKey = buildRedisKey(lockKey);
+  const safeTtlMs = Math.max(2_000, Math.round(ttlMs));
+  const token = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+  const client = getRedisClient();
+
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const res = await client.set(fullKey, token, 'PX', safeTtlMs, 'NX');
+      lastLatencyMs = Date.now() - t0;
+      return { key: fullKey, token, acquired: res === 'OK', backend: 'redis' };
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  const now = Date.now();
+  const existing = memoryLocks.get(fullKey);
+  if (existing && existing.expiresAt > now) {
+    return { key: fullKey, token, acquired: false, backend: 'memory' };
+  }
+  memoryLocks.set(fullKey, { token, expiresAt: now + safeTtlMs });
+  return { key: fullKey, token, acquired: true, backend: 'memory' };
+}
+
+export async function redisExtendLock(
+  handle: DistributedLockHandle,
+  ttlMs: number
+): Promise<boolean> {
+  const safeTtlMs = Math.max(2_000, Math.round(ttlMs));
+  if (handle.backend === 'redis') {
+    const client = getRedisClient();
+    if (!client) return false;
+    totalCommands += 1;
+    try {
+      const res = await client.eval(LUA_EXTEND_LOCK, 1, handle.key, handle.token, String(safeTtlMs));
+      return Number(res) === 1;
+    } catch (err) {
+      failedCommands += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+  const existing = memoryLocks.get(handle.key);
+  if (!existing || existing.token !== handle.token) return false;
+  existing.expiresAt = Date.now() + safeTtlMs;
+  return true;
+}
+
+export async function redisReleaseLock(handle: DistributedLockHandle): Promise<boolean> {
+  if (handle.backend === 'redis') {
+    const client = getRedisClient();
+    if (!client) return false;
+    totalCommands += 1;
+    try {
+      const res = await client.eval(LUA_RELEASE_LOCK, 1, handle.key, handle.token);
+      return Number(res) === 1;
+    } catch (err) {
+      failedCommands += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+  const existing = memoryLocks.get(handle.key);
+  if (!existing || existing.token !== handle.token) return false;
+  memoryLocks.delete(handle.key);
+  return true;
+}
+
+export async function redisIncrWindow(
+  key: string,
+  windowMs: number
+): Promise<{ count: number; ttlMs: number; backend: 'redis' | 'memory' }> {
+  const fullKey = buildRedisKey(key);
+  const safeWindowMs = Math.max(1_000, Math.round(windowMs));
+  const client = getRedisClient();
+  if (client) {
+    totalCommands += 1;
+    try {
+      const count = await client.incr(fullKey);
+      if (count === 1) {
+        await client.pexpire(fullKey, safeWindowMs);
+      }
+      const pttl = await client.pttl(fullKey);
+      return {
+        count,
+        ttlMs: pttl > 0 ? pttl : safeWindowMs,
+        backend: 'redis',
+      };
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  const now = Date.now();
+  const existing = memoryCounters.get(fullKey);
+  if (!existing || existing.expiresAt <= now) {
+    memoryCounters.set(fullKey, { count: 1, expiresAt: now + safeWindowMs });
+    return { count: 1, ttlMs: safeWindowMs, backend: 'memory' };
+  }
+  existing.count += 1;
+  return { count: existing.count, ttlMs: Math.max(1, existing.expiresAt - now), backend: 'memory' };
+}
+
+export function getRedisHealthSnapshot(): RedisHealthSnapshot {
+  const cfg = resolvedMeta || resolveRedisConfig();
+  const isReadyNow = isRedisReady();
+  return {
+    configured: cfg.configured,
+    ready: isReadyNow,
+    mode: isReadyNow ? 'redis' : 'memory-fallback',
+    source: cfg.source,
+    host: cfg.configured ? cfg.host : null,
+    port: cfg.configured ? cfg.port : null,
+    username: cfg.configured ? cfg.username : null,
+    keyPrefix: cfg.keyPrefix,
+    lastConnectedAt,
+    lastError,
+    reconnectAttempts,
+    lastLatencyMs,
+    usedMemoryMb,
+    connectedClients,
+    totalCommands,
+    failedCommands,
+    fallbackHits,
+    memoryCacheEntries: memoryCache.size,
+    activeMemoryLocks: memoryLocks.size,
+  };
+}
+
+export async function closeRedis(): Promise<void> {
+  closing = true;
+  const client = sharedClient;
+  sharedClient = null;
+  ready = false;
+  if (client) {
+    try {
+      await client.quit();
+    } catch {
+      try {
+        client.disconnect(false);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export async function resetRedisForTest(): Promise<void> {
+  await closeRedis();
+  closing = false;
+  initInFlight = null;
+  lastConnectedAt = null;
+  lastError = null;
+  reconnectAttempts = 0;
+  lastLatencyMs = null;
+  usedMemoryMb = null;
+  connectedClients = null;
+  lastInfoRefreshAt = 0;
+  totalCommands = 0;
+  failedCommands = 0;
+  fallbackHits = 0;
+  resolvedMeta = null;
+  memoryCache.clear();
+  memoryLists.clear();
+  memoryLocks.clear();
+  memoryCounters.clear();
+}

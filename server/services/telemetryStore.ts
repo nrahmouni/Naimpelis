@@ -1,7 +1,24 @@
 import { desc, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import pg from 'pg';
 import { adminAuditEvents, qoeMetrics } from '../../src/db/schema.ts';
+import {
+  closePostgres,
+  getPostgresHealthSnapshot,
+  getPostgresPool,
+  initializePostgres,
+  isPostgresConfigured,
+  isPostgresReady,
+  type PostgresHealthSnapshot,
+} from '../db/postgresClient.ts';
+import {
+  closeRedis,
+  getRedisHealthSnapshot,
+  initializeRedis,
+  isRedisConfigured,
+  isRedisReady,
+  type RedisHealthSnapshot,
+} from '../db/redisClient.ts';
+import { prunePostgresTelemetryRows } from '../db/repositories.ts';
 import { logger } from '../utils/logger.ts';
 import {
   isDistributedStoreEnabled,
@@ -11,7 +28,11 @@ import {
 import { readJsonFile, writeJsonFileAtomic } from './localDataStore.ts';
 import type { QoeSample } from '../routes/health.ts';
 
-export type PersistenceDriver = 'postgres-drizzle' | 'redis-rest' | 'memory-disk';
+export type PersistenceDriver =
+  | 'postgres-drizzle'
+  | 'redis-cache'
+  | 'redis-rest'
+  | 'memory-disk';
 
 export interface StoredAuditEvent {
   eventId: string;
@@ -25,33 +46,31 @@ export interface StoredAuditEvent {
 
 const AUDIT_DISK_REL_PATH = 'admin-audit.json';
 
-let pgPool: pg.Pool | null = null;
 let drizzleDb: ReturnType<typeof drizzle> | null = null;
-let postgresReady = false;
-let postgresInitError: string | null = null;
 const memoryAuditLog: StoredAuditEvent[] = [];
 
-function resolvePostgresConnectionString(): string | null {
-  const directUrl = String(process.env.DATABASE_URL || '').trim();
-  if (directUrl) return directUrl;
-  const host = String(process.env.SQL_HOST || '').trim();
-  const dbName = String(process.env.SQL_DB_NAME || '').trim();
-  const user = String(process.env.SQL_USER || '').trim();
-  const password = String(process.env.SQL_PASSWORD || '').trim();
-  const port = Number(process.env.SQL_PORT || 5432);
-  if (host && dbName && user) {
-    return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${encodeURIComponent(dbName)}`;
+function bindDrizzleToSharedPool(): ReturnType<typeof drizzle> | null {
+  const pool = getPostgresPool();
+  if (!pool) {
+    drizzleDb = null;
+    return null;
   }
-  return null;
+  if (!drizzleDb) {
+    drizzleDb = drizzle(pool);
+  }
+  return drizzleDb;
 }
 
 export async function initializeTelemetryStore(): Promise<void> {
-  // Hydrate disk audit fallback first so startup is instant
   try {
     const parsed = await readJsonFile<unknown>(AUDIT_DISK_REL_PATH, []);
     if (Array.isArray(parsed)) {
       for (const item of parsed.slice(0, 100)) {
-        if (item && typeof item === 'object' && typeof (item as { eventId?: unknown }).eventId === 'string') {
+        if (
+          item &&
+          typeof item === 'object' &&
+          typeof (item as { eventId?: unknown }).eventId === 'string'
+        ) {
           memoryAuditLog.push(item as StoredAuditEvent);
         }
       }
@@ -60,60 +79,54 @@ export async function initializeTelemetryStore(): Promise<void> {
     // ignore corrupted audit cache
   }
 
-  const connStr = resolvePostgresConnectionString();
-  if (!connStr) return;
+  const [pgConnected] = await Promise.all([
+    initializePostgres().catch(() => false),
+    initializeRedis().catch(() => false),
+  ]);
 
-  try {
-    pgPool = new pg.Pool({
-      connectionString: connStr,
-      max: 6,
-      idleTimeoutMillis: 20_000,
-      connectionTimeoutMillis: 3_500,
-    });
-    await pgPool.query('SELECT 1');
-    drizzleDb = drizzle(pgPool);
-    postgresReady = true;
-    postgresInitError = null;
+  if (pgConnected) {
+    bindDrizzleToSharedPool();
     logger.info('postgres_drizzle_telemetry_store_connected');
-  } catch (err) {
-    postgresReady = false;
-    postgresInitError = err instanceof Error ? err.message : 'Postgres connection failed';
-    logger.warn({ err }, 'postgres_drizzle_unavailable_using_fallback');
-    try {
-      await pgPool?.end();
-    } catch {
-      // ignore
-    }
-    pgPool = null;
-    drizzleDb = null;
   }
 }
 
 export async function closeTelemetryStore(): Promise<void> {
-  if (pgPool) {
-    try {
-      await pgPool.end();
-    } catch {
-      // ignore
-    }
-    pgPool = null;
-    drizzleDb = null;
-    postgresReady = false;
-  }
+  drizzleDb = null;
+  await Promise.all([closePostgres(), closeRedis()]);
 }
 
-export function getTelemetryStorageStatus() {
-  const activeDriver: PersistenceDriver = postgresReady
+export function getTelemetryStorageStatus(): {
+  activeDriver: PersistenceDriver;
+  postgresConfigured: boolean;
+  postgresReady: boolean;
+  postgresInitError: string | null;
+  postgres: PostgresHealthSnapshot;
+  redisConfigured: boolean;
+  redisReady: boolean;
+  redis: RedisHealthSnapshot;
+  redisRestConfigured: boolean;
+  diskFallbackPath: string;
+  auditLogCount: number;
+} {
+  const pgSnapshot = getPostgresHealthSnapshot();
+  const redisSnapshot = getRedisHealthSnapshot();
+  const activeDriver: PersistenceDriver = pgSnapshot.ready
     ? 'postgres-drizzle'
-    : isDistributedStoreEnabled()
-      ? 'redis-rest'
-      : 'memory-disk';
+    : redisSnapshot.ready
+      ? 'redis-cache'
+      : isDistributedStoreEnabled()
+        ? 'redis-rest'
+        : 'memory-disk';
 
   return {
     activeDriver,
-    postgresConfigured: Boolean(resolvePostgresConnectionString()),
-    postgresReady,
-    postgresInitError,
+    postgresConfigured: isPostgresConfigured(),
+    postgresReady: isPostgresReady(),
+    postgresInitError: pgSnapshot.lastError,
+    postgres: pgSnapshot,
+    redisConfigured: isRedisConfigured(),
+    redisReady: isRedisReady(),
+    redis: redisSnapshot,
     redisRestConfigured: isDistributedStoreEnabled(),
     diskFallbackPath: AUDIT_DISK_REL_PATH,
     auditLogCount: memoryAuditLog.length,
@@ -123,9 +136,10 @@ export function getTelemetryStorageStatus() {
 export async function persistQoeSample(
   sample: QoeSample & { vertical?: string }
 ): Promise<void> {
-  if (drizzleDb && postgresReady) {
+  const db = bindDrizzleToSharedPool();
+  if (db && isPostgresReady()) {
     try {
-      await drizzleDb.insert(qoeMetrics).values({
+      await db.insert(qoeMetrics).values({
         sampleId: sample.id,
         platform: sample.platform,
         vertical: sample.vertical || 'tv',
@@ -160,9 +174,10 @@ export async function persistAdminAuditEvent(
   memoryAuditLog.unshift(full);
   if (memoryAuditLog.length > 150) memoryAuditLog.pop();
 
-  if (drizzleDb && postgresReady) {
+  const db = bindDrizzleToSharedPool();
+  if (db && isPostgresReady()) {
     try {
-      await drizzleDb.insert(adminAuditEvents).values({
+      await db.insert(adminAuditEvents).values({
         eventId: full.eventId,
         actor: full.actor,
         action: full.action,
@@ -176,18 +191,20 @@ export async function persistAdminAuditEvent(
   }
 
   if (isDistributedStoreEnabled()) {
-    void saveDistributedKey('admin:audit-recent', memoryAuditLog.slice(0, 50), 86400).catch(() => {});
+    void saveDistributedKey('admin:audit-recent', memoryAuditLog.slice(0, 50), 86400).catch(
+      () => {}
+    );
   }
 
   void writeJsonFileAtomic(AUDIT_DISK_REL_PATH, memoryAuditLog.slice(0, 100)).catch(() => {});
-
   return full;
 }
 
 export async function loadRecentAdminAuditEvents(limit = 60): Promise<StoredAuditEvent[]> {
-  if (drizzleDb && postgresReady) {
+  const db = bindDrizzleToSharedPool();
+  if (db && isPostgresReady()) {
     try {
-      const rows = await drizzleDb
+      const rows = await db
         .select()
         .from(adminAuditEvents)
         .orderBy(desc(adminAuditEvents.createdAt))
@@ -216,7 +233,9 @@ export async function loadRecentAdminAuditEvents(limit = 60): Promise<StoredAudi
   return memoryAuditLog.slice(0, limit);
 }
 
-export async function pruneOldTelemetryRecords(maxAgeDays = 14): Promise<{ removedMemory: number }> {
+export async function pruneOldTelemetryRecords(
+  maxAgeDays = 14
+): Promise<{ removedMemory: number }> {
   const safeDays = Math.max(1, Math.min(90, Math.round(maxAgeDays)));
   const cutoffMs = Date.now() - safeDays * 86_400_000;
   let removedMemory = 0;
@@ -232,12 +251,14 @@ export async function pruneOldTelemetryRecords(maxAgeDays = 14): Promise<{ remov
     void writeJsonFileAtomic(AUDIT_DISK_REL_PATH, memoryAuditLog.slice(0, 100)).catch(() => {});
   }
 
-  if (drizzleDb && postgresReady) {
+  const db = bindDrizzleToSharedPool();
+  if (db && isPostgresReady()) {
     const cutoffDate = new Date(cutoffMs);
     try {
       await Promise.all([
-        drizzleDb.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
-        drizzleDb.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
+        db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
+        db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
+        prunePostgresTelemetryRows(safeDays),
       ]);
     } catch (err) {
       logger.debug({ err }, 'telemetry_ttl_prune_skipped');

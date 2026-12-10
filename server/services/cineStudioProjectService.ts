@@ -68,13 +68,42 @@ import {
   resolveMovieStreamCandidatesForRecap,
 } from './movieRecapService.ts';
 
-const CINE_STUDIO_ROOT = path.resolve(os.tmpdir(), 'riffantv-cinestudio');
+import { onPostgresReady } from '../db/postgresClient.ts';
+import {
+  redisAcquireLock,
+  redisExtendLock,
+  redisReleaseLock,
+  redisSetJson,
+  type DistributedLockHandle,
+} from '../db/redisClient.ts';
+import {
+  deleteCineStudioProjectFromPostgres,
+  loadCineStudioProjectsFromPostgres,
+  upsertCineStudioProjectInPostgres,
+} from '../db/repositories.ts';
+
+const CINE_STUDIO_ROOT = process.env.VITEST
+  ? path.resolve(os.tmpdir(), 'riffantv-cinestudio')
+  : path.resolve(ENV.dataDir, 'cinestudio');
 const MAX_PROJECTS = 16;
+const CINE_RENDER_LOCK_KEY = 'lock:cinepro:render';
+const CINE_RENDER_QUEUE_STATE_KEY = 'cinepro:render-queue:state';
+const CINE_RENDER_LOCK_TTL_MS = 15 * 60 * 1000;
 
 const projectsMap = new Map<string, CineStudioProject>();
 const activeControllers = new Map<string, AbortController>();
 const internalSourcePaths = new Map<string, string>();
 const streamSubscribers = new Map<string, Set<(project: CineStudioProject) => void>>();
+
+interface QueuedCineRender {
+  projectId: string;
+  controller: AbortController;
+}
+
+const pendingRenderQueue: QueuedCineRender[] = [];
+let activeRenderCount = 0;
+let lastRenderLockBackend: 'redis' | 'memory' = 'memory';
+let postgresProjectsHydrated = false;
 
 const ALLOWLIST_EXACT_FILES = new Set([
   'master.mp4',
@@ -129,6 +158,58 @@ async function persistProjectToDisk(project: CineStudioProject): Promise<void> {
   await fs.promises.mkdir(dir, { recursive: true });
   const jsonPath = path.join(dir, 'project.json');
   await fs.promises.writeFile(jsonPath, JSON.stringify(project, null, 2), 'utf8');
+  if (!process.env.VITEST) {
+    void upsertCineStudioProjectInPostgres(project, dir).catch((err) => {
+      logger.warn({ projectId: project.id, err: (err as Error)?.message }, 'cinestudio_pg_upsert_failed');
+    });
+  }
+}
+
+async function publishCineRenderQueueState(): Promise<void> {
+  if (process.env.VITEST) return;
+  await redisSetJson(
+    CINE_RENDER_QUEUE_STATE_KEY,
+    {
+      activeRenders: activeRenderCount,
+      queuedProjectIds: pendingRenderQueue.map((item) => item.projectId),
+      maxConcurrentRenders: ENV.cineMaxConcurrentRenders,
+      lockBackend: lastRenderLockBackend,
+      updatedAt: Date.now(),
+    },
+    180
+  ).catch(() => {});
+}
+
+export function getCineStudioRuntimeSummary(): {
+  totalProjects: number;
+  rendering: number;
+  analyzing: number;
+  queued: number;
+  completed: number;
+  failed: number;
+  maxConcurrentRenders: number;
+  lockBackend: 'redis' | 'memory';
+} {
+  let rendering = 0;
+  let analyzing = 0;
+  let completed = 0;
+  let failed = 0;
+  for (const project of projectsMap.values()) {
+    if (project.status === 'rendering') rendering += 1;
+    else if (project.status === 'analyzing') analyzing += 1;
+    else if (project.status === 'completed') completed += 1;
+    else if (project.status === 'failed') failed += 1;
+  }
+  return {
+    totalProjects: projectsMap.size,
+    rendering: Math.max(rendering, activeRenderCount),
+    analyzing,
+    queued: pendingRenderQueue.length,
+    completed,
+    failed,
+    maxConcurrentRenders: ENV.cineMaxConcurrentRenders,
+    lockBackend: lastRenderLockBackend,
+  };
 }
 
 function broadcastProjectUpdate(project: CineStudioProject): void {
@@ -172,7 +253,32 @@ async function pruneOldProjectsIfNeeded(): Promise<void> {
   }
 }
 
+async function hydrateProjectsFromPostgresOnce(): Promise<void> {
+  if (postgresProjectsHydrated || process.env.VITEST) return;
+  const rows = await loadCineStudioProjectsFromPostgres(MAX_PROJECTS * 2).catch(() => null);
+  if (!rows) return;
+  postgresProjectsHydrated = true;
+  for (const parsed of rows) {
+    if (!parsed || !isValidCineStudioProjectId(parsed.id)) continue;
+    const existing = projectsMap.get(parsed.id);
+    if (existing && existing.updatedAt >= parsed.updatedAt) continue;
+    if (parsed.status === 'rendering' || parsed.status === 'analyzing') {
+      parsed.status = 'ready';
+      parsed.statusMessage = 'Listo para editar o exportar';
+    }
+    reconcileProjectOutputsOnDisk(parsed);
+    projectsMap.set(parsed.id, parsed);
+  }
+}
+
+onPostgresReady(() => {
+  void hydrateProjectsFromPostgresOnce().catch(() => {});
+});
+
 async function loadProjectsFromDiskOnce(): Promise<void> {
+  if (!postgresProjectsHydrated) {
+    await hydrateProjectsFromPostgresOnce();
+  }
   if (!fs.existsSync(CINE_STUDIO_ROOT)) return;
   const entries = await fs.promises.readdir(CINE_STUDIO_ROOT, { withFileTypes: true }).catch(() => []);
   for (const ent of entries) {
@@ -1550,6 +1656,10 @@ export async function runCineStudioAiAssistAction(
 export async function cancelCineStudioRender(projectId: string): Promise<CineStudioProject | null> {
   const project = await getCineStudioProject(projectId);
   if (!project) return null;
+  const queuedIdx = pendingRenderQueue.findIndex((item) => item.projectId === projectId);
+  if (queuedIdx >= 0) {
+    pendingRenderQueue.splice(queuedIdx, 1);
+  }
   const ctrl = activeControllers.get(projectId);
   if (ctrl) {
     ctrl.abort();
@@ -1560,11 +1670,16 @@ export async function cancelCineStudioRender(projectId: string): Promise<CineStu
   project.updatedAt = Date.now();
   await persistProjectToDisk(project);
   broadcastProjectUpdate(project);
+  void publishCineRenderQueueState();
   return project;
 }
 
 export async function deleteCineStudioProject(projectId: string): Promise<boolean> {
   if (!isValidCineStudioProjectId(projectId)) return false;
+  const queuedIdx = pendingRenderQueue.findIndex((item) => item.projectId === projectId);
+  if (queuedIdx >= 0) {
+    pendingRenderQueue.splice(queuedIdx, 1);
+  }
   const ctrl = activeControllers.get(projectId);
   if (ctrl) {
     ctrl.abort();
@@ -1574,8 +1689,96 @@ export async function deleteCineStudioProject(projectId: string): Promise<boolea
   const existed = projectsMap.delete(projectId);
   const dir = getCineStudioProjectDir(projectId);
   const dirExisted = fs.existsSync(dir);
-  await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+  await Promise.all([
+    fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {}),
+    process.env.VITEST
+      ? Promise.resolve(false)
+      : deleteCineStudioProjectFromPostgres(projectId).catch(() => false),
+  ]);
+  void publishCineRenderQueueState();
   return existed || dirExisted;
+}
+
+async function acquireCineRenderDistributedLock(
+  signal: AbortSignal
+): Promise<DistributedLockHandle | null> {
+  if (process.env.VITEST) return null;
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (!signal.aborted && Date.now() < deadline) {
+    const handle = await redisAcquireLock(CINE_RENDER_LOCK_KEY, CINE_RENDER_LOCK_TTL_MS);
+    lastRenderLockBackend = handle.backend;
+    if (handle.acquired) {
+      return handle;
+    }
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1500);
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true }
+      );
+    });
+  }
+  return null;
+}
+
+function drainCineRenderQueue(): void {
+  const maxConcurrent = Math.max(1, ENV.cineMaxConcurrentRenders);
+  while (activeRenderCount < maxConcurrent && pendingRenderQueue.length > 0) {
+    const nextJob = pendingRenderQueue.shift();
+    if (!nextJob) break;
+    const project = projectsMap.get(nextJob.projectId);
+    if (!project || nextJob.controller.signal.aborted) {
+      if (activeControllers.get(nextJob.projectId) === nextJob.controller) {
+        activeControllers.delete(nextJob.projectId);
+      }
+      continue;
+    }
+
+    activeRenderCount += 1;
+    void publishCineRenderQueueState();
+
+    void (async () => {
+      let lockHandle: DistributedLockHandle | null = null;
+      let lockHeartbeat: NodeJS.Timeout | null = null;
+      try {
+        lockHandle = await acquireCineRenderDistributedLock(nextJob.controller.signal);
+        if (nextJob.controller.signal.aborted) {
+          throw new Error('Cancelado');
+        }
+        if (lockHandle) {
+          lockHeartbeat = setInterval(() => {
+            if (lockHandle) {
+              void redisExtendLock(lockHandle, CINE_RENDER_LOCK_TTL_MS).catch(() => {});
+            }
+          }, 30_000);
+          lockHeartbeat.unref();
+        }
+        await executeRenderPipeline(project, nextJob.controller.signal);
+      } catch (err) {
+        logger.warn(
+          { projectId: project.id, err: (err as Error)?.message },
+          'cinestudio_render_pipeline_error'
+        );
+      } finally {
+        if (lockHeartbeat) {
+          clearInterval(lockHeartbeat);
+        }
+        if (lockHandle) {
+          await redisReleaseLock(lockHandle).catch(() => {});
+        }
+        if (activeControllers.get(project.id) === nextJob.controller) {
+          activeControllers.delete(project.id);
+        }
+        activeRenderCount = Math.max(0, activeRenderCount - 1);
+        void publishCineRenderQueueState();
+        drainCineRenderQueue();
+      }
+    })();
+  }
 }
 
 export async function startCineStudioProjectRender(
@@ -1593,23 +1796,20 @@ export async function startCineStudioProjectRender(
   const controller = new AbortController();
   activeControllers.set(projectId, controller);
 
+  const willQueue = activeRenderCount >= Math.max(1, ENV.cineMaxConcurrentRenders);
   project.status = 'rendering';
-  project.progressPct = 5;
+  project.progressPct = willQueue ? 2 : 5;
   project.error = undefined;
-  project.statusMessage = 'Preparando pistas de vídeo, voz y color...';
+  project.statusMessage = willQueue
+    ? `En cola de renderizado (#${pendingRenderQueue.length + 1} · límite 1 render simultáneo para proteger la RAM)...`
+    : 'Preparando pistas de vídeo, voz y color...';
   project.updatedAt = Date.now();
   await persistProjectToDisk(project);
   broadcastProjectUpdate(project);
 
-  void executeRenderPipeline(project, controller.signal)
-    .catch((err) => {
-      logger.warn({ projectId, err: (err as Error)?.message }, 'cinestudio_render_pipeline_error');
-    })
-    .finally(() => {
-      if (activeControllers.get(projectId) === controller) {
-        activeControllers.delete(projectId);
-      }
-    });
+  pendingRenderQueue.push({ projectId, controller });
+  void publishCineRenderQueueState();
+  drainCineRenderQueue();
 
   return project;
 }

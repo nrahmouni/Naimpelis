@@ -124,7 +124,24 @@ var init_env = __esm({
       ollamaBaseUrl: resolvedOllamaBaseUrl,
       ollamaModel: resolvedOllamaModel,
       ollamaTimeoutMs: resolvedOllamaTimeoutMs,
-      ollamaKeepAlive: resolvedOllamaKeepAlive
+      ollamaKeepAlive: resolvedOllamaKeepAlive,
+      postgresPoolMax: Math.max(2, Math.min(16, Number(process.env.PG_POOL_MAX) || 8)),
+      pgSslMode: String(process.env.PGSSLMODE || "disable").trim().toLowerCase() || "disable",
+      redisUrl: String(process.env.REDIS_URL || "").trim(),
+      redisHost: String(process.env.REDIS_HOST || "").trim(),
+      redisPort: Math.max(1, Math.min(65535, Number(process.env.REDIS_PORT) || 6379)),
+      redisUser: String(process.env.REDIS_USER || "default").trim() || "default",
+      redisPassword: String(process.env.REDIS_PASSWORD || "").trim(),
+      redisKeyPrefix: String(process.env.REDIS_KEY_PREFIX || "riffan").trim() || "riffan",
+      redisConnectTimeoutMs: Math.max(800, Math.min(12e3, Number(process.env.REDIS_CONNECT_TIMEOUT_MS) || 2500)),
+      redisCommandTimeoutMs: Math.max(400, Math.min(8e3, Number(process.env.REDIS_COMMAND_TIMEOUT_MS) || 1500)),
+      googleClientId: String(process.env.GOOGLE_CLIENT_ID || "").trim(),
+      googleClientSecret: String(process.env.GOOGLE_CLIENT_SECRET || "").trim(),
+      googleRedirectUri: String(
+        process.env.GOOGLE_REDIRECT_URI || (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : "")
+      ).trim(),
+      cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
+      dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || "/var/run/docker.sock").trim() || "/var/run/docker.sock"
     };
   }
 });
@@ -141,6 +158,14 @@ function getLogsDir() {
   }
   return logsDir;
 }
+function extractUrlPassword(rawUrl) {
+  if (!rawUrl) return "";
+  try {
+    return decodeURIComponent(new URL(rawUrl).password || "");
+  } catch {
+    return "";
+  }
+}
 function collectRuntimeSecretTokens() {
   const candidates = [
     ENV.jwtSecret,
@@ -149,6 +174,16 @@ function collectRuntimeSecretTokens() {
     ENV.urbanVpnApiPass,
     ENV.spotifyClientSecret,
     ENV.vapidPrivateKey,
+    ENV.googleClientSecret,
+    ENV.redisPassword,
+    extractUrlPassword(ENV.redisUrl),
+    process.env.DATABASE_URL || "",
+    extractUrlPassword(process.env.DATABASE_URL || ""),
+    process.env.PGPASSWORD || "",
+    process.env.SQL_PASSWORD || "",
+    process.env.REDIS_URL || "",
+    process.env.REDIS_PASSWORD || "",
+    process.env.GOOGLE_CLIENT_SECRET || "",
     process.env.GEMINI_API_KEY || "",
     process.env.ADMIN_PASSCODE || "",
     process.env.ADMIN_SESSION_SECRET || "",
@@ -164,12 +199,18 @@ function collectRuntimeSecretTokens() {
 function redactSensitiveText(input) {
   if (typeof input !== "string") return "";
   let out = input.replace(
+    /((?:postgres(?:ql)?|rediss?):\/\/[^:@\s/]+:)([^@\s/]+)(@)/gi,
+    "$1[REDACTED]$3"
+  ).replace(
+    /\b((?:DATABASE_URL|PGPASSWORD|SQL_PASSWORD|REDIS_URL|REDIS_PASSWORD|GOOGLE_CLIENT_SECRET|JWT_SECRET|ADMIN_PASSWORD)\s*=\s*)[^\s,;]+/gi,
+    "$1[REDACTED]"
+  ).replace(
     /([?&](?:pass|password|pwd|access_token|refresh_token|client_secret|token|api_key|apikey|key|secret|jwt|session)=)[^&\s]+/gi,
     "$1[REDACTED]"
   ).replace(
     /(https?:\/\/[^/\s]+\/(?:live|movie|series|timeshift)\/)([^/\s]+)\/([^/\s]+)(\/)/gi,
     "$1[REDACTED]/[REDACTED]$4"
-  ).replace(/(Authorization:\s*Bearer\s+)[^\s,;]+/gi, "$1[REDACTED]").replace(/(\bBearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi, "$1[REDACTED]").replace(/((?:Cookie|Set-Cookie):\s*)[^\r\n]+/gi, "$1[REDACTED]").replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[REDACTED_KEY]").replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, "[REDACTED_KEY]").replace(/\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED_JWT]").replace(/\b([a-zA-Z0-9._%+-]{2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1***@$2");
+  ).replace(/(Authorization:\s*Bearer\s+)[^\s,;]+/gi, "$1[REDACTED]").replace(/(\bBearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi, "$1[REDACTED]").replace(/((?:Cookie|Set-Cookie):\s*)[^\r\n]+/gi, "$1[REDACTED]").replace(/\bGOCSPX-[A-Za-z0-9_-]{10,}\b/g, "[REDACTED_SECRET]").replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[REDACTED_KEY]").replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, "[REDACTED_KEY]").replace(/\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED_JWT]").replace(/\b([a-zA-Z0-9._%+-]{2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1***@$2");
   for (const secret of collectRuntimeSecretTokens()) {
     if (out.includes(secret)) {
       out = out.split(secret).join("[REDACTED]");
@@ -224,6 +265,8 @@ var init_observabilityService = __esm({
       { id: "ffmpeg", label: "FFmpeg / DVR" },
       { id: "catalog", label: "Cat\xE1logo VOD / IPTV" },
       { id: "ollama", label: "IA Ollama (qwen2.5:1.5b)" },
+      { id: "database", label: "PostgreSQL 18" },
+      { id: "redis", label: "Redis 8 (Cach\xE9/Locks)" },
       { id: "storage", label: "Disco / Datos (/app/data)" },
       { id: "http", label: "API HTTP / Servidor" },
       { id: "frontend", label: "Cliente / Reproductor" }
@@ -232,7 +275,7 @@ var init_observabilityService = __esm({
     RECENT_WINDOW_MS = 15 * 60 * 1e3;
     MAX_APP_LOG_BYTES = 4 * 1024 * 1024;
     MAX_ERR_LOG_BYTES = 2 * 1024 * 1024;
-    SENSITIVE_KEY_PATTERN = /^(?:password|pass|pwd|secret|token|jwt|jwtSecret|adminPassword|accessToken|refreshToken|clientSecret|authorization|cookie|setCookie|apiKey|apikey|pin|pinCode|tvAuthToken|vapidPrivateKey)$/i;
+    SENSITIVE_KEY_PATTERN = /^(?:password|pass|pwd|secret|token|jwt|jwtSecret|adminPassword|accessToken|refreshToken|clientSecret|googleClientSecret|databaseUrl|pgPassword|redisUrl|redisPassword|authorization|cookie|setCookie|apiKey|apikey|pin|pinCode|tvAuthToken|vapidPrivateKey)$/i;
     ObservabilityService = class {
       ringBuffer = [];
       subsystems = /* @__PURE__ */ new Map();
@@ -588,7 +631,7 @@ function sanitizeRecord(obj, depth = 0) {
 }
 function inferObservabilityComponent(message, meta) {
   const explicit = typeof meta?.component === "string" ? meta.component : "";
-  if (explicit === "stream" || explicit === "hls-proxy" || explicit === "ffmpeg" || explicit === "catalog" || explicit === "ollama" || explicit === "storage" || explicit === "http" || explicit === "frontend") {
+  if (explicit === "stream" || explicit === "hls-proxy" || explicit === "ffmpeg" || explicit === "catalog" || explicit === "ollama" || explicit === "database" || explicit === "redis" || explicit === "storage" || explicit === "http" || explicit === "frontend") {
     return explicit;
   }
   const m = message.toLowerCase();
@@ -597,6 +640,8 @@ function inferObservabilityComponent(message, meta) {
   if (m.includes("dvb") || m.includes("ffmpeg")) return "ffmpeg";
   if (m.includes("catalog")) return "catalog";
   if (m.includes("ollama")) return "ollama";
+  if (m.includes("redis")) return "redis";
+  if (m.includes("postgres") || m.includes("pg_") || m.includes("database")) return "database";
   if (m.includes("local_data") || m.includes("disk") || m.includes("storage")) return "storage";
   if (m.includes("client_runtime")) return "frontend";
   return "http";
@@ -680,6 +725,15 @@ var init_logger = __esm({
           "*.accessToken",
           "*.refreshToken",
           "*.clientSecret",
+          "*.googleClientSecret",
+          "*.databaseUrl",
+          "*.DATABASE_URL",
+          "*.pgPassword",
+          "*.PGPASSWORD",
+          "*.redisUrl",
+          "*.REDIS_URL",
+          "*.redisPassword",
+          "*.REDIS_PASSWORD",
           "*.secret",
           "*.jwtSecret",
           "*.adminPassword",
@@ -1070,8 +1124,305 @@ var init_runtimeMetricsCollector = __esm({
   }
 });
 
-// server/services/localDataStore.ts
+// server/db/redisClient.ts
 import crypto4 from "crypto";
+import Redis from "ioredis";
+function getKeyPrefix() {
+  const raw = resolvedMeta?.keyPrefix || ENV.redisKeyPrefix || "riffan";
+  return raw.replace(/:+$/, "") || "riffan";
+}
+function buildRedisKey(key) {
+  const cleanKey = key.replace(/^:+/, "");
+  const prefix = getKeyPrefix();
+  if (cleanKey.startsWith(`${prefix}:`)) return cleanKey;
+  return `${prefix}:${cleanKey}`;
+}
+function isRedisReady() {
+  return ready && sharedClient !== null && sharedClient.status === "ready";
+}
+function getRedisClient() {
+  return isRedisReady() ? sharedClient : null;
+}
+function evictExpiredMemoryEntries() {
+  const now = Date.now();
+  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    for (const [k, v] of memoryCache.entries()) {
+      if (v.expiresAt <= now) {
+        memoryCache.delete(k);
+      }
+      if (memoryCache.size <= MAX_MEMORY_CACHE_ENTRIES) break;
+    }
+    while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+      const oldestKey = memoryCache.keys().next().value;
+      if (!oldestKey) break;
+      memoryCache.delete(oldestKey);
+    }
+  }
+  for (const [k, v] of memoryLocks.entries()) {
+    if (v.expiresAt <= now) memoryLocks.delete(k);
+  }
+}
+async function redisGetJson(key) {
+  const fullKey = buildRedisKey(key);
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const raw = await client.get(fullKey);
+      lastLatencyMs = Date.now() - t0;
+      if (raw !== null) {
+        return JSON.parse(raw);
+      }
+      return null;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+  const entry = memoryCache.get(fullKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    memoryCache.delete(fullKey);
+    return null;
+  }
+  try {
+    return JSON.parse(entry.raw);
+  } catch {
+    memoryCache.delete(fullKey);
+    return null;
+  }
+}
+async function redisSetJson(key, value, ttlSeconds = 300) {
+  const fullKey = buildRedisKey(key);
+  const safeTtlSec = Math.max(5, Math.min(7 * 86400, Math.round(ttlSeconds)));
+  let raw;
+  try {
+    raw = JSON.stringify(value);
+  } catch {
+    return false;
+  }
+  if (Buffer.byteLength(raw, "utf8") > MAX_REDIS_JSON_BYTES) {
+    return false;
+  }
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      await client.set(fullKey, raw, "EX", safeTtlSec);
+      lastLatencyMs = Date.now() - t0;
+      return true;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+  memoryCache.set(fullKey, {
+    raw,
+    expiresAt: Date.now() + safeTtlSec * 1e3
+  });
+  evictExpiredMemoryEntries();
+  return true;
+}
+async function redisAcquireLock(lockKey, ttlMs) {
+  const fullKey = buildRedisKey(lockKey);
+  const safeTtlMs = Math.max(2e3, Math.round(ttlMs));
+  const token = `${process.pid}-${Date.now()}-${crypto4.randomBytes(6).toString("hex")}`;
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const res = await client.set(fullKey, token, "PX", safeTtlMs, "NX");
+      lastLatencyMs = Date.now() - t0;
+      return { key: fullKey, token, acquired: res === "OK", backend: "redis" };
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+  const now = Date.now();
+  const existing = memoryLocks.get(fullKey);
+  if (existing && existing.expiresAt > now) {
+    return { key: fullKey, token, acquired: false, backend: "memory" };
+  }
+  memoryLocks.set(fullKey, { token, expiresAt: now + safeTtlMs });
+  return { key: fullKey, token, acquired: true, backend: "memory" };
+}
+async function redisExtendLock(handle, ttlMs) {
+  const safeTtlMs = Math.max(2e3, Math.round(ttlMs));
+  if (handle.backend === "redis") {
+    const client = getRedisClient();
+    if (!client) return false;
+    totalCommands += 1;
+    try {
+      const res = await client.eval(LUA_EXTEND_LOCK, 1, handle.key, handle.token, String(safeTtlMs));
+      return Number(res) === 1;
+    } catch (err) {
+      failedCommands += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+  const existing = memoryLocks.get(handle.key);
+  if (!existing || existing.token !== handle.token) return false;
+  existing.expiresAt = Date.now() + safeTtlMs;
+  return true;
+}
+async function redisReleaseLock(handle) {
+  if (handle.backend === "redis") {
+    const client = getRedisClient();
+    if (!client) return false;
+    totalCommands += 1;
+    try {
+      const res = await client.eval(LUA_RELEASE_LOCK, 1, handle.key, handle.token);
+      return Number(res) === 1;
+    } catch (err) {
+      failedCommands += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+  const existing = memoryLocks.get(handle.key);
+  if (!existing || existing.token !== handle.token) return false;
+  memoryLocks.delete(handle.key);
+  return true;
+}
+var MAX_MEMORY_CACHE_ENTRIES, MAX_REDIS_JSON_BYTES, LUA_RELEASE_LOCK, LUA_EXTEND_LOCK, sharedClient, ready, lastError, lastLatencyMs, totalCommands, failedCommands, fallbackHits, resolvedMeta, memoryCache, memoryLocks;
+var init_redisClient = __esm({
+  "server/db/redisClient.ts"() {
+    "use strict";
+    init_env();
+    init_logger();
+    init_observabilityService();
+    MAX_MEMORY_CACHE_ENTRIES = 600;
+    MAX_REDIS_JSON_BYTES = 4 * 1024 * 1024;
+    LUA_RELEASE_LOCK = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("DEL", KEYS[1])
+else
+  return 0
+end
+`;
+    LUA_EXTEND_LOCK = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("PEXPIRE", KEYS[1], ARGV[2])
+else
+  return 0
+end
+`;
+    sharedClient = null;
+    ready = false;
+    lastError = null;
+    lastLatencyMs = null;
+    totalCommands = 0;
+    failedCommands = 0;
+    fallbackHits = 0;
+    resolvedMeta = null;
+    memoryCache = /* @__PURE__ */ new Map();
+    memoryLocks = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/db/postgresClient.ts
+import pg from "pg";
+function isPostgresReady() {
+  return ready2 && sharedPool !== null;
+}
+function getPostgresPool() {
+  return isPostgresReady() ? sharedPool : null;
+}
+async function pgQuery(sql, params = [], label = "query") {
+  const pool = getPostgresPool();
+  if (!pool) return null;
+  const t0 = Date.now();
+  totalQueries += 1;
+  try {
+    const res = await pool.query(sql, params);
+    lastQueryLatencyMs = Date.now() - t0;
+    return res;
+  } catch (err) {
+    failedQueries += 1;
+    const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    lastError2 = safeErr;
+    emitStructuredLog({
+      level: "warn",
+      component: "database",
+      durationMs: Date.now() - t0,
+      message: `postgres_query_failed:${label}`,
+      context: { error: safeErr }
+    });
+    return null;
+  }
+}
+async function pgExec(sql, params = [], label = "exec") {
+  const res = await pgQuery(sql, params, label);
+  return res !== null;
+}
+var sharedPool, ready2, lastError2, totalQueries, failedQueries, lastQueryLatencyMs;
+var init_postgresClient = __esm({
+  "server/db/postgresClient.ts"() {
+    "use strict";
+    init_env();
+    init_logger();
+    init_observabilityService();
+    sharedPool = null;
+    ready2 = false;
+    lastError2 = null;
+    totalQueries = 0;
+    failedQueries = 0;
+    lastQueryLatencyMs = null;
+  }
+});
+
+// server/db/repositories.ts
+async function upsertAppKvInPostgres(key, value, ttlSeconds) {
+  const now = Date.now();
+  const expiresAt = typeof ttlSeconds === "number" && Number.isFinite(ttlSeconds) && ttlSeconds > 0 ? now + Math.round(ttlSeconds * 1e3) : null;
+  return pgExec(
+    `INSERT INTO app_kv_state (key, value, expires_at, updated_at)
+     VALUES ($1, $2::jsonb, $3, $4)
+     ON CONFLICT (key) DO UPDATE SET
+       value = EXCLUDED.value,
+       expires_at = EXCLUDED.expires_at,
+       updated_at = EXCLUDED.updated_at`,
+    [key.slice(0, 180), JSON.stringify(value), expiresAt, now],
+    "kv_upsert"
+  );
+}
+async function loadAppKvFromPostgres(key) {
+  const res = await pgQuery(
+    "SELECT value, expires_at FROM app_kv_state WHERE key = $1 LIMIT 1",
+    [key.slice(0, 180)],
+    "kv_load"
+  );
+  if (!res || !res.rows[0]) return null;
+  const row = res.rows[0];
+  if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
+    void pgExec("DELETE FROM app_kv_state WHERE key = $1", [key.slice(0, 180)], "kv_expire");
+    return null;
+  }
+  return row.value;
+}
+var init_repositories = __esm({
+  "server/db/repositories.ts"() {
+    "use strict";
+    init_postgresClient();
+  }
+});
+
+// server/services/localDataStore.ts
+import crypto5 from "crypto";
 import fs8 from "fs";
 import path6 from "path";
 function getDataDir() {
@@ -1141,7 +1492,7 @@ function writeJsonFileAtomic(relativePath, value, options) {
     try {
       const parentDir = path6.dirname(fullPath);
       await fs8.promises.mkdir(parentDir, { recursive: true, mode: 488 });
-      const tmpPath = `${fullPath}.${process.pid}.${crypto4.randomBytes(4).toString("hex")}.tmp`;
+      const tmpPath = `${fullPath}.${process.pid}.${crypto5.randomBytes(4).toString("hex")}.tmp`;
       await fs8.promises.writeFile(tmpPath, serialized, { encoding: "utf8", mode });
       await fs8.promises.rename(tmpPath, fullPath);
     } catch (err) {
@@ -1171,7 +1522,7 @@ async function deleteDataFile(relativePath) {
   }
 }
 function safeFileKey(raw) {
-  return crypto4.createHash("sha256").update(String(raw || "")).digest("hex").slice(0, 40);
+  return crypto5.createHash("sha256").update(String(raw || "")).digest("hex").slice(0, 40);
 }
 var writeChains;
 var init_localDataStore = __esm({
@@ -1184,7 +1535,7 @@ var init_localDataStore = __esm({
 });
 
 // server/services/distributedStore.ts
-function isDistributedStoreEnabled() {
+function isUpstashRestEnabled() {
   return Boolean(UPSTASH_URL && UPSTASH_TOKEN);
 }
 async function redisRestCommand(args) {
@@ -1211,7 +1562,13 @@ function kvRelPath(key) {
   return `kv/${safeFileKey(key)}.json`;
 }
 async function saveDistributedKey(key, value, ttlSeconds = 86400) {
-  if (isDistributedStoreEnabled()) {
+  await redisSetJson(`kv:${key}`, value, ttlSeconds).catch(() => {
+  });
+  if (isPostgresReady()) {
+    await upsertAppKvInPostgres(key, value, ttlSeconds).catch(() => {
+    });
+  }
+  if (isUpstashRestEnabled()) {
     await redisRestCommand(["SET", `naimcine:${key}`, JSON.stringify(value), "EX", ttlSeconds]);
   }
   if (process.env.VITEST) return;
@@ -1222,7 +1579,17 @@ async function saveDistributedKey(key, value, ttlSeconds = 86400) {
   });
 }
 async function loadDistributedKey(key) {
-  if (isDistributedStoreEnabled()) {
+  const cached = await redisGetJson(`kv:${key}`).catch(() => null);
+  if (cached !== null) return cached;
+  if (isPostgresReady()) {
+    const pgVal = await loadAppKvFromPostgres(key).catch(() => null);
+    if (pgVal !== null) {
+      void redisSetJson(`kv:${key}`, pgVal, 600).catch(() => {
+      });
+      return pgVal;
+    }
+  }
+  if (isUpstashRestEnabled()) {
     const raw = await redisRestCommand(["GET", `naimcine:${key}`]);
     if (raw && typeof raw === "string") {
       try {
@@ -1245,6 +1612,9 @@ var UPSTASH_URL, UPSTASH_TOKEN;
 var init_distributedStore = __esm({
   "server/services/distributedStore.ts"() {
     "use strict";
+    init_postgresClient();
+    init_redisClient();
+    init_repositories();
     init_logger();
     init_localDataStore();
     UPSTASH_URL = String(
@@ -8034,8 +8404,8 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     }, 35);
   });
   liveDvbSessions.set(sessionKey, session);
-  const ready = await session.readyPromise;
-  if (ready) {
+  const ready3 = await session.readyPromise;
+  if (ready3) {
     session.lastAccessAt = Date.now();
     markStreamHealthy(`dvb:${sessionKey}`, {
       component: "ffmpeg",
@@ -10095,7 +10465,7 @@ function registerProxyRoutes(app2, deps) {
 
 // server/routes/clipsRoutes.ts
 init_env();
-import crypto11 from "crypto";
+import crypto12 from "crypto";
 import fs13 from "fs";
 import os9 from "os";
 import path11 from "path";
@@ -10104,6 +10474,7 @@ init_logger();
 
 // server/services/clipFfmpegRenderer.ts
 init_env();
+init_redisClient();
 import { execFile as execFile3, spawn as spawn6 } from "child_process";
 import fs7 from "fs";
 import os5 from "os";
@@ -10125,15 +10496,27 @@ var FONT_CANDIDATES_BOLD = [
   ...FONT_CANDIDATES_REGULAR
 ];
 var cachedRuntimeFontconfigPath = null;
-var MAX_CONCURRENT_RENDERS = 1;
+var MAX_CONCURRENT_RENDERS = ENV.cineMaxConcurrentRenders;
 var activeRenderJobs = 0;
 var renderWaitQueue = [];
+var CLIP_RENDER_LOCK_KEY = "lock:ffmpeg:clip-render";
+var CLIP_RENDER_LOCK_TTL_MS = 18e4;
 function applyLowCpuPriority(pid, priority = 5) {
   if (!pid || !Number.isFinite(pid)) return;
   try {
     os5.setPriority(pid, priority);
   } catch {
   }
+}
+async function acquireClipDistributedLock() {
+  if (!isRedisReady()) return null;
+  const deadline = Date.now() + 9e4;
+  while (Date.now() < deadline) {
+    const handle = await redisAcquireLock(CLIP_RENDER_LOCK_KEY, CLIP_RENDER_LOCK_TTL_MS);
+    if (handle.acquired) return handle;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  }
+  return null;
 }
 async function runWithClipRenderQueue(task) {
   if (activeRenderJobs >= MAX_CONCURRENT_RENDERS) {
@@ -10142,9 +10525,25 @@ async function runWithClipRenderQueue(task) {
     });
   }
   activeRenderJobs += 1;
+  let lockHandle = null;
+  let heartbeat = null;
   try {
+    lockHandle = await acquireClipDistributedLock();
+    if (lockHandle) {
+      const currentHandle = lockHandle;
+      heartbeat = setInterval(() => {
+        void redisExtendLock(currentHandle, CLIP_RENDER_LOCK_TTL_MS).catch(() => {
+        });
+      }, 3e4);
+      heartbeat.unref?.();
+    }
     return await task();
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
+    if (lockHandle) {
+      await redisReleaseLock(lockHandle).catch(() => {
+      });
+    }
     activeRenderJobs = Math.max(0, activeRenderJobs - 1);
     const next = renderWaitQueue.shift();
     if (next) next();
@@ -11097,7 +11496,7 @@ function buildClipFfmpegArgs(opts) {
 
 // server/services/teamAutoGoalDvrService.ts
 init_env();
-import crypto7 from "crypto";
+import crypto8 from "crypto";
 import { spawn as spawn9 } from "child_process";
 import fs10 from "fs";
 import os7 from "os";
@@ -11446,7 +11845,7 @@ function getProviderReliabilityScore(providerId) {
 }
 
 // server/services/providers/xtreamArtworkSeal.ts
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 import fs9 from "node:fs";
 import path7 from "node:path";
 function resolvePersistentArtworkSecret() {
@@ -11463,14 +11862,14 @@ function resolvePersistentArtworkSecret() {
       if (existing.length >= 32) return existing;
     }
     if (!fs9.existsSync(keyDir)) fs9.mkdirSync(keyDir, { recursive: true });
-    const generated = crypto5.randomBytes(32).toString("hex");
+    const generated = crypto6.randomBytes(32).toString("hex");
     fs9.writeFileSync(keyFile, generated, { mode: 384 });
     return generated;
   } catch {
-    return crypto5.randomBytes(32).toString("hex");
+    return crypto6.randomBytes(32).toString("hex");
   }
 }
-var ARTWORK_SEAL_KEY = crypto5.createHash("sha256").update(resolvePersistentArtworkSecret()).digest();
+var ARTWORK_SEAL_KEY = crypto6.createHash("sha256").update(resolvePersistentArtworkSecret()).digest();
 var KNOWN_PROVIDER_HOSTNAMES = new Set(
   DEFAULT_PROVIDERS.map((p) => {
     try {
@@ -11481,11 +11880,11 @@ var KNOWN_PROVIDER_HOSTNAMES = new Set(
   }).filter(Boolean)
 );
 function createOpaqueToken(rawUrl) {
-  return crypto5.createHash("sha1").update(rawUrl).digest("hex").slice(0, 20);
+  return crypto6.createHash("sha1").update(rawUrl).digest("hex").slice(0, 20);
 }
 function encryptOpaqueArtworkToken(rawUrl) {
-  const iv = crypto5.randomBytes(12);
-  const cipher = crypto5.createCipheriv("aes-256-gcm", ARTWORK_SEAL_KEY, iv);
+  const iv = crypto6.randomBytes(12);
+  const cipher = crypto6.createCipheriv("aes-256-gcm", ARTWORK_SEAL_KEY, iv);
   const encrypted = Buffer.concat([cipher.update(rawUrl, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, encrypted]).toString("base64url");
@@ -11636,6 +12035,7 @@ function inferProviderQualityMeta(itemName, categoryName = "") {
 }
 
 // server/services/providers/xtreamWarmDiskCache.ts
+init_redisClient();
 var XTREAM_DISK_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
 
 // server/services/providers/xtreamMultiProviderService.ts
@@ -12075,14 +12475,14 @@ async function syncProviderLiveCatalogOnly(providerId, forceRefresh = false) {
   return flight;
 }
 function getAllWarmProviderCatalogs() {
-  const ready = [];
+  const ready3 = [];
   for (const p of DEFAULT_PROVIDERS) {
     const cached = serverCatalogCache.get(p.id);
     if (cached && cached.data.status === "ready") {
-      ready.push(cached.data);
+      ready3.push(cached.data);
     }
   }
-  return ready;
+  return ready3;
 }
 var prewarmLiveRunningPromise = null;
 async function prewarmAllLiveProviders() {
@@ -13460,7 +13860,7 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader, opts) {
 }
 
 // server/services/futbolVivoService.ts
-import crypto6 from "crypto";
+import crypto7 from "crypto";
 import zlib3 from "zlib";
 init_logger();
 var CHROME_UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -13530,7 +13930,7 @@ function decryptFutbolVivoPayload(rawText) {
   const iv = buf.subarray(0, 12);
   const tag = buf.subarray(buf.length - 16);
   const ciphertext = buf.subarray(12, buf.length - 16);
-  const decipher = crypto6.createDecipheriv("aes-256-gcm", FUTBOLVIVO_TRANSPORT_KEY, iv);
+  const decipher = crypto7.createDecipheriv("aes-256-gcm", FUTBOLVIVO_TRANSPORT_KEY, iv);
   decipher.setAuthTag(tag);
   const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
   return JSON.parse(plain);
@@ -13620,7 +14020,7 @@ function decodePngWrappedTs(buf) {
   }
 }
 function makeStableToken(seed) {
-  return crypto6.createHash("sha256").update(seed).digest("base64url").slice(0, 22);
+  return crypto7.createHash("sha256").update(seed).digest("base64url").slice(0, 22);
 }
 function extractEmbedReferer(rawUrl) {
   const clean = String(rawUrl || "").trim();
@@ -14413,7 +14813,7 @@ async function resolveUpstreamPlaylistForTarget(target, forceRefresh = false, op
         pageUrl = `${baseOrigin}/framecenter.php?ch=${encodeURIComponent(target.chId)}`;
       } else {
         const kt = Math.floor(Date.now() / 1e3);
-        pageUrl = `${baseOrigin}/frame.php?ch=${encodeURIComponent(target.chId)}&p=12&token=${crypto6.randomUUID()}&kt=${kt}`;
+        pageUrl = `${baseOrigin}/frame.php?ch=${encodeURIComponent(target.chId)}&p=12&token=${crypto7.randomUUID()}&kt=${kt}`;
       }
       if (!isSafePublicHttpUrl(pageUrl)) continue;
       const pageCheck = await validateSafeOutboundUrl(pageUrl);
@@ -17992,7 +18392,7 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   if (!snap || snap.totalSpanSec < CLIP_DURATION_SEC + 2) {
     return { ready: false, startOffsetSec: 0 };
   }
-  const probeDir = path8.join(os7.tmpdir(), `riffan-probe-${crypto7.randomUUID().slice(0, 8)}`);
+  const probeDir = path8.join(os7.tmpdir(), `riffan-probe-${crypto8.randomUUID().slice(0, 8)}`);
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
   const probeInput = path8.join(probeDir, `probe.${ext}`);
   try {
@@ -18050,7 +18450,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
     return;
   }
   const enrichedGoal = resolveLatestGoalMetadata(worker, goalInfo);
-  const clipId = `bg_${Date.now()}_${crypto7.randomUUID().slice(0, 8)}`;
+  const clipId = `bg_${Date.now()}_${crypto8.randomUUID().slice(0, 8)}`;
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
   const jobDir = path8.join(os7.tmpdir(), `riffan-bg-goal-${clipId}`);
   const inputPath = path8.join(jobDir, `input.${ext}`);
@@ -18579,7 +18979,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     requestedExplicitCount > 0 ? requestedExplicitCount - clipPaths.length : 0,
     orderedClips.length - clipPaths.length
   );
-  const recapId = `recap_${Date.now()}_${crypto7.randomUUID().slice(0, 6)}`;
+  const recapId = `recap_${Date.now()}_${crypto8.randomUUID().slice(0, 6)}`;
   const jobDir = path8.join(os7.tmpdir(), `riffan-mrecap-${recapId}`);
   const tempOut = path8.join(jobDir, "recap.mp4");
   const tempPoster = path8.join(jobDir, "poster.jpg");
@@ -18974,7 +19374,7 @@ async function deleteMatchRecap(recapId) {
 
 // server/services/movieRecapService.ts
 init_env();
-import crypto9 from "crypto";
+import crypto10 from "crypto";
 import { EventEmitter } from "events";
 import { execFile as execFile5 } from "child_process";
 import fs11 from "fs";
@@ -18985,7 +19385,7 @@ init_logger();
 
 // server/services/geminiKeyState.ts
 init_logger();
-import crypto8 from "crypto";
+import crypto9 from "crypto";
 import { GoogleGenAI } from "@google/genai";
 
 // server/services/featureFlags.ts
@@ -19080,7 +19480,7 @@ function getSanitizedGeminiApiKey() {
   return raw;
 }
 function hashKey(key) {
-  return crypto8.createHash("sha256").update(key).digest("hex").slice(0, 12);
+  return crypto9.createHash("sha256").update(key).digest("hex").slice(0, 12);
 }
 function isGeminiKeyCircuitOpen() {
   const key = getSanitizedGeminiApiKey();
@@ -20345,7 +20745,7 @@ async function renderSceneSegmentFast(opts) {
           const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
           const rawPath = path9.join(
             workDir,
-            `hls_raw_${crypto9.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
+            `hls_raw_${crypto10.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
           );
           await fs11.promises.writeFile(rawPath, joined);
           try {
@@ -20869,7 +21269,7 @@ async function startMovieRecapJob(params) {
   const totalTargetSec = targetDurationMin * 60;
   const partTargetSec = Math.round(totalTargetSec / labels.length);
   const safeBaseName = cleanTitle.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "pelicula";
-  const jobId = `mrecap_${Date.now()}_${crypto9.randomUUID().slice(0, 6)}`;
+  const jobId = `mrecap_${Date.now()}_${crypto10.randomUUID().slice(0, 6)}`;
   const parts = labels.map((actTitle, idx) => {
     const partNum = idx + 1;
     const partKey = `part-${partNum}`;
@@ -21216,7 +21616,7 @@ async function deleteMovieRecapJob(jobId) {
 // server/services/sharedGoalsStore.ts
 init_logger();
 init_localDataStore();
-import crypto10 from "crypto";
+import crypto11 from "crypto";
 import fs12 from "fs";
 import path10 from "path";
 var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path10.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
@@ -21283,7 +21683,7 @@ function normalizeSafeClipId(raw) {
 }
 async function publishSharedGoalClip(opts) {
   await ensureStorage();
-  const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`;
+  const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`;
   const mp4Path = path10.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(mp4Path, CLIPS_DIR2)) {
     throw new Error("Invalid shared clip path");
@@ -21612,7 +22012,7 @@ function registerClipsRoutes(app2) {
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path11.join(os9.tmpdir(), `riffan-clip-${crypto11.randomUUID()}`);
+      const jobDir = path11.join(os9.tmpdir(), `riffan-clip-${crypto12.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
       const inputPath = path11.join(jobDir, `input.${ext}`);
       const audioInputPath = audioBuffer ? path11.join(jobDir, `audio.${ext}`) : null;
@@ -21746,7 +22146,7 @@ function registerClipsRoutes(app2) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path11.join(os9.tmpdir(), `riffan-livecap-${crypto11.randomUUID()}`);
+    const jobDir = path11.join(os9.tmpdir(), `riffan-livecap-${crypto12.randomUUID()}`);
     const inputPath = path11.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
     const outputPath = path11.join(jobDir, "output.mp4");
     const posterPath = path11.join(jobDir, "poster.jpg");
@@ -21829,7 +22229,7 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path11.join(os9.tmpdir(), `riffan-pub-${crypto11.randomUUID()}`);
+      const jobDir = path11.join(os9.tmpdir(), `riffan-pub-${crypto12.randomUUID()}`);
       const mp4Temp = path11.join(jobDir, "clip.mp4");
       const posterTemp = path11.join(jobDir, "poster.jpg");
       try {
@@ -21872,7 +22272,7 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path11.join(os9.tmpdir(), `riffan-thumbs-${crypto11.randomUUID()}`);
+      const jobDir = path11.join(os9.tmpdir(), `riffan-thumbs-${crypto12.randomUUID()}`);
       try {
         await fs13.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
@@ -21906,7 +22306,7 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path11.join(os9.tmpdir(), `riffan-trim-${crypto11.randomUUID()}`);
+      const jobDir = path11.join(os9.tmpdir(), `riffan-trim-${crypto12.randomUUID()}`);
       const outputPath = path11.join(jobDir, "trimmed.mp4");
       const posterPath = path11.join(jobDir, "poster.jpg");
       try {
@@ -22005,7 +22405,7 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path11.join(os9.tmpdir(), `riffan-reel-${crypto11.randomUUID()}`);
+    const jobDir = path11.join(os9.tmpdir(), `riffan-reel-${crypto12.randomUUID()}`);
     const outputPath = path11.join(jobDir, "highlights.mp4");
     const posterPath = path11.join(jobDir, "poster.jpg");
     try {
@@ -22900,7 +23300,7 @@ var SOCCER_BOARD_LEAGUES = [
 ];
 
 // server/routes/sportsHelpers/sportsAgendaScraper.ts
-import crypto12 from "crypto";
+import crypto13 from "crypto";
 function detectSportKind(text) {
   const lower = text.toLowerCase();
   if (/baloncesto|basket|nba|eurocup|euroliga|acb|ncaa/.test(lower)) return "basketball";
@@ -22973,7 +23373,7 @@ async function fetchLiveSportsAgendaFeeds() {
                   const isWindowLive = !hasValidKickoffMs || nowMs >= parsedKickoffMs - 15 * 60 * 1e3 && nowMs <= parsedKickoffMs + 130 * 60 * 1e3;
                   const key = `sxhd-${leagueName}-${timeStr}-${matchTitle}`;
                   liveGrouped.set(key, {
-                    id: `live-${crypto12.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
+                    id: `live-${crypto13.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
                     title: matchTitle,
                     homeTeam,
                     awayTeam,
@@ -23059,7 +23459,7 @@ async function fetchLiveSportsAgendaFeeds() {
           }
           if (!liveGrouped.has(key)) {
             liveGrouped.set(key, {
-              id: `live-${crypto12.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
+              id: `live-${crypto13.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
               title: matchTitle,
               competition: compPrefix || "Agenda en Directo",
               sport: detectSportKind(`${compPrefix} ${matchTitle}`),
@@ -27243,9 +27643,13 @@ function shiftDateKey(dateKey, deltaDays) {
 }
 var footballBoardByTzDateCache = /* @__PURE__ */ new Map();
 onWarmCatalogUpdated(() => {
-  footballBoardByTzDateCache.clear();
+  for (const [key, entry] of footballBoardByTzDateCache.entries()) {
+    footballBoardByTzDateCache.set(key, {
+      ...entry,
+      ts: Math.min(entry.ts, Date.now() - 25 * 1e3)
+    });
+  }
   championsHubCache.clear();
-  cachedFootballBoard = null;
   cachedSportsSchedule = null;
 });
 async function getFootballBoardMatches(opts) {
@@ -27286,7 +27690,7 @@ async function getFootballBoardMatches(opts) {
       logger.warn({ err, scope: calendarScope.key }, "extended_football_calendar_error");
     }
   }
-  const staleWindowMs = isToday ? 10 * 60 * 1e3 : 15 * 60 * 1e3;
+  const staleWindowMs = isToday ? 6 * 60 * 60 * 1e3 : 12 * 60 * 60 * 1e3;
   const localizeAndPrioritizeBoard = (matches) => matches.map((m) => {
     const hasValidKickoff = Number(m.kickoffMs || 0) > 0;
     const d = hasValidKickoff ? new Date(m.kickoffMs) : m.kickoffIso ? new Date(m.kickoffIso) : null;
@@ -27322,9 +27726,9 @@ async function getFootballBoardMatches(opts) {
   ).length;
   const cachedEntry = footballBoardByTzDateCache.get(flightKey);
   const cacheUnderWarmed = cachedEntry && (cachedEntry.warmCount || 0) < Math.min(4, currentWarmLiveCount);
-  if (!opts?.forceRefresh && cachedEntry && cachedEntry.dateKey === dateKey && !cacheUnderWarmed) {
+  if (!opts?.forceRefresh && cachedEntry && cachedEntry.dateKey === dateKey) {
     const ageMs = Date.now() - cachedEntry.ts;
-    if (ageMs < cacheTtlMs) {
+    if (!cacheUnderWarmed && ageMs < cacheTtlMs) {
       return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
     }
     if (ageMs < staleWindowMs && cachedEntry.matches.length > 0) {
@@ -27339,6 +27743,9 @@ async function fetchAndCacheFootballBoard(opts) {
   const { dateKey, isToday, localToday, timeZone, preferredLang } = opts;
   try {
     const fetchEspnDates = isToday ? [shiftDateKey(dateKey, -1), dateKey] : timeZone === "Europe/Madrid" ? [dateKey] : [shiftDateKey(dateKey, -1), dateKey, shiftDateKey(dateKey, 1)];
+    const hasWarmLiveAlready = getAllWarmProviderCatalogs().some(
+      (c) => c.liveStreams.length > 0
+    );
     const [
       liveFeeds,
       fotmobMatches,
@@ -27353,33 +27760,33 @@ async function fetchAndCacheFootballBoard(opts) {
       isToday ? Promise.race([
         fetchLiveSportsAgendaFeeds(),
         new Promise(
-          (resolve) => setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 3200)
+          (resolve) => setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 2200)
         )
       ]) : Promise.resolve({ rojaMatches: [], streamXhdFootball: [] }),
       Promise.race([
         fetchFotmobDayIndex(dateKey).catch(() => []),
-        new Promise((resolve) => setTimeout(() => resolve([]), 2800))
+        new Promise((resolve) => setTimeout(() => resolve([]), 2e3))
       ]),
       isToday ? Promise.race([
         fetchFotmobDayIndex(shiftDateKey(dateKey, -1)).catch(() => []),
-        new Promise((resolve) => setTimeout(() => resolve([]), 2400))
+        new Promise((resolve) => setTimeout(() => resolve([]), 1800))
       ]) : Promise.resolve([]),
       isToday ? Promise.race([
         fetchLiveScoreLiveIndex().catch(() => []),
-        new Promise((resolve) => setTimeout(() => resolve([]), 2800))
+        new Promise((resolve) => setTimeout(() => resolve([]), 2e3))
       ]) : Promise.resolve([]),
       isToday ? Promise.race([
         Promise.all([
           fetchEspnGlobalDayIndex(dateKey),
           fetchEspnGlobalDayIndex(shiftDateKey(dateKey, -1))
         ]).then(([todayList, prevList]) => [...todayList, ...prevList]).catch(() => []),
-        new Promise((resolve) => setTimeout(() => resolve([]), 3e3))
+        new Promise((resolve) => setTimeout(() => resolve([]), 2200))
       ]) : Promise.resolve([]),
-      ensureEpgScheduleReady(2200),
-      waitForWarmLiveCatalogs(2600).catch(() => []),
+      ensureEpgScheduleReady(350),
+      hasWarmLiveAlready ? Promise.resolve([]) : waitForWarmLiveCatalogs(350).catch(() => []),
       isToday && !process.env.VITEST ? Promise.race([
         fetchFutbolVivoCatalog().catch(() => null),
-        new Promise((resolve) => setTimeout(() => resolve(null), 2200))
+        new Promise((resolve) => setTimeout(() => resolve(null), 1600))
       ]) : Promise.resolve(null),
       ...SOCCER_BOARD_LEAGUES.flatMap(
         (league) => fetchEspnDates.map(

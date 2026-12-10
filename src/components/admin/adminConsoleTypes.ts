@@ -13,6 +13,8 @@ export type ObservabilityComponentId =
   | 'catalog'
   | 'ollama'
   | 'storage'
+  | 'database'
+  | 'redis'
   | 'http'
   | 'frontend';
 
@@ -202,9 +204,13 @@ export interface AdminOverviewSnapshot {
       postgresConfigured: boolean;
       postgresReady: boolean;
       postgresInitError: string | null;
+      redisConfigured?: boolean;
+      redisReady?: boolean;
       redisRestConfigured: boolean;
       diskFallbackPath: string;
       auditLogCount: number;
+      postgres?: PostgresHealthInfo;
+      redis?: RedisHealthInfo;
     };
     pubSub: {
       nodeId: string;
@@ -392,6 +398,22 @@ export interface AdminOverviewSnapshot {
     updatedAt: number;
     updatedBy?: string;
   }>;
+  cineStudio?: {
+    totalProjects: number;
+    rendering: number;
+    analyzing: number;
+    queued: number;
+    completed: number;
+    failed: number;
+    maxConcurrentRenders: number;
+    lockBackend: 'redis' | 'memory';
+  };
+  usersSummary?: {
+    totalUsers: number;
+    googleLinkedUsers: number;
+    adminUsers: number;
+    activeLast24h: number;
+  };
 }
 
 export interface PlatformQoeSummary {
@@ -401,4 +423,174 @@ export interface PlatformQoeSummary {
   avgRebuffers: number;
   failovers: number;
   failures: number;
+}
+
+export interface PostgresHealthInfo {
+  configured: boolean;
+  ready: boolean;
+  host: string | null;
+  port: number | null;
+  database: string | null;
+  pool: {
+    max: number;
+    totalCount: number;
+    idleCount: number;
+    waitingCount: number;
+  };
+  migrationsApplied: number;
+  migrationsTotal: number;
+  lastQueryLatencyMs: number | null;
+  lastError: string | null;
+}
+
+export interface RedisHealthInfo {
+  configured: boolean;
+  ready: boolean;
+  mode: 'redis' | 'memory-fallback';
+  source: 'redis_url' | 'redis_env' | 'none';
+  host: string | null;
+  port: number | null;
+  username: string | null;
+  keyPrefix: string;
+  lastConnectedAt: number | null;
+  lastError: string | null;
+  reconnectAttempts: number;
+  lastLatencyMs: number | null;
+  usedMemoryMb: number | null;
+  connectedClients: number | null;
+  totalCommands: number;
+  failedCommands: number;
+  fallbackHits: number;
+  memoryCacheEntries: number;
+  activeMemoryLocks: number;
+}
+
+export interface ServerMetricsPointItem {
+  ts: number;
+  cpuPercent: number;
+  systemCpuPercent: number;
+  load1m: number;
+  load5m: number;
+  load15m: number;
+  rssMb: number;
+  heapUsedMb: number;
+  heapTotalMb: number;
+  systemUsedMb: number;
+  systemTotalMb: number;
+  systemUsedPct: number;
+  eventLoopP95Ms: number;
+  httpAvgMs: number;
+  pgLatencyMs: number | null;
+  pgPoolActive: number;
+  pgPoolIdle: number;
+  ollamaHealthy: boolean;
+  ollamaLatencyMs: number | null;
+  activeStreams: number;
+  cineRendering: number;
+  cineQueued: number;
+  quarantinesActive: number;
+  redisReady: boolean;
+  redisLatencyMs: number | null;
+  redisMemoryMb: number | null;
+}
+
+export interface ServerMetricsApiResponse {
+  ok: true;
+  ts: number;
+  windowMinutes: number;
+  sampleIntervalSec: number;
+  current: {
+    cpuPercent: number;
+    systemCpuPercent: number;
+    cpuCores: number;
+    loadAvg: { m1: number; m5: number; m15: number };
+    memory: {
+      rssMb: number;
+      heapUsedMb: number;
+      heapTotalMb: number;
+      systemUsedMb: number;
+      systemTotalMb: number;
+      systemAvailableMb: number;
+      systemUsedPct: number;
+    };
+    eventLoopP95Ms: number;
+    httpAvgMs: number;
+    postgres: PostgresHealthInfo;
+    redis: RedisHealthInfo;
+    ollama: {
+      configured: boolean;
+      healthy: boolean;
+      model: string;
+      baseUrl: string;
+      latencyMs: number | null;
+      activeRequests: number;
+      queuedRequests: number;
+      lastError: string | null;
+    };
+    cineStudio: {
+      totalProjects: number;
+      rendering: number;
+      analyzing: number;
+      queued: number;
+      completed: number;
+      failed: number;
+      maxConcurrentRenders: number;
+      lockBackend: 'redis' | 'memory';
+      clipQueueActive: number;
+      clipQueuePending: number;
+      clipLockBackend: 'redis' | 'memory-fallback';
+    };
+    streaming: {
+      activeStreams: number;
+      activeDvbSessions: number;
+      channelsUp: number;
+      channelsDegraded: number;
+      channelsDown: number;
+    };
+  };
+  history: ServerMetricsPointItem[];
+}
+
+export type DokployServiceTag =
+  | 'riffantv'
+  | 'postgres'
+  | 'redis'
+  | 'ollama'
+  | 'dokploy'
+  | 'other';
+
+export interface DockerContainerSummaryItem {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  serviceTag: DokployServiceTag;
+}
+
+export interface DokployLogEntryItem {
+  id: string;
+  ts: number;
+  timestamp: string;
+  level: 'error' | 'warn' | 'info';
+  source: 'docker' | 'local-app' | 'postgres-cuts';
+  service: DokployServiceTag;
+  containerName: string;
+  message: string;
+}
+
+export interface DokployLogsApiResponse {
+  ok: true;
+  ts: number;
+  dockerSocketPath: string;
+  dockerSocketAvailable: boolean;
+  dockerSocketError: string | null;
+  setupInstructions: string[];
+  containers: DockerContainerSummaryItem[];
+  entries: DokployLogEntryItem[];
+  counts: {
+    total: number;
+    errors: number;
+    warnings: number;
+  };
 }

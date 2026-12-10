@@ -1,0 +1,602 @@
+import pg from 'pg';
+import { ENV } from '../config/env.ts';
+import { emitStructuredLog } from '../utils/logger.ts';
+import { redactSensitiveText } from '../services/observabilityService.ts';
+
+export interface ResolvedPostgresConfig {
+  configured: boolean;
+  source: 'database_url' | 'pg_env' | 'sql_env' | 'none';
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  poolMax: number;
+  idleTimeoutMs: number;
+  connectionTimeoutMs: number;
+  statementTimeoutMs: number;
+  queryTimeoutMs: number;
+  sslMode: 'disable' | 'require' | 'no-verify';
+  poolConfig: pg.PoolConfig | null;
+}
+
+export interface PostgresHealthSnapshot {
+  configured: boolean;
+  ready: boolean;
+  source: ResolvedPostgresConfig['source'];
+  host: string | null;
+  port: number | null;
+  database: string | null;
+  user: string | null;
+  migrationsApplied: number;
+  migrationsTotal: number;
+  lastMigrationAt: number | null;
+  lastConnectedAt: number | null;
+  lastError: string | null;
+  reconnectAttempts: number;
+  reconnectScheduled: boolean;
+  totalQueries: number;
+  failedQueries: number;
+  lastQueryLatencyMs: number | null;
+  pool: {
+    max: number;
+    totalCount: number;
+    idleCount: number;
+    waitingCount: number;
+  };
+}
+
+interface PostgresMigration {
+  id: string;
+  sql: string;
+}
+
+export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
+  {
+    id: '001_users_and_sync_state',
+    sql: `
+      CREATE TABLE IF NOT EXISTS app_users (
+        uid TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        avatar TEXT NOT NULL DEFAULT '🍿',
+        avatar_url TEXT,
+        color TEXT NOT NULL DEFAULT '#9146FF',
+        role TEXT NOT NULL DEFAULT 'user',
+        auth_provider TEXT NOT NULL DEFAULT 'local',
+        google_sub TEXT UNIQUE,
+        email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+        password_salt TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL DEFAULT '',
+        preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        last_login_at BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_users_email ON app_users (email);
+      CREATE INDEX IF NOT EXISTS idx_app_users_google_sub ON app_users (google_sub);
+
+      CREATE TABLE IF NOT EXISTS user_sync_state (
+        uid TEXT PRIMARY KEY,
+        payload JSONB NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_sync_updated ON user_sync_state (updated_at DESC);
+    `,
+  },
+  {
+    id: '002_cine_studio_projects_and_kv',
+    sql: `
+      CREATE TABLE IF NOT EXISTS cine_studio_projects (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        tmdb_id INTEGER,
+        status TEXT NOT NULL,
+        progress_pct INTEGER NOT NULL DEFAULT 0,
+        status_message TEXT NOT NULL DEFAULT '',
+        error TEXT,
+        aspect_ratio TEXT NOT NULL DEFAULT '9:16',
+        resolution TEXT NOT NULL DEFAULT '720p',
+        part_count INTEGER NOT NULL DEFAULT 1,
+        media_dir TEXT NOT NULL DEFAULT '',
+        output_master_path TEXT,
+        output_vertical_path TEXT,
+        payload JSONB NOT NULL,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_cine_studio_updated ON cine_studio_projects (updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS app_kv_state (
+        key TEXT PRIMARY KEY,
+        value JSONB NOT NULL,
+        expires_at BIGINT,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_kv_expires ON app_kv_state (expires_at);
+    `,
+  },
+  {
+    id: '003_telemetry_metrics_and_interruptions',
+    sql: `
+      CREATE TABLE IF NOT EXISTS server_metrics_samples (
+        ts BIGINT PRIMARY KEY,
+        cpu_percent REAL NOT NULL DEFAULT 0,
+        system_cpu_percent REAL NOT NULL DEFAULT 0,
+        load_1m REAL NOT NULL DEFAULT 0,
+        load_5m REAL NOT NULL DEFAULT 0,
+        load_15m REAL NOT NULL DEFAULT 0,
+        rss_mb REAL NOT NULL DEFAULT 0,
+        heap_used_mb REAL NOT NULL DEFAULT 0,
+        heap_total_mb REAL NOT NULL DEFAULT 0,
+        system_used_mb REAL NOT NULL DEFAULT 0,
+        system_total_mb REAL NOT NULL DEFAULT 0,
+        system_used_pct REAL NOT NULL DEFAULT 0,
+        event_loop_p95_ms REAL NOT NULL DEFAULT 0,
+        http_avg_ms REAL NOT NULL DEFAULT 0,
+        pg_latency_ms REAL,
+        pg_pool_active INTEGER NOT NULL DEFAULT 0,
+        pg_pool_idle INTEGER NOT NULL DEFAULT 0,
+        ollama_healthy BOOLEAN NOT NULL DEFAULT FALSE,
+        ollama_latency_ms REAL,
+        active_streams INTEGER NOT NULL DEFAULT 0,
+        cine_rendering INTEGER NOT NULL DEFAULT 0,
+        quarantines_active INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_server_metrics_ts ON server_metrics_samples (ts DESC);
+
+      CREATE TABLE IF NOT EXISTS stream_interruptions (
+        id BIGSERIAL PRIMARY KEY,
+        session_key TEXT NOT NULL,
+        channel_id TEXT,
+        channel_name TEXT,
+        stream_id TEXT,
+        provider_id TEXT,
+        cut_reason TEXT NOT NULL,
+        was_healthy BOOLEAN NOT NULL DEFAULT FALSE,
+        stable_duration_ms BIGINT NOT NULL DEFAULT 0,
+        http_status INTEGER,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_created ON stream_interruptions (created_at DESC);
+    `,
+  },
+];
+
+type ReadyListener = () => void | Promise<void>;
+
+const RECONNECT_BASE_MS = 5_000;
+const RECONNECT_MAX_MS = 60_000;
+
+let sharedPool: pg.Pool | null = null;
+let initInFlight: Promise<boolean> | null = null;
+let ready = false;
+let closing = false;
+let migrationsApplied = 0;
+let lastMigrationAt: number | null = null;
+let lastConnectedAt: number | null = null;
+let lastError: string | null = null;
+let reconnectAttempts = 0;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let totalQueries = 0;
+let failedQueries = 0;
+let lastQueryLatencyMs: number | null = null;
+let resolvedMeta: Omit<ResolvedPostgresConfig, 'poolConfig'> | null = null;
+
+const readyListeners = new Set<ReadyListener>();
+
+function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function resolveSslOption(rawSslMode: string | undefined): {
+  sslMode: 'disable' | 'require' | 'no-verify';
+  ssl: pg.PoolConfig['ssl'];
+} {
+  const mode = String(rawSslMode || ENV.pgSslMode || 'disable')
+    .trim()
+    .toLowerCase();
+  if (mode === 'require' || mode === 'true' || mode === '1') {
+    return { sslMode: 'require', ssl: { rejectUnauthorized: true } };
+  }
+  if (mode === 'no-verify' || mode === 'prefer') {
+    return { sslMode: 'no-verify', ssl: { rejectUnauthorized: false } };
+  }
+  return { sslMode: 'disable', ssl: false };
+}
+
+export function resolvePostgresConfig(
+  envSource: NodeJS.ProcessEnv = process.env
+): ResolvedPostgresConfig {
+  const poolMax = clampInt(envSource.PG_POOL_MAX, ENV.postgresPoolMax, 2, 16);
+  const idleTimeoutMs = clampInt(envSource.PG_IDLE_TIMEOUT_MS, 20_000, 5_000, 120_000);
+  const connectionTimeoutMs = clampInt(envSource.PG_CONNECT_TIMEOUT_MS, 4_000, 1_000, 15_000);
+  const statementTimeoutMs = clampInt(envSource.PG_STATEMENT_TIMEOUT_MS, 10_000, 2_000, 45_000);
+  const queryTimeoutMs = clampInt(envSource.PG_QUERY_TIMEOUT_MS, 12_000, 2_000, 45_000);
+  const { sslMode, ssl } = resolveSslOption(envSource.PGSSLMODE);
+
+  const directUrl = String(envSource.DATABASE_URL || '').trim();
+  if (directUrl) {
+    let host = '';
+    let port = 5432;
+    let database = 'riffan';
+    let user = 'admin';
+    try {
+      const parsed = new URL(directUrl);
+      host = parsed.hostname;
+      port = Number(parsed.port || 5432) || 5432;
+      database = decodeURIComponent(parsed.pathname.replace(/^\/+/, '')) || 'riffan';
+      user = decodeURIComponent(parsed.username || '') || 'admin';
+    } catch {
+      // keep defaults if URL has non-standard characters
+    }
+    return {
+      configured: true,
+      source: 'database_url',
+      host,
+      port,
+      database,
+      user,
+      poolMax,
+      idleTimeoutMs,
+      connectionTimeoutMs,
+      statementTimeoutMs,
+      queryTimeoutMs,
+      sslMode,
+      poolConfig: {
+        connectionString: directUrl,
+        max: poolMax,
+        idleTimeoutMillis: idleTimeoutMs,
+        connectionTimeoutMillis: connectionTimeoutMs,
+        statement_timeout: statementTimeoutMs,
+        query_timeout: queryTimeoutMs,
+        ssl,
+        application_name: 'riffantv-engine',
+      },
+    };
+  }
+
+  const pgHost = String(envSource.PGHOST || '').trim();
+  const pgDb = String(envSource.PGDATABASE || '').trim();
+  const pgUser = String(envSource.PGUSER || '').trim();
+  const pgPass = String(envSource.PGPASSWORD || '').trim();
+  const pgPort = clampInt(envSource.PGPORT, 5432, 1, 65535);
+  if (pgHost && pgDb && pgUser) {
+    return {
+      configured: true,
+      source: 'pg_env',
+      host: pgHost,
+      port: pgPort,
+      database: pgDb,
+      user: pgUser,
+      poolMax,
+      idleTimeoutMs,
+      connectionTimeoutMs,
+      statementTimeoutMs,
+      queryTimeoutMs,
+      sslMode,
+      poolConfig: {
+        host: pgHost,
+        port: pgPort,
+        database: pgDb,
+        user: pgUser,
+        password: pgPass || undefined,
+        max: poolMax,
+        idleTimeoutMillis: idleTimeoutMs,
+        connectionTimeoutMillis: connectionTimeoutMs,
+        statement_timeout: statementTimeoutMs,
+        query_timeout: queryTimeoutMs,
+        ssl,
+        application_name: 'riffantv-engine',
+      },
+    };
+  }
+
+  const sqlHost = String(envSource.SQL_HOST || '').trim();
+  const sqlDb = String(envSource.SQL_DB_NAME || '').trim();
+  const sqlUser = String(envSource.SQL_USER || '').trim();
+  const sqlPass = String(envSource.SQL_PASSWORD || '').trim();
+  const sqlPort = clampInt(envSource.SQL_PORT, 5432, 1, 65535);
+  if (sqlHost && sqlDb && sqlUser) {
+    return {
+      configured: true,
+      source: 'sql_env',
+      host: sqlHost,
+      port: sqlPort,
+      database: sqlDb,
+      user: sqlUser,
+      poolMax,
+      idleTimeoutMs,
+      connectionTimeoutMs,
+      statementTimeoutMs,
+      queryTimeoutMs,
+      sslMode,
+      poolConfig: {
+        host: sqlHost,
+        port: sqlPort,
+        database: sqlDb,
+        user: sqlUser,
+        password: sqlPass || undefined,
+        max: poolMax,
+        idleTimeoutMillis: idleTimeoutMs,
+        connectionTimeoutMillis: connectionTimeoutMs,
+        statement_timeout: statementTimeoutMs,
+        query_timeout: queryTimeoutMs,
+        ssl,
+        application_name: 'riffantv-engine',
+      },
+    };
+  }
+
+  return {
+    configured: false,
+    source: 'none',
+    host: '',
+    port: 5432,
+    database: '',
+    user: '',
+    poolMax,
+    idleTimeoutMs,
+    connectionTimeoutMs,
+    statementTimeoutMs,
+    queryTimeoutMs,
+    sslMode,
+    poolConfig: null,
+  };
+}
+
+export function isPostgresConfigured(): boolean {
+  return resolvePostgresConfig().configured;
+}
+
+export function isPostgresReady(): boolean {
+  return ready && sharedPool !== null;
+}
+
+export function getPostgresPool(): pg.Pool | null {
+  return isPostgresReady() ? sharedPool : null;
+}
+
+export function onPostgresReady(listener: ReadyListener): () => void {
+  readyListeners.add(listener);
+  if (isPostgresReady()) {
+    void Promise.resolve(listener()).catch(() => {});
+  }
+  return () => {
+    readyListeners.delete(listener);
+  };
+}
+
+async function notifyReadyListeners(): Promise<void> {
+  for (const listener of Array.from(readyListeners)) {
+    try {
+      await listener();
+    } catch {
+      // isolate listener failures
+    }
+  }
+}
+
+async function runMigrations(pool: pg.Pool): Promise<number> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at BIGINT NOT NULL
+    )
+  `);
+  const appliedRes = await pool.query<{ id: string }>('SELECT id FROM riffan_schema_migrations');
+  const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
+
+  for (const migration of POSTGRES_MIGRATIONS) {
+    if (appliedSet.has(migration.id)) continue;
+    await pool.query(migration.sql);
+    await pool.query(
+      'INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+      [migration.id, Date.now()]
+    );
+    appliedSet.add(migration.id);
+  }
+  lastMigrationAt = Date.now();
+  return appliedSet.size;
+}
+
+function scheduleReconnect(): void {
+  if (closing || reconnectTimer || process.env.VITEST || process.env.NODE_ENV === 'test') return;
+  reconnectAttempts += 1;
+  const delayMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(1.6, Math.min(reconnectAttempts - 1, 6)));
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    void initializePostgres();
+  }, Math.round(delayMs));
+  reconnectTimer.unref?.();
+}
+
+export async function initializePostgres(): Promise<boolean> {
+  if (closing) return false;
+  if (isPostgresReady()) return true;
+  if (initInFlight) return initInFlight;
+
+  const cfg = resolvePostgresConfig();
+  resolvedMeta = {
+    configured: cfg.configured,
+    source: cfg.source,
+    host: cfg.host,
+    port: cfg.port,
+    database: cfg.database,
+    user: cfg.user,
+    poolMax: cfg.poolMax,
+    idleTimeoutMs: cfg.idleTimeoutMs,
+    connectionTimeoutMs: cfg.connectionTimeoutMs,
+    statementTimeoutMs: cfg.statementTimeoutMs,
+    queryTimeoutMs: cfg.queryTimeoutMs,
+    sslMode: cfg.sslMode,
+  };
+
+  if (!cfg.configured || !cfg.poolConfig) {
+    ready = false;
+    lastError = null;
+    return false;
+  }
+
+  const runInit = async (): Promise<boolean> => {
+    const t0 = Date.now();
+    const pool = new pg.Pool(cfg.poolConfig!);
+    pool.on('error', (err: Error) => {
+      const safeErr = redactSensitiveText(err.message || 'PostgreSQL pool error');
+      lastError = safeErr;
+      emitStructuredLog({
+        level: 'warn',
+        component: 'database',
+        message: 'postgres_pool_background_error',
+        context: { host: cfg.host, database: cfg.database, error: safeErr },
+      });
+    });
+
+    try {
+      await pool.query('SELECT 1');
+      migrationsApplied = await runMigrations(pool);
+      const oldPool = sharedPool;
+      sharedPool = pool;
+      if (oldPool && oldPool !== pool) {
+        await oldPool.end().catch(() => {});
+      }
+      ready = true;
+      lastConnectedAt = Date.now();
+      lastQueryLatencyMs = Date.now() - t0;
+      lastError = null;
+      reconnectAttempts = 0;
+
+      emitStructuredLog({
+        level: 'info',
+        component: 'database',
+        durationMs: lastQueryLatencyMs,
+        message: 'postgres_connected_and_migrated',
+        context: {
+          source: cfg.source,
+          host: cfg.host,
+          port: cfg.port,
+          database: cfg.database,
+          poolMax: cfg.poolMax,
+          migrationsApplied,
+        },
+      });
+      void notifyReadyListeners();
+      return true;
+    } catch (err) {
+      const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      ready = false;
+      lastError = safeErr;
+      await pool.end().catch(() => {});
+      emitStructuredLog({
+        level: 'warn',
+        component: 'database',
+        durationMs: Date.now() - t0,
+        message: 'postgres_unavailable_using_fallback',
+        context: { host: cfg.host, port: cfg.port, database: cfg.database, error: safeErr },
+      });
+      scheduleReconnect();
+      return false;
+    } finally {
+      initInFlight = null;
+    }
+  };
+
+  initInFlight = runInit();
+  return initInFlight;
+}
+
+export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
+  sql: string,
+  params: unknown[] = [],
+  label = 'query'
+): Promise<pg.QueryResult<T> | null> {
+  const pool = getPostgresPool();
+  if (!pool) return null;
+  const t0 = Date.now();
+  totalQueries += 1;
+  try {
+    const res = await pool.query<T>(sql, params);
+    lastQueryLatencyMs = Date.now() - t0;
+    return res;
+  } catch (err) {
+    failedQueries += 1;
+    const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    lastError = safeErr;
+    emitStructuredLog({
+      level: 'warn',
+      component: 'database',
+      durationMs: Date.now() - t0,
+      message: `postgres_query_failed:${label}`,
+      context: { error: safeErr },
+    });
+    return null;
+  }
+}
+
+export async function pgExec(
+  sql: string,
+  params: unknown[] = [],
+  label = 'exec'
+): Promise<boolean> {
+  const res = await pgQuery(sql, params, label);
+  return res !== null;
+}
+
+export function getPostgresHealthSnapshot(): PostgresHealthSnapshot {
+  const cfg = resolvedMeta || resolvePostgresConfig();
+  return {
+    configured: cfg.configured,
+    ready: isPostgresReady(),
+    source: cfg.source,
+    host: cfg.configured ? cfg.host : null,
+    port: cfg.configured ? cfg.port : null,
+    database: cfg.configured ? cfg.database : null,
+    user: cfg.configured ? cfg.user : null,
+    migrationsApplied,
+    migrationsTotal: POSTGRES_MIGRATIONS.length,
+    lastMigrationAt,
+    lastConnectedAt,
+    lastError,
+    reconnectAttempts,
+    reconnectScheduled: reconnectTimer !== null,
+    totalQueries,
+    failedQueries,
+    lastQueryLatencyMs,
+    pool: {
+      max: cfg.poolMax,
+      totalCount: sharedPool ? sharedPool.totalCount : 0,
+      idleCount: sharedPool ? sharedPool.idleCount : 0,
+      waitingCount: sharedPool ? sharedPool.waitingCount : 0,
+    },
+  };
+}
+
+export async function closePostgres(): Promise<void> {
+  closing = true;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  const pool = sharedPool;
+  sharedPool = null;
+  ready = false;
+  if (pool) {
+    await pool.end().catch(() => {});
+  }
+}
+
+export async function resetPostgresForTest(): Promise<void> {
+  await closePostgres();
+  closing = false;
+  initInFlight = null;
+  migrationsApplied = 0;
+  lastMigrationAt = null;
+  lastConnectedAt = null;
+  lastError = null;
+  reconnectAttempts = 0;
+  totalQueries = 0;
+  failedQueries = 0;
+  lastQueryLatencyMs = null;
+  resolvedMeta = null;
+}

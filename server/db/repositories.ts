@@ -1,0 +1,457 @@
+import type { CineStudioProject } from '../../shared/cineStudioTypes.ts';
+import { pgExec, pgQuery } from './postgresClient.ts';
+
+export interface PgUserRow {
+  uid: string;
+  email: string;
+  display_name: string;
+  avatar: string;
+  avatar_url: string | null;
+  color: string;
+  role: string;
+  auth_provider: string;
+  google_sub: string | null;
+  email_verified: boolean;
+  password_salt: string;
+  password_hash: string;
+  preferences: Record<string, unknown>;
+  created_at: string | number;
+  updated_at: string | number;
+  last_login_at: string | number | null;
+}
+
+export interface UpsertPgUserInput {
+  uid: string;
+  email: string;
+  displayName: string;
+  avatar: string;
+  avatarUrl?: string | null;
+  color: string;
+  role: 'user' | 'admin';
+  authProvider: 'local' | 'google' | 'hybrid';
+  googleSub?: string | null;
+  emailVerified?: boolean;
+  passwordSalt: string;
+  passwordHash: string;
+  preferences?: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+  lastLoginAt?: number | null;
+}
+
+export interface PersistedServerMetricsPoint {
+  ts: number;
+  cpuPercent: number;
+  systemCpuPercent: number;
+  load1m: number;
+  load5m: number;
+  load15m: number;
+  rssMb: number;
+  heapUsedMb: number;
+  heapTotalMb: number;
+  systemUsedMb: number;
+  systemTotalMb: number;
+  systemUsedPct: number;
+  eventLoopP95Ms: number;
+  httpAvgMs: number;
+  pgLatencyMs: number | null;
+  pgPoolActive: number;
+  pgPoolIdle: number;
+  ollamaHealthy: boolean;
+  ollamaLatencyMs: number | null;
+  activeStreams: number;
+  cineRendering: number;
+  quarantinesActive: number;
+}
+
+export interface PersistedStreamInterruption {
+  id: number;
+  sessionKey: string;
+  channelId: string | null;
+  channelName: string | null;
+  streamId: string | null;
+  providerId: string | null;
+  cutReason: string;
+  wasHealthy: boolean;
+  stableDurationMs: number;
+  httpStatus: number | null;
+  createdAt: number;
+}
+
+export async function upsertUserInPostgres(user: UpsertPgUserInput): Promise<boolean> {
+  return pgExec(
+    `INSERT INTO app_users (
+      uid, email, display_name, avatar, avatar_url, color, role,
+      auth_provider, google_sub, email_verified, password_salt, password_hash,
+      preferences, created_at, updated_at, last_login_at
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6, $7,
+      $8, $9, $10, $11, $12,
+      $13::jsonb, $14, $15, $16
+    )
+    ON CONFLICT (uid) DO UPDATE SET
+      email = EXCLUDED.email,
+      display_name = EXCLUDED.display_name,
+      avatar = EXCLUDED.avatar,
+      avatar_url = EXCLUDED.avatar_url,
+      color = EXCLUDED.color,
+      role = EXCLUDED.role,
+      auth_provider = EXCLUDED.auth_provider,
+      google_sub = COALESCE(EXCLUDED.google_sub, app_users.google_sub),
+      email_verified = EXCLUDED.email_verified,
+      password_salt = EXCLUDED.password_salt,
+      password_hash = EXCLUDED.password_hash,
+      preferences = EXCLUDED.preferences,
+      updated_at = EXCLUDED.updated_at,
+      last_login_at = COALESCE(EXCLUDED.last_login_at, app_users.last_login_at)`,
+    [
+      user.uid,
+      user.email.trim().toLowerCase(),
+      user.displayName.slice(0, 80),
+      user.avatar.slice(0, 32),
+      user.avatarUrl ? user.avatarUrl.slice(0, 500) : null,
+      user.color.slice(0, 16),
+      user.role,
+      user.authProvider,
+      user.googleSub ? user.googleSub.slice(0, 128) : null,
+      user.emailVerified !== false,
+      user.passwordSalt,
+      user.passwordHash,
+      JSON.stringify(user.preferences || {}),
+      user.createdAt,
+      user.updatedAt,
+      user.lastLoginAt ?? null,
+    ],
+    'user_upsert'
+  );
+}
+
+export async function loadAllUsersFromPostgres(limit = 500): Promise<PgUserRow[] | null> {
+  const res = await pgQuery<PgUserRow>(
+    'SELECT * FROM app_users ORDER BY updated_at DESC LIMIT $1',
+    [Math.max(1, Math.min(2000, limit))],
+    'users_load_all'
+  );
+  return res ? res.rows : null;
+}
+
+export async function getUsersStatsFromPostgres(): Promise<{
+  totalUsers: number;
+  googleLinkedUsers: number;
+  adminUsers: number;
+  activeLast24h: number;
+} | null> {
+  const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+  const res = await pgQuery<{
+    total_users: string;
+    google_linked: string;
+    admin_users: string;
+    active_24h: string;
+  }>(
+    `SELECT
+      COUNT(*)::text AS total_users,
+      COUNT(*) FILTER (WHERE google_sub IS NOT NULL OR auth_provider IN ('google', 'hybrid'))::text AS google_linked,
+      COUNT(*) FILTER (WHERE role = 'admin')::text AS admin_users,
+      COUNT(*) FILTER (WHERE COALESCE(last_login_at, updated_at) >= $1)::text AS active_24h
+     FROM app_users`,
+    [cutoff24h],
+    'users_stats'
+  );
+  if (!res || !res.rows[0]) return null;
+  const r = res.rows[0];
+  return {
+    totalUsers: Number(r.total_users) || 0,
+    googleLinkedUsers: Number(r.google_linked) || 0,
+    adminUsers: Number(r.admin_users) || 0,
+    activeLast24h: Number(r.active_24h) || 0,
+  };
+}
+
+export async function loadUserSyncFromPostgres<T>(uid: string): Promise<T | null> {
+  const res = await pgQuery<{ payload: T }>(
+    'SELECT payload FROM user_sync_state WHERE uid = $1 LIMIT 1',
+    [uid.slice(0, 80)],
+    'user_sync_load'
+  );
+  if (!res || !res.rows[0]) return null;
+  return res.rows[0].payload;
+}
+
+export async function saveUserSyncInPostgres(
+  uid: string,
+  payload: unknown,
+  updatedAt = Date.now()
+): Promise<boolean> {
+  return pgExec(
+    `INSERT INTO user_sync_state (uid, payload, updated_at)
+     VALUES ($1, $2::jsonb, $3)
+     ON CONFLICT (uid) DO UPDATE SET
+       payload = EXCLUDED.payload,
+       updated_at = EXCLUDED.updated_at`,
+    [uid.slice(0, 80), JSON.stringify(payload), updatedAt],
+    'user_sync_upsert'
+  );
+}
+
+export async function upsertAppKvInPostgres(
+  key: string,
+  value: unknown,
+  ttlSeconds?: number
+): Promise<boolean> {
+  const now = Date.now();
+  const expiresAt =
+    typeof ttlSeconds === 'number' && Number.isFinite(ttlSeconds) && ttlSeconds > 0
+      ? now + Math.round(ttlSeconds * 1000)
+      : null;
+  return pgExec(
+    `INSERT INTO app_kv_state (key, value, expires_at, updated_at)
+     VALUES ($1, $2::jsonb, $3, $4)
+     ON CONFLICT (key) DO UPDATE SET
+       value = EXCLUDED.value,
+       expires_at = EXCLUDED.expires_at,
+       updated_at = EXCLUDED.updated_at`,
+    [key.slice(0, 180), JSON.stringify(value), expiresAt, now],
+    'kv_upsert'
+  );
+}
+
+export async function loadAppKvFromPostgres<T>(key: string): Promise<T | null> {
+  const res = await pgQuery<{ value: T; expires_at: string | number | null }>(
+    'SELECT value, expires_at FROM app_kv_state WHERE key = $1 LIMIT 1',
+    [key.slice(0, 180)],
+    'kv_load'
+  );
+  if (!res || !res.rows[0]) return null;
+  const row = res.rows[0];
+  if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
+    void pgExec('DELETE FROM app_kv_state WHERE key = $1', [key.slice(0, 180)], 'kv_expire');
+    return null;
+  }
+  return row.value;
+}
+
+export async function upsertCineStudioProjectInPostgres(
+  project: CineStudioProject,
+  mediaDir: string
+): Promise<boolean> {
+  return pgExec(
+    `INSERT INTO cine_studio_projects (
+      id, title, tmdb_id, status, progress_pct, status_message, error,
+      aspect_ratio, resolution, part_count, media_dir,
+      output_master_path, output_vertical_path, payload, created_at, updated_at
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6, $7,
+      $8, $9, $10, $11,
+      $12, $13, $14::jsonb, $15, $16
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      title = EXCLUDED.title,
+      tmdb_id = EXCLUDED.tmdb_id,
+      status = EXCLUDED.status,
+      progress_pct = EXCLUDED.progress_pct,
+      status_message = EXCLUDED.status_message,
+      error = EXCLUDED.error,
+      aspect_ratio = EXCLUDED.aspect_ratio,
+      resolution = EXCLUDED.resolution,
+      part_count = EXCLUDED.part_count,
+      media_dir = EXCLUDED.media_dir,
+      output_master_path = EXCLUDED.output_master_path,
+      output_vertical_path = EXCLUDED.output_vertical_path,
+      payload = EXCLUDED.payload,
+      updated_at = EXCLUDED.updated_at`,
+    [
+      project.id.slice(0, 80),
+      project.title.slice(0, 140),
+      typeof project.tmdbId === 'number' && project.tmdbId > 0 ? Math.round(project.tmdbId) : null,
+      project.status,
+      Math.max(0, Math.min(100, Math.round(project.progressPct || 0))),
+      String(project.statusMessage || '').slice(0, 300),
+      project.error ? String(project.error).slice(0, 400) : null,
+      project.aspectRatio,
+      project.resolution,
+      project.partCount,
+      mediaDir.slice(0, 300),
+      project.outputs?.masterUrl ? `${mediaDir}/master.mp4`.slice(0, 340) : null,
+      project.outputs?.verticalMasterUrl ? `${mediaDir}/vertical_9_16.mp4`.slice(0, 340) : null,
+      JSON.stringify(project),
+      project.createdAt || Date.now(),
+      project.updatedAt || Date.now(),
+    ],
+    'cinestudio_project_upsert'
+  );
+}
+
+export async function loadCineStudioProjectsFromPostgres(
+  limit = 32
+): Promise<CineStudioProject[] | null> {
+  const res = await pgQuery<{ payload: CineStudioProject }>(
+    'SELECT payload FROM cine_studio_projects ORDER BY updated_at DESC LIMIT $1',
+    [Math.max(1, Math.min(64, limit))],
+    'cinestudio_projects_load'
+  );
+  if (!res) return null;
+  return res.rows
+    .map((r) => r.payload)
+    .filter((p): p is CineStudioProject => Boolean(p && typeof p.id === 'string'));
+}
+
+export async function deleteCineStudioProjectFromPostgres(projectId: string): Promise<boolean> {
+  return pgExec(
+    'DELETE FROM cine_studio_projects WHERE id = $1',
+    [projectId.slice(0, 80)],
+    'cinestudio_project_delete'
+  );
+}
+
+export async function insertServerMetricsSample(
+  point: PersistedServerMetricsPoint
+): Promise<boolean> {
+  return pgExec(
+    `INSERT INTO server_metrics_samples (
+      ts, cpu_percent, system_cpu_percent, load_1m, load_5m, load_15m,
+      rss_mb, heap_used_mb, heap_total_mb, system_used_mb, system_total_mb, system_used_pct,
+      event_loop_p95_ms, http_avg_ms, pg_latency_ms, pg_pool_active, pg_pool_idle,
+      ollama_healthy, ollama_latency_ms, active_streams, cine_rendering, quarantines_active
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6,
+      $7, $8, $9, $10, $11, $12,
+      $13, $14, $15, $16, $17,
+      $18, $19, $20, $21, $22
+    ) ON CONFLICT (ts) DO NOTHING`,
+    [
+      point.ts,
+      point.cpuPercent,
+      point.systemCpuPercent,
+      point.load1m,
+      point.load5m,
+      point.load15m,
+      point.rssMb,
+      point.heapUsedMb,
+      point.heapTotalMb,
+      point.systemUsedMb,
+      point.systemTotalMb,
+      point.systemUsedPct,
+      point.eventLoopP95Ms,
+      point.httpAvgMs,
+      point.pgLatencyMs,
+      point.pgPoolActive,
+      point.pgPoolIdle,
+      point.ollamaHealthy,
+      point.ollamaLatencyMs,
+      point.activeStreams,
+      point.cineRendering,
+      point.quarantinesActive,
+    ],
+    'server_metrics_insert'
+  );
+}
+
+export async function loadRecentServerMetricsSamples(
+  windowMinutes = 60,
+  limit = 240
+): Promise<PersistedServerMetricsPoint[] | null> {
+  const cutoffTs = Date.now() - Math.max(5, Math.min(1440, windowMinutes)) * 60_000;
+  const res = await pgQuery<{
+    ts: string | number;
+    cpu_percent: number;
+    system_cpu_percent: number;
+    load_1m: number;
+    load_5m: number;
+    load_15m: number;
+    rss_mb: number;
+    heap_used_mb: number;
+    heap_total_mb: number;
+    system_used_mb: number;
+    system_total_mb: number;
+    system_used_pct: number;
+    event_loop_p95_ms: number;
+    http_avg_ms: number;
+    pg_latency_ms: number | null;
+    pg_pool_active: number;
+    pg_pool_idle: number;
+    ollama_healthy: boolean;
+    ollama_latency_ms: number | null;
+    active_streams: number;
+    cine_rendering: number;
+    quarantines_active: number;
+  }>(
+    `SELECT * FROM server_metrics_samples
+     WHERE ts >= $1
+     ORDER BY ts DESC
+     LIMIT $2`,
+    [cutoffTs, Math.max(10, Math.min(360, limit))],
+    'server_metrics_load'
+  );
+  if (!res) return null;
+  return res.rows
+    .map((r) => ({
+      ts: Number(r.ts),
+      cpuPercent: Number(r.cpu_percent) || 0,
+      systemCpuPercent: Number(r.system_cpu_percent) || 0,
+      load1m: Number(r.load_1m) || 0,
+      load5m: Number(r.load_5m) || 0,
+      load15m: Number(r.load_15m) || 0,
+      rssMb: Number(r.rss_mb) || 0,
+      heapUsedMb: Number(r.heap_used_mb) || 0,
+      heapTotalMb: Number(r.heap_total_mb) || 0,
+      systemUsedMb: Number(r.system_used_mb) || 0,
+      systemTotalMb: Number(r.system_total_mb) || 0,
+      systemUsedPct: Number(r.system_used_pct) || 0,
+      eventLoopP95Ms: Number(r.event_loop_p95_ms) || 0,
+      httpAvgMs: Number(r.http_avg_ms) || 0,
+      pgLatencyMs: r.pg_latency_ms !== null ? Number(r.pg_latency_ms) : null,
+      pgPoolActive: Number(r.pg_pool_active) || 0,
+      pgPoolIdle: Number(r.pg_pool_idle) || 0,
+      ollamaHealthy: Boolean(r.ollama_healthy),
+      ollamaLatencyMs: r.ollama_latency_ms !== null ? Number(r.ollama_latency_ms) : null,
+      activeStreams: Number(r.active_streams) || 0,
+      cineRendering: Number(r.cine_rendering) || 0,
+      quarantinesActive: Number(r.quarantines_active) || 0,
+    }))
+    .reverse();
+}
+
+export async function loadRecentStreamInterruptions(
+  limit = 40
+): Promise<PersistedStreamInterruption[] | null> {
+  const res = await pgQuery<{
+    id: string | number;
+    session_key: string;
+    channel_id: string | null;
+    channel_name: string | null;
+    stream_id: string | null;
+    provider_id: string | null;
+    cut_reason: string;
+    was_healthy: boolean;
+    stable_duration_ms: string | number;
+    http_status: number | null;
+    created_at: string | number;
+  }>(
+    'SELECT * FROM stream_interruptions ORDER BY created_at DESC LIMIT $1',
+    [Math.max(1, Math.min(100, limit))],
+    'stream_interruptions_load'
+  );
+  if (!res) return null;
+  return res.rows.map((r) => ({
+    id: Number(r.id),
+    sessionKey: r.session_key,
+    channelId: r.channel_id,
+    channelName: r.channel_name,
+    streamId: r.stream_id,
+    providerId: r.provider_id,
+    cutReason: r.cut_reason,
+    wasHealthy: Boolean(r.was_healthy),
+    stableDurationMs: Number(r.stable_duration_ms) || 0,
+    httpStatus: r.http_status !== null ? Number(r.http_status) : null,
+    createdAt: Number(r.created_at),
+  }));
+}
+
+export async function prunePostgresTelemetryRows(maxAgeDays = 14): Promise<void> {
+  const cutoffMs = Date.now() - Math.max(1, Math.min(90, maxAgeDays)) * 86_400_000;
+  await Promise.all([
+    pgExec('DELETE FROM server_metrics_samples WHERE ts < $1', [cutoffMs], 'metrics_prune'),
+    pgExec('DELETE FROM stream_interruptions WHERE created_at < $1', [cutoffMs], 'cuts_prune'),
+    pgExec('DELETE FROM app_kv_state WHERE expires_at IS NOT NULL AND expires_at < $1', [Date.now()], 'kv_prune'),
+  ]);
+}

@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_PROVIDERS } from '../../config/defaultProviders.ts';
+import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
 import type { ProviderCatalogData } from '../../../src/types/providers.ts';
 
 export const XTREAM_DISK_CACHE_DIR = '/tmp/riffan-xtream-cache';
 export const XTREAM_DISK_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const XTREAM_REDIS_TTL_SEC = 1800;
 
 export type WarmCatalogMap = Map<string, { data: ProviderCatalogData; expiresAt: number }>;
 
@@ -77,6 +79,23 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
     const now = Date.now();
     for (const provider of DEFAULT_PROVIDERS) {
       if (serverCatalogCache.has(provider.id)) continue;
+      const fromRedis = await redisGetJson<ProviderCatalogData>(
+        `xtream:catalog:${provider.id}`
+      ).catch(() => null);
+      if (
+        fromRedis &&
+        fromRedis.providerId === provider.id &&
+        fromRedis.status === 'ready' &&
+        now - Number(fromRedis.syncedAt || 0) <= XTREAM_DISK_CACHE_MAX_AGE_MS
+      ) {
+        serverCatalogCache.set(provider.id, {
+          data: fromRedis,
+          expiresAt: Math.min(now + syncTtlMs, Number(fromRedis.syncedAt || now) + syncTtlMs),
+        });
+        hydrated += 1;
+        continue;
+      }
+
       const filePath = path.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
       try {
         const rawText = await fs.promises.readFile(filePath, 'utf8');
@@ -93,6 +112,9 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
           data: raw,
           expiresAt: Math.min(now + syncTtlMs, Number(raw.syncedAt || now) + syncTtlMs),
         });
+        void redisSetJson(`xtream:catalog:${provider.id}`, raw, XTREAM_REDIS_TTL_SEC).catch(
+          () => {}
+        );
         hydrated += 1;
       } catch {
         // ignore missing or corrupt cache file
@@ -108,6 +130,9 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
 export function persistWarmProviderCatalogToDisk(catalog: ProviderCatalogData): void {
   if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return;
   if (catalog.status !== 'ready') return;
+  void redisSetJson(`xtream:catalog:${catalog.providerId}`, catalog, XTREAM_REDIS_TTL_SEC).catch(
+    () => {}
+  );
   void (async () => {
     try {
       await fs.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });

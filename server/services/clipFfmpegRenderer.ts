@@ -2,7 +2,14 @@ import { execFile, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { ROOT_DIR } from '../config/env.ts';
+import { ENV, ROOT_DIR } from '../config/env.ts';
+import {
+  isRedisReady,
+  redisAcquireLock,
+  redisExtendLock,
+  redisReleaseLock,
+  type DistributedLockHandle,
+} from '../db/redisClient.ts';
 import {
   FFMPEG_BIN,
   FFPROBE_BIN,
@@ -36,9 +43,11 @@ let cachedRuntimeFontconfigPath: string | null = null;
 export type ClipInputFormat = 'ts' | 'fmp4' | 'mp4' | 'webm';
 export type ClipCropMode = 'letterbox' | 'smart_pan';
 
-const MAX_CONCURRENT_RENDERS = 1;
+const MAX_CONCURRENT_RENDERS = ENV.cineMaxConcurrentRenders;
 let activeRenderJobs = 0;
 const renderWaitQueue: Array<() => void> = [];
+const CLIP_RENDER_LOCK_KEY = 'lock:ffmpeg:clip-render';
+const CLIP_RENDER_LOCK_TTL_MS = 180_000;
 
 function applyLowCpuPriority(pid: number | undefined, priority = 5): void {
   if (!pid || !Number.isFinite(pid)) return;
@@ -49,6 +58,17 @@ function applyLowCpuPriority(pid: number | undefined, priority = 5): void {
   }
 }
 
+async function acquireClipDistributedLock(): Promise<DistributedLockHandle | null> {
+  if (!isRedisReady()) return null;
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    const handle = await redisAcquireLock(CLIP_RENDER_LOCK_KEY, CLIP_RENDER_LOCK_TTL_MS);
+    if (handle.acquired) return handle;
+    await new Promise<void>((resolve) => setTimeout(resolve, 600));
+  }
+  return null;
+}
+
 export async function runWithClipRenderQueue<T>(task: () => Promise<T>): Promise<T> {
   if (activeRenderJobs >= MAX_CONCURRENT_RENDERS) {
     await new Promise<void>((resolve) => {
@@ -56,20 +76,40 @@ export async function runWithClipRenderQueue<T>(task: () => Promise<T>): Promise
     });
   }
   activeRenderJobs += 1;
+  let lockHandle: DistributedLockHandle | null = null;
+  let heartbeat: ReturnType<typeof setInterval> | null = null;
   try {
+    lockHandle = await acquireClipDistributedLock();
+    if (lockHandle) {
+      const currentHandle = lockHandle;
+      heartbeat = setInterval(() => {
+        void redisExtendLock(currentHandle, CLIP_RENDER_LOCK_TTL_MS).catch(() => {});
+      }, 30_000);
+      heartbeat.unref?.();
+    }
     return await task();
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
+    if (lockHandle) {
+      await redisReleaseLock(lockHandle).catch(() => {});
+    }
     activeRenderJobs = Math.max(0, activeRenderJobs - 1);
     const next = renderWaitQueue.shift();
     if (next) next();
   }
 }
 
-export function getClipRenderQueueStats() {
+export function getClipRenderQueueStats(): {
+  active: number;
+  queued: number;
+  maxConcurrent: number;
+  lockBackend: 'redis' | 'memory-fallback';
+} {
   return {
     active: activeRenderJobs,
     queued: renderWaitQueue.length,
     maxConcurrent: MAX_CONCURRENT_RENDERS,
+    lockBackend: isRedisReady() ? 'redis' : 'memory-fallback',
   };
 }
 

@@ -62,6 +62,15 @@ import {
   generatePromoCardSvgAsset,
   listManagedDataFiles,
 } from '../services/dataAssetsService.ts';
+import { pingRedisAndRefreshInfo } from '../db/redisClient.ts';
+import { getUsersStatsFromPostgres } from '../db/repositories.ts';
+import { getInMemoryUsersSummary } from '../services/localAuthService.ts';
+import { getCineStudioRuntimeSummary } from '../services/cineStudioProjectService.ts';
+import { serverMetricsCollector } from '../services/serverMetricsService.ts';
+import {
+  queryDokployAndContainerLogs,
+  type DokployServiceTag,
+} from '../services/dokployLogsService.ts';
 
 export interface AdminRouteDeps {
   getRoomStats: () => { roomsCount: number; connectedClientsCount: number };
@@ -112,13 +121,17 @@ function mapObservabilityComponentToAdminCategory(
 
 export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
   runtimeMetrics.sampleSystemTick();
-  const [storageDisk, , auditEvents, featureFlags, logFiles] = await Promise.all([
+  const [storageDisk, , , auditEvents, featureFlags, logFiles, pgUsersStats] = await Promise.all([
     runtimeMetrics.refreshDiskSnapshot(false),
     ollamaService.checkHealth(false),
+    pingRedisAndRefreshInfo(false).catch(() => null),
     loadRecentAdminAuditEvents(45),
     getAllFeatureFlags(),
     observability.getLogFilesStats(),
+    getUsersStatsFromPostgres().catch(() => null),
   ]);
+  const usersSummary = pgUsersStats || getInMemoryUsersSummary();
+  const cineStudio = getCineStudioRuntimeSummary();
   const runtime = runtimeMetrics.getSnapshot();
   const channelSummary = channelHealthMonitor.getSummary();
   const allTrackStatuses = channelHealthMonitor.getAllTrackStatuses();
@@ -265,6 +278,8 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
     improvementsTotal: improvements.total,
     improvementsByPhase: improvements.byPhase,
     featureFlags,
+    cineStudio,
+    usersSummary,
   };
 }
 
@@ -522,6 +537,8 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       'catalog',
       'ollama',
       'storage',
+      'database',
+      'redis',
       'http',
       'frontend',
     ]);
@@ -542,6 +559,44 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       subsystems: observability.getSubsystemSummaries(),
       logFiles,
     });
+  });
+
+  app.get('/api/admin/metrics', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const windowMinutes = Math.max(5, Math.min(360, Number(req.query.windowMinutes) || 30));
+    const snapshot = await serverMetricsCollector.getMetricsSnapshot(windowMinutes);
+    res.json(snapshot);
+  });
+
+  app.get('/api/admin/dokploy-logs', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawService = String(req.query.service || 'all').toLowerCase();
+    const validServices = new Set<DokployServiceTag>([
+      'riffantv',
+      'postgres',
+      'redis',
+      'ollama',
+      'dokploy',
+      'other',
+    ]);
+    const service: DokployServiceTag | 'all' = validServices.has(rawService as DokployServiceTag)
+      ? (rawService as DokployServiceTag)
+      : 'all';
+    const rawLevel = String(req.query.level || 'all').toLowerCase();
+    const level: 'all' | 'error' | 'warn' =
+      rawLevel === 'error' || rawLevel === 'warn' ? rawLevel : 'all';
+    const q = String(req.query.q || '').trim().slice(0, 120);
+    const limit = Math.max(10, Math.min(250, Number(req.query.limit) || 120));
+    const containerId = typeof req.query.containerId === 'string' ? req.query.containerId.trim().slice(0, 32) : undefined;
+
+    const result = await queryDokployAndContainerLogs({
+      service,
+      level,
+      q,
+      limit,
+      containerId,
+    });
+    res.json(result);
   });
 
   app.post('/api/admin/observability/logs/clear', requireAdminRequest, async (req: Request, res: Response) => {

@@ -11,6 +11,8 @@ export type ObservabilityComponent =
   | 'ffmpeg'
   | 'catalog'
   | 'ollama'
+  | 'database'
+  | 'redis'
   | 'storage'
   | 'http'
   | 'frontend';
@@ -65,6 +67,8 @@ const ALL_COMPONENTS: ReadonlyArray<{ id: ObservabilityComponent; label: string 
   { id: 'ffmpeg', label: 'FFmpeg / DVR' },
   { id: 'catalog', label: 'Catálogo VOD / IPTV' },
   { id: 'ollama', label: 'IA Ollama (qwen2.5:1.5b)' },
+  { id: 'database', label: 'PostgreSQL 18' },
+  { id: 'redis', label: 'Redis 8 (Caché/Locks)' },
   { id: 'storage', label: 'Disco / Datos (/app/data)' },
   { id: 'http', label: 'API HTTP / Servidor' },
   { id: 'frontend', label: 'Cliente / Reproductor' },
@@ -84,6 +88,15 @@ function getLogsDir(): string {
   return logsDir;
 }
 
+function extractUrlPassword(rawUrl: string): string {
+  if (!rawUrl) return '';
+  try {
+    return decodeURIComponent(new URL(rawUrl).password || '');
+  } catch {
+    return '';
+  }
+}
+
 function collectRuntimeSecretTokens(): string[] {
   const candidates = [
     ENV.jwtSecret,
@@ -92,6 +105,16 @@ function collectRuntimeSecretTokens(): string[] {
     ENV.urbanVpnApiPass,
     ENV.spotifyClientSecret,
     ENV.vapidPrivateKey,
+    ENV.googleClientSecret,
+    ENV.redisPassword,
+    extractUrlPassword(ENV.redisUrl),
+    process.env.DATABASE_URL || '',
+    extractUrlPassword(process.env.DATABASE_URL || ''),
+    process.env.PGPASSWORD || '',
+    process.env.SQL_PASSWORD || '',
+    process.env.REDIS_URL || '',
+    process.env.REDIS_PASSWORD || '',
+    process.env.GOOGLE_CLIENT_SECRET || '',
     process.env.GEMINI_API_KEY || '',
     process.env.ADMIN_PASSCODE || '',
     process.env.ADMIN_SESSION_SECRET || '',
@@ -111,6 +134,14 @@ export function redactSensitiveText(input: unknown): string {
   if (typeof input !== 'string') return '';
   let out = input
     .replace(
+      /((?:postgres(?:ql)?|rediss?):\/\/[^:@\s/]+:)([^@\s/]+)(@)/gi,
+      '$1[REDACTED]$3'
+    )
+    .replace(
+      /\b((?:DATABASE_URL|PGPASSWORD|SQL_PASSWORD|REDIS_URL|REDIS_PASSWORD|GOOGLE_CLIENT_SECRET|JWT_SECRET|ADMIN_PASSWORD)\s*=\s*)[^\s,;]+/gi,
+      '$1[REDACTED]'
+    )
+    .replace(
       /([?&](?:pass|password|pwd|access_token|refresh_token|client_secret|token|api_key|apikey|key|secret|jwt|session)=)[^&\s]+/gi,
       '$1[REDACTED]'
     )
@@ -121,6 +152,7 @@ export function redactSensitiveText(input: unknown): string {
     .replace(/(Authorization:\s*Bearer\s+)[^\s,;]+/gi, '$1[REDACTED]')
     .replace(/(\bBearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi, '$1[REDACTED]')
     .replace(/((?:Cookie|Set-Cookie):\s*)[^\r\n]+/gi, '$1[REDACTED]')
+    .replace(/\bGOCSPX-[A-Za-z0-9_-]{10,}\b/g, '[REDACTED_SECRET]')
     .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[REDACTED_KEY]')
     .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, '[REDACTED_KEY]')
     .replace(/\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
@@ -135,7 +167,7 @@ export function redactSensitiveText(input: unknown): string {
 }
 
 const SENSITIVE_KEY_PATTERN =
-  /^(?:password|pass|pwd|secret|token|jwt|jwtSecret|adminPassword|accessToken|refreshToken|clientSecret|authorization|cookie|setCookie|apiKey|apikey|pin|pinCode|tvAuthToken|vapidPrivateKey)$/i;
+  /^(?:password|pass|pwd|secret|token|jwt|jwtSecret|adminPassword|accessToken|refreshToken|clientSecret|googleClientSecret|databaseUrl|pgPassword|redisUrl|redisPassword|authorization|cookie|setCookie|apiKey|apikey|pin|pinCode|tvAuthToken|vapidPrivateKey)$/i;
 
 export function sanitizeContextValue(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined) return value;

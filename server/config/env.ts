@@ -89,6 +89,21 @@ export interface AppEnvironmentConfig {
   ollamaModel: string;
   ollamaTimeoutMs: number;
   ollamaKeepAlive: number | string;
+  postgresPoolMax: number;
+  pgSslMode: string;
+  redisUrl: string;
+  redisHost: string;
+  redisPort: number;
+  redisUser: string;
+  redisPassword: string;
+  redisKeyPrefix: string;
+  redisConnectTimeoutMs: number;
+  redisCommandTimeoutMs: number;
+  googleClientId: string;
+  googleClientSecret: string;
+  googleRedirectUri: string;
+  cineMaxConcurrentRenders: number;
+  dockerSocketPath: string;
 }
 
 const isProdEnv = process.env.NODE_ENV === 'production';
@@ -196,4 +211,22 @@ export const ENV: AppEnvironmentConfig = {
   ollamaModel: resolvedOllamaModel,
   ollamaTimeoutMs: resolvedOllamaTimeoutMs,
   ollamaKeepAlive: resolvedOllamaKeepAlive,
+  postgresPoolMax: Math.max(2, Math.min(16, Number(process.env.PG_POOL_MAX) || 8)),
+  pgSslMode: String(process.env.PGSSLMODE || 'disable').trim().toLowerCase() || 'disable',
+  redisUrl: String(process.env.REDIS_URL || '').trim(),
+  redisHost: String(process.env.REDIS_HOST || '').trim(),
+  redisPort: Math.max(1, Math.min(65535, Number(process.env.REDIS_PORT) || 6379)),
+  redisUser: String(process.env.REDIS_USER || 'default').trim() || 'default',
+  redisPassword: String(process.env.REDIS_PASSWORD || '').trim(),
+  redisKeyPrefix: String(process.env.REDIS_KEY_PREFIX || 'riffan').trim() || 'riffan',
+  redisConnectTimeoutMs: Math.max(800, Math.min(12_000, Number(process.env.REDIS_CONNECT_TIMEOUT_MS) || 2_500)),
+  redisCommandTimeoutMs: Math.max(400, Math.min(8_000, Number(process.env.REDIS_COMMAND_TIMEOUT_MS) || 1_500)),
+  googleClientId: String(process.env.GOOGLE_CLIENT_ID || '').trim(),
+  googleClientSecret: String(process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+  googleRedirectUri: String(
+    process.env.GOOGLE_REDIRECT_URI ||
+      (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : '')
+  ).trim(),
+  cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
+  dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || '/var/run/docker.sock').trim() || '/var/run/docker.sock',
 };

@@ -18,6 +18,7 @@ import {
   type AppPlatformVertical,
 } from '../services/runtimeMetricsCollector.ts';
 import { getTelemetryStorageStatus, persistQoeSample } from '../services/telemetryStore.ts';
+import { getCineStudioRuntimeSummary } from '../services/cineStudioProjectService.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
 import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
@@ -149,6 +150,17 @@ export function registerOperationalRoutes(
       clients: stats.connectedClientsCount,
       eventLoopP95Ms: snap.eventLoop.p95Ms,
       storageDriver: storage.activeDriver,
+      postgres: {
+        configured: storage.postgresConfigured,
+        ready: storage.postgresReady,
+        latencyMs: storage.postgres?.lastQueryLatencyMs ?? null,
+      },
+      redis: {
+        configured: storage.redisConfigured,
+        ready: storage.redisReady,
+        mode: storage.redis?.mode ?? 'memory-fallback',
+        latencyMs: storage.redis?.lastLatencyMs ?? null,
+      },
       worker: snap.worker,
       sse: livePushHub.getStats(),
       mediaPlane: {
@@ -227,6 +239,8 @@ export function registerOperationalRoutes(
     }
     const stats = deps.getStats();
     const snap = runtimeMetrics.getSnapshot();
+    const storage = getTelemetryStorageStatus();
+    const cineSummary = getCineStudioRuntimeSummary();
     const mediaPlane = getMediaPlaneSnapshot();
     const services = serviceMesh.getAllStatuses();
     const channelSummary = channelHealthMonitor.getSummary();
@@ -250,6 +264,18 @@ export function registerOperationalRoutes(
       '# HELP riffan_event_loop_p95_ms Node.js event loop delay p95 in ms',
       '# TYPE riffan_event_loop_p95_ms gauge',
       `riffan_event_loop_p95_ms ${snap.eventLoop.p95Ms}`,
+      '# HELP riffan_postgres_ready PostgreSQL 18 connection readiness (1=ready, 0=fallback)',
+      '# TYPE riffan_postgres_ready gauge',
+      `riffan_postgres_ready ${storage.postgresReady ? 1 : 0}`,
+      '# HELP riffan_redis_ready Redis 8 connection readiness (1=ready, 0=memory-fallback)',
+      '# TYPE riffan_redis_ready gauge',
+      `riffan_redis_ready ${storage.redisReady ? 1 : 0}`,
+      '# HELP riffan_cine_render_active Active CinePro FFmpeg render jobs',
+      '# TYPE riffan_cine_render_active gauge',
+      `riffan_cine_render_active ${cineSummary.rendering}`,
+      '# HELP riffan_cine_render_queued Queued CinePro FFmpeg render jobs',
+      '# TYPE riffan_cine_render_queued gauge',
+      `riffan_cine_render_queued ${cineSummary.queued}`,
       '# HELP riffan_http_requests_total Total API HTTP requests recorded',
       '# TYPE riffan_http_requests_total counter',
       `riffan_http_requests_total ${snap.http.totalRequests}`,

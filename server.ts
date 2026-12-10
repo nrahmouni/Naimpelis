@@ -21,6 +21,7 @@ import {
 import { serviceMeshGatewayMiddleware } from './server/gateway/serviceMesh.ts';
 import { resolveSafePublicOrigin } from './server/utils/ssrfGuard.ts';
 import { initializeTelemetryStore, closeTelemetryStore, pruneOldTelemetryRecords } from './server/services/telemetryStore.ts';
+import { serverMetricsCollector } from './server/services/serverMetricsService.ts';
 import { registerOperationalRoutes } from './server/routes/health.ts';
 import { registerExpandedCatalogRoutes } from './server/routes/expandedCatalog.ts';
 import { registerProxyRoutes } from './server/routes/proxies.ts';
@@ -700,6 +701,7 @@ app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
 // ============================================================================
 let topTdtWarmupTimer: ReturnType<typeof setTimeout> | null = null;
 let topTdtWarmupInterval: ReturnType<typeof setInterval> | null = null;
+let pgPruneInterval: ReturnType<typeof setInterval> | null = null;
 
 async function startServer() {
   const PORT = ENV.port;
@@ -735,6 +737,11 @@ async function startServer() {
           try {
             void ensureInitialAdminUser().catch((err) => logger.warn({ err }, 'initial_admin_seed_failed'));
             void initializeTelemetryStore().then(() => pruneOldTelemetryRecords(14)).catch(() => {});
+            serverMetricsCollector.start();
+            pgPruneInterval = setInterval(() => {
+              void pruneOldTelemetryRecords(14).catch(() => {});
+            }, 6 * 60 * 60 * 1000);
+            pgPruneInterval.unref?.();
             livePushHub.start();
             workerBridge.start();
             roomPubSubBridge.startSyncLoop();
@@ -862,6 +869,11 @@ const shutdownHandler = createGracefulShutdownHandler({
         clearInterval(topTdtWarmupInterval);
         topTdtWarmupInterval = null;
       }
+      if (pgPruneInterval) {
+        clearInterval(pgPruneInterval);
+        pgPruneInterval = null;
+      }
+      serverMetricsCollector.stop();
     },
     () => channelHealthMonitor.stopScheduler(),
     () => stopCatalogRefreshScheduler(),

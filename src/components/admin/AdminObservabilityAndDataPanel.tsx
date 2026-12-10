@@ -24,6 +24,8 @@ const COMPONENT_OPTIONS: Array<{ value: 'all' | ObservabilityComponentId; label:
   { value: 'ffmpeg', label: 'FFmpeg / DVB' },
   { value: 'catalog', label: 'Catálogo VOD' },
   { value: 'ollama', label: 'Ollama IA' },
+  { value: 'database', label: 'PostgreSQL 18' },
+  { value: 'redis', label: 'Redis 8 / Caché' },
   { value: 'storage', label: 'Disco / Storage' },
   { value: 'http', label: 'HTTP API' },
   { value: 'frontend', label: 'Frontend / Player' },
