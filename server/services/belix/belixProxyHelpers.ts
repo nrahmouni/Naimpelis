@@ -17,6 +17,7 @@ import {
   isPromoTrapStream,
   quarantinePromoTrapStream,
 } from '../streamStabilityTracker.ts';
+import { sanitizeLiveSegmentPayload } from '../../routes/proxies/proxyUtils.ts';
 
 const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|\/1001\/|\/1001\.ts\b)/i;
 
@@ -260,13 +261,16 @@ export async function fetchBelixOpaqueSegment(
     }
     if (res.ok || res.status === 206) {
       const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length > 0) {
+      const sanitized = sanitizeLiveSegmentPayload(buf, { isRangeRequest: Boolean(rangeHeader) });
+      if (sanitized.ok) {
+        const cleanBuf = sanitized.offset > 0 ? buf.subarray(sanitized.offset) : buf;
         return {
           status: res.status,
           contentType: res.headers.get('content-type') || 'video/mp2t',
-          buffer: buf,
+          buffer: cleanBuf,
         };
       }
+      return null;
     }
   } catch {
     // fallback to curl
@@ -277,10 +281,15 @@ export async function fetchBelixOpaqueSegment(
     status: 502,
   }));
   if (curlRes.buf.length > 0 && curlRes.status >= 200 && curlRes.status < 400) {
+    const sanitized = sanitizeLiveSegmentPayload(curlRes.buf, { isRangeRequest: Boolean(rangeHeader) });
+    if (!sanitized.ok) {
+      return null;
+    }
+    const cleanBuf = sanitized.offset > 0 ? curlRes.buf.subarray(sanitized.offset) : curlRes.buf;
     return {
       status: curlRes.status,
       contentType: 'video/mp2t',
-      buffer: curlRes.buf,
+      buffer: cleanBuf,
     };
   }
   return null;

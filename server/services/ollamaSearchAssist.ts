@@ -82,13 +82,13 @@ export async function normalizeCatalogQueryWithOllama(
   const res = await ollamaService.generateJson<OllamaQueryJson>({
     purpose: 'catalog_query_normalize',
     requestId,
-    maxTokens: 80,
+    maxTokens: 56,
     temperature: 0.1,
-    allowQueue: options?.allowQueue,
-    timeoutMs: options?.timeoutMs ?? 13_000,
+    allowQueue: options?.allowQueue ?? false,
+    timeoutMs: options?.timeoutMs ?? 18_000,
     system:
-      'Normalizador de RiffanTV (cine, series, canales TV y fútbol en directo). Corrige erratas y desambigua tipo. Responde solo JSON: {"normalizedTitle":string,"altTitles":string[<=3],"suspectedType":"movie"|"tv"|"channel"|"sports"|"unknown"}.',
-    prompt: `Consulta: "${clean}"\nFiltro: "${mediaType}"`,
+      'Solo JSON: {"normalizedTitle":string,"altTitles":string[<=2],"suspectedType":"movie"|"tv"|"channel"|"sports"|"unknown"}. Corrige erratas.',
+    prompt: `"${clean}" (${mediaType})`,
   });
 
   if (!res.ok) {
@@ -165,12 +165,12 @@ export async function summarizeOrSuggestWithOllama(
   const res = await ollamaService.generateJson<SummaryJson>({
     purpose: 'catalog_schedule_summary',
     requestId,
-    maxTokens: 85,
-    temperature: 0.25,
-    allowQueue: options?.allowQueue,
-    timeoutMs: options?.timeoutMs ?? 13_000,
-    system: `Asistente de catálogo y programación de RiffanTV (cine, series, canales TV y fútbol en directo). Responde en ${langHint} solo JSON válido: {"summary":string(max 2 frases),"suggestions":string[<=3]}.`,
-    prompt: `Tema o programación: "${cleanTopic}"`,
+    maxTokens: 80,
+    temperature: 0.2,
+    allowQueue: options?.allowQueue ?? false,
+    timeoutMs: options?.timeoutMs ?? 22_000,
+    system: `Solo JSON en ${langHint}: {"summary":"<=22 palabras","suggestions":["a","b"]}.`,
+    prompt: `"${cleanTopic}"`,
   });
 
   if (!res.ok || !res.data || typeof res.data !== 'object') {

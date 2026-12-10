@@ -216,7 +216,10 @@ async function askGeminiForMovieCandidates(
   const ai = getGeminiClient();
   if (!ai) {
     const [ollamaNorm, heuristics] = await Promise.all([
-      normalizeCatalogQueryWithOllama(userQuery, preferredType).catch(() => null),
+      normalizeCatalogQueryWithOllama(userQuery, preferredType, undefined, {
+        allowQueue: false,
+        timeoutMs: 16_000,
+      }).catch(() => null),
       buildSmartHeuristicAndWikipediaCandidates(userQuery, preferredType, lang),
     ]);
     if (ollamaNorm && ollamaNorm.usedOllama && ollamaNorm.normalizedQuery) {

@@ -79,9 +79,10 @@ export const OLLAMA_NUM_CTX = 2048;
 export const OLLAMA_KEEP_ALIVE_PAYLOAD = -1;
 const MAX_CONCURRENT_OLLAMA = 1;
 const MAX_QUEUE_OLLAMA = 3;
-const MAX_PREDICT_GENERATE = 120;
-const MAX_PREDICT_CHAT = 120;
-const SLOW_CALL_THRESHOLD_MS = 5000;
+const MAX_PREDICT_GENERATE = 104;
+const MAX_PREDICT_CHAT = 96;
+const MAX_EFFECTIVE_TIMEOUT_MS = 30_000;
+const SLOW_CALL_THRESHOLD_MS = 8000;
 
 const OLLAMA_CAPABILITIES: readonly OllamaCapabilityDescriptor[] = [
   {
@@ -304,14 +305,10 @@ class OllamaService {
 
   getSystemCapabilitiesPrompt(): string {
     return [
-      `Modelo: ${ENV.ollamaModel} (keep_alive=${String(this.getKeepAliveValue())}, num_ctx=${OLLAMA_NUM_CTX}).`,
-      'Funciones activas:',
-      '- VOD (películas/series): normalización, desambiguación y corrección de búsqueda.',
-      '- TV y Deportes: reconocimiento de canales, equipos y agenda deportiva.',
-      '- Cine Studio / cinepro: guiones, sinopsis, ideas, prompts de cámara/luz y copiloto NLE.',
-      '- Asistente de voz: intents permitidos en lista blanca estricta.',
-      '- Fallback determinista: búsqueda local exacta/fuzzy, controles 0 ms y plantillas.',
-      '- Excluido de IA: streaming en vivo, proxies HLS/TS y transcodificación FFmpeg.',
+      `Modelo ${ENV.ollamaModel} (keep_alive=${String(this.getKeepAliveValue())}, num_ctx=${OLLAMA_NUM_CTX}).`,
+      'IA activa: normalización VOD, canales/deportes, Cine Studio (guiones/planos/copiloto) y voz con lista blanca.',
+      'Fallback determinista: búsqueda local, controles 0 ms y plantillas.',
+      'Excluido de IA: HLS/TS proxy, streaming en vivo y FFmpeg.',
     ].join('\n');
   }
 
@@ -355,6 +352,8 @@ class OllamaService {
     projectId?: string;
     requestId?: string;
     durationMs: number;
+    queueWaitMs?: number;
+    timeoutMs?: number;
     usedOllama: boolean;
     fallbackUsed: boolean;
     reason: 'ok' | OllamaCallFailureReason;
@@ -387,7 +386,10 @@ class OllamaService {
         ...(!params.usedOllama ? { fallbackReason: params.reason } : {}),
         keepAlive: this.getKeepAliveValue(),
         numCtx: OLLAMA_NUM_CTX,
-        timeoutMs: ENV.ollamaTimeoutMs,
+        timeoutMs: params.timeoutMs ?? ENV.ollamaTimeoutMs,
+        ...(typeof params.queueWaitMs === 'number' && params.queueWaitMs > 0
+          ? { queueWaitMs: params.queueWaitMs }
+          : {}),
         ...(typeof params.httpStatus === 'number' ? { httpStatus: params.httpStatus } : {}),
         ...(params.error ? { error: params.error } : {}),
       },
@@ -565,8 +567,9 @@ class OllamaService {
       };
     }
 
+    const queueWaitMs = Math.max(0, Date.now() - t0);
     const ctrl = new AbortController();
-    const timeoutMs = Math.min(options.timeoutMs ?? ENV.ollamaTimeoutMs, 14_000);
+    const timeoutMs = Math.min(options.timeoutMs ?? ENV.ollamaTimeoutMs, MAX_EFFECTIVE_TIMEOUT_MS);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -575,7 +578,7 @@ class OllamaService {
 
     const boundedPredict = Math.min(
       MAX_PREDICT_GENERATE,
-      Math.max(16, Math.round(options.maxTokens ?? 160))
+      Math.max(16, Math.round(options.maxTokens ?? 96))
     );
 
     try {
@@ -613,6 +616,8 @@ class OllamaService {
           projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
+          queueWaitMs,
+          timeoutMs,
           usedOllama: false,
           fallbackUsed: true,
           reason: 'http_error',
@@ -644,6 +649,8 @@ class OllamaService {
           projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
+          queueWaitMs,
+          timeoutMs,
           usedOllama: true,
           fallbackUsed: false,
           reason: 'ok',
@@ -667,6 +674,8 @@ class OllamaService {
           projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
+          queueWaitMs,
+          timeoutMs,
           usedOllama: false,
           fallbackUsed: true,
           reason: 'invalid_json',
@@ -705,6 +714,8 @@ class OllamaService {
         projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
+        queueWaitMs,
+        timeoutMs,
         usedOllama: false,
         fallbackUsed: true,
         reason,
@@ -783,8 +794,9 @@ class OllamaService {
       };
     }
 
+    const queueWaitMs = Math.max(0, Date.now() - t0);
     const ctrl = new AbortController();
-    const timeoutMs = Math.min(options.timeoutMs ?? ENV.ollamaTimeoutMs, 14_000);
+    const timeoutMs = Math.min(options.timeoutMs ?? ENV.ollamaTimeoutMs, MAX_EFFECTIVE_TIMEOUT_MS);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -793,7 +805,7 @@ class OllamaService {
 
     const boundedPredict = Math.min(
       MAX_PREDICT_CHAT,
-      Math.max(16, Math.round(options.maxTokens ?? 180))
+      Math.max(16, Math.round(options.maxTokens ?? 96))
     );
 
     try {
@@ -829,6 +841,8 @@ class OllamaService {
           projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
+          queueWaitMs,
+          timeoutMs,
           usedOllama: false,
           fallbackUsed: true,
           reason: 'http_error',
@@ -858,6 +872,8 @@ class OllamaService {
         projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
+        queueWaitMs,
+        timeoutMs,
         usedOllama: true,
         fallbackUsed: false,
         reason: 'ok',
@@ -895,6 +911,8 @@ class OllamaService {
         projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
+        queueWaitMs,
+        timeoutMs,
         usedOllama: false,
         fallbackUsed: true,
         reason,

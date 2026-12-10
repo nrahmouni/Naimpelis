@@ -346,3 +346,87 @@ export function findDisguisedTsOffset(buf: Buffer): number {
   }
   return 0;
 }
+
+export type LiveSegmentSanitizeResult =
+  | { ok: true; offset: number; kind: 'ts' | 'fmp4' | 'id3' | 'raw' }
+  | { ok: false; reason: string };
+
+/**
+ * Validates that a live HLS segment buffer is genuinely parseable MPEG-TS, fMP4, or ID3 audio
+ * rather than an HTTP 200 error page (HTML/JSON/XML/M3U8/plain-text) or unaligned garbage that
+ * triggers fatal HLS.js `fragParsingError`.
+ */
+export function sanitizeLiveSegmentPayload(
+  buf: Buffer,
+  options?: { isRangeRequest?: boolean }
+): LiveSegmentSanitizeResult {
+  if (!buf || buf.length === 0) {
+    return { ok: false, reason: 'empty_segment_body' };
+  }
+
+  // Range sub-requests can start mid-segment; only check obvious text/HTML error wrappers.
+  const probeLen = Math.min(buf.length, 96);
+  const headText = buf.subarray(0, probeLen).toString('utf8').trimStart();
+  if (/^(<!doctype|<html\b|<head\b|<body\b|nosignal\b)/i.test(headText)) {
+    return { ok: false, reason: 'invalid_segment_html' };
+  }
+  if (/^(#EXTM3U\b|<\?xml\b|\{\s*"(?:error|status|message|code)"\s*:)/i.test(headText)) {
+    return { ok: false, reason: 'invalid_segment_text_payload' };
+  }
+
+  if (options?.isRangeRequest) {
+    return { ok: true, offset: 0, kind: 'raw' };
+  }
+
+  // Valid fMP4 / CMAF box header (ftyp, styp, moof, sidx, emsg, prft)
+  if (buf.length >= 8) {
+    const boxType = buf.subarray(4, 8).toString('ascii');
+    if (
+      boxType === 'ftyp' ||
+      boxType === 'styp' ||
+      boxType === 'moof' ||
+      boxType === 'sidx' ||
+      boxType === 'emsg' ||
+      boxType === 'prft'
+    ) {
+      return { ok: true, offset: 0, kind: 'fmp4' };
+    }
+  }
+
+  // Valid ID3 / AAC ADTS packed audio segment
+  if (
+    (buf.length >= 3 && buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) ||
+    (buf.length >= 2 && buf[0] === 0xff && (buf[1] & 0xf6) === 0xf0)
+  ) {
+    return { ok: true, offset: 0, kind: 'id3' };
+  }
+
+  // Standard MPEG-TS aligned at byte 0
+  if (buf[0] === 0x47 && (buf.length < 189 || buf[188] === 0x47)) {
+    return { ok: true, offset: 0, kind: 'ts' };
+  }
+
+  // Disguised image wrapper (PNG/GIF/JPG/BMP + MPEG-TS)
+  const disguisedOff = findDisguisedTsOffset(buf);
+  if (disguisedOff > 0) {
+    return { ok: true, offset: disguisedOff, kind: 'ts' };
+  }
+
+  // Generic misaligned MPEG-TS recovery: scan first 4 KB for 3 consecutive 0x47 sync bytes spaced 188B apart
+  if (buf.length >= 564) {
+    const limit = Math.min(buf.length - 376, 4096);
+    for (let i = 1; i < limit; i++) {
+      if (buf[i] === 0x47 && buf[i + 188] === 0x47 && buf[i + 376] === 0x47) {
+        return { ok: true, offset: i, kind: 'ts' };
+      }
+    }
+    return { ok: false, reason: 'invalid_segment_no_ts_sync' };
+  }
+
+  // Small non-aligned payload (<564 bytes) with no TS sync byte at 0 is not a playable live segment
+  if (buf.length < 188 || buf[0] !== 0x47) {
+    return { ok: false, reason: 'invalid_segment_truncated' };
+  }
+
+  return { ok: true, offset: 0, kind: 'ts' };
+}

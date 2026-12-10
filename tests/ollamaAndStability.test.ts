@@ -315,4 +315,75 @@ describe('Ollama Hardening, Sudden-Stop Stability, 1001 Trap & Sweeps', () => {
     expect(scoreExact).toBeGreaterThan(300);
     expect(scoreOther).toBe(0);
   });
+
+  it('sanitizes live MPEG-TS/fMP4 segments to prevent HLS.js fragParsingError on HTML, JSON, or disguised wrappers', async () => {
+    const { sanitizeLiveSegmentPayload } = await import('../server/routes/proxies/proxyUtils.ts');
+
+    // Reject HTML/JSON/M3U8/garbage HTTP 200 error payloads
+    expect(sanitizeLiveSegmentPayload(Buffer.from('<html><body>502 Bad Gateway</body></html>'))).toEqual({
+      ok: false,
+      reason: 'invalid_segment_html',
+    });
+    expect(sanitizeLiveSegmentPayload(Buffer.from('{"error":"token expired"}'))).toEqual({
+      ok: false,
+      reason: 'invalid_segment_text_payload',
+    });
+    expect(sanitizeLiveSegmentPayload(Buffer.from('#EXTM3U\n#EXT-X-VERSION:3\n'))).toEqual({
+      ok: false,
+      reason: 'invalid_segment_text_payload',
+    });
+    expect(sanitizeLiveSegmentPayload(Buffer.alloc(1024, 0xaa))).toEqual({
+      ok: false,
+      reason: 'invalid_segment_no_ts_sync',
+    });
+
+    // Accept clean MPEG-TS aligned at byte 0
+    const cleanTs = Buffer.alloc(188 * 3, 0x11);
+    cleanTs[0] = 0x47;
+    cleanTs[188] = 0x47;
+    cleanTs[376] = 0x47;
+    expect(sanitizeLiveSegmentPayload(cleanTs)).toEqual({ ok: true, offset: 0, kind: 'ts' });
+
+    // Strip PNG-disguised header before MPEG-TS payload
+    const pngPrefix = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const disguisedTs = Buffer.concat([pngPrefix, cleanTs]);
+    expect(sanitizeLiveSegmentPayload(disguisedTs)).toEqual({
+      ok: true,
+      offset: pngPrefix.length,
+      kind: 'ts',
+    });
+
+    // Recover misaligned MPEG-TS cut (arbitrary leading junk)
+    const junkPrefix = Buffer.alloc(37, 0x22);
+    const misalignedTs = Buffer.concat([junkPrefix, cleanTs]);
+    expect(sanitizeLiveSegmentPayload(misalignedTs)).toEqual({
+      ok: true,
+      offset: junkPrefix.length,
+      kind: 'ts',
+    });
+
+    // Accept CMAF / fMP4 box
+    const fmp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    expect(sanitizeLiveSegmentPayload(fmp4)).toEqual({ ok: true, offset: 0, kind: 'fmp4' });
+  });
+
+  it('isolates multi-tenant CDN circuit buckets per channel so one blocked channel never trips siblings', async () => {
+    const { resolveProbeCircuitBucket } = await import('../server/services/channelHealthProbe.ts');
+
+    const rtveTdp = resolveProbeCircuitBucket('https://rtvelivestream.rtve.es/rtvesec/tdp/tdp_main.m3u8');
+    const rtveLa1 = resolveProbeCircuitBucket('https://rtvelivestream.rtve.es/rtvesec/la1/la1_main.m3u8');
+    expect(rtveTdp).toBe('probe:rtvelivestream.rtve.es:rtvesec/tdp');
+    expect(rtveLa1).toBe('probe:rtvelivestream.rtve.es:rtvesec/la1');
+    expect(rtveTdp).not.toBe(rtveLa1);
+
+    const easyArrabia = resolveProbeCircuitBucket(
+      'https://cdn.live.easybroadcast.io/abr_corp/73_arrabia_hthcj4p/playlist.m3u8'
+    );
+    const easyLaayoune = resolveProbeCircuitBucket(
+      'https://cdn.live.easybroadcast.io/abr_corp/73_laayoune_pgagr52/playlist.m3u8'
+    );
+    expect(easyArrabia).toBe('probe:cdn.live.easybroadcast.io:abr_corp/73_arrabia_hthcj4p');
+    expect(easyLaayoune).toBe('probe:cdn.live.easybroadcast.io:abr_corp/73_laayoune_pgagr52');
+    expect(easyArrabia).not.toBe(easyLaayoune);
+  });
 });

@@ -151,7 +151,7 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
               <StatusLabel state={healthState} text={healthText} />
             </div>
             <div className="text-xs text-zinc-400 mt-0.5 font-mono">
-              Endpoint: {current?.baseUrl || 'No configurado'} · Timeout {current?.timeoutMs ?? 20000} ms · Keep-Alive {String(current?.keepAlive ?? -1)} · Contexto {current?.numCtx ?? 2048} tokens
+              Endpoint: {current?.baseUrl || 'No configurado'} · Timeout {current?.timeoutMs ?? 13000} ms · Keep-Alive {String(current?.keepAlive ?? -1)} · Contexto {current?.numCtx ?? 2048} tokens
             </div>
           </div>
 

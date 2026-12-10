@@ -515,10 +515,14 @@ export class ChannelHealthMonitor {
             result.statusCode === 410 ||
             /timeout|promo_trap|unavailable|unreachable/i.test(reason));
         if (shouldQuarantine) {
-          const backoffMs = Math.min(
-            15 * 60_000,
-            60_000 * Math.pow(2, Math.min(4, failCount - 3))
-          );
+          const isPermanentReject =
+            result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 410;
+          const backoffMs =
+            failCount >= 12 && isPermanentReject
+              ? 120 * 60_000
+              : failCount >= 6
+                ? Math.min(60 * 60_000, 15 * 60_000 * Math.pow(2, Math.min(2, failCount - 6)))
+                : Math.min(15 * 60_000, 60_000 * Math.pow(2, Math.min(4, failCount - 3)));
           const existingQ = this.channelQuarantineMap.get(key);
           this.channelQuarantineMap.set(key, {
             until: now + backoffMs,
@@ -718,21 +722,29 @@ export class ChannelHealthMonitor {
             (info.statusCode ? `http_${info.statusCode}` : info.status === 'degraded' ? 'high_latency' : 'unknown');
           failureBreakdown[reasonKey] = (failureBreakdown[reasonKey] || 0) + 1;
         }
-        if ((info.status === 'down' || isSlowOrAudio) && info.checkedAt && nowTs - info.checkedAt < 60_000) {
+        if (
+          (info.status === 'down' || isSlowOrAudio) &&
+          info.failureReason !== 'circuit_cooldown' &&
+          info.checkedAt &&
+          nowTs - info.checkedAt < 60_000
+        ) {
           const lastAlert = this.lastTrackAlertAt.get(urlKey) || 0;
-          if (nowTs - lastAlert >= 300_000) {
+          const isChronicDead = (info.failCount || 0) >= 10;
+          const minAlertIntervalMs = isChronicDead ? 60 * 60_000 : 300_000;
+          if (nowTs - lastAlert >= minAlertIntervalMs) {
             problemAlerts.push({ url: urlKey, info });
           }
         }
       }
 
       problemAlerts
-        .sort((a, b) => (b.info.failCount || 0) - (a.info.failCount || 0))
+        .sort((a, b) => (a.info.failCount || 0) - (b.info.failCount || 0))
         .slice(0, 8)
         .forEach(({ url, info }) => {
           this.lastTrackAlertAt.set(url, nowTs);
+          const isChronicDead = (info.failCount || 0) >= 10;
           emitStructuredLog({
-            level: info.status === 'down' ? 'error' : 'warn',
+            level: info.status === 'down' && !isChronicDead ? 'error' : 'warn',
             component: 'stream',
             durationMs: info.latencyMs,
             message: info.status === 'down' ? 'channel_track_down' : 'channel_track_degraded_latency',

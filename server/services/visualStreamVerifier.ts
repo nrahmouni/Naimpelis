@@ -35,6 +35,7 @@ export interface VisualFrameMetrics {
   coolDarkGlowRatio?: number;
   warmChromaticRatio?: number;
   otherChromaticRatio?: number;
+  lateralDarkRatio?: number;
 }
 
 export interface VisualVerifyResult {
@@ -149,6 +150,7 @@ export function analyzeVisualFramePair(
 
   let darkPixels = 0;
   let coolDarkGlowPixels = 0;
+  let lateralDarkPixels = 0;
   let warmChromaticPixels = 0;
   let pitchGreenPixels = 0;
   let vividBluePixels = 0;
@@ -181,14 +183,15 @@ export function analyzeVisualFramePair(
         (g >= 155 && g - Math.max(r, b) >= 52 && Math.abs(r - b) <= 45) ||
         (g - Math.max(r, b) > 95 && b < 85);
 
-      // Detect glowing emerald/teal green typical of mobile promo cards like "1001"
+      // Detect glowing emerald/teal green typical of mobile promo cards like "1001" (saturated digital UI green with low red)
       const isPromoEmeraldGreen =
         !isSyntheticNeonGreen &&
-        g >= 86 &&
-        g > r + 20 &&
-        g >= b + 8 &&
-        r < 115 &&
-        b < 135;
+        r <= 42 &&
+        g >= 110 &&
+        g > r * 2.3 &&
+        g >= b + 10 &&
+        b >= 40 &&
+        b <= 155;
 
       // Detect vivid cobalt blue AND cyan/sky-blue graphics (e.g. Movistar/DAZN "COMENZARÁ" waiting slate)
       const isVividBlueOrCyan =
@@ -199,6 +202,11 @@ export function analyzeVisualFramePair(
       const isWarmChromatic = r >= 102 && r > b + 20 && r >= g - 12;
       if (isWarmChromatic) {
         warmChromaticPixels += 1;
+      }
+
+      const isLateralZone = x < Math.floor(width * 0.22) || x >= Math.floor(width * 0.78);
+      if (isLateralZone && (lum < 38 || (lum < 150 && b >= r + 4 && r < 122 && chromaDiff <= 70))) {
+        lateralDarkPixels += 1;
       }
 
       if (lum < 34) {
@@ -216,10 +224,11 @@ export function analyzeVisualFramePair(
         otherChromaticPixels += 1;
       }
 
-      // Natural turf green heuristic (excludes pure dark #005200 artifacts and synthetic neon lime waiting slates)
+      // Natural turf green heuristic (excludes pure dark #005200 artifacts, synthetic neon lime and 1001 emerald promo logos)
       if (inPitchZone) {
         const isNaturalTurfGreen =
           !isSyntheticNeonGreen &&
+          !isPromoEmeraldGreen &&
           g > r + 9 &&
           g > b + 12 &&
           g >= 54 &&
@@ -275,6 +284,8 @@ export function analyzeVisualFramePair(
   const coolDarkGlowRatio = coolDarkGlowPixels / totalPixels;
   const warmChromaticRatio = warmChromaticPixels / totalPixels;
   const darkOrCoolSlateRatio = darkRatio + coolDarkGlowRatio;
+  const totalLateralPixels = Math.max(1, 2 * Math.floor(width * 0.22) * height);
+  const lateralDarkRatio = lateralDarkPixels / totalLateralPixels;
   const pitchGreenRatio = pitchGreenPixels / pitchTotalPixels;
   const vividBlueRatio = vividBluePixels / totalPixels;
   const vividGreenRatio = vividGreenPixels / totalPixels;
@@ -303,6 +314,7 @@ export function analyzeVisualFramePair(
     coolDarkGlowRatio: Number(coolDarkGlowRatio.toFixed(4)),
     warmChromaticRatio: Number(warmChromaticRatio.toFixed(4)),
     otherChromaticRatio: Number(otherChromaticRatio.toFixed(4)),
+    lateralDarkRatio: Number(lateralDarkRatio.toFixed(4)),
   };
 
   // 1. Static or lightly-animated waiting slate ("La transmision comenzara pronto", dark+blue, cyan+spotlight, dark+neon-green card, black screen, color bars, frozen feed)
@@ -345,18 +357,29 @@ export function analyzeVisualFramePair(
       metrics,
     };
   }
+
+  // Detect mobile card promo loop (e.g. "1001" app with centered smartphone, emerald green logo, Arabic phone login prompt)
+  const isCenteredCardOrPhoneGraphic =
+    lateralDarkRatio >= 0.45 &&
+    darkOrCoolSlateRatio >= 0.40 &&
+    warmChromaticRatio < 0.038 &&
+    pitchGreenRatio < 0.06;
+
   if (
-    darkOrCoolSlateRatio >= 0.54 &&
-    pitchGreenRatio < 0.035 &&
-    warmChromaticRatio < 0.03 &&
-    (promoGreenRatio >= 0.0025 || vividGreenRatio >= 0.0025) &&
-    otherChromaticRatio < 0.18 &&
-    scoreboardHudScore < 0.35 &&
-    frameDiffRatio < 0.18
+    isCenteredCardOrPhoneGraphic ||
+    (
+      darkOrCoolSlateRatio >= 0.44 &&
+      pitchGreenRatio < 0.055 &&
+      warmChromaticRatio < 0.035 &&
+      (promoGreenRatio >= 0.0014 || vividGreenRatio >= 0.0018) &&
+      otherChromaticRatio < 0.22 &&
+      scoreboardHudScore < 0.28 &&
+      frameDiffRatio < 0.25
+    )
   ) {
     return {
       status: 'promo_trap',
-      confidence: 0.96,
+      confidence: 0.98,
       reason: 'Señal trampa o bucle promocional detectado (canal tipo 1001)',
       metrics,
     };
@@ -421,11 +444,16 @@ export function analyzeVisualFramePair(
     };
   }
 
-  // 2. Active football match detection (pitch grass + motion + broadcast HUD)
+  // 2. Active football match detection (pitch grass + motion + broadcast HUD + stadium lighting composition)
   const isMoving = !hasSecondFrame || frameDiffRatio >= 0.015;
+  const hasLiveStadiumComposition =
+    darkOrCoolSlateRatio < 0.38 ||
+    (warmChromaticRatio >= 0.05 && scoreboardHudScore >= 0.20);
+
   if (
     isMoving &&
-    (pitchGreenRatio >= 0.16 || (pitchGreenRatio >= 0.085 && scoreboardHudScore >= 0.18))
+    hasLiveStadiumComposition &&
+    (pitchGreenRatio >= 0.14 || (pitchGreenRatio >= 0.08 && scoreboardHudScore >= 0.18))
   ) {
     const conf = Math.min(
       0.98,

@@ -13,7 +13,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { FlagBadgeSvg, LANGUAGE_LABELS, type UnifiedLanguageCode } from '../ui/LanguageBadge';
 import { parseTrackQualityScore, resolveTrackLang } from './trackLabelUtils';
 
-import type { VisualStatusEntry } from '../../hooks/playback/useLiveVisualWatchdog';
+import type { VisualFeedStatus, VisualStatusEntry } from '../../hooks/playback/useLiveVisualWatchdog';
 import { lookupVisualStatus } from '../../hooks/playback/useLiveVisualWatchdog';
 
 interface LiveSignalSwitcherProps {
@@ -47,8 +47,21 @@ function getSignalHealthBadge(
   track: StreamTrack,
   idx: number,
   resLabel: string,
-  lang: AppLanguage
+  lang: AppLanguage,
+  visualStatus?: VisualFeedStatus
 ): { label: string; badgeClass: string } {
+  if (visualStatus === 'promo_trap') {
+    return {
+      label: pickLang(lang, { es: 'Señal trampa (1001)', ca: 'Senyal trampa (1001)', en: 'Promo trap (1001)' }),
+      badgeClass: 'bg-rose-500/20 border-rose-500/50 text-rose-300',
+    };
+  }
+  if (track.health?.status === 'down' || track.health?.failureReason === 'promo_trap_1001') {
+    return {
+      label: pickLang(lang, { es: 'No disponible', ca: 'No disponible', en: 'Unavailable' }),
+      badgeClass: 'bg-zinc-800/80 border-zinc-700/80 text-zinc-400',
+    };
+  }
   const url = String(track.sourceUrl || '').toLowerCase();
   const rawLbl = String(track.label || '').toLowerCase();
   const is50fps =
@@ -147,10 +160,13 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const resLabel = getResolutionBadge(tr);
         const displayTitle = formatSignalDisplayTitle(tr, idx, lang);
         const visualEntry = lookupVisualStatus(tr.sourceUrl, visualStatusByUrl);
-        const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang);
+        const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang, visualEntry?.status);
         return { tr, idx, langCode, qualityScore, resLabel, displayTitle, visualEntry, healthBadge };
       })
       .sort((a, b) => {
+        const aIsTrap = a.visualEntry?.status === 'promo_trap' ? 1 : 0;
+        const bIsTrap = b.visualEntry?.status === 'promo_trap' ? 1 : 0;
+        if (aIsTrap !== bIsTrap) return aIsTrap - bIsTrap;
         if (a.idx === activeTrackIndex) return -1;
         if (b.idx === activeTrackIndex) return 1;
         const visRank = (s?: string) =>

@@ -137,7 +137,7 @@ const resolvedOllamaModel = String(process.env.OLLAMA_MODEL || 'qwen2.5:1.5b').t
 const resolvedOllamaTimeoutMs =
   Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1000
     ? Math.min(60_000, Math.round(parsedOllamaTimeout))
-    : 20_000;
+    : 22_000;
 function parseOllamaKeepAlive(raw: string | undefined): number | string {
   const clean = String(raw ?? '').trim();
   if (!clean) return -1;

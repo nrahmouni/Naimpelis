@@ -162,6 +162,27 @@ export function isSharedCdnOrMultiTenantHost(hostname: string): boolean {
   );
 }
 
+export function resolveProbeCircuitBucket(cleanUrl: string): string {
+  try {
+    const parsedUrl = new URL(cleanUrl);
+    const host = parsedUrl.hostname.toLowerCase();
+    if (isSharedCdnOrMultiTenantHost(host)) {
+      // Multi-tenant CDNs host dozens of independent channels under shared prefixes like
+      // /abr_corp/<channel>/playlist.m3u8 or /rtvesec/<channel>/<channel>_main.m3u8.
+      // Scope to up to 2 path segments so 1 geo-blocked or offline channel never trips siblings.
+      const segments = parsedUrl.pathname
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const scope = segments.slice(0, 2).join('/') || 'root';
+      return `probe:${host}:${scope}`;
+    }
+    return `probe:${host}`;
+  } catch {
+    return '';
+  }
+}
+
 export function unwrapProxyTargetUrl(sourceUrl: string): string {
   const clean = normalizeTrackUrl(sourceUrl);
   if (clean.startsWith('/api/hls-proxy') || clean.startsWith('/api/dvb-live')) {
@@ -642,29 +663,11 @@ export async function probeChannelTrack(
 
   let probeHostBucket = '';
   if (!options?.fetchImpl) {
-    try {
-      const parsedUrl = new URL(cleanUrl);
-      const host = parsedUrl.hostname.toLowerCase();
-      if (isSharedCdnOrMultiTenantHost(host)) {
-        // Multi-tenant CDNs host hundreds of distinct independent streams.
-        // Scope bucket to mount/subpath so 1 bad stream never trips 50 unrelated healthy channels.
-        const mount = parsedUrl.pathname.split('/')[1] || 'root';
-        probeHostBucket = `probe:${host}:${mount}`;
-      } else {
-        probeHostBucket = `probe:${host}`;
-      }
-    } catch {
-      probeHostBucket = '';
-    }
+    probeHostBucket = resolveProbeCircuitBucket(cleanUrl);
     if (probeHostBucket && isProviderCircuitOpen(probeHostBucket)) {
-      return {
-        status: options?.previous?.status ?? 'down',
-        statusCode: 503,
-        failureReason: 'circuit_cooldown',
-        latencyMs: 0,
-        checkedAt: now,
-        failCount: prevFails,
-      };
+      return options?.previous
+        ? { ...options.previous, checkedAt: now }
+        : { status: 'unknown', checkedAt: now, failCount: prevFails };
     }
   }
 

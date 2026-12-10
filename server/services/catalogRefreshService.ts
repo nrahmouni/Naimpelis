@@ -359,7 +359,10 @@ export async function liveOnDemandFallbackSearch(
 
     onDemandQueryCache.set(qCacheKey, scored);
     if (scored.length === 0) {
-      const assisted = await normalizeCatalogQueryWithOllama(cleanQ, wantMediaType).catch(() => null);
+      const assisted = await normalizeCatalogQueryWithOllama(cleanQ, wantMediaType, undefined, {
+        allowQueue: false,
+        timeoutMs: 16_000,
+      }).catch(() => null);
       if (assisted && assisted.usedOllama) {
         const retryTitles = Array.from(
           new Set([assisted.normalizedQuery, ...assisted.altTitles].filter((t) => t.length >= 2))

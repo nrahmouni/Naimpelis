@@ -45,6 +45,7 @@ import {
   getOrCreateRequestId,
   HAS_FFPROBE_BIN,
   probeMediaViaFfmpeg,
+  sanitizeLiveSegmentPayload,
   sanitizeUrlForDiagnosticLog,
 } from '../../routes/proxies/proxyUtils.ts';
 import { channelHealthMonitor } from '../channelHealthMonitor.ts';
@@ -3149,7 +3150,12 @@ async function prefetchProviderSegmentBuffer(
       }
       const rawBuf = Buffer.from(await res.arrayBuffer());
       if (rawBuf.length > 0 && rawBuf.length <= 12 * 1024 * 1024) {
-        const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(rawBuf);
+        const sanitized = sanitizeLiveSegmentPayload(rawBuf);
+        if (!sanitized.ok) {
+          return null;
+        }
+        const alignedBuf = sanitized.offset > 0 ? rawBuf.subarray(sanitized.offset) : rawBuf;
+        const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(alignedBuf);
         const entry = {
           status: res.status,
           contentType: res.headers.get('content-type') || 'video/mp2t',
@@ -3492,9 +3498,14 @@ export async function resolveProviderLiveManifest(
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   // Immediately reroute known dead/503/512 streams (ultra-vip 512, 24tv 404, 103.163.132.49 TNT 503)
-  // to live-verified Belix (shark-pro) / vod-4k equivalents without wasting 14-21s on dead accounts or FFmpeg
+  // to live-verified Belix (shark-pro) / vod-4k equivalents during live playback.
+  // Never recurse into replacement providers during background health probes (!allowDvbTranscode),
+  // which would bypass per-provider serialization and collide on single-connection Xtream panels.
   const replacementTargets = !skipReplacements && !isTestEnv ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : undefined;
   if (replacementTargets && replacementTargets.length > 0) {
+    if (!allowDvbTranscode) {
+      return null;
+    }
     for (const repl of replacementTargets) {
       const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
         ...options,
@@ -3553,9 +3564,11 @@ export async function resolveProviderLiveManifest(
     const recordSuccess = (manifest: string, resolvedProviderId: string) => {
       brokenLiveStreamCache.delete(streamKey);
       if (!isTestEnv) {
-        recordProviderOutcome(resolvedProviderId, true, Math.max(1, Date.now() - startedAt));
+        const elapsedMs = Math.max(1, Date.now() - startedAt);
+        recordProviderOutcome(resolvedProviderId, true, elapsedMs);
+        recordProviderOutcome(`${resolvedProviderId}:live`, true, elapsedMs);
         channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, {
-          startupMs: Math.max(1, Date.now() - startedAt),
+          startupMs: elapsedMs,
           failed: false,
         });
         if (allowDvbTranscode) {
@@ -3733,8 +3746,13 @@ export async function resolveProviderLiveManifest(
         : 2_600;
       const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, remainingMs));
       const loaded = await fetchProviderPlaylistText(m3u8Url, referer, m3u8Timeout).catch(() => null);
-      if (loaded?.status) lastHttpStatus = loaded.status;
-      if (loaded?.reason) lastFailureReason = loaded.reason;
+      if (loaded) {
+        lastHttpStatus = typeof loaded.status === 'number' ? loaded.status : 0;
+        if (loaded.reason) lastFailureReason = loaded.reason;
+      } else {
+        lastHttpStatus = 0;
+        lastFailureReason = 'timeout';
+      }
 
       if (loaded && loaded.text) {
         const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
@@ -3876,6 +3894,10 @@ export async function resolveProviderLiveManifest(
       }
     }
     if (!isTestEnv) {
+      const elapsedMs = Math.max(1, Date.now() - startedAt);
+      if (!sawConfirmedOfflineStatus) {
+        recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
+      }
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);
       const provStabilityKey = `prov:${streamKey}`;
       const wasHealthy = Boolean(getStreamStabilitySnapshot(provStabilityKey));
@@ -3889,9 +3911,9 @@ export async function resolveProviderLiveManifest(
           streamId: cleanId,
           url: feedbackTrackUrl,
           httpStatus: lastHttpStatus,
-          extraContext: { host: target.host, accountsTried, elapsedMs: Date.now() - startedAt },
+          extraContext: { host: target.host, accountsTried, elapsedMs },
         });
-      } else {
+      } else if (allowDvbTranscode) {
         logger.warn(
           {
             providerId: provider.id,
@@ -3901,9 +3923,23 @@ export async function resolveProviderLiveManifest(
             reason: lastFailureReason,
             accountsTried,
             allowDvbTranscode,
-            elapsedMs: Date.now() - startedAt,
+            elapsedMs,
           },
           'provider_live_resolve_failed'
+        );
+      } else {
+        logger.debug(
+          {
+            providerId: provider.id,
+            streamId: cleanId,
+            host: target.host,
+            httpStatus: lastHttpStatus,
+            reason: lastFailureReason,
+            accountsTried,
+            allowDvbTranscode,
+            elapsedMs,
+          },
+          'provider_live_probe_failed'
         );
       }
     }
@@ -4147,33 +4183,46 @@ export async function streamProviderOpaqueSegment(
         }
 
         const headBuf = headChunks.length === 1 ? headChunks[0] : Buffer.concat(headChunks, headBytes);
-        if (headBuf.length === 0) {
-          lastReason = 'empty_segment_body';
-        } else {
-          const needsRemux = !rangeHeader && needsMpegTsAudioRemux(headBuf);
-
-          if (!needsRemux) {
-            // Fast zero-buffering streaming passthrough: flush HTTP 200 + first 64 KB immediately!
+        const sanitized = sanitizeLiveSegmentPayload(headBuf, { isRangeRequest: Boolean(rangeHeader) });
+        if (!sanitized.ok) {
+          lastReason = sanitized.reason;
+          void reader.cancel().catch(() => {});
+          if (!res.headersSent) {
             applyProxyCorsHeaders(res, reqId);
-            res.setHeader('Content-Type', contentType);
-            res.setHeader('Accept-Ranges', 'bytes');
-            res.setHeader('Cache-Control', 'public, max-age=120');
-            res.setHeader('X-Accel-Buffering', 'no');
-            if (upstreamContentLength) {
-              res.setHeader('Content-Length', upstreamContentLength);
+            res.setHeader('X-Riffan-Failure-Reason', sanitized.reason);
+            res.status(424).end();
+          }
+          return false;
+        }
+
+        const cleanHead = sanitized.offset > 0 ? headBuf.subarray(sanitized.offset) : headBuf;
+        const needsRemux = !rangeHeader && sanitized.kind === 'ts' && needsMpegTsAudioRemux(cleanHead);
+
+        if (!needsRemux) {
+          // Fast zero-buffering streaming passthrough: flush HTTP 200 + first 64 KB immediately!
+          applyProxyCorsHeaders(res, reqId);
+          res.setHeader('Content-Type', contentType);
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Cache-Control', 'public, max-age=120');
+          res.setHeader('X-Accel-Buffering', 'no');
+          if (upstreamContentLength) {
+            const parsedLen = Number.parseInt(upstreamContentLength, 10);
+            if (Number.isFinite(parsedLen) && parsedLen > sanitized.offset) {
+              res.setHeader('Content-Length', String(parsedLen - sanitized.offset));
             }
-            if (upstreamRes.status === 206 && upstreamContentRange) {
-              res.setHeader('Content-Range', upstreamContentRange);
-            }
-            res.status(upstreamRes.status);
-            res.flushHeaders();
-            headersSent = true;
+          }
+          if (upstreamRes.status === 206 && upstreamContentRange && sanitized.offset === 0) {
+            res.setHeader('Content-Range', upstreamContentRange);
+          }
+          res.status(upstreamRes.status);
+          res.flushHeaders();
+          headersSent = true;
 
             const cacheChunks: Buffer[] | null =
-              !rangeHeader && headBuf.length <= MAX_CACHEABLE_BYTES ? [headBuf] : null;
-            let cacheTotal = headBuf.length;
+              !rangeHeader && cleanHead.length <= MAX_CACHEABLE_BYTES ? [cleanHead] : null;
+            let cacheTotal = cleanHead.length;
 
-            if (!res.write(headBuf)) {
+            if (!res.write(cleanHead)) {
               await waitForExpressDrain(res, controller.signal);
             }
 
@@ -4240,8 +4289,8 @@ export async function streamProviderOpaqueSegment(
           }
 
           // Remux path (only when PMT genuinely shows H.264 + MP2/AC-3/EAC-3 audio)
-          const allChunks: Buffer[] = [headBuf];
-          let totalBytes = headBuf.length;
+          const allChunks: Buffer[] = [cleanHead];
+          let totalBytes = cleanHead.length;
           while (!streamDone && !controller.signal.aborted) {
             resetIdleTimer(idleStallMs);
             const { done, value } = await reader.read();
@@ -4287,7 +4336,6 @@ export async function streamProviderOpaqueSegment(
             res.status(upstreamRes.status).send(cleanBuf);
             return true;
           }
-        }
       } finally {
         void reader.cancel().catch(() => {});
       }
@@ -4434,7 +4482,14 @@ export async function fetchProviderOpaqueSegment(
         buf = Buffer.concat(chunks, total);
       } else {
         const rawBuf = Buffer.from(await res.arrayBuffer());
-        buf = !rangeHeader ? await remuxMpegTsBufferToAacIfNeeded(rawBuf) : rawBuf;
+        const sanitized = sanitizeLiveSegmentPayload(rawBuf, { isRangeRequest: Boolean(rangeHeader) });
+        if (!sanitized.ok) {
+          lastReason = sanitized.reason;
+          buf = Buffer.alloc(0);
+        } else {
+          const aligned = sanitized.offset > 0 ? rawBuf.subarray(sanitized.offset) : rawBuf;
+          buf = !rangeHeader && sanitized.kind === 'ts' ? await remuxMpegTsBufferToAacIfNeeded(aligned) : aligned;
+        }
       }
       if (buf.length > 0) {
         return {
@@ -4443,7 +4498,9 @@ export async function fetchProviderOpaqueSegment(
           buffer: buf,
         };
       }
-      lastReason = 'empty_segment_body';
+      if (!lastReason || lastReason === 'segment_fetch_failed') {
+        lastReason = 'empty_segment_body';
+      }
     } else {
       lastReason = classifyStreamErrorReason(null, res.status);
       void res.body?.cancel().catch(() => {});
@@ -4481,12 +4538,18 @@ export async function fetchProviderOpaqueSegment(
     status: 502,
   }));
   if (curlRes.buf.length > 0 && curlRes.status >= 200 && curlRes.status < 400) {
-    const cleanBuf = !rangeHeader ? await remuxMpegTsBufferToAacIfNeeded(curlRes.buf) : curlRes.buf;
-    return {
-      status: curlRes.status,
-      contentType: 'video/mp2t',
-      buffer: cleanBuf,
-    };
+    const sanitized = sanitizeLiveSegmentPayload(curlRes.buf, { isRangeRequest: Boolean(rangeHeader) });
+    if (sanitized.ok) {
+      const aligned = sanitized.offset > 0 ? curlRes.buf.subarray(sanitized.offset) : curlRes.buf;
+      const cleanBuf =
+        !rangeHeader && sanitized.kind === 'ts' ? await remuxMpegTsBufferToAacIfNeeded(aligned) : aligned;
+      return {
+        status: curlRes.status,
+        contentType: 'video/mp2t',
+        buffer: cleanBuf,
+      };
+    }
+    lastReason = sanitized.reason;
   }
   const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
   logger.warn(

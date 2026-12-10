@@ -6,6 +6,8 @@ export interface TrackHealthInfo {
   failCount?: number;
   checkedAt?: number;
   statusCode?: number;
+  failureReason?: string;
+  reason?: string;
 }
 
 export interface ChannelHealthSummary {

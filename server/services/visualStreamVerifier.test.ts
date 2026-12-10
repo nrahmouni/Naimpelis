@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import { analyzeVisualFramePair } from './visualStreamVerifier.ts';
 
@@ -152,5 +152,40 @@ describe('visualStreamVerifier analyzeVisualFramePair', () => {
 
     const res = analyzeVisualFramePair(buf, W, H);
     assert.notEqual(res.status, 'slate_waiting');
+  });
+
+  it('detects Iraqi/Arab 1001 mobile app ad loop with phone mockup and emerald logo as promo_trap', () => {
+    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
+      // Lateral dark zone (x < 40 or x > 120) with subtle radial dark gradient
+      const isLateral = x < 40 || x > 120;
+      if (isLateral) {
+        return [8, 12, 16];
+      }
+      // Central mock smartphone body (x between 52 and 108, y between 12 and 84)
+      const isPhoneBody = x >= 52 && x <= 108 && y >= 12 && y <= 84;
+      if (isPhoneBody) {
+        // Glowing emerald green "1001" logo inside mock screen
+        if (x >= 66 && x <= 94 && y >= 24 && y <= 34) {
+          return [20, 192, 110];
+        }
+        // Emerald green login button inside mock screen
+        if (x >= 62 && x <= 98 && y >= 64 && y <= 72) {
+          return [16, 175, 96];
+        }
+        // Arabic text / phone input box
+        if (x >= 60 && x <= 100 && y >= 44 && y <= 54) {
+          return [220, 224, 228];
+        }
+        // Phone screen dark interior
+        return [14, 18, 22];
+      }
+      // Moving subtle glow outside phone
+      const glow = ((x + y + frameIdx * 3) % 11) === 0 ? [24, 28, 36] : [10, 14, 18];
+      return glow as [number, number, number];
+    });
+
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.equal(res.status, 'promo_trap');
+    assert.ok(res.confidence >= 0.95);
   });
 });

@@ -591,7 +591,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     if (mode === 'normalize') {
       const normalized = await normalizeCatalogQueryWithOllama(prompt, 'all', reqId, {
         allowQueue: false,
-        timeoutMs: 13_000,
+        timeoutMs: 24_000,
       });
       await persistAdminAuditEvent({
         actor,
@@ -615,7 +615,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     if (mode === 'summary') {
       const summaryRes = await summarizeOrSuggestWithOllama(prompt, 'es', reqId, {
         allowQueue: false,
-        timeoutMs: 13_000,
+        timeoutMs: 24_000,
       });
       await persistAdminAuditEvent({
         actor,
@@ -639,16 +639,16 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     const capabilitiesContext = ollamaService.getSystemCapabilitiesPrompt();
     const systemPrompt =
       mode === 'capabilities'
-        ? `Eres el asistente de RiffanTV. Responde en 2-3 frases en español basándote en:\n${capabilitiesContext}`
-        : 'Eres el asistente técnico de RiffanTV. Responde conciso en español (máximo 3 frases).';
+        ? `Responde en 2 frases en español según:\n${capabilitiesContext}`
+        : 'Asistente RiffanTV. Responde en 2 frases concisas en español.';
 
     const chatRes = await ollamaService.chatText({
       purpose: mode === 'capabilities' ? 'admin_capabilities_probe' : 'admin_live_test',
       requestId: reqId,
-      maxTokens: 95,
+      maxTokens: 76,
       temperature: 0.2,
       allowQueue: false,
-      timeoutMs: 13_000,
+      timeoutMs: 24_000,
       messages: [
         {
           role: 'system',
