@@ -163,7 +163,9 @@ export function createTrackAndQueuePlaybackHandlers(
         const shouldProbeLivePlaylist =
           isAutoFailover &&
           videoState.isLive &&
-          /^\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy)\b/i.test(chosenTrackUrl);
+          /^\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|futbolvivo\/live)\b/i.test(
+            chosenTrackUrl
+          );
 
         if (shouldProbeLivePlaylist) {
           showLanguageNotice({
@@ -472,7 +474,11 @@ export function createTrackAndQueuePlaybackHandlers(
                 tr.resolverType !== 'cloud_browser'
             )
             .sort((a, b) => a.failedAt - b.failedAt)[0];
-          if (oldestBackup) {
+          if (
+            oldestBackup &&
+            (oldestBackup.failedAt === 0 ||
+              nowMs - oldestBackup.failedAt >= LIVE_TRACK_FAILURE_COOLDOWN_MS)
+          ) {
             failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
             nextIdx = oldestBackup.idx;
           }

@@ -45,7 +45,12 @@ const MAX_SEG_CACHE = 80;
 const MAX_SEGMENT_BYTES = 16 * 1024 * 1024;
 const VALID_TOKEN_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
-export type FutbolVivoSignalKind = 'framelatin' | 'framecenter' | 'kora_edge' | 'gooz';
+export type FutbolVivoSignalKind =
+  | 'framelatin'
+  | 'framecenter'
+  | 'kora_edge'
+  | 'gooz'
+  | 'player_embed';
 export type FutbolVivoSportKind = 'soccer' | 'basketball' | 'motor' | 'tennis' | 'other';
 
 export interface FutbolVivoSignal {
@@ -99,6 +104,8 @@ interface RegisteredSignalTarget {
   chId: string;
   edgeDomain: string;
   edges: string[];
+  embedReferer?: string;
+  fallbackPlayerUrls?: string[];
   label: string;
   lang: 'ES' | 'EN' | 'PT' | 'AR';
   updatedAt: number;
@@ -110,6 +117,7 @@ interface ResolvedUpstreamPlaylist {
   origin?: string;
   expiresAtMs: number;
   resolvedAtMs: number;
+  viaFallbackPlayer?: boolean;
 }
 
 interface RegisteredSubPlaylist {
@@ -400,8 +408,34 @@ function makeStableToken(seed: string): string {
   return crypto.createHash('sha256').update(seed).digest('base64url').slice(0, 22);
 }
 
+function extractEmbedReferer(rawUrl?: string | null): string | undefined {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || !isSafePublicHttpUrl(clean)) return undefined;
+  try {
+    const parsed = new URL(clean);
+    return `${parsed.origin}/`;
+  } catch {
+    return undefined;
+  }
+}
+
 function registerSignalTarget(target: RegisteredSignalTarget): void {
-  if (signalRegistry.size >= MAX_SIGNAL_REGISTRY && !signalRegistry.has(target.token)) {
+  const existing = signalRegistry.get(target.token);
+  if (existing) {
+    const mergedFallbacks = Array.from(
+      new Set([
+        ...(existing.fallbackPlayerUrls || []),
+        ...(target.fallbackPlayerUrls || []),
+      ])
+    );
+    signalRegistry.set(target.token, {
+      ...target,
+      embedReferer: target.embedReferer || existing.embedReferer,
+      fallbackPlayerUrls: mergedFallbacks.length > 0 ? mergedFallbacks : undefined,
+    });
+    return;
+  }
+  if (signalRegistry.size >= MAX_SIGNAL_REGISTRY) {
     const oldest = signalRegistry.keys().next().value;
     if (oldest) signalRegistry.delete(oldest);
   }
@@ -517,6 +551,8 @@ function buildSignalRecord(params: {
   chId: string;
   edgeDomain: string;
   edges: string[];
+  embedReferer?: string;
+  fallbackPlayerUrls?: string[];
   rawName: string;
   lang: 'ES' | 'EN' | 'PT' | 'AR';
   hd?: boolean;
@@ -540,7 +576,11 @@ function buildSignalRecord(params: {
         ? 1
         : params.kind === 'framecenter'
           ? 2
-          : 3);
+          : params.kind === 'gooz'
+            ? 3
+            : 4);
+
+  const safeFallbacks = (params.fallbackPlayerUrls || []).filter((u) => isSafePublicHttpUrl(u));
 
   registerSignalTarget({
     token,
@@ -548,6 +588,8 @@ function buildSignalRecord(params: {
     chId: cleanCh,
     edgeDomain: params.edgeDomain,
     edges: params.edges.length > 0 ? params.edges : [...DEFAULT_KORA_EDGES],
+    embedReferer: params.embedReferer,
+    fallbackPlayerUrls: safeFallbacks.length > 0 ? safeFallbacks : undefined,
     label,
     lang: params.lang,
     updatedAt: Date.now(),
@@ -672,6 +714,7 @@ function parseLatinFeedMatches(rawMatches: RawLatinMatch[]): FutbolVivoMatch[] {
 
     for (const s of rawStreams) {
       const embedUrl = String(s.embed_url || '').trim();
+      const realUrl = String(s.real_url || '').trim();
       const health: 'ok' | 'unknown' | 'down' =
         s.health === 'ok' || s.health === 'up'
           ? 'ok'
@@ -681,7 +724,15 @@ function parseLatinFeedMatches(rawMatches: RawLatinMatch[]): FutbolVivoMatch[] {
 
       let chId = '';
       let edgeDomain = DEFAULT_LATIN_EDGE_DOMAIN;
+      let embedReferer: string | undefined;
+      const fallbackPlayerUrls: string[] = [];
+
+      if (realUrl && isSafePublicHttpUrl(realUrl)) {
+        fallbackPlayerUrls.push(realUrl);
+      }
+
       if (embedUrl.includes('streamlat.html')) {
+        embedReferer = extractEmbedReferer(embedUrl);
         try {
           const parsed = new URL(embedUrl);
           chId = String(parsed.searchParams.get('id') || parsed.searchParams.get('key') || '').trim();
@@ -690,16 +741,24 @@ function parseLatinFeedMatches(rawMatches: RawLatinMatch[]): FutbolVivoMatch[] {
         } catch {
           chId = '';
         }
-      } else if (s.origin === 'native' && s.id && /^n\d+-[a-f0-9]+$/i.test(String(s.id))) {
-        chId = String(s.id).trim();
+      } else {
+        if (embedUrl && isSafePublicHttpUrl(embedUrl)) {
+          fallbackPlayerUrls.push(embedUrl);
+        }
+        if (s.origin === 'native' && s.id && /^n\d+-[a-f0-9]+$/i.test(String(s.id))) {
+          chId = String(s.id).trim();
+        }
       }
-      if (!chId) continue;
+
+      if (!chId && fallbackPlayerUrls.length === 0) continue;
 
       const sig = buildSignalRecord({
-        kind: 'framelatin',
-        chId,
-        edgeDomain,
-        edges: [...DEFAULT_KORA_EDGES],
+        kind: chId ? 'framelatin' : 'player_embed',
+        chId: chId || makeStableToken(fallbackPlayerUrls[0]),
+        edgeDomain: chId ? edgeDomain : 'tvf90.com',
+        edges: chId ? [...DEFAULT_KORA_EDGES] : [],
+        embedReferer,
+        fallbackPlayerUrls,
         rawName: String(s.name || 'Español'),
         lang: inferSignalLang(s.language, s.name),
         hd: s.hd !== false,
@@ -767,6 +826,11 @@ function parseGscFeedMatches(rawMatches: RawGscMatch[]): FutbolVivoMatch[] {
       const realUrl = String(s.real_url || '').trim();
       const embedUrl = String(s.embed_url || '').trim();
       const lang = inferSignalLang(s.language, s.name);
+      const embedReferer = extractEmbedReferer(embedUrl);
+      const fallbackPlayerUrls =
+        realUrl && isSafePublicHttpUrl(realUrl) && !/gooz\.aapmains\.net/i.test(realUrl)
+          ? [realUrl]
+          : undefined;
 
       // 1. Streamec / Framecenter (Spanish & English via TikTok CDN PNG-TS)
       const scMatch =
@@ -778,6 +842,8 @@ function parseGscFeedMatches(rawMatches: RawGscMatch[]): FutbolVivoMatch[] {
           chId: `sc-${chNum}`,
           edgeDomain: DEFAULT_LATIN_EDGE_DOMAIN,
           edges: [...DEFAULT_KORA_EDGES],
+          embedReferer,
+          fallbackPlayerUrls,
           rawName: lang === 'ES' ? `Directo ES (${chNum.toUpperCase()})` : `Directo EN (${chNum.toUpperCase()})`,
           lang,
           hd: true,
@@ -800,6 +866,7 @@ function parseGscFeedMatches(rawMatches: RawGscMatch[]): FutbolVivoMatch[] {
           chId: goozMatch[1],
           edgeDomain: 'gooz.aapmains.net',
           edges: [],
+          embedReferer,
           rawName: lang === 'ES' ? 'Directo ES HD' : `StreamEast HD (${goozMatch[1]})`,
           lang,
           hd: true,
@@ -1133,9 +1200,109 @@ function extractConfigTokenFromHtml(html: string): { tokenUrl: string; expMs: nu
   return { tokenUrl: decoded, expMs };
 }
 
+function extractM3u8FromPlayerHtml(html: string, baseUrl: string): string | null {
+  const m3uMatch =
+    html.match(/(?:src|source|file)["']?\s*[:=]\s*["'](https?:\/\/[^"'\s<>]+\.m3u8[^"'\s<>]*)["']/i) ||
+    html.match(/["'](https?:\/\/[^"'\s<>]+\.m3u8[^"'\s<>]*)["']/i) ||
+    html.match(/(?:src|source|file)["']?\s*[:=]\s*["']([^"'\s<>]+\.m3u8[^"'\s<>]*)["']/i);
+  if (!m3uMatch?.[1]) return null;
+  try {
+    return new URL(m3uMatch[1].replace(/\\\//g, '/').trim(), baseUrl).href;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveFallbackPlayerPlaylist(
+  playerUrl: string,
+  refererHint: string
+): Promise<ResolvedUpstreamPlaylist | null> {
+  if (!isSafePublicHttpUrl(playerUrl)) return null;
+  const check = await validateSafeOutboundUrl(playerUrl);
+  if (!check.safe) return null;
+
+  try {
+    const { response: res, finalUrl } = await safeFetchFollowingRedirects(
+      check.url.href,
+      {
+        headers: {
+          'User-Agent': CHROME_UA,
+          Referer: refererHint || 'https://golygoals.com/',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Sec-Fetch-Dest': 'iframe',
+          'Sec-Fetch-Mode': 'navigate',
+          'Sec-Fetch-Site': 'cross-site',
+        },
+        signal: AbortSignal.timeout(5000),
+      },
+      3
+    );
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const pageFinalUrl = finalUrl || check.url.href;
+    const html = await res.text();
+    let candidateM3u = extractM3u8FromPlayerHtml(html, pageFinalUrl);
+    let activePlayerUrl = pageFinalUrl;
+
+    if (!candidateM3u) {
+      const iframeMatch = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+      if (iframeMatch?.[1]) {
+        const nestedUrl = new URL(iframeMatch[1].trim(), pageFinalUrl).href;
+        if (isSafePublicHttpUrl(nestedUrl)) {
+          const nestedCheck = await validateSafeOutboundUrl(nestedUrl);
+          if (nestedCheck.safe) {
+            const { response: nestedRes, finalUrl: nestedFinal } = await safeFetchFollowingRedirects(
+              nestedCheck.url.href,
+              {
+                headers: {
+                  'User-Agent': CHROME_UA,
+                  Referer: pageFinalUrl,
+                  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                  'Sec-Fetch-Dest': 'iframe',
+                  'Sec-Fetch-Mode': 'navigate',
+                  'Sec-Fetch-Site': 'same-origin',
+                },
+                signal: AbortSignal.timeout(5000),
+              },
+              3
+            );
+            if (nestedRes.ok) {
+              activePlayerUrl = nestedFinal || nestedCheck.url.href;
+              const nestedHtml = await nestedRes.text();
+              candidateM3u = extractM3u8FromPlayerHtml(nestedHtml, activePlayerUrl);
+            } else {
+              void nestedRes.body?.cancel().catch(() => {});
+            }
+          }
+        }
+      }
+    }
+
+    if (!candidateM3u || !isSafePublicHttpUrl(candidateM3u)) return null;
+    const m3uCheck = await validateSafeOutboundUrl(candidateM3u);
+    if (!m3uCheck.safe) return null;
+
+    const playerOrigin = new URL(activePlayerUrl).origin;
+    const now = Date.now();
+    return {
+      m3uUrl: m3uCheck.url.href,
+      referer: `${playerOrigin}/`,
+      origin: playerOrigin,
+      expiresAtMs: now + 25 * 60_000,
+      resolvedAtMs: now,
+      viaFallbackPlayer: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function resolveUpstreamPlaylistForTarget(
   target: RegisteredSignalTarget,
-  forceRefresh = false
+  forceRefresh = false,
+  options?: { skipEdges?: boolean }
 ): Promise<ResolvedUpstreamPlaylist | null> {
   const now = Date.now();
   const cached = resolvedPlaylistCache.get(target.token);
@@ -1152,7 +1319,7 @@ async function resolveUpstreamPlaylistForTarget(
       const { response: res } = await safeFetchFollowingRedirects(
         embedUrl,
         {
-          headers: { 'User-Agent': CHROME_UA, Referer: 'https://redirectus.net/' },
+          headers: { 'User-Agent': CHROME_UA, Referer: target.embedReferer || 'https://golygoals.com/' },
           signal: AbortSignal.timeout(5500),
         },
         3
@@ -1182,61 +1349,101 @@ async function resolveUpstreamPlaylistForTarget(
     }
   }
 
-  const edgesToTry = (target.edges.length > 0 ? target.edges : [...DEFAULT_KORA_EDGES]).slice(0, 3);
-  for (const edge of edgesToTry) {
-    const baseOrigin = `https://${edge}.${target.edgeDomain}`;
-    let pageUrl = '';
-    let referer = 'https://redirectus.net/';
-    if (target.kind === 'framelatin') {
-      pageUrl = `${baseOrigin}/framelatin.php?ch=${encodeURIComponent(target.chId)}`;
-      referer = 'https://redirectus.net/';
-    } else if (target.kind === 'framecenter') {
-      pageUrl = `${baseOrigin}/framecenter.php?ch=${encodeURIComponent(target.chId)}`;
-      referer = 'https://redirectus.net/';
-    } else {
-      const kt = Math.floor(Date.now() / 1000);
-      pageUrl = `${baseOrigin}/frame.php?ch=${encodeURIComponent(target.chId)}&p=12&token=${crypto.randomUUID()}&kt=${kt}`;
-      referer = 'https://goaltato.space/';
-    }
+  if (target.kind !== 'player_embed' && !options?.skipEdges) {
+    const refererCandidates = Array.from(
+      new Set(
+        [
+          target.embedReferer,
+          target.kind === 'kora_edge'
+            ? 'https://goaltato.space/'
+            : target.kind === 'framelatin'
+              ? 'https://golygoals.com/'
+              : 'https://redirectus.net/',
+          target.kind === 'framelatin' ? 'https://redirectus.net/' : 'https://golygoals.com/',
+        ].filter((r): r is string => Boolean(r))
+      )
+    );
 
-    if (!isSafePublicHttpUrl(pageUrl)) continue;
-    const pageCheck = await validateSafeOutboundUrl(pageUrl);
-    if (!pageCheck.safe) continue;
-    try {
-      const res = await fetch(pageCheck.url.href, {
-        headers: buildIframeHeaders(referer),
-        redirect: 'manual',
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) {
-        void res.body?.cancel().catch(() => {});
-        continue;
+    const edgesToTry = (target.edges.length > 0 ? target.edges : [...DEFAULT_KORA_EDGES]).slice(0, 3);
+    let preferredReferer = refererCandidates[0] || 'https://golygoals.com/';
+
+    for (let edgeIdx = 0; edgeIdx < edgesToTry.length; edgeIdx++) {
+      const edge = edgesToTry[edgeIdx];
+      const baseOrigin = `https://${edge}.${target.edgeDomain}`;
+      let pageUrl = '';
+      if (target.kind === 'framelatin') {
+        pageUrl = `${baseOrigin}/framelatin.php?ch=${encodeURIComponent(target.chId)}`;
+      } else if (target.kind === 'framecenter') {
+        pageUrl = `${baseOrigin}/framecenter.php?ch=${encodeURIComponent(target.chId)}`;
+      } else {
+        const kt = Math.floor(Date.now() / 1000);
+        pageUrl = `${baseOrigin}/frame.php?ch=${encodeURIComponent(target.chId)}&p=12&token=${crypto.randomUUID()}&kt=${kt}`;
       }
-      const html = await res.text();
-      if (!html || html.includes('google.com') || !html.includes('CONFIG')) continue;
-      const parsed = extractConfigTokenFromHtml(html);
-      if (!parsed) continue;
 
-      const resolvedM3u = parsed.tokenUrl.startsWith('http')
-        ? parsed.tokenUrl
-        : new URL(parsed.tokenUrl, `${baseOrigin}/`).href;
-      if (!isSafePublicHttpUrl(resolvedM3u)) continue;
-      const resolvedCheck = await validateSafeOutboundUrl(resolvedM3u);
-      if (!resolvedCheck.safe) continue;
+      if (!isSafePublicHttpUrl(pageUrl)) continue;
+      const pageCheck = await validateSafeOutboundUrl(pageUrl);
+      if (!pageCheck.safe) continue;
 
-      const entry: ResolvedUpstreamPlaylist = {
-        m3uUrl: resolvedCheck.url.href,
-        referer: `${baseOrigin}/`,
-        origin: baseOrigin,
-        expiresAtMs: parsed.expMs,
-        resolvedAtMs: now,
-      };
-      setResolvedPlaylistCache(target.token, entry);
-      return entry;
-    } catch {
-      // try next edge
+      const refsForThisEdge =
+        edgeIdx === 0
+          ? [preferredReferer, ...refererCandidates.filter((r) => r !== preferredReferer)]
+          : [preferredReferer];
+
+      for (const referer of refsForThisEdge) {
+        try {
+          const res = await fetch(pageCheck.url.href, {
+            headers: buildIframeHeaders(referer),
+            redirect: 'manual',
+            signal: AbortSignal.timeout(4500),
+          });
+          if (res.status === 301 || res.status === 302 || res.status === 403) {
+            void res.body?.cancel().catch(() => {});
+            continue;
+          }
+          if (!res.ok) {
+            void res.body?.cancel().catch(() => {});
+            break;
+          }
+          const html = await res.text();
+          if (!html || !html.includes('CONFIG')) break;
+          const parsed = extractConfigTokenFromHtml(html);
+          if (!parsed) break;
+
+          const resolvedM3u = parsed.tokenUrl.startsWith('http')
+            ? parsed.tokenUrl
+            : new URL(parsed.tokenUrl, `${baseOrigin}/`).href;
+          if (!isSafePublicHttpUrl(resolvedM3u)) break;
+          const resolvedCheck = await validateSafeOutboundUrl(resolvedM3u);
+          if (!resolvedCheck.safe) break;
+
+          preferredReferer = referer;
+          const entry: ResolvedUpstreamPlaylist = {
+            m3uUrl: resolvedCheck.url.href,
+            referer: `${baseOrigin}/`,
+            origin: baseOrigin,
+            expiresAtMs: parsed.expMs,
+            resolvedAtMs: now,
+          };
+          setResolvedPlaylistCache(target.token, entry);
+          return entry;
+        } catch {
+          break;
+        }
+      }
     }
   }
+
+  for (const playerUrl of target.fallbackPlayerUrls || []) {
+    const fallbackEntry = await resolveFallbackPlayerPlaylist(
+      playerUrl,
+      target.embedReferer || 'https://golygoals.com/'
+    );
+    if (fallbackEntry) {
+      setResolvedPlaylistCache(target.token, fallbackEntry);
+      return fallbackEntry;
+    }
+  }
+
   return null;
 }
 
@@ -1360,11 +1567,18 @@ export async function resolveFutbolVivoManifest(
 
   let fetched = await fetchManifestText(upstream.m3uUrl, upstream.referer, upstream.origin);
   if (!fetched) {
-    // Token may have rotated upstream — retry once with forced token refresh
+    // Token or edge manifest may have rotated/expired — retry once with forced token refresh
     upstream = await resolveUpstreamPlaylistForTarget(target, true);
-    if (!upstream) return null;
-    fetched = await fetchManifestText(upstream.m3uUrl, upstream.referer, upstream.origin);
-    if (!fetched) return null;
+    if (upstream) {
+      fetched = await fetchManifestText(upstream.m3uUrl, upstream.referer, upstream.origin);
+    }
+    if (!fetched && !upstream?.viaFallbackPlayer && (target.fallbackPlayerUrls?.length || 0) > 0) {
+      upstream = await resolveUpstreamPlaylistForTarget(target, true, { skipEdges: true });
+      if (upstream) {
+        fetched = await fetchManifestText(upstream.m3uUrl, upstream.referer, upstream.origin);
+      }
+    }
+    if (!upstream || !fetched) return null;
   }
 
   return rewriteHlsManifest(

@@ -1153,17 +1153,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             message: `${videoState.title || 'Canal'}: fallo rápido HTTP ${errResponseCode || 'HTML'} (${String(data.details || '')})`,
           });
           clearPreManifestTimer();
-          if (triggerBackupSwitch(`live_http_${errResponseCode || 'html'}`)) {
+          const showUnavailableError = () => {
+            clearBufferingIndicator();
+            setStreamError(
+              pickLang(lang, {
+                es: 'Esta señal no está disponible en este momento. Pulsa Reintentar o elige otra señal.',
+                ca: 'Aquest senyal no està disponible en aquest moment. Prem Reintentar o tria un altre senyal.',
+                en: 'This stream is unavailable right now. Press Retry or select another channel.',
+              })
+            );
+          };
+          if (triggerBackupSwitch(`live_http_${errResponseCode || 'html'}`, showUnavailableError)) {
             return;
           }
-          clearBufferingIndicator();
-          setStreamError(
-            pickLang(lang, {
-              es: 'Esta señal no está disponible en este momento. Pulsa Reintentar o elige otra señal.',
-              ca: 'Aquest senyal no està disponible en aquest moment. Prem Reintentar o tria un altre senyal.',
-              en: 'This stream is unavailable right now. Press Retry or select another channel.',
-            })
-          );
+          showUnavailableError();
           return;
         }
 
@@ -1209,7 +1212,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               hls.startLoad(-1);
             }
           }, backoffMs);
-        } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && videoState.isLive && triggerBackupSwitch('live_fatal_network_error')) {
+        } else if (
+          data.type === Hls.ErrorTypes.NETWORK_ERROR &&
+          videoState.isLive &&
+          triggerBackupSwitch('live_fatal_network_error', () => {
+            clearBufferingIndicator();
+            setStreamError(
+              pickLang(lang, {
+                es: 'Esta señal no responde ahora mismo. Pulsa Reintentar o elige otra señal debajo del reproductor.',
+                ca: 'Aquest senyal no respon ara mateix. Prem Reintentar o tria un altre senyal sota el reproductor.',
+                en: 'This stream is not responding right now. Press Retry or choose another signal below.',
+              })
+            );
+          })
+        ) {
           clearPreManifestTimer();
           return;
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries) {
@@ -1447,7 +1463,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }, retryDelay);
               return;
             }
-            if (!triggerBackupSwitch('native_hls_error')) {
+            const showNativeError = () => {
               clearBufferingIndicator();
               setStreamError(
                 pickLang(lang, {
@@ -1456,6 +1472,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   en: 'This stream is not responding right now. Press Retry or select another signal.',
                 })
               );
+            };
+            if (!triggerBackupSwitch('native_hls_error', showNativeError)) {
+              showNativeError();
             }
           }
         };
