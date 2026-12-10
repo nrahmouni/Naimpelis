@@ -1393,6 +1393,71 @@ function isPostgresReady() {
 function getPostgresPool() {
   return isPostgresReady() ? sharedPool : null;
 }
+async function hasMissingCoreTable(pool) {
+  const regChecks = REQUIRED_CORE_TABLES.map((t) => `to_regclass('public.${t}') AS "${t}"`).join(", ");
+  const res = await pool.query(`SELECT ${regChecks}`);
+  const row = res.rows[0] || {};
+  return REQUIRED_CORE_TABLES.some((tableName) => !row[tableName]);
+}
+async function runMigrations(pool, forceVerifyTables = false) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at BIGINT NOT NULL
+    )
+  `);
+  const appliedRes = await pool.query("SELECT id FROM riffan_schema_migrations");
+  const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
+  const missingCore = forceVerifyTables || await hasMissingCoreTable(pool).catch(() => false);
+  for (const migration of POSTGRES_MIGRATIONS) {
+    if (appliedSet.has(migration.id) && !missingCore) continue;
+    await pool.query(migration.sql);
+    await pool.query(
+      "INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+      [migration.id, Date.now()]
+    );
+    appliedSet.add(migration.id);
+  }
+  lastMigrationAt = Date.now();
+  return appliedSet.size;
+}
+async function ensurePostgresSchemaTables() {
+  const pool = getPostgresPool();
+  if (!pool) return false;
+  if (schemaRepairInFlight) return schemaRepairInFlight;
+  schemaRepairInFlight = (async () => {
+    try {
+      migrationsApplied = await runMigrations(pool, true);
+      emitStructuredLog({
+        level: "info",
+        component: "database",
+        message: "postgres_schema_tables_verified_and_repaired",
+        context: { migrationsApplied }
+      });
+      return true;
+    } catch (err) {
+      const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      lastError2 = safeErr;
+      emitStructuredLog({
+        level: "warn",
+        component: "database",
+        message: "postgres_schema_repair_failed",
+        context: { error: safeErr }
+      });
+      return false;
+    } finally {
+      schemaRepairInFlight = null;
+    }
+  })();
+  return schemaRepairInFlight;
+}
+function isUndefinedTableError(err) {
+  if (!err || typeof err !== "object") return false;
+  const e = err;
+  if (e.code === "42P01" || e.cause?.code === "42P01") return true;
+  const msg = `${typeof e.message === "string" ? e.message : ""} ${typeof e.cause?.message === "string" ? e.cause.message : ""}`;
+  return /relation\s+"[^"]+"\s+does\s+not\s+exist/i.test(msg);
+}
 async function pgQuery(sql, params = [], label = "query") {
   const pool = getPostgresPool();
   if (!pool) return null;
@@ -1404,6 +1469,19 @@ async function pgQuery(sql, params = [], label = "query") {
     lastError2 = null;
     return res;
   } catch (err) {
+    if (isUndefinedTableError(err) && label !== "schema_repair") {
+      const repaired = await ensurePostgresSchemaTables();
+      if (repaired) {
+        try {
+          const retryRes = await pool.query(sql, params);
+          lastQueryLatencyMs = Date.now() - t0;
+          lastError2 = null;
+          return retryRes;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+    }
     failedQueries += 1;
     const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
     lastError2 = safeErr;
@@ -1426,19 +1504,233 @@ async function pgExec(sql, params = [], label = "exec") {
   const res = await pgQuery(sql, params, label);
   return res !== null;
 }
-var sharedPool, ready2, lastError2, totalQueries, failedQueries, lastQueryLatencyMs;
+var POSTGRES_MIGRATIONS, sharedPool, ready2, migrationsApplied, lastMigrationAt, lastError2, totalQueries, failedQueries, lastQueryLatencyMs, schemaRepairInFlight, REQUIRED_CORE_TABLES;
 var init_postgresClient = __esm({
   "server/db/postgresClient.ts"() {
     "use strict";
     init_env();
     init_logger();
     init_observabilityService();
+    POSTGRES_MIGRATIONS = [
+      {
+        id: "001_users_and_sync_state",
+        sql: `
+      CREATE TABLE IF NOT EXISTS app_users (
+        uid TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        avatar TEXT NOT NULL DEFAULT '\u{1F37F}',
+        avatar_url TEXT,
+        color TEXT NOT NULL DEFAULT '#9146FF',
+        role TEXT NOT NULL DEFAULT 'user',
+        auth_provider TEXT NOT NULL DEFAULT 'local',
+        google_sub TEXT UNIQUE,
+        email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+        password_salt TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL DEFAULT '',
+        preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        last_login_at BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_users_email ON app_users (email);
+      CREATE INDEX IF NOT EXISTS idx_app_users_google_sub ON app_users (google_sub);
+
+      CREATE TABLE IF NOT EXISTS user_sync_state (
+        uid TEXT PRIMARY KEY,
+        payload JSONB NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_sync_updated ON user_sync_state (updated_at DESC);
+    `
+      },
+      {
+        id: "002_cine_studio_projects_and_kv",
+        sql: `
+      CREATE TABLE IF NOT EXISTS cine_studio_projects (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        tmdb_id INTEGER,
+        status TEXT NOT NULL,
+        progress_pct INTEGER NOT NULL DEFAULT 0,
+        status_message TEXT NOT NULL DEFAULT '',
+        error TEXT,
+        aspect_ratio TEXT NOT NULL DEFAULT '9:16',
+        resolution TEXT NOT NULL DEFAULT '720p',
+        part_count INTEGER NOT NULL DEFAULT 1,
+        media_dir TEXT NOT NULL DEFAULT '',
+        output_master_path TEXT,
+        output_vertical_path TEXT,
+        payload JSONB NOT NULL,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_cine_studio_updated ON cine_studio_projects (updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS app_kv_state (
+        key TEXT PRIMARY KEY,
+        value JSONB NOT NULL,
+        expires_at BIGINT,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_kv_expires ON app_kv_state (expires_at);
+    `
+      },
+      {
+        id: "003_telemetry_metrics_and_interruptions",
+        sql: `
+      CREATE TABLE IF NOT EXISTS server_metrics_samples (
+        ts BIGINT PRIMARY KEY,
+        cpu_percent REAL NOT NULL DEFAULT 0,
+        system_cpu_percent REAL NOT NULL DEFAULT 0,
+        load_1m REAL NOT NULL DEFAULT 0,
+        load_5m REAL NOT NULL DEFAULT 0,
+        load_15m REAL NOT NULL DEFAULT 0,
+        rss_mb REAL NOT NULL DEFAULT 0,
+        heap_used_mb REAL NOT NULL DEFAULT 0,
+        heap_total_mb REAL NOT NULL DEFAULT 0,
+        system_used_mb REAL NOT NULL DEFAULT 0,
+        system_total_mb REAL NOT NULL DEFAULT 0,
+        system_used_pct REAL NOT NULL DEFAULT 0,
+        event_loop_p95_ms REAL NOT NULL DEFAULT 0,
+        http_avg_ms REAL NOT NULL DEFAULT 0,
+        pg_latency_ms REAL,
+        pg_pool_active INTEGER NOT NULL DEFAULT 0,
+        pg_pool_idle INTEGER NOT NULL DEFAULT 0,
+        ollama_healthy BOOLEAN NOT NULL DEFAULT FALSE,
+        ollama_latency_ms REAL,
+        active_streams INTEGER NOT NULL DEFAULT 0,
+        cine_rendering INTEGER NOT NULL DEFAULT 0,
+        quarantines_active INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_server_metrics_ts ON server_metrics_samples (ts DESC);
+
+      CREATE TABLE IF NOT EXISTS stream_interruptions (
+        id BIGSERIAL PRIMARY KEY,
+        session_key TEXT NOT NULL,
+        channel_id TEXT,
+        channel_name TEXT,
+        stream_id TEXT,
+        provider_id TEXT,
+        cut_reason TEXT NOT NULL,
+        was_healthy BOOLEAN NOT NULL DEFAULT FALSE,
+        stable_duration_ms BIGINT NOT NULL DEFAULT 0,
+        http_status INTEGER,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_created ON stream_interruptions (created_at DESC);
+    `
+      },
+      {
+        id: "004_xtream_providers_and_catalog",
+        sql: `
+      CREATE TABLE IF NOT EXISTS xtream_providers (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'xtream',
+        name TEXT NOT NULL,
+        base_url TEXT NOT NULL,
+        accent_color TEXT NOT NULL DEFAULT '#8B5CF6',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        accounts JSONB NOT NULL DEFAULT '[]'::jsonb,
+        seed_version INTEGER NOT NULL DEFAULT 1,
+        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_xtream_providers_enabled ON xtream_providers (enabled, kind);
+
+      CREATE TABLE IF NOT EXISTS xtream_catalog_cache (
+        provider_id TEXT PRIMARY KEY,
+        synced_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        counts JSONB NOT NULL DEFAULT '{}'::jsonb,
+        payload JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_xtream_catalog_expires ON xtream_catalog_cache (expires_at);
+    `
+      },
+      {
+        id: "005_qoe_audit_health_and_catalog_tables",
+        sql: `
+      CREATE TABLE IF NOT EXISTS qoe_metrics (
+        id SERIAL PRIMARY KEY,
+        sample_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        vertical TEXT NOT NULL DEFAULT 'tv',
+        startup_ms INTEGER NOT NULL,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        resolution TEXT,
+        stall_failover_used BOOLEAN NOT NULL DEFAULT FALSE,
+        failed BOOLEAN NOT NULL DEFAULT FALSE,
+        source_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_created_at ON qoe_metrics (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_platform_created ON qoe_metrics (platform, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS channel_health_snapshots (
+        track_key TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        latency_ms INTEGER,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        has_video BOOLEAN NOT NULL DEFAULT TRUE,
+        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
+        video_codec TEXT,
+        audio_codec TEXT,
+        checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_channel_health_checked_at ON channel_health_snapshots (checked_at DESC);
+
+      CREATE TABLE IF NOT EXISTS catalog_index_entries (
+        entry_key TEXT PRIMARY KEY,
+        media_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        tmdb_id INTEGER,
+        year TEXT,
+        sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+        indexed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_catalog_index_type ON catalog_index_entries (media_type, indexed_at DESC);
+
+      CREATE TABLE IF NOT EXISTS admin_audit_events (
+        id SERIAL PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info',
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_created_at ON admin_audit_events (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_event_id ON admin_audit_events (event_id);
+    `
+      }
+    ];
     sharedPool = null;
     ready2 = false;
+    migrationsApplied = 0;
+    lastMigrationAt = null;
     lastError2 = null;
     totalQueries = 0;
     failedQueries = 0;
     lastQueryLatencyMs = null;
+    schemaRepairInFlight = null;
+    REQUIRED_CORE_TABLES = [
+      "app_users",
+      "user_sync_state",
+      "cine_studio_projects",
+      "app_kv_state",
+      "server_metrics_samples",
+      "stream_interruptions",
+      "xtream_providers",
+      "xtream_catalog_cache",
+      "qoe_metrics",
+      "channel_health_snapshots",
+      "catalog_index_entries",
+      "admin_audit_events"
+    ];
   }
 });
 

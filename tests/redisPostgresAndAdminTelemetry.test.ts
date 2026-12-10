@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { resolvePostgresConfig } from '../server/db/postgresClient.ts';
+import {
+  isUndefinedTableError,
+  POSTGRES_MIGRATIONS,
+  resolvePostgresConfig,
+} from '../server/db/postgresClient.ts';
 import {
   redisAcquireLock,
   redisDel,
@@ -370,7 +374,34 @@ describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
     expect(crossDomain.Cookie).toBeUndefined();
     expect(crossDomain.Referer).toBe('http://portal.vod4k.cc/');
   });
+
+  it('covers every Drizzle schema table in POSTGRES_MIGRATIONS and detects 42P01 undefined-table errors', () => {
+    const combinedSql = POSTGRES_MIGRATIONS.map((m) => m.sql).join('\n');
+    const requiredTables = [
+      'app_users',
+      'user_sync_state',
+      'cine_studio_projects',
+      'app_kv_state',
+      'server_metrics_samples',
+      'stream_interruptions',
+      'xtream_providers',
+      'xtream_catalog_cache',
+      'qoe_metrics',
+      'channel_health_snapshots',
+      'catalog_index_entries',
+      'admin_audit_events',
+    ];
+    for (const table of requiredTables) {
+      expect(combinedSql).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
+    }
+
+    expect(isUndefinedTableError({ code: '42P01', message: 'relation "qoe_metrics" does not exist' })).toBe(true);
+    expect(isUndefinedTableError({ cause: { code: '42P01' }, message: 'Failed query' })).toBe(true);
+    expect(isUndefinedTableError({ message: 'relation "admin_audit_events" does not exist' })).toBe(true);
+    expect(isUndefinedTableError({ code: '57P01', message: 'terminating connection' })).toBe(false);
+  });
 });
+
 
 
 

@@ -25,7 +25,13 @@ import {
   type XtreamAccountCredential,
 } from '../../config/defaultProviders.ts';
 import { ENV } from '../../config/env.ts';
-import { getPostgresPool, isPostgresReady } from '../../db/postgresClient.ts';
+import {
+  ensurePostgresSchemaTables,
+  getPostgresPool,
+  isPostgresReady,
+  isUndefinedTableError,
+  recordPostgresOperationError,
+} from '../../db/postgresClient.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { logger } from '../../utils/logger.ts';
 
@@ -205,8 +211,8 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
       return seededDefaults;
     }
 
-    try {
-      const existingRows = await db.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
+    const seedPostgresOnce = async (activeDb: ReturnType<typeof drizzle>) => {
+      const existingRows = await activeDb.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
       const existingById = new Map(existingRows.map((row) => [row.id, row]));
 
       for (const seed of ALL_SEED_PROVIDERS) {
@@ -266,7 +272,7 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
         }
       }
 
-      const freshRows = await db.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
+      const freshRows = await activeDb.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
       const mapped: DefaultProviderConfig[] = sortProvidersCanonically(
         freshRows.map((r) => {
           memoryProvidersMeta.set(r.id, { createdAt: r.createdAt, updatedAt: r.updatedAt });
@@ -292,10 +298,25 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
         'xtream_providers_seeded_postgres'
       );
       return mapped;
+    };
+
+    try {
+      return await seedPostgresOnce(db);
     } catch (err) {
+      if (isUndefinedTableError(err)) {
+        const repaired = await ensurePostgresSchemaTables();
+        const refreshedDb = repaired ? getDrizzleDb() : null;
+        if (refreshedDb) {
+          try {
+            return await seedPostgresOnce(refreshedDb);
+          } catch (retryErr) {
+            err = retryErr;
+          }
+        }
+      }
+      recordPostgresOperationError('xtream_providers_seed', err);
       logger.warn({ err }, 'xtream_providers_postgres_seed_fallback');
-      const fallback = getAllProviders({ includeDisabled: true });
-      return fallback;
+      return getAllProviders({ includeDisabled: true });
     }
   })().finally(() => {
     seedPromise = null;
@@ -510,6 +531,35 @@ export async function saveProviderCatalogSnapshotToPostgres(params: {
       });
     return true;
   } catch (err) {
+    if (isUndefinedTableError(err) && (await ensurePostgresSchemaTables())) {
+      const refreshedDb = getDrizzleDb();
+      if (refreshedDb) {
+        try {
+          await refreshedDb
+            .insert(xtreamCatalogCache)
+            .values({
+              providerId: params.providerId,
+              syncedAt: params.syncedAt,
+              expiresAt: params.expiresAt,
+              counts: params.counts,
+              payload: params.payload,
+            })
+            .onConflictDoUpdate({
+              target: xtreamCatalogCache.providerId,
+              set: {
+                syncedAt: params.syncedAt,
+                expiresAt: params.expiresAt,
+                counts: params.counts,
+                payload: params.payload,
+              },
+            });
+          return true;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+    }
+    recordPostgresOperationError('xtream_pg_catalog_save', err);
     logger.warn({ err, providerId: params.providerId }, 'xtream_pg_catalog_save_failed');
     return false;
   }
@@ -537,7 +587,11 @@ export async function loadProviderCatalogSnapshotFromPostgres<T = Record<string,
       syncedAt: row.syncedAt,
       payload: row.payload as T,
     };
-  } catch {
+  } catch (err) {
+    if (isUndefinedTableError(err)) {
+      await ensurePostgresSchemaTables();
+    }
+    recordPostgresOperationError('xtream_pg_catalog_load', err);
     return null;
   }
 }

@@ -3,11 +3,14 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { adminAuditEvents, qoeMetrics } from '../../src/db/schema.ts';
 import {
   closePostgres,
+  ensurePostgresSchemaTables,
   getPostgresHealthSnapshot,
   getPostgresPool,
   initializePostgres,
   isPostgresConfigured,
   isPostgresReady,
+  isUndefinedTableError,
+  recordPostgresOperationError,
   type PostgresHealthSnapshot,
 } from '../db/postgresClient.ts';
 import {
@@ -62,6 +65,35 @@ function bindDrizzleToSharedPool(): ReturnType<typeof drizzle> | null {
     drizzlePoolRef = pool;
   }
   return drizzleDb;
+}
+
+async function runDrizzleWithTableRepair<T>(
+  label: string,
+  fn: (db: ReturnType<typeof drizzle>) => Promise<T>
+): Promise<T | null> {
+  const db = bindDrizzleToSharedPool();
+  if (!db || !isPostgresReady()) return null;
+  try {
+    return await fn(db);
+  } catch (err) {
+    if (isUndefinedTableError(err)) {
+      logger.warn({ label }, 'telemetry_postgres_undefined_table_repairing');
+      const repaired = await ensurePostgresSchemaTables();
+      if (repaired) {
+        const refreshedDb = bindDrizzleToSharedPool();
+        if (refreshedDb) {
+          try {
+            return await fn(refreshedDb);
+          } catch (retryErr) {
+            recordPostgresOperationError(label, retryErr);
+            throw retryErr;
+          }
+        }
+      }
+    }
+    recordPostgresOperationError(label, err);
+    throw err;
+  }
 }
 
 export async function initializeTelemetryStore(): Promise<void> {
@@ -139,24 +171,26 @@ export function getTelemetryStorageStatus(): {
 export async function persistQoeSample(
   sample: QoeSample & { vertical?: string }
 ): Promise<void> {
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     try {
-      await db.insert(qoeMetrics).values({
-        sampleId: sample.id,
-        platform: sample.platform,
-        vertical: sample.vertical || 'tv',
-        startupMs: sample.startupMs,
-        rebufferCount: sample.rebufferCount,
-        rebufferMs: sample.rebufferMs,
-        resolution: sample.resolution || null,
-        stallFailoverUsed: Boolean(sample.stallFailoverUsed),
-        failed: Boolean(sample.failed),
-        sourceUrl: sample.sourceUrl || null,
+      const inserted = await runDrizzleWithTableRepair('qoe_insert', async (db) => {
+        await db.insert(qoeMetrics).values({
+          sampleId: sample.id,
+          platform: sample.platform,
+          vertical: sample.vertical || 'tv',
+          startupMs: sample.startupMs,
+          rebufferCount: sample.rebufferCount,
+          rebufferMs: sample.rebufferMs,
+          resolution: sample.resolution || null,
+          stallFailoverUsed: Boolean(sample.stallFailoverUsed),
+          failed: Boolean(sample.failed),
+          sourceUrl: sample.sourceUrl || null,
+        });
+        return true;
       });
-      return;
+      if (inserted) return;
     } catch (err) {
-      logger.debug({ err }, 'qoe_postgres_insert_fallback');
+      logger.warn({ err }, 'qoe_postgres_insert_fallback');
     }
   }
 
@@ -177,19 +211,20 @@ export async function persistAdminAuditEvent(
   memoryAuditLog.unshift(full);
   if (memoryAuditLog.length > 150) memoryAuditLog.pop();
 
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     try {
-      await db.insert(adminAuditEvents).values({
-        eventId: full.eventId,
-        actor: full.actor,
-        action: full.action,
-        target: full.target,
-        severity: full.severity,
-        details: full.details,
+      await runDrizzleWithTableRepair('admin_audit_insert', async (db) => {
+        await db.insert(adminAuditEvents).values({
+          eventId: full.eventId,
+          actor: full.actor,
+          action: full.action,
+          target: full.target,
+          severity: full.severity,
+          details: full.details,
+        });
       });
     } catch (err) {
-      logger.debug({ err }, 'admin_audit_postgres_insert_error');
+      logger.warn({ err }, 'admin_audit_postgres_insert_error');
     }
   }
 
@@ -204,25 +239,28 @@ export async function persistAdminAuditEvent(
 }
 
 export async function loadRecentAdminAuditEvents(limit = 60): Promise<StoredAuditEvent[]> {
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     try {
-      const rows = await db
-        .select()
-        .from(adminAuditEvents)
-        .orderBy(desc(adminAuditEvents.createdAt))
-        .limit(limit);
-      return rows.map((r) => ({
-        eventId: r.eventId,
-        actor: r.actor,
-        action: r.action,
-        target: r.target,
-        severity: (r.severity as 'info' | 'warn' | 'error') || 'info',
-        details: (r.details || {}) as Record<string, unknown>,
-        createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Date.now(),
-      }));
-    } catch {
-      // fall back cleanly
+      const rows = await runDrizzleWithTableRepair('admin_audit_load', (db) =>
+        db
+          .select()
+          .from(adminAuditEvents)
+          .orderBy(desc(adminAuditEvents.createdAt))
+          .limit(limit)
+      );
+      if (rows) {
+        return rows.map((r) => ({
+          eventId: r.eventId,
+          actor: r.actor,
+          action: r.action,
+          target: r.target,
+          severity: (r.severity as 'info' | 'warn' | 'error') || 'info',
+          details: (r.details || {}) as Record<string, unknown>,
+          createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Date.now(),
+        }));
+      }
+    } catch (err) {
+      logger.warn({ err }, 'admin_audit_postgres_load_fallback');
     }
   }
 
@@ -254,17 +292,18 @@ export async function pruneOldTelemetryRecords(
     void writeJsonFileAtomic(AUDIT_DISK_REL_PATH, memoryAuditLog.slice(0, 100)).catch(() => {});
   }
 
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     const cutoffDate = new Date(cutoffMs);
     try {
-      await Promise.all([
-        db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
-        db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
-        prunePostgresTelemetryRows(safeDays),
-      ]);
+      await runDrizzleWithTableRepair('telemetry_ttl_prune', (db) =>
+        Promise.all([
+          db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
+          db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
+          prunePostgresTelemetryRows(safeDays),
+        ])
+      );
     } catch (err) {
-      logger.debug({ err }, 'telemetry_ttl_prune_skipped');
+      logger.warn({ err }, 'telemetry_ttl_prune_error');
     }
   }
 

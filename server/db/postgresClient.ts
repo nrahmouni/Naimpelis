@@ -188,6 +188,64 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_xtream_catalog_expires ON xtream_catalog_cache (expires_at);
     `,
   },
+  {
+    id: '005_qoe_audit_health_and_catalog_tables',
+    sql: `
+      CREATE TABLE IF NOT EXISTS qoe_metrics (
+        id SERIAL PRIMARY KEY,
+        sample_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        vertical TEXT NOT NULL DEFAULT 'tv',
+        startup_ms INTEGER NOT NULL,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        resolution TEXT,
+        stall_failover_used BOOLEAN NOT NULL DEFAULT FALSE,
+        failed BOOLEAN NOT NULL DEFAULT FALSE,
+        source_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_created_at ON qoe_metrics (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_platform_created ON qoe_metrics (platform, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS channel_health_snapshots (
+        track_key TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        latency_ms INTEGER,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        has_video BOOLEAN NOT NULL DEFAULT TRUE,
+        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
+        video_codec TEXT,
+        audio_codec TEXT,
+        checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_channel_health_checked_at ON channel_health_snapshots (checked_at DESC);
+
+      CREATE TABLE IF NOT EXISTS catalog_index_entries (
+        entry_key TEXT PRIMARY KEY,
+        media_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        tmdb_id INTEGER,
+        year TEXT,
+        sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+        indexed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_catalog_index_type ON catalog_index_entries (media_type, indexed_at DESC);
+
+      CREATE TABLE IF NOT EXISTS admin_audit_events (
+        id SERIAL PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info',
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_created_at ON admin_audit_events (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_event_id ON admin_audit_events (event_id);
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;
@@ -412,7 +470,31 @@ async function notifyReadyListeners(): Promise<void> {
   }
 }
 
-async function runMigrations(pool: pg.Pool): Promise<number> {
+let schemaRepairInFlight: Promise<boolean> | null = null;
+
+const REQUIRED_CORE_TABLES = [
+  'app_users',
+  'user_sync_state',
+  'cine_studio_projects',
+  'app_kv_state',
+  'server_metrics_samples',
+  'stream_interruptions',
+  'xtream_providers',
+  'xtream_catalog_cache',
+  'qoe_metrics',
+  'channel_health_snapshots',
+  'catalog_index_entries',
+  'admin_audit_events',
+] as const;
+
+async function hasMissingCoreTable(pool: pg.Pool): Promise<boolean> {
+  const regChecks = REQUIRED_CORE_TABLES.map((t) => `to_regclass('public.${t}') AS "${t}"`).join(', ');
+  const res = await pool.query<Record<string, string | null>>(`SELECT ${regChecks}`);
+  const row = res.rows[0] || {};
+  return REQUIRED_CORE_TABLES.some((tableName) => !row[tableName]);
+}
+
+async function runMigrations(pool: pg.Pool, forceVerifyTables = false): Promise<number> {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
       id TEXT PRIMARY KEY,
@@ -422,8 +504,10 @@ async function runMigrations(pool: pg.Pool): Promise<number> {
   const appliedRes = await pool.query<{ id: string }>('SELECT id FROM riffan_schema_migrations');
   const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
 
+  const missingCore = forceVerifyTables || (await hasMissingCoreTable(pool).catch(() => false));
+
   for (const migration of POSTGRES_MIGRATIONS) {
-    if (appliedSet.has(migration.id)) continue;
+    if (appliedSet.has(migration.id) && !missingCore) continue;
     await pool.query(migration.sql);
     await pool.query(
       'INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
@@ -433,6 +517,59 @@ async function runMigrations(pool: pg.Pool): Promise<number> {
   }
   lastMigrationAt = Date.now();
   return appliedSet.size;
+}
+
+export async function ensurePostgresSchemaTables(): Promise<boolean> {
+  const pool = getPostgresPool();
+  if (!pool) return false;
+  if (schemaRepairInFlight) return schemaRepairInFlight;
+
+  schemaRepairInFlight = (async () => {
+    try {
+      migrationsApplied = await runMigrations(pool, true);
+      emitStructuredLog({
+        level: 'info',
+        component: 'database',
+        message: 'postgres_schema_tables_verified_and_repaired',
+        context: { migrationsApplied },
+      });
+      return true;
+    } catch (err) {
+      const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      lastError = safeErr;
+      emitStructuredLog({
+        level: 'warn',
+        component: 'database',
+        message: 'postgres_schema_repair_failed',
+        context: { error: safeErr },
+      });
+      return false;
+    } finally {
+      schemaRepairInFlight = null;
+    }
+  })();
+
+  return schemaRepairInFlight;
+}
+
+export function isUndefinedTableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown; cause?: { code?: unknown; message?: unknown } };
+  if (e.code === '42P01' || e.cause?.code === '42P01') return true;
+  const msg = `${typeof e.message === 'string' ? e.message : ''} ${typeof e.cause?.message === 'string' ? e.cause.message : ''}`;
+  return /relation\s+"[^"]+"\s+does\s+not\s+exist/i.test(msg);
+}
+
+export function recordPostgresOperationError(label: string, err: unknown): void {
+  failedQueries += 1;
+  const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+  lastError = safeErr;
+  emitStructuredLog({
+    level: 'warn',
+    component: 'database',
+    message: `postgres_operation_failed:${label}`,
+    context: { error: safeErr },
+  });
 }
 
 function scheduleReconnect(): void {
@@ -555,6 +692,19 @@ export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
     lastError = null;
     return res;
   } catch (err) {
+    if (isUndefinedTableError(err) && label !== 'schema_repair') {
+      const repaired = await ensurePostgresSchemaTables();
+      if (repaired) {
+        try {
+          const retryRes = await pool.query<T>(sql, params);
+          lastQueryLatencyMs = Date.now() - t0;
+          lastError = null;
+          return retryRes;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+    }
     failedQueries += 1;
     const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
     lastError = safeErr;

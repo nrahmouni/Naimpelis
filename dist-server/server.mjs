@@ -1233,7 +1233,13 @@ async function notifyReadyListeners() {
     }
   }
 }
-async function runMigrations(pool) {
+async function hasMissingCoreTable(pool) {
+  const regChecks = REQUIRED_CORE_TABLES.map((t) => `to_regclass('public.${t}') AS "${t}"`).join(", ");
+  const res = await pool.query(`SELECT ${regChecks}`);
+  const row = res.rows[0] || {};
+  return REQUIRED_CORE_TABLES.some((tableName) => !row[tableName]);
+}
+async function runMigrations(pool, forceVerifyTables = false) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
       id TEXT PRIMARY KEY,
@@ -1242,8 +1248,9 @@ async function runMigrations(pool) {
   `);
   const appliedRes = await pool.query("SELECT id FROM riffan_schema_migrations");
   const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
+  const missingCore = forceVerifyTables || await hasMissingCoreTable(pool).catch(() => false);
   for (const migration of POSTGRES_MIGRATIONS) {
-    if (appliedSet.has(migration.id)) continue;
+    if (appliedSet.has(migration.id) && !missingCore) continue;
     await pool.query(migration.sql);
     await pool.query(
       "INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
@@ -1253,6 +1260,54 @@ async function runMigrations(pool) {
   }
   lastMigrationAt = Date.now();
   return appliedSet.size;
+}
+async function ensurePostgresSchemaTables() {
+  const pool = getPostgresPool();
+  if (!pool) return false;
+  if (schemaRepairInFlight) return schemaRepairInFlight;
+  schemaRepairInFlight = (async () => {
+    try {
+      migrationsApplied = await runMigrations(pool, true);
+      emitStructuredLog({
+        level: "info",
+        component: "database",
+        message: "postgres_schema_tables_verified_and_repaired",
+        context: { migrationsApplied }
+      });
+      return true;
+    } catch (err) {
+      const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      lastError = safeErr;
+      emitStructuredLog({
+        level: "warn",
+        component: "database",
+        message: "postgres_schema_repair_failed",
+        context: { error: safeErr }
+      });
+      return false;
+    } finally {
+      schemaRepairInFlight = null;
+    }
+  })();
+  return schemaRepairInFlight;
+}
+function isUndefinedTableError(err) {
+  if (!err || typeof err !== "object") return false;
+  const e = err;
+  if (e.code === "42P01" || e.cause?.code === "42P01") return true;
+  const msg = `${typeof e.message === "string" ? e.message : ""} ${typeof e.cause?.message === "string" ? e.cause.message : ""}`;
+  return /relation\s+"[^"]+"\s+does\s+not\s+exist/i.test(msg);
+}
+function recordPostgresOperationError(label, err) {
+  failedQueries += 1;
+  const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+  lastError = safeErr;
+  emitStructuredLog({
+    level: "warn",
+    component: "database",
+    message: `postgres_operation_failed:${label}`,
+    context: { error: safeErr }
+  });
 }
 function scheduleReconnect() {
   if (closing || reconnectTimer || process.env.VITEST || process.env.NODE_ENV === "test") return;
@@ -1364,6 +1419,19 @@ async function pgQuery(sql, params = [], label = "query") {
     lastError = null;
     return res;
   } catch (err) {
+    if (isUndefinedTableError(err) && label !== "schema_repair") {
+      const repaired = await ensurePostgresSchemaTables();
+      if (repaired) {
+        try {
+          const retryRes = await pool.query(sql, params);
+          lastQueryLatencyMs = Date.now() - t0;
+          lastError = null;
+          return retryRes;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+    }
     failedQueries += 1;
     const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
     lastError = safeErr;
@@ -1428,7 +1496,7 @@ async function closePostgres() {
     });
   }
 }
-var POSTGRES_MIGRATIONS, RECONNECT_BASE_MS, RECONNECT_MAX_MS, sharedPool, initInFlight, ready, closing, migrationsApplied, lastMigrationAt, lastConnectedAt, lastError, reconnectAttempts, reconnectTimer, totalQueries, failedQueries, lastQueryLatencyMs, resolvedMeta, readyListeners;
+var POSTGRES_MIGRATIONS, RECONNECT_BASE_MS, RECONNECT_MAX_MS, sharedPool, initInFlight, ready, closing, migrationsApplied, lastMigrationAt, lastConnectedAt, lastError, reconnectAttempts, reconnectTimer, totalQueries, failedQueries, lastQueryLatencyMs, resolvedMeta, readyListeners, schemaRepairInFlight, REQUIRED_CORE_TABLES;
 var init_postgresClient = __esm({
   "server/db/postgresClient.ts"() {
     "use strict";
@@ -1572,6 +1640,64 @@ var init_postgresClient = __esm({
       );
       CREATE INDEX IF NOT EXISTS idx_xtream_catalog_expires ON xtream_catalog_cache (expires_at);
     `
+      },
+      {
+        id: "005_qoe_audit_health_and_catalog_tables",
+        sql: `
+      CREATE TABLE IF NOT EXISTS qoe_metrics (
+        id SERIAL PRIMARY KEY,
+        sample_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        vertical TEXT NOT NULL DEFAULT 'tv',
+        startup_ms INTEGER NOT NULL,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        resolution TEXT,
+        stall_failover_used BOOLEAN NOT NULL DEFAULT FALSE,
+        failed BOOLEAN NOT NULL DEFAULT FALSE,
+        source_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_created_at ON qoe_metrics (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_platform_created ON qoe_metrics (platform, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS channel_health_snapshots (
+        track_key TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        latency_ms INTEGER,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        has_video BOOLEAN NOT NULL DEFAULT TRUE,
+        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
+        video_codec TEXT,
+        audio_codec TEXT,
+        checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_channel_health_checked_at ON channel_health_snapshots (checked_at DESC);
+
+      CREATE TABLE IF NOT EXISTS catalog_index_entries (
+        entry_key TEXT PRIMARY KEY,
+        media_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        tmdb_id INTEGER,
+        year TEXT,
+        sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+        indexed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_catalog_index_type ON catalog_index_entries (media_type, indexed_at DESC);
+
+      CREATE TABLE IF NOT EXISTS admin_audit_events (
+        id SERIAL PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info',
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_created_at ON admin_audit_events (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_event_id ON admin_audit_events (event_id);
+    `
       }
     ];
     RECONNECT_BASE_MS = 5e3;
@@ -1591,6 +1717,21 @@ var init_postgresClient = __esm({
     lastQueryLatencyMs = null;
     resolvedMeta = null;
     readyListeners = /* @__PURE__ */ new Set();
+    schemaRepairInFlight = null;
+    REQUIRED_CORE_TABLES = [
+      "app_users",
+      "user_sync_state",
+      "cine_studio_projects",
+      "app_kv_state",
+      "server_metrics_samples",
+      "stream_interruptions",
+      "xtream_providers",
+      "xtream_catalog_cache",
+      "qoe_metrics",
+      "channel_health_snapshots",
+      "catalog_index_entries",
+      "admin_audit_events"
+    ];
   }
 });
 
@@ -10430,6 +10571,31 @@ function bindDrizzleToSharedPool() {
   }
   return drizzleDb;
 }
+async function runDrizzleWithTableRepair(label, fn) {
+  const db = bindDrizzleToSharedPool();
+  if (!db || !isPostgresReady()) return null;
+  try {
+    return await fn(db);
+  } catch (err) {
+    if (isUndefinedTableError(err)) {
+      logger.warn({ label }, "telemetry_postgres_undefined_table_repairing");
+      const repaired = await ensurePostgresSchemaTables();
+      if (repaired) {
+        const refreshedDb = bindDrizzleToSharedPool();
+        if (refreshedDb) {
+          try {
+            return await fn(refreshedDb);
+          } catch (retryErr) {
+            recordPostgresOperationError(label, retryErr);
+            throw retryErr;
+          }
+        }
+      }
+    }
+    recordPostgresOperationError(label, err);
+    throw err;
+  }
+}
 async function initializeTelemetryStore() {
   try {
     const parsed = await readJsonFile(AUDIT_DISK_REL_PATH, []);
@@ -10474,24 +10640,26 @@ function getTelemetryStorageStatus() {
   };
 }
 async function persistQoeSample(sample) {
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     try {
-      await db.insert(qoeMetrics).values({
-        sampleId: sample.id,
-        platform: sample.platform,
-        vertical: sample.vertical || "tv",
-        startupMs: sample.startupMs,
-        rebufferCount: sample.rebufferCount,
-        rebufferMs: sample.rebufferMs,
-        resolution: sample.resolution || null,
-        stallFailoverUsed: Boolean(sample.stallFailoverUsed),
-        failed: Boolean(sample.failed),
-        sourceUrl: sample.sourceUrl || null
+      const inserted = await runDrizzleWithTableRepair("qoe_insert", async (db) => {
+        await db.insert(qoeMetrics).values({
+          sampleId: sample.id,
+          platform: sample.platform,
+          vertical: sample.vertical || "tv",
+          startupMs: sample.startupMs,
+          rebufferCount: sample.rebufferCount,
+          rebufferMs: sample.rebufferMs,
+          resolution: sample.resolution || null,
+          stallFailoverUsed: Boolean(sample.stallFailoverUsed),
+          failed: Boolean(sample.failed),
+          sourceUrl: sample.sourceUrl || null
+        });
+        return true;
       });
-      return;
+      if (inserted) return;
     } catch (err) {
-      logger.debug({ err }, "qoe_postgres_insert_fallback");
+      logger.warn({ err }, "qoe_postgres_insert_fallback");
     }
   }
   if (isDistributedStoreEnabled()) {
@@ -10507,19 +10675,20 @@ async function persistAdminAuditEvent(evt) {
   };
   memoryAuditLog.unshift(full);
   if (memoryAuditLog.length > 150) memoryAuditLog.pop();
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     try {
-      await db.insert(adminAuditEvents).values({
-        eventId: full.eventId,
-        actor: full.actor,
-        action: full.action,
-        target: full.target,
-        severity: full.severity,
-        details: full.details
+      await runDrizzleWithTableRepair("admin_audit_insert", async (db) => {
+        await db.insert(adminAuditEvents).values({
+          eventId: full.eventId,
+          actor: full.actor,
+          action: full.action,
+          target: full.target,
+          severity: full.severity,
+          details: full.details
+        });
       });
     } catch (err) {
-      logger.debug({ err }, "admin_audit_postgres_insert_error");
+      logger.warn({ err }, "admin_audit_postgres_insert_error");
     }
   }
   if (isDistributedStoreEnabled()) {
@@ -10533,20 +10702,25 @@ async function persistAdminAuditEvent(evt) {
   return full;
 }
 async function loadRecentAdminAuditEvents(limit = 60) {
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     try {
-      const rows = await db.select().from(adminAuditEvents).orderBy(desc(adminAuditEvents.createdAt)).limit(limit);
-      return rows.map((r) => ({
-        eventId: r.eventId,
-        actor: r.actor,
-        action: r.action,
-        target: r.target,
-        severity: r.severity || "info",
-        details: r.details || {},
-        createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Date.now()
-      }));
-    } catch {
+      const rows = await runDrizzleWithTableRepair(
+        "admin_audit_load",
+        (db) => db.select().from(adminAuditEvents).orderBy(desc(adminAuditEvents.createdAt)).limit(limit)
+      );
+      if (rows) {
+        return rows.map((r) => ({
+          eventId: r.eventId,
+          actor: r.actor,
+          action: r.action,
+          target: r.target,
+          severity: r.severity || "info",
+          details: r.details || {},
+          createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Date.now()
+        }));
+      }
+    } catch (err) {
+      logger.warn({ err }, "admin_audit_postgres_load_fallback");
     }
   }
   if (memoryAuditLog.length === 0 && isDistributedStoreEnabled()) {
@@ -10571,17 +10745,19 @@ async function pruneOldTelemetryRecords(maxAgeDays = 14) {
     void writeJsonFileAtomic(AUDIT_DISK_REL_PATH, memoryAuditLog.slice(0, 100)).catch(() => {
     });
   }
-  const db = bindDrizzleToSharedPool();
-  if (db && isPostgresReady()) {
+  if (isPostgresReady()) {
     const cutoffDate = new Date(cutoffMs);
     try {
-      await Promise.all([
-        db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
-        db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
-        prunePostgresTelemetryRows(safeDays)
-      ]);
+      await runDrizzleWithTableRepair(
+        "telemetry_ttl_prune",
+        (db) => Promise.all([
+          db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
+          db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
+          prunePostgresTelemetryRows(safeDays)
+        ])
+      );
     } catch (err) {
-      logger.debug({ err }, "telemetry_ttl_prune_skipped");
+      logger.warn({ err }, "telemetry_ttl_prune_error");
     }
   }
   return { removedMemory };
@@ -16642,8 +16818,8 @@ async function ensureSeededXtreamProviders() {
       await writeLocalFallbackProvidersFile(seededDefaults);
       return seededDefaults;
     }
-    try {
-      const existingRows = await db.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
+    const seedPostgresOnce = async (activeDb) => {
+      const existingRows = await activeDb.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
       const existingById = new Map(existingRows.map((row) => [row.id, row]));
       for (const seed of ALL_SEED_PROVIDERS) {
         const existing = existingById.get(seed.id);
@@ -16684,7 +16860,7 @@ async function ensureSeededXtreamProviders() {
           }).where(eq(xtreamProviders.id, seed.id));
         }
       }
-      const freshRows = await db.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
+      const freshRows = await activeDb.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
       const mapped = sortProvidersCanonically(
         freshRows.map((r) => {
           memoryProvidersMeta.set(r.id, { createdAt: r.createdAt, updatedAt: r.updatedAt });
@@ -16710,10 +16886,24 @@ async function ensureSeededXtreamProviders() {
         "xtream_providers_seeded_postgres"
       );
       return mapped;
+    };
+    try {
+      return await seedPostgresOnce(db);
     } catch (err) {
+      if (isUndefinedTableError(err)) {
+        const repaired = await ensurePostgresSchemaTables();
+        const refreshedDb = repaired ? getDrizzleDb() : null;
+        if (refreshedDb) {
+          try {
+            return await seedPostgresOnce(refreshedDb);
+          } catch (retryErr) {
+            err = retryErr;
+          }
+        }
+      }
+      recordPostgresOperationError("xtream_providers_seed", err);
       logger.warn({ err }, "xtream_providers_postgres_seed_fallback");
-      const fallback = getAllProviders({ includeDisabled: true });
-      return fallback;
+      return getAllProviders({ includeDisabled: true });
     }
   })().finally(() => {
     seedPromise = null;
@@ -16887,6 +17077,32 @@ async function saveProviderCatalogSnapshotToPostgres(params) {
     });
     return true;
   } catch (err) {
+    if (isUndefinedTableError(err) && await ensurePostgresSchemaTables()) {
+      const refreshedDb = getDrizzleDb();
+      if (refreshedDb) {
+        try {
+          await refreshedDb.insert(xtreamCatalogCache).values({
+            providerId: params.providerId,
+            syncedAt: params.syncedAt,
+            expiresAt: params.expiresAt,
+            counts: params.counts,
+            payload: params.payload
+          }).onConflictDoUpdate({
+            target: xtreamCatalogCache.providerId,
+            set: {
+              syncedAt: params.syncedAt,
+              expiresAt: params.expiresAt,
+              counts: params.counts,
+              payload: params.payload
+            }
+          });
+          return true;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+    }
+    recordPostgresOperationError("xtream_pg_catalog_save", err);
     logger.warn({ err, providerId: params.providerId }, "xtream_pg_catalog_save_failed");
     return false;
   }
@@ -16906,7 +17122,11 @@ async function loadProviderCatalogSnapshotFromPostgres(providerId, maxAgeMs = 6 
       syncedAt: row.syncedAt,
       payload: row.payload
     };
-  } catch {
+  } catch (err) {
+    if (isUndefinedTableError(err)) {
+      await ensurePostgresSchemaTables();
+    }
+    recordPostgresOperationError("xtream_pg_catalog_load", err);
     return null;
   }
 }
