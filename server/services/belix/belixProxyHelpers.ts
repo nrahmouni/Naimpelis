@@ -35,6 +35,7 @@ interface OpaqueProxyEntry {
 
 const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(2000, 15 * 60 * 1000);
 const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(6000, 8 * 60 * 1000);
+const belixLiveManifestCache = new LruTtlCache<string, string>(160, 4_500);
 
 function createOpaqueToken(rawUrl: string): string {
   return crypto.createHash('sha1').update(rawUrl).digest('hex').slice(0, 20);
@@ -43,6 +44,7 @@ function createOpaqueToken(rawUrl: string): string {
 export function clearBelixOpaqueCaches(): void {
   opaqueSubPlaylistCache.clear();
   opaqueSegmentCache.clear();
+  belixLiveManifestCache.clear();
 }
 
 export function rewritePlaylistWithOpaqueTokens(
@@ -166,7 +168,7 @@ export async function resolveBelixManifestForSession(
   session: BelixSessionCredentials | null,
   streamId: string,
   originPrefix = '',
-  options?: { allowDvbTranscode?: boolean }
+  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
 ): Promise<string | null> {
   if (!session) return null;
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
@@ -174,6 +176,15 @@ export async function resolveBelixManifestForSession(
   if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return null;
   const belixKey = `belix:${cleanId}`;
   if (isPromoTrapStream(belixKey)) return null;
+
+  const manifestCacheKey = `${session.origin}|${cleanId}|${originPrefix}`;
+  const cachedManifest = belixLiveManifestCache.get(manifestCacheKey);
+  if (cachedManifest) {
+    return cachedManifest;
+  }
+
+  const deadline =
+    Date.now() + Math.max(2_500, Math.min(10_500, options?.maxBudgetMs ?? 8_500));
 
   const u = encodeURIComponent(session.username);
   const p = encodeURIComponent(session.password);
@@ -192,9 +203,13 @@ export async function resolveBelixManifestForSession(
   }
 
   // Prefer direct upstream HLS .m3u8 first (0.3-2.5s startup, zero VPS CPU burn).
-  // Fall back to FFmpeg .ts relay only when .m3u8 fails and DVB transcode is permitted.
+  // Fall back to FFmpeg .ts relay only when .m3u8 fails and enough budget remains.
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
-  const loaded = await fetchBelixPlaylistText(targetUrl, referer, 4200, false).catch(() => null);
+  const fetchBudgetMs = Math.max(1_200, Math.min(3_400, deadline - Date.now()));
+  const skipCurlRetry = deadline - Date.now() < 4_800;
+  const loaded = await fetchBelixPlaylistText(targetUrl, referer, fetchBudgetMs, skipCurlRetry).catch(
+    () => null
+  );
   if (loaded) {
     if (PROMO_TRAP_MANIFEST_RE.test(`${loaded.baseUrl}\n${loaded.text}`)) {
       quarantinePromoTrapStream(belixKey, 'manifest_1001_promo_trap', {
@@ -204,12 +219,26 @@ export async function resolveBelixManifestForSession(
       });
       return null;
     }
-    return rewritePlaylistWithOpaqueTokens(loaded.text, loaded.baseUrl, referer, originPrefix);
+    const rewritten = rewritePlaylistWithOpaqueTokens(
+      loaded.text,
+      loaded.baseUrl,
+      referer,
+      originPrefix
+    );
+    belixLiveManifestCache.set(manifestCacheKey, rewritten);
+    return rewritten;
   }
 
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  if (!isTestEnv && allowDvbTranscode) {
-    const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
+  const remainingForDvbMs = deadline - Date.now();
+  if (!isTestEnv && allowDvbTranscode && remainingForDvbMs >= 3_800) {
+    const dvbPath = await ensureLiveDvbCleanHlsSession(
+      tsUrl,
+      'hd',
+      referer,
+      0,
+      remainingForDvbMs
+    ).catch(() => null);
     if (dvbPath) {
       return readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
     }

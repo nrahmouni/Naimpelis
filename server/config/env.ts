@@ -219,8 +219,8 @@ export const ENV: AppEnvironmentConfig = {
   redisUser: String(process.env.REDIS_USER || 'default').trim() || 'default',
   redisPassword: String(process.env.REDIS_PASSWORD || '').trim(),
   redisKeyPrefix: String(process.env.REDIS_KEY_PREFIX || 'riffan').trim() || 'riffan',
-  redisConnectTimeoutMs: Math.max(800, Math.min(12_000, Number(process.env.REDIS_CONNECT_TIMEOUT_MS) || 2_500)),
-  redisCommandTimeoutMs: Math.max(400, Math.min(8_000, Number(process.env.REDIS_COMMAND_TIMEOUT_MS) || 1_500)),
+  redisConnectTimeoutMs: Math.max(800, Math.min(15_000, Number(process.env.REDIS_CONNECT_TIMEOUT_MS) || 5_000)),
+  redisCommandTimeoutMs: Math.max(500, Math.min(12_000, Number(process.env.REDIS_COMMAND_TIMEOUT_MS) || 4_000)),
   googleClientId: String(process.env.GOOGLE_CLIENT_ID || '').trim(),
   googleClientSecret: String(process.env.GOOGLE_CLIENT_SECRET || '').trim(),
   googleRedirectUri: String(

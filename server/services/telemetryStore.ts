@@ -47,16 +47,19 @@ export interface StoredAuditEvent {
 const AUDIT_DISK_REL_PATH = 'admin-audit.json';
 
 let drizzleDb: ReturnType<typeof drizzle> | null = null;
+let drizzlePoolRef: ReturnType<typeof getPostgresPool> = null;
 const memoryAuditLog: StoredAuditEvent[] = [];
 
 function bindDrizzleToSharedPool(): ReturnType<typeof drizzle> | null {
   const pool = getPostgresPool();
   if (!pool) {
     drizzleDb = null;
+    drizzlePoolRef = null;
     return null;
   }
-  if (!drizzleDb) {
+  if (!drizzleDb || drizzlePoolRef !== pool) {
     drizzleDb = drizzle(pool);
+    drizzlePoolRef = pool;
   }
   return drizzleDb;
 }

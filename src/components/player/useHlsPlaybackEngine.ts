@@ -295,7 +295,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setIsBuffering(false);
             setStreamRefreshPhase('idle');
           }
-        }, 12_000);
+        }, 24_000);
         const liveOrCurrentSec = videoState.isLive
           ? 0
           : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));

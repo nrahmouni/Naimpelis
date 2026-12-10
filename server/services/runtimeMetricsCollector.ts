@@ -93,21 +93,32 @@ export interface StorageDiskSnapshot {
   usedPct: number;
 }
 
-function readHostMemorySnapshot(): HostMemorySnapshot {
-  const mem = process.memoryUsage();
-  const rssMb = Math.round(mem.rss / (1024 * 1024));
-  const heapUsedMb = Math.round(mem.heapUsed / (1024 * 1024));
-  const heapTotalMb = Math.round(mem.heapTotal / (1024 * 1024));
-  const externalMb = Math.round(mem.external / (1024 * 1024));
+interface CachedProcMemInfo {
+  systemFreeMb: number;
+  systemAvailableMb: number;
+  systemUsedMb: number;
+  systemTotalMb: number;
+  systemUsedPct: number;
+  buffersCachedMb: number;
+  systemSwapTotalMb: number;
+  systemSwapFreeMb: number;
+  updatedAt: number;
+}
 
-  try {
-    if (process.platform === 'linux' && fs.existsSync('/proc/meminfo')) {
-      const raw = fs.readFileSync('/proc/meminfo', 'utf8');
+let cachedProcMemInfo: CachedProcMemInfo | null = null;
+let procMemInfoInFlight: Promise<void> | null = null;
+
+function refreshProcMemInfoAsync(): void {
+  if (process.platform !== 'linux' || procMemInfoInFlight) return;
+  procMemInfoInFlight = fs.promises
+    .readFile('/proc/meminfo', 'utf8')
+    .then((raw) => {
       const parseKb = (key: string): number => {
         const match = raw.match(new RegExp(`^${key}:\\s+(\\d+)\\s+kB`, 'm'));
         return match ? Number.parseInt(match[1], 10) : 0;
       };
       const totalKb = parseKb('MemTotal');
+      if (totalKb <= 0) return;
       const freeKb = parseKb('MemFree');
       const availKb = parseKb('MemAvailable') || freeKb;
       const buffersKb = parseKb('Buffers');
@@ -115,31 +126,59 @@ function readHostMemorySnapshot(): HostMemorySnapshot {
       const swapTotalKb = parseKb('SwapTotal');
       const swapFreeKb = parseKb('SwapFree');
 
-      if (totalKb > 0) {
-        const totalMb = Math.round(totalKb / 1024);
-        const availableMb = Math.round(availKb / 1024);
-        const freeMb = Math.round(freeKb / 1024);
-        const usedMb = Math.max(0, totalMb - availableMb);
-        const usedPct = Number(((usedMb / Math.max(1, totalMb)) * 100).toFixed(1));
-        return {
-          rssMb,
-          heapUsedMb,
-          heapTotalMb,
-          externalMb,
-          systemFreeMb: freeMb,
-          systemAvailableMb: availableMb,
-          systemUsedMb: usedMb,
-          systemTotalMb: totalMb,
-          systemUsedPct: usedPct,
-          buffersCachedMb: Math.round((buffersKb + cachedKb) / 1024),
-          systemSwapTotalMb: Math.round(swapTotalKb / 1024),
-          systemSwapFreeMb: Math.round(swapFreeKb / 1024),
-          memorySource: 'proc-meminfo',
-        };
-      }
+      const totalMb = Math.round(totalKb / 1024);
+      const availableMb = Math.round(availKb / 1024);
+      const freeMb = Math.round(freeKb / 1024);
+      const usedMb = Math.max(0, totalMb - availableMb);
+      const usedPct = Number(((usedMb / Math.max(1, totalMb)) * 100).toFixed(1));
+      cachedProcMemInfo = {
+        systemFreeMb: freeMb,
+        systemAvailableMb: availableMb,
+        systemUsedMb: usedMb,
+        systemTotalMb: totalMb,
+        systemUsedPct: usedPct,
+        buffersCachedMb: Math.round((buffersKb + cachedKb) / 1024),
+        systemSwapTotalMb: Math.round(swapTotalKb / 1024),
+        systemSwapFreeMb: Math.round(swapFreeKb / 1024),
+        updatedAt: Date.now(),
+      };
+    })
+    .catch(() => {
+      // fallback cleanly to Node os.totalmem/os.freemem
+    })
+    .finally(() => {
+      procMemInfoInFlight = null;
+    });
+}
+
+function readHostMemorySnapshot(): HostMemorySnapshot {
+  const mem = process.memoryUsage();
+  const rssMb = Math.round(mem.rss / (1024 * 1024));
+  const heapUsedMb = Math.round(mem.heapUsed / (1024 * 1024));
+  const heapTotalMb = Math.round(mem.heapTotal / (1024 * 1024));
+  const externalMb = Math.round(mem.external / (1024 * 1024));
+
+  if (process.platform === 'linux') {
+    if (!cachedProcMemInfo || Date.now() - cachedProcMemInfo.updatedAt >= 4_000) {
+      refreshProcMemInfoAsync();
     }
-  } catch {
-    // fallback cleanly to Node os.totalmem/os.freemem
+    if (cachedProcMemInfo) {
+      return {
+        rssMb,
+        heapUsedMb,
+        heapTotalMb,
+        externalMb,
+        systemFreeMb: cachedProcMemInfo.systemFreeMb,
+        systemAvailableMb: cachedProcMemInfo.systemAvailableMb,
+        systemUsedMb: cachedProcMemInfo.systemUsedMb,
+        systemTotalMb: cachedProcMemInfo.systemTotalMb,
+        systemUsedPct: cachedProcMemInfo.systemUsedPct,
+        buffersCachedMb: cachedProcMemInfo.buffersCachedMb,
+        systemSwapTotalMb: cachedProcMemInfo.systemSwapTotalMb,
+        systemSwapFreeMb: cachedProcMemInfo.systemSwapFreeMb,
+        memorySource: 'proc-meminfo',
+      };
+    }
   }
 
   const totalMb = Math.round(os.totalmem() / (1024 * 1024));

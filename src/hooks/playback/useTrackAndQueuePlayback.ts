@@ -16,7 +16,10 @@ import type {
   YouTubeSearchItem,
 } from '../../types';
 import type { PlaybackCoreContext } from './playbackTypes';
-import { pickBestCleanSatelliteTrackIndex } from '../../components/player/hlsHealthWatchdog';
+import {
+  extractLiveProviderGroup,
+  pickBestCleanSatelliteTrackIndex,
+} from '../../components/player/hlsHealthWatchdog';
 import { extractTrackHostKey } from '../../utils/customTdtSources';
 import { isGoogleTvEnvironment } from '../../utils/tvSpatialNav';
 import { recordTvTrackFailure } from '../../utils/tvTrackPreferences';
@@ -177,7 +180,7 @@ export function createTrackAndQueuePlaybackHandlers(
           let probeStatus = 0;
           try {
             const timeoutCtrl = new AbortController();
-            const timer = setTimeout(() => timeoutCtrl.abort(), 9_000);
+            const timer = setTimeout(() => timeoutCtrl.abort(), 5_500);
             signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
             try {
               const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
@@ -450,7 +453,13 @@ export function createTrackAndQueuePlaybackHandlers(
       ? 0
       : Math.max(0, Math.floor(atSec ?? (videoState.currentTime || 0)));
 
-    const maxAttempts = Math.min(4, Math.max(1, videoState.tracks.length - 1));
+    const failedProviderGroups = new Set<string>();
+    const initialProviderGroup = extractLiveProviderGroup(currentRawUrl);
+    if (initialProviderGroup) {
+      failedProviderGroups.add(initialProviderGroup);
+    }
+
+    const maxAttempts = Math.min(6, Math.max(1, videoState.tracks.length - 1));
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const failedSet = new Set<string>(failedMap.keys());
       let nextIdx = -1;
@@ -458,7 +467,8 @@ export function createTrackAndQueuePlaybackHandlers(
         nextIdx = pickBestCleanSatelliteTrackIndex(
           videoState.tracks,
           videoState.activeTrackIndex,
-          failedSet
+          failedSet,
+          failedProviderGroups
         );
         if (nextIdx === -1 && attempt === 0 && videoState.tracks.length > 1) {
           const oldestBackup = videoState.tracks
@@ -512,6 +522,10 @@ export function createTrackAndQueuePlaybackHandlers(
       const failedCandidateUrl = normalizeFailureTrackUrl(backupTrack?.sourceUrl);
       if (failedCandidateUrl) {
         failedMap.set(failedCandidateUrl, Date.now());
+        const failedGroup = extractLiveProviderGroup(failedCandidateUrl);
+        if (failedGroup) {
+          failedProviderGroups.add(failedGroup);
+        }
       }
     }
 

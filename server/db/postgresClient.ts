@@ -210,8 +210,8 @@ export function resolvePostgresConfig(
   envSource: NodeJS.ProcessEnv = process.env
 ): ResolvedPostgresConfig {
   const poolMax = clampInt(envSource.PG_POOL_MAX, ENV.postgresPoolMax, 2, 16);
-  const idleTimeoutMs = clampInt(envSource.PG_IDLE_TIMEOUT_MS, 20_000, 5_000, 120_000);
-  const connectionTimeoutMs = clampInt(envSource.PG_CONNECT_TIMEOUT_MS, 4_000, 1_000, 15_000);
+  const idleTimeoutMs = clampInt(envSource.PG_IDLE_TIMEOUT_MS, 30_000, 5_000, 120_000);
+  const connectionTimeoutMs = clampInt(envSource.PG_CONNECT_TIMEOUT_MS, 8_000, 1_500, 20_000);
   const statementTimeoutMs = clampInt(envSource.PG_STATEMENT_TIMEOUT_MS, 10_000, 2_000, 45_000);
   const queryTimeoutMs = clampInt(envSource.PG_QUERY_TIMEOUT_MS, 12_000, 2_000, 45_000);
   const { sslMode, ssl } = resolveSslOption(envSource.PGSSLMODE);
@@ -251,6 +251,8 @@ export function resolvePostgresConfig(
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
         ssl,
         application_name: 'riffantv-engine',
       },
@@ -287,6 +289,8 @@ export function resolvePostgresConfig(
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
         ssl,
         application_name: 'riffantv-engine',
       },
@@ -323,6 +327,8 @@ export function resolvePostgresConfig(
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
         ssl,
         application_name: 'riffantv-engine',
       },
@@ -518,6 +524,7 @@ export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
   try {
     const res = await pool.query<T>(sql, params);
     lastQueryLatencyMs = Date.now() - t0;
+    lastError = null;
     return res;
   } catch (err) {
     failedQueries += 1;
@@ -528,7 +535,12 @@ export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
       component: 'database',
       durationMs: Date.now() - t0,
       message: `postgres_query_failed:${label}`,
-      context: { error: safeErr },
+      context: {
+        error: safeErr,
+        poolTotal: pool.totalCount,
+        poolIdle: pool.idleCount,
+        poolWaiting: pool.waitingCount,
+      },
     });
     return null;
   }

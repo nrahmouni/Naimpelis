@@ -211,23 +211,25 @@ setInterval(() => {
       continue;
     }
     if (now - sess.startedAt > 15_000) {
-      try {
-        const plFile = path.join(sess.dir, 'index.m3u8');
-        const st = fs.statSync(plFile);
-        if (now - st.mtimeMs > 35_000) {
-          reportStreamInterruption(`dvb:${key}`, {
-            cutReason: 'dvb_playlist_stalled',
-            component: 'ffmpeg',
-            level: 'error',
-            url: sess.upstreamUrl,
-            channelName: key,
-          });
-          markDvbUpstreamDown(sess.upstreamUrl, 'Live HLS playlist stalled', 20_000);
-          destroyLiveDvbSession(key);
-        }
-      } catch {
-        // ignore if playlist not yet initialized
-      }
+      const plFile = path.join(sess.dir, 'index.m3u8');
+      void fs.promises
+        .stat(plFile)
+        .then((st) => {
+          if (!sess.dead && Date.now() - st.mtimeMs > 35_000) {
+            reportStreamInterruption(`dvb:${key}`, {
+              cutReason: 'dvb_playlist_stalled',
+              component: 'ffmpeg',
+              level: 'error',
+              url: sess.upstreamUrl,
+              channelName: key,
+            });
+            markDvbUpstreamDown(sess.upstreamUrl, 'Live HLS playlist stalled', 20_000);
+            destroyLiveDvbSession(key);
+          }
+        })
+        .catch(() => {
+          // ignore if playlist not yet initialized
+        });
     }
   }
 }, 5_000).unref();
@@ -236,7 +238,8 @@ export async function ensureLiveDvbCleanHlsSession(
   rawUpstreamUrl: string,
   profile: 'hd' | 'fast' | 'iptv' = 'hd',
   referer = '',
-  attempt = 0
+  attempt = 0,
+  maxStartupMs?: number
 ): Promise<string | null> {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
@@ -253,7 +256,8 @@ export async function ensureLiveDvbCleanHlsSession(
     sessionKey,
     profile,
     referer,
-    attempt
+    attempt,
+    { maxStartupMs }
   ).finally(() => {
     if (inflightDvbSessionStarts.get(sessionKey) === runPromise) {
       inflightDvbSessionStarts.delete(sessionKey);
@@ -270,17 +274,19 @@ async function startOrReuseLiveDvbCleanHlsSession(
   profile: 'hd' | 'fast' | 'iptv',
   referer: string,
   attempt: number,
-  optionsOverride: { disableAudio?: boolean; disableAudioCopy?: boolean } = {}
+  optionsOverride: { disableAudio?: boolean; disableAudioCopy?: boolean; maxStartupMs?: number } = {}
 ): Promise<string | null> {
+  const totalBudgetStartedAt = Date.now();
+  const totalBudgetMs = Math.max(3_500, Math.min(11_500, optionsOverride.maxStartupMs ?? 9_500));
   const existing = liveDvbSessions.get(sessionKey);
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();
     const ok = await existing.readyPromise;
     const plFile = path.join(existing.dir, 'index.m3u8');
     let fresh = false;
-    if (ok && fs.existsSync(plFile)) {
+    if (ok) {
       try {
-        const st = fs.statSync(plFile);
+        const st = await fs.promises.stat(plFile);
         fresh = Date.now() - st.mtimeMs < 10_000;
       } catch {
         fresh = false;
@@ -352,12 +358,14 @@ async function startOrReuseLiveDvbCleanHlsSession(
   let mpegTsPipe: OpenedMpegTsPipe | null = null;
 
   if (!isTestEnv && !isM3u8Input) {
+    const connectBudget = Math.max(2_000, Math.min(4_200, Math.floor(totalBudgetMs * 0.5)));
     mpegTsPipe = await openSingleSocketMpegTsStream({
       cleanUpstream,
       referer,
       isXtreamLive,
       cachedProbe: probe,
-      onError: (reason) => markDvbUpstreamDown(cleanUpstream, reason, 12_000),
+      connectTimeoutMs: connectBudget,
+      onError: (reason) => markDvbUpstreamDown(cleanUpstream, reason, 15_000),
     });
     if (!mpegTsPipe) {
       return null;
@@ -544,7 +552,9 @@ async function startOrReuseLiveDvbCleanHlsSession(
   });
 
   session.readyPromise = new Promise<boolean>((resolve) => {
-    const deadline = Date.now() + 11_500;
+    const spentBeforeFfmpegMs = Date.now() - totalBudgetStartedAt;
+    const remainingFfmpegMs = Math.max(3_200, totalBudgetMs - spentBeforeFfmpegMs);
+    const deadline = Date.now() + remainingFfmpegMs;
     let inTick = false;
     const poll = setInterval(async () => {
       if (session.dead) {
@@ -555,6 +565,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
       if (Date.now() > deadline) {
         clearInterval(poll);
         const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
+        markDvbUpstreamDown(cleanUpstream, 'ffmpeg_startup_timeout', 20_000);
         logger.warn(
           {
             component: 'ffmpeg',

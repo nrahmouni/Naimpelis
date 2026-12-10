@@ -44,8 +44,16 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
+        id: 'daznll-octopus',
+        label: 'Señal 4 DAZN LaLiga / DAZN 1 España FHD · Octopus TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'daznll-ultravip',
-        label: 'Señal 4 DAZN LaLiga / DAZN 1 FHD · Ultra VIP',
+        label: 'Señal 5 DAZN LaLiga / DAZN 1 FHD · Ultra VIP',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/ultra-vip/646401.m3u8',

@@ -23,6 +23,7 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV DATA_DIR=/app/data
 ENV FFMPEG_PATH=/usr/bin/ffmpeg
+ENV NODE_OPTIONS="--max-old-space-size=768"
 
 RUN mkdir -p /app/data
 

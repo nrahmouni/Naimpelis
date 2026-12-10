@@ -24,6 +24,12 @@ import {
 } from '../server/services/googleAuthService.ts';
 import { redactSensitiveText } from '../server/services/observabilityService.ts';
 import { serverMetricsCollector } from '../server/services/serverMetricsService.ts';
+import { buildDvbLiveFfmpegArgs } from '../server/routes/proxies/dvbCodecProbe.ts';
+import {
+  extractLiveProviderGroup,
+  pickBestCleanSatelliteTrackIndex,
+} from '../src/components/player/hlsHealthWatchdog.ts';
+import type { StreamTrack } from '../src/typesMediaAndSports.ts';
 
 describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
   const savedEnv: Record<string, string | undefined> = {};
@@ -183,5 +189,97 @@ describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
     expect(snap.current.cineStudio.maxConcurrentRenders).toBe(1);
     expect(snap.history.length).toBeGreaterThanOrEqual(1);
     expect(typeof snap.current.memory.rssMb).toBe('number');
+  });
+
+  it('enables PostgreSQL TCP keepAlive and widened timeouts plus Redis auto-pipelining defaults', () => {
+    process.env.DATABASE_URL = 'postgres://testuser:synthetic_pg_pass@pg-internal:5432/testdb';
+    const pgCfg = resolvePostgresConfig();
+    expect(pgCfg.connectionTimeoutMs).toBeGreaterThanOrEqual(8000);
+    expect(pgCfg.idleTimeoutMs).toBeGreaterThanOrEqual(30000);
+    expect(pgCfg.poolConfig?.keepAlive).toBe(true);
+
+    process.env.REDIS_URL = 'redis://default:synthetic_redis_pass@redis-internal:6379/0';
+    const redisCfg = resolveRedisConfig();
+    expect(redisCfg.connectTimeoutMs).toBeGreaterThanOrEqual(5000);
+    expect(redisCfg.commandTimeoutMs).toBeGreaterThanOrEqual(4000);
+    expect(redisCfg.connectionOptions?.enableAutoPipelining).toBe(true);
+  });
+
+  it('omits -re and uses fast probe on live pipe:0 FFmpeg inputs while capping Xtream software encode', () => {
+    const args = buildDvbLiveFfmpegArgs({
+      cleanUpstream: 'http://1.sharkpro.ink:8080/live/user/pass/743023.ts',
+      inputUrl: 'pipe:0',
+      referer: '',
+      profile: 'iptv',
+      isXtreamLive: true,
+      playlistPath: '/tmp/dvb-test/index.m3u8',
+      segmentPattern: '/tmp/dvb-test/seg_%05d.ts',
+      probe: {
+        videoCodec: 'hevc',
+        pixFmt: 'yuv420p',
+        fieldOrder: 'progressive',
+        width: 1920,
+        height: 1080,
+        fps: 50,
+        audioCodec: 'aac',
+        audioProfile: 'LC',
+        hasAudio: true,
+        audioChannels: 2,
+        audioSampleRate: 48000,
+        audioStreamIndex: 0,
+      },
+    });
+    expect(args).not.toContain('-re');
+    expect(args).toContain('500000');
+    expect(args).toContain('524288');
+    const vfIdx = args.indexOf('-vf');
+    expect(vfIdx).toBeGreaterThan(-1);
+    expect(args[vfIdx + 1]).toContain("scale='min(1280,iw)':-2");
+  });
+
+  it('prioritizes healthy live tracks and switches to an alternate provider group on failover', () => {
+    const tracks: StreamTrack[] = [
+      {
+        id: 't0',
+        label: 'DAZN LaLiga Belix 1',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/belix/stream/743023.m3u8',
+        resolverType: 'tdt_hls',
+        health: { status: 'down', latencyMs: 12000 },
+      },
+      {
+        id: 't1',
+        label: 'DAZN LaLiga Belix 2',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/belix/stream/743024.m3u8',
+        resolverType: 'tdt_hls',
+        health: { status: 'unknown' },
+      },
+      {
+        id: 't2',
+        label: 'DAZN LaLiga Octopus',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
+        resolverType: 'tdt_hls',
+        health: { status: 'up', latencyMs: 420 },
+      },
+      {
+        id: 't3',
+        label: 'DAZN LaLiga Ultra VIP',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/ultra-vip/743023.m3u8',
+        resolverType: 'tdt_hls',
+        health: { status: 'down', latencyMs: 9000 },
+      },
+    ];
+
+    const failedUrls = new Set<string>(['/api/belix/stream/743023.m3u8']);
+    const failedGroups = new Set<string>([extractLiveProviderGroup('/api/belix/stream/743023.m3u8')]);
+    const picked = pickBestCleanSatelliteTrackIndex(tracks, 0, failedUrls, failedGroups);
+    expect(picked).toBe(2);
   });
 });

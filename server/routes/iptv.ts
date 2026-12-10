@@ -7,6 +7,7 @@ import type { SpanishTdtChannel } from '../../src/typesMediaAndSports.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
+import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
 import {
   isDvbHeadendStream,
   maybeSignEasyBroadcastUrl,
@@ -525,6 +526,13 @@ export function registerIptvAndTdtRoutes(
         warmCount: warmProviderCount,
         payload,
       });
+      if (!opts.searchQuery && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
+        void redisSetJson(`catalog:tdt:${opts.cacheKey}`, {
+          ts: Date.now(),
+          warmCount: warmProviderCount,
+          payload,
+        }, 300).catch(() => {});
+      }
       return payload;
     })().finally(() => {
       if (inFlightTdtRebuilds.get(opts.cacheKey) === task) {
@@ -578,6 +586,25 @@ export function registerIptvAndTdtRoutes(
         }).catch(() => undefined);
         res.setHeader('Cache-Control', 'public, max-age=30');
         return res.json(reprioritizeCachedTdtPayload(lastGood.payload, isTvClient, belixActive));
+      }
+      if (!searchQuery && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
+        const redisTdt = await redisGetJson<{
+          ts: number;
+          warmCount: number;
+          payload: { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] };
+        }>(`catalog:tdt:${cacheKey}`).catch(() => null);
+        if (redisTdt?.payload && Array.isArray(redisTdt.payload.channels) && redisTdt.payload.channels.length > 0) {
+          tdtLastGoodPayloadByKey.set(cacheKey, redisTdt);
+          void buildFreshTdtCatalogPayload({
+            cacheKey,
+            isTvClient,
+            belixActive,
+            belixSessionKey,
+            searchQuery,
+          }).catch(() => undefined);
+          res.setHeader('Cache-Control', 'public, max-age=30');
+          return res.json(reprioritizeCachedTdtPayload(redisTdt.payload, isTvClient, belixActive));
+        }
       }
     }
 

@@ -2,7 +2,10 @@ import { emitStructuredLog, logger } from '../utils/logger.ts';
 import { observability, redactSensitiveText } from './observabilityService.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
 import { readJsonFileSync, writeJsonFileAtomic } from './localDataStore.ts';
-import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
+import {
+  getActiveDvbSessionCount,
+  isDvbUpstreamCoolingDown,
+} from '../routes/proxies/dvbTranscoder.ts';
 import {
   type ChannelHealthStatus,
   type ChannelHealthSummary,
@@ -612,6 +615,28 @@ export class ChannelHealthMonitor {
         ]);
       };
 
+      const isLiveProductionSweep = !options?.fetchImpl;
+      const sweepWallDeadline = isLiveProductionSweep ? startedAt + 22_000 : Number.POSITIVE_INFINITY;
+      const hostFailuresInSweep = new Map<string, number>();
+      const MAX_HOST_FAILS_PER_SWEEP = 2;
+
+      const shouldYieldSweep = (): boolean => {
+        if (!isLiveProductionSweep) return false;
+        if (Date.now() >= sweepWallDeadline) return true;
+        if (getActiveDvbSessionCount() > 0 && Date.now() - startedAt > 2_500) return true;
+        return false;
+      };
+
+      const isTransientHostDownReason = (res: TrackHealthInfo): boolean => {
+        if (res.status !== 'down') return false;
+        if (res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504 || res.statusCode === 512) {
+          return true;
+        }
+        return /timeout|unreachable|unavailable|network|reset|refused|wall_timeout/i.test(
+          res.failureReason || ''
+        );
+      };
+
       const inFlightByHost = new Map<string, number>();
       const MAX_CONCURRENT_PER_HOST = 2;
       const unprobed = new Set<number>(normalQueue.map((_, idx) => idx));
@@ -629,11 +654,16 @@ export class ChannelHealthMonitor {
 
       const worker = async () => {
         while (unprobed.size > 0) {
+          if (shouldYieldSweep()) break;
           let selectedIdx: number | null = null;
           let selectedHost = '';
           for (const idx of unprobed) {
             const [key] = normalQueue[idx];
             const host = extractHost(key);
+            if (isLiveProductionSweep && (hostFailuresInSweep.get(host) || 0) >= MAX_HOST_FAILS_PER_SWEEP) {
+              unprobed.delete(idx);
+              continue;
+            }
             const inFlight = inFlightByHost.get(host) || 0;
             if (inFlight < MAX_CONCURRENT_PER_HOST) {
               selectedIdx = idx;
@@ -643,6 +673,7 @@ export class ChannelHealthMonitor {
           }
 
           if (selectedIdx === null) {
+            if (unprobed.size === 0) break;
             await new Promise((r) => setTimeout(r, 60));
             continue;
           }
@@ -659,6 +690,13 @@ export class ChannelHealthMonitor {
               options?.timeoutMs ?? PROBE_TIMEOUT_MS
             );
             recordProbeOutcome(key, previous, result);
+            if (selectedHost !== 'other') {
+              if (isTransientHostDownReason(result)) {
+                hostFailuresInSweep.set(selectedHost, (hostFailuresInSweep.get(selectedHost) || 0) + 1);
+              } else if (result.status === 'up') {
+                hostFailuresInSweep.set(selectedHost, 0);
+              }
+            }
           } finally {
             const current = inFlightByHost.get(selectedHost) || 1;
             if (current <= 1) {
@@ -673,6 +711,7 @@ export class ChannelHealthMonitor {
       let fvCursor = 0;
       const futbolVivoWorker = async () => {
         while (fvCursor < futbolVivoQueue.length) {
+          if (shouldYieldSweep()) break;
           const currentIndex = fvCursor++;
           const [key, track] = futbolVivoQueue[currentIndex];
           const previous = this.trackHealth.get(key);
@@ -686,7 +725,12 @@ export class ChannelHealthMonitor {
       };
 
       const dvbWorker = async () => {
+        let consecutiveDvbFails = 0;
         for (const [key, track] of dvbQueue) {
+          if (shouldYieldSweep()) break;
+          if (isLiveProductionSweep && consecutiveDvbFails >= MAX_HOST_FAILS_PER_SWEEP) {
+            break;
+          }
           const previous = this.trackHealth.get(key);
           const result = await runBoundedTrackProbe(
             track,
@@ -694,11 +738,21 @@ export class ChannelHealthMonitor {
             options?.timeoutMs ?? 4_200
           );
           recordProbeOutcome(key, previous, result);
+          if (isTransientHostDownReason(result)) {
+            consecutiveDvbFails += 1;
+          } else if (result.status === 'up') {
+            consecutiveDvbFails = 0;
+          }
         }
       };
 
       const providerWorker = async (queue: Array<[string, HealthProbeTrack]>) => {
+        let consecutiveProviderFails = 0;
         for (let i = 0; i < queue.length; i++) {
+          if (shouldYieldSweep()) break;
+          if (isLiveProductionSweep && consecutiveProviderFails >= MAX_HOST_FAILS_PER_SWEEP) {
+            break;
+          }
           const [key, track] = queue[i];
           const previous = this.trackHealth.get(key);
           const result = await runBoundedTrackProbe(
@@ -707,6 +761,11 @@ export class ChannelHealthMonitor {
             options?.timeoutMs ?? 3_800
           );
           recordProbeOutcome(key, previous, result);
+          if (isTransientHostDownReason(result)) {
+            consecutiveProviderFails += 1;
+          } else if (result.status === 'up') {
+            consecutiveProviderFails = 0;
+          }
           if (!options?.fetchImpl && i + 1 < queue.length) {
             await new Promise((r) => setTimeout(r, 90));
           }

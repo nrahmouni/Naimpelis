@@ -1127,7 +1127,7 @@ export async function resolveBelixManifest(
   originPrefix = '',
   sessionKey = DEFAULT_BELIX_SESSION_KEY,
   channelNameHint = '',
-  options?: { allowDvbTranscode?: boolean }
+  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
 ): Promise<string | null> {
   const allowDvb = options?.allowDvbTranscode !== false;
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
@@ -1157,9 +1157,15 @@ async function resolveBelixManifestInternal(
   originPrefix: string,
   sessionKey: string,
   channelNameHint: string,
-  options?: { allowDvbTranscode?: boolean }
+  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
 ): Promise<string | null> {
   const startedAt = Date.now();
+  const totalBudgetMs = Math.max(
+    4_000,
+    Math.min(11_000, options?.maxBudgetMs ?? (options?.allowDvbTranscode === false ? 4_500 : 8_800))
+  );
+  const resolveDeadline = startedAt + totalBudgetMs;
+
   let primaryCreds = getActiveSession(sessionKey) || null;
   if (!primaryCreds) {
     for (const slot of belixSessionSlots.values()) {
@@ -1194,16 +1200,24 @@ async function resolveBelixManifestInternal(
     ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
 
     for (let i = 0; i < candidateIds.length; i++) {
-      if (i > 0 && Date.now() - startedAt > 5_500) break;
+      const remainingMs = resolveDeadline - Date.now();
+      if (i > 0 && remainingMs < 2_200) break;
       if (i > 0 && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 120));
       }
       const candidateId = candidateIds[i];
+      const perAttemptBudget = Math.max(
+        2_400,
+        Math.min(i === 0 ? 6_200 : 3_800, resolveDeadline - Date.now())
+      );
       const primaryRes = await resolveBelixManifestForSession(
         primaryCreds,
         candidateId,
         originPrefix,
-        options
+        {
+          allowDvbTranscode: options?.allowDvbTranscode,
+          maxBudgetMs: perAttemptBudget,
+        }
       ).catch(() => null);
       if (primaryRes) {
         if (candidateId !== cleanId) {
@@ -1244,6 +1258,8 @@ async function resolveBelixManifestInternal(
       : '');
 
   for (const backup of belixBackupPortals) {
+    const remainingMs = resolveDeadline - Date.now();
+    if (remainingMs < 2_200) break;
     let targetStreamId = streamId;
     if (knownChannelName) {
       const matchedId = await resolveBackupStreamIdByName(backup, knownChannelName).catch(() => null);
@@ -1253,7 +1269,10 @@ async function resolveBelixManifestInternal(
       { origin: backup.origin, username: backup.username, password: backup.password },
       targetStreamId,
       originPrefix,
-      options
+      {
+        allowDvbTranscode: options?.allowDvbTranscode,
+        maxBudgetMs: Math.max(2_200, Math.min(4_500, resolveDeadline - Date.now())),
+      }
     ).catch(() => null);
     if (backupRes) return backupRes;
   }

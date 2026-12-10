@@ -3,27 +3,26 @@ import fs from 'fs';
 import path from 'path';
 import { ENV } from '../config/env.ts';
 
-let cachedSignature = '';
-let cachedAt = 0;
-const CACHE_TTL_MS = 2_000;
+interface SignatureCacheEntry {
+  sig: string;
+  computedAt: number;
+}
 
-/**
- * Computes a short, deterministic fingerprint from the TV receiver HTML/assets
- * and app release version so Samsung Tizen & Smart TV browsers automatically
- * bust caches and live-update whenever any TV asset or server release changes.
- */
-export function getTvBuildSignature(rootDir: string): string {
-  const now = Date.now();
-  if (cachedSignature && now - cachedAt < CACHE_TTL_MS) {
-    return cachedSignature;
-  }
+const DEV_CACHE_TTL_MS = 2_000;
+const prodSignatureByRoot = new Map<string, string>();
+const devSignatureByRoot = new Map<string, SignatureCacheEntry>();
 
+function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === 'production';
+}
+
+function computeTvBuildSignature(resolvedRoot: string, isProd: boolean): string {
   const hash = crypto.createHash('sha1');
   hash.update(String(ENV.appVersionName || '3.3.0'));
 
   const candidatePaths: string[] = [];
-  const publicDir = path.resolve(rootDir, 'public');
-  const distDir = path.resolve(rootDir, 'dist');
+  const publicDir = path.resolve(resolvedRoot, 'public');
+  const distDir = path.resolve(resolvedRoot, 'dist');
   const baseDir = fs.existsSync(path.join(publicDir, 'tv-receiver.html')) ? publicDir : distDir;
 
   const htmlFile = path.join(baseDir, 'tv-receiver.html');
@@ -48,22 +47,29 @@ export function getTvBuildSignature(rootDir: string): string {
     candidatePaths.push(vendorRacingBundle);
   }
 
-  for (const srvFile of [
-    path.resolve(rootDir, 'server', 'routes', 'proxies', 'dvbCodecProbe.ts'),
-    path.resolve(rootDir, 'server', 'routes', 'proxies', 'dvbTranscoder.ts'),
-    path.resolve(rootDir, 'server', 'services', 'belix', 'belixProxyHelpers.ts'),
-    path.resolve(rootDir, 'server', 'data', 'tdtNationalAndPayChannels.ts'),
-    path.resolve(rootDir, 'server', 'routes', 'streamExtractHelpers', 'directCasesHandler.ts'),
-    path.resolve(rootDir, 'server', 'services', 'spainVpnGatewayService.ts'),
-    path.resolve(rootDir, 'server', 'services', 'urbanVpnService.ts'),
-    path.resolve(rootDir, 'src', 'App.tsx'),
-    path.resolve(rootDir, 'src', 'main.tsx'),
-    path.resolve(rootDir, 'dist', 'index.html'),
-    path.resolve(rootDir, 'dist', 'sw.js'),
-    path.resolve(rootDir, 'dist', 'manifest.webmanifest'),
-  ]) {
-    if (fs.existsSync(srvFile)) {
-      candidatePaths.push(srvFile);
+  const distFingerprints = [
+    path.resolve(resolvedRoot, 'dist', 'index.html'),
+    path.resolve(resolvedRoot, 'dist', 'sw.js'),
+    path.resolve(resolvedRoot, 'dist', 'manifest.webmanifest'),
+  ];
+
+  const devOnlyFingerprints = isProd
+    ? []
+    : [
+        path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbCodecProbe.ts'),
+        path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbTranscoder.ts'),
+        path.resolve(resolvedRoot, 'server', 'services', 'belix', 'belixProxyHelpers.ts'),
+        path.resolve(resolvedRoot, 'server', 'data', 'tdtNationalAndPayChannels.ts'),
+        path.resolve(resolvedRoot, 'server', 'routes', 'streamExtractHelpers', 'directCasesHandler.ts'),
+        path.resolve(resolvedRoot, 'server', 'services', 'spainVpnGatewayService.ts'),
+        path.resolve(resolvedRoot, 'server', 'services', 'urbanVpnService.ts'),
+        path.resolve(resolvedRoot, 'src', 'App.tsx'),
+        path.resolve(resolvedRoot, 'src', 'main.tsx'),
+      ];
+
+  for (const extraFile of [...distFingerprints, ...devOnlyFingerprints]) {
+    if (fs.existsSync(extraFile)) {
+      candidatePaths.push(extraFile);
     }
   }
 
@@ -76,7 +82,44 @@ export function getTvBuildSignature(rootDir: string): string {
     }
   }
 
-  cachedSignature = hash.digest('hex').slice(0, 12);
-  cachedAt = now;
-  return cachedSignature;
+  return hash.digest('hex').slice(0, 12);
+}
+
+/**
+ * Computes a short, deterministic fingerprint from the TV receiver HTML/assets
+ * and app release version so Samsung Tizen & Smart TV browsers automatically
+ * bust caches whenever any TV asset or server release changes.
+ *
+ * In production (`NODE_ENV === 'production'`), assets are immutable per container
+ * deploy so the signature is computed once and memoized in memory without
+ * repeating `fs.statSync` / `fs.readdirSync` on incoming requests.
+ */
+export function getTvBuildSignature(rootDir: string): string {
+  const resolvedRoot = path.resolve(rootDir);
+  const isProd = isProductionRuntime();
+
+  if (isProd) {
+    const memoized = prodSignatureByRoot.get(resolvedRoot);
+    if (memoized) {
+      return memoized;
+    }
+    const sig = computeTvBuildSignature(resolvedRoot, true);
+    prodSignatureByRoot.set(resolvedRoot, sig);
+    return sig;
+  }
+
+  const now = Date.now();
+  const cached = devSignatureByRoot.get(resolvedRoot);
+  if (cached && now - cached.computedAt < DEV_CACHE_TTL_MS) {
+    return cached.sig;
+  }
+
+  const sig = computeTvBuildSignature(resolvedRoot, false);
+  devSignatureByRoot.set(resolvedRoot, { sig, computedAt: now });
+  return sig;
+}
+
+export function resetTvBuildSignatureCache(): void {
+  prodSignatureByRoot.clear();
+  devSignatureByRoot.clear();
 }

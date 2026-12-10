@@ -516,6 +516,17 @@ app.get('/music-manifest.webmanifest', (_req, res) => {
 let cachedTvHtmlSig = '';
 let cachedTvHtmlBody = '';
 
+function hasNonEmptyVersionParam(req: express.Request): boolean {
+  const raw = req.query.v;
+  if (typeof raw === 'string') {
+    return raw.trim().length > 0;
+  }
+  if (Array.isArray(raw) && typeof raw[0] === 'string') {
+    return raw[0].trim().length > 0;
+  }
+  return false;
+}
+
 function sendSmartTvReceiverHtml(res: express.Response) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.setHeader('Pragma', 'no-cache');
@@ -535,8 +546,14 @@ function sendSmartTvReceiverHtml(res: express.Response) {
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw
         .replace('<head>', `<head>\n    ${buildMetaTag}`)
-        .replace(/((?:href|src)=["'])(\/tv\/[^"'?]+\.(?:css|js))(["'])/gi, `$1$2?v=${sig}$3`)
-        .replace(/((?:href|src)=["'])(\/vendor\/[^"'?]+\.js)(["'])/gi, `$1$2?v=${sig}$3`);
+        .replace(
+          /((?:href|src)=["'])(\/tv\/[^"'?]+\.(?:css|js))(?:\?[^"']*)?(["'])/gi,
+          `$1$2?v=${sig}$3`
+        )
+        .replace(
+          /((?:href|src)=["'])(\/vendor\/[^"'?]+\.js)(?:\?[^"']*)?(["'])/gi,
+          `$1$2?v=${sig}$3`
+        );
       cachedTvHtmlSig = sig;
     }
     res.status(200).type('html').send(cachedTvHtmlBody);
@@ -545,7 +562,31 @@ function sendSmartTvReceiverHtml(res: express.Response) {
   }
 }
 
-app.use(['/tv', '/tvlg', '/lgtv'], (_req, res, next) => {
+app.use('/tv', (req, res, next) => {
+  if (/\.(?:js|css)$/i.test(req.path)) {
+    if (hasNonEmptyVersionParam(req)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    }
+    next();
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Surrogate-Control', 'no-store');
+  next();
+});
+
+app.use('/vendor', (req, res, next) => {
+  if (/\.js$/i.test(req.path) && hasNonEmptyVersionParam(req)) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  }
+  next();
+});
+
+app.use(['/tvlg', '/lgtv'], (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
@@ -808,21 +849,21 @@ async function startServer() {
                   ...getPermanent247SportsMatches(),
                   ...getCachedSportsMatches(),
                 ],
-                2 * 60 * 1000,
-                1_500
+                5 * 60 * 1000,
+                18_000
               );
-            }, 3000).unref?.();
+            }, 4_500).unref?.();
             topTdtWarmupTimer = setTimeout(() => {
               void prewarmTopTdtLiveChannels().catch((err) =>
                 logger.warn({ err }, 'prewarm_top_tdt_failed')
               );
-            }, 3500);
+            }, 6_000);
             topTdtWarmupTimer.unref?.();
             topTdtWarmupInterval = setInterval(() => {
               void prewarmTopTdtLiveChannels().catch((err) =>
                 logger.warn({ err }, 'prewarm_top_tdt_interval_failed')
               );
-            }, 3 * 60 * 1000);
+            }, 4 * 60 * 1000);
             topTdtWarmupInterval.unref?.();
             startCatalogRefreshScheduler(15 * 60 * 1000);
           } catch (err) {

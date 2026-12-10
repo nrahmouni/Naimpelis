@@ -1,5 +1,19 @@
 import type { CineStudioProject } from '../../shared/cineStudioTypes.ts';
 import { pgExec, pgQuery } from './postgresClient.ts';
+import { redisDel, redisGetJson, redisSetJson } from './redisClient.ts';
+
+export interface UsersStatsSummary {
+  totalUsers: number;
+  googleLinkedUsers: number;
+  adminUsers: number;
+  activeLast24h: number;
+}
+
+const USERS_STATS_REDIS_KEY = 'stats:users:v1';
+const USERS_STATS_REDIS_TTL_SEC = 30;
+const USERS_STATS_MEM_TTL_MS = 15_000;
+let cachedUsersStats: { value: UsersStatsSummary; ts: number } | null = null;
+let inFlightUsersStats: Promise<UsersStatsSummary | null> | null = null;
 
 export interface PgUserRow {
   uid: string;
@@ -79,7 +93,7 @@ export interface PersistedStreamInterruption {
 }
 
 export async function upsertUserInPostgres(user: UpsertPgUserInput): Promise<boolean> {
-  return pgExec(
+  const ok = await pgExec(
     `INSERT INTO app_users (
       uid, email, display_name, avatar, avatar_url, color, role,
       auth_provider, google_sub, email_verified, password_salt, password_hash,
@@ -124,6 +138,11 @@ export async function upsertUserInPostgres(user: UpsertPgUserInput): Promise<boo
     ],
     'user_upsert'
   );
+  if (ok) {
+    cachedUsersStats = null;
+    void redisDel(USERS_STATS_REDIS_KEY).catch(() => {});
+  }
+  return ok;
 }
 
 export async function loadAllUsersFromPostgres(limit = 500): Promise<PgUserRow[] | null> {
@@ -135,36 +154,61 @@ export async function loadAllUsersFromPostgres(limit = 500): Promise<PgUserRow[]
   return res ? res.rows : null;
 }
 
-export async function getUsersStatsFromPostgres(): Promise<{
-  totalUsers: number;
-  googleLinkedUsers: number;
-  adminUsers: number;
-  activeLast24h: number;
-} | null> {
-  const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
-  const res = await pgQuery<{
-    total_users: string;
-    google_linked: string;
-    admin_users: string;
-    active_24h: string;
-  }>(
-    `SELECT
-      COUNT(*)::text AS total_users,
-      COUNT(*) FILTER (WHERE google_sub IS NOT NULL OR auth_provider IN ('google', 'hybrid'))::text AS google_linked,
-      COUNT(*) FILTER (WHERE role = 'admin')::text AS admin_users,
-      COUNT(*) FILTER (WHERE COALESCE(last_login_at, updated_at) >= $1)::text AS active_24h
-     FROM app_users`,
-    [cutoff24h],
-    'users_stats'
-  );
-  if (!res || !res.rows[0]) return null;
-  const r = res.rows[0];
-  return {
-    totalUsers: Number(r.total_users) || 0,
-    googleLinkedUsers: Number(r.google_linked) || 0,
-    adminUsers: Number(r.admin_users) || 0,
-    activeLast24h: Number(r.active_24h) || 0,
+export async function getUsersStatsFromPostgres(): Promise<UsersStatsSummary | null> {
+  const now = Date.now();
+  if (cachedUsersStats && now - cachedUsersStats.ts < USERS_STATS_MEM_TTL_MS) {
+    return cachedUsersStats.value;
+  }
+  if (inFlightUsersStats) {
+    return inFlightUsersStats;
+  }
+
+  const runFetch = async (): Promise<UsersStatsSummary | null> => {
+    const fromRedis = await redisGetJson<UsersStatsSummary>(USERS_STATS_REDIS_KEY).catch(() => null);
+    if (
+      fromRedis &&
+      typeof fromRedis.totalUsers === 'number' &&
+      typeof fromRedis.adminUsers === 'number'
+    ) {
+      cachedUsersStats = { value: fromRedis, ts: Date.now() };
+      return fromRedis;
+    }
+
+    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+    const res = await pgQuery<{
+      total_users: string;
+      google_linked: string;
+      admin_users: string;
+      active_24h: string;
+    }>(
+      `SELECT
+        COUNT(*)::text AS total_users,
+        COUNT(*) FILTER (WHERE google_sub IS NOT NULL OR auth_provider IN ('google', 'hybrid'))::text AS google_linked,
+        COUNT(*) FILTER (WHERE role = 'admin')::text AS admin_users,
+        COUNT(*) FILTER (WHERE COALESCE(last_login_at, updated_at) >= $1)::text AS active_24h
+       FROM app_users`,
+      [cutoff24h],
+      'users_stats'
+    );
+    if (!res || !res.rows[0]) {
+      return cachedUsersStats ? cachedUsersStats.value : null;
+    }
+    const r = res.rows[0];
+    const summary: UsersStatsSummary = {
+      totalUsers: Number(r.total_users) || 0,
+      googleLinkedUsers: Number(r.google_linked) || 0,
+      adminUsers: Number(r.admin_users) || 0,
+      activeLast24h: Number(r.active_24h) || 0,
+    };
+    cachedUsersStats = { value: summary, ts: Date.now() };
+    void redisSetJson(USERS_STATS_REDIS_KEY, summary, USERS_STATS_REDIS_TTL_SEC).catch(() => {});
+    return summary;
   };
+
+  inFlightUsersStats = runFetch().finally(() => {
+    inFlightUsersStats = null;
+  });
+  return inFlightUsersStats;
 }
 
 export async function loadUserSyncFromPostgres<T>(uid: string): Promise<T | null> {

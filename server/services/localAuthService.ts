@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { ENV } from '../config/env.ts';
-import { onPostgresReady } from '../db/postgresClient.ts';
+import { isPostgresReady, onPostgresReady } from '../db/postgresClient.ts';
 import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
 import {
   loadAllUsersFromPostgres,
@@ -280,6 +280,35 @@ export function verifyPasswordScrypt(password: string, salt: string, expectedHas
   return crypto.timingSafeEqual(derived, expected);
 }
 
+export function hashPasswordScryptAsync(
+  password: string,
+  saltHex?: string
+): Promise<{ salt: string; hash: string }> {
+  const salt = saltHex || crypto.randomBytes(16).toString('hex');
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derivedKey) => {
+      if (err) return reject(err);
+      resolve({ salt, hash: derivedKey.toString('hex') });
+    });
+  });
+}
+
+export function verifyPasswordScryptAsync(
+  password: string,
+  salt: string,
+  expectedHash: string
+): Promise<boolean> {
+  if (!password || !salt || !expectedHash) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    crypto.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derived) => {
+      if (err) return resolve(false);
+      const expected = Buffer.from(expectedHash, 'hex');
+      if (derived.length !== expected.length) return resolve(false);
+      resolve(crypto.timingSafeEqual(derived, expected));
+    });
+  });
+}
+
 function timingSafeCompareText(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
@@ -411,6 +440,11 @@ async function persistUsersMapToDisk(map: Map<string, StoredLocalUser>): Promise
 
 async function persistUserMutation(map: Map<string, StoredLocalUser>, user: StoredLocalUser): Promise<void> {
   map.set(user.uid, user);
+  if (isPostgresReady()) {
+    await persistSingleUserToPostgresAndRedis(user);
+    void persistUsersMapToDisk(map).catch(() => {});
+    return;
+  }
   await Promise.all([
     persistUsersMapToDisk(map),
     persistSingleUserToPostgresAndRedis(user),
@@ -457,8 +491,8 @@ export async function ensureInitialAdminUser(): Promise<void> {
       existing.role = 'admin';
       changed = true;
     }
-    if (!verifyPasswordScrypt(adminPassword, existing.passwordSalt, existing.passwordHash)) {
-      const hashed = hashPasswordScrypt(adminPassword);
+    if (!(await verifyPasswordScryptAsync(adminPassword, existing.passwordSalt, existing.passwordHash))) {
+      const hashed = await hashPasswordScryptAsync(adminPassword);
       existing.passwordSalt = hashed.salt;
       existing.passwordHash = hashed.hash;
       changed = true;
@@ -473,7 +507,7 @@ export async function ensureInitialAdminUser(): Promise<void> {
     return;
   }
 
-  const hashed = hashPasswordScrypt(adminPassword);
+  const hashed = await hashPasswordScryptAsync(adminPassword);
   const adminUser: StoredLocalUser = {
     uid: `usr_admin_${crypto.randomBytes(6).toString('hex')}`,
     email: adminEmail,
@@ -531,7 +565,7 @@ export async function registerLocalUser(params: {
       : '#9146FF';
 
   const now = Date.now();
-  const { salt, hash } = hashPasswordScrypt(password);
+  const { salt, hash } = await hashPasswordScryptAsync(password);
   const isConfiguredAdminEmail = Boolean(ENV.adminEmail && email === ENV.adminEmail);
   const newUser: StoredLocalUser = {
     uid: `usr_${crypto.randomBytes(10).toString('hex')}`,
@@ -571,7 +605,7 @@ export async function authenticateLocalUser(params: {
 
   const map = loadUsersSync();
   const user = findUserByEmail(email);
-  if (!user || !verifyPasswordScrypt(password, user.passwordSalt, user.passwordHash)) {
+  if (!user || !(await verifyPasswordScryptAsync(password, user.passwordSalt, user.passwordHash))) {
     return { ok: false, status: 401, error: 'Correo o contraseña incorrectos.' };
   }
 
@@ -615,7 +649,7 @@ export async function upsertGoogleUser(profile: VerifiedGoogleProfile): Promise<
   }
 
   const randomSecret = crypto.randomBytes(32).toString('hex');
-  const { salt, hash } = hashPasswordScrypt(randomSecret);
+  const { salt, hash } = await hashPasswordScryptAsync(randomSecret);
   const newUser: StoredLocalUser = {
     uid: `usr_g_${crypto.randomBytes(10).toString('hex')}`,
     email,

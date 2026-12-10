@@ -70,6 +70,14 @@ import {
 } from '../services/providers/xtreamMultiProviderService.ts';
 import { getOrGenerateMatchStats } from '../services/matchStatsService.ts';
 import { fetchFutbolVivoCatalog } from '../services/futbolVivoService.ts';
+import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
+
+interface CachedFootballBoardEnvelope {
+  dateKey: string;
+  matches: unknown[];
+  ts: number;
+  warmCount: number;
+}
 
 const championsHubCache = new Map<string, { payload: any; ts: number }>();
 
@@ -269,6 +277,28 @@ export async function getFootballBoardMatches(opts?: {
     if (ageMs < staleWindowMs && cachedEntry.matches.length > 0) {
       void triggerSingleFlightFetch().catch(() => undefined);
       return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
+    }
+  }
+
+  if (!opts?.forceRefresh && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
+    const redisBoard = await redisGetJson<CachedFootballBoardEnvelope>(
+      `sports:football-board:${flightKey}`
+    ).catch(() => null);
+    if (
+      redisBoard &&
+      redisBoard.dateKey === dateKey &&
+      Array.isArray(redisBoard.matches) &&
+      redisBoard.matches.length > 0
+    ) {
+      footballBoardByTzDateCache.set(flightKey, redisBoard as typeof cachedEntry extends undefined ? never : NonNullable<typeof cachedEntry>);
+      if (Date.now() - redisBoard.ts >= cacheTtlMs) {
+        void triggerSingleFlightFetch().catch(() => undefined);
+      }
+      return {
+        dateKey,
+        timeZone: safeTz,
+        matches: localizeAndPrioritizeBoard(redisBoard.matches),
+      };
     }
   }
 
@@ -999,6 +1029,11 @@ async function fetchAndCacheFootballBoard(opts: {
     const warmCountNow = getAllWarmProviderCatalogs().filter((c) => c.liveStreams.length > 0).length;
     const boardEntry = { dateKey, matches: cleanItems, ts: Date.now(), warmCount: warmCountNow };
     footballBoardByTzDateCache.set(`${dateKey}:${timeZone}`, boardEntry);
+    if (!process.env.VITEST && process.env.NODE_ENV !== 'test' && cleanItems.length > 0) {
+      void redisSetJson(`sports:football-board:${dateKey}:${timeZone}`, boardEntry, 180).catch(
+        () => {}
+      );
+    }
     if (footballBoardByTzDateCache.size > 24) {
       const oldestKey = footballBoardByTzDateCache.keys().next().value;
       if (oldestKey) footballBoardByTzDateCache.delete(oldestKey);
@@ -1036,8 +1071,9 @@ export function registerSportsRoutes(app: Express): void {
   registerChiringuitoRoutes(app);
   startFootballGoalPushWatcher(() => cachedFootballBoard?.matches || [], 60_000);
   channelHealthMonitor.onHealthChange(() => {
+    // Do NOT clear footballBoardByTzDateCache: getFootballBoardMatches dynamically calls
+    // localizeAndPrioritizeBoard() -> orderBoardChannels() on every read using live track health.
     championsHubCache.clear();
-    footballBoardByTzDateCache.clear();
   });
 
   app.get('/api/catalog/sports', async (_req, res) => {

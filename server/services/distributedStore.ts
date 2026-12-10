@@ -75,15 +75,54 @@ function kvRelPath(key: string): string {
   return `kv/${safeFileKey(key)}.json`;
 }
 
+const EPHEMERAL_REDIS_ONLY_PREFIXES = [
+  'channel-health:',
+  'qoe:',
+  'extract:',
+  'tvpair:',
+  'tvtoken:',
+  'catalog:',
+  'sports:',
+] as const;
+
+const MAX_PG_KV_BYTES = 160_000;
+const inFlightPgKvUpserts = new Map<string, Promise<boolean>>();
+
+function isEphemeralCacheKey(key: string): boolean {
+  return EPHEMERAL_REDIS_ONLY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+function estimateSerializedBytes(value: unknown): number {
+  try {
+    return Buffer.byteLength(JSON.stringify(value), 'utf8');
+  } catch {
+    return MAX_PG_KV_BYTES + 1;
+  }
+}
+
 export async function saveDistributedKey(
   key: string,
   value: unknown,
   ttlSeconds = 86400
 ): Promise<void> {
+  const redisReady = isRedisReady();
   await redisSetJson(`kv:${key}`, value, ttlSeconds).catch(() => {});
 
-  if (isPostgresReady()) {
-    await upsertAppKvInPostgres(key, value, ttlSeconds).catch(() => {});
+  const shouldPersistInPostgres =
+    isPostgresReady() &&
+    !(redisReady && isEphemeralCacheKey(key)) &&
+    estimateSerializedBytes(value) <= MAX_PG_KV_BYTES;
+
+  if (shouldPersistInPostgres) {
+    if (!inFlightPgKvUpserts.has(key)) {
+      const writePromise = upsertAppKvInPostgres(key, value, ttlSeconds)
+        .catch(() => false)
+        .finally(() => {
+          inFlightPgKvUpserts.delete(key);
+        });
+      inFlightPgKvUpserts.set(key, writePromise);
+      await writePromise;
+    }
   }
 
   if (isUpstashRestEnabled()) {
@@ -103,7 +142,8 @@ export async function loadDistributedKey<T = unknown>(key: string): Promise<T | 
   const cached = await redisGetJson<T>(`kv:${key}`).catch(() => null);
   if (cached !== null) return cached;
 
-  if (isPostgresReady()) {
+  const skipPgLookup = isRedisReady() && isEphemeralCacheKey(key);
+  if (isPostgresReady() && !skipPgLookup) {
     const pgVal = await loadAppKvFromPostgres<T>(key).catch(() => null);
     if (pgVal !== null) {
       void redisSetJson(`kv:${key}`, pgVal, 600).catch(() => {});

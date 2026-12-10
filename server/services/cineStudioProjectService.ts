@@ -70,6 +70,7 @@ import {
 
 import { onPostgresReady } from '../db/postgresClient.ts';
 import {
+  isRedisReady,
   redisAcquireLock,
   redisExtendLock,
   redisReleaseLock,
@@ -165,6 +166,11 @@ async function persistProjectToDisk(project: CineStudioProject): Promise<void> {
   }
 }
 
+function resolveEffectiveCineLockBackend(): 'redis' | 'memory' {
+  if (activeRenderCount > 0) return lastRenderLockBackend;
+  return isRedisReady() ? 'redis' : 'memory';
+}
+
 async function publishCineRenderQueueState(): Promise<void> {
   if (process.env.VITEST) return;
   await redisSetJson(
@@ -173,7 +179,7 @@ async function publishCineRenderQueueState(): Promise<void> {
       activeRenders: activeRenderCount,
       queuedProjectIds: pendingRenderQueue.map((item) => item.projectId),
       maxConcurrentRenders: ENV.cineMaxConcurrentRenders,
-      lockBackend: lastRenderLockBackend,
+      lockBackend: resolveEffectiveCineLockBackend(),
       updatedAt: Date.now(),
     },
     180
@@ -208,7 +214,7 @@ export function getCineStudioRuntimeSummary(): {
     completed,
     failed,
     maxConcurrentRenders: ENV.cineMaxConcurrentRenders,
-    lockBackend: lastRenderLockBackend,
+    lockBackend: resolveEffectiveCineLockBackend(),
   };
 }
 

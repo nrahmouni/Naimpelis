@@ -73,7 +73,40 @@ export function isRenderedFrameGreenOrCorrupt(
   }
 }
 
-export function scoreBackupSatelliteTrack(track: StreamTrack): number {
+export function extractLiveProviderGroup(sourceUrl: string): string {
+  const raw = String(sourceUrl || '').trim().toLowerCase();
+  if (!raw) return '';
+  const providerMatch = raw.match(/\/api\/providers\/live\/([^/?#]+)/);
+  if (providerMatch?.[1]) {
+    return `provider:${providerMatch[1]}`;
+  }
+  if (/\/api\/belix\/stream\//.test(raw)) {
+    return 'provider:belix';
+  }
+  if (/\/api\/iptv\/live\//.test(raw)) {
+    return 'provider:iptv';
+  }
+  if (/\/api\/dvb-live\//.test(raw)) {
+    return 'provider:dvb-headend';
+  }
+  if (/\/api\/futbolvivo\/live\//.test(raw)) {
+    return 'provider:futbolvivo';
+  }
+  try {
+    const parsed = new URL(raw.startsWith('http') ? raw : `https://local.invalid${raw}`);
+    if (parsed.hostname && parsed.hostname !== 'local.invalid') {
+      return `host:${parsed.hostname}`;
+    }
+  } catch {
+    // ignore malformed URLs
+  }
+  return '';
+}
+
+export function scoreBackupSatelliteTrack(
+  track: StreamTrack,
+  failedProviderGroups?: ReadonlySet<string>
+): number {
   const url = String(track.sourceUrl || '').toLowerCase();
   const label = String(track.label || '').toLowerCase();
   const quality = String(track.quality || '').toLowerCase();
@@ -81,11 +114,38 @@ export function scoreBackupSatelliteTrack(track: StreamTrack): number {
   const isHevcOr4k = /\b(?:4k|uhd|2160|hevc|h\.?265|x265|raw)\b/i.test(hay);
   let score = 0;
 
-  if (/\bdazn\b/.test(label)) score += 45;
-  if (/\/api\/providers\/live\/(?:ultra-vip|vod-4k|shark-pro|octopus-tv)\//.test(url)) {
+  // Real-time server health status takes top priority so failover never wastes time on down tracks
+  const healthStatus = track.health?.status;
+  if (healthStatus === 'up') {
     score += 110;
+    const latency = track.health?.latencyMs;
+    if (typeof latency === 'number' && latency > 0) {
+      if (latency <= 900) score += 20;
+      else if (latency >= 2500) score -= 30;
+    }
+  } else if (healthStatus === 'degraded') {
+    score -= 35;
+  } else if (healthStatus === 'down') {
+    score -= 260;
+  }
+
+  // Prefer switching to a different upstream provider/host when the active provider just failed
+  if (failedProviderGroups && failedProviderGroups.size > 0) {
+    const group = extractLiveProviderGroup(track.sourceUrl);
+    if (group && failedProviderGroups.has(group)) {
+      score -= 140;
+    }
+  }
+
+  if (/\bdazn\b/.test(label)) score += 45;
+  if (/\/api\/providers\/live\/(?:vod-4k|shark-pro|octopus-tv)\//.test(url)) {
+    score += 95;
+  } else if (/\/api\/belix\/stream\//.test(url)) {
+    score += 75;
   } else if (/\/api\/providers\/live\/sult-vo\//.test(url)) {
-    score += 25;
+    score += 55;
+  } else if (/\/api\/providers\/live\/ultra-vip\//.test(url)) {
+    score -= 35;
   } else if (/^\/api\/(?:providers\/live|iptv\/live)\//.test(url)) {
     score += 55;
   }
@@ -106,10 +166,15 @@ export function scoreBackupSatelliteTrack(track: StreamTrack): number {
 export function pickBestCleanSatelliteTrackIndex(
   tracks: StreamTrack[],
   currentIndex: number,
-  failedUrls: Set<string>
+  failedUrls: Set<string>,
+  failedProviderGroups?: ReadonlySet<string>
 ): number {
   const candidates = tracks
-    .map((track, idx) => ({ track, idx, score: scoreBackupSatelliteTrack(track) }))
+    .map((track, idx) => ({
+      track,
+      idx,
+      score: scoreBackupSatelliteTrack(track, failedProviderGroups),
+    }))
     .filter(({ track, idx }) => {
       if (idx === currentIndex) return false;
       if (!track.sourceUrl) return false;

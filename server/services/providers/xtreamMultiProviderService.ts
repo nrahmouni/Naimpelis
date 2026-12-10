@@ -3826,7 +3826,8 @@ export async function resolveProviderLiveManifest(
 
       // Only run FFmpeg DVB relay BEFORE .m3u8 when explicitly requested via ?transcode=1 / ?aac=1
       if (forceTranscode && allowDvbTranscode && !isTestEnv) {
-        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
+        const dvbBudgetMs = Math.max(3_500, resolveDeadline - Date.now() - 400);
+        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, dvbBudgetMs).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
           if (tsManifest) {
@@ -3886,9 +3887,10 @@ export async function resolveProviderLiveManifest(
           allowDvbTranscode &&
           !isTestEnv &&
           !isMasterManifest &&
-          Date.now() <= resolveDeadline - 2_500
+          Date.now() <= resolveDeadline - 3_500
         ) {
-          const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
+          const dvbBudgetMs = Math.max(3_500, resolveDeadline - Date.now() - 400);
+          const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, dvbBudgetMs).catch(() => null);
           if (dvbM3u8Path) {
             const cleanM3u8Manifest = readLiveDvbPlaylistForIptv(dvbM3u8Path, originPrefix);
             if (cleanM3u8Manifest) {
@@ -3970,9 +3972,10 @@ export async function resolveProviderLiveManifest(
         !isTestEnv &&
         !sawGlobalProvider512 &&
         lastFailureReason !== 'timeout' &&
-        Date.now() <= resolveDeadline - 2_000
+        Date.now() <= resolveDeadline - 3_500
       ) {
-        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
+        const dvbBudgetMs = Math.max(3_500, resolveDeadline - Date.now() - 400);
+        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, dvbBudgetMs).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
           if (tsManifest) {
@@ -4004,7 +4007,9 @@ export async function resolveProviderLiveManifest(
     }
     if (!isTestEnv) {
       const elapsedMs = Math.max(1, Date.now() - startedAt);
-      if (!sawConfirmedOfflineStatus) {
+      // Only live viewer requests or global account-wide 512/451/458 rejects should trip the live provider circuit.
+      // Background health probes must not quarantine a provider for active viewers.
+      if (!sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
         recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
       }
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);

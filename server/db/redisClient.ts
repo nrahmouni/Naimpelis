@@ -70,7 +70,7 @@ interface MemoryCounterEntry {
 type ReadyListener = () => void | Promise<void>;
 
 const MAX_MEMORY_CACHE_ENTRIES = 600;
-const MAX_REDIS_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_REDIS_JSON_BYTES = Math.round(1.5 * 1024 * 1024);
 const INFO_REFRESH_MIN_MS = 10_000;
 
 const LUA_RELEASE_LOCK = `
@@ -140,13 +140,13 @@ export function resolveRedisConfig(
     envSource.REDIS_CONNECT_TIMEOUT_MS,
     ENV.redisConnectTimeoutMs,
     800,
-    12_000
+    15_000
   );
   const commandTimeoutMs = clampInt(
     envSource.REDIS_COMMAND_TIMEOUT_MS,
     ENV.redisCommandTimeoutMs,
-    400,
-    8_000
+    500,
+    12_000
   );
 
   const buildBaseOptions = (params: {
@@ -165,10 +165,11 @@ export function resolveRedisConfig(
     ...(params.tls ? { tls: {} } : {}),
     lazyConnect: true,
     enableOfflineQueue: false,
-    maxRetriesPerRequest: 1,
+    enableAutoPipelining: true,
+    maxRetriesPerRequest: 2,
     connectTimeout: connectTimeoutMs,
     commandTimeout: commandTimeoutMs,
-    keepAlive: 15_000,
+    keepAlive: 10_000,
     retryStrategy(times: number): number | null {
       if (closing || process.env.VITEST || process.env.NODE_ENV === 'test') return null;
       reconnectAttempts = times;
@@ -352,6 +353,7 @@ export async function pingRedisAndRefreshInfo(force = false): Promise<number | n
   try {
     await client.ping();
     lastLatencyMs = Date.now() - t0;
+    lastError = null;
     const infoRaw = await client.info('memory').catch(() => '');
     const memMatch = infoRaw.match(/used_memory:(\d+)/);
     if (memMatch) {
@@ -492,6 +494,7 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
     try {
       const raw = await client.get(fullKey);
       lastLatencyMs = Date.now() - t0;
+      lastError = null;
       if (raw !== null) {
         return JSON.parse(raw) as T;
       }
@@ -543,6 +546,7 @@ export async function redisSetJson(
     try {
       await client.set(fullKey, raw, 'EX', safeTtlSec);
       lastLatencyMs = Date.now() - t0;
+      lastError = null;
       return true;
     } catch (err) {
       failedCommands += 1;
@@ -570,6 +574,7 @@ export async function redisDel(key: string): Promise<void> {
   totalCommands += 1;
   try {
     await client.del(fullKey);
+    lastError = null;
   } catch (err) {
     failedCommands += 1;
     lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
@@ -603,6 +608,7 @@ export async function redisRpushTrim(
       pipe.expire(fullKey, safeTtlSec);
       await pipe.exec();
       lastLatencyMs = Date.now() - t0;
+      lastError = null;
       return true;
     } catch (err) {
       failedCommands += 1;
@@ -631,6 +637,7 @@ export async function redisLrangeJson<T>(key: string, start = -40, stop = -1): P
     try {
       const rawItems = await client.lrange(fullKey, start, stop);
       lastLatencyMs = Date.now() - t0;
+      lastError = null;
       const parsed: T[] = [];
       for (const item of rawItems) {
         try {
@@ -685,6 +692,7 @@ export async function redisAcquireLock(
     try {
       const res = await client.set(fullKey, token, 'PX', safeTtlMs, 'NX');
       lastLatencyMs = Date.now() - t0;
+      lastError = null;
       return { key: fullKey, token, acquired: res === 'OK', backend: 'redis' };
     } catch (err) {
       failedCommands += 1;
@@ -715,6 +723,7 @@ export async function redisExtendLock(
     totalCommands += 1;
     try {
       const res = await client.eval(LUA_EXTEND_LOCK, 1, handle.key, handle.token, String(safeTtlMs));
+      lastError = null;
       return Number(res) === 1;
     } catch (err) {
       failedCommands += 1;
@@ -735,6 +744,7 @@ export async function redisReleaseLock(handle: DistributedLockHandle): Promise<b
     totalCommands += 1;
     try {
       const res = await client.eval(LUA_RELEASE_LOCK, 1, handle.key, handle.token);
+      lastError = null;
       return Number(res) === 1;
     } catch (err) {
       failedCommands += 1;
@@ -763,6 +773,7 @@ export async function redisIncrWindow(
         await client.pexpire(fullKey, safeWindowMs);
       }
       const pttl = await client.pttl(fullKey);
+      lastError = null;
       return {
         count,
         ttlMs: pttl > 0 ? pttl : safeWindowMs,

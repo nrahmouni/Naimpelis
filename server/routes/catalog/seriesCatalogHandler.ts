@@ -56,7 +56,16 @@ import {
   searchWarmProviderCatalog,
 } from '../../services/providers/xtreamMultiProviderService.ts';
 
+import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+
 const TMDB_API_KEY = ENV.tmdbApiKey;
+const SERIES_REDIS_TTL_SEC = 15 * 60;
+
+interface CachedSeriesPayload {
+  series: unknown[];
+  hasMore: boolean;
+  ts: number;
+}
 
 export const seriesCatalogCache = new LruTtlCache<string, { series: any[]; hasMore: boolean; ts: number }>(
   450,
@@ -247,9 +256,26 @@ export async function handleSeriesCatalogRequest(
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
     const cacheKey = `v9|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
+    const redisCacheKey = `catalog:series:${cacheKey}`;
+    const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+
     const cached = seriesCatalogCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
       return res.json({ success: true, series: cached.series, hasMore: cached.hasMore, page });
+    }
+
+    if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
+      const redisCached = await redisGetJson<CachedSeriesPayload>(redisCacheKey).catch(() => null);
+      if (redisCached && Array.isArray(redisCached.series) && redisCached.series.length > 0) {
+        const entry = {
+          series: redisCached.series,
+          hasMore: Boolean(redisCached.hasMore),
+          ts: redisCached.ts || Date.now(),
+        };
+        seriesCatalogCache.set(cacheKey, entry);
+        staleCache.set(cacheKey, entry);
+        return res.json({ success: true, series: entry.series, hasMore: entry.hasMore, page });
+      }
     }
 
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -429,34 +455,41 @@ export async function handleSeriesCatalogRequest(
       };
     };
 
-    const scrapeMovidySeriesFast = () => {
+    type MovidySeriesResult = Awaited<ReturnType<typeof scrapeMovidySeriesCatalog>>;
+    type GnulaSeriesResult = Awaited<ReturnType<typeof scrapeGnulaCatalog>>;
+
+    const scrapeMovidySeriesFast = (): Promise<MovidySeriesResult> => {
       if (!isSpanishCatalog || provCfg || isAnime) {
         return Promise.resolve({ series: [], hasMore: false });
       }
-      const p = scrapeMovidySeriesCatalog({ category, page, query }).catch(() => ({
-        series: [],
-        hasMore: false,
-      }));
+      const p = scrapeMovidySeriesCatalog({ category, page, query }).catch(
+        (): MovidySeriesResult => ({
+          series: [],
+          hasMore: false,
+        })
+      );
       return Promise.race([
         p,
-        new Promise<{ series: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 950 : 2200)
+        new Promise<MovidySeriesResult>((resolve) =>
+          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 800 : 1_150)
         ),
       ]);
     };
 
-    const scrapeGnulaSeriesFast = () => {
+    const scrapeGnulaSeriesFast = (): Promise<GnulaSeriesResult> => {
       if (!isSpanishCatalog || provCfg || isAnime) {
-        return Promise.resolve({ items: [] as any[], hasMore: false });
+        return Promise.resolve({ items: [], hasMore: false });
       }
-      const p = scrapeGnulaCatalog({ category, page, query, mediaType: 'tv' }).catch(() => ({
-        items: [],
-        hasMore: false,
-      }));
+      const p = scrapeGnulaCatalog({ category, page, query, mediaType: 'tv' }).catch(
+        (): GnulaSeriesResult => ({
+          items: [],
+          hasMore: false,
+        })
+      );
       return Promise.race([
         p,
-        new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 950 : 2400)
+        new Promise<GnulaSeriesResult>((resolve) =>
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 800 : 1_150)
         ),
       ]);
     };
@@ -788,6 +821,9 @@ export async function handleSeriesCatalogRequest(
       const entry = { series: combinedSeries, hasMore, ts: Date.now() };
       seriesCatalogCache.set(cacheKey, entry);
       staleCache.set(cacheKey, entry);
+      if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
+        void redisSetJson(redisCacheKey, entry, SERIES_REDIS_TTL_SEC).catch(() => {});
+      }
     }
     res.json({ success: true, series: combinedSeries, hasMore, page });
   } catch (err) {

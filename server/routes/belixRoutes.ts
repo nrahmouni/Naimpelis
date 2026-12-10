@@ -20,6 +20,7 @@ import {
   inspectXtreamServer,
   probeBelixUrl,
 } from '../services/belixService.ts';
+import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 
 function readCookieValue(req: Request, name: string): string {
   const raw = String(req.headers.cookie || '');
@@ -145,11 +146,26 @@ export function registerBelixRoutes(
       req.method === 'HEAD' ||
       req.query.probe === '1' ||
       req.headers['x-riffan-probe'] === '1';
+    const startedAt = Date.now();
     const manifest = await resolveBelixManifest(streamId, originPrefix, sessionKey, channelHint, {
       allowDvbTranscode: !isProbeReq,
+      maxBudgetMs: isProbeReq ? 4_200 : 8_800,
     });
+    const trackKey = `/api/belix/stream/${encodeURIComponent(streamId)}.m3u8`;
     if (!manifest) {
+      if (!isProbeReq) {
+        channelHealthMonitor.recordPlaybackFeedback(trackKey, {
+          failed: true,
+          startupMs: Math.max(1, Date.now() - startedAt),
+        });
+      }
       return res.status(424).send('Belix live stream unavailable');
+    }
+    if (!isProbeReq) {
+      channelHealthMonitor.recordPlaybackFeedback(trackKey, {
+        failed: false,
+        startupMs: Math.max(1, Date.now() - startedAt),
+      });
     }
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
     if (req.method === 'HEAD') return res.status(200).end();

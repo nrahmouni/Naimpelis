@@ -39,8 +39,20 @@ import {
   searchWarmProviderCatalog,
 } from '../../services/providers/xtreamMultiProviderService.ts';
 import { tvLangProbeCache } from './tvDetailsHandler.ts';
+import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
+const MOVIES_FRESH_TTL_MS = 5 * 60 * 1000;
+const MOVIES_STALE_TTL_MS = 60 * 60 * 1000;
+const MOVIES_REDIS_TTL_SEC = 15 * 60;
+
+interface CachedMoviesPayload {
+  movies: unknown[];
+  hasMore: boolean;
+  ts: number;
+}
+
+const inFlightMovieRefreshes = new Map<string, Promise<void>>();
 
 export async function handleMoviesCatalogRequest(req: express.Request, res: express.Response) {
   try {
@@ -52,8 +64,61 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
     const mergedCacheKey = `merged-es-v13|${provider}|${category}|${sort}|${page}|${query}`;
+    const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
+    const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+
     const cachedMerged = movieCatalogCache.get(mergedCacheKey);
-    if (cachedMerged && Date.now() - cachedMerged.ts < 5 * 60 * 1000) {
+    if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_FRESH_TTL_MS) {
+      return res.json({
+        success: true,
+        movies: cachedMerged.movies,
+        hasMore: cachedMerged.hasMore,
+        page,
+      });
+    }
+
+    if (!isTestEnv && !query && page <= 3) {
+      const redisCached = await redisGetJson<CachedMoviesPayload>(redisCacheKey).catch(() => null);
+      if (redisCached && Array.isArray(redisCached.movies) && redisCached.movies.length > 0) {
+        movieCatalogCache.set(mergedCacheKey, {
+          movies: redisCached.movies as typeof cachedMerged extends { movies: infer M } ? M : never[],
+          hasMore: Boolean(redisCached.hasMore),
+          ts: redisCached.ts || Date.now(),
+        });
+        return res.json({
+          success: true,
+          movies: redisCached.movies,
+          hasMore: Boolean(redisCached.hasMore),
+          page,
+        });
+      }
+    }
+
+    if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_STALE_TTL_MS && cachedMerged.movies.length > 0) {
+      if (!inFlightMovieRefreshes.has(mergedCacheKey)) {
+        const bgRefresh = fetchTmdbMovieCatalog({
+          lang: 'es-ES',
+          category,
+          sort,
+          page,
+          query,
+          provider,
+        })
+          .then((fresh) => {
+            if (fresh.movies.length > 0) {
+              const entry = { movies: fresh.movies, hasMore: fresh.hasMore, ts: Date.now() };
+              movieCatalogCache.set(mergedCacheKey, entry);
+              if (!isTestEnv && !query && page <= 3) {
+                void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {});
+              }
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            inFlightMovieRefreshes.delete(mergedCacheKey);
+          });
+        inFlightMovieRefreshes.set(mergedCacheKey, bgRefresh);
+      }
       return res.json({
         success: true,
         movies: cachedMerged.movies,
@@ -71,11 +136,15 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         query: '',
         provider,
       });
-      movieCatalogCache.set(mergedCacheKey, {
+      const entry = {
         movies: tmdbData.movies,
         hasMore: tmdbData.hasMore,
         ts: Date.now(),
-      });
+      };
+      movieCatalogCache.set(mergedCacheKey, entry);
+      if (!isTestEnv && page <= 3 && tmdbData.movies.length > 0) {
+        void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {});
+      }
       return res.json({
         success: true,
         movies: tmdbData.movies,
@@ -84,30 +153,37 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       });
     }
 
-    const scrapeGnulaMoviesFast = () => {
+    type GnulaCatalogResult = Awaited<ReturnType<typeof scrapeGnulaCatalog>>;
+    type MovidyMovieResult = Awaited<ReturnType<typeof scrapeMovidyCatalog>>;
+
+    const scrapeGnulaMoviesFast = (): Promise<GnulaCatalogResult> => {
       if (STREAMING_PROVIDER_MAP[provider]) {
-        return Promise.resolve({ items: [] as any[], hasMore: false });
+        return Promise.resolve({ items: [], hasMore: false });
       }
       return Promise.race([
-        scrapeGnulaCatalog({ category, page, query, mediaType: 'movie' }).catch(() => ({
-          items: [],
-          hasMore: false,
-        })),
-        new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 950 : 2800)
+        scrapeGnulaCatalog({ category, page, query, mediaType: 'movie' }).catch(
+          (): GnulaCatalogResult => ({
+            items: [],
+            hasMore: false,
+          })
+        ),
+        new Promise<GnulaCatalogResult>((resolve) =>
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 800 : 1_150)
         ),
       ]);
     };
 
     const searchQueryForScrapers = query ? correctCommonSearchTypos(query) || query : '';
-    const scrapeMovidyMoviesFast = () =>
+    const scrapeMovidyMoviesFast = (): Promise<MovidyMovieResult> =>
       Promise.race([
-        scrapeMovidyCatalog({ category, page, query: searchQueryForScrapers }).catch(() => ({
-          movies: [] as any[],
-          hasMore: false,
-        })),
-        new Promise<{ movies: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ movies: [], hasMore: false }), query ? 950 : 2400)
+        scrapeMovidyCatalog({ category, page, query: searchQueryForScrapers }).catch(
+          (): MovidyMovieResult => ({
+            movies: [],
+            hasMore: false,
+          })
+        ),
+        new Promise<MovidyMovieResult>((resolve) =>
+          setTimeout(() => resolve({ movies: [], hasMore: false }), query ? 800 : 1_150)
         ),
       ]);
 
@@ -360,11 +436,15 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     }
 
     const hasMore = Boolean(movidyData.hasMore || gnulaData.hasMore || tmdbData.hasMore);
-    movieCatalogCache.set(mergedCacheKey, {
+    const entry = {
       movies: combinedMovies,
       hasMore,
       ts: Date.now(),
-    });
+    };
+    movieCatalogCache.set(mergedCacheKey, entry);
+    if (!isTestEnv && !query && page <= 3 && combinedMovies.length > 0) {
+      void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {});
+    }
 
     res.json({ success: true, movies: combinedMovies, hasMore, page });
   } catch (err) {

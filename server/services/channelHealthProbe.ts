@@ -257,9 +257,21 @@ export async function probeChannelTrack(
       };
     }
     const belixReady = options?.belixConnected ?? isAnyBelixConnected();
-    return belixReady
-      ? { status: 'up', latencyMs: 650, checkedAt: now, failCount: 0 }
-      : { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
+    if (!belixReady) {
+      return { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
+    }
+    if (
+      options?.previous &&
+      (options.previous.status === 'down' || options.previous.status === 'degraded') &&
+      (options.previous.qoeFailures || 0) > 0 &&
+      now - (options.previous.checkedAt || 0) < 5 * 60_000
+    ) {
+      return {
+        ...options.previous,
+        checkedAt: now,
+      };
+    }
+    return { status: 'up', latencyMs: options?.previous?.latencyMs ?? 650, checkedAt: now, failCount: 0 };
   }
 
   const fvMatch = cleanUrl.match(/^\/api\/futbolvivo\/live\/([a-zA-Z0-9_-]{8,64})(?:\.m3u8)?/i);
@@ -810,13 +822,26 @@ export async function probeChannelTrack(
             }
             if (segUrl) {
               const segStepTimeout = Math.max(400, Math.min(1_600, remainingMs()));
-              const segRes = await fetchFn(segUrl, {
+              let segRes = await fetchFn(segUrl, {
                 method: 'GET',
                 headers: { ...headers, Range: 'bytes=0-4095' },
                 signal: AbortSignal.timeout(segStepTimeout),
               });
-              const segStatus = segRes.status;
+              let segStatus = segRes.status;
               await segRes.body?.cancel?.().catch(() => {});
+              if (segStatus === 403 && remainingMs() >= 450) {
+                const retryTimeout = Math.max(350, Math.min(1_200, remainingMs()));
+                segRes = await fetchFn(segUrl, {
+                  method: 'GET',
+                  headers: {
+                    'User-Agent': headers['User-Agent'] || 'VLC/3.0.20 LibVLC/3.0.20',
+                    Accept: '*/*',
+                  },
+                  signal: AbortSignal.timeout(retryTimeout),
+                });
+                segStatus = segRes.status;
+                await segRes.body?.cancel?.().catch(() => {});
+              }
               if (!segRes.ok && segStatus !== 416) {
                 return {
                   status: 'down',

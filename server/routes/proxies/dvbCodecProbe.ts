@@ -491,7 +491,7 @@ export function buildDvbLiveFfmpegArgs(options: {
     }
     if (isUhd4kStream) {
       vfParts.push('scale=1920:1080:flags=bilinear');
-    } else if (isFastProfile) {
+    } else if (isFastProfile || isXtreamLive) {
       vfParts.push("scale='min(1280,iw)':-2");
     } else {
       vfParts.push("scale='min(1920,iw)':-2");
@@ -542,7 +542,7 @@ export function buildDvbLiveFfmpegArgs(options: {
 
   ffArgs.push(
     ...(isPipeInput
-      ? [...(isXtreamLive ? ['-re'] : []), '-f', 'mpegts']
+      ? ['-f', 'mpegts']
       : [
           ...(isXtreamLive
             ? []
@@ -552,9 +552,9 @@ export function buildDvbLiveFfmpegArgs(options: {
           ...(/\.m3u8(\?|$)/i.test(cleanUpstream) ? ['-live_start_index', '-3'] : []),
         ]),
     '-analyzeduration',
-    '1200000',
+    isPipeInput ? '500000' : '1200000',
     '-probesize',
-    '1500000',
+    isPipeInput ? '524288' : '1500000',
     '-fflags',
     '+genpts+discardcorrupt',
     '-err_detect',
@@ -599,6 +599,7 @@ export async function openSingleSocketMpegTsStream(options: {
   referer: string;
   isXtreamLive: boolean;
   cachedProbe: ProbedStreamCodecInfo | null;
+  connectTimeoutMs?: number;
   onError?: (reason: string) => void;
 }): Promise<OpenedMpegTsPipe | null> {
   const { cleanUpstream, referer, isXtreamLive, cachedProbe, onError } = options;
@@ -611,13 +612,17 @@ export async function openSingleSocketMpegTsStream(options: {
     headers['Referer'] = referer;
   }
   const startedAt = Date.now();
+  const boundedConnectMs = Math.max(
+    1_800,
+    Math.min(5_500, options.connectTimeoutMs ?? (isXtreamLive ? 4_000 : 5_500))
+  );
   const connectTimer = setTimeout(() => {
     try {
       ac.abort();
     } catch {
       // ignore
     }
-  }, 5_500);
+  }, boundedConnectMs);
 
   try {
     const dispatcher = isXtreamLive ? undefined : getSpainProxyDispatcherForTarget(cleanUpstream);
