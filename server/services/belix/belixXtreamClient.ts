@@ -4,6 +4,11 @@
  * Never persists credentials to disk, never logs them, and never exposes upstream auth URLs to clients.
  */
 import { ENV } from '../../config/env.ts';
+import {
+  getActiveProviderAccounts,
+  getBelixProviderConfig,
+  maskProviderUsername,
+} from '../../config/defaultProviders.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
@@ -12,7 +17,7 @@ import { getActiveDvbSessionPath } from '../../routes/proxies/dvbTranscoder.ts';
 import {
   clearBelixOpaqueCaches,
   fetchBelixOpaqueSegment,
-  resolveBelixManifestForSession,
+  resolveBelixManifestDetailedForSession,
   resolveBelixSubPlaylist,
 } from './belixProxyHelpers.ts';
 
@@ -593,7 +598,7 @@ export async function connectBelixSession(params: {
     if (!authFetch.ok || !authFetch.data) {
       return {
         connected: false,
-        serverOrigin: origin,
+        serverOrigin: 'Portal Belix (Cifrado)',
         maskedUsername: maskUsername(username),
         totalRawStreams: 0,
         stableCount: 0,
@@ -609,7 +614,7 @@ export async function connectBelixSession(params: {
     if (!userInfo || Number(userInfo.auth) === 0) {
       return {
         connected: false,
-        serverOrigin: origin,
+        serverOrigin: 'Portal Belix (Cifrado)',
         maskedUsername: maskUsername(username),
         userStatus: String(userInfo?.status || 'Auth failed'),
         totalRawStreams: 0,
@@ -624,7 +629,7 @@ export async function connectBelixSession(params: {
     if (statusLower === 'expired' || statusLower === 'disabled' || statusLower === 'banned') {
       return {
         connected: false,
-        serverOrigin: origin,
+        serverOrigin: 'Portal Belix (Cifrado)',
         maskedUsername: maskUsername(username),
         userStatus: String(userInfo.status),
         totalRawStreams: 0,
@@ -777,7 +782,7 @@ export async function connectBelixSession(params: {
   } catch (err) {
     return {
       connected: false,
-      serverOrigin: origin,
+      serverOrigin: 'Portal Belix (Cifrado)',
       maskedUsername: maskUsername(username),
       totalRawStreams: 0,
       stableCount: 0,
@@ -831,8 +836,8 @@ export function getBelixStatus(sessionKey = DEFAULT_BELIX_SESSION_KEY): BelixCon
   }
   return {
     connected: true,
-    serverOrigin: sess.origin,
-    maskedUsername: maskUsername(sess.username),
+    serverOrigin: 'Portal Belix (Cifrado)',
+    maskedUsername: maskProviderUsername(sess.username),
     userStatus: sess.userStatus,
     activeConnections: sess.activeConnections,
     maxConnections: sess.maxConnections,
@@ -950,7 +955,7 @@ export async function addBelixBackupPortal(params: {
       ok: true,
       backup: {
         id: dup.id,
-        serverOrigin: dup.origin,
+        serverOrigin: 'Portal Respaldo (Cifrado)',
         maskedUsername: maskUsername(dup.username),
         addedAt: dup.addedAt,
         cachedStreamsCount: dup.nameToStreamId.size,
@@ -974,7 +979,7 @@ export async function addBelixBackupPortal(params: {
     ok: true,
     backup: {
       id: entry.id,
-      serverOrigin: entry.origin,
+      serverOrigin: 'Portal Respaldo (Cifrado)',
       maskedUsername: maskUsername(entry.username),
       addedAt: entry.addedAt,
       cachedStreamsCount: 0,
@@ -985,7 +990,7 @@ export async function addBelixBackupPortal(params: {
 export function getBelixBackupPortals(): BelixBackupPortalSummary[] {
   return belixBackupPortals.map((b) => ({
     id: b.id,
-    serverOrigin: b.origin,
+    serverOrigin: 'Portal Respaldo (Cifrado)',
     maskedUsername: maskUsername(b.username),
     addedAt: b.addedAt,
     cachedStreamsCount: b.nameToStreamId.size,
@@ -1055,32 +1060,55 @@ export async function initBelixFromEnv(): Promise<void> {
     }
   }
 
-  const srv = String(ENV.belixXtreamServer || '').trim();
-  const usr = String(ENV.belixXtreamUser || '').trim();
-  const pwd = String(ENV.belixXtreamPass || '').trim();
-  if (!srv || !usr || !pwd) return;
-  await connectBelixSession({
-    serverUrl: srv,
-    username: usr,
-    password: pwd,
-    sessionKey: DEFAULT_BELIX_SESSION_KEY,
-  }).catch(() => undefined);
+  const envSrv = String(ENV.belixXtreamServer || '').trim();
+  const envUsr = String(ENV.belixXtreamUser || '').trim();
+  const envPwd = String(ENV.belixXtreamPass || '').trim();
+  if (envSrv && envUsr && envPwd) {
+    const res = await connectBelixSession({
+      serverUrl: envSrv,
+      username: envUsr,
+      password: envPwd,
+      sessionKey: DEFAULT_BELIX_SESSION_KEY,
+    }).catch(() => null);
+    if (res?.connected) return;
+  }
+
+  const belixProvider = getBelixProviderConfig();
+  if (!belixProvider || belixProvider.enabled === false) return;
+  const activeAccounts = getActiveProviderAccounts(belixProvider);
+  for (const account of activeAccounts) {
+    const status = await connectBelixSession({
+      serverUrl: belixProvider.baseUrl,
+      username: account.username,
+      password: account.password,
+      sessionKey: DEFAULT_BELIX_SESSION_KEY,
+    }).catch(() => null);
+    if (status?.connected) {
+      return;
+    }
+  }
 }
 
-const DEFAULT_BUILTIN_BELIX_PORTAL = {
-  server: 'http://1.sharkpro.ink:80',
-  user: '8996754342',
-  pass: '4228202130',
-} as const;
-
 export function getFallbackBelixSessionCreds() {
-  const srv = normalizeServerInput(ENV.belixXtreamServer || DEFAULT_BUILTIN_BELIX_PORTAL.server);
-  const usr = String(ENV.belixXtreamUser || DEFAULT_BUILTIN_BELIX_PORTAL.user).trim();
-  const pwd = String(ENV.belixXtreamPass || DEFAULT_BUILTIN_BELIX_PORTAL.pass).trim();
-  if (!srv || !usr || !pwd) return null;
+  const envSrv = normalizeServerInput(ENV.belixXtreamServer || '');
+  const envUsr = String(ENV.belixXtreamUser || '').trim();
+  const envPwd = String(ENV.belixXtreamPass || '').trim();
+  if (envSrv && envUsr && envPwd) {
+    try {
+      const parsed = new URL(envSrv);
+      return { origin: parsed.origin, username: envUsr, password: envPwd };
+    } catch {
+      // fall through to PG-backed Belix registry
+    }
+  }
+
+  const belixProvider = getBelixProviderConfig();
+  if (!belixProvider || belixProvider.enabled === false) return null;
+  const firstActive = getActiveProviderAccounts(belixProvider)[0];
+  if (!firstActive) return null;
   try {
-    const parsed = new URL(srv);
-    return { origin: parsed.origin, username: usr, password: pwd };
+    const parsed = new URL(normalizeServerInput(belixProvider.baseUrl));
+    return { origin: parsed.origin, username: firstActive.username, password: firstActive.password };
   } catch {
     return null;
   }
@@ -1152,6 +1180,42 @@ export async function resolveBelixManifest(
   return task;
 }
 
+const belixLiveLookupCooldown = new LruTtlCache<string, number>(64, 15_000);
+
+async function reResolveBelixStreamIdByName(
+  creds: { origin: string; username: string; password: string },
+  channelNameHint: string,
+  excludeStreamId: string
+): Promise<string | null> {
+  const cleanHint = normalizeChannelLookupName(channelNameHint);
+  if (!cleanHint) return null;
+  const lookupKey = `${creds.origin}|${creds.username}`;
+  if (belixLiveLookupCooldown.get(lookupKey)) return null;
+  belixLiveLookupCooldown.set(lookupKey, Date.now());
+
+  const apiUrl = `${creds.origin}/player_api.php?username=${encodeURIComponent(
+    creds.username
+  )}&password=${encodeURIComponent(creds.password)}&action=get_live_streams`;
+  const res = await fetchXtreamJsonWithFallback(apiUrl, 7_500).catch(() => ({
+    ok: false,
+    status: 0,
+    data: null,
+  }));
+  if (!res.ok || !Array.isArray(res.data)) return null;
+
+  let partialMatchId: string | null = null;
+  for (const row of res.data) {
+    const sid = String((row as Record<string, unknown>)?.stream_id || '').trim();
+    const norm = normalizeChannelLookupName(String((row as Record<string, unknown>)?.name || ''));
+    if (!sid || sid === excludeStreamId || !norm) continue;
+    if (norm === cleanHint) return sid;
+    if (!partialMatchId && (norm.includes(cleanHint) || cleanHint.includes(norm))) {
+      partialMatchId = sid;
+    }
+  }
+  return partialMatchId;
+}
+
 async function resolveBelixManifestInternal(
   streamId: string,
   originPrefix: string,
@@ -1177,61 +1241,6 @@ async function resolveBelixManifestInternal(
   }
   primaryCreds = primaryCreds || (getFallbackBelixSessionCreds() as BelixRamSession | null);
 
-  if (primaryCreds) {
-    const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
-    const baseIds = [
-      cleanId,
-      ...(BELIX_SIBLING_STREAM_CANDIDATES[cleanId] || []),
-    ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
-
-    const aliasKey = `${sessionKey}|${primaryCreds.origin}|${cleanId}`;
-    const preferredAlias = belixResolvedAliasCache.get(aliasKey);
-    const u = encodeURIComponent(primaryCreds.username);
-    const p = encodeURIComponent(primaryCreds.password);
-    const warmId = baseIds.find((id) =>
-      Boolean(getActiveDvbSessionPath(`${primaryCreds!.origin}/live/${u}/${p}/${encodeURIComponent(id)}.ts`, 'hd'))
-    );
-
-    const candidateIds = [
-      cleanId,
-      ...(preferredAlias && baseIds.includes(preferredAlias) ? [preferredAlias] : []),
-      ...(warmId ? [warmId] : []),
-      ...baseIds,
-    ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
-
-    for (let i = 0; i < candidateIds.length; i++) {
-      const remainingMs = resolveDeadline - Date.now();
-      if (i > 0 && remainingMs < 2_200) break;
-      if (i > 0 && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
-        await new Promise((r) => setTimeout(r, 120));
-      }
-      const candidateId = candidateIds[i];
-      const perAttemptBudget = Math.max(
-        2_400,
-        Math.min(i === 0 ? 6_200 : 3_800, resolveDeadline - Date.now())
-      );
-      const primaryRes = await resolveBelixManifestForSession(
-        primaryCreds,
-        candidateId,
-        originPrefix,
-        {
-          allowDvbTranscode: options?.allowDvbTranscode,
-          maxBudgetMs: perAttemptBudget,
-        }
-      ).catch(() => null);
-      if (primaryRes) {
-        if (candidateId !== cleanId) {
-          belixResolvedAliasCache.set(aliasKey, candidateId);
-        }
-        return primaryRes;
-      }
-      if (candidateId === preferredAlias) {
-        belixResolvedAliasCache.delete(aliasKey);
-      }
-    }
-  }
-
-  // Multi-Xtream automatic failover rotation across RAM backup portals
   const knownChannelName =
     channelNameHint ||
     primaryCreds?.allChannels?.find((c) => c.streamId === streamId)?.name ||
@@ -1257,6 +1266,116 @@ async function resolveBelixManifestInternal(
       ? 'la 2'
       : '');
 
+  if (primaryCreds) {
+    const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
+    const baseIds = [
+      cleanId,
+      ...(BELIX_SIBLING_STREAM_CANDIDATES[cleanId] || []),
+    ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
+
+    const aliasKey = `${sessionKey}|${primaryCreds.origin}|${cleanId}`;
+    const preferredAlias = belixResolvedAliasCache.get(aliasKey);
+    const u = encodeURIComponent(primaryCreds.username);
+    const p = encodeURIComponent(primaryCreds.password);
+    const warmId = baseIds.find((id) =>
+      Boolean(getActiveDvbSessionPath(`${primaryCreds!.origin}/live/${u}/${p}/${encodeURIComponent(id)}.ts`, 'hd'))
+    );
+
+    const candidateIds = [
+      cleanId,
+      ...(preferredAlias && baseIds.includes(preferredAlias) ? [preferredAlias] : []),
+      ...(warmId ? [warmId] : []),
+      ...baseIds,
+    ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
+
+    let saw404 = false;
+    for (let i = 0; i < candidateIds.length; i++) {
+      const remainingMs = resolveDeadline - Date.now();
+      if (i > 0 && remainingMs < 2_200) break;
+      if (i > 0 && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      const candidateId = candidateIds[i];
+      const perAttemptBudget = Math.max(
+        2_400,
+        Math.min(i === 0 ? 6_200 : 3_800, resolveDeadline - Date.now())
+      );
+      const primaryRes = await resolveBelixManifestDetailedForSession(
+        primaryCreds,
+        candidateId,
+        originPrefix,
+        {
+          allowDvbTranscode: options?.allowDvbTranscode,
+          maxBudgetMs: perAttemptBudget,
+        }
+      ).catch(() => ({ manifest: null, status: 0 }));
+      if (primaryRes.manifest) {
+        if (candidateId !== cleanId) {
+          belixResolvedAliasCache.set(aliasKey, candidateId);
+        }
+        return primaryRes.manifest;
+      }
+      if (primaryRes.status === 404 || primaryRes.status === 410) {
+        saw404 = true;
+      }
+      if (candidateId === preferredAlias) {
+        belixResolvedAliasCache.delete(aliasKey);
+      }
+    }
+
+    // Re-resolve updated stream_id by channel name from live panel when upstream returns 404
+    if (saw404 && knownChannelName && resolveDeadline - Date.now() >= 2_500) {
+      belixResolvedAliasCache.delete(aliasKey);
+      const freshId = await reResolveBelixStreamIdByName(
+        primaryCreds,
+        knownChannelName,
+        cleanId
+      ).catch(() => null);
+      if (freshId && !candidateIds.includes(freshId)) {
+        const retried = await resolveBelixManifestDetailedForSession(
+          primaryCreds,
+          freshId,
+          originPrefix,
+          {
+            allowDvbTranscode: options?.allowDvbTranscode,
+            maxBudgetMs: Math.max(2_200, resolveDeadline - Date.now()),
+          }
+        ).catch(() => ({ manifest: null, status: 0 }));
+        if (retried.manifest) {
+          belixResolvedAliasCache.set(aliasKey, freshId);
+          return retried.manifest;
+        }
+      }
+    }
+  }
+
+  // Multi-Xtream automatic failover rotation across RAM backup portals & secondary active PG accounts
+  const belixCfg = getBelixProviderConfig();
+  if (belixCfg && belixCfg.enabled !== false) {
+    const activeAccounts = getActiveProviderAccounts(belixCfg);
+    for (const acc of activeAccounts) {
+      if (
+        primaryCreds &&
+        acc.username === primaryCreds.username &&
+        belixCfg.baseUrl.replace(/\/+$/, '') === primaryCreds.origin
+      ) {
+        continue;
+      }
+      if (resolveDeadline - Date.now() < 2_200) break;
+      const altOrigin = belixCfg.baseUrl.replace(/\/+$/, '');
+      const altRes = await resolveBelixManifestDetailedForSession(
+        { origin: altOrigin, username: acc.username, password: acc.password },
+        streamId,
+        originPrefix,
+        {
+          allowDvbTranscode: options?.allowDvbTranscode,
+          maxBudgetMs: Math.max(2_200, Math.min(4_500, resolveDeadline - Date.now())),
+        }
+      ).catch(() => ({ manifest: null, status: 0 }));
+      if (altRes.manifest) return altRes.manifest;
+    }
+  }
+
   for (const backup of belixBackupPortals) {
     const remainingMs = resolveDeadline - Date.now();
     if (remainingMs < 2_200) break;
@@ -1265,7 +1384,7 @@ async function resolveBelixManifestInternal(
       const matchedId = await resolveBackupStreamIdByName(backup, knownChannelName).catch(() => null);
       if (matchedId) targetStreamId = matchedId;
     }
-    const backupRes = await resolveBelixManifestForSession(
+    const backupRes = await resolveBelixManifestDetailedForSession(
       { origin: backup.origin, username: backup.username, password: backup.password },
       targetStreamId,
       originPrefix,
@@ -1273,8 +1392,8 @@ async function resolveBelixManifestInternal(
         allowDvbTranscode: options?.allowDvbTranscode,
         maxBudgetMs: Math.max(2_200, Math.min(4_500, resolveDeadline - Date.now())),
       }
-    ).catch(() => null);
-    if (backupRes) return backupRes;
+    ).catch(() => ({ manifest: null, status: 0 }));
+    if (backupRes.manifest) return backupRes.manifest;
   }
 
   return null;

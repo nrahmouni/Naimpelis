@@ -14,6 +14,7 @@ import {
   fetchXtreamJsonAction,
   getAllWarmProviderCatalogs,
   getProviderServerOverview,
+  getProvidersCatalogSummary,
   getRotatedAccountOrder,
   getUnifiedBestQualityLiveChannels,
   getWarmProviderServerSummaries,
@@ -95,7 +96,8 @@ export function registerProvidersRoutes(
     const providerId = String(req.body?.providerId || '').trim();
     const forceRefresh = Boolean(req.body?.forceRefresh);
     const lite = Boolean(req.body?.lite);
-    if (!providerId || !getDefaultProviderById(providerId)) {
+    const providerCfg = providerId ? getDefaultProviderById(providerId) : undefined;
+    if (!providerCfg || providerCfg.enabled === false) {
       res.status(404).json({ success: false, error: 'Proveedor no encontrado' });
       return;
     }
@@ -109,6 +111,17 @@ export function registerProvidersRoutes(
     res.json({
       success: true,
       catalog: lite ? buildLiteProviderCatalogSnapshot(catalog, 80) : catalog,
+    });
+  });
+
+  app.get('/api/catalog/providers-summary', (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'no-store');
+    const summary = getProvidersCatalogSummary();
+    res.json({
+      success: true,
+      ...summary,
     });
   });
 
@@ -213,7 +226,8 @@ export function registerProvidersRoutes(
     const limit = Math.max(12, Math.min(120, parseInt(String(req.query.limit || '48'), 10) || 48));
     const grouped = String(req.query.grouped || '1').trim() !== '0';
 
-    if (scope !== 'all' && getDefaultProviderById(scope)) {
+    const scopedProvider = scope !== 'all' ? getDefaultProviderById(scope) : undefined;
+    if (scopedProvider && scopedProvider.enabled !== false) {
       await syncProviderCatalog(scope, false).catch(() => null);
     }
 
@@ -304,7 +318,7 @@ export function registerProvidersRoutes(
     const seriesId = req.body?.seriesId ? String(req.body.seriesId).trim() : undefined;
 
     const provider = getDefaultProviderById(providerId);
-    if (!provider || !ALLOWED_PROXY_ACTIONS.has(action)) {
+    if (!provider || provider.enabled === false || !ALLOWED_PROXY_ACTIONS.has(action)) {
       res.status(400).json({ success: false, error: 'Solicitud inválida' });
       return;
     }

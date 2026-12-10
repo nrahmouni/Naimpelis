@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { verifyM3u8AudioAndVideo } from '../server/extractors/h264FrameValidator.ts';
 import { ChannelHealthMonitor, type FetchLike } from '../server/services/channelHealthMonitor.ts';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../src/config/publicProviderSummaries.ts';
-import { DEFAULT_PROVIDERS } from '../src/config/defaultProviders.ts';
+import { DEFAULT_PROVIDERS } from '../server/config/defaultProviders.ts';
 
 describe('Pre-Playback Signal Engine, Audio Guard & Zero Credential Leak', () => {
   it('rejects video-only HLS manifests lacking an audio codec or audio media group', async () => {

@@ -11,16 +11,14 @@ import { ENV, ROOT_DIR } from './server/config/env.ts';
 import { resolveOfficialChannelLogoUrl } from './src/shared/channelLogos.ts';
 import { emitStructuredLog, logger } from './server/utils/logger.ts';
 import { observability } from './server/services/observabilityService.ts';
-import { readGeneratedAssetSafe } from './server/services/dataAssetsService.ts';
 import {
-  applyPublicCacheHeaders,
   createSlidingWindowRateLimiter,
   expressErrorHandler,
   securityHeadersMiddleware,
 } from './server/middleware/errorHandler.ts';
 import { serviceMeshGatewayMiddleware } from './server/gateway/serviceMesh.ts';
 import { resolveSafePublicOrigin } from './server/utils/ssrfGuard.ts';
-import { initializeTelemetryStore, closeTelemetryStore, pruneOldTelemetryRecords } from './server/services/telemetryStore.ts';
+import { closeTelemetryStore } from './server/services/telemetryStore.ts';
 import { serverMetricsCollector } from './server/services/serverMetricsService.ts';
 import { registerOperationalRoutes } from './server/routes/health.ts';
 import { registerExpandedCatalogRoutes } from './server/routes/expandedCatalog.ts';
@@ -31,17 +29,14 @@ import { setupGeminiLiveWebSocket } from './server/routes/geminiLive.ts';
 import { registerYouTubeCatalogRoutes } from './server/routes/youtubeCatalog.ts';
 import {
   registerSportsRoutes,
-  getFootballBoardMatches,
   getPermanent247SportsMatches,
   getCachedSportsMatches,
   getLiveVoiceMatches,
-  prewarmTodayFootballBoard,
 } from './server/routes/sports.ts';
 import { registerDeepLinkRoutes } from './server/routes/deepLinkResolver.ts';
 import {
   registerIptvAndTdtRoutes,
   getLiveVoiceChannels,
-  prewarmTopTdtLiveChannels,
 } from './server/routes/iptv.ts';
 import { registerWorldTvRoutes } from './server/routes/worldTvRoutes.ts';
 import { registerEpgRoutes } from './server/services/epgService.ts';
@@ -52,7 +47,6 @@ import {
   registerVodCatalogRoutes,
   handleSeriesCatalogRequest,
   handleTvDetailsRequest,
-  sendApkPackageResponse,
   seriesCatalogStaleCache,
 } from './server/routes/vodCatalogRoutes.ts';
 import { registerStreamExtractRoute } from './server/routes/streamExtractRoutes.ts';
@@ -60,7 +54,6 @@ import { registerClipboxRoutes } from './server/routes/clipboxRoutes.ts';
 import { registerRbtvRoutes } from './server/routes/rbtvRoutes.ts';
 import { registerBelixRoutes } from './server/routes/belixRoutes.ts';
 import { registerFutbolVivoRoutes } from './server/routes/futbolVivoRoutes.ts';
-import { fetchFutbolVivoCatalog } from './server/services/futbolVivoService.ts';
 import { registerProvidersRoutes } from './server/routes/providersRoutes.ts';
 import { registerAtresplayerRoutes } from './server/routes/atresplayerRoutes.ts';
 import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.ts';
@@ -72,17 +65,7 @@ import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
-import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
-import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
-import {
-  getAllWarmProviderCatalogs,
-  hydrateWarmProviderCachesFromDiskAsync,
-  prewarmAllDefaultProviders,
-  prewarmAllLiveProviders,
-  waitForWarmLiveCatalogs,
-} from './server/services/providers/xtreamMultiProviderService.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
-import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from './server/data/tdtDaznSportsChannels.ts';
 import { CATALA_LIVE_CHANNELS } from './server/data/catalaRegistry.ts';
 import {
   CURATED_4K_MOVIE_IDS,
@@ -90,19 +73,10 @@ import {
   CURATED_4K_SERIES_IDS,
   CURATED_4K_SERIES_SET,
 } from './server/data/vodConstants.ts';
-import {
-  applySyncedStreamsToChannels,
-  refreshLiveIptvRegistry,
-} from './server/services/iptvPlaylistService.ts';
-import { refreshFamelackAndWorldCatalog } from './server/services/famelackIptvService.ts';
 import { createRoomHub } from './server/ws/roomHub.ts';
-import { resolveActiveGnulaMirrors } from './server/extractors/gnulaHdExtractor.ts';
 import { fetchTmdbUrlJson } from './server/services/tmdbService.ts';
 import { channelHealthMonitor } from './server/services/channelHealthMonitor.ts';
-import {
-  startCatalogRefreshScheduler,
-  stopCatalogRefreshScheduler,
-} from './server/services/catalogRefreshService.ts';
+import { stopCatalogRefreshScheduler } from './server/services/catalogRefreshService.ts';
 import {
   getAiMovieRequestJob,
   startAiMovieRequest,
@@ -118,23 +92,19 @@ import {
   destroyAllLiveDvbSessions,
   getActiveDvbSessionCount,
 } from './server/routes/proxies/dvbTranscoder.ts';
-import { getImprovementsSummary } from './server/services/improvementsRegistry.ts';
 import { runtimeMetrics } from './server/services/runtimeMetricsCollector.ts';
 import { livePushHub, registerLivePushRoutes } from './server/services/livePushHub.ts';
 import { workerBridge } from './server/services/workerBridge.ts';
 import { roomPubSubBridge } from './server/services/roomPubSubBridge.ts';
 import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
-import { ensureInitialAdminUser } from './server/services/localAuthService.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
-import { getLatestActiveGyroRoom } from './server/ws/handlers/racingGyroHandlers.ts';
 import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
-import {
-  startTeamAutoGoalDvrService,
-  stopTeamAutoGoalDvrService,
-} from './server/services/teamAutoGoalDvrService.ts';
+import { stopTeamAutoGoalDvrService } from './server/services/teamAutoGoalDvrService.ts';
+import { registerSystemMiscRoutes } from './server/routes/systemMiscRoutes.ts';
+import { startRuntimeWarmupAndSchedulers, type WarmupSchedulerHandle } from './server/bootstrap/runtimeWarmup.ts';
 
 // Prefer IPv4 to avoid transient container IPv6 socket resets with upstream CDNs
 dns.setDefaultResultOrder('ipv4first');
@@ -333,28 +303,7 @@ app.use((req, res, next) => {
 });
 app.use('/api', serviceMeshGatewayMiddleware);
 
-app.get('/api/assets/generated/:filename', async (req, res) => {
-  const asset = await readGeneratedAssetSafe(String(req.params.filename || ''));
-  if (!asset) {
-    res.status(404).json({ ok: false, error: 'Asset not found' });
-    return;
-  }
-  res.setHeader('Content-Type', asset.mimeType);
-  res.setHeader('Content-Length', String(asset.sizeBytes));
-  applyPublicCacheHeaders(res, 3600, 86400);
-  res.sendFile(asset.fullPath);
-});
-
-// Serve ES5 UMD Hls.js locally for Samsung Tizen / LG webOS Smart TVs
-app.get('/vendor/hls.min.js', (_req, res) => {
-  const hlsPath = path.resolve(__dirname, 'node_modules', 'hls.js', 'dist', 'hls.min.js');
-  if (fs.existsSync(hlsPath)) {
-    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-    applyPublicCacheHeaders(res, 86400, 86400);
-    return res.sendFile(hlsPath);
-  }
-  return res.redirect(302, 'https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js');
-});
+registerSystemMiscRoutes(app, { rootDir: ROOT_DIR, getPublicOrigin });
 
 const roomHub = createRoomHub(app, wss);
 
@@ -456,62 +405,6 @@ geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
   getSportsMatches: getLiveVoiceMatches,
 });
 
-// ============================================================================
-// SIGNED ANDROID APK DOWNLOAD ROUTES
-// ============================================================================
-app.get(
-  ['/RIFFAN-TV-TV.apk', '/riffantv-tv.apk', '/NAIM-CINE-TV.apk', '/tv.apk', '/googletv.apk', '/api/download/apk-tv'],
-  (req, res) =>
-    sendApkPackageResponse(req, res, {
-      rootDir: __dirname,
-      variant: 'tv',
-      filename: 'RIFFAN-TV-TV.apk',
-      candidateFilenames: ['RIFFAN-TV-TV.apk', 'NAIM-CINE-TV.apk'],
-      errorMessage: 'Unable to build Google TV APK package',
-      logKey: 'tv_apk_build_failed',
-      getPublicOrigin,
-    })
-);
-
-app.get(
-  ['/RIFFAN-TV.apk', '/riffantv.apk', '/NAIM-CINE.apk', '/naimcine.apk', '/movil.apk', '/api/download/apk'],
-  (req, res) =>
-    sendApkPackageResponse(req, res, {
-      rootDir: __dirname,
-      variant: 'mobile',
-      filename: 'RIFFAN-TV.apk',
-      candidateFilenames: ['RIFFAN-TV.apk', 'NAIM-CINE.apk'],
-      errorMessage: 'Unable to build Mobile APK package',
-      logKey: 'mobile_apk_build_failed',
-      getPublicOrigin,
-    })
-);
-
-app.get(
-  ['/RIFFAN-MUSIC.apk', '/riffan-music.apk', '/riffanmusic.apk', '/music.apk', '/api/download/apk-music'],
-  (req, res) =>
-    sendApkPackageResponse(req, res, {
-      rootDir: __dirname,
-      variant: 'music',
-      filename: 'RIFFAN-MUSIC.apk',
-      candidateFilenames: ['RIFFAN-MUSIC.apk'],
-      errorMessage: 'Unable to build Riffan Music APK package',
-      logKey: 'music_apk_build_failed',
-      getPublicOrigin,
-    })
-);
-
-app.get('/music-manifest.webmanifest', (_req, res) => {
-  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-  const publicPath = path.resolve(__dirname, 'public', 'music-manifest.webmanifest');
-  const distPath = path.resolve(__dirname, 'dist', 'music-manifest.webmanifest');
-  const target = fs.existsSync(publicPath) ? publicPath : distPath;
-  if (fs.existsSync(target)) {
-    return res.sendFile(target);
-  }
-  return res.status(404).json({ error: 'Music manifest not found' });
-});
 
 let cachedTvHtmlSig = '';
 let cachedTvHtmlBody = '';
@@ -668,81 +561,7 @@ registerDetailsAndSubtitlesRoutes(app, {
 registerTizenRoutes(app, __dirname);
 registerWebOsRoutes(app, __dirname);
 registerCastRoutes(app);
-// ============================================================================
-// DOWNLOADABLE 100-POINT & 100-IMPROVEMENTS AUDIT REPORTS
-// ============================================================================
-app.get('/api/audit/100-points', (_req, res) => {
-  const auditPath = path.resolve(__dirname, 'auditoria-riffantv-100-puntos.md');
-  if (!fs.existsSync(auditPath)) {
-    return res.status(404).json({ error: 'Audit report not found' });
-  }
-  res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="auditoria-riffantv-100-puntos.md"');
-  res.setHeader('Cache-Control', 'no-cache');
-  return res.sendFile(auditPath);
-});
-
-app.get('/api/audit/100-improvements', (_req, res) => {
-  const auditPath = path.resolve(ROOT_DIR, 'auditoria-100-mejoras-f1-f11.md');
-  if (!fs.existsSync(auditPath)) {
-    return res.status(404).json({ error: '100 improvements report not found' });
-  }
-  res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="auditoria-100-mejoras-f1-f11.md"');
-  res.setHeader('Cache-Control', 'no-cache');
-  return res.sendFile(auditPath);
-});
-
-app.get('/api/audit/improvements-summary', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  return res.json({ ok: true, ...getImprovementsSummary() });
-});
-
-app.get('/api/gyro/active-room', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  return res.json({ ok: true, active: getLatestActiveGyroRoom() });
-});
-
-// ============================================================================
-// PWA SERVICE WORKER: SERVE PRODUCTION DIST SW.JS OR PUSH-CAPABLE SW IN DEV
-// ============================================================================
-app.get('/sw-push.js', (_req, res) => {
-  const publicPushSw = path.resolve(ROOT_DIR, 'public', 'sw-push.js');
-  const distPushSw = path.resolve(ROOT_DIR, 'dist', 'sw-push.js');
-  const target = fs.existsSync(publicPushSw) ? publicPushSw : distPushSw;
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-  if (fs.existsSync(target)) {
-    return res.sendFile(target);
-  }
-  return res.status(404).type('text/plain').send('// sw-push.js not found');
-});
-
-app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
-  const distSw = path.resolve(ROOT_DIR, 'dist', 'sw.js');
-  if (ENV.isProd && fs.existsSync(distSw)) {
-    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-    return res.sendFile(distSw);
-  }
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-  res.send(
-    [
-      "importScripts('/sw-push.js');",
-      "self.addEventListener('install', () => { self.skipWaiting(); });",
-      "self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });",
-      "self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });",
-    ].join('\n')
-  );
-});
-
-// ============================================================================
-// VITE + PRODUCTION STATIC MOUNTING (INSTANT PORT 3000 BINDING)
-// ============================================================================
-let topTdtWarmupTimer: ReturnType<typeof setTimeout> | null = null;
-let topTdtWarmupInterval: ReturnType<typeof setInterval> | null = null;
-let pgPruneInterval: ReturnType<typeof setInterval> | null = null;
+let warmupHandle: WarmupSchedulerHandle | null = null;
 
 async function startServer() {
   const PORT = ENV.port;
@@ -773,104 +592,7 @@ async function startServer() {
   function bindHttpServer() {
     httpServer.listen(PORT, '0.0.0.0', () => {
       logger.info({ port: PORT, env: ENV.nodeEnv }, 'naim_cine_engine_started');
-      if (ENV.nodeEnv !== 'test') {
-        setTimeout(() => {
-          try {
-            void ensureInitialAdminUser().catch((err) => logger.warn({ err }, 'initial_admin_seed_failed'));
-            void initializeTelemetryStore().then(() => pruneOldTelemetryRecords(14)).catch(() => {});
-            serverMetricsCollector.start();
-            pgPruneInterval = setInterval(() => {
-              void pruneOldTelemetryRecords(14).catch(() => {});
-            }, 6 * 60 * 60 * 1000);
-            pgPruneInterval.unref?.();
-            livePushHub.start();
-            workerBridge.start();
-            roomPubSubBridge.startSyncLoop();
-            void hydrateWarmProviderCachesFromDiskAsync()
-              .then((hydratedProviders) => {
-                if (hydratedProviders > 0) {
-                  logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
-                }
-              })
-              .catch((err) => logger.warn({ err }, 'xtream_disk_cache_hydrate_failed'))
-              .finally(() => {
-                if (getAllWarmProviderCatalogs().length < 6) {
-                  void prewarmAllLiveProviders().catch((err) =>
-                    logger.warn({ err }, 'prewarm_xtream_live_failed')
-                  );
-                }
-                setTimeout(() => {
-                  void prewarmAllDefaultProviders().catch((err) =>
-                    logger.warn({ err }, 'prewarm_xtream_providers_failed')
-                  );
-                }, 400).unref?.();
-              });
-
-            // Stagger cold-start prewarm jobs after HTTP + Vite readiness to avoid blocking boot probes
-            setTimeout(() => {
-              void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
-            }, 400).unref?.();
-            setTimeout(() => {
-              void refreshLiveIptvRegistry(false)
-                .then(() =>
-                  channelHealthMonitor.prewarmFlagshipSignals(
-                    [
-                      ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
-                      ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
-                    ],
-                    36
-                  )
-                )
-                .catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
-            }, 1000).unref?.();
-            setTimeout(() => {
-              void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
-            }, 1400).unref?.();
-            setTimeout(() => {
-              void waitForWarmLiveCatalogs(2800)
-                .catch(() => [])
-                .finally(() => {
-                  void prewarmTodayFootballBoard().catch((err) =>
-                    logger.warn({ err }, 'prewarm_football_failed')
-                  );
-                });
-              startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
-            }, 1200).unref?.();
-            setTimeout(() => {
-              void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
-              void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
-              void fetchFutbolVivoCatalog().catch((err) => logger.warn({ err }, 'prewarm_futbolvivo_failed'));
-            }, 2200).unref?.();
-            setTimeout(() => {
-              channelHealthMonitor.startScheduler(
-                () => [
-                  ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
-                  ...CATALA_LIVE_CHANNELS,
-                  ...getPermanent247SportsMatches(),
-                  ...getCachedSportsMatches(),
-                ],
-                5 * 60 * 1000,
-                18_000
-              );
-            }, 4_500).unref?.();
-            topTdtWarmupTimer = setTimeout(() => {
-              void prewarmTopTdtLiveChannels().catch((err) =>
-                logger.warn({ err }, 'prewarm_top_tdt_failed')
-              );
-            }, 6_000);
-            topTdtWarmupTimer.unref?.();
-            topTdtWarmupInterval = setInterval(() => {
-              void prewarmTopTdtLiveChannels().catch((err) =>
-                logger.warn({ err }, 'prewarm_top_tdt_interval_failed')
-              );
-            }, 4 * 60 * 1000);
-            topTdtWarmupInterval.unref?.();
-            startCatalogRefreshScheduler(15 * 60 * 1000);
-          } catch (err) {
-            logger.error({ err }, 'background_scheduler_init_error');
-          }
-        }, 200).unref?.();
-      }
+      warmupHandle = startRuntimeWarmupAndSchedulers();
     });
   }
 
@@ -902,18 +624,8 @@ const shutdownHandler = createGracefulShutdownHandler({
   wss,
   stopTimers: [
     () => {
-      if (topTdtWarmupTimer) {
-        clearTimeout(topTdtWarmupTimer);
-        topTdtWarmupTimer = null;
-      }
-      if (topTdtWarmupInterval) {
-        clearInterval(topTdtWarmupInterval);
-        topTdtWarmupInterval = null;
-      }
-      if (pgPruneInterval) {
-        clearInterval(pgPruneInterval);
-        pgPruneInterval = null;
-      }
+      warmupHandle?.stop();
+      warmupHandle = null;
       serverMetricsCollector.stop();
     },
     () => channelHealthMonitor.stopScheduler(),

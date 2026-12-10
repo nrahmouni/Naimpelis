@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../config/publicProviderSummaries';
 import type { ProviderCatalogData } from '../types/providers';
 import {
+  fetchProvidersCatalogSummary,
   syncAllDefaultProvidersProgressively,
+  type CatalogProvidersSummaryResponse,
   type WarmProviderServerSummary,
 } from '../services/xtreamProvidersService';
 
@@ -10,33 +12,39 @@ export interface ProviderSlotState {
   providerId: string;
   providerName: string;
   accentColor: string;
+  kind?: 'belix' | 'xtream';
   loading: boolean;
   data: ProviderCatalogData | null;
 }
 
 interface SharedCatalogState {
+  orderedIds: string[];
   slots: Record<string, ProviderSlotState>;
   isSyncingAny: boolean;
 }
 
-function buildInitialSlots(): Record<string, ProviderSlotState> {
+function buildInitialState(): SharedCatalogState {
   const initial: Record<string, ProviderSlotState> = {};
+  const orderedIds: string[] = [];
   for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
+    orderedIds.push(summary.id);
     initial[summary.id] = {
       providerId: summary.id,
       providerName: summary.name,
       accentColor: summary.accentColor,
+      kind: summary.kind,
       loading: true,
       data: null,
     };
   }
-  return initial;
+  return {
+    orderedIds,
+    slots: initial,
+    isSyncingAny: false,
+  };
 }
 
-let sharedState: SharedCatalogState = {
-  slots: buildInitialSlots(),
-  isSyncingAny: false,
-};
+let sharedState: SharedCatalogState = buildInitialState();
 
 const listeners = new Set<() => void>();
 let activeSyncCtrl: AbortController | null = null;
@@ -55,14 +63,83 @@ function setSharedState(updater: (prev: SharedCatalogState) => SharedCatalogStat
   emitSharedState();
 }
 
+export function applySharedCatalogSummary(summary: CatalogProvidersSummaryResponse | null) {
+  if (!summary || !Array.isArray(summary.providers) || summary.providers.length === 0) return;
+  setSharedState((prev) => {
+    const enabledEntries = summary.providers.filter((p) => p.enabled !== false);
+    const nextOrderedIds = enabledEntries.map((p) => p.id);
+    const nextSlots: Record<string, ProviderSlotState> = {};
+
+    for (const item of enabledEntries) {
+      const existing = prev.slots[item.id];
+      const existingCounts = existing?.data?.counts;
+      const incomingReady = item.status === 'ready';
+      const keepExistingFullData = existing?.data && existing.data.status === 'ready';
+
+      nextSlots[item.id] = {
+        providerId: item.id,
+        providerName: item.name || existing?.providerName || item.id,
+        accentColor: item.accentColor || existing?.accentColor || '#7C3AED',
+        kind: item.kind || existing?.kind,
+        loading: incomingReady ? false : existing?.loading ?? item.status === 'syncing',
+        data: incomingReady
+          ? keepExistingFullData
+            ? {
+                ...existing.data!,
+                providerName: item.name || existing.data!.providerName,
+                syncedAt: item.syncedAt || existing.data!.syncedAt,
+                counts: {
+                  live: Math.max(item.counts.live, existingCounts?.live || 0),
+                  movies: Math.max(item.counts.movies, existingCounts?.movies || 0),
+                  series: Math.max(item.counts.series, existingCounts?.series || 0),
+                },
+              }
+            : {
+                providerId: item.id,
+                providerName: item.name,
+                syncedAt: item.syncedAt || Date.now(),
+                status: 'ready',
+                counts: {
+                  live: item.counts.live,
+                  movies: item.counts.movies,
+                  series: item.counts.series,
+                },
+                liveCategories: [],
+                vodCategories: [],
+                seriesCategories: [],
+                liveStreams: [],
+                vodStreams: [],
+                seriesList: [],
+              }
+          : existing?.data ?? null,
+      };
+    }
+
+    return {
+      ...prev,
+      orderedIds: nextOrderedIds,
+      slots: nextSlots,
+    };
+  });
+}
+
 export function applySharedWarmServerSummaries(summaries: WarmProviderServerSummary[]) {
   if (!Array.isArray(summaries) || summaries.length === 0) return;
   setSharedState((prev) => {
     let changed = false;
     const nextSlots = { ...prev.slots };
+    const nextOrderedIds = [...prev.orderedIds];
     for (const s of summaries) {
-      const cur = nextSlots[s.providerId];
-      if (!cur) continue;
+      if (!nextOrderedIds.includes(s.providerId)) {
+        nextOrderedIds.push(s.providerId);
+      }
+      const cur = nextSlots[s.providerId] || {
+        providerId: s.providerId,
+        providerName: s.providerName || s.providerId,
+        accentColor: '#7C3AED',
+        loading: false,
+        data: null,
+      };
       if (
         cur.data?.status === 'ready' &&
         cur.data.counts.live === s.counts.live &&
@@ -98,7 +175,7 @@ export function applySharedWarmServerSummaries(summaries: WarmProviderServerSumm
               },
       };
     }
-    return changed ? { ...prev, slots: nextSlots } : prev;
+    return changed ? { ...prev, orderedIds: nextOrderedIds, slots: nextSlots } : prev;
   });
 }
 
@@ -119,18 +196,24 @@ async function runSharedSync(forceRefresh = false): Promise<void> {
 
   setSharedState((prev) => {
     const nextSlots: Record<string, ProviderSlotState> = {};
-    for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
-      const existing = prev.slots[summary.id];
+    const seedIds = prev.orderedIds.length > 0
+      ? prev.orderedIds
+      : DEFAULT_PROVIDER_SUMMARIES.map((s) => s.id);
+    for (const id of seedIds) {
+      const fallbackMeta = DEFAULT_PROVIDER_SUMMARIES.find((s) => s.id === id);
+      const existing = prev.slots[id];
       const keepReady = !forceRefresh && existing?.data?.status === 'ready';
-      nextSlots[summary.id] = {
-        providerId: summary.id,
-        providerName: summary.name,
-        accentColor: summary.accentColor,
+      nextSlots[id] = {
+        providerId: id,
+        providerName: existing?.providerName || fallbackMeta?.name || id,
+        accentColor: existing?.accentColor || fallbackMeta?.accentColor || '#7C3AED',
+        kind: existing?.kind || fallbackMeta?.kind,
         loading: !keepReady,
         data: forceRefresh ? null : existing?.data ?? null,
       };
     }
     return {
+      orderedIds: seedIds,
       slots: nextSlots,
       isSyncingAny: true,
     };
@@ -140,6 +223,11 @@ async function runSharedSync(forceRefresh = false): Promise<void> {
     await syncAllDefaultProvidersProgressively({
       forceRefresh,
       signal: ctrl.signal,
+      onCatalogSummary: (summary) => {
+        if (!ctrl.signal.aborted) {
+          applySharedCatalogSummary(summary);
+        }
+      },
       onWarmSummaries: (summaries) => {
         if (!ctrl.signal.aborted) {
           applySharedWarmServerSummaries(summaries);
@@ -161,14 +249,19 @@ async function runSharedSync(forceRefresh = false): Promise<void> {
               },
             };
           }
+          const nextOrderedIds = prev.orderedIds.includes(catalog.providerId)
+            ? prev.orderedIds
+            : [...prev.orderedIds, catalog.providerId];
           return {
             ...prev,
+            orderedIds: nextOrderedIds,
             slots: {
               ...prev.slots,
               [catalog.providerId]: {
                 providerId: catalog.providerId,
-                providerName: catalog.providerName,
+                providerName: catalog.providerName || existing?.providerName || catalog.providerId,
                 accentColor: existing?.accentColor || '#7C3AED',
+                kind: existing?.kind,
                 loading: false,
                 data: catalog,
               },
@@ -188,6 +281,31 @@ async function runSharedSync(forceRefresh = false): Promise<void> {
 export function ensureXtreamCatalogSyncStarted(forceRefresh = false): void {
   if (!forceRefresh && syncStartedOnce) return;
   void runSharedSync(forceRefresh);
+}
+
+export async function refreshProvidersCatalogSummaryNow(signal?: AbortSignal): Promise<void> {
+  const summary = await fetchProvidersCatalogSummary(signal);
+  if (summary && !signal?.aborted) {
+    applySharedCatalogSummary(summary);
+  }
+}
+
+export function getDynamicProviderSummaryById(providerId: string): {
+  id: string;
+  name: string;
+  accentColor: string;
+} | undefined {
+  const norm = String(providerId || '').trim().toLowerCase();
+  if (!norm) return undefined;
+  const slot = sharedState.slots[norm];
+  if (slot) {
+    return {
+      id: slot.providerId,
+      name: slot.providerName,
+      accentColor: slot.accentColor,
+    };
+  }
+  return DEFAULT_PROVIDER_SUMMARIES.find((p) => p.id === norm);
 }
 
 export function useXtreamProvidersCatalog(enabled = true) {
@@ -216,8 +334,8 @@ export function useXtreamProvidersCatalog(enabled = true) {
   }, []);
 
   const orderedSlots = useMemo(
-    () => DEFAULT_PROVIDER_SUMMARIES.map((s) => snapshot.slots[s.id]).filter(Boolean),
-    [snapshot.slots]
+    () => snapshot.orderedIds.map((id) => snapshot.slots[id]).filter(Boolean),
+    [snapshot.orderedIds, snapshot.slots]
   );
 
   const totals = useMemo(() => {

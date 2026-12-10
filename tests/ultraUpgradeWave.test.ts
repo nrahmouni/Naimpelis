@@ -32,7 +32,7 @@ import { DEFAULT_PROVIDER_SUMMARIES } from '../src/config/defaultProviders';
 
 test('client defaultProviders exposes public summaries with zero credentials or server URLs', () => {
   assert.equal((clientDefaultProviders as Record<string, unknown>).DEFAULT_PROVIDERS, undefined);
-  assert.equal(DEFAULT_PROVIDER_SUMMARIES.length, 6);
+  assert.equal(DEFAULT_PROVIDER_SUMMARIES.length, 8);
   for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
     const raw = summary as unknown as Record<string, unknown>;
     assert.equal(raw.accounts, undefined);

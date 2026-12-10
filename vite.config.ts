@@ -344,6 +344,9 @@ export default defineConfig(() => {
             ) {
               return 'vendor-state';
             }
+            if (id.includes('/src/components/admin/')) {
+              return 'feature-admin';
+            }
           },
         },
       },

@@ -11,7 +11,7 @@ import {
   slugify,
   type CanonicalLinkInput,
 } from '../shared/dedicatedRoutes';
-import { getPublicProviderSummaryById } from '../config/publicProviderSummaries';
+import { getDynamicProviderSummaryById } from '../hooks/useXtreamProvidersCatalog';
 import { useAppStore } from '../store/useAppStore';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
@@ -285,7 +285,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       const serverName =
         activeServerId === 'all'
           ? 'Catálogo Total'
-          : getPublicProviderSummaryById(activeServerId)?.name || activeServerId;
+          : getDynamicProviderSummaryById(activeServerId)?.name || activeServerId;
       target = { kind: 'world', world: 'server', serverId: activeServerId };
       title = `RiffanTV · ${serverName}`;
     } else if (activeWorld === 'elecciones29n') {
@@ -1030,7 +1030,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     const serverName =
       activeServerId === 'all'
         ? 'Catálogo Total'
-        : getPublicProviderSummaryById(activeServerId)?.name || 'Servidor';
+        : getDynamicProviderSummaryById(activeServerId)?.name || 'Servidor';
 
     return (
       <WorldShell

@@ -43,6 +43,18 @@ import {
   quarantinePromoTrapStream,
   reportStreamInterruption,
 } from '../../services/streamStabilityTracker.ts';
+import {
+  enforceRangePolicy,
+  injectHlsStartDirective,
+  resolveDomainHeaderProfile,
+  stripProxyAndInternalHeaders,
+} from './domainHeaderProfiles.ts';
+import {
+  acquireHostTrafficSlot,
+  markHostRateLimitCooldown,
+  recordStreamStageEvent,
+} from '../../services/hostTrafficController.ts';
+import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
 
 const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
 
@@ -62,142 +74,74 @@ const inFlightRawManifestMap = new Map<string, Promise<RawManifestFetchResult>>(
 
 async function fetchUpstreamHlsManifestWithFallback(
   targetUrl: string,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  requestSignal?: AbortSignal
 ): Promise<RawManifestFetchResult> {
   const startedAt = Date.now();
   let baseUrl = targetUrl;
   let manifestText = '';
   let lastUpstreamStatus: number | undefined;
   let lastDiagnosticReason = 'upstream_hls_error';
+  const cleanHeaders = enforceRangePolicy(
+    targetUrl,
+    stripProxyAndInternalHeaders(headers),
+    { isManifest: true }
+  );
 
-  if (shouldBypassNodeFetch(targetUrl)) {
-    let fallback = await curlGetText(targetUrl, headers, 9);
-    if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
-      const plainTxt = await curlPlainGetText(targetUrl, 8).catch(() => '');
-      if (plainTxt && plainTxt.includes('#EXTM3U')) {
-        fallback = { text: plainTxt, effectiveUrl: targetUrl };
-      } else {
-        const diagnosticReason =
-          fallback.text && /nosignal/i.test(fallback.text)
-            ? 'nosignal_placeholder'
-            : fallback.text && /<!doctype|<html/i.test(fallback.text)
-              ? 'invalid_manifest_html'
-              : 'curl_fetch_failed';
-        return {
-          ok: false,
-          status: 424,
-          reason: 'Upstream HLS error',
-          diagnosticReason,
-          usedCurl: true,
-          elapsedMs: Date.now() - startedAt,
-        };
-      }
-    }
-    baseUrl = fallback.effectiveUrl || targetUrl;
-    manifestText = fallback.text;
-    runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
-  } else {
-    const hdrCtrl = new AbortController();
-    const hdrTimer = setTimeout(() => hdrCtrl.abort(), 7500);
-    let shouldTryCurlFallback = false;
-    try {
-      let upstream = await streamingFetch(targetUrl, {
-        headers,
-        signal: hdrCtrl.signal,
-        timeoutMs: 7500,
-      });
-      if ((upstream.status === 403 || upstream.status === 401) && (headers['Origin'] || headers['Referer']) && !hdrCtrl.signal.aborted) {
-        void upstream.body?.cancel?.().catch(() => {});
-        const strippedHeaders: Record<string, string> = {
-          'User-Agent': headers['User-Agent'] || getPreferredUpstreamUa(targetUrl),
-          Accept: '*/*',
-        };
-        const retryClean = await streamingFetch(targetUrl, {
-          headers: strippedHeaders,
-          signal: hdrCtrl.signal,
-          timeoutMs: 5000,
-        }).catch(() => null);
-        if (retryClean && retryClean.ok) {
-          upstream = retryClean;
-        } else if (retryClean) {
-          void retryClean.body?.cancel?.().catch(() => {});
-        }
-      }
-      clearTimeout(hdrTimer);
-      lastUpstreamStatus = upstream.status;
-      if (!upstream.ok) {
-        lastDiagnosticReason = classifyStreamErrorReason(null, upstream.status);
-        void upstream.body?.cancel?.().catch(() => {});
-        // Only fall back to curl on anti-bot/TLS/rate-limit/5xx blocks, not definitive 404/410 offline responses
-        shouldTryCurlFallback = upstream.status !== 404 && upstream.status !== 410;
-        if (!shouldTryCurlFallback) {
-          return {
-            ok: false,
-            status: 424,
-            reason: `Upstream HTTP ${upstream.status}`,
-            diagnosticReason: lastDiagnosticReason,
-            upstreamStatus: upstream.status,
-            usedCurl: false,
-            elapsedMs: Date.now() - startedAt,
-          };
-        }
-        throw new Error(`HTTP ${upstream.status}`);
-      }
-      baseUrl = upstream.url || targetUrl;
-      manifestText = await upstream.text();
-      if (/nosignal/i.test(manifestText)) {
-        return {
-          ok: false,
-          status: 424,
-          reason: 'Upstream signal offline',
-          diagnosticReason: 'nosignal_placeholder',
-          upstreamStatus: upstream.status,
-          usedCurl: false,
-          elapsedMs: Date.now() - startedAt,
-        };
-      }
-      if (!manifestText.includes('#EXTM3U')) {
-        lastDiagnosticReason = 'invalid_manifest_html';
-        shouldTryCurlFallback = true;
-        throw new Error('Not M3U8');
-      }
-      runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
-    } catch (err) {
-      clearTimeout(hdrTimer);
-      if (lastDiagnosticReason === 'upstream_hls_error') {
-        lastDiagnosticReason = classifyStreamErrorReason(err, lastUpstreamStatus);
-      }
-      if (
-        shouldTryCurlFallback ||
-        lastDiagnosticReason === 'tls_error' ||
-        lastDiagnosticReason === 'connection_reset' ||
-        lastDiagnosticReason === 'timeout' ||
-        lastDiagnosticReason === 'network_error'
-      ) {
-        if (lastUpstreamStatus !== 404 && lastUpstreamStatus !== 410) {
-          markHostNeedsCurlFallback(targetUrl);
-        }
-      }
-      let fallback = await curlGetText(targetUrl, headers, 9);
-      if (
-        !fallback.text ||
-        !fallback.text.includes('#EXTM3U') ||
-        /nosignal/i.test(fallback.text)
-      ) {
+  if (requestSignal?.aborted) {
+    return {
+      ok: false,
+      status: 499,
+      reason: 'Client closed request',
+      diagnosticReason: 'aborted',
+      usedCurl: false,
+      elapsedMs: 0,
+    };
+  }
+
+  let releaseSlot: (() => void) | null = null;
+  try {
+    releaseSlot = await acquireHostTrafficSlot(targetUrl, {
+      priority: 'interactive',
+      signal: requestSignal,
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 499,
+      reason: 'Client closed request',
+      diagnosticReason: 'aborted',
+      usedCurl: false,
+      elapsedMs: Date.now() - startedAt,
+    };
+  }
+
+  try {
+    if (shouldBypassNodeFetch(targetUrl)) {
+      let fallback = await curlGetText(targetUrl, cleanHeaders, 9);
+      if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
         const plainTxt = await curlPlainGetText(targetUrl, 8).catch(() => '');
-        if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
+        if (plainTxt && plainTxt.includes('#EXTM3U')) {
           fallback = { text: plainTxt, effectiveUrl: targetUrl };
         } else {
-          const finalDiag =
+          const diagnosticReason =
             fallback.text && /nosignal/i.test(fallback.text)
               ? 'nosignal_placeholder'
-              : lastDiagnosticReason;
+              : fallback.text && /<!doctype|<html/i.test(fallback.text)
+                ? 'invalid_manifest_html'
+                : 'curl_fetch_failed';
+          recordStreamStageEvent({
+            stage: 'manifest_http',
+            ok: false,
+            targetOrHost: targetUrl,
+            error: diagnosticReason,
+            latencyMs: Date.now() - startedAt,
+          });
           return {
             ok: false,
             status: 424,
             reason: 'Upstream HLS error',
-            diagnosticReason: finalDiag,
-            upstreamStatus: lastUpstreamStatus,
+            diagnosticReason,
             usedCurl: true,
             elapsedMs: Date.now() - startedAt,
           };
@@ -206,36 +150,183 @@ async function fetchUpstreamHlsManifestWithFallback(
       baseUrl = fallback.effectiveUrl || targetUrl;
       manifestText = fallback.text;
       runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+    } else {
+      const hdrCtrl = new AbortController();
+      const hdrTimer = setTimeout(() => hdrCtrl.abort(), 7500);
+      const onExternalAbort = () => hdrCtrl.abort();
+      requestSignal?.addEventListener('abort', onExternalAbort, { once: true });
+      let shouldTryCurlFallback = false;
+      try {
+        let upstream = await streamingFetch(targetUrl, {
+          headers: cleanHeaders,
+          signal: hdrCtrl.signal,
+          timeoutMs: 7500,
+          stageHint: 'manifest_http',
+        });
+        if (
+          (upstream.status === 403 || upstream.status === 401) &&
+          (cleanHeaders['Origin'] || cleanHeaders['Referer']) &&
+          !hdrCtrl.signal.aborted
+        ) {
+          void upstream.body?.cancel?.().catch(() => {});
+          const strippedHeaders = enforceRangePolicy(
+            targetUrl,
+            stripProxyAndInternalHeaders({
+              'User-Agent': cleanHeaders['User-Agent'] || getPreferredUpstreamUa(targetUrl),
+              Accept: '*/*',
+            }),
+            { isManifest: true }
+          );
+          const retryClean = await streamingFetch(targetUrl, {
+            headers: strippedHeaders,
+            signal: hdrCtrl.signal,
+            timeoutMs: 5000,
+            stageHint: 'manifest_http',
+          }).catch(() => null);
+          if (retryClean && retryClean.ok) {
+            upstream = retryClean;
+          } else if (retryClean) {
+            void retryClean.body?.cancel?.().catch(() => {});
+          }
+        }
+        clearTimeout(hdrTimer);
+        requestSignal?.removeEventListener('abort', onExternalAbort);
+        lastUpstreamStatus = upstream.status;
+        if (upstream.status === 429 || upstream.status === 503) {
+          markHostRateLimitCooldown(targetUrl, 3_500);
+        }
+        if (!upstream.ok) {
+          lastDiagnosticReason = classifyStreamErrorReason(null, upstream.status);
+          void upstream.body?.cancel?.().catch(() => {});
+          // Only fall back to curl on anti-bot/TLS/rate-limit/5xx blocks, not definitive 404/410 offline responses
+          shouldTryCurlFallback = upstream.status !== 404 && upstream.status !== 410;
+          if (!shouldTryCurlFallback) {
+            return {
+              ok: false,
+              status: 424,
+              reason: `Upstream HTTP ${upstream.status}`,
+              diagnosticReason: lastDiagnosticReason,
+              upstreamStatus: upstream.status,
+              usedCurl: false,
+              elapsedMs: Date.now() - startedAt,
+            };
+          }
+          throw new Error(`HTTP ${upstream.status}`);
+        }
+        baseUrl = upstream.url || targetUrl;
+        manifestText = await upstream.text();
+        if (/nosignal/i.test(manifestText)) {
+          return {
+            ok: false,
+            status: 424,
+            reason: 'Upstream signal offline',
+            diagnosticReason: 'nosignal_placeholder',
+            upstreamStatus: upstream.status,
+            usedCurl: false,
+            elapsedMs: Date.now() - startedAt,
+          };
+        }
+        if (!manifestText.includes('#EXTM3U')) {
+          lastDiagnosticReason = 'invalid_manifest_html';
+          shouldTryCurlFallback = true;
+          throw new Error('Not M3U8');
+        }
+        runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
+      } catch (err) {
+        clearTimeout(hdrTimer);
+        requestSignal?.removeEventListener('abort', onExternalAbort);
+        if (requestSignal?.aborted) {
+          return {
+            ok: false,
+            status: 499,
+            reason: 'Client closed request',
+            diagnosticReason: 'aborted',
+            usedCurl: false,
+            elapsedMs: Date.now() - startedAt,
+          };
+        }
+        if (lastDiagnosticReason === 'upstream_hls_error') {
+          lastDiagnosticReason = classifyStreamErrorReason(err, lastUpstreamStatus);
+        }
+        if (
+          shouldTryCurlFallback ||
+          lastDiagnosticReason === 'tls_error' ||
+          lastDiagnosticReason === 'connection_reset' ||
+          lastDiagnosticReason === 'timeout' ||
+          lastDiagnosticReason === 'network_error'
+        ) {
+          if (lastUpstreamStatus !== 404 && lastUpstreamStatus !== 410) {
+            markHostNeedsCurlFallback(targetUrl);
+          }
+        }
+        let fallback = await curlGetText(targetUrl, cleanHeaders, 9);
+        if (
+          !fallback.text ||
+          !fallback.text.includes('#EXTM3U') ||
+          /nosignal/i.test(fallback.text)
+        ) {
+          const plainTxt = await curlPlainGetText(targetUrl, 8).catch(() => '');
+          if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
+            fallback = { text: plainTxt, effectiveUrl: targetUrl };
+          } else {
+            const finalDiag =
+              fallback.text && /nosignal/i.test(fallback.text)
+                ? 'nosignal_placeholder'
+                : lastDiagnosticReason;
+            return {
+              ok: false,
+              status: 424,
+              reason: 'Upstream HLS error',
+              diagnosticReason: finalDiag,
+              upstreamStatus: lastUpstreamStatus,
+              usedCurl: true,
+              elapsedMs: Date.now() - startedAt,
+            };
+          }
+        }
+        baseUrl = fallback.effectiveUrl || targetUrl;
+        manifestText = fallback.text;
+        runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+      }
     }
-  }
 
-  if (/nosignal/i.test(manifestText) || PROMO_TRAP_MANIFEST_RE.test(`${baseUrl}\n${manifestText}`)) {
-    const isPromo = PROMO_TRAP_MANIFEST_RE.test(`${baseUrl}\n${manifestText}`);
-    if (isPromo) {
-      quarantinePromoTrapStream(targetUrl, 'hls_manifest_1001_promo_trap');
+    if (/nosignal/i.test(manifestText) || PROMO_TRAP_MANIFEST_RE.test(`${baseUrl}\n${manifestText}`)) {
+      const isPromo = PROMO_TRAP_MANIFEST_RE.test(`${baseUrl}\n${manifestText}`);
+      if (isPromo) {
+        quarantinePromoTrapStream(targetUrl, 'hls_manifest_1001_promo_trap');
+      }
+      return {
+        ok: false,
+        status: 424,
+        reason: isPromo ? 'Upstream promo trap signal' : 'Upstream signal offline',
+        diagnosticReason: isPromo ? 'promo_trap_1001' : 'nosignal_placeholder',
+        upstreamStatus: lastUpstreamStatus,
+        usedCurl: false,
+        elapsedMs: Date.now() - startedAt,
+      };
     }
-    return {
-      ok: false,
-      status: 424,
-      reason: isPromo ? 'Upstream promo trap signal' : 'Upstream signal offline',
-      diagnosticReason: isPromo ? 'promo_trap_1001' : 'nosignal_placeholder',
-      upstreamStatus: lastUpstreamStatus,
-      usedCurl: false,
-      elapsedMs: Date.now() - startedAt,
-    };
-  }
-  const elapsedMs = Date.now() - startedAt;
-  if (elapsedMs >= 2200) {
-    const target = sanitizeUrlForDiagnosticLog(targetUrl);
-    observability.recordLatency('hls-proxy', elapsedMs, {
-      slowThresholdMs: 2200,
-      message: 'hls_proxy_manifest_slow',
-      context: { host: target.host, path: target.path },
+    const elapsedMs = Date.now() - startedAt;
+    recordStreamStageEvent({
+      stage: 'manifest_http',
+      ok: true,
+      targetOrHost: baseUrl,
+      statusCode: lastUpstreamStatus ?? 200,
+      latencyMs: elapsedMs,
     });
-  } else {
-    observability.recordLatency('hls-proxy', elapsedMs);
+    if (elapsedMs >= 2200) {
+      const target = sanitizeUrlForDiagnosticLog(targetUrl);
+      observability.recordLatency('hls-proxy', elapsedMs, {
+        slowThresholdMs: 2200,
+        message: 'hls_proxy_manifest_slow',
+        context: { host: target.host, path: target.path },
+      });
+    } else {
+      observability.recordLatency('hls-proxy', elapsedMs);
+    }
+    return { ok: true, baseUrl, manifestText };
+  } finally {
+    releaseSlot?.();
   }
-  return { ok: true, baseUrl, manifestText };
 }
 
 export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) => string) {
@@ -267,6 +358,13 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       return;
     }
 
+    const requestAbortCtrl = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        requestAbortCtrl.abort();
+      }
+    });
+
     runtimeMetrics.recordMediaRequest('hls');
     evaluateDirectPlayEligibility(targetUrl, { referer, forceAac });
 
@@ -284,6 +382,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
         new Promise<null>((r) => setTimeout(() => r(null), 11_500)),
       ]);
+      if (requestAbortCtrl.signal.aborted || res.writableEnded) return;
       if (dvbPath) {
         const cleanPlaylist = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
         if (cleanPlaylist) {
@@ -313,18 +412,13 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     }
 
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': getPreferredUpstreamUa(targetUrl),
-        Accept: '*/*',
-      };
-      if (referer) {
-        headers['Referer'] = referer;
-        try {
-          headers['Origin'] = new URL(referer).origin;
-        } catch {
-          // ignore
-        }
-      }
+      const domainProfile = resolveDomainHeaderProfile(
+        targetUrl,
+        referer ? { Referer: referer } : undefined
+      );
+      const headers = enforceRangePolicy(targetUrl, domainProfile.headers, {
+        isManifest: true,
+      });
 
       let baseUrl = targetUrl;
       let manifestText = '';
@@ -337,12 +431,19 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         const flightKey = `${targetUrl}|${referer}`;
         let pending = inFlightRawManifestMap.get(flightKey);
         if (!pending) {
-          pending = fetchUpstreamHlsManifestWithFallback(targetUrl, headers).finally(() => {
+          pending = fetchUpstreamHlsManifestWithFallback(
+            targetUrl,
+            headers,
+            requestAbortCtrl.signal
+          ).finally(() => {
             inFlightRawManifestMap.delete(flightKey);
           });
           inFlightRawManifestMap.set(flightKey, pending);
         }
         const fetched = await pending;
+        if (requestAbortCtrl.signal.aborted || res.writableEnded) {
+          return;
+        }
         if (!fetched.ok) {
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           const hlsKey = `hls:${targetUrl}`;
@@ -369,6 +470,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
                 reason: fetched.diagnosticReason,
                 usedCurl: fetched.usedCurl,
                 elapsedMs: fetched.elapsedMs,
+                egressProxy: Boolean(getSpainProxyUrlForTarget(targetUrl)),
               },
               'hls_proxy_upstream_failed'
             );
@@ -535,6 +637,10 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       const isStaticVodManifest =
         manifestText.includes('#EXT-X-ENDLIST') ||
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
+      if (!isStaticVodManifest) {
+        finalManifest = injectHlsStartDirective(finalManifest, -12);
+      }
+
       if (!forceAac && isStaticVodManifest) {
         vodHlsManifestCache.set(vodCacheKey, finalManifest);
       } else if (!isStaticVodManifest && req.method !== 'HEAD') {
@@ -543,10 +649,12 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
           url: targetUrl,
           bytes: Buffer.byteLength(finalManifest),
         });
-        if (!forceAac && discoveredTsUrls.length > 0) {
+        if (!forceAac && discoveredTsUrls.length > 0 && !requestAbortCtrl.signal.aborted) {
           const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
           if (latestSeg) {
-            prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {});
+            prefetchSegmentToWarmCache(latestSeg, effectiveReferer, {
+              signal: requestAbortCtrl.signal,
+            }).catch(() => {});
           }
         }
       }

@@ -21,7 +21,7 @@ import { fetchTmdbJson, fetchTmdbTitleLogo, resolveLocalizedTmdbTitle } from '..
 import { filterTmdbValidSeasons } from './catalog/tvDetailsHandler.ts';
 
 import {
-  decodeSubtitleBuffer,
+  decodeSubtitleBufferAsync,
   searchAggregatedSubtitles,
   type NormalizedSubtitleTrack,
 } from '../services/subtitleAggregator.ts';
@@ -458,7 +458,7 @@ export function registerDetailsAndSubtitlesRoutes(
         }
       }
       if (!rawBuf || rawBuf.length === 0) return res.status(404).send('');
-      const txt = decodeSubtitleBuffer(rawBuf, rawUrl);
+      const txt = await decodeSubtitleBufferAsync(rawBuf, rawUrl);
       if (!txt || /^<!doctype|^<html/i.test(txt)) return res.status(404).send('');
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=3600');

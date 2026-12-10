@@ -9,6 +9,19 @@ import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from './lruCache.ts';
 import { assertSafeProxyUrl } from './ssrfGuard.ts';
 import { getSpainProxyDispatcherForTarget } from '../services/spainVpnGatewayService.ts';
+import {
+  resolveDomainHeaderProfile,
+  stripProxyAndInternalHeaders,
+} from '../routes/proxies/domainHeaderProfiles.ts';
+import {
+  stealthHttpFetch,
+  shouldEscalateToStealthTls,
+} from './stealthHttpClient.ts';
+import {
+  classifyTransportStageFromError,
+  recordStreamStageEvent,
+  type StreamStageName,
+} from '../services/hostTrafficController.ts';
 
 const DNS_TTL_MS = 60_000;
 const dnsLookupCache = new LruTtlCache<string, LookupAddress[]>(300, DNS_TTL_MS);
@@ -158,6 +171,14 @@ function isUndiciTimeoutOrConnectError(err: unknown): boolean {
   return /TimeoutError|AbortError|aborted due to timeout|ETIMEDOUT|ECONNRESET|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT/i.test(
     msg
   );
+}
+
+function isZombieKeepAliveError(err: unknown): boolean {
+  const msg =
+    err instanceof Error
+      ? `${err.name} ${err.message} ${String((err as { cause?: { code?: unknown } }).cause?.code || '')}`
+      : String(err || '');
+  return /ECONNRESET|socket hang up|TimeoutError|Upstream connect timeout/i.test(msg);
 }
 
 export function createDecompressedWebStream(
@@ -352,7 +373,7 @@ export function sanitizeRedirectHeaders(
     }
     out[k] = v;
   }
-  return out;
+  return stripProxyAndInternalHeaders(out);
 }
 
 function relaxedHttpsRequest(
@@ -362,13 +383,19 @@ function relaxedHttpsRequest(
     headers?: Record<string, string>;
     body?: string | Buffer;
     timeoutMs?: number;
+    connectTimeoutMs?: number;
     deadlineAt?: number;
     redirectCount?: number;
     signal?: AbortSignal;
     rejectUnauthorized?: boolean;
+    forceFreshSocket?: boolean;
   }
 ): Promise<Response> {
   const timeoutMs = options.timeoutMs ?? 12_000;
+  const connectTimeoutMs = Math.max(
+    800,
+    Math.min(timeoutMs, options.connectTimeoutMs ?? 5_500)
+  );
   const deadlineAt = options.deadlineAt ?? Date.now() + timeoutMs;
   const redirectCount = options.redirectCount ?? 0;
 
@@ -390,11 +417,16 @@ function relaxedHttpsRequest(
     let req: http.ClientRequest | null = null;
     let activeRes: http.IncomingMessage | null = null;
     let wallTimer: ReturnType<typeof setTimeout> | null = null;
+    let connectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const clearWallTimer = () => {
       if (wallTimer) {
         clearTimeout(wallTimer);
         wallTimer = null;
+      }
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
       }
     };
 
@@ -436,22 +468,47 @@ function relaxedHttpsRequest(
       }
     }, hopRemainingMs);
 
+    const agentOption = options.forceFreshSocket
+      ? false
+      : isHttps
+        ? options.rejectUnauthorized === false
+          ? tlsRelaxedAgent
+          : standardTlsAgent
+        : plainHttpAgent;
+
+    const effectiveConnectMs = Math.min(connectTimeoutMs, hopRemainingMs);
+    connectTimer = setTimeout(() => {
+      connectTimer = null;
+      const err = new DOMException(
+        `Upstream connect timeout after ${effectiveConnectMs}ms`,
+        'TimeoutError'
+      );
+      if (req && !req.destroyed) {
+        req.destroy(err);
+      }
+      cleanupSignal();
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    }, effectiveConnectMs);
+
     req = mod.request(
       targetUrl,
       {
         method: options.method || 'GET',
-        headers: options.headers,
+        headers: options.headers ? stripProxyAndInternalHeaders(options.headers) : undefined,
         family: 4,
         lookup: cachedDnsLookup as never,
         timeout: hopRemainingMs,
-        agent: isHttps
-          ? options.rejectUnauthorized === false
-            ? tlsRelaxedAgent
-            : standardTlsAgent
-          : plainHttpAgent,
+        agent: agentOption,
         ...(isHttps && options.rejectUnauthorized === false ? { rejectUnauthorized: false } : {}),
       },
       (res) => {
+        if (connectTimer) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
         activeRes = res;
         const status = res.statusCode || 502;
         if (
@@ -511,6 +568,38 @@ function relaxedHttpsRequest(
       }
     );
 
+    req.on('socket', (sock) => {
+      if (isHttps) {
+        if ((sock as { authorized?: boolean; encrypted?: boolean }).encrypted && !sock.connecting) {
+          if (connectTimer) {
+            clearTimeout(connectTimer);
+            connectTimer = null;
+          }
+          return;
+        }
+        sock.once('secureConnect', () => {
+          if (connectTimer) {
+            clearTimeout(connectTimer);
+            connectTimer = null;
+          }
+        });
+      } else {
+        if (!sock.connecting) {
+          if (connectTimer) {
+            clearTimeout(connectTimer);
+            connectTimer = null;
+          }
+          return;
+        }
+        sock.once('connect', () => {
+          if (connectTimer) {
+            clearTimeout(connectTimer);
+            connectTimer = null;
+          }
+        });
+      }
+    });
+
     req.on('timeout', () => {
       req?.destroy(new DOMException(`Upstream timeout after ${timeoutMs}ms`, 'TimeoutError'));
     });
@@ -528,21 +617,32 @@ function relaxedHttpsRequest(
 
 export interface StreamingFetchOptions extends RequestInit {
   timeoutMs?: number;
+  connectTimeoutMs?: number;
   allowTlsFallback?: boolean;
+  allowStealthFallback?: boolean;
+  preferStealthTls?: boolean;
+  forceFreshSocket?: boolean;
+  stageHint?: StreamStageName;
 }
 
 /**
  * Performs an HTTP/HTTPS fetch with strict Node TLS verification by default,
  * bypassing undici on streaming hosts where Happy-Eyeballs/HTTP2 stalls and
- * streaming responses immediately over IPv4 keep-alive Node HTTP/HTTPS.
+ * streaming responses immediately over IPv4 keep-alive Node HTTP/HTTPS, with
+ * zombie keep-alive fresh-socket retry and `got-scraping` stealth escalation on 403/WAF.
  */
 export async function streamingFetch(
   rawUrl: string,
   init: StreamingFetchOptions = {}
 ): Promise<Response> {
+  const startedAt = Date.now();
   const parsed = new URL(rawUrl);
   const timeoutMs = init.timeoutMs ?? 12_000;
+  const connectTimeoutMs = init.connectTimeoutMs ?? Math.min(timeoutMs, 5_500);
   const signal = init.signal ?? AbortSignal.timeout(timeoutMs);
+  const stageHint: StreamStageName =
+    init.stageHint ??
+    (/\.m3u8(\?|$)/i.test(parsed.pathname) ? 'manifest_http' : 'segment_http');
 
   const normalizeHeaders = (): Record<string, string> => {
     const out: Record<string, string> = {};
@@ -556,40 +656,213 @@ export async function streamingFetch(
     } else {
       Object.assign(out, init.headers);
     }
-    return out;
+    return stripProxyAndInternalHeaders(out);
   };
 
+  const cleanHeaders = normalizeHeaders();
   const allowFallback =
     init.allowTlsFallback !== false &&
     (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
     !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
 
+  const allowStealthFallback =
+    init.allowStealthFallback !== false &&
+    parsed.protocol === 'https:' &&
+    !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
+
   const spainDispatcher = getSpainProxyDispatcherForTarget(parsed.toString());
+  const bodyPayload =
+    typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined;
+
+  const tryStealthEscalate = async (currentRes?: Response): Promise<Response | null> => {
+    if (!allowStealthFallback) return null;
+    try {
+      const stealthRes = await stealthHttpFetch(parsed.toString(), {
+        method: init.method || 'GET',
+        headers: cleanHeaders,
+        body: bodyPayload,
+        timeoutMs: Math.max(2_500, timeoutMs - (Date.now() - startedAt)),
+        connectTimeoutMs,
+        signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+        rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
+        stageHint,
+      });
+      if (stealthRes.ok || !currentRes) {
+        if (currentRes) {
+          void currentRes.body?.cancel?.().catch(() => {});
+        }
+        return stealthRes;
+      }
+      void stealthRes.body?.cancel?.().catch(() => {});
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
   if (spainDispatcher) {
-    const proxiedRes = await undiciFetch(parsed.toString(), {
-      ...(init as unknown as UndiciRequestInit),
-      dispatcher: spainDispatcher,
-      signal,
-    });
-    return proxiedRes as unknown as Response;
+    try {
+      const proxiedRes = (await undiciFetch(parsed.toString(), {
+        ...(init as unknown as UndiciRequestInit),
+        headers: cleanHeaders,
+        dispatcher: spainDispatcher,
+        signal,
+      })) as unknown as Response;
+      if ((proxiedRes.status === 403 || proxiedRes.status === 406) && allowStealthFallback) {
+        const escalated = await tryStealthEscalate(proxiedRes);
+        if (escalated) return escalated;
+      }
+      recordStreamStageEvent({
+        stage: stageHint,
+        ok: proxiedRes.ok,
+        targetOrHost: parsed.host,
+        statusCode: proxiedRes.status,
+        error: proxiedRes.ok ? undefined : `HTTP ${proxiedRes.status}`,
+        latencyMs: Date.now() - startedAt,
+      });
+      return proxiedRes;
+    } catch (err) {
+      recordStreamStageEvent({
+        stage: classifyTransportStageFromError(stageHint, err),
+        ok: false,
+        targetOrHost: parsed.host,
+        error: err instanceof Error ? err.message : String(err),
+        latencyMs: Date.now() - startedAt,
+      });
+      throw err;
+    }
   }
+
+  const profile = resolveDomainHeaderProfile(parsed.toString(), cleanHeaders);
+  if (
+    allowStealthFallback &&
+    (init.preferStealthTls || profile.preferStealthTls || shouldEscalateToStealthTls(parsed.toString()))
+  ) {
+    try {
+      const stealthFirst = await stealthHttpFetch(parsed.toString(), {
+        method: init.method || 'GET',
+        headers: cleanHeaders,
+        body: bodyPayload,
+        timeoutMs,
+        connectTimeoutMs,
+        signal,
+        rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
+        stageHint,
+      });
+      if (stealthFirst.ok || (stealthFirst.status !== 403 && stealthFirst.status < 500)) {
+        return stealthFirst;
+      }
+      void stealthFirst.body?.cancel?.().catch(() => {});
+    } catch {
+      // fall through cleanly to direct/relaxed socket transport
+    }
+  }
+
+  const invokeDirectIpv4WithFreshRetry = async (rejectUnauthorized?: boolean): Promise<Response> => {
+    try {
+      const res = await relaxedHttpsRequest(parsed, {
+        method: init.method || 'GET',
+        headers: cleanHeaders,
+        body: bodyPayload,
+        timeoutMs,
+        connectTimeoutMs,
+        signal,
+        rejectUnauthorized,
+        forceFreshSocket: init.forceFreshSocket,
+      });
+      if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
+        const escalated = await tryStealthEscalate(res);
+        if (escalated) return escalated;
+      }
+      recordStreamStageEvent({
+        stage: stageHint,
+        ok: res.ok,
+        targetOrHost: parsed.host,
+        statusCode: res.status,
+        error: res.ok ? undefined : `HTTP ${res.status}`,
+        latencyMs: Date.now() - startedAt,
+      });
+      return res;
+    } catch (err) {
+      if (!init.signal?.aborted && !init.forceFreshSocket && isZombieKeepAliveError(err)) {
+        const retrySignal = init.signal ?? AbortSignal.timeout(timeoutMs);
+        try {
+          const freshRes = await relaxedHttpsRequest(parsed, {
+            method: init.method || 'GET',
+            headers: cleanHeaders,
+            body: bodyPayload,
+            timeoutMs,
+            connectTimeoutMs,
+            signal: retrySignal,
+            rejectUnauthorized,
+            forceFreshSocket: true,
+          });
+          if ((freshRes.status === 403 || freshRes.status === 406) && allowStealthFallback) {
+            const escalated = await tryStealthEscalate(freshRes);
+            if (escalated) return escalated;
+          }
+          recordStreamStageEvent({
+            stage: stageHint,
+            ok: freshRes.ok,
+            targetOrHost: parsed.host,
+            statusCode: freshRes.status,
+            error: freshRes.ok ? undefined : `HTTP ${freshRes.status}`,
+            latencyMs: Date.now() - startedAt,
+          });
+          return freshRes;
+        } catch (retryErr) {
+          recordStreamStageEvent({
+            stage: classifyTransportStageFromError(stageHint, retryErr),
+            ok: false,
+            targetOrHost: parsed.host,
+            error: retryErr instanceof Error ? retryErr.message : String(retryErr),
+            latencyMs: Date.now() - startedAt,
+          });
+          throw retryErr;
+        }
+      }
+      recordStreamStageEvent({
+        stage: classifyTransportStageFromError(stageHint, err),
+        ok: false,
+        targetOrHost: parsed.host,
+        error: err instanceof Error ? err.message : String(err),
+        latencyMs: Date.now() - startedAt,
+      });
+      throw err;
+    }
+  };
 
   // Fast path: skip undici fetch() completely for hosts known to stall undici HTTP/2 or IPv6
   if (shouldUseDirectIpv4Http(parsed.hostname, parsed.protocol)) {
-    return relaxedHttpsRequest(parsed, {
-      method: init.method || 'GET',
-      headers: normalizeHeaders(),
-      body: typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined,
-      timeoutMs,
-      signal,
-      rejectUnauthorized: parsed.protocol === 'https:' ? !shouldRelaxStreamingTls(parsed.hostname) : undefined,
-    });
+    return invokeDirectIpv4WithFreshRetry(
+      parsed.protocol === 'https:' ? !shouldRelaxStreamingTls(parsed.hostname) : undefined
+    );
   }
 
   try {
-    return await fetch(parsed.toString(), { ...init, signal });
+    const res = await fetch(parsed.toString(), { ...init, headers: cleanHeaders, signal });
+    if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
+      const escalated = await tryStealthEscalate(res);
+      if (escalated) return escalated;
+    }
+    recordStreamStageEvent({
+      stage: stageHint,
+      ok: res.ok,
+      targetOrHost: parsed.host,
+      statusCode: res.status,
+      error: res.ok ? undefined : `HTTP ${res.status}`,
+      latencyMs: Date.now() - startedAt,
+    });
+    return res;
   } catch (err) {
     if (init.signal?.aborted) {
+      recordStreamStageEvent({
+        stage: classifyTransportStageFromError(stageHint, err),
+        ok: false,
+        targetOrHost: parsed.host,
+        error: err instanceof Error ? err.message : String(err),
+        latencyMs: Date.now() - startedAt,
+      });
       throw err;
     }
     if (
@@ -601,16 +874,15 @@ export async function streamingFetch(
     ) {
       DIRECT_IPV4_HTTPS_HOSTS.set(parsed.hostname.toLowerCase().replace(/\.$/, ''), true);
       logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, 'streaming_tls_relaxed_fallback');
-      const fallbackSignal = init.signal ?? AbortSignal.timeout(timeoutMs);
-      return relaxedHttpsRequest(parsed, {
-        method: init.method || 'GET',
-        headers: normalizeHeaders(),
-        body: typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined,
-        timeoutMs,
-        signal: fallbackSignal,
-        rejectUnauthorized: parsed.protocol === 'https:' ? false : undefined,
-      });
+      return invokeDirectIpv4WithFreshRetry(parsed.protocol === 'https:' ? false : undefined);
     }
+    recordStreamStageEvent({
+      stage: classifyTransportStageFromError(stageHint, err),
+      ok: false,
+      targetOrHost: parsed.host,
+      error: err instanceof Error ? err.message : String(err),
+      latencyMs: Date.now() - startedAt,
+    });
     throw err;
   }
 }

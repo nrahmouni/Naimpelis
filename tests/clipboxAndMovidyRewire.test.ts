@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DEFAULT_PROVIDERS,
-  DEFAULT_PROVIDER_SUMMARIES,
-} from '../src/config/defaultProviders';
+import { DEFAULT_PROVIDERS } from '../server/config/defaultProviders.ts';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../src/config/defaultProviders';
 import { extractMovidyTracksFromHtml } from '../server/extractors/bingetrixHelpers/movidyScraper.ts';
 
 const clipboxMocks = vi.hoisted(() => ({

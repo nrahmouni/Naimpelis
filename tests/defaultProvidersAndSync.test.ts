@@ -75,37 +75,33 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     globalThis.fetch = realFetch;
   });
 
-  it('exports all 6 active verified servers on server without exposing credentials to client', () => {
+  it('exports all 7 active Xtream servers on server and 8 public summaries without exposing credentials to client', () => {
     expect((clientDefaultProviders as Record<string, unknown>).DEFAULT_PROVIDERS).toBeUndefined();
-    expect(DEFAULT_PROVIDERS).toHaveLength(6);
-    expect(DEFAULT_PROVIDER_SUMMARIES).toHaveLength(6);
+    expect(DEFAULT_PROVIDERS).toHaveLength(7);
+    expect(DEFAULT_PROVIDER_SUMMARIES).toHaveLength(8);
 
     const names = DEFAULT_PROVIDERS.map((p) => p.name);
     expect(names).toEqual([
       'Shark Pro',
       'VOD 4K',
       '24TV',
+      '2M2H',
+      'Dana 4K Pro',
+      'Active CDNS',
       'Octopus TV',
-      'Ultra VIP',
-      'Sult-Vo',
     ]);
 
     const shark = DEFAULT_PROVIDERS.find((p) => p.id === 'shark-pro')!;
     expect(shark.accounts.map((a) => a.username)).toEqual([
       '17518770',
       '2C6B3523',
+      '8996754342',
       '7561512170',
     ]);
-    expect(shark.accounts.some((a) => a.username === '8996754342')).toBe(false);
 
-    const sultVo = DEFAULT_PROVIDERS.find((p) => p.id === 'sult-vo')!;
-    expect(sultVo.accounts.map((a) => a.username)).toEqual([
-      '3178886199166690',
-      '3143047387607546',
-      '4426530274896970',
-    ]);
-    expect(sultVo.accounts.some((a) => a.username === '4453758394245202')).toBe(false);
-    expect(sultVo.accounts.some((a) => a.username === '2225190801115579')).toBe(false);
+    const p2m2h = DEFAULT_PROVIDERS.find((p) => p.id === '2m2h')!;
+    expect(p2m2h.accounts[0].username).toBe('rA591kp61 W');
+    expect(p2m2h.accounts[0].password).toBe('R50oaYrEk C');
 
     const urlSpecial = buildXtreamPlayerApiUrl(
       shark.baseUrl,
@@ -236,6 +232,33 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     const syncIds: string[] = [];
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const urlStr = String(input);
+      if (urlStr.includes('/api/catalog/providers-summary')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            providers: DEFAULT_PROVIDER_SUMMARIES.map((s) => ({
+              id: s.id,
+              kind: s.kind || 'xtream',
+              name: s.name,
+              accentColor: s.accentColor,
+              enabled: true,
+              status: 'syncing',
+              syncedAt: null,
+              counts: { live: 0, movies: 0, series: 0, total: 0 },
+            })),
+            totals: {
+              live: 0,
+              movies: 0,
+              series: 0,
+              total: 0,
+              readyCount: 0,
+              totalProviders: DEFAULT_PROVIDER_SUMMARIES.length,
+            },
+            updatedAt: now,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       if (urlStr.includes('/api/providers/warm-summary')) {
         return new Response(JSON.stringify({ success: true, servers: [] }), {
           status: 200,
@@ -274,11 +297,11 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
       onProviderResolved: (cat) => resolvedIds.push(cat.providerId),
     });
 
-    expect(results).toHaveLength(6);
-    expect(resolvedIds).toHaveLength(6);
-    // shark-pro came from 6h cache, so only 5 network sync calls (+ 1 warm-summary call) were needed
-    expect(syncIds).toHaveLength(5);
+    expect(results).toHaveLength(8);
+    expect(resolvedIds).toHaveLength(8);
+    // shark-pro came from 6h cache, so only 7 network sync calls (+ summary + warm-summary calls) were needed
+    expect(syncIds).toHaveLength(7);
     expect(syncIds).not.toContain('shark-pro');
-    expect(mockFetch).toHaveBeenCalledTimes(6);
+    expect(mockFetch).toHaveBeenCalledTimes(9);
   });
 });

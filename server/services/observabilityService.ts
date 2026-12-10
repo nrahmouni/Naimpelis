@@ -97,12 +97,28 @@ function extractUrlPassword(rawUrl: string): string {
   }
 }
 
+const extraRuntimeSecretTokens = new Set<string>();
+
+export function registerExtraSecretTokens(tokens: ReadonlyArray<string | undefined | null>): void {
+  for (const raw of tokens) {
+    const clean = String(raw || '').trim();
+    if (clean.length >= 5) {
+      extraRuntimeSecretTokens.add(clean);
+    }
+  }
+}
+
 function collectRuntimeSecretTokens(): string[] {
   const candidates = [
     ENV.jwtSecret,
     ENV.adminPassword,
     ENV.belixXtreamPass,
     ENV.urbanVpnApiPass,
+    ENV.spainProxyUrl,
+    extractUrlPassword(ENV.spainProxyUrl),
+    ENV.streamEgressProxyUrl,
+    extractUrlPassword(ENV.streamEgressProxyUrl),
+    ENV.githubToken,
     ENV.spotifyClientSecret,
     ENV.vapidPrivateKey,
     ENV.googleClientSecret,
@@ -114,18 +130,21 @@ function collectRuntimeSecretTokens(): string[] {
     process.env.SQL_PASSWORD || '',
     process.env.REDIS_URL || '',
     process.env.REDIS_PASSWORD || '',
+    process.env.STREAM_EGRESS_PROXY_URL || '',
+    process.env.GITHUB_TOKEN || '',
     process.env.GOOGLE_CLIENT_SECRET || '',
     process.env.GEMINI_API_KEY || '',
     process.env.ADMIN_PASSCODE || '',
     process.env.ADMIN_SESSION_SECRET || '',
     process.env.INTERNAL_METRICS_TOKEN || '',
     process.env.UPSTASH_REDIS_REST_TOKEN || '',
+    ...extraRuntimeSecretTokens,
   ];
   return Array.from(
     new Set(
       candidates
         .map((v) => String(v || '').trim())
-        .filter((v) => v.length >= 6)
+        .filter((v) => v.length >= 5)
     )
   );
 }
@@ -134,13 +153,14 @@ export function redactSensitiveText(input: unknown): string {
   if (typeof input !== 'string') return '';
   let out = input
     .replace(
-      /((?:postgres(?:ql)?|rediss?):\/\/[^:@\s/]+:)([^@\s/]+)(@)/gi,
+      /((?:postgres(?:ql)?|rediss?|socks5h?|https?):\/\/[^:@\s/]+:)([^@\s/]+)(@)/gi,
       '$1[REDACTED]$3'
     )
     .replace(
-      /\b((?:DATABASE_URL|PGPASSWORD|SQL_PASSWORD|REDIS_URL|REDIS_PASSWORD|GOOGLE_CLIENT_SECRET|JWT_SECRET|ADMIN_PASSWORD)\s*=\s*)[^\s,;]+/gi,
+      /\b((?:DATABASE_URL|PGPASSWORD|SQL_PASSWORD|REDIS_URL|REDIS_PASSWORD|GOOGLE_CLIENT_SECRET|JWT_SECRET|ADMIN_PASSWORD|STREAM_EGRESS_PROXY_URL|RIFFAN_SPAIN_PROXY_URL|GITHUB_TOKEN)\s*=\s*)[^\s,;]+/gi,
       '$1[REDACTED]'
     )
+    .replace(/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g, '[REDACTED_TOKEN]')
     .replace(
       /([?&](?:pass|password|pwd|access_token|refresh_token|client_secret|token|api_key|apikey|key|secret|jwt|session)=)[^&\s]+/gi,
       '$1[REDACTED]'

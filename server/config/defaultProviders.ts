@@ -3,117 +3,276 @@ import {
   getPublicProviderSummaryById,
   type PublicProviderSummary,
 } from '../../src/config/publicProviderSummaries.ts';
+import { registerExtraSecretTokens } from '../services/observabilityService.ts';
 
 export type { PublicProviderSummary };
 export { DEFAULT_PROVIDER_SUMMARIES, getPublicProviderSummaryById };
 
+export type ProviderKind = 'belix' | 'xtream';
+
 export interface XtreamAccountCredential {
   username: string;
   password: string;
+  active?: boolean;
 }
 
 export interface DefaultProviderConfig {
   id: string;
+  kind?: ProviderKind;
   name: string;
   baseUrl: string;
   accounts: XtreamAccountCredential[];
   accentColor: string;
+  enabled?: boolean;
+  seedVersion?: number;
+  manualOverride?: boolean;
 }
 
-const STATIC_DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
+export const CURRENT_XTREAM_SEED_VERSION = 2;
+
+export const BELIX_SEED_PROVIDER: DefaultProviderConfig = {
+  id: 'belix',
+  kind: 'belix',
+  name: 'Belix TV',
+  baseUrl: 'http://1.sharkpro.ink:80',
+  accentColor: '#06B6D4',
+  enabled: true,
+  seedVersion: CURRENT_XTREAM_SEED_VERSION,
+  manualOverride: false,
+  accounts: [
+    { username: '8996754342', password: '4228202130', active: true },
+  ],
+};
+
+export const XTREAM_SEED_PROVIDERS: DefaultProviderConfig[] = [
   {
     id: 'shark-pro',
+    kind: 'xtream',
     name: 'Shark Pro',
     baseUrl: 'http://1.sharkpro.ink:80',
     accentColor: '#F43F5E',
+    enabled: true,
+    seedVersion: CURRENT_XTREAM_SEED_VERSION,
+    manualOverride: false,
     accounts: [
-      { username: '17518770', password: '98488775' },
-      { username: '2C6B3523', password: '2377241482' },
-      { username: '7561512170', password: '5952254616' },
+      { username: '17518770', password: '98488775', active: true },
+      { username: '2C6B3523', password: '2377241482', active: true },
+      { username: '8996754342', password: '4228202130', active: true },
+      { username: '7561512170', password: '5952254616', active: true },
     ],
   },
   {
     id: 'vod-4k',
+    kind: 'xtream',
     name: 'VOD 4K',
     baseUrl: 'http://vod4k.cc:80',
     accentColor: '#8B5CF6',
+    enabled: true,
+    seedVersion: CURRENT_XTREAM_SEED_VERSION,
+    manualOverride: false,
     accounts: [
-      { username: '3143047387607546', password: '7791912648' },
-      { username: '3178886199166690', password: '8242297241' },
+      { username: '3143047387607546', password: '7791912648', active: true },
     ],
   },
   {
     id: '24tv',
+    kind: 'xtream',
     name: '24TV',
     baseUrl: 'http://a1.24tv.tn:2052',
     accentColor: '#38BDF8',
+    enabled: true,
+    seedVersion: CURRENT_XTREAM_SEED_VERSION,
+    manualOverride: false,
     accounts: [
-      { username: '2456431909037474', password: '8742359848318788' },
+      { username: '2456431909037474', password: '8742359848318788', active: true },
+    ],
+  },
+  {
+    id: '2m2h',
+    kind: 'xtream',
+    name: '2M2H',
+    baseUrl: 'http://2kzbmq.2m2h.im:80',
+    accentColor: '#10B981',
+    enabled: true,
+    seedVersion: CURRENT_XTREAM_SEED_VERSION,
+    manualOverride: false,
+    accounts: [
+      { username: 'rA591kp61 W', password: 'R50oaYrEk C', active: true },
+    ],
+  },
+  {
+    id: 'dana-4k-pro',
+    kind: 'xtream',
+    name: 'Dana 4K Pro',
+    baseUrl: 'http://dana4kpro.com:8080',
+    accentColor: '#F59E0B',
+    enabled: true,
+    seedVersion: CURRENT_XTREAM_SEED_VERSION,
+    manualOverride: false,
+    accounts: [
+      { username: 'heshamxyo ussefx1', password: 'da945184f', active: true },
+      { username: 'imane2026', password: '3b06216cc', active: true },
+    ],
+  },
+  {
+    id: 'active-cdns',
+    kind: 'xtream',
+    name: 'Active CDNS',
+    baseUrl: 'http://active.cdns.today:80',
+    accentColor: '#6366F1',
+    enabled: true,
+    seedVersion: CURRENT_XTREAM_SEED_VERSION,
+    manualOverride: false,
+    accounts: [
+      { username: 'abdoali2024', password: 'abdoali2024', active: true },
     ],
   },
   {
     id: 'octopus-tv',
+    kind: 'xtream',
     name: 'Octopus TV',
     baseUrl: 'http://octopustv.xyz:80',
     accentColor: '#EC4899',
+    enabled: true,
+    seedVersion: CURRENT_XTREAM_SEED_VERSION,
+    manualOverride: false,
     accounts: [
-      { username: 'C974BC33', password: 'CD7AC7C2' },
-    ],
-  },
-  {
-    id: 'ultra-vip',
-    name: 'Ultra VIP',
-    baseUrl: 'http://ultra-vip.net:8080',
-    accentColor: '#A855F7',
-    accounts: [
-      { username: 'GzheRdD6J', password: 'c78sXxk15' },
-    ],
-  },
-  {
-    id: 'sult-vo',
-    name: 'Sult-Vo',
-    baseUrl: 'http://sult-vo.xyz:80',
-    accentColor: '#14B8A6',
-    accounts: [
-      { username: '3178886199166690', password: '8242297241' },
-      { username: '3143047387607546', password: '7791912648' },
-      { username: '4426530274896970', password: '4426530274896970' },
+      { username: 'C974BC33', password: 'CD7AC7C2', active: true },
     ],
   },
 ];
 
-function loadConfiguredProviders(): DefaultProviderConfig[] {
+export const ALL_SEED_PROVIDERS: DefaultProviderConfig[] = [
+  BELIX_SEED_PROVIDER,
+  ...XTREAM_SEED_PROVIDERS,
+];
+
+function cloneProvider(p: DefaultProviderConfig): DefaultProviderConfig {
+  return {
+    ...p,
+    kind: p.kind === 'belix' ? 'belix' : 'xtream',
+    enabled: p.enabled !== false,
+    accounts: (p.accounts || []).map((acc) => ({
+      username: String(acc.username || ''),
+      password: String(acc.password || ''),
+      active: acc.active !== false,
+    })),
+  };
+}
+
+function registerProviderSecrets(list: ReadonlyArray<DefaultProviderConfig>): void {
+  const tokens: string[] = [];
+  for (const p of list) {
+    if (p.baseUrl) {
+      tokens.push(p.baseUrl);
+      try {
+        const host = new URL(p.baseUrl).hostname;
+        if (host) tokens.push(host);
+      } catch {
+        // ignore invalid url
+      }
+    }
+    for (const acc of p.accounts || []) {
+      if (acc.username) tokens.push(acc.username);
+      if (acc.password) tokens.push(acc.password);
+    }
+  }
+  registerExtraSecretTokens(tokens);
+}
+
+function loadInitialProviders(): DefaultProviderConfig[] {
   const rawEnv = String(process.env.XTREAM_PROVIDERS_JSON || '').trim();
-  if (!rawEnv) return STATIC_DEFAULT_PROVIDERS;
+  if (!rawEnv) return ALL_SEED_PROVIDERS.map(cloneProvider);
   try {
     const parsed = JSON.parse(rawEnv);
-    if (!Array.isArray(parsed) || parsed.length === 0) return STATIC_DEFAULT_PROVIDERS;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return ALL_SEED_PROVIDERS.map(cloneProvider);
+    }
     const valid = parsed.filter(
       (p): p is DefaultProviderConfig =>
-        Boolean(p && typeof p.id === 'string' && typeof p.baseUrl === 'string' && Array.isArray(p.accounts) && p.accounts.length > 0)
+        Boolean(
+          p &&
+            typeof p.id === 'string' &&
+            typeof p.baseUrl === 'string' &&
+            Array.isArray(p.accounts) &&
+            p.accounts.length > 0
+        )
     );
-    return valid.length > 0 ? valid : STATIC_DEFAULT_PROVIDERS;
+    return valid.length > 0 ? valid.map(cloneProvider) : ALL_SEED_PROVIDERS.map(cloneProvider);
   } catch {
-    return STATIC_DEFAULT_PROVIDERS;
+    return ALL_SEED_PROVIDERS.map(cloneProvider);
   }
 }
 
-export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = loadConfiguredProviders();
+let runtimeProvidersRegistry: DefaultProviderConfig[] = loadInitialProviders();
+registerProviderSecrets(runtimeProvidersRegistry);
 
-const CANONICAL_TO_LEGACY_PROVIDER_ID: Record<string, string> = {};
+/**
+ * Legacy-compatible array kept synchronized in-place with active Xtream + Belix providers.
+ */
+export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = runtimeProvidersRegistry
+  .filter((p) => p.enabled !== false && (p.kind || 'xtream') !== 'belix')
+  .map(cloneProvider);
+
+export function setProvidersRegistry(nextList: ReadonlyArray<DefaultProviderConfig>): void {
+  if (!Array.isArray(nextList) || nextList.length === 0) return;
+  runtimeProvidersRegistry = nextList.map(cloneProvider);
+  registerProviderSecrets(runtimeProvidersRegistry);
+  const activeXtream = runtimeProvidersRegistry
+    .filter((p) => p.enabled !== false && (p.kind || 'xtream') !== 'belix')
+    .map(cloneProvider);
+  DEFAULT_PROVIDERS.splice(0, DEFAULT_PROVIDERS.length, ...activeXtream);
+}
+
+export function getAllProviders(opts?: {
+  includeDisabled?: boolean;
+  kind?: ProviderKind;
+}): DefaultProviderConfig[] {
+  return runtimeProvidersRegistry
+    .filter((p) => {
+      if (!opts?.includeDisabled && p.enabled === false) return false;
+      if (opts?.kind && (p.kind || 'xtream') !== opts.kind) return false;
+      return true;
+    })
+    .map(cloneProvider);
+}
+
+export function getAllActiveProviders(opts?: {
+  includeBelix?: boolean;
+}): DefaultProviderConfig[] {
+  return runtimeProvidersRegistry
+    .filter((p) => {
+      if (p.enabled === false) return false;
+      if (!opts?.includeBelix && (p.kind || 'xtream') === 'belix') return false;
+      return getActiveProviderAccounts(p).length > 0;
+    })
+    .map(cloneProvider);
+}
+
+export function getBelixProviderConfig(): DefaultProviderConfig | undefined {
+  const found = runtimeProvidersRegistry.find((p) => p.id === 'belix' || p.kind === 'belix');
+  if (!found || found.enabled === false) return undefined;
+  return cloneProvider(found);
+}
+
+export function getActiveProviderAccounts(provider: DefaultProviderConfig): XtreamAccountCredential[] {
+  return (provider.accounts || []).filter(
+    (acc) => acc.active !== false && String(acc.username || '').length > 0 && String(acc.password || '').length > 0
+  );
+}
+
+export function maskProviderUsername(username: string): string {
+  const clean = String(username || '');
+  if (!clean) return '';
+  if (clean.length <= 4) return '****';
+  return `${clean.slice(0, 2)}***${clean.slice(-2)}`;
+}
 
 export function getDefaultProviderById(providerId: string): DefaultProviderConfig | undefined {
   const norm = String(providerId || '').trim().toLowerCase();
   if (!norm) return undefined;
-  const direct = DEFAULT_PROVIDERS.find((p) => p.id === norm);
-  if (direct) return direct;
-  const legacyEntry = Object.entries(CANONICAL_TO_LEGACY_PROVIDER_ID).find(
-    ([canonical, legacy]) => legacy === norm || canonical === norm
-  );
-  if (legacyEntry) {
-    return DEFAULT_PROVIDERS.find((p) => p.id === legacyEntry[0]);
-  }
-  return undefined;
+  const direct = runtimeProvidersRegistry.find((p) => p.id === norm);
+  return direct ? cloneProvider(direct) : undefined;
 }
 
 export function buildXtreamPlayerApiUrl(

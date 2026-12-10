@@ -42,6 +42,7 @@ import {
 } from './dvbUpstreamHelpers.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
+import { recordStreamStageEvent } from '../../services/hostTrafficController.ts';
 import {
   markStreamCleanClose,
   markStreamHealthy,
@@ -608,6 +609,12 @@ async function startOrReuseLiveDvbCleanHlsSession(
   const ready = await session.readyPromise;
   if (ready) {
     session.lastAccessAt = Date.now();
+    recordStreamStageEvent({
+      stage: 'ffmpeg_startup',
+      ok: true,
+      targetOrHost: cleanUpstream,
+      latencyMs: Date.now() - session.startedAt,
+    });
     markStreamHealthy(`dvb:${sessionKey}`, {
       component: 'ffmpeg',
       url: cleanUpstream,
@@ -616,6 +623,13 @@ async function startOrReuseLiveDvbCleanHlsSession(
     return `/api/dvb-live/${sessionKey}/index.m3u8`;
   }
   const elapsed = Date.now() - session.startedAt;
+  recordStreamStageEvent({
+    stage: 'ffmpeg_startup',
+    ok: false,
+    targetOrHost: cleanUpstream,
+    latencyMs: elapsed,
+    error: stderrTail ? stderrTail.slice(-140) : 'ffmpeg_startup_timeout',
+  });
   destroyLiveDvbSession(sessionKey);
   if (
     hadAudioInitFailure &&

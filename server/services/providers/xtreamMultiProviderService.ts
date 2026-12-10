@@ -4,7 +4,8 @@ import type express from 'express';
 import { Readable } from 'node:stream';
 import {
   buildXtreamPlayerApiUrl,
-  DEFAULT_PROVIDERS,
+  getActiveProviderAccounts,
+  getAllActiveProviders,
   getDefaultProviderById,
   type DefaultProviderConfig,
   type XtreamAccountCredential,
@@ -114,7 +115,7 @@ export {
 const execFileAsync = promisify(execFile);
 const ACCOUNT_COOLDOWN_MS = 15 * 60 * 1000;
 const TRANSIENT_COOLDOWN_MS = 45 * 1000;
-const SERVER_SYNC_TTL_MS = 20 * 60 * 1000;
+const SERVER_SYNC_TTL_MS = 6 * 60 * 60 * 1000;
 const XTREAM_PROBE_TIMEOUT_MS = 5_000;
 const XTREAM_BULK_TIMEOUT_MS = 18_000;
 const XTREAM_ACTION_TIMEOUT_MS = 10_000;
@@ -276,7 +277,7 @@ const liveHealthProbeCache = new LruTtlCache<string, LiveHealthProbeResult>(400,
 
 let activeSyncCount = 0;
 const syncWaitQueue: Array<() => void> = [];
-const MAX_CONCURRENT_PROVIDER_SYNCS = 6;
+const MAX_CONCURRENT_PROVIDER_SYNCS = 2;
 
 async function withProviderSyncSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (activeSyncCount >= MAX_CONCURRENT_PROVIDER_SYNCS) {
@@ -368,8 +369,9 @@ export function getRotatedAccountOrder(provider: DefaultProviderConfig): Array<{
   account: XtreamAccountCredential;
   index: number;
 }> {
+  const activeAccounts = getActiveProviderAccounts(provider);
   const preferred = activeAccountIndexMap.get(provider.id) ?? 0;
-  return rankProviderAccounts(provider.id, provider.accounts, accountMetaMap, preferred).map(
+  return rankProviderAccounts(provider.id, activeAccounts, accountMetaMap, preferred).map(
     ({ account, index }) => ({ account, index })
   );
 }
@@ -433,7 +435,7 @@ export async function fetchXtreamJsonAction(
   action?: string,
   extraParams?: Record<string, string | number>,
   timeoutMs = XTREAM_ACTION_TIMEOUT_MS
-): Promise<{ ok: true; data: unknown } | { ok: false; accountRejected: boolean }> {
+): Promise<{ ok: true; data: unknown } | { ok: false; accountRejected: boolean; status?: number }> {
   const targetUrl = buildXtreamPlayerApiUrl(baseUrl, account, action, extraParams);
   await assertSafeProxyUrl(targetUrl);
 
@@ -451,17 +453,18 @@ export async function fetchXtreamJsonAction(
       res.status === 403 ||
       res.status === 404 ||
       res.status === 407 ||
-      res.status === 429
+      res.status === 429 ||
+      res.status === 503
     ) {
       void res.body?.cancel().catch(() => {});
-      return { ok: false, accountRejected: true };
+      return { ok: false, accountRejected: true, status: res.status };
     }
     if (res.ok) {
       const rawText = await res.text();
       if (rawText && !/^\s*<!doctype|^\s*<html/i.test(rawText)) {
         const parsed = JSON.parse(rawText) as unknown;
         if (isAccountRejectedPayload(parsed)) {
-          return { ok: false, accountRejected: true };
+          return { ok: false, accountRejected: true, status: res.status };
         }
         return { ok: true, data: parsed };
       }
@@ -675,6 +678,14 @@ async function fetchLiveCatalogForAccount(
       : undefined;
   recordAccountSuccessMeta(provider.id, account, userInfo);
 
+  const activeConsNum = userInfo?.active_cons !== undefined ? Number(userInfo.active_cons) : 0;
+  const maxConsNum = userInfo?.max_connections !== undefined ? Number(userInfo.max_connections) : 0;
+  const isSaturated =
+    Number.isFinite(maxConsNum) &&
+    maxConsNum >= 1 &&
+    Number.isFinite(activeConsNum) &&
+    activeConsNum >= maxConsNum;
+
   const liveStreamsRes = await fetchXtreamJsonAction(
     provider.baseUrl,
     account,
@@ -683,7 +694,7 @@ async function fetchLiveCatalogForAccount(
     12_000
   );
   if (!liveStreamsRes.ok) {
-    if (liveStreamsRes.accountRejected) {
+    if (liveStreamsRes.accountRejected || isSaturated) {
       markAccountCooldown(provider.id, account);
       return { catalog: null, accountRejected: true };
     }
@@ -804,7 +815,7 @@ export async function syncProviderLiveCatalogOnly(
   forceRefresh = false
 ): Promise<ProviderCatalogData | null> {
   const provider = getDefaultProviderById(providerId);
-  if (!provider) return null;
+  if (!provider || provider.enabled === false) return null;
 
   const cached = serverCatalogCache.get(providerId);
   if (
@@ -870,7 +881,7 @@ export async function syncProviderCatalog(
   forceRefresh = false
 ): Promise<ProviderCatalogData | null> {
   const provider = getDefaultProviderById(providerId);
-  if (!provider) return null;
+  if (!provider || provider.enabled === false) return null;
 
   const cached = serverCatalogCache.get(providerId);
   const hasFullSections =
@@ -987,15 +998,98 @@ export async function syncProviderCatalog(
   }
 }
 
+export function purgeProviderFromCache(providerId: string): void {
+  const cleanId = String(providerId || '').trim();
+  if (!cleanId) return;
+  serverCatalogCache.delete(cleanId);
+  providerCooldownMap.delete(cleanId);
+  notifyWarmCatalogUpdated();
+}
+
 export function getAllWarmProviderCatalogs(): ProviderCatalogData[] {
   const ready: ProviderCatalogData[] = [];
-  for (const p of DEFAULT_PROVIDERS) {
+  for (const p of getAllActiveProviders({ includeBelix: true })) {
     const cached = serverCatalogCache.get(p.id);
     if (cached && cached.data.status === 'ready') {
       ready.push(cached.data);
     }
   }
   return ready;
+}
+
+export interface ProviderCatalogSummaryEntry {
+  id: string;
+  kind: 'belix' | 'xtream';
+  name: string;
+  accentColor: string;
+  enabled: boolean;
+  status: 'ready' | 'syncing' | 'error';
+  syncedAt: number | null;
+  counts: { live: number; movies: number; series: number; total: number };
+  errorMessage?: string;
+}
+
+export interface ProvidersCatalogSummarySnapshot {
+  providers: ProviderCatalogSummaryEntry[];
+  totals: {
+    live: number;
+    movies: number;
+    series: number;
+    total: number;
+    readyCount: number;
+    totalProviders: number;
+  };
+  updatedAt: number;
+}
+
+export function getProvidersCatalogSummary(): ProvidersCatalogSummarySnapshot {
+  const allActive = getAllActiveProviders({ includeBelix: true });
+  const totals = {
+    live: 0,
+    movies: 0,
+    series: 0,
+    total: 0,
+    readyCount: 0,
+    totalProviders: allActive.length,
+  };
+  const providers: ProviderCatalogSummaryEntry[] = allActive.map((p) => {
+    const cached = serverCatalogCache.get(p.id);
+    if (cached && cached.data.status === 'ready') {
+      const live = cached.data.counts.live;
+      const movies = cached.data.counts.movies;
+      const series = cached.data.counts.series;
+      const total = live + movies + series;
+      totals.live += live;
+      totals.movies += movies;
+      totals.series += series;
+      totals.total += total;
+      totals.readyCount += 1;
+      return {
+        id: p.id,
+        kind: p.kind === 'belix' ? 'belix' : 'xtream',
+        name: p.name,
+        accentColor: p.accentColor,
+        enabled: p.enabled !== false,
+        status: 'ready',
+        syncedAt: cached.data.syncedAt,
+        counts: { live, movies, series, total },
+      };
+    }
+    const inFlight = inFlightSyncMap.has(p.id) || inFlightLiveSyncMap.has(p.id);
+    const cooldown = providerCooldownMap.get(p.id) || 0;
+    return {
+      id: p.id,
+      kind: p.kind === 'belix' ? 'belix' : 'xtream',
+      name: p.name,
+      accentColor: p.accentColor,
+      enabled: p.enabled !== false,
+      status: inFlight ? 'syncing' : cooldown > Date.now() ? 'error' : 'syncing',
+      syncedAt: null,
+      counts: { live: 0, movies: 0, series: 0, total: 0 },
+      ...(cooldown > Date.now() ? { errorMessage: 'No disponible temporalmente' } : {}),
+    };
+  });
+  return { providers, totals, updatedAt: Date.now() };
 }
 
 export interface WarmProviderServerSummary {
@@ -1033,9 +1127,11 @@ let prewarmLiveRunningPromise: Promise<void> | null = null;
 export async function prewarmAllLiveProviders(): Promise<void> {
   if (prewarmLiveRunningPromise) return prewarmLiveRunningPromise;
   prewarmLiveRunningPromise = (async () => {
-    await runWithConcurrencyLimit(DEFAULT_PROVIDERS, DEFAULT_PROVIDERS.length, (p) =>
-      syncProviderLiveCatalogOnly(p.id, false).catch(() => null)
-    );
+    const activeProviders = getAllActiveProviders({ includeBelix: true });
+    await runWithConcurrencyLimit(activeProviders, MAX_CONCURRENT_PROVIDER_SYNCS, async (p) => {
+      await syncProviderLiveCatalogOnly(p.id, false).catch(() => null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
   })().finally(() => {
     prewarmLiveRunningPromise = null;
   });
@@ -1045,7 +1141,7 @@ export async function prewarmAllLiveProviders(): Promise<void> {
 export async function waitForWarmLiveCatalogs(timeoutMs = 2_800): Promise<ProviderCatalogData[]> {
   let catalogs = getAllWarmProviderCatalogs().filter((c) => c.liveStreams.length > 0);
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  const targetMin = Math.min(4, DEFAULT_PROVIDERS.length);
+  const targetMin = Math.min(4, getAllActiveProviders({ includeBelix: true }).length);
   if (catalogs.length < targetMin && !isTestEnv) {
     await Promise.race([
       prewarmAllLiveProviders().catch(() => {}),
@@ -1061,9 +1157,11 @@ export async function prewarmAllDefaultProviders(): Promise<void> {
   if (prewarmRunningPromise) return prewarmRunningPromise;
   prewarmRunningPromise = (async () => {
     await prewarmAllLiveProviders();
-    await runWithConcurrencyLimit(DEFAULT_PROVIDERS, 2, (p) =>
-      syncProviderCatalog(p.id, false).catch(() => null)
-    );
+    const activeProviders = getAllActiveProviders({ includeBelix: true });
+    await runWithConcurrencyLimit(activeProviders, MAX_CONCURRENT_PROVIDER_SYNCS, async (p) => {
+      await syncProviderCatalog(p.id, false).catch(() => null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
   })().finally(() => {
     prewarmRunningPromise = null;
   });
@@ -1073,7 +1171,10 @@ export async function prewarmAllDefaultProviders(): Promise<void> {
 export async function waitForWarmCatalogs(timeoutMs = 2600): Promise<ProviderCatalogData[]> {
   let catalogs = getAllWarmProviderCatalogs();
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  if (catalogs.length < Math.min(4, DEFAULT_PROVIDERS.length) && !isTestEnv) {
+  if (
+    catalogs.length < Math.min(4, getAllActiveProviders({ includeBelix: true }).length) &&
+    !isTestEnv
+  ) {
     await Promise.race([
       prewarmAllLiveProviders().catch(() => {}),
       new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
@@ -1630,7 +1731,7 @@ export async function getProviderServerOverview(
   }
 
   const cfg = getDefaultProviderById(scope);
-  if (!cfg) return null;
+  if (!cfg || cfg.enabled === false) return null;
 
   const catalog = await syncProviderCatalog(cfg.id, forceRefresh);
   if (!catalog || catalog.status !== 'ready') {
@@ -3602,6 +3703,73 @@ const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplaceme
   'shark-pro:771637': [{ providerId: 'vod-4k', streamId: '397640' }, { providerId: 'sult-vo', streamId: '397640' }],
 };
 
+const liveStreamRelookupCooldown = new LruTtlCache<string, number>(64, 15_000);
+
+function normalizeChannelRelookupName(val: string): string {
+  return String(val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(?:f?hd|uhd|4k|1080p|720p|es|esp|vip|backup|raw|hevc)\b/gi, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+async function reResolveProviderStreamIdByName(
+  targetProvider: DefaultProviderConfig,
+  account: XtreamAccountCredential,
+  oldStreamId: string,
+  sourceProviderId: string
+): Promise<string | null> {
+  const sourceCatalog =
+    serverCatalogCache.get(targetProvider.id)?.data ||
+    serverCatalogCache.get(sourceProviderId)?.data;
+  const knownItem = sourceCatalog?.liveStreams.find((s) => s.streamId === oldStreamId);
+  const hint = normalizeChannelRelookupName(knownItem?.name || '');
+  if (!hint) return null;
+
+  const cooldownKey = `${targetProvider.id}:${account.username}`;
+  if (liveStreamRelookupCooldown.get(cooldownKey)) return null;
+  liveStreamRelookupCooldown.set(cooldownKey, Date.now());
+
+  const liveRes = await fetchXtreamJsonAction(
+    targetProvider.baseUrl,
+    account,
+    'get_live_streams',
+    undefined,
+    7_500
+  ).catch(() => ({ ok: false as const, accountRejected: false }));
+  if (!liveRes.ok || !Array.isArray(liveRes.data)) return null;
+
+  let partialId: string | null = null;
+  for (const row of liveRes.data) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+    const sid = String(r.stream_id ?? r.id ?? '').trim();
+    const norm = normalizeChannelRelookupName(String(r.name ?? ''));
+    if (!sid || sid === oldStreamId || !norm) continue;
+    if (norm === hint) {
+      if (knownItem) {
+        knownItem.streamId = sid;
+        knownItem.playbackUrl = `/api/providers/live/${encodeURIComponent(
+          knownItem.providerId
+        )}/${encodeURIComponent(sid)}.m3u8`;
+      }
+      return sid;
+    }
+    if (!partialId && (norm.includes(hint) || hint.includes(norm))) {
+      partialId = sid;
+    }
+  }
+  if (partialId && knownItem) {
+    knownItem.streamId = partialId;
+    knownItem.playbackUrl = `/api/providers/live/${encodeURIComponent(
+      knownItem.providerId
+    )}/${encodeURIComponent(partialId)}.m3u8`;
+  }
+  return partialId;
+}
+
 export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
@@ -3626,7 +3794,7 @@ export async function resolveProviderLiveManifest(
       : 4_200;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
-  if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
+  if (!provider || provider.enabled === false || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   const streamKey = `${provider.id}:${cleanId}`;
   if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || isPromoTrapStream(streamKey)) return null;
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
@@ -3741,8 +3909,9 @@ export async function resolveProviderLiveManifest(
     }
 
     const candidates: AttemptCandidate[] = [];
-    const maxPrimaryAccounts = Math.min(3, provider.accounts.length);
-    for (const entry of getRotatedAccountOrder(provider).slice(0, maxPrimaryAccounts)) {
+    const rotatedPrimary = getRotatedAccountOrder(provider);
+    const maxPrimaryAccounts = Math.min(8, rotatedPrimary.length);
+    for (const entry of rotatedPrimary.slice(0, maxPrimaryAccounts)) {
       candidates.push({
         targetProvider: provider,
         account: entry.account,
@@ -3956,11 +4125,46 @@ export async function resolveProviderLiveManifest(
       }
 
       if (loaded?.status === 404 || loaded?.status === 410) {
+        brokenLiveStreamCache.delete(streamKey);
+        liveManifestResponseCache.delete(cacheKey);
+        const remainingForRelookup = resolveDeadline - Date.now();
+        if (remainingForRelookup >= 1_800) {
+          const freshStreamId = await reResolveProviderStreamIdByName(
+            targetProvider,
+            account,
+            cleanId,
+            provider.id
+          ).catch(() => null);
+          if (freshStreamId && freshStreamId !== cleanId) {
+            const freshM3u8Url = `${cleanOrigin}/live/${u}/${p}/${encodeURIComponent(freshStreamId)}.m3u8`;
+            const retried = await fetchProviderPlaylistText(
+              freshM3u8Url,
+              referer,
+              Math.max(900, Math.min(2_600, resolveDeadline - Date.now()))
+            ).catch(() => null);
+            if (retried?.text) {
+              const isMasterManifest = retried.text.includes('#EXT-X-STREAM-INF');
+              activeAccountIndexMap.set(targetProvider.id, index);
+              recordAccountSuccessMeta(targetProvider.id, account);
+              providerLiveProtoPreference.set(targetProvider.id, 'm3u8');
+              const rewritten = rewriteProviderPlaylist(
+                retried.text,
+                retried.baseUrl,
+                referer,
+                originPrefix,
+                false && !isMasterManifest,
+                { providerId: targetProvider.id, streamId: freshStreamId }
+              );
+              liveManifestResponseCache.set(cacheKey, rewritten);
+              return recordSuccess(rewritten, targetProvider.id);
+            }
+          }
+        }
         if (!isSiblingMirror) {
           sawConfirmedOfflineStatus = true;
         }
-        // Only abort early on confirmed 404 when no sibling mirror remains
-        if (attemptIdx + 1 >= candidates.length || !candidates[attemptIdx + 1]?.isSiblingMirror) {
+        // Continue to next account or sibling mirror before giving up on 404
+        if (attemptIdx + 1 >= candidates.length) {
           break;
         }
         continue;

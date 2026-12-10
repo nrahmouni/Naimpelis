@@ -1,9 +1,14 @@
 import { execFile } from 'child_process';
 import http2 from 'http2';
+import { promisify } from 'util';
 import zlib from 'zlib';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
+
+const gunzipAsync = promisify(zlib.gunzip);
+const inflateAsync = promisify(zlib.inflate);
+const brotliDecompressAsync = promisify(zlib.brotliDecompress);
 
 export const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -363,20 +368,22 @@ export function h2GetRaw(
         return;
       }
 
-      let rawBuf = Buffer.concat(chunks);
-      try {
-        if (contentEncoding.includes('br')) {
-          rawBuf = zlib.brotliDecompressSync(rawBuf);
-        } else if (contentEncoding.includes('gzip')) {
-          rawBuf = zlib.gunzipSync(rawBuf);
-        } else if (contentEncoding.includes('deflate')) {
-          rawBuf = zlib.inflateSync(rawBuf);
+      void (async () => {
+        let rawBuf = Buffer.concat(chunks);
+        try {
+          if (contentEncoding.includes('br')) {
+            rawBuf = await brotliDecompressAsync(rawBuf);
+          } else if (contentEncoding.includes('gzip')) {
+            rawBuf = await gunzipAsync(rawBuf);
+          } else if (contentEncoding.includes('deflate')) {
+            rawBuf = await inflateAsync(rawBuf);
+          }
+        } catch {
+          // keep raw buffer if already decompressed
         }
-      } catch {
-        // keep raw buffer if already decompressed
-      }
 
-      resolve({ buf: rawBuf, effectiveUrl: targetUrl, status });
+        resolve({ buf: rawBuf, effectiveUrl: targetUrl, status });
+      })();
     };
 
     req.on('end', finalize);

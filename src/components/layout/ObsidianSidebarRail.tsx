@@ -20,6 +20,7 @@ import {
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
+import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { NaimBrandLogo } from '../NaimBrandLogo';
@@ -60,6 +61,8 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       return false;
     }
   });
+  const { orderedSlots } = useXtreamProvidersCatalog(false);
+  const providersCount = orderedSlots.length > 0 ? orderedSlots.length : DEFAULT_PROVIDER_SUMMARIES.length;
   const [moreExpanded, setMoreExpanded] = useState<boolean>(
     () =>
       activeWorld === 'server' ||
@@ -346,9 +349,9 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] shrink-0" />
                 <span className="truncate">
                   {pickLang(lang, {
-                    es: `Catálogo Total (${DEFAULT_PROVIDER_SUMMARIES.length})`,
-                    ca: `Catàleg Total (${DEFAULT_PROVIDER_SUMMARIES.length})`,
-                    en: `All Servers (${DEFAULT_PROVIDER_SUMMARIES.length})`,
+                    es: `Catálogo Total (${providersCount})`,
+                    ca: `Catàleg Total (${providersCount})`,
+                    en: `All Servers (${providersCount})`,
                   })}
                 </span>
               </button>

@@ -1,6 +1,10 @@
 import { curlGetText, type TrackRecord } from '../extractors/httpHelpers.ts';
 import { logger } from '../utils/logger.ts';
 import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
+import {
+  discoverIptvSources,
+  getDiscoveryMetaSnapshot,
+} from './iptvSourceDiscoveryService.ts';
 
 async function fetchSyncTextSafe(url: string, timeoutMs = 7000): Promise<string> {
   try {
@@ -164,37 +168,6 @@ const CURATED_IPTV_ORG_ADDONS: LiveIptvChannelEntry[] = [
   },
 ];
 
-function parseM3uText(text: string): Array<{ name: string; logo?: string; group?: string; url: string }> {
-  const results: Array<{ name: string; logo?: string; group?: string; url: string }> = [];
-  const lines = String(text || '').split(/\r?\n/);
-  let currentMeta: { name: string; logo?: string; group?: string } | null = null;
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (line.startsWith('#EXTINF:')) {
-      const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
-      const groupMatch = line.match(/group-title="([^"]*)"/i);
-      const commaIdx = line.lastIndexOf(',');
-      const name = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : '';
-      currentMeta = {
-        name: name.replace(/\s*\(\d+p\)|\s*\[[^\]]+\]/gi, '').trim(),
-        logo: logoMatch?.[1] || undefined,
-        group: groupMatch?.[1] || undefined,
-      };
-    } else if (!line.startsWith('#') && currentMeta) {
-      if (isPlayableHlsUrl(line)) {
-        results.push({
-          ...currentMeta,
-          url: line,
-        });
-      }
-      currentMeta = null;
-    }
-  }
-  return results;
-}
-
 export async function refreshLiveIptvRegistry(force = false): Promise<{
   syncedCount: number;
   extraCount: number;
@@ -320,14 +293,12 @@ export async function refreshLiveIptvRegistry(force = false): Promise<{
     }
 
     try {
-      const text = await fetchSyncTextSafe('https://iptv-org.github.io/iptv/countries/es.m3u', 8000);
-      if (text) {
-        for (const item of parseM3uText(text)) {
-          registerUrl(item.name, item.url, item.logo);
-        }
+      const discovery = await discoverIptvSources({ verifyTopCount: 4 });
+      for (const item of discovery.entries) {
+        registerUrl(item.name, item.url, item.logo, item.headers.referer);
       }
     } catch (err) {
-      logger.debug({ err }, 'iptv_org_sync_skip');
+      logger.debug({ err }, 'iptv_multi_source_discovery_skip');
     }
 
     if (nextMap.size > 0) {
@@ -466,5 +437,6 @@ export function getIptvSyncMeta() {
     lastSyncAt,
     syncedStreamAliases: syncedUrlMap.size,
     extraSyncedChannels: discoveredExtraChannels.length + CURATED_IPTV_ORG_ADDONS.length,
+    discoverySources: getDiscoveryMetaSnapshot(),
   };
 }

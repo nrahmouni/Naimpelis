@@ -472,7 +472,7 @@ export function decodeBelixInput(rawInput: string): BelixDecodeResult {
     detectedType: 'Entrada genérica',
     notes: [
       'No coincide con un host del inventario de Belix TV ni con un patrón Xtream estándar.',
-      'Prueba con http://1.sharkpro.ink:80/player_api.php, Lcom/rtx/niceibo/mURL;->weblink, activation.iboplayer.com o /live/usuario/clave/101.ts.',
+      'Prueba con https://ejemplo-portal.tld:8080/player_api.php, Lcom/rtx/niceibo/mURL;->weblink o /live/usuario/clave/101.ts.',
     ],
   };
 }

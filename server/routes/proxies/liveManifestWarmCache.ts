@@ -7,7 +7,16 @@
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
-import { getPreferredUpstreamUa, curlGetBufferWithStatus } from '../../extractors/httpHelpers.ts';
+import { curlGetBufferWithStatus } from '../../extractors/httpHelpers.ts';
+import {
+  enforceRangePolicy,
+  resolveDomainHeaderProfile,
+  stripProxyAndInternalHeaders,
+} from './domainHeaderProfiles.ts';
+import {
+  acquireHostTrafficSlot,
+  hasActiveInteractiveHostTraffic,
+} from '../../services/hostTrafficController.ts';
 
 export interface WarmManifestEntry {
   text: string;
@@ -145,54 +154,89 @@ export function getWarmSegmentCacheStats(): WarmSegmentCacheStats {
   };
 }
 
-export async function prefetchSegmentToWarmCache(targetUrl: string, referer: string): Promise<void> {
-  if (!targetUrl || hasFreshWarmSegment(targetUrl)) return;
+export async function prefetchSegmentToWarmCache(
+  targetUrl: string,
+  referer: string,
+  options?: { signal?: AbortSignal }
+): Promise<void> {
+  if (!targetUrl || options?.signal?.aborted || hasFreshWarmSegment(targetUrl)) return;
   const existing = inFlightSegmentPrefetch.get(targetUrl);
   if (existing) return existing;
 
   const task = (async () => {
+    let releaseSlot: (() => void) | null = null;
     try {
       await assertSafeProxyUrl(targetUrl);
-      const headers: Record<string, string> = {
-        'User-Agent': getPreferredUpstreamUa(targetUrl),
-        Accept: '*/*',
-      };
-      if (referer) {
-        headers['Referer'] = referer;
-        try {
-          headers['Origin'] = new URL(referer).origin;
-        } catch {
-          // ignore invalid referer origin
-        }
+      if (options?.signal?.aborted) return;
+
+      // Avoid contending with an active interactive request to a strict single-slot origin
+      if (hasActiveInteractiveHostTraffic(targetUrl)) {
+        return;
       }
 
-      const res = await streamingFetch(targetUrl, {
-        headers,
-        timeoutMs: 3_500,
-      }).catch(() => null);
+      releaseSlot = await acquireHostTrafficSlot(targetUrl, {
+        priority: 'prefetch',
+        signal: options?.signal,
+      });
+      if (options?.signal?.aborted) return;
 
-      if (res && res.ok) {
-        const cl = Number(res.headers.get('content-length') || 0);
-        if (cl > MAX_PREFETCH_SEGMENT_BYTES) {
+      const profile = resolveDomainHeaderProfile(
+        targetUrl,
+        referer ? { Referer: referer } : undefined
+      );
+      const headers = enforceRangePolicy(
+        targetUrl,
+        stripProxyAndInternalHeaders(profile.headers)
+      );
+
+      const prefetchCtrl = new AbortController();
+      const timeoutTimer = setTimeout(() => prefetchCtrl.abort(), 3_500);
+      const onParentAbort = () => prefetchCtrl.abort();
+      options?.signal?.addEventListener('abort', onParentAbort, { once: true });
+
+      try {
+        const res = await streamingFetch(targetUrl, {
+          headers,
+          timeoutMs: 3_500,
+          signal: prefetchCtrl.signal,
+          stageHint: 'segment_http',
+        }).catch(() => null);
+
+        if (res && res.ok) {
+          const cl = Number(res.headers.get('content-length') || 0);
+          if (cl > MAX_PREFETCH_SEGMENT_BYTES) {
+            void res.body?.cancel().catch(() => {});
+            return;
+          }
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (
+            !options?.signal?.aborted &&
+            buf.byteLength > 0 &&
+            buf.byteLength <= MAX_PREFETCH_SEGMENT_BYTES
+          ) {
+            storeWarmSegmentEntry(targetUrl, {
+              status: res.status,
+              contentType: res.headers.get('content-type') || 'video/mp2t',
+              buffer: buf,
+            });
+            return;
+          }
+        } else if (res) {
           void res.body?.cancel().catch(() => {});
-          return;
         }
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.byteLength > 0 && buf.byteLength <= MAX_PREFETCH_SEGMENT_BYTES) {
-          storeWarmSegmentEntry(targetUrl, {
-            status: res.status,
-            contentType: res.headers.get('content-type') || 'video/mp2t',
-            buffer: buf,
-          });
-          return;
-        }
+      } finally {
+        clearTimeout(timeoutTimer);
+        options?.signal?.removeEventListener('abort', onParentAbort);
       }
+
+      if (options?.signal?.aborted) return;
 
       const curlRes = await curlGetBufferWithStatus(targetUrl, headers, 4).catch(() => ({
         buf: Buffer.alloc(0),
         status: 502,
       }));
       if (
+        !options?.signal?.aborted &&
         curlRes.buf.byteLength > 0 &&
         curlRes.buf.byteLength <= MAX_PREFETCH_SEGMENT_BYTES &&
         curlRes.status >= 200 &&
@@ -207,6 +251,7 @@ export async function prefetchSegmentToWarmCache(targetUrl: string, referer: str
     } catch {
       // Non-fatal background warm-up
     } finally {
+      releaseSlot?.();
       inFlightSegmentPrefetch.delete(targetUrl);
     }
   })();

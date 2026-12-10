@@ -45,6 +45,9 @@ import {
   verifySignalHealth,
 } from '../../services/prePlaybackVerifier.ts';
 import { ensureEpgScheduleReady } from '../../services/tvScheduleVerifier.ts';
+import { SPANISH_TDT_CHANNELS } from '../../data/tdtChannels.ts';
+import { applySyncedStreamsToChannels } from '../../services/iptvPlaylistService.ts';
+import { resolveProviderLiveManifest } from '../../services/providers/xtreamMultiProviderService.ts';
 
 export async function handleDirectExtractCases(params: {
   rawInput: string;
@@ -279,13 +282,71 @@ export async function handleDirectExtractCases(params: {
     }
     const mappedBelixId = mapped.streamUrl.match(/\/api\/belix\/stream\/([a-zA-Z0-9_-]+)/i)?.[1];
     if (mappedBelixId && process.env.NODE_ENV !== 'test') {
-      const warmed = await resolveBelixManifest(
-        mappedBelixId,
-        '',
-        belixSessionKey,
-        titleHint || mapped.title
-      ).catch(() => null);
+      const warmed = isAnyBelixConnected(belixSessionKey)
+        ? await resolveBelixManifest(
+            mappedBelixId,
+            '',
+            belixSessionKey,
+            titleHint || mapped.title
+          ).catch(() => null)
+        : null;
       if (!warmed) {
+        const tdtId = slug === 'antena3-internacional' ? 'tdt-antena3' : `tdt-${slug}`;
+        const tdtEntry = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS).find(
+          (ch) => ch.id === tdtId
+        );
+        for (const altTrack of tdtEntry?.channels || []) {
+          const altUrl = String(altTrack.sourceUrl || '').trim();
+          if (!altUrl || altUrl.startsWith('/api/belix/') || altUrl.includes('90.163.85.113:8093')) {
+            continue;
+          }
+          const provMatch = altUrl.match(/^\/api\/providers\/live\/([^/]+)\/([^/?#]+?)(?:\.m3u8)?$/i);
+          if (provMatch) {
+            const okManifest = await resolveProviderLiveManifest(
+              decodeURIComponent(provMatch[1]),
+              decodeURIComponent(provMatch[2]),
+              '',
+              { allowDvbTranscode: false, maxBudgetMs: 3_200 }
+            ).catch(() => null);
+            if (okManifest) {
+              const provFallback: ExtractedStreamResult = {
+                success: true,
+                mode: 'hls',
+                streamUrl: altUrl,
+                rawStreamUrl: altUrl,
+                title: titleHint || mapped.title,
+                requestedLang: 'ES',
+                resolvedLang: 'ES',
+                expiresAt: Date.now() + 20_000,
+              };
+              setCache(cacheKey, provFallback);
+              return sendOk(provFallback);
+            }
+            continue;
+          }
+          if (/^https?:\/\//i.test(altUrl) && /\.m3u8(\?|$)/i.test(altUrl)) {
+            const directCheck = await verifySignalHealth({
+              sourceUrl: altUrl,
+              resolverType: altTrack.resolverType,
+              timeoutMs: 4_500,
+            }).catch(() => null);
+            if (directCheck?.alive) {
+              const directFallback: ExtractedStreamResult = {
+                success: true,
+                mode: 'hls',
+                streamUrl: buildHlsProxyUrl(altUrl, altTrack.referer || ''),
+                rawStreamUrl: altUrl,
+                referer: altTrack.referer,
+                title: titleHint || mapped.title,
+                requestedLang: 'ES',
+                resolvedLang: 'ES',
+                expiresAt: Date.now() + 20_000,
+              };
+              setCache(cacheKey, directFallback);
+              return sendOk(directFallback);
+            }
+          }
+        }
         return sendErr(
           404,
           `Señal de ${mapped.title} temporalmente sin respuesta; prueba otra señal disponible.`

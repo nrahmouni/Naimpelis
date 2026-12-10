@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
+import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
 import type { PrimaryWorldId } from '../../store/useAppStore';
 import { useMusicStore } from '../../store/useMusicStore';
 import { pickLang } from '../../utils/i18n';
@@ -56,6 +57,8 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
   const isPlaying = useMusicStore((s) => s.isPlaying);
   const likedCount = useMusicStore((s) => s.likedTracks.length);
   const togglePlayPause = useMusicStore((s) => s.togglePlayPause);
+  const { orderedSlots } = useXtreamProvidersCatalog(false);
+  const providersCount = orderedSlots.length > 0 ? orderedSlots.length : DEFAULT_PROVIDER_SUMMARIES.length;
 
   const primaryTiles: Array<{
     id: PrimaryWorldId;
@@ -313,10 +316,10 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
         zh: '全部服务器',
       }),
       subtitle: pickLang(lang, {
-        es: `${DEFAULT_PROVIDER_SUMMARIES.length} servidores verificados HD y 4K`,
-        ca: `${DEFAULT_PROVIDER_SUMMARIES.length} servidors verificats HD i 4K`,
-        en: `${DEFAULT_PROVIDER_SUMMARIES.length} verified HD & 4K servers`,
-        zh: `${DEFAULT_PROVIDER_SUMMARIES.length} 个已验证片源服务器`,
+        es: `${providersCount} servidores verificados HD y 4K`,
+        ca: `${providersCount} servidors verificats HD i 4K`,
+        en: `${providersCount} verified HD & 4K servers`,
+        zh: `${providersCount} 个已验证片源服务器`,
       }),
       icon: (
         <span className="w-9 h-9 rounded-xl bg-white/[0.08] border border-white/[0.1] text-zinc-100 flex items-center justify-center shrink-0">

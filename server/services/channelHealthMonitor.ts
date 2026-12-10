@@ -26,6 +26,8 @@ import {
   unwrapProxyTargetUrl,
 } from './channelHealthProbe.ts';
 import { isPromoTrapStream } from './streamStabilityTracker.ts';
+import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
+import { acquireHostTrafficSlot } from './hostTrafficController.ts';
 
 export {
   type ChannelHealthStatus,
@@ -269,7 +271,9 @@ export class ChannelHealthMonitor {
         (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
       );
       const status = health?.status ?? ('unknown' as ChannelHealthStatus);
-      const isNativePrimary = isBelix || isFutbolVivo || isResidentialDvb;
+      const belixConnected = isAnyBelixConnected();
+      const isNativePrimary =
+        (isBelix && belixConnected) || isFutbolVivo || isResidentialDvb;
       const effectiveStatusRank =
         status === 'unknown' && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
       return {
@@ -593,12 +597,44 @@ export class ChannelHealthMonitor {
         probeTimeoutMs: number
       ): Promise<TrackHealthInfo> => {
         const wallDeadlineMs = Math.min(6_500, probeTimeoutMs + 2_200);
+        const executeProbe = async (): Promise<TrackHealthInfo> => {
+          if (options?.fetchImpl) {
+            return probeChannelTrack(track, {
+              timeoutMs: probeTimeoutMs,
+              fetchImpl: options.fetchImpl,
+              previous,
+            });
+          }
+          const slotController = new AbortController();
+          const slotTimer = setTimeout(() => slotController.abort(), wallDeadlineMs);
+          try {
+            const release = await acquireHostTrafficSlot(track.sourceUrl, {
+              priority: 'background',
+              jitterMs: 80,
+              signal: slotController.signal,
+            });
+            try {
+              return await probeChannelTrack(track, {
+                timeoutMs: probeTimeoutMs,
+                previous,
+              });
+            } finally {
+              release();
+            }
+          } catch {
+            return {
+              status: 'down',
+              latencyMs: wallDeadlineMs,
+              failureReason: 'probe_wall_timeout',
+              failCount: (previous?.failCount || 0) + 1,
+              checkedAt: Date.now(),
+            };
+          } finally {
+            clearTimeout(slotTimer);
+          }
+        };
         return Promise.race([
-          probeChannelTrack(track, {
-            timeoutMs: probeTimeoutMs,
-            fetchImpl: options?.fetchImpl,
-            previous,
-          }),
+          executeProbe(),
           new Promise<TrackHealthInfo>((resolve) =>
             setTimeout(
               () =>

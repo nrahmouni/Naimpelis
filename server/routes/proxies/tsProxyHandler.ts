@@ -27,6 +27,17 @@ import {
   markStreamHealthy,
   reportStreamInterruption,
 } from '../../services/streamStabilityTracker.ts';
+import {
+  enforceRangePolicy,
+  resolveDomainHeaderProfile,
+  stripProxyAndInternalHeaders,
+} from './domainHeaderProfiles.ts';
+import {
+  acquireHostTrafficSlot,
+  markHostRateLimitCooldown,
+  recordStreamStageEvent,
+} from '../../services/hostTrafficController.ts';
+import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
 
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
   const reqId = getOrCreateRequestId(req);
@@ -55,6 +66,11 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     /[?&](?:mime|type)=video(?:%2F|\/)mp4/i.test(targetUrl);
   const effectiveForceAac = !isUrlSubtitle && !isUrlMp4 && forceAac;
 
+  const domainProfile = resolveDomainHeaderProfile(
+    targetUrl,
+    referer ? { Referer: referer } : undefined
+  );
+
   if (req.method === 'HEAD') {
     if (effectiveForceAac) {
       try {
@@ -82,15 +98,11 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       ? 'video/mp4'
       : 'video/mp2t';
     try {
-      const headers: Record<string, string> = {
-        'User-Agent': getPreferredUpstreamUa(targetUrl),
-        Accept: '*/*',
-      };
-      if (referer) headers['Referer'] = referer;
       const upstream = await streamingFetch(targetUrl, {
         method: 'HEAD',
-        headers,
+        headers: stripProxyAndInternalHeaders(domainProfile.headers),
         timeoutMs: 5000,
+        stageHint: 'segment_http',
       });
       applyProxyCorsHeaders(res, reqId);
       res.status(upstream.status);
@@ -184,18 +196,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
   }
 
-  const headers: Record<string, string> = {
-    'User-Agent': getPreferredUpstreamUa(targetUrl),
-    Accept: '*/*',
-  };
-  if (referer) {
-    headers['Referer'] = referer;
-    try {
-      headers['Origin'] = new URL(referer).origin;
-    } catch {
-      // ignore
-    }
-  }
+  let headers: Record<string, string> = { ...domainProfile.headers };
 
   const rawRange = String(req.headers.range || '');
   const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
@@ -207,6 +208,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   if (req.headers.range && !isInitialByteZeroRangeProbe) {
     headers['Range'] = req.headers.range;
   }
+  headers = enforceRangePolicy(targetUrl, stripProxyAndInternalHeaders(headers));
 
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
@@ -224,7 +226,22 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       targetUrl
     );
 
+  let releaseSlot: (() => void) | null = null;
+  const freeSlot = () => {
+    if (releaseSlot) {
+      const fn = releaseSlot;
+      releaseSlot = null;
+      fn();
+    }
+  };
+  res.once('close', freeSlot);
+  res.once('finish', freeSlot);
+
   try {
+    releaseSlot = await acquireHostTrafficSlot(targetUrl, {
+      priority: 'interactive',
+      signal: hdrCtrl.signal,
+    });
     if (!isLiveSportsStreamHost && shouldBypassNodeFetch(targetUrl)) {
       throw new Error('Use fast curl/h2 fallback');
     }
@@ -232,6 +249,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       headers,
       signal: hdrCtrl.signal,
       timeoutMs: 10_000,
+      stageHint: 'segment_http',
     });
     if (
       (upstream.status === 400 ||
@@ -242,13 +260,17 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       (headers['Origin'] || headers['Referer'] || headers['Range'])
     ) {
       void upstream.body?.cancel?.().catch(() => {});
-      if (headers['Origin']) {
-        const noOriginHeaders: Record<string, string> = { ...headers };
-        delete noOriginHeaders['Origin'];
+      if (headers['Origin'] || (headers['Range'] && (upstream.status === 403 || upstream.status === 416))) {
+        const retryBaseHeaders: Record<string, string> = { ...headers };
+        delete retryBaseHeaders['Origin'];
+        const noOriginHeaders = enforceRangePolicy(targetUrl, retryBaseHeaders, {
+          stripRangeOnRetry: upstream.status === 403 || upstream.status === 416,
+        });
         const retryResp = await streamingFetch(targetUrl, {
           headers: noOriginHeaders,
           signal: hdrCtrl.signal,
           timeoutMs: 7500,
+          stageHint: 'segment_http',
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
@@ -257,14 +279,19 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         }
       }
       if ((!upstream.ok || !upstream.body) && (headers['Referer'] || headers['Range']) && !hdrCtrl.signal.aborted) {
-        const cleanHeaders: Record<string, string> = {
-          'User-Agent': headers['User-Agent'] || getPreferredUpstreamUa(targetUrl),
-          Accept: '*/*',
-        };
+        const cleanRetryHeaders = enforceRangePolicy(
+          targetUrl,
+          stripProxyAndInternalHeaders({
+            'User-Agent': headers['User-Agent'] || domainProfile.userAgent || getPreferredUpstreamUa(targetUrl),
+            Accept: '*/*',
+          }),
+          { stripRangeOnRetry: true }
+        );
         const retryClean = await streamingFetch(targetUrl, {
-          headers: cleanHeaders,
+          headers: cleanRetryHeaders,
           signal: hdrCtrl.signal,
           timeoutMs: 6500,
+          stageHint: 'segment_http',
         }).catch(() => null);
         if (retryClean && retryClean.ok && retryClean.body) {
           upstream = retryClean;
@@ -273,12 +300,16 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         }
       }
     } else if (upstream.status >= 500 || upstream.status === 429) {
+      if (upstream.status === 429 || upstream.status === 503) {
+        markHostRateLimitCooldown(targetUrl, 3_000);
+      }
       await new Promise((r) => setTimeout(r, 180));
       if (!hdrCtrl.signal.aborted) {
         const retryResp = await streamingFetch(targetUrl, {
           headers,
           signal: hdrCtrl.signal,
           timeoutMs: 9000,
+          stageHint: 'segment_http',
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
@@ -287,6 +318,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
     clearTimeout(hdrTimer);
     const upstreamOpenMs = Date.now() - startedAt;
+    recordStreamStageEvent({
+      stage: 'segment_http',
+      ok: upstream.ok,
+      targetOrHost: targetUrl,
+      statusCode: upstream.status,
+      error: upstream.ok ? undefined : `HTTP ${upstream.status}`,
+      latencyMs: upstreamOpenMs,
+    });
     if (upstreamOpenMs >= 2500) {
       const target = sanitizeUrlForDiagnosticLog(targetUrl);
       observability.recordLatency('stream', upstreamOpenMs, {
@@ -599,6 +638,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     if (!rangeMatch) {
       await new Promise<void>((resolve) => {
         const args = ['-4', '-sS', '-L', '-k', '--connect-timeout', '5', '--max-time', '24'];
+        const curlProxyUrl = getSpainProxyUrlForTarget(targetUrl);
+        if (curlProxyUrl) {
+          args.push('--proxy', curlProxyUrl);
+        }
         for (const [k, v] of Object.entries(headers)) {
           if (v) args.push('-H', `${k}: ${v}`);
         }

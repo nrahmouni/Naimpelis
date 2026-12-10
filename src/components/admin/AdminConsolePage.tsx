@@ -31,6 +31,7 @@ import { AdminOllamaPanel } from './AdminOllamaPanel';
 import { AdminObservabilityAndDataPanel } from './AdminObservabilityAndDataPanel';
 import { AdminLiveMetricsPanel } from './AdminLiveMetricsPanel';
 import { AdminDokployLogsPanel } from './AdminDokployLogsPanel';
+import { AdminProvidersPanel } from './AdminProvidersPanel';
 
 interface AdminConsolePageProps {
   authUser: User | null;
@@ -1186,6 +1187,13 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </table>
                     </div>
                   </div>
+
+                  <AdminProvidersPanel
+                    adminToken={adminToken}
+                    streamStageTelemetry={snapshot.streamStageTelemetry}
+                    egressProxy={snapshot.egressProxy}
+                    onActionFeedback={(msg) => setActionFeedback(msg)}
+                  />
                 </div>
               )}
 

@@ -546,7 +546,16 @@ export function buildDvbLiveFfmpegArgs(options: {
       : [
           ...(isXtreamLive
             ? []
-            : ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '2']),
+            : [
+                '-reconnect',
+                '1',
+                '-reconnect_at_eof',
+                '1',
+                '-reconnect_streamed',
+                '1',
+                '-reconnect_delay_max',
+                '2',
+              ]),
           '-rw_timeout',
           isXtreamLive ? '7000000' : '5000000',
           ...(/\.m3u8(\?|$)/i.test(cleanUpstream) ? ['-live_start_index', '-3'] : []),
@@ -773,6 +782,8 @@ export function pumpMpegTsPipeToFfmpeg(options: {
   }) => void;
   reconnectFactory?: () => Promise<OpenedMpegTsPipe | null>;
   readIdleTimeoutMs?: number;
+  minBytesPerWindow?: number;
+  stallWindowMs?: number;
 }): void {
   const {
     pipe,
@@ -782,6 +793,8 @@ export function pumpMpegTsPipeToFfmpeg(options: {
     onInterruption,
     reconnectFactory,
     readIdleTimeoutMs = 6_500,
+    minBytesPerWindow = 16_384,
+    stallWindowMs = 6_000,
   } = options;
   stdin.on('error', () => {});
   const waitStdinReady = () =>
@@ -826,6 +839,8 @@ export function pumpMpegTsPipeToFfmpeg(options: {
     let totalBytesDelivered = pipe.preamble.length;
     let healthyStartedAt = bytesSinceConnect >= 65_536 ? Date.now() : 0;
     let lastReconnectAt = Date.now();
+    let windowStartAt = Date.now();
+    let windowBytes = 0;
     let interruptionNotified = false;
     const notifyInterruptionOnce = (reason: string) => {
       if (interruptionNotified || isDead()) return;
@@ -899,6 +914,39 @@ export function pumpMpegTsPipeToFfmpeg(options: {
         if (readResult.value && readResult.value.byteLength > 0) {
           bytesSinceConnect += readResult.value.byteLength;
           totalBytesDelivered += readResult.value.byteLength;
+          windowBytes += readResult.value.byteLength;
+          const nowWindow = Date.now();
+          if (nowWindow - windowStartAt >= stallWindowMs) {
+            const trickled = bytesSinceConnect >= 65_536 && windowBytes < minBytesPerWindow;
+            windowStartAt = nowWindow;
+            windowBytes = 0;
+            if (trickled) {
+              readTimedOut = true;
+              if (consecutiveFailedReconnects < 4 && reconnectFactory && !isDead()) {
+                consecutiveFailedReconnects += 1;
+                try {
+                  activePipe.abortController.abort();
+                } catch {
+                  // ignore
+                }
+                const nextPipe = await reconnectFactory().catch(() => null);
+                if (nextPipe && !isDead()) {
+                  activePipe = nextPipe;
+                  bytesSinceConnect = nextPipe.preamble.length;
+                  totalBytesDelivered += nextPipe.preamble.length;
+                  windowStartAt = Date.now();
+                  windowBytes = 0;
+                  if (!stdin.write(activePipe.preamble)) {
+                    if (!(await waitStdinReady())) break;
+                  }
+                  continue;
+                }
+              }
+              notifyInterruptionOnce('dvb_pipe_trickle_stall');
+              onStall?.();
+              break;
+            }
+          }
           if (!healthyStartedAt && totalBytesDelivered >= 65_536) {
             healthyStartedAt = Date.now();
           }

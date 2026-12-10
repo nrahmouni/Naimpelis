@@ -37,7 +37,10 @@ export function rankProviderAccounts(
   now = Date.now()
 ): RankedAccountEntry[] {
   if (!Array.isArray(accounts) || accounts.length === 0) return [];
-  const entries: RankedAccountEntry[] = accounts.map((account, index) => {
+  const activeAccounts = accounts.filter((acc) => acc.active !== false);
+  const effectiveAccounts = activeAccounts.length > 0 ? activeAccounts : [];
+  if (effectiveAccounts.length === 0) return [];
+  const entries: RankedAccountEntry[] = effectiveAccounts.map((account, index) => {
     const meta = metaMap.get(buildAccountMetaKey(providerId, account));
     const cooling = Boolean(meta?.cooldownUntil && meta.cooldownUntil > now);
     const maxCons =
@@ -263,10 +266,14 @@ export function matchPrioritySpanishChannelKey(
 }
 
 export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
+  belix: 202,
   'ultra-vip': 205,
   'vod-4k': 200,
   'shark-pro': 195,
   'octopus-tv': 185,
+  'dana-4k-pro': 170,
+  '2m2h': 165,
+  'active-cdns': 160,
   'sult-vo': 175,
   '24tv': 60,
 };

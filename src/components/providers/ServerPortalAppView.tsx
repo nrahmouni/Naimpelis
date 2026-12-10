@@ -119,6 +119,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
   const setServerTab = useAppStore((s) => s.setServerTab);
   const {
     slots: providerSlots,
+    orderedSlots,
     totals: catalogTotals,
     isSyncingAny,
     refreshAllProviders,
@@ -171,13 +172,28 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
     activeBtn?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   }, [serverTab]);
 
+  const dynamicServersList = useMemo(() => {
+    if (orderedSlots.length > 0) {
+      return orderedSlots.map((slot) => ({
+        id: slot.providerId,
+        name: slot.providerName,
+        accentColor: slot.accentColor || '#7C3AED',
+      }));
+    }
+    return DEFAULT_PROVIDER_SUMMARIES;
+  }, [orderedSlots]);
+
   const serverMeta = useMemo(() => {
     if (serverId === 'all') {
       return { id: 'all', name: 'Catálogo Total', accentColor: '#7C3AED' };
     }
+    const slot = providerSlots[serverId];
+    if (slot) {
+      return { id: slot.providerId, name: slot.providerName, accentColor: slot.accentColor || '#7C3AED' };
+    }
     const found = getPublicProviderSummaryById(serverId);
     return found || { id: serverId, name: serverId, accentColor: '#7C3AED' };
-  }, [serverId]);
+  }, [serverId, providerSlots]);
 
   const effectiveSearchInput = localSearch || externalSearchQuery;
 
@@ -515,7 +531,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
         })}
         className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
       >
-        {DEFAULT_PROVIDER_SUMMARIES.map((srv) => {
+        {dynamicServersList.map((srv) => {
           const isCurrent = serverId === srv.id;
           const srvSlot = providerSlots[srv.id]?.data;
           const srvTotal =

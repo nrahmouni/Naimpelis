@@ -18,6 +18,11 @@ import {
   quarantinePromoTrapStream,
 } from '../streamStabilityTracker.ts';
 import { sanitizeLiveSegmentPayload } from '../../routes/proxies/proxyUtils.ts';
+import {
+  enforceRangePolicy,
+  injectHlsStartDirective,
+  stripProxyAndInternalHeaders,
+} from '../../routes/proxies/domainHeaderProfiles.ts';
 
 const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|\/1001\/|\/1001\.ts\b)/i;
 
@@ -118,41 +123,61 @@ export function rewritePlaylistWithOpaqueTokens(
     }
   }
 
-  return out.join('\n') + '\n';
+  return injectHlsStartDirective(out.join('\n') + '\n', -12);
 }
 
-export async function fetchBelixPlaylistText(
+export interface BelixPlaylistFetchResult {
+  ok: boolean;
+  status: number;
+  text: string;
+  baseUrl: string;
+  timedOut?: boolean;
+}
+
+export async function fetchBelixPlaylistResult(
   targetUrl: string,
   referer: string,
   timeoutMs = 2400,
   skipCurlRetry = false
-): Promise<{ text: string; baseUrl: string } | null> {
+): Promise<BelixPlaylistFetchResult> {
   await assertSafeProxyUrl(targetUrl);
-  const baseHeaders: Record<string, string> = {
-    Accept: '*/*',
-    Referer: referer,
-  };
+  const baseHeaders = enforceRangePolicy(
+    targetUrl,
+    stripProxyAndInternalHeaders({
+      Accept: '*/*',
+      Referer: referer,
+    }),
+    { isManifest: true }
+  );
   let timedOut = false;
+  let lastStatus = 0;
   const startedAt = Date.now();
   try {
     let res = await streamingFetch(targetUrl, {
       headers: { ...baseHeaders, 'User-Agent': 'IPTVSmartersPlayer' },
       timeoutMs,
     });
+    lastStatus = res.status;
     if (res.status === 403 && Date.now() - startedAt < timeoutMs - 900) {
       void res.body?.cancel().catch(() => {});
       res = await streamingFetch(targetUrl, {
         headers: { Accept: '*/*', 'User-Agent': 'Lavf/60.16.100' },
         timeoutMs: Math.max(900, timeoutMs - (Date.now() - startedAt)),
       });
+      lastStatus = res.status;
     }
     if (res.ok) {
       const text = await res.text();
       if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
         const finalUrl = res.url || targetUrl;
         await assertSafeProxyUrl(finalUrl);
-        return { text, baseUrl: finalUrl };
+        return { ok: true, status: res.status, text, baseUrl: finalUrl };
       }
+      return { ok: false, status: res.status, text: '', baseUrl: targetUrl };
+    }
+    void res.body?.cancel().catch(() => {});
+    if (res.status === 404 || res.status === 410 || res.status === 401) {
+      return { ok: false, status: res.status, text: '', baseUrl: targetUrl };
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -161,7 +186,7 @@ export async function fetchBelixPlaylistText(
 
   // Avoid compounding multi-second waits after a hard upstream timeout
   if (timedOut || skipCurlRetry) {
-    return null;
+    return { ok: false, status: lastStatus, text: '', baseUrl: targetUrl, timedOut };
   }
 
   const fb = await curlGetText(
@@ -177,28 +202,38 @@ export async function fetchBelixPlaylistText(
   if (fb.text && fb.text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(fb.text)) {
     const finalUrl = fb.effectiveUrl || targetUrl;
     await assertSafeProxyUrl(finalUrl);
-    return { text: fb.text, baseUrl: finalUrl };
+    return { ok: true, status: 200, text: fb.text, baseUrl: finalUrl };
   }
-  return null;
+  return { ok: false, status: lastStatus, text: '', baseUrl: targetUrl, timedOut };
 }
 
-export async function resolveBelixManifestForSession(
+export async function fetchBelixPlaylistText(
+  targetUrl: string,
+  referer: string,
+  timeoutMs = 2400,
+  skipCurlRetry = false
+): Promise<{ text: string; baseUrl: string } | null> {
+  const res = await fetchBelixPlaylistResult(targetUrl, referer, timeoutMs, skipCurlRetry);
+  return res.ok ? { text: res.text, baseUrl: res.baseUrl } : null;
+}
+
+export async function resolveBelixManifestDetailedForSession(
   session: BelixSessionCredentials | null,
   streamId: string,
   originPrefix = '',
   options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
-): Promise<string | null> {
-  if (!session) return null;
+): Promise<{ manifest: string | null; status: number }> {
+  if (!session) return { manifest: null, status: 0 };
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
-  if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return null;
+  if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return { manifest: null, status: 400 };
   const belixKey = `belix:${cleanId}`;
-  if (isPromoTrapStream(belixKey)) return null;
+  if (isPromoTrapStream(belixKey)) return { manifest: null, status: 410 };
 
   const manifestCacheKey = `${session.origin}|${cleanId}|${originPrefix}`;
   const cachedManifest = belixLiveManifestCache.get(manifestCacheKey);
   if (cachedManifest) {
-    return cachedManifest;
+    return { manifest: cachedManifest, status: 200 };
   }
 
   const deadline =
@@ -217,7 +252,7 @@ export async function resolveBelixManifestForSession(
     const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix, {
       touchSession: allowDvbTranscode,
     });
-    if (warmManifest) return warmManifest;
+    if (warmManifest) return { manifest: warmManifest, status: 200 };
   }
 
   // Prefer direct upstream HLS .m3u8 first (0.3-2.5s startup, zero VPS CPU burn).
@@ -225,17 +260,20 @@ export async function resolveBelixManifestForSession(
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
   const fetchBudgetMs = Math.max(1_200, Math.min(3_400, deadline - Date.now()));
   const skipCurlRetry = deadline - Date.now() < 4_800;
-  const loaded = await fetchBelixPlaylistText(targetUrl, referer, fetchBudgetMs, skipCurlRetry).catch(
-    () => null
-  );
-  if (loaded) {
+  const loaded = await fetchBelixPlaylistResult(
+    targetUrl,
+    referer,
+    fetchBudgetMs,
+    skipCurlRetry
+  ).catch(() => ({ ok: false, status: 0, text: '', baseUrl: targetUrl }));
+  if (loaded.ok) {
     if (PROMO_TRAP_MANIFEST_RE.test(`${loaded.baseUrl}\n${loaded.text}`)) {
       quarantinePromoTrapStream(belixKey, 'manifest_1001_promo_trap', {
         providerId: 'belix',
         streamId: cleanId,
         sourceUrl: `/api/belix/stream/${encodeURIComponent(cleanId)}.m3u8`,
       });
-      return null;
+      return { manifest: null, status: 410 };
     }
     const rewritten = rewritePlaylistWithOpaqueTokens(
       loaded.text,
@@ -244,12 +282,19 @@ export async function resolveBelixManifestForSession(
       originPrefix
     );
     belixLiveManifestCache.set(manifestCacheKey, rewritten);
-    return rewritten;
+    return { manifest: rewritten, status: 200 };
   }
 
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
   const remainingForDvbMs = deadline - Date.now();
-  if (!isTestEnv && allowDvbTranscode && remainingForDvbMs >= 3_800) {
+  if (
+    !isTestEnv &&
+    allowDvbTranscode &&
+    loaded.status !== 404 &&
+    loaded.status !== 410 &&
+    loaded.status !== 401 &&
+    remainingForDvbMs >= 3_800
+  ) {
     const dvbPath = await ensureLiveDvbCleanHlsSession(
       tsUrl,
       'hd',
@@ -258,10 +303,20 @@ export async function resolveBelixManifestForSession(
       remainingForDvbMs
     ).catch(() => null);
     if (dvbPath) {
-      return readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
+      return { manifest: readLiveDvbPlaylistForIptv(dvbPath, originPrefix), status: 200 };
     }
   }
-  return null;
+  return { manifest: null, status: loaded.status || 0 };
+}
+
+export async function resolveBelixManifestForSession(
+  session: BelixSessionCredentials | null,
+  streamId: string,
+  originPrefix = '',
+  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
+): Promise<string | null> {
+  const res = await resolveBelixManifestDetailedForSession(session, streamId, originPrefix, options);
+  return res.manifest;
 }
 
 export async function resolveBelixSubPlaylist(
@@ -306,16 +361,12 @@ export async function fetchBelixOpaqueSegment(
       }
     })();
 
-    const primaryHeaders: Record<string, string> = {
+    const primaryHeaders = stripProxyAndInternalHeaders({
       'User-Agent': 'IPTVSmartersPlayer',
       Accept: '*/*',
-    };
-    if (!isRawIpHost && entry.referer) {
-      primaryHeaders['Referer'] = entry.referer;
-    }
-    if (rangeHeader) {
-      primaryHeaders['Range'] = rangeHeader;
-    }
+      Referer: !isRawIpHost && entry.referer ? entry.referer : undefined,
+      Range: rangeHeader || undefined,
+    });
 
     try {
       let res = await streamingFetch(entry.rawUrl, { headers: primaryHeaders, timeoutMs: 8000 });

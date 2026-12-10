@@ -1,8 +1,13 @@
 import https from 'node:https';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { ENV } from '../config/env.ts';
 import { LruTtlCache, SingleFlightRegistry } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
+
+const gunzipAsync = promisify(zlib.gunzip);
+const inflateAsync = promisify(zlib.inflate);
+const brotliDecompressAsync = promisify(zlib.brotliDecompress);
 
 export type SupportedCatalogLocale = 'es' | 'ca' | 'en';
 
@@ -71,21 +76,23 @@ function tmdbIpv4GetJson<T>(targetUrl: string, timeoutMs = 6_000): Promise<{ sta
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => {
-          if (status < 200 || status >= 300) {
-            resolve({ status, data: null });
-            return;
-          }
-          try {
-            let buf = Buffer.concat(chunks);
-            const enc = String(res.headers['content-encoding'] || '').toLowerCase();
-            if (enc === 'gzip') buf = zlib.gunzipSync(buf);
-            else if (enc === 'deflate') buf = zlib.inflateSync(buf);
-            else if (enc === 'br') buf = zlib.brotliDecompressSync(buf);
-            const parsed = JSON.parse(buf.toString('utf8')) as T;
-            resolve({ status, data: parsed });
-          } catch (parseErr) {
-            reject(parseErr);
-          }
+          void (async () => {
+            if (status < 200 || status >= 300) {
+              resolve({ status, data: null });
+              return;
+            }
+            try {
+              let buf = Buffer.concat(chunks);
+              const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+              if (enc === 'gzip') buf = await gunzipAsync(buf);
+              else if (enc === 'deflate') buf = await inflateAsync(buf);
+              else if (enc === 'br') buf = await brotliDecompressAsync(buf);
+              const parsed = JSON.parse(buf.toString('utf8')) as T;
+              resolve({ status, data: parsed });
+            } catch (parseErr) {
+              reject(parseErr);
+            }
+          })();
         });
       }
     );

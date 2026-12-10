@@ -160,6 +160,34 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_stream_interruptions_created ON stream_interruptions (created_at DESC);
     `,
   },
+  {
+    id: '004_xtream_providers_and_catalog',
+    sql: `
+      CREATE TABLE IF NOT EXISTS xtream_providers (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'xtream',
+        name TEXT NOT NULL,
+        base_url TEXT NOT NULL,
+        accent_color TEXT NOT NULL DEFAULT '#8B5CF6',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        accounts JSONB NOT NULL DEFAULT '[]'::jsonb,
+        seed_version INTEGER NOT NULL DEFAULT 1,
+        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_xtream_providers_enabled ON xtream_providers (enabled, kind);
+
+      CREATE TABLE IF NOT EXISTS xtream_catalog_cache (
+        provider_id TEXT PRIMARY KEY,
+        synced_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        counts JSONB NOT NULL DEFAULT '{}'::jsonb,
+        payload JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_xtream_catalog_expires ON xtream_catalog_cache (expires_at);
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;

@@ -4,11 +4,14 @@
  * Aggregates OpenSubtitles-v3 Stremio, OpenSubtitles REST, VidLink captions (optional),
  * and optional SubDL API (when SUBDL_API_KEY env var is present), prioritizing ES/LAT/CAT/EN.
  */
+import { promisify } from 'util';
 import zlib from 'zlib';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
 import { fetchTmdbJson } from './tmdbService.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
+
+const gunzipAsync = promisify(zlib.gunzip);
 
 export interface NormalizedSubtitleTrack {
   id: string;
@@ -65,6 +68,15 @@ export function buildSubtitleProxyUrl(rawSubtitleUrl: string): string {
   return `/api/subtitles/proxy?url=${encodeURIComponent(rawSubtitleUrl)}`;
 }
 
+function finalizeDecodedSubtitleText(rawBuf: Buffer): string {
+  let utf8 = rawBuf.toString('utf8').replace(/^\uFEFF/, '');
+  const replacementCount = (utf8.match(/\uFFFD/g) || []).length;
+  if (replacementCount > 3 && utf8.length > 0 && replacementCount / utf8.length > 0.01) {
+    utf8 = rawBuf.toString('latin1').replace(/^\uFEFF/, '');
+  }
+  return utf8.trim();
+}
+
 export function decodeSubtitleBuffer(buf: Buffer, urlHint = ''): string {
   if (!buf || buf.length === 0) return '';
   let rawBuf = buf;
@@ -78,13 +90,23 @@ export function decodeSubtitleBuffer(buf: Buffer, urlHint = ''): string {
     }
   }
 
-  // Strip UTF-8 BOM if present
-  let utf8 = rawBuf.toString('utf8').replace(/^\uFEFF/, '');
-  const replacementCount = (utf8.match(/\uFFFD/g) || []).length;
-  if (replacementCount > 3 && utf8.length > 0 && replacementCount / utf8.length > 0.01) {
-    utf8 = rawBuf.toString('latin1').replace(/^\uFEFF/, '');
+  return finalizeDecodedSubtitleText(rawBuf);
+}
+
+export async function decodeSubtitleBufferAsync(buf: Buffer, urlHint = ''): Promise<string> {
+  if (!buf || buf.length === 0) return '';
+  let rawBuf = buf;
+
+  const hasGzipMagic = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  if (hasGzipMagic || /\.gz(\?|$)/i.test(urlHint)) {
+    try {
+      rawBuf = await gunzipAsync(buf);
+    } catch {
+      // Keep original buffer if not actually gzip
+    }
   }
-  return utf8.trim();
+
+  return finalizeDecodedSubtitleText(rawBuf);
 }
 
 async function resolveImdbAndTitleMeta(

@@ -80,6 +80,10 @@ export interface AppEnvironmentConfig {
   belixXtreamPass: string;
   spainProxyUrl: string;
   spainProxyScope: 'auto_spanish' | 'all_streaming' | 'off';
+  streamEgressProxyUrl: string;
+  streamEgressProxyDomains: string[];
+  extraIptvSourcesFile: string;
+  githubToken: string;
   urbanVpnApiUser: string;
   urbanVpnApiPass: string;
   vapidPublicKey: string;
@@ -202,6 +206,17 @@ export const ENV: AppEnvironmentConfig = {
     ''
   ).trim(),
   spainProxyScope: resolvedProxyScope,
+  streamEgressProxyUrl: String(process.env.STREAM_EGRESS_PROXY_URL || '').trim(),
+  streamEgressProxyDomains: Array.from(
+    new Set(
+      String(process.env.STREAM_EGRESS_PROXY_DOMAINS || '')
+        .split(/[,\s]+/)
+        .map((d) => d.trim().toLowerCase().replace(/^\*\./, '').replace(/^\./, ''))
+        .filter((d) => Boolean(d) && d !== '*' && !d.includes('*'))
+    )
+  ),
+  extraIptvSourcesFile: String(process.env.EXTRA_IPTV_SOURCES_FILE || '').trim(),
+  githubToken: String(process.env.GITHUB_TOKEN || '').trim(),
   urbanVpnApiUser: String(process.env.URBAN_VPN_API_USER || '').trim(),
   urbanVpnApiPass: String(process.env.URBAN_VPN_API_PASS || '').trim(),
   vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),

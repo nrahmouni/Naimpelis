@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { z } from 'zod';
 import { ENV } from '../config/env.ts';
 import { serviceMesh } from '../gateway/serviceMesh.ts';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
@@ -29,7 +30,11 @@ import { getTelemetryStorageStatus, loadRecentAdminAuditEvents, persistAdminAudi
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
 import { roomPubSubBridge } from '../services/roomPubSubBridge.ts';
-import { getBelixLiveChannels } from '../services/belix/belixXtreamClient.ts';
+import {
+  disconnectBelixSession,
+  getBelixLiveChannels,
+  initBelixFromEnv,
+} from '../services/belix/belixXtreamClient.ts';
 import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import { getCachedFamelackWorldChannels } from '../services/famelackIptvService.ts';
 import {
@@ -71,6 +76,18 @@ import {
   queryDokployAndContainerLogs,
   type DokployServiceTag,
 } from '../services/dokployLogsService.ts';
+import { getStreamStageTelemetrySnapshot } from '../services/hostTrafficController.ts';
+import { getEgressProxySummary } from '../services/spainVpnGatewayService.ts';
+import {
+  listProvidersForAdmin,
+  upsertProviderFromAdmin,
+} from '../services/providers/xtreamProvidersRepository.ts';
+import {
+  getProvidersCatalogSummary,
+  purgeProviderFromCache,
+  syncProviderCatalog,
+} from '../services/providers/xtreamMultiProviderService.ts';
+import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 
 export interface AdminRouteDeps {
   getRoomStats: () => { roomsCount: number; connectedClientsCount: number };
@@ -280,6 +297,8 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
     featureFlags,
     cineStudio,
     usersSummary,
+    streamStageTelemetry: getStreamStageTelemetrySnapshot(),
+    egressProxy: getEgressProxySummary(),
   };
 }
 
@@ -801,5 +820,178 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: {},
     });
     res.json({ ok: true, relativePath });
+  });
+
+  const adminProviderAccountSchema = z.object({
+    username: z.string().min(1).max(160),
+    password: z.string().max(160).optional().default(''),
+    active: z.boolean().optional().default(true),
+  });
+
+  const adminProviderCreateSchema = z.object({
+    id: z.string().trim().min(2).max(64),
+    kind: z.enum(['belix', 'xtream']).optional().default('xtream'),
+    name: z.string().trim().min(1).max(64),
+    baseUrl: z.string().trim().min(4).max(512),
+    accentColor: z.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z.boolean().optional().default(true),
+    accounts: z.array(adminProviderAccountSchema).min(1).max(24),
+  });
+
+  const adminProviderPatchSchema = z.object({
+    kind: z.enum(['belix', 'xtream']).optional(),
+    name: z.string().trim().min(1).max(64).optional(),
+    baseUrl: z.string().trim().min(4).max(512).optional(),
+    accentColor: z.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z.boolean().optional(),
+    accounts: z.array(adminProviderAccountSchema).min(1).max(24).optional(),
+    toggleAccountIndex: z.number().int().min(0).max(50).optional(),
+    toggleAccountActive: z.boolean().optional(),
+  });
+
+  app.get('/api/admin/providers', requireAdminRequest, async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const [providers, summary] = await Promise.all([
+      listProvidersForAdmin(),
+      Promise.resolve(getProvidersCatalogSummary()),
+    ]);
+    res.json({
+      ok: true,
+      providers,
+      summary,
+    });
+  });
+
+  app.post('/api/admin/providers', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = adminProviderCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Datos de proveedor inválidos.' });
+      return;
+    }
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    try {
+      const normalizedUrl = /^https?:\/\//i.test(parsed.data.baseUrl)
+        ? parsed.data.baseUrl
+        : `http://${parsed.data.baseUrl}`;
+      await assertSafeProxyUrl(normalizedUrl);
+      const saved = await upsertProviderFromAdmin(parsed.data);
+      await persistAdminAuditEvent({
+        actor,
+        action: 'admin_provider_upsert',
+        target: saved.id,
+        severity: 'info',
+        details: {
+          kind: saved.kind,
+          enabled: saved.enabled,
+          activeAccounts: saved.activeAccountCount,
+        },
+      });
+      if (saved.enabled) {
+        if (saved.kind === 'belix') {
+          void initBelixFromEnv().catch(() => {});
+        }
+        void syncProviderCatalog(saved.id, true).catch(() => {});
+      } else {
+        purgeProviderFromCache(saved.id);
+        if (saved.kind === 'belix') {
+          disconnectBelixSession();
+        }
+      }
+      res.status(201).json({ ok: true, provider: saved });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo guardar el proveedor.';
+      res.status(400).json({ ok: false, error: message });
+    }
+  });
+
+  app.patch('/api/admin/providers/:id', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const providerId = String(req.params.id || '').trim().toLowerCase();
+    const parsed = adminProviderPatchSchema.safeParse(req.body);
+    if (!providerId || !parsed.success) {
+      res.status(400).json({ ok: false, error: 'Parámetros de actualización inválidos.' });
+      return;
+    }
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    try {
+      if (parsed.data.baseUrl) {
+        const normalizedUrl = /^https?:\/\//i.test(parsed.data.baseUrl)
+          ? parsed.data.baseUrl
+          : `http://${parsed.data.baseUrl}`;
+        await assertSafeProxyUrl(normalizedUrl);
+      }
+      const updated = await upsertProviderFromAdmin({
+        id: providerId,
+        ...parsed.data,
+      });
+      await persistAdminAuditEvent({
+        actor,
+        action: 'admin_provider_patch',
+        target: updated.id,
+        severity: updated.enabled ? 'info' : 'warn',
+        details: {
+          enabled: updated.enabled,
+          activeAccounts: updated.activeAccountCount,
+        },
+      });
+      if (!updated.enabled) {
+        purgeProviderFromCache(updated.id);
+        if (updated.kind === 'belix') {
+          disconnectBelixSession();
+        }
+      } else {
+        if (updated.kind === 'belix') {
+          void initBelixFromEnv().catch(() => {});
+        }
+        if (parsed.data.baseUrl || parsed.data.accounts || typeof parsed.data.toggleAccountIndex === 'number') {
+          void syncProviderCatalog(updated.id, true).catch(() => {});
+        }
+      }
+      res.json({ ok: true, provider: updated });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo actualizar el proveedor.';
+      res.status(400).json({ ok: false, error: message });
+    }
+  });
+
+  app.post('/api/admin/providers/:id/sync', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const providerId = String(req.params.id || '').trim().toLowerCase();
+    if (!providerId) {
+      res.status(400).json({ ok: false, error: 'Proveedor inválido.' });
+      return;
+    }
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    try {
+      if (providerId === 'belix') {
+        await initBelixFromEnv().catch(() => {});
+      }
+      const catalog = await syncProviderCatalog(providerId, true);
+      if (!catalog) {
+        res.status(404).json({ ok: false, error: 'Proveedor no encontrado o deshabilitado.' });
+        return;
+      }
+      await persistAdminAuditEvent({
+        actor,
+        action: 'admin_provider_sync',
+        target: providerId,
+        severity: catalog.status === 'ready' ? 'info' : 'warn',
+        details: {
+          status: catalog.status,
+          counts: catalog.counts,
+        },
+      });
+      res.json({
+        ok: true,
+        providerId: catalog.providerId,
+        status: catalog.status,
+        counts: catalog.counts,
+        syncedAt: catalog.syncedAt,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Error al sincronizar proveedor.';
+      res.status(500).json({ ok: false, error: message });
+    }
   });
 }

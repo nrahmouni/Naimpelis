@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   integer,
   jsonb,
@@ -54,4 +55,32 @@ export const adminAuditEvents = pgTable('admin_audit_events', {
   severity: text('severity').notNull().default('info'), // info | warn | error
   details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export interface StoredXtreamAccountRecord {
+  username: string;
+  password: string;
+  active: boolean;
+}
+
+export const xtreamProviders = pgTable('xtream_providers', {
+  id: text('id').primaryKey(),
+  kind: text('kind').notNull().default('xtream'),
+  name: text('name').notNull(),
+  baseUrl: text('base_url').notNull(),
+  accentColor: text('accent_color').notNull().default('#8B5CF6'),
+  enabled: boolean('enabled').notNull().default(true),
+  accounts: jsonb('accounts').$type<StoredXtreamAccountRecord[]>().notNull().default([]),
+  seedVersion: integer('seed_version').notNull().default(1),
+  manualOverride: boolean('manual_override').notNull().default(false),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+});
+
+export const xtreamCatalogCache = pgTable('xtream_catalog_cache', {
+  providerId: text('provider_id').primaryKey(),
+  syncedAt: bigint('synced_at', { mode: 'number' }).notNull(),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  counts: jsonb('counts').$type<Record<string, number>>().notNull().default({}),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
 });

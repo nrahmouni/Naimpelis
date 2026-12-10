@@ -46,6 +46,9 @@ export interface SpainGatewayPublicConfig {
   protocol: 'http' | 'https' | 'socks5' | 'socks5h' | 'none';
   maskedProxyUrl: string;
   scope: SpainProxyScope;
+  streamEgressConfigured: boolean;
+  maskedStreamEgressProxyUrl: string;
+  egressDomains: string[];
   updatedAt: number;
 }
 
@@ -140,17 +143,33 @@ const CHINA_BYPASS_PROXY_PATTERNS: RegExp[] = [
 
 interface RuntimeProxyState {
   proxyUrl: string;
+  streamEgressProxyUrl: string;
+  egressDomains: string[];
   scope: SpainProxyScope;
   enabled: boolean;
   source: 'env' | 'runtime' | 'none';
   updatedAt: number;
 }
 
+function normalizeEgressDomainList(domains: string[]): string[] {
+  return Array.from(
+    new Set(
+      domains
+        .map((d) => String(d || '').trim().toLowerCase().replace(/^\*\./, '').replace(/^\./, ''))
+        .filter((d) => Boolean(d) && d !== '*' && !d.includes('*') && !isDisallowedHostnameSyntax(d))
+    )
+  );
+}
+
+const initialUnifiedProxyUrl = ENV.spainProxyUrl || ENV.streamEgressProxyUrl || '';
+
 const state: RuntimeProxyState = {
-  proxyUrl: ENV.spainProxyUrl || '',
-  scope: ENV.spainProxyUrl ? ENV.spainProxyScope : 'auto_spanish',
-  enabled: Boolean(ENV.spainProxyUrl && ENV.spainProxyScope !== 'off'),
-  source: ENV.spainProxyUrl ? 'env' : 'none',
+  proxyUrl: initialUnifiedProxyUrl,
+  streamEgressProxyUrl: ENV.streamEgressProxyUrl || '',
+  egressDomains: normalizeEgressDomainList(ENV.streamEgressProxyDomains),
+  scope: initialUnifiedProxyUrl ? ENV.spainProxyScope : 'auto_spanish',
+  enabled: Boolean(initialUnifiedProxyUrl && ENV.spainProxyScope !== 'off'),
+  source: initialUnifiedProxyUrl ? 'env' : 'none',
   updatedAt: Date.now(),
 };
 
@@ -470,51 +489,101 @@ function createDispatcherForProxy(proxyUrl: string): Dispatcher {
 }
 
 export function getSpainGatewayPublicConfig(): SpainGatewayPublicConfig {
+  const effectiveUrl = state.proxyUrl || state.streamEgressProxyUrl;
   let protocol: SpainGatewayPublicConfig['protocol'] = 'none';
-  if (state.proxyUrl) {
-    const m = state.proxyUrl.match(/^(socks5h|socks5|https|http):\/\//i);
+  if (effectiveUrl) {
+    const m = effectiveUrl.match(/^(socks5h|socks5|https|http):\/\//i);
     if (m) protocol = m[1].toLowerCase() as SpainGatewayPublicConfig['protocol'];
   }
   return {
-    enabled: state.enabled && Boolean(state.proxyUrl) && state.scope !== 'off',
-    configured: Boolean(state.proxyUrl),
-    source: state.proxyUrl ? state.source : 'none',
+    enabled: (state.enabled && Boolean(state.proxyUrl) && state.scope !== 'off') || (Boolean(state.streamEgressProxyUrl) && state.egressDomains.length > 0),
+    configured: Boolean(effectiveUrl),
+    source: effectiveUrl ? state.source : 'none',
     protocol,
-    maskedProxyUrl: maskProxyUrl(state.proxyUrl),
+    maskedProxyUrl: maskProxyUrl(effectiveUrl),
     scope: state.scope,
+    streamEgressConfigured: Boolean(state.streamEgressProxyUrl || (state.proxyUrl && state.egressDomains.length > 0)),
+    maskedStreamEgressProxyUrl: maskProxyUrl(state.streamEgressProxyUrl || state.proxyUrl),
+    egressDomains: [...state.egressDomains],
     updatedAt: state.updatedAt,
   };
 }
 
-export function shouldRouteThroughSpainProxy(targetUrl: string): boolean {
-  if (!state.enabled || !state.proxyUrl || state.scope === 'off') return false;
+export function getEgressProxySummary() {
+  const cfg = getSpainGatewayPublicConfig();
+  return {
+    configured: cfg.configured,
+    enabled: cfg.enabled,
+    protocol: cfg.protocol,
+    maskedProxyUrl: cfg.maskedProxyUrl,
+    scope: cfg.scope,
+    egressDomains: cfg.egressDomains,
+    streamEgressConfigured: cfg.streamEgressConfigured,
+    maskedStreamEgressProxyUrl: cfg.maskedStreamEgressProxyUrl,
+  };
+}
+
+export function isHostMatchedByEgressDomains(hostname: string, domains: string[] = state.egressDomains): boolean {
+  const cleanHost = String(hostname || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  if (!cleanHost || domains.length === 0) return false;
+  if (
+    cleanHost === 'localhost' ||
+    cleanHost === '127.0.0.1' ||
+    cleanHost === '::1' ||
+    isDisallowedHostnameSyntax(cleanHost) ||
+    (net.isIP(cleanHost) && isPrivateIpAddress(cleanHost))
+  ) {
+    return false;
+  }
+  return domains.some((domain) => cleanHost === domain || cleanHost.endsWith(`.${domain}`));
+}
+
+export function resolveEgressProxyUrlForTarget(targetUrl: string): string | null {
   let parsed: URL;
   try {
     parsed = new URL(targetUrl);
   } catch {
-    return false;
+    return null;
   }
-  const host = parsed.hostname.toLowerCase();
-  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
-    return false;
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    isDisallowedHostnameSyntax(host) ||
+    (net.isIP(host) && isPrivateIpAddress(host))
+  ) {
+    return null;
   }
+
+  // 1. Explicit STREAM_EGRESS_PROXY_DOMAINS allowlist takes priority when a proxy URL is active
+  if (state.scope !== 'off' && isHostMatchedByEgressDomains(host)) {
+    const egressUrl = state.streamEgressProxyUrl || state.proxyUrl;
+    if (egressUrl) return egressUrl;
+  }
+
+  if (!state.enabled || !state.proxyUrl || state.scope === 'off') return null;
   if (
     BYPASS_PROXY_HOST_PATTERNS.some((rx) => rx.test(host)) ||
     CHINA_BYPASS_PROXY_PATTERNS.some((rx) => rx.test(host)) ||
     IPTV_AND_FOOTBALL_BYPASS_PATH_RE.test(parsed.pathname) ||
     /\/gslb\/(?:dsdq|zbdq)|\/live\/bfgd\//i.test(parsed.pathname)
   ) {
-    return false;
+    return null;
   }
   if (state.scope === 'all_streaming') {
-    return true;
+    return state.proxyUrl;
   }
-  return SPANISH_GEO_ROUTING_PATTERNS.some((rx) => rx.test(host));
+  return SPANISH_GEO_ROUTING_PATTERNS.some((rx) => rx.test(host)) ? state.proxyUrl : null;
+}
+
+export function shouldRouteThroughSpainProxy(targetUrl: string): boolean {
+  return Boolean(resolveEgressProxyUrlForTarget(targetUrl));
 }
 
 export function getSpainProxyUrlForTarget(targetUrl: string): string | null {
-  if (!shouldRouteThroughSpainProxy(targetUrl)) return null;
-  return state.proxyUrl;
+  return resolveEgressProxyUrlForTarget(targetUrl);
 }
 
 export function getSpainProxyDispatcherForTarget(targetUrl: string): Dispatcher | undefined {
@@ -630,6 +699,8 @@ export async function probeGeoExitInfo(proxyUrl?: string): Promise<GeoExitInfo> 
 
 export async function setRuntimeSpainProxyConfig(input: {
   proxyUrl?: string;
+  streamEgressProxyUrl?: string;
+  egressDomains?: string[];
   scope?: SpainProxyScope;
   enabled?: boolean;
   skipGeoProbe?: boolean;
@@ -637,13 +708,36 @@ export async function setRuntimeSpainProxyConfig(input: {
   const nextScope: SpainProxyScope =
     input.scope === 'all_streaming' || input.scope === 'off' ? input.scope : 'auto_spanish';
 
+  if (input.egressDomains !== undefined) {
+    state.egressDomains = normalizeEgressDomainList(input.egressDomains);
+  }
+
+  if (input.streamEgressProxyUrl !== undefined) {
+    const cleanEgress = String(input.streamEgressProxyUrl || '').trim();
+    if (!cleanEgress) {
+      state.streamEgressProxyUrl = '';
+    } else {
+      const validation = await validateSpainProxyUrl(cleanEgress);
+      if (!validation.ok) {
+        return { ok: false, error: validation.error };
+      }
+      if (state.streamEgressProxyUrl !== validation.normalizedUrl) {
+        closeSocksBridge();
+      }
+      state.streamEgressProxyUrl = validation.normalizedUrl;
+      state.source = 'runtime';
+    }
+  }
+
   if (input.proxyUrl !== undefined) {
     const clean = String(input.proxyUrl || '').trim();
     if (!clean) {
       closeSocksBridge();
       state.proxyUrl = '';
-      state.enabled = false;
-      state.source = 'none';
+      if (!state.streamEgressProxyUrl) {
+        state.enabled = false;
+        state.source = 'none';
+      }
       state.scope = nextScope;
       state.updatedAt = Date.now();
       return { ok: true, config: getSpainGatewayPublicConfig(), tunneledGeo: null };
@@ -662,22 +756,24 @@ export async function setRuntimeSpainProxyConfig(input: {
   state.scope = nextScope;
   state.enabled =
     input.enabled !== undefined
-      ? Boolean(input.enabled) && Boolean(state.proxyUrl)
-      : Boolean(state.proxyUrl) && nextScope !== 'off';
+      ? Boolean(input.enabled) && Boolean(state.proxyUrl || state.streamEgressProxyUrl)
+      : Boolean(state.proxyUrl || state.streamEgressProxyUrl) && nextScope !== 'off';
   state.updatedAt = Date.now();
   geoCache.clear();
 
+  const effectiveUrl = state.proxyUrl || state.streamEgressProxyUrl;
   const shouldProbe =
     state.enabled &&
-    Boolean(state.proxyUrl) &&
+    Boolean(effectiveUrl) &&
     !input.skipGeoProbe &&
     !process.env.VITEST;
-  const tunneledGeo = shouldProbe ? await probeGeoExitInfo(state.proxyUrl) : null;
+  const tunneledGeo = shouldProbe ? await probeGeoExitInfo(effectiveUrl) : null;
   logger.info(
     {
       enabled: state.enabled,
       scope: state.scope,
-      maskedProxyUrl: maskProxyUrl(state.proxyUrl),
+      maskedProxyUrl: maskProxyUrl(effectiveUrl),
+      egressDomainsCount: state.egressDomains.length,
       tunneledCountry: tunneledGeo?.countryCode || null,
     },
     'spain_vpn_gateway_updated'
@@ -692,6 +788,8 @@ export async function setRuntimeSpainProxyConfig(input: {
 export function clearRuntimeSpainProxyConfig(): SpainGatewayPublicConfig {
   closeSocksBridge();
   state.proxyUrl = '';
+  state.streamEgressProxyUrl = '';
+  state.egressDomains = [];
   state.enabled = false;
   state.source = 'none';
   state.scope = 'auto_spanish';

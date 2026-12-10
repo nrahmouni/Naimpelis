@@ -8,7 +8,10 @@ import {
   fetchWarmProviderSummaries,
   type WarmProviderServerSummary,
 } from '../../services/xtreamProvidersService';
-import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
+import {
+  refreshProvidersCatalogSummaryNow,
+  useXtreamProvidersCatalog,
+} from '../../hooks/useXtreamProvidersCatalog';
 
 export interface PortalOriginRect {
   left: number;
@@ -31,6 +34,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
   onPreloadServer,
 }) => {
   const {
+    orderedSlots,
     slots,
     totals: catalogTotals,
     isSyncingAny,
@@ -41,11 +45,26 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
   const [summaries, setSummaries] = useState<Record<string, WarmProviderServerSummary>>({});
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
+  const providerList = useMemo(() => {
+    if (orderedSlots.length > 0) {
+      return orderedSlots.map((slot) => ({
+        id: slot.providerId,
+        name: slot.providerName,
+        accentColor: slot.accentColor || '#7C3AED',
+        kind: slot.kind,
+      }));
+    }
+    return DEFAULT_PROVIDER_SUMMARIES;
+  }, [orderedSlots]);
+
   const loadWarmSummary = useCallback(
     async (signal?: AbortSignal, showSpinner = false) => {
       if (showSpinner) setRefreshing(true);
       try {
-        const list = await fetchWarmProviderSummaries(signal);
+        const [list] = await Promise.all([
+          fetchWarmProviderSummaries(signal),
+          refreshProvidersCatalogSummaryNow(signal),
+        ]);
         if (signal?.aborted) return;
         if (list.length > 0) {
           applyWarmServerSummaries(list);
@@ -72,7 +91,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
 
   const effectiveCountsById = useMemo(() => {
     const map: Record<string, { live: number; movies: number; series: number }> = {};
-    for (const p of DEFAULT_PROVIDER_SUMMARIES) {
+    for (const p of providerList) {
       const slotData = slots[p.id]?.data;
       const warm = summaries[p.id];
       if (slotData?.status === 'ready') {
@@ -82,19 +101,19 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
       }
     }
     return map;
-  }, [slots, summaries]);
+  }, [providerList, slots, summaries]);
 
   const readyCount = useMemo(
     () =>
-      DEFAULT_PROVIDER_SUMMARIES.reduce(
+      providerList.reduce(
         (acc, p) => (effectiveCountsById[p.id] ? acc + 1 : acc),
         0
       ),
-    [effectiveCountsById]
+    [providerList, effectiveCountsById]
   );
 
   useEffect(() => {
-    if (readyCount >= DEFAULT_PROVIDER_SUMMARIES.length) return;
+    if (readyCount >= providerList.length) return;
     let attempts = 0;
     const id = window.setInterval(() => {
       attempts += 1;
@@ -104,7 +123,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
       }
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [readyCount, loadWarmSummary]);
+  }, [readyCount, providerList.length, loadWarmSummary]);
 
   const totals = useMemo(() => {
     let live = 0;
@@ -162,7 +181,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           </h2>
           <p className="text-xs text-zinc-400 tabular-nums">
             <span>
-              {readyCount}/{DEFAULT_PROVIDER_SUMMARIES.length}{' '}
+              {readyCount}/{providerList.length}{' '}
               {pickLang(lang, { es: 'listos', ca: 'llestos', en: 'ready', zh: '已就绪' })}
             </span>
             {hasAnyWarm && (
@@ -196,7 +215,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-        {DEFAULT_PROVIDER_SUMMARIES.map((server) => {
+        {providerList.map((server) => {
           const counts = effectiveCountsById[server.id];
           const isLoadingSlot = slots[server.id]?.loading && !counts;
           const subtitle = counts
@@ -258,7 +277,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
             <p className="text-[11px] text-zinc-400 truncate tabular-nums mt-0.5">
               {hasAnyWarm
                 ? `${totals.live.toLocaleString('es-ES')} TV · ${totals.movies.toLocaleString('es-ES')} Cine`
-                : `${DEFAULT_PROVIDER_SUMMARIES.length} servidores`}
+                : `${providerList.length} servidores`}
             </p>
           </div>
 

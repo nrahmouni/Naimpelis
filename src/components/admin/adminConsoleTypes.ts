@@ -414,6 +414,77 @@ export interface AdminOverviewSnapshot {
     adminUsers: number;
     activeLast24h: number;
   };
+  streamStageTelemetry?: StreamStageTelemetrySnapshot;
+  egressProxy?: AdminEgressProxySummary;
+}
+
+export interface AdminProviderAccountMask {
+  index: number;
+  maskedUsername: string;
+  active: boolean;
+}
+
+export interface AdminProviderEntry {
+  id: string;
+  kind: 'belix' | 'xtream';
+  name: string;
+  accentColor: string;
+  enabled: boolean;
+  hasBaseUrl: boolean;
+  manualOverride: boolean;
+  seedVersion: number;
+  activeAccountCount: number;
+  totalAccountCount: number;
+  accounts: AdminProviderAccountMask[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdminProviderSummaryCounts {
+  id: string;
+  kind: 'belix' | 'xtream';
+  name: string;
+  accentColor: string;
+  enabled: boolean;
+  status: 'ready' | 'syncing' | 'error';
+  syncedAt: number | null;
+  counts: { live: number; movies: number; series: number; total: number };
+  errorMessage?: string;
+}
+
+export interface StreamStageStatsEntry {
+  stage: 'dns_tcp' | 'tls' | 'manifest_http' | 'segment_http' | 'ffmpeg_startup';
+  failures: number;
+  successes: number;
+  lastError: string | null;
+  lastHost: string | null;
+  lastStatusCode: number | null;
+  lastLatencyMs: number | null;
+  lastUpdatedAt: number | null;
+}
+
+export interface StreamStageTelemetrySnapshot {
+  stages: {
+    dns_tcp: StreamStageStatsEntry;
+    tls: StreamStageStatsEntry;
+    manifest_http: StreamStageStatsEntry;
+    segment_http: StreamStageStatsEntry;
+    ffmpeg_startup: StreamStageStatsEntry;
+  };
+  activeHostQueues: number;
+  totalInteractiveInFlight: number;
+  totalBackgroundInFlight: number;
+}
+
+export interface AdminEgressProxySummary {
+  configured: boolean;
+  enabled: boolean;
+  protocol: string;
+  maskedProxyUrl: string | null;
+  scope: string;
+  egressDomains: string[];
+  streamEgressConfigured: boolean;
+  maskedStreamEgressProxyUrl: string | null;
 }
 
 export interface PlatformQoeSummary {

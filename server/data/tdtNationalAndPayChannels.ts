@@ -252,6 +252,22 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         sourceUrl: '/api/hls-proxy?url=http%3A%2F%2F90.163.85.113%3A8093%2Fstream%2F42%2Findex.m3u8&aac=1',
         resolverType: 'direct_hls',
       },
+      {
+        id: 'cuatro-shark-fhd',
+        label: 'Shark Pro · 1080p FHD (Cuatro)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/shark-pro/743022.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'cuatro-octopus-fhd',
+        label: 'Octopus TV · 1080p FHD (Cuatro)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/octopus-tv/743022.m3u8',
+        resolverType: 'tdt_hls',
+      },
     ],
   },
   {

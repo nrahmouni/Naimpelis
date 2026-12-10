@@ -7,6 +7,10 @@ import zlib from 'zlib';
 import type { Express } from 'express';
 import { logger } from '../utils/logger.ts';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
+import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
+
+const EPG_REDIS_CACHE_KEY = 'epg:spanish-schedule:v1';
+const EPG_REDIS_TTL_SEC = 20 * 60;
 
 export interface RawEpgEvent {
   title: string;
@@ -724,6 +728,15 @@ export async function loadSpanishEpgSchedule(): Promise<Map<string, RawEpgEvent[
   if (inflightEpgPromise) return inflightEpgPromise;
 
   inflightEpgPromise = (async () => {
+    const redisWarm = await redisGetJson<Array<[string, RawEpgEvent[]]>>(EPG_REDIS_CACHE_KEY).catch(
+      () => null
+    );
+    if (Array.isArray(redisWarm) && redisWarm.length > 0) {
+      const hydrated = new Map<string, RawEpgEvent[]>(redisWarm);
+      cachedEpgStore = { byChannel: hydrated, fetchedAt: Date.now() };
+      return hydrated;
+    }
+
     const result = new Map<string, RawEpgEvent[]>();
     const now = Date.now();
     const minWindow = now - 6 * 60 * 60 * 1000;
@@ -752,16 +765,31 @@ export async function loadSpanishEpgSchedule(): Promise<Map<string, RawEpgEvent[
         const res = await openIpv4HttpsStream(mirrorUrl, 9_000);
         const gunzip = zlib.createGunzip();
         gunzip.setEncoding('utf8');
+        res.on('error', () => {
+          try {
+            gunzip.destroy();
+          } catch {
+            // ignore
+          }
+        });
+        res.pipe(gunzip);
         let leftover = '';
+        let parsedProgrammesInSlice = 0;
 
-        await new Promise<void>((resolve) => {
-          gunzip.on('data', (chunk: string) => {
-            leftover += chunk;
+        try {
+          for await (const rawChunk of gunzip as AsyncIterable<string | Buffer>) {
+            leftover += typeof rawChunk === 'string' ? rawChunk : rawChunk.toString('utf8');
             let endIdx = leftover.indexOf('</programme>');
             while (endIdx !== -1) {
               const block = leftover.slice(0, endIdx + 12);
               leftover = leftover.slice(endIdx + 12);
               endIdx = leftover.indexOf('</programme>');
+
+              parsedProgrammesInSlice += 1;
+              if (parsedProgrammesInSlice >= 80) {
+                parsedProgrammesInSlice = 0;
+                await new Promise<void>((r) => setImmediate(r));
+              }
 
               const pStart = block.indexOf('<programme ');
               if (pStart === -1) continue;
@@ -819,12 +847,10 @@ export async function loadSpanishEpgSchedule(): Promise<Map<string, RawEpgEvent[
               const lastProg = leftover.lastIndexOf('<programme ');
               leftover = lastProg !== -1 ? leftover.slice(lastProg) : leftover.slice(-60_000);
             }
-          });
-          gunzip.on('end', () => resolve());
-          gunzip.on('error', () => resolve());
-          res.on('error', () => resolve());
-          res.pipe(gunzip);
-        });
+          }
+        } catch {
+          // treat partial/closed stream gracefully and fall back if empty
+        }
 
         for (const [ourId, data] of xmlByPriority.entries()) {
           if (data.events.length > 0) {
@@ -885,6 +911,9 @@ export async function loadSpanishEpgSchedule(): Promise<Map<string, RawEpgEvent[
     if (result.size > 0) {
       cachedEpgStore = { byChannel: result, fetchedAt: Date.now() };
       lastEpgFailureAt = 0;
+      void redisSetJson(EPG_REDIS_CACHE_KEY, Array.from(result.entries()), EPG_REDIS_TTL_SEC).catch(
+        () => false
+      );
     } else {
       lastEpgFailureAt = Date.now();
     }

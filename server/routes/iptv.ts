@@ -927,13 +927,11 @@ export function registerIptvAndTdtRoutes(
       'default';
     const isTvLiveReq = isSmartTvRequest(req);
     const belixLiveConnected = isAnyBelixConnected(belixSessionKey);
-    const tracks: SpanishTdtChannel['channels'] = isTvLiveReq
-      ? sortTdtTracksForProfile(
-          channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels'],
-          channel.id,
-          { isTvClient: true, belixActive: belixLiveConnected }
-        )
-      : (channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels']);
+    const tracks: SpanishTdtChannel['channels'] = sortTdtTracksForProfile(
+      channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels'],
+      channel.id,
+      { isTvClient: isTvLiveReq, belixActive: belixLiveConnected }
+    );
 
     const resolveSingleIptvTrack = async (
       track: SpanishTdtChannel['channels'][number]
@@ -1184,13 +1182,32 @@ export function registerIptvAndTdtRoutes(
 
     for (let i = 0; i < tracks.length; i += 3) {
       const batch = tracks.slice(i, i + 3);
-      const settled = await Promise.all(batch.map((tr) => resolveSingleIptvTrack(tr)));
-      const hit = settled.find((item): item is NonNullable<typeof item> => Boolean(item?.rewritten));
-      if (hit) {
-        if (hit.cacheEntry) {
-          iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+      let resolvedFirst = false;
+      try {
+        const hit = await Promise.any(
+          batch.map(async (tr, idx) => {
+            if (idx > 0) {
+              await new Promise<void>((r) => setTimeout(r, idx * 280));
+            }
+            if (resolvedFirst) {
+              throw new Error('Already resolved by faster track');
+            }
+            const resItem = await resolveSingleIptvTrack(tr);
+            if (!resItem || !resItem.rewritten) {
+              throw new Error('Track unresolved');
+            }
+            resolvedFirst = true;
+            return resItem;
+          })
+        );
+        if (hit) {
+          if (hit.cacheEntry) {
+            iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+          }
+          return sendIptvM3u8Response(res, hit.rewritten);
         }
-        return sendIptvM3u8Response(res, hit.rewritten);
+      } catch {
+        // continue to next batch of alternatives
       }
     }
 

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PROVIDERS } from '../src/config/defaultProviders.ts';
+import { ALL_SEED_PROVIDERS, DEFAULT_PROVIDERS } from '../server/config/defaultProviders.ts';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../src/config/publicProviderSummaries.ts';
 import { parseTrackQualityScore } from '../src/components/player/trackLabelUtils.ts';
 import { rankVerifiedSignals } from '../server/services/signalQualityEngine.ts';
@@ -10,37 +10,28 @@ import {
 } from '../server/services/providers/xtreamSignalSelector.ts';
 
 describe('401/404 provider cleanup & signal quality ranking fixes', () => {
-  it('excludes all removed 401/404 providers and keeps only the 6 active providers', () => {
+  it('excludes removed legacy providers and keeps Belix + the 7 active Xtream providers', () => {
     const activeIds = DEFAULT_PROVIDERS.map((p) => p.id);
     assert.deepEqual(activeIds, [
       'shark-pro',
       'vod-4k',
       '24tv',
+      '2m2h',
+      'dana-4k-pro',
+      'active-cdns',
       'octopus-tv',
-      'ultra-vip',
-      'sult-vo',
     ]);
     assert.deepEqual(
       DEFAULT_PROVIDER_SUMMARIES.map((s) => s.id),
-      activeIds
+      ALL_SEED_PROVIDERS.map((p) => p.id)
     );
-    for (const deadId of ['2m2h', '2m2h-alt', 'dana-4k-pro', 'active-cdns', 'adtupac']) {
+    for (const deadId of ['2m2h-alt', 'adtupac']) {
       assert.equal(activeIds.includes(deadId), false);
       assert.equal(Object.hasOwn(PROVIDER_RELIABILITY_SCORE, deadId), false);
     }
 
-    const shark = DEFAULT_PROVIDERS.find((p) => p.id === 'shark-pro')!;
-    assert.equal(
-      shark.accounts.some((a) => a.username === '8996754342'),
-      false,
-      'Belix-reserved account must not appear in Shark Pro rotation'
-    );
-    const sultVo = DEFAULT_PROVIDERS.find((p) => p.id === 'sult-vo')!;
-    assert.equal(
-      sultVo.accounts.some((a) => a.username === '4453758394245202'),
-      false,
-      'Dead 404 Sult-Vo account must be removed'
-    );
+    const dana = DEFAULT_PROVIDERS.find((p) => p.id === 'dana-4k-pro')!;
+    assert.equal(dana.accounts[0].username, 'heshamxyo ussefx1');
   });
 
   it('does not misclassify VOD 4K provider labels as 4K UHD when quality is 1080p, 720p, or HD', () => {

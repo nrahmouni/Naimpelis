@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_PROVIDERS } from '../../config/defaultProviders.ts';
+import { getAllProviders } from '../../config/defaultProviders.ts';
 
 export function resolvePersistentArtworkSecret(): string {
   const fromEnv = String(process.env.PROVIDER_ARTWORK_SECRET || '').trim();
@@ -30,15 +30,16 @@ const ARTWORK_SEAL_KEY = crypto
   .update(resolvePersistentArtworkSecret())
   .digest();
 
-export const KNOWN_PROVIDER_HOSTNAMES = new Set(
-  DEFAULT_PROVIDERS.map((p) => {
+function isKnownProviderHostname(hostname: string): boolean {
+  const clean = hostname.toLowerCase();
+  return getAllProviders({ includeDisabled: true }).some((p) => {
     try {
-      return new URL(p.baseUrl).hostname.toLowerCase();
+      return new URL(p.baseUrl).hostname.toLowerCase() === clean;
     } catch {
-      return '';
+      return false;
     }
-  }).filter(Boolean)
-);
+  });
+}
 
 export function createOpaqueToken(rawUrl: string): string {
   return crypto.createHash('sha1').update(rawUrl).digest('hex').slice(0, 20);
@@ -79,7 +80,7 @@ export function sanitizeProviderArtworkUrl(rawValue: unknown): string {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
     if (parsed.username || parsed.password) return '';
     const hostname = parsed.hostname.toLowerCase();
-    if (parsed.protocol === 'https:' && !KNOWN_PROVIDER_HOSTNAMES.has(hostname)) {
+    if (parsed.protocol === 'https:' && !isKnownProviderHostname(hostname)) {
       return parsed.href;
     }
     return `/api/providers/artwork?k=${encodeURIComponent(encryptOpaqueArtworkToken(parsed.href))}`;
