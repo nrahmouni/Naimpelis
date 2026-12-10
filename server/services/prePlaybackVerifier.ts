@@ -46,6 +46,7 @@ import {
   probeVisualStreamHealth,
   type VisualVerifyResult,
 } from './visualStreamVerifier.ts';
+import { isPromoTrapStream } from './streamStabilityTracker.ts';
 import {
   fetchFutbolVivoSegment,
   resolveFutbolVivoManifest,
@@ -1077,12 +1078,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const src = String(entry.tr.sourceUrl || '');
         const lbl = String(entry.tr.label || '');
         const cachedVis = getCachedVisualStatus(src);
+        const isPromoTrap = cachedVis?.status === 'promo_trap' || isPromoTrapStream(src);
         let p = 0;
         if (preferSelectedSignal && entry.origIdx === 0) {
-          p = cachedVis?.status === 'slate_waiting' ? 400 : -100;
+          p = isPromoTrap ? 2500 : cachedVis?.status === 'slate_waiting' ? 400 : -100;
           return { entry, penalty: p };
         }
-        if (cachedVis?.status === 'slate_waiting') p += 400;
+        if (isPromoTrap) p += 2500;
+        else if (cachedVis?.status === 'slate_waiting') p += 400;
         if (isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)) p += 0;
         else if (isScraperTrack(entry.tr)) p += 30;
         else p += 15;
@@ -1449,7 +1452,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
           Array.isArray(firstRound) && firstRound.some((vr) => vr?.status === 'live_match');
         const hasSlateOrUnresolved =
           !Array.isArray(firstRound) ||
-          firstRound.some((vr) => !vr || vr.status === 'slate_waiting' || vr.status === 'unknown');
+          firstRound.some(
+            (vr) =>
+              !vr ||
+              vr.status === 'slate_waiting' ||
+              vr.status === 'promo_trap' ||
+              vr.status === 'unknown'
+          );
         if (!hasConfirmedLiveMatch && hasSlateOrUnresolved && preVisPool.length > preVisTargets.length) {
           const restTargets = preVisPool.slice(preVisTargets.length, preVisTargets.length + 5);
           await Promise.race([
@@ -1501,6 +1510,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           const cachedVis =
             getCachedVisualStatus(m.resolvedStreamUrl || m.tr.sourceUrl) ||
             getCachedVisualStatus(m.tr.sourceUrl);
+          const isPromoTrap =
+            cachedVis?.status === 'promo_trap' ||
+            isPromoTrapStream(m.resolvedStreamUrl || m.tr.sourceUrl) ||
+            isPromoTrapStream(m.tr.sourceUrl);
           return {
             ...m,
             langVerified: m.verification.langVerified,
@@ -1513,7 +1526,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
             audioCodec: m.verification.audioCodec,
             epgVerified: m.verification.epgVerified,
             epgMatched: m.verification.epgMatched,
-            visualStatus: cachedVis?.status,
+            visualStatus: isPromoTrap ? 'promo_trap' : cachedVis?.status,
             isWarmServer: isWarmProviderTrack(m.tr),
             isOfficialTdt: isOfficialTdtTrack(m.tr),
             isScraperFallback: isScraperTrack(m.tr),
@@ -1522,12 +1535,16 @@ export function registerPrePlaybackRoutes(app: Express): void {
         { tvMode: isTvClient }
       );
 
-      const slateRejected = rankedAlive.filter((m) => m.visualStatus === 'slate_waiting');
+      const slateRejected = rankedAlive.filter(
+        (m) => m.visualStatus === 'slate_waiting' || m.visualStatus === 'promo_trap'
+      );
       for (const slateTrack of slateRejected) {
         discardedSet.add(slateTrack.tr.sourceUrl);
       }
       const discardedTrackUrls = Array.from(discardedSet);
-      const playableAlive = rankedAlive.filter((m) => m.visualStatus !== 'slate_waiting');
+      const playableAlive = rankedAlive.filter(
+        (m) => m.visualStatus !== 'slate_waiting' && m.visualStatus !== 'promo_trap'
+      );
 
       const explicitIdx = playableAlive.findIndex(
         (m) => !m.verification.mseIncompatible && isExplicitPreferredTrack(m.tr)
@@ -1638,11 +1655,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
       }
 
       if (slateRejected.length > 0) {
+        const onlyPromoTraps = slateRejected.every((t) => t.visualStatus === 'promo_trap');
         return res.status(404).json({
           success: false,
-          code: 'slate_waiting',
+          code: onlyPromoTraps ? 'promo_trap' : 'slate_waiting',
           discardedTrackUrls,
-          error: 'Todas las fuentes están en cartel de espera («La transmisión comenzará pronto») sin emisión en directo activa.',
+          error: onlyPromoTraps
+            ? 'Todas las fuentes disponibles emitían un bucle promocional (1001) sin emisión en directo.'
+            : 'Todas las fuentes están en cartel de espera («La transmisión comenzará pronto») sin emisión en directo activa.',
           verification: slateRejected[0]?.verification || null,
         });
       }
@@ -1717,16 +1737,23 @@ export function registerPrePlaybackRoutes(app: Express): void {
       let recommendedSwitchUrl: string | null = null;
       let recommendedSwitchIndex: number | null = null;
       let fallbackOtherBroadcast: { url: string; index: number } | null = null;
+      let fallbackCleanUnknown: { url: string; index: number } | null = null;
+      const needsAlternativeSwitch =
+        activeRes.status === 'slate_waiting' || activeRes.status === 'promo_trap';
 
-      // Probe warm provider servers concurrently before scraper URLs when searching for a non-slate live feed
+      // Probe warm provider servers concurrently before scraper URLs when searching for a non-slate / non-promo live feed
       const altCandidates = parsedTracks
-        .filter((t) => t.index !== activeTrack.index)
+        .filter((t) => {
+          if (t.index === activeTrack.index) return false;
+          const tUrl = t.resolvedStreamUrl || t.sourceUrl;
+          return !isPromoTrapStream(tUrl) && !isPromoTrapStream(t.sourceUrl);
+        })
         .sort((a, b) => {
           const aWarm = /^\/api\/(?:providers\/live|iptv\/live|futbolvivo\/live)\//i.test(a.sourceUrl) ? 0 : 1;
           const bWarm = /^\/api\/(?:providers\/live|iptv\/live|futbolvivo\/live)\//i.test(b.sourceUrl) ? 0 : 1;
           return aWarm - bWarm || a.index - b.index;
         })
-        .slice(0, activeRes.status === 'slate_waiting' ? 4 : 2);
+        .slice(0, needsAlternativeSwitch ? 4 : 2);
 
       const altResults = await Promise.all(
         altCandidates.map(async (alt) => {
@@ -1736,7 +1763,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
             : null;
           const altRes =
             cached ||
-            (activeRes.status === 'slate_waiting'
+            (needsAlternativeSwitch
               ? await probeVisualStreamHealth({
                   sourceUrl: alt.sourceUrl,
                   resolvedStreamUrl: alt.resolvedStreamUrl,
@@ -1749,27 +1776,42 @@ export function registerPrePlaybackRoutes(app: Express): void {
       );
 
       for (const { alt, altRes } of altResults) {
-        if (!altRes) continue;
-        results[alt.sourceUrl] = altRes;
-        if (alt.resolvedStreamUrl && alt.resolvedStreamUrl !== alt.sourceUrl) {
-          results[alt.resolvedStreamUrl] = altRes;
-        }
-        if (activeRes.status === 'slate_waiting') {
-          if (altRes.status === 'live_match' && recommendedSwitchIndex === null) {
-            recommendedSwitchUrl = alt.resolvedStreamUrl || alt.sourceUrl;
-            recommendedSwitchIndex = alt.index;
-          } else if (altRes.status === 'live_broadcast_other' && !fallbackOtherBroadcast) {
-            fallbackOtherBroadcast = {
-              url: alt.resolvedStreamUrl || alt.sourceUrl,
-              index: alt.index,
-            };
+        if (altRes) {
+          results[alt.sourceUrl] = altRes;
+          if (alt.resolvedStreamUrl && alt.resolvedStreamUrl !== alt.sourceUrl) {
+            results[alt.resolvedStreamUrl] = altRes;
           }
+        }
+        if (!needsAlternativeSwitch) continue;
+        if (altRes?.status === 'live_match' && recommendedSwitchIndex === null) {
+          recommendedSwitchUrl = alt.resolvedStreamUrl || alt.sourceUrl;
+          recommendedSwitchIndex = alt.index;
+        } else if (altRes?.status === 'live_broadcast_other' && !fallbackOtherBroadcast) {
+          fallbackOtherBroadcast = {
+            url: alt.resolvedStreamUrl || alt.sourceUrl,
+            index: alt.index,
+          };
+        } else if (
+          activeRes.status === 'promo_trap' &&
+          !fallbackCleanUnknown &&
+          altRes?.status !== 'slate_waiting' &&
+          altRes?.status !== 'promo_trap'
+        ) {
+          fallbackCleanUnknown = {
+            url: alt.resolvedStreamUrl || alt.sourceUrl,
+            index: alt.index,
+          };
         }
       }
 
-      if (activeRes.status === 'slate_waiting' && recommendedSwitchIndex === null && fallbackOtherBroadcast) {
-        recommendedSwitchUrl = fallbackOtherBroadcast.url;
-        recommendedSwitchIndex = fallbackOtherBroadcast.index;
+      if (needsAlternativeSwitch && recommendedSwitchIndex === null) {
+        if (fallbackOtherBroadcast) {
+          recommendedSwitchUrl = fallbackOtherBroadcast.url;
+          recommendedSwitchIndex = fallbackOtherBroadcast.index;
+        } else if (activeRes.status === 'promo_trap' && fallbackCleanUnknown) {
+          recommendedSwitchUrl = fallbackCleanUnknown.url;
+          recommendedSwitchIndex = fallbackCleanUnknown.index;
+        }
       }
 
       res.setHeader('Cache-Control', 'no-store');

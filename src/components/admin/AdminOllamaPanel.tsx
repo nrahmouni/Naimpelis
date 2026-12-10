@@ -10,13 +10,22 @@ interface AdminOllamaPanelProps {
   onRefreshOverview: () => void;
 }
 
+type OllamaTestMode = 'normalize' | 'chat' | 'summary' | 'capabilities';
+
 interface OllamaTestResult {
-  mode: 'chat' | 'normalize';
+  mode: OllamaTestMode;
   model: string;
   reply: string;
   durationMs: number;
   fallbackUsed: boolean;
 }
+
+const DEFAULT_PROMPT_BY_MODE: Record<OllamaTestMode, string> = {
+  normalize: 'dame canales de deportes en directo o la serie nocturno',
+  chat: '¿Qué puedes hacer en RiffanTV para películas, series y fútbol en directo?',
+  summary: 'Resume qué opciones de cine de ciencia ficción y partidos en directo conviene destacar hoy',
+  capabilities: 'Resume tus capacidades activas en RiffanTV, qué usa fallback determinista y qué rutas calientes excluyes.',
+};
 
 export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
   adminToken,
@@ -26,12 +35,19 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
 }) => {
   const [statusOverride, setStatusOverride] = useState<OllamaStatusData | null>(null);
   const [checkingHealth, setCheckingHealth] = useState<boolean>(false);
-  const [testPrompt, setTestPrompt] = useState<string>('dame canales de deportes en directo o la serie nocturno');
-  const [testMode, setTestMode] = useState<'chat' | 'normalize'>('normalize');
+  const [testPrompt, setTestPrompt] = useState<string>(DEFAULT_PROMPT_BY_MODE.normalize);
+  const [testMode, setTestMode] = useState<OllamaTestMode>('normalize');
   const [runningTest, setRunningTest] = useState<boolean>(false);
   const [lastResult, setLastResult] = useState<OllamaTestResult | null>(null);
 
   const current = statusOverride || ollama;
+
+  const handleSelectMode = (nextMode: OllamaTestMode) => {
+    setTestMode(nextMode);
+    if (!testPrompt.trim() || Object.values(DEFAULT_PROMPT_BY_MODE).includes(testPrompt.trim())) {
+      setTestPrompt(DEFAULT_PROMPT_BY_MODE[nextMode]);
+    }
+  };
 
   const handleCheckHealth = async () => {
     if (!adminToken || checkingHealth) return;
@@ -62,7 +78,7 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
   const handleRunTest = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = testPrompt.trim();
-    if (!adminToken || !trimmed || runningTest) return;
+    if (!adminToken || runningTest || (testMode !== 'capabilities' && !trimmed)) return;
     setRunningTest(true);
     try {
       const res = await fetch('/api/admin/ollama/test', {
@@ -76,7 +92,7 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
-        mode?: 'chat' | 'normalize';
+        mode?: OllamaTestMode;
         model?: string;
         reply?: string;
         durationMs?: number;
@@ -121,6 +137,9 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
         ? 'Modelo ausente'
         : 'Sin conexión';
 
+  const capabilities = current?.capabilities || [];
+  const fallbackResponsibilities = current?.fallbackResponsibilities || [];
+
   return (
     <div className="space-y-4">
       <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)] p-4 space-y-4">
@@ -132,7 +151,7 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
               <StatusLabel state={healthState} text={healthText} />
             </div>
             <div className="text-xs text-zinc-400 mt-0.5 font-mono">
-              Endpoint: {current?.baseUrl || 'No configurado'} · Timeout {current?.timeoutMs ?? 5000} ms · Keep-Alive {current?.keepAlive || '5m'}
+              Endpoint: {current?.baseUrl || 'No configurado'} · Timeout {current?.timeoutMs ?? 20000} ms · Keep-Alive {String(current?.keepAlive ?? -1)} · Contexto {current?.numCtx ?? 2048} tokens
             </div>
           </div>
 
@@ -192,16 +211,46 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
           </div>
         )}
 
-        {/* Active Integrations vs Excluded Hot Paths */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+        {/* Capabilities Matrix: qwen2.5:1.5b vs Deterministic Fallbacks vs Excluded Hot Paths */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
           <div className="p-3 rounded-lg bg-[#090A0F] border border-white/[0.08] space-y-2">
-            <div className="font-semibold text-zinc-200">Rutas donde está activo qwen2.5:1.5b</div>
-            <ul className="space-y-1.5 text-zinc-400">
-              {(current?.activeIntegrations || []).map((item) => (
-                <li key={item.feature} className="border-b border-white/[0.05] pb-1.5 last:border-b-0 last:pb-0">
-                  <div className="text-zinc-200 font-medium">{item.feature}</div>
-                  <div className="font-mono text-[11px] text-violet-300">{item.endpoint}</div>
-                  <div className="text-[11px] text-zinc-400">{item.purpose}</div>
+            <div className="font-semibold text-zinc-200">
+              Capacidades activas ({current?.model || 'qwen2.5:1.5b'})
+            </div>
+            <ul className="space-y-2 text-zinc-400">
+              {(capabilities.length > 0
+                ? capabilities
+                : (current?.activeIntegrations || []).map((item) => ({
+                    id: item.feature,
+                    feature: item.feature,
+                    scope: 'catalog' as const,
+                    endpoint: item.endpoint,
+                    engine: 'qwen2.5:1.5b',
+                    purpose: item.purpose,
+                  }))
+              ).map((cap) => (
+                <li key={cap.id} className="border-b border-white/[0.05] pb-1.5 last:border-b-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-200 font-medium">{cap.feature}</span>
+                    <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">
+                      {cap.scope}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] text-violet-300 mt-0.5">{cap.endpoint}</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">{cap.purpose}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="p-3 rounded-lg bg-[#090A0F] border border-white/[0.08] space-y-2">
+            <div className="font-semibold text-zinc-200">Fallback determinista (0 ms / respaldo)</div>
+            <ul className="space-y-2 text-zinc-400">
+              {fallbackResponsibilities.map((fb) => (
+                <li key={fb.feature} className="border-b border-white/[0.05] pb-1.5 last:border-b-0 last:pb-0">
+                  <div className="text-amber-200 font-medium">{fb.feature}</div>
+                  <div className="font-mono text-[11px] text-amber-300/90 mt-0.5">{fb.fallbackEngine}</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">{fb.trigger}</div>
                 </li>
               ))}
             </ul>
@@ -223,24 +272,42 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
         <form onSubmit={handleRunTest} className="pt-2 border-t border-white/10 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold text-white">Prueba en vivo hacia OLLAMA_BASE_URL</div>
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#090A0F] border border-white/10">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#090A0F] border border-white/10">
               <button
                 type="button"
-                onClick={() => setTestMode('normalize')}
+                onClick={() => handleSelectMode('normalize')}
                 className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
                   testMode === 'normalize' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                Normalizar Búsqueda JSON
+                Normalizar JSON
               </button>
               <button
                 type="button"
-                onClick={() => setTestMode('chat')}
+                onClick={() => handleSelectMode('summary')}
+                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                  testMode === 'summary' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Resumen / Sugerencia
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMode('capabilities')}
+                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                  testMode === 'capabilities' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Capacidades
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMode('chat')}
                 className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
                   testMode === 'chat' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                Diagnóstico / Chat
+                Chat Técnico
               </button>
             </div>
           </div>
@@ -256,7 +323,7 @@ export const AdminOllamaPanel: React.FC<AdminOllamaPanelProps> = ({
             />
             <button
               type="submit"
-              disabled={runningTest || !testPrompt.trim()}
+              disabled={runningTest || (testMode !== 'capabilities' && !testPrompt.trim())}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium whitespace-nowrap disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />

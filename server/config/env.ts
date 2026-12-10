@@ -88,7 +88,7 @@ export interface AppEnvironmentConfig {
   ollamaBaseUrl: string;
   ollamaModel: string;
   ollamaTimeoutMs: number;
-  ollamaKeepAlive: string;
+  ollamaKeepAlive: number | string;
 }
 
 const isProdEnv = process.env.NODE_ENV === 'production';
@@ -136,9 +136,17 @@ const resolvedOllamaBaseUrl =
 const resolvedOllamaModel = String(process.env.OLLAMA_MODEL || 'qwen2.5:1.5b').trim() || 'qwen2.5:1.5b';
 const resolvedOllamaTimeoutMs =
   Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1000
-    ? Math.min(30_000, Math.round(parsedOllamaTimeout))
-    : 5000;
-const resolvedOllamaKeepAlive = String(process.env.OLLAMA_KEEP_ALIVE || '5m').trim() || '5m';
+    ? Math.min(60_000, Math.round(parsedOllamaTimeout))
+    : 20_000;
+function parseOllamaKeepAlive(raw: string | undefined): number | string {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return -1;
+  if (/^-?\d+$/.test(clean)) {
+    return Number.parseInt(clean, 10);
+  }
+  return clean;
+}
+const resolvedOllamaKeepAlive = parseOllamaKeepAlive(process.env.OLLAMA_KEEP_ALIVE);
 
 export const ENV: AppEnvironmentConfig = {
   port: Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3000,

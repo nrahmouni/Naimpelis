@@ -754,10 +754,23 @@ export function pumpMpegTsPipeToFfmpeg(options: {
   stdin: NodeJS.WritableStream;
   isDead: () => boolean;
   onStall?: () => void;
+  onInterruption?: (info: {
+    reason: string;
+    healthyDurationMs: number;
+    bytesDelivered: number;
+  }) => void;
   reconnectFactory?: () => Promise<OpenedMpegTsPipe | null>;
   readIdleTimeoutMs?: number;
 }): void {
-  const { pipe, stdin, isDead, onStall, reconnectFactory, readIdleTimeoutMs = 6_500 } = options;
+  const {
+    pipe,
+    stdin,
+    isDead,
+    onStall,
+    onInterruption,
+    reconnectFactory,
+    readIdleTimeoutMs = 6_500,
+  } = options;
   stdin.on('error', () => {});
   const waitStdinReady = () =>
     new Promise<boolean>((resDrain) => {
@@ -798,16 +811,31 @@ export function pumpMpegTsPipeToFfmpeg(options: {
     let activePipe = pipe;
     let consecutiveFailedReconnects = 0;
     let bytesSinceConnect = pipe.preamble.length;
+    let totalBytesDelivered = pipe.preamble.length;
+    let healthyStartedAt = bytesSinceConnect >= 65_536 ? Date.now() : 0;
     let lastReconnectAt = Date.now();
+    let interruptionNotified = false;
+    const notifyInterruptionOnce = (reason: string) => {
+      if (interruptionNotified || isDead()) return;
+      interruptionNotified = true;
+      onInterruption?.({
+        reason,
+        healthyDurationMs: healthyStartedAt > 0 ? Math.max(0, Date.now() - healthyStartedAt) : 0,
+        bytesDelivered: totalBytesDelivered,
+      });
+    };
+
     try {
       if (!stdin.write(activePipe.preamble)) {
         if (!(await waitStdinReady())) return;
       }
       while (!isDead()) {
         let readResult: { done: boolean; value?: Uint8Array } | null = null;
+        let readTimedOut = false;
         try {
           readResult = await readChunkWithTimeout(activePipe);
         } catch {
+          readTimedOut = true;
           readResult = { done: true };
         }
 
@@ -836,6 +864,10 @@ export function pumpMpegTsPipeToFfmpeg(options: {
             if (nextPipe && !isDead()) {
               activePipe = nextPipe;
               bytesSinceConnect = nextPipe.preamble.length;
+              totalBytesDelivered += nextPipe.preamble.length;
+              if (!healthyStartedAt && totalBytesDelivered >= 65_536) {
+                healthyStartedAt = Date.now();
+              }
               if (!stdin.write(activePipe.preamble)) {
                 if (!(await waitStdinReady())) break;
               }
@@ -844,6 +876,9 @@ export function pumpMpegTsPipeToFfmpeg(options: {
             continue;
           }
           if (!isDead()) {
+            notifyInterruptionOnce(
+              readTimedOut ? 'dvb_pipe_read_timeout' : 'dvb_pipe_upstream_ended'
+            );
             onStall?.();
           }
           break;
@@ -851,6 +886,10 @@ export function pumpMpegTsPipeToFfmpeg(options: {
 
         if (readResult.value && readResult.value.byteLength > 0) {
           bytesSinceConnect += readResult.value.byteLength;
+          totalBytesDelivered += readResult.value.byteLength;
+          if (!healthyStartedAt && totalBytesDelivered >= 65_536) {
+            healthyStartedAt = Date.now();
+          }
           if (bytesSinceConnect >= 65_536) {
             consecutiveFailedReconnects = 0;
           }
@@ -859,8 +898,12 @@ export function pumpMpegTsPipeToFfmpeg(options: {
           }
         }
       }
-    } catch {
-      // upstream aborted, stalled, or closed
+    } catch (err) {
+      if (!isDead()) {
+        notifyInterruptionOnce(
+          err instanceof Error && err.message ? err.message.slice(0, 80) : 'dvb_pipe_unexpected_error'
+        );
+      }
     } finally {
       try {
         activePipe.abortController.abort();
@@ -875,4 +918,5 @@ export function pumpMpegTsPipeToFfmpeg(options: {
     }
   })();
 }
+
 

@@ -87,6 +87,13 @@ import {
   hydrateWarmProviderCachesFromDiskSync as hydrateDiskSync,
   persistWarmProviderCatalogToDisk,
 } from './xtreamWarmDiskCache.ts';
+import {
+  getStreamStabilitySnapshot,
+  isPromoTrapStream,
+  markStreamHealthy,
+  quarantinePromoTrapStream,
+  reportStreamInterruption,
+} from '../streamStabilityTracker.ts';
 
 import type { TrackRecord } from '../../extractors/httpHelpers.ts';
 
@@ -234,6 +241,8 @@ const DEAD_XTREAM_STREAM_IDS = new Set<string>([
   '24tv:182826',
   '24tv:182827',
   '24tv:182828',
+  'shark-pro:729721',
+  'octopus-tv:729721',
 ]);
 const probeSkippedActiveViewerSet = new LruTtlCache<string, boolean>(400, 15_000);
 export interface LiveHealthProbeResult {
@@ -2916,7 +2925,11 @@ export function rewriteProviderPlaylist(
   if (meta?.providerId && meta?.streamId && writtenSegmentTokens.length > 0) {
     latestProviderStreamSegmentsMap.set(
       `${meta.providerId}:${meta.streamId}`,
-      writtenSegmentTokens.map((item) => ({ rawUrl: item.rawUrl, referer: item.referer }))
+      writtenSegmentTokens.map((item) => ({
+        token: item.token,
+        rawUrl: item.rawUrl,
+        referer: item.referer,
+      }))
     );
   }
 
@@ -2930,8 +2943,27 @@ export function rewriteProviderPlaylist(
 
 const latestProviderStreamSegmentsMap = new Map<
   string,
-  Array<{ rawUrl: string; referer: string }>
+  Array<{ token: string; rawUrl: string; referer: string }>
 >();
+
+export function getCachedProviderSegmentBufferForVisualProbe(
+  providerId: string,
+  streamId: string
+): Buffer | null {
+  const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
+  const cleanProv = decodeURIComponent(String(providerId || '')).trim();
+  if (!cleanId || !cleanProv) return null;
+  const list = latestProviderStreamSegmentsMap.get(`${cleanProv}:${cleanId}`);
+  if (!list || list.length === 0) return null;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const entry = list[i];
+    const cached = entry?.token ? prefetchedProviderSegmentCache.get(entry.token) : undefined;
+    if (cached && cached.buffer && cached.buffer.length >= 4096) {
+      return cached.buffer;
+    }
+  }
+  return null;
+}
 
 function evictLiveManifestCacheForStream(providerId: string, streamId: string): void {
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
@@ -3404,7 +3436,7 @@ const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplaceme
   'ultra-vip:646485': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743042' }],
   'ultra-vip:346252': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743042' }],
   'ultra-vip:720484': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743040' }],
-  'ultra-vip:646421': [{ providerId: 'shark-pro', streamId: '729721' }, { providerId: 'shark-pro', streamId: '729724' }],
+  'ultra-vip:646421': [{ providerId: 'vod-4k', streamId: '397468' }, { providerId: 'sult-vo', streamId: '397468' }],
   'ultra-vip:646423': [{ providerId: 'shark-pro', streamId: '742723' }, { providerId: 'shark-pro', streamId: '742722' }],
   'ultra-vip:646445': [{ providerId: 'shark-pro', streamId: '742723' }, { providerId: 'shark-pro', streamId: '742722' }],
   'ultra-vip:646447': [{ providerId: 'shark-pro', streamId: '742722' }, { providerId: 'shark-pro', streamId: '742723' }],
@@ -3452,7 +3484,7 @@ export async function resolveProviderLiveManifest(
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   const streamKey = `${provider.id}:${cleanId}`;
-  if (DEAD_XTREAM_STREAM_IDS.has(streamKey)) return null;
+  if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || isPromoTrapStream(streamKey)) return null;
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   // Immediately reroute known dead/503/512 streams (ultra-vip 512, 24tv 404, 103.163.132.49 TNT 503)
@@ -3522,6 +3554,14 @@ export async function resolveProviderLiveManifest(
           startupMs: Math.max(1, Date.now() - startedAt),
           failed: false,
         });
+        if (allowDvbTranscode) {
+          markStreamHealthy(`prov:${streamKey}`, {
+            component: 'stream',
+            providerId: resolvedProviderId,
+            streamId: cleanId,
+            url: feedbackTrackUrl,
+          });
+        }
       }
       return manifest;
     };
@@ -3693,6 +3733,19 @@ export async function resolveProviderLiveManifest(
       if (loaded?.reason) lastFailureReason = loaded.reason;
 
       if (loaded && loaded.text) {
+        const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
+        if (promoManifestRe.test(`${loaded.baseUrl}\n${loaded.text}`)) {
+          lastFailureReason = 'promo_trap_1001';
+          quarantinePromoTrapStream(streamKey, 'manifest_1001_promo_trap', {
+            providerId: targetProvider.id,
+            streamId: cleanId,
+            sourceUrl: feedbackTrackUrl,
+          });
+          if (!isTestEnv) {
+            channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
+          }
+          continue;
+        }
         const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
         // On strict Smart TV / iOS Safari UAs, only attempt fast DVB remux if codec is ALREADY confirmed
         // incompatible and enough budget remains; if FFmpeg fails/times out, ALWAYS fall back to loaded.text!
@@ -3820,19 +3873,35 @@ export async function resolveProviderLiveManifest(
     }
     if (!isTestEnv) {
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);
-      logger.warn(
-        {
+      const provStabilityKey = `prov:${streamKey}`;
+      const wasHealthy = Boolean(getStreamStabilitySnapshot(provStabilityKey));
+      if (wasHealthy && allowDvbTranscode) {
+        reportStreamInterruption(provStabilityKey, {
+          cutReason: lastFailureReason,
+          component: 'stream',
+          level: 'error',
+          message: 'provider_live_sudden_stop',
           providerId: provider.id,
           streamId: cleanId,
-          host: target.host,
+          url: feedbackTrackUrl,
           httpStatus: lastHttpStatus,
-          reason: lastFailureReason,
-          accountsTried,
-          allowDvbTranscode,
-          elapsedMs: Date.now() - startedAt,
-        },
-        'provider_live_resolve_failed'
-      );
+          extraContext: { host: target.host, accountsTried, elapsedMs: Date.now() - startedAt },
+        });
+      } else {
+        logger.warn(
+          {
+            providerId: provider.id,
+            streamId: cleanId,
+            host: target.host,
+            httpStatus: lastHttpStatus,
+            reason: lastFailureReason,
+            accountsTried,
+            allowDvbTranscode,
+            elapsedMs: Date.now() - startedAt,
+          },
+          'provider_live_resolve_failed'
+        );
+      }
     }
     // Only mark stream broken in cache on confirmed offline status (404/410), never on transient timeouts
     if (sawConfirmedOfflineStatus) {
@@ -4130,6 +4199,32 @@ export async function streamProviderOpaqueSegment(
             if (!res.writableEnded && !res.destroyed) {
               res.end();
             }
+            const expectedLen = upstreamContentLength ? Number(upstreamContentLength) : 0;
+            const segStabilityKey =
+              entry.providerId && entry.streamId
+                ? `prov:${entry.providerId}:${entry.streamId}`
+                : `seg:${token}`;
+            if (streamDone && expectedLen > 0 && bytesReceived < expectedLen && !clientClosed && !controller.signal.aborted) {
+              reportStreamInterruption(segStabilityKey, {
+                cutReason: 'provider_segment_truncated',
+                component: 'hls-proxy',
+                requestId: reqId,
+                providerId: entry.providerId,
+                streamId: entry.streamId,
+                url: entry.rawUrl,
+                bytesDelivered: bytesReceived,
+                level: 'warn',
+                extraContext: { expectedBytes: expectedLen },
+              });
+            } else if (streamDone && !clientClosed && !controller.signal.aborted) {
+              markStreamHealthy(segStabilityKey, {
+                component: 'stream',
+                providerId: entry.providerId,
+                streamId: entry.streamId,
+                url: entry.rawUrl,
+                bytes: bytesReceived,
+              });
+            }
             if (streamDone && cacheChunks && cacheChunks.length > 0 && cacheTotal > 0) {
               prefetchedProviderSegmentCache.set(token, {
                 status: upstreamRes.status,
@@ -4167,6 +4262,18 @@ export async function streamProviderOpaqueSegment(
                 buffer: cleanBuf,
               });
             }
+            markStreamHealthy(
+              entry.providerId && entry.streamId
+                ? `prov:${entry.providerId}:${entry.streamId}`
+                : `seg:${token}`,
+              {
+                component: 'stream',
+                providerId: entry.providerId,
+                streamId: entry.streamId,
+                url: entry.rawUrl,
+                bytes: cleanBuf.length,
+              }
+            );
             applyProxyCorsHeaders(res, reqId);
             res.setHeader('Content-Type', contentType);
             res.setHeader('Accept-Ranges', 'bytes');
@@ -4188,18 +4295,22 @@ export async function streamProviderOpaqueSegment(
         res.end();
       }
       if (!clientClosed) {
-        const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
-        logger.warn(
-          {
-            host: target.host,
-            path: target.path,
-            httpStatus: lastHttpStatus,
-            reason: lastReason,
-            bytesReceived,
-            elapsedMs: Date.now() - startedAt,
-          },
-          'provider_segment_stream_interrupted'
-        );
+        const segStabilityKey =
+          entry.providerId && entry.streamId
+            ? `prov:${entry.providerId}:${entry.streamId}`
+            : `seg:${token}`;
+        reportStreamInterruption(segStabilityKey, {
+          cutReason: lastReason,
+          component: 'hls-proxy',
+          level: 'warn',
+          message: 'provider_segment_stream_interrupted',
+          requestId: reqId,
+          providerId: entry.providerId,
+          streamId: entry.streamId,
+          url: entry.rawUrl,
+          httpStatus: lastHttpStatus,
+          bytesDelivered: bytesReceived,
+        });
       }
       return true;
     }
@@ -4631,7 +4742,11 @@ export async function streamProviderVodOrSeries(
 
         let headersSent = false;
         let settled = false;
+        let clientAborted = false;
+        let vodBytesSent = 0;
         let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
+        let vodIdleTimer: ReturnType<typeof setTimeout> | null = null;
+        const vodSessionKey = `vod:${provider.id}:${streamId}`;
 
         const killChild = () => {
           try {
@@ -4650,6 +4765,24 @@ export async function streamProviderVodOrSeries(
           }
         };
 
+        const armVodIdleTimer = () => {
+          if (vodIdleTimer) clearTimeout(vodIdleTimer);
+          vodIdleTimer = setTimeout(() => {
+            if (headersSent && !clientAborted) {
+              reportStreamInterruption(vodSessionKey, {
+                cutReason: 'vod_ffmpeg_idle_timeout',
+                component: 'ffmpeg',
+                requestId: reqId,
+                providerId: provider.id,
+                streamId,
+                bytesDelivered: vodBytesSent,
+                level: 'warn',
+              });
+            }
+            killChild();
+          }, 22_000);
+        };
+
         const startupTimer = setTimeout(() => {
           if (!headersSent && !settled) {
             settled = true;
@@ -4660,6 +4793,10 @@ export async function streamProviderVodOrSeries(
 
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
+          if (vodIdleTimer) {
+            clearTimeout(vodIdleTimer);
+            vodIdleTimer = null;
+          }
           if (forceKillTimer) {
             clearTimeout(forceKillTimer);
             forceKillTimer = null;
@@ -4670,6 +4807,7 @@ export async function streamProviderVodOrSeries(
         };
 
         const onClientClose = () => {
+          clientAborted = true;
           killChild();
           if (!settled) {
             settled = true;
@@ -4690,6 +4828,16 @@ export async function streamProviderVodOrSeries(
           if (req.destroyed || res.writableEnded) {
             killChild();
             return;
+          }
+          armVodIdleTimer();
+          vodBytesSent += chunk.length;
+          if (vodBytesSent >= 65_536) {
+            markStreamHealthy(vodSessionKey, {
+              component: 'ffmpeg',
+              providerId: provider.id,
+              streamId,
+              bytes: chunk.length,
+            });
           }
           if (!headersSent) {
             headersSent = true;
@@ -4715,7 +4863,18 @@ export async function streamProviderVodOrSeries(
           }
         });
 
-        ff.on('error', () => {
+        ff.on('error', (ffErr) => {
+          if (headersSent && !clientAborted) {
+            reportStreamInterruption(vodSessionKey, {
+              cutReason: classifyStreamErrorReason(ffErr),
+              component: 'ffmpeg',
+              requestId: reqId,
+              providerId: provider.id,
+              streamId,
+              bytesDelivered: vodBytesSent,
+              level: 'warn',
+            });
+          }
           if (!settled) {
             settled = true;
             cleanupListeners();
@@ -4723,7 +4882,19 @@ export async function streamProviderVodOrSeries(
           }
         });
 
-        ff.on('close', () => {
+        ff.on('close', (code) => {
+          if (headersSent && code !== 0 && code !== null && !clientAborted) {
+            reportStreamInterruption(vodSessionKey, {
+              cutReason: 'vod_ffmpeg_midstream_exit',
+              component: 'ffmpeg',
+              requestId: reqId,
+              providerId: provider.id,
+              streamId,
+              bytesDelivered: vodBytesSent,
+              level: 'warn',
+              extraContext: { exitCode: code },
+            });
+          }
           if (headersSent && !res.writableEnded) {
             res.end();
           }
@@ -4833,7 +5004,74 @@ export async function streamProviderVodOrSeries(
       }
 
       const nodeStream = Readable.fromWeb(upstream.body as never);
-      nodeStream.on('error', () => {
+      const vodDirectKey = `vod:${provider.id}:${streamId}`;
+      const expectedDirectCl = cl && Number.isFinite(Number(cl)) ? Number(cl) : 0;
+      let directBytesSent = 0;
+      let directClientClosed = false;
+      let directIdleTimer: ReturnType<typeof setTimeout> | null = null;
+      const armDirectIdle = () => {
+        if (directIdleTimer) clearTimeout(directIdleTimer);
+        directIdleTimer = setTimeout(() => {
+          if (!directClientClosed) {
+            reportStreamInterruption(vodDirectKey, {
+              cutReason: 'vod_direct_idle_timeout',
+              component: 'stream',
+              requestId: reqId,
+              providerId: provider.id,
+              streamId,
+              bytesDelivered: directBytesSent,
+              level: 'warn',
+            });
+          }
+          nodeStream.destroy();
+        }, 25_000);
+      };
+      armDirectIdle();
+      res.once('close', () => {
+        if (directIdleTimer) clearTimeout(directIdleTimer);
+        if (!res.writableEnded) directClientClosed = true;
+      });
+      nodeStream.on('data', (chunk: Buffer) => {
+        armDirectIdle();
+        const len = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk || ''));
+        directBytesSent += len;
+        if (directBytesSent >= 65_536) {
+          markStreamHealthy(vodDirectKey, {
+            component: 'stream',
+            providerId: provider.id,
+            streamId,
+            bytes: len,
+          });
+        }
+      });
+      nodeStream.once('end', () => {
+        if (directIdleTimer) clearTimeout(directIdleTimer);
+        if (!directClientClosed && expectedDirectCl > 0 && directBytesSent < expectedDirectCl) {
+          reportStreamInterruption(vodDirectKey, {
+            cutReason: 'vod_direct_truncated_body',
+            component: 'stream',
+            requestId: reqId,
+            providerId: provider.id,
+            streamId,
+            bytesDelivered: directBytesSent,
+            level: 'warn',
+            extraContext: { expectedBytes: expectedDirectCl },
+          });
+        }
+      });
+      nodeStream.on('error', (streamErr) => {
+        if (directIdleTimer) clearTimeout(directIdleTimer);
+        if (!directClientClosed) {
+          reportStreamInterruption(vodDirectKey, {
+            cutReason: classifyStreamErrorReason(streamErr),
+            component: 'stream',
+            requestId: reqId,
+            providerId: provider.id,
+            streamId,
+            bytesDelivered: directBytesSent,
+            level: 'warn',
+          });
+        }
         if (!res.writableEnded) res.end();
       });
       nodeStream.pipe(res);

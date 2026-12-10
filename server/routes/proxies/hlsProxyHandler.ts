@@ -37,6 +37,14 @@ import {
   consumeWarmRawManifest,
   prefetchSegmentToWarmCache,
 } from './liveManifestWarmCache.ts';
+import {
+  getStreamStabilitySnapshot,
+  markStreamHealthy,
+  quarantinePromoTrapStream,
+  reportStreamInterruption,
+} from '../../services/streamStabilityTracker.ts';
+
+const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
 
 type RawManifestFetchResult =
   | { ok: true; baseUrl: string; manifestText: string }
@@ -184,12 +192,16 @@ async function fetchUpstreamHlsManifestWithFallback(
     }
   }
 
-  if (/nosignal/i.test(manifestText)) {
+  if (/nosignal/i.test(manifestText) || PROMO_TRAP_MANIFEST_RE.test(`${baseUrl}\n${manifestText}`)) {
+    const isPromo = PROMO_TRAP_MANIFEST_RE.test(`${baseUrl}\n${manifestText}`);
+    if (isPromo) {
+      quarantinePromoTrapStream(targetUrl, 'hls_manifest_1001_promo_trap');
+    }
     return {
       ok: false,
       status: 424,
-      reason: 'Upstream signal offline',
-      diagnosticReason: 'nosignal_placeholder',
+      reason: isPromo ? 'Upstream promo trap signal' : 'Upstream signal offline',
+      diagnosticReason: isPromo ? 'promo_trap_1001' : 'nosignal_placeholder',
       upstreamStatus: lastUpstreamStatus,
       usedCurl: false,
       elapsedMs: Date.now() - startedAt,
@@ -316,19 +328,34 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         const fetched = await pending;
         if (!fetched.ok) {
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
-          logger.warn(
-            {
+          const hlsKey = `hls:${targetUrl}`;
+          const prevHealthy = getStreamStabilitySnapshot(hlsKey);
+          if (prevHealthy) {
+            reportStreamInterruption(hlsKey, {
+              cutReason: fetched.diagnosticReason,
               component: 'hls-proxy',
-              reqId,
-              host: target.host,
-              path: target.path,
-              upstreamStatus: fetched.upstreamStatus ?? 0,
-              reason: fetched.diagnosticReason,
-              usedCurl: fetched.usedCurl,
-              elapsedMs: fetched.elapsedMs,
-            },
-            'hls_proxy_upstream_failed'
-          );
+              level: 'error',
+              message: 'hls_manifest_sudden_drop',
+              requestId: reqId,
+              url: targetUrl,
+              httpStatus: fetched.upstreamStatus ?? 0,
+              extraContext: { usedCurl: fetched.usedCurl, elapsedMs: fetched.elapsedMs },
+            });
+          } else {
+            logger.warn(
+              {
+                component: 'hls-proxy',
+                reqId,
+                host: target.host,
+                path: target.path,
+                upstreamStatus: fetched.upstreamStatus ?? 0,
+                reason: fetched.diagnosticReason,
+                usedCurl: fetched.usedCurl,
+                elapsedMs: fetched.elapsedMs,
+              },
+              'hls_proxy_upstream_failed'
+            );
+          }
           applyProxyCorsHeaders(res, reqId);
           res.setHeader('X-Riffan-Failure-Reason', fetched.diagnosticReason);
           res.status(fetched.status).send(fetched.reason);
@@ -493,10 +520,17 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
       if (!forceAac && isStaticVodManifest) {
         vodHlsManifestCache.set(vodCacheKey, finalManifest);
-      } else if (!forceAac && !isStaticVodManifest && discoveredTsUrls.length > 0 && req.method !== 'HEAD') {
-        const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
-        if (latestSeg) {
-          prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {});
+      } else if (!isStaticVodManifest && req.method !== 'HEAD') {
+        markStreamHealthy(`hls:${targetUrl}`, {
+          component: 'hls-proxy',
+          url: targetUrl,
+          bytes: Buffer.byteLength(finalManifest),
+        });
+        if (!forceAac && discoveredTsUrls.length > 0) {
+          const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
+          if (latestSeg) {
+            prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {});
+          }
         }
       }
 
@@ -512,10 +546,24 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     } catch (err) {
       const target = sanitizeUrlForDiagnosticLog(targetUrl);
       const reason = classifyStreamErrorReason(err);
-      logger.error(
-        { reqId, host: target.host, path: target.path, reason, err: err instanceof Error ? err.message : String(err) },
-        'hls_proxy_fetch_failed'
-      );
+      const hlsKey = `hls:${targetUrl}`;
+      const prevHealthy = getStreamStabilitySnapshot(hlsKey);
+      if (prevHealthy) {
+        reportStreamInterruption(hlsKey, {
+          cutReason: reason,
+          component: 'hls-proxy',
+          level: 'error',
+          message: 'hls_manifest_sudden_drop',
+          requestId: reqId,
+          url: targetUrl,
+          extraContext: { err: err instanceof Error ? err.message : String(err) },
+        });
+      } else {
+        logger.error(
+          { reqId, host: target.host, path: target.path, reason, err: err instanceof Error ? err.message : String(err) },
+          'hls_proxy_fetch_failed'
+        );
+      }
       applyProxyCorsHeaders(res, reqId);
       res.setHeader('X-Riffan-Failure-Reason', reason);
       res.status(424).send('HLS proxy fetch failed');

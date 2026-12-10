@@ -53,7 +53,10 @@ import {
   type ObservabilityLevel,
 } from '../services/observabilityService.ts';
 import { ollamaService } from '../services/ollamaService.ts';
-import { normalizeCatalogQueryWithOllama } from '../services/ollamaSearchAssist.ts';
+import {
+  normalizeCatalogQueryWithOllama,
+  summarizeOrSuggestWithOllama,
+} from '../services/ollamaSearchAssist.ts';
 import {
   deleteManagedDataFile,
   generatePromoCardSvgAsset,
@@ -409,7 +412,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     await Promise.allSettled([
       refreshLiveIptvRegistry(true),
       prewarmTodayFootballBoard(),
-      runRefreshCycle(),
+      runRefreshCycle(true),
     ]);
     livePushHub.broadcastPublic('football-board:update', { ts: Date.now(), source: 'admin-refresh' });
     await persistAdminAuditEvent({
@@ -566,16 +569,34 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
   app.post('/api/admin/ollama/test', requireAdminRequest, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
-    const prompt = String(req.body?.prompt || '').trim().slice(0, 400);
-    const mode = req.body?.mode === 'normalize' ? 'normalize' : 'chat';
+    const rawPrompt = String(req.body?.prompt || '').trim().slice(0, 400);
+    const rawMode = String(req.body?.mode || 'chat').trim().toLowerCase();
+    const mode: 'normalize' | 'chat' | 'summary' | 'capabilities' =
+      rawMode === 'normalize' || rawMode === 'summary' || rawMode === 'capabilities'
+        ? rawMode
+        : 'chat';
+
+    const prompt =
+      rawPrompt ||
+      (mode === 'capabilities'
+        ? 'Resume qué tareas soportas actualmente en RiffanTV, qué usa fallback determinista y qué rutas de streaming excluyes.'
+        : '');
     if (!prompt) {
       res.status(400).json({ ok: false, error: 'Escribe un texto o consulta para probar qwen2.5:1.5b.' });
       return;
     }
 
     const reqId = (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
+
     if (mode === 'normalize') {
       const normalized = await normalizeCatalogQueryWithOllama(prompt, 'all', reqId);
+      await persistAdminAuditEvent({
+        actor,
+        action: 'ollama_live_test_normalize',
+        target: ENV.ollamaModel,
+        severity: normalized.usedOllama ? 'info' : 'warn',
+        details: { usedOllama: normalized.usedOllama, durationMs: normalized.durationMs },
+      });
       res.json({
         ok: true,
         mode,
@@ -588,15 +609,37 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       return;
     }
 
+    if (mode === 'summary') {
+      const summaryRes = await summarizeOrSuggestWithOllama(prompt, 'es', reqId);
+      await persistAdminAuditEvent({
+        actor,
+        action: 'ollama_live_test_summary',
+        target: ENV.ollamaModel,
+        severity: summaryRes.usedOllama ? 'info' : 'warn',
+        details: { usedOllama: summaryRes.usedOllama, durationMs: summaryRes.durationMs },
+      });
+      res.json({
+        ok: true,
+        mode,
+        model: ENV.ollamaModel,
+        reply: JSON.stringify(summaryRes, null, 2),
+        durationMs: summaryRes.durationMs,
+        fallbackUsed: !summaryRes.usedOllama,
+        status: ollamaService.getStatusSnapshot(),
+      });
+      return;
+    }
+
+    const capabilitiesContext = ollamaService.getSystemCapabilitiesPrompt();
     const chatRes = await ollamaService.chatText({
-      purpose: 'admin_live_test',
+      purpose: mode === 'capabilities' ? 'admin_capabilities_probe' : 'admin_live_test',
       requestId: reqId,
-      maxTokens: 200,
-      temperature: 0.25,
+      maxTokens: 180,
+      temperature: 0.2,
       messages: [
         {
           role: 'system',
-          content: 'Eres el asistente de diagnóstico de RiffanTV. Responde de forma concisa y útil en español (máximo 3 frases).',
+          content: `Eres el asistente técnico integrado en RiffanTV. Responde de forma concisa y útil en español (máximo 4 frases) usando únicamente esta arquitectura real:\n${capabilitiesContext}`,
         },
         { role: 'user', content: prompt },
       ],
@@ -604,7 +647,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
 
     await persistAdminAuditEvent({
       actor,
-      action: 'ollama_live_test',
+      action: mode === 'capabilities' ? 'ollama_live_test_capabilities' : 'ollama_live_test',
       target: ENV.ollamaModel,
       severity: chatRes.ok ? 'info' : 'warn',
       details: { ok: chatRes.ok, durationMs: chatRes.durationMs },
@@ -616,7 +659,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       model: ENV.ollamaModel,
       reply: chatRes.ok
         ? chatRes.data
-        : `Fallback activado (${chatRes.reason}): ${chatRes.error}`,
+        : mode === 'capabilities'
+          ? `${capabilitiesContext}\n\n[Fallback determinista (${chatRes.reason}): ${chatRes.error}]`
+          : `Fallback activado (${chatRes.reason}): ${chatRes.error}`,
       durationMs: chatRes.durationMs,
       fallbackUsed: !chatRes.ok,
       status: ollamaService.getStatusSnapshot(),

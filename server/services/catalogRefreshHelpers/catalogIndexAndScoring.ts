@@ -289,8 +289,12 @@ export function searchIndexedCatalog(
   return results.slice(0, limit).map((r) => r.entry);
 }
 
+export async function yieldToEventLoop(): Promise<void> {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
 export async function politeDelay(ms: number): Promise<void> {
-  if (ENV.nodeEnv === 'test') return;
+  if (ENV.nodeEnv === 'test' || process.env.VITEST) return;
   await new Promise((r) => setTimeout(r, ms));
 }
 
@@ -298,20 +302,37 @@ export async function fetchHtmlSafe(url: string, referer: string): Promise<strin
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': CHROME_UA, Referer: referer },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(3_500),
     });
     if (res.ok) return await res.text();
   } catch {
     // fallback to curl with browser TLS
   }
-  const fb = await curlGetText(url, { 'User-Agent': CHROME_UA, Referer: referer }, 5).catch(
+  const fb = await curlGetText(url, { 'User-Agent': CHROME_UA, Referer: referer }, 4).catch(
     () => ({ text: '' })
   );
   return fb.text || '';
 }
 
+export interface TmdbRawRecord {
+  id?: number | string;
+  title?: string;
+  name?: string;
+  original_title?: string;
+  original_name?: string;
+  release_date?: string;
+  first_air_date?: string;
+  vote_average?: number;
+  overview?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  popularity?: number;
+  vote_count?: number;
+  media_type?: unknown;
+}
+
 export function mapTmdbRawToIndexed(
-  raw: any,
+  raw: TmdbRawRecord | null | undefined,
   mediaType: 'movie' | 'tv',
   sources: CatalogSourceTag[],
   langs: string[]

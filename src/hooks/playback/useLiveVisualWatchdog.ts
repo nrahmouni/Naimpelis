@@ -5,6 +5,7 @@ import type { PlayerMatchContext } from '../../components/player/playerTypes';
 export type VisualFeedStatus =
   | 'live_match'
   | 'slate_waiting'
+  | 'promo_trap'
   | 'live_broadcast_other'
   | 'unknown';
 
@@ -25,7 +26,7 @@ interface UseLiveVisualWatchdogOptions {
 }
 
 const AUTO_SWITCH_COOLDOWN_MS = 120_000;
-const STARTUP_SLATE_WINDOW_MS = 28_000;
+const STARTUP_SLATE_WINDOW_MS = 45_000;
 
 export function lookupVisualStatus(
   trackSourceUrl: string,
@@ -67,9 +68,15 @@ export function useLiveVisualWatchdog({
           videoState.tracks?.[videoState.activeTrackIndex]?.label || ''
         }`
       );
+    const hasInspectableMultiTrack =
+      Array.isArray(videoState.tracks) &&
+      videoState.tracks.length > 1 &&
+      videoState.tracks.some((t) =>
+        /^\/api\/(?:providers\/live|futbolvivo\/live|hls-proxy)\b/i.test(String(t.sourceUrl || ''))
+      );
     const canInspect =
       Boolean(videoState.isLive) &&
-      (Boolean(matchContext) || isSportsChannelLabel) &&
+      (Boolean(matchContext) || isSportsChannelLabel || hasInspectableMultiTrack) &&
       !isMinimized &&
       (videoState.mode === 'hls' || videoState.mode === 'direct') &&
       Boolean(videoState.url);
@@ -194,6 +201,32 @@ export function useLiveVisualWatchdog({
           return;
         }
 
+        if (activeStatus === 'promo_trap') {
+          consecutiveSlateCountRef.current = { url: vs.url, count: 0 };
+          const lastSwitchAt =
+            autoSwitchedUrlsRef.current.get(activeUrl) ||
+            autoSwitchedUrlsRef.current.get(vs.url) ||
+            0;
+          const canAutoSwitch = Date.now() - lastSwitchAt > AUTO_SWITCH_COOLDOWN_MS;
+          if (
+            canAutoSwitch &&
+            typeof data.recommendedSwitchIndex === 'number' &&
+            data.recommendedSwitchIndex >= 0 &&
+            data.recommendedSwitchIndex !== vs.activeTrackIndex
+          ) {
+            autoSwitchedUrlsRef.current.set(activeUrl, Date.now());
+            autoSwitchedUrlsRef.current.set(vs.url, Date.now());
+            showToastRef.current('Señal promocional (1001) descartada · Cambiando a señal alternativa...');
+            onSelectTrackRef.current(data.recommendedSwitchIndex, 0);
+            return;
+          }
+          const trapReason =
+            data.results?.[activeUrl]?.reason ||
+            'Señal promocional (1001) detectada sin emisión en directo.';
+          onSlateStuckRef.current?.(trapReason);
+          return;
+        }
+
         if (activeStatus === 'slate_waiting' && withinStartupWindow) {
           const curCount =
             consecutiveSlateCountRef.current.url === vs.url
@@ -206,11 +239,6 @@ export function useLiveVisualWatchdog({
             return;
           }
           // Keep user locked on the selected channel/signal; only surface visual status badge in UI.
-          void AUTO_SWITCH_COOLDOWN_MS;
-          void autoSwitchedUrlsRef;
-          void onSelectTrackRef;
-          void onSlateStuckRef;
-          void showToastRef;
           return;
         } else {
           consecutiveSlateCountRef.current = { url: vs.url, count: 0 };

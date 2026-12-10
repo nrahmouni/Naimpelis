@@ -463,16 +463,8 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Toda LaLiga Hypermotion, Copa del Rey y fútbol español en directo 24/7',
     channels: [
       {
-        id: 'mhyper-sharkpro',
-        label: 'Señal Principal LaLiga 2 FHD · Belix',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/shark-pro/729721.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'mhyper-vod4k',
-        label: 'Señal 2 Hypermotion FHD · VOD 4K',
+        label: 'Señal Principal Hypermotion FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
@@ -480,10 +472,18 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mhyper-sultvo',
-        label: 'Señal 3 Hypermotion FHD · Sult-Vo',
+        label: 'Señal 2 Hypermotion FHD · Sult-Vo',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/sult-vo/397468.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'mhyper-sharkpro-alt',
+        label: 'Señal 3 LaLiga / Hypermotion FHD · Shark Pro',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
         resolverType: 'tdt_hls',
       },
     ],

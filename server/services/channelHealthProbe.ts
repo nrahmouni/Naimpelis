@@ -14,6 +14,7 @@ import {
   resolveFutbolVivoManifest,
   resolveFutbolVivoSubPlaylist,
 } from './futbolVivoService.ts';
+import { isPromoTrapStream, quarantinePromoTrapStream } from './streamStabilityTracker.ts';
 
 export type ChannelHealthStatus = 'up' | 'degraded' | 'down' | 'unknown';
 
@@ -180,6 +181,17 @@ export async function probeChannelTrack(
   const cleanUrl = normalizeTrackUrl(track.sourceUrl);
   const now = Date.now();
   const prevFails = options?.previous?.failCount || 0;
+
+  if (isPromoTrapStream(cleanUrl)) {
+    return {
+      status: 'down',
+      statusCode: 410,
+      failureReason: 'promo_trap_1001',
+      latencyMs: 0,
+      checkedAt: now,
+      failCount: prevFails + 1,
+    };
+  }
 
   if (cleanUrl.startsWith('/api/belix/stream/')) {
     const belixReady = options?.belixConnected ?? isAnyBelixConnected();
@@ -590,13 +602,21 @@ export async function probeChannelTrack(
         };
       }
       const bodyText = await res.text();
-      const validManifest = bodyText.includes('#EXTM3U') && !/nosignal/i.test(bodyText);
+      const isPromoTrapManifest = /(?:promo[_-]?1001|channel[_-]?1001|\/1001\.ts\b)/i.test(bodyText);
+      const validManifest = bodyText.includes('#EXTM3U') && !/nosignal/i.test(bodyText) && !isPromoTrapManifest;
       if (!validManifest) {
+        if (isPromoTrapManifest) {
+          quarantinePromoTrapStream(cleanUrl, 'manifest_promo_1001', { sourceUrl: cleanUrl });
+        }
         return {
           status: 'down',
           latencyMs,
-          statusCode: res.status,
-          failureReason: /nosignal/i.test(bodyText) ? 'nosignal_placeholder' : 'invalid_manifest_html',
+          statusCode: isPromoTrapManifest ? 410 : res.status,
+          failureReason: isPromoTrapManifest
+            ? 'promo_trap_1001'
+            : /nosignal/i.test(bodyText)
+              ? 'nosignal_placeholder'
+              : 'invalid_manifest_html',
           failCount: prevFails + 1,
           checkedAt: Date.now(),
         };
@@ -610,6 +630,8 @@ export async function probeChannelTrack(
       }
 
       if (!options?.fetchImpl && !isDvbHeadend) {
+        const wallDeadlineAt = startedAt + Math.max(timeoutMs, 3_600);
+        const remainingMs = () => Math.max(0, wallDeadlineAt - Date.now());
         try {
           let mediaText = bodyText;
           let mediaBase = cleanUrl;
@@ -617,19 +639,23 @@ export async function probeChannelTrack(
             const subLines = mediaText.split(/\r?\n/);
             let nextIsVar = false;
             let pickedVar = '';
+            let varAttempts = 0;
             for (const sl of subLines) {
+              if (remainingMs() < 450 || varAttempts >= 2) break;
               const st = sl.trim();
               if (!st) continue;
               if (st.startsWith('#EXT-X-STREAM-INF')) {
                 nextIsVar = true;
               } else if (nextIsVar && !st.startsWith('#')) {
                 nextIsVar = false;
+                varAttempts += 1;
                 try {
                   const candidate = new URL(st, mediaBase).href;
+                  const stepTimeout = Math.min(timeoutMs, remainingMs());
                   const vRes = await fetchFn(candidate, {
                     method: 'GET',
                     headers,
-                    signal: AbortSignal.timeout(timeoutMs),
+                    signal: AbortSignal.timeout(stepTimeout),
                   });
                   if (vRes.ok) {
                     const vTxt = await vRes.text();
@@ -650,7 +676,7 @@ export async function probeChannelTrack(
             if (!pickedVar) {
               return {
                 status: 'down',
-                latencyMs,
+                latencyMs: Math.max(latencyMs, Date.now() - startedAt),
                 statusCode: 404,
                 failCount: prevFails + 1,
                 checkedAt: Date.now(),
@@ -658,7 +684,7 @@ export async function probeChannelTrack(
             }
           }
 
-          if (!mediaText.includes('#EXT-X-STREAM-INF')) {
+          if (!mediaText.includes('#EXT-X-STREAM-INF') && remainingMs() >= 450) {
             const mLines = mediaText.split(/\r?\n/);
             let segUrl = '';
             for (let i = mLines.length - 1; i >= 0; i--) {
@@ -675,14 +701,14 @@ export async function probeChannelTrack(
               const segRes = await fetchFn(segUrl, {
                 method: 'GET',
                 headers: { ...headers, Range: 'bytes=0-4095' },
-                signal: AbortSignal.timeout(timeoutMs),
+                signal: AbortSignal.timeout(Math.min(timeoutMs, remainingMs())),
               });
               const segStatus = segRes.status;
               await segRes.body?.cancel?.().catch(() => {});
               if (!segRes.ok && segStatus !== 416) {
                 return {
                   status: 'down',
-                  latencyMs,
+                  latencyMs: Math.max(latencyMs, Date.now() - startedAt),
                   statusCode: segStatus,
                   failureReason: `seg_${classifyStreamErrorReason(null, segStatus)}`,
                   failCount: prevFails + 1,

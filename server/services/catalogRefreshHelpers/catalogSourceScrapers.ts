@@ -7,19 +7,75 @@ import {
 import { listVestCatalogEntries } from '../vestMirrorService.ts';
 import {
   type SourceRefreshMetric,
+  type TmdbRawRecord,
   fetchHtmlSafe,
   indexedCatalogCache,
   mapTmdbRawToIndexed,
   normalizeCompactCatalogQuery,
-  politeDelay,
   sourceMetrics,
   upsertIndexedEntry,
+  yieldToEventLoop,
 } from './catalogIndexAndScoring.ts';
+
+interface TmdbListResponse {
+  results?: TmdbRawRecord[];
+}
+
+interface TmdbTranslationEntry {
+  iso_639_1?: string;
+  iso_3166_1?: string;
+  data?: {
+    title?: string;
+    name?: string;
+  };
+}
+
+interface TmdbAltTitleEntry {
+  iso_3166_1?: string;
+  title?: string;
+  name?: string;
+}
+
+interface TmdbDetailResponse extends TmdbRawRecord {
+  translations?: {
+    translations?: TmdbTranslationEntry[];
+  };
+  alternative_titles?: {
+    titles?: TmdbAltTitleEntry[];
+    results?: TmdbAltTitleEntry[];
+  };
+}
 
 const tmdbSpanishMetaCache = new LruTtlCache<
   string,
   { titles: string[]; year: string; esTitle?: string }
 >(500, 6 * 60 * 60 * 1000);
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+async function runBoundedPool<T>(
+  items: T[],
+  concurrency: number,
+  workerFn: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  const workers: Array<Promise<void>> = [];
+  for (let w = 0; w < workerCount; w += 1) {
+    workers.push(
+      (async () => {
+        while (cursor < items.length) {
+          const idx = cursor++;
+          await workerFn(items[idx]);
+        }
+      })()
+    );
+  }
+  await Promise.all(workers);
+}
 
 export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
   const started = Date.now();
@@ -34,61 +90,64 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
       { url: `https://api.themoviedb.org/3/trending/tv/week?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'tv', lang: 'es-ES' },
     ];
 
-    for (const ep of endpoints) {
-      try {
-        const r = await fetch(ep.url, { signal: AbortSignal.timeout(4500) });
-        if (r.ok) {
-          const json: any = await r.json();
-          const rows: any[] = Array.isArray(json?.results) ? json.results : [];
-          for (const row of rows) {
-            const entry = mapTmdbRawToIndexed(
-              row,
-              ep.mediaType,
-              ['bingetrix', 'tmdb'],
-              ep.lang === 'en-US' ? ['English 1080p', 'VOSE'] : ['Castellano', 'Latino', 'VOSE']
-            );
-            if (entry) {
-              upsertIndexedEntry(entry);
-              count += 1;
-            }
-          }
-        }
-      } catch {
-        // continue with remaining endpoints
-      }
-      await politeDelay(250);
-    }
+    const [endpointResults, bingetrixHtml] = await Promise.all([
+      Promise.allSettled(
+        endpoints.map(async (ep) => {
+          const r = await fetch(ep.url, { signal: AbortSignal.timeout(3_800) });
+          if (!r.ok) return { ep, rows: [] as TmdbRawRecord[] };
+          const json = (await r.json()) as TmdbListResponse;
+          return { ep, rows: Array.isArray(json?.results) ? json.results : [] };
+        })
+      ),
+      fetchHtmlSafe('https://bingetrix.sc/', 'https://bingetrix.sc/'),
+    ]);
 
-    const bingetrixHtml = await fetchHtmlSafe('https://bingetrix.sc/', 'https://bingetrix.sc/');
+    for (const outcome of endpointResults) {
+      if (outcome.status !== 'fulfilled') continue;
+      const { ep, rows } = outcome.value;
+      for (const row of rows) {
+        const entry = mapTmdbRawToIndexed(
+          row,
+          ep.mediaType,
+          ['bingetrix', 'tmdb'],
+          ep.lang === 'en-US' ? ['English 1080p', 'VOSE'] : ['Castellano', 'Latino', 'VOSE']
+        );
+        if (entry) {
+          upsertIndexedEntry(entry);
+          count += 1;
+        }
+      }
+    }
+    await yieldToEventLoop();
+
     if (bingetrixHtml) {
       const watchIds = new Set<number>();
       const re = /\/watch\/(?:movie\/)?(\d{4,9})/g;
       let m: RegExpExecArray | null;
       while ((m = re.exec(bingetrixHtml)) !== null && watchIds.size < 18) {
         const id = Number(m[1]);
-        if (id > 0) watchIds.add(id);
+        if (id > 0 && !indexedCatalogCache.get(`movie:${id}`)) {
+          watchIds.add(id);
+        }
       }
-      for (const id of watchIds) {
-        const key = `movie:${id}`;
-        if (indexedCatalogCache.get(key)) continue;
+
+      await runBoundedPool(Array.from(watchIds), 4, async (id) => {
         try {
           const r = await fetch(
             `https://api.themoviedb.org/3/movie/${id}?api_key=${apiKey}&language=en-US`,
-            { signal: AbortSignal.timeout(3500) }
+            { signal: AbortSignal.timeout(3_000) }
           );
-          if (r.ok) {
-            const raw: any = await r.json();
-            const entry = mapTmdbRawToIndexed(raw, 'movie', ['bingetrix'], ['English 1080p', 'VOSE']);
-            if (entry) {
-              upsertIndexedEntry(entry);
-              count += 1;
-            }
+          if (!r.ok) return;
+          const raw = (await r.json()) as TmdbRawRecord;
+          const entry = mapTmdbRawToIndexed(raw, 'movie', ['bingetrix'], ['English 1080p', 'VOSE']);
+          if (entry) {
+            upsertIndexedEntry(entry);
+            count += 1;
           }
         } catch {
           // ignore
         }
-        await politeDelay(200);
-      }
+      });
     }
 
     const metric: SourceRefreshMetric = {
@@ -99,13 +158,13 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
     };
     sourceMetrics.set('bingetrix', metric);
     return metric;
-  } catch (err: any) {
+  } catch (err: unknown) {
     const metric: SourceRefreshMetric = {
       source: 'bingetrix',
       lastRunAt: started,
       itemsIndexed: count,
       ok: false,
-      error: err?.message || 'bingetrix_refresh_failed',
+      error: getErrorMessage(err, 'bingetrix_refresh_failed'),
     };
     sourceMetrics.set('bingetrix', metric);
     return metric;
@@ -123,48 +182,53 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
     const itemRe =
       /<li>\s*<a\s+href="((?:https?:\/\/movidy\.[a-z]+)?\/ver\/[^"]+)"[^>]*>\s*<h3\s+class="item-title">\s*<span>([^<]+)<\/span>\s*<\/h3>\s*<img[^>]+data-src="([^"]+)"/gi;
 
-    for (const t of targets) {
-      const html = await fetchHtmlSafe(t.url, 'https://movidy.work/');
-      if (html) {
-        let m: RegExpExecArray | null;
-        itemRe.lastIndex = 0;
-        while ((m = itemRe.exec(html)) !== null) {
-          const rawHref = String(m[1] || '').trim();
-          const rawTitle = String(m[2] || '').trim();
-          const rawPoster = String(m[3] || '').trim();
-          if (!rawHref || !rawTitle) continue;
-          const movidyUrl = (rawHref.startsWith('http') ? rawHref : `https://movidy.work${rawHref}`)
-            .replace(/^https?:\/\/(?:www\.)?movidy\.(?:pw|tv|ws)\//i, 'https://movidy.work/');
-          const absPoster = (rawPoster.startsWith('//')
-            ? `https:${rawPoster}`
-            : rawPoster.startsWith('http')
-            ? rawPoster
-            : `https://movidy.work${rawPoster}`)
-            .replace(/^https?:\/\/(?:www\.)?movidy\.(?:pw|tv|ws)\//i, 'https://movidy.work/');
-          const slug =
-            movidyUrl.split('/ver/')[1]?.replace(/\//g, '').replace(/[^a-zA-Z0-9_-]/g, '') ||
-            `${count}`;
-          upsertIndexedEntry({
-            id: `movidy-${slug}`,
-            mediaType: t.mediaType,
-            title: rawTitle,
-            originalTitle: rawTitle.replace(/\s*\([^)]*\)/g, '').trim() || rawTitle,
-            altTitle: rawTitle.match(/\(([^)]+)\)/)?.[1]?.trim(),
-            year: 'HD',
-            rating: '',
-            overview: 'Disponible en streaming directo Castellano, Latino y VOSE vía Movidy.',
-            poster: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
-            backdrop: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
-            movidyUrl,
-            languages: ['Castellano', 'Latino', 'VOSE'],
-            sources: ['movidy'],
-            popularity: 20,
-            indexedAt: Date.now(),
-          });
-          count += 1;
-        }
+    const htmlPages = await Promise.all(
+      targets.map(async (t) => ({
+        target: t,
+        html: await fetchHtmlSafe(t.url, 'https://movidy.work/'),
+      }))
+    );
+
+    for (const { target: t, html } of htmlPages) {
+      if (!html) continue;
+      let m: RegExpExecArray | null;
+      itemRe.lastIndex = 0;
+      while ((m = itemRe.exec(html)) !== null) {
+        const rawHref = String(m[1] || '').trim();
+        const rawTitle = String(m[2] || '').trim();
+        const rawPoster = String(m[3] || '').trim();
+        if (!rawHref || !rawTitle) continue;
+        const movidyUrl = (rawHref.startsWith('http') ? rawHref : `https://movidy.work${rawHref}`)
+          .replace(/^https?:\/\/(?:www\.)?movidy\.(?:pw|tv|ws)\//i, 'https://movidy.work/');
+        const absPoster = (rawPoster.startsWith('//')
+          ? `https:${rawPoster}`
+          : rawPoster.startsWith('http')
+          ? rawPoster
+          : `https://movidy.work${rawPoster}`)
+          .replace(/^https?:\/\/(?:www\.)?movidy\.(?:pw|tv|ws)\//i, 'https://movidy.work/');
+        const slug =
+          movidyUrl.split('/ver/')[1]?.replace(/\//g, '').replace(/[^a-zA-Z0-9_-]/g, '') ||
+          `${count}`;
+        upsertIndexedEntry({
+          id: `movidy-${slug}`,
+          mediaType: t.mediaType,
+          title: rawTitle,
+          originalTitle: rawTitle.replace(/\s*\([^)]*\)/g, '').trim() || rawTitle,
+          altTitle: rawTitle.match(/\(([^)]+)\)/)?.[1]?.trim(),
+          year: 'HD',
+          rating: '',
+          overview: 'Disponible en streaming directo Castellano, Latino y VOSE vía Movidy.',
+          poster: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
+          backdrop: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
+          movidyUrl,
+          languages: ['Castellano', 'Latino', 'VOSE'],
+          sources: ['movidy'],
+          popularity: 20,
+          indexedAt: Date.now(),
+        });
+        count += 1;
       }
-      await politeDelay(300);
+      await yieldToEventLoop();
     }
 
     const metric: SourceRefreshMetric = {
@@ -175,32 +239,27 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
     };
     sourceMetrics.set('movidy', metric);
     return metric;
-  } catch (err: any) {
+  } catch (err: unknown) {
     const metric: SourceRefreshMetric = {
       source: 'movidy',
       lastRunAt: started,
       itemsIndexed: count,
       ok: false,
-      error: err?.message || 'movidy_refresh_failed',
+      error: getErrorMessage(err, 'movidy_refresh_failed'),
     };
     sourceMetrics.set('movidy', metric);
     return metric;
   }
 }
 
-export async function refreshGnulaAndSeriesKao(): Promise<SourceRefreshMetric[]> {
-  const out: SourceRefreshMetric[] = [];
-
+async function refreshGnulaSource(): Promise<SourceRefreshMetric> {
   const gStart = Date.now();
   let gCount = 0;
   try {
     await resolveActiveGnulaMirrors();
-    const [moviesP1, seriesP1] = await Promise.all([
+    const [moviesP1, seriesP1, moviesP2, animeP1] = await Promise.all([
       scrapeGnulaCatalog({ mediaType: 'movie', page: 1 }).catch(() => ({ items: [], hasMore: false })),
       scrapeGnulaCatalog({ mediaType: 'tv', page: 1 }).catch(() => ({ items: [], hasMore: false })),
-    ]);
-    await politeDelay(200);
-    const [moviesP2, animeP1] = await Promise.all([
       scrapeGnulaCatalog({ mediaType: 'movie', page: 2 }).catch(() => ({ items: [], hasMore: false })),
       scrapeGnulaCatalog({ mediaType: 'tv', category: 'anime', page: 1 }).catch(() => ({
         items: [],
@@ -235,21 +294,21 @@ export async function refreshGnulaAndSeriesKao(): Promise<SourceRefreshMetric[]>
       ok: gCount > 0,
     };
     sourceMetrics.set('gnula', metric);
-    out.push(metric);
-  } catch (err: any) {
+    return metric;
+  } catch (err: unknown) {
     const metric: SourceRefreshMetric = {
       source: 'gnula',
       lastRunAt: gStart,
       itemsIndexed: gCount,
       ok: false,
-      error: err?.message,
+      error: getErrorMessage(err, 'gnula_refresh_failed'),
     };
     sourceMetrics.set('gnula', metric);
-    out.push(metric);
+    return metric;
   }
+}
 
-  await politeDelay(300);
-
+async function refreshSeriesKaoSource(): Promise<SourceRefreshMetric> {
   const sStart = Date.now();
   let sCount = 0;
   try {
@@ -290,20 +349,22 @@ export async function refreshGnulaAndSeriesKao(): Promise<SourceRefreshMetric[]>
       ok: true,
     };
     sourceMetrics.set('serieskao', metric);
-    out.push(metric);
-  } catch (err: any) {
+    return metric;
+  } catch (err: unknown) {
     const metric: SourceRefreshMetric = {
       source: 'serieskao',
       lastRunAt: sStart,
       itemsIndexed: sCount,
       ok: false,
-      error: err?.message,
+      error: getErrorMessage(err, 'serieskao_refresh_failed'),
     };
     sourceMetrics.set('serieskao', metric);
-    out.push(metric);
+    return metric;
   }
+}
 
-  return out;
+export async function refreshGnulaAndSeriesKao(): Promise<SourceRefreshMetric[]> {
+  return Promise.all([refreshGnulaSource(), refreshSeriesKaoSource()]);
 }
 
 export async function refreshVestMirrors(): Promise<SourceRefreshMetric> {
@@ -335,17 +396,20 @@ export async function refreshVestMirrors(): Promise<SourceRefreshMetric> {
         indexedAt: Date.now(),
       });
       count += 1;
+      if (count % 40 === 0) {
+        await yieldToEventLoop();
+      }
     }
     const metric: SourceRefreshMetric = { source: 'vest', lastRunAt: started, itemsIndexed: count, ok: true };
     sourceMetrics.set('vest', metric);
     return metric;
-  } catch (err: any) {
+  } catch (err: unknown) {
     const metric: SourceRefreshMetric = {
       source: 'vest',
       lastRunAt: started,
       itemsIndexed: count,
       ok: false,
-      error: err?.message,
+      error: getErrorMessage(err, 'vest_refresh_failed'),
     };
     sourceMetrics.set('vest', metric);
     return metric;
@@ -365,9 +429,9 @@ export async function fetchTmdbSpanishAltTitles(
   try {
     const apiKey = ENV.tmdbApiKey;
     const url = `https://api.themoviedb.org/3/${mediaType}/${cleanId}?api_key=${apiKey}&language=es-ES&append_to_response=translations,alternative_titles`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(3500) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(3_500) });
     if (!r.ok) return { titles: [], year: '' };
-    const tmJson: any = await r.json();
+    const tmJson = (await r.json()) as TmdbDetailResponse;
 
     const esRegions = new Set(['ES', 'MX', 'AR', 'CO', 'CL', 'PE', 'VE', 'UY', '419']);
     const esTranslationTitles: string[] = [];
@@ -377,7 +441,7 @@ export async function fetchTmdbSpanishAltTitles(
     const orig = String(tmJson?.original_title || tmJson?.original_name || '').trim();
     const year = String(tmJson?.release_date || tmJson?.first_air_date || '').split('-')[0] || '';
 
-    const translations: any[] = Array.isArray(tmJson?.translations?.translations)
+    const translations = Array.isArray(tmJson?.translations?.translations)
       ? tmJson.translations.translations
       : [];
     for (const tr of translations) {
@@ -393,7 +457,7 @@ export async function fetchTmdbSpanishAltTitles(
       }
     }
 
-    const rawAltList: any[] = Array.isArray(tmJson?.alternative_titles?.titles)
+    const rawAltList = Array.isArray(tmJson?.alternative_titles?.titles)
       ? tmJson.alternative_titles.titles
       : Array.isArray(tmJson?.alternative_titles?.results)
       ? tmJson.alternative_titles.results

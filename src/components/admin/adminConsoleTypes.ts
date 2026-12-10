@@ -52,12 +52,28 @@ export interface LogFilesStatsItem {
   maxErrorsLogBytes: number;
 }
 
+export interface OllamaCapabilityItem {
+  id: string;
+  feature: string;
+  scope: 'movies' | 'series' | 'channels' | 'sports' | 'catalog' | 'assistant' | 'admin';
+  endpoint: string;
+  engine: string;
+  purpose: string;
+}
+
+export interface OllamaFallbackItem {
+  feature: string;
+  fallbackEngine: string;
+  trigger: string;
+}
+
 export interface OllamaStatusData {
   configured: boolean;
   baseUrl: string;
   model: string;
   timeoutMs: number;
-  keepAlive: string;
+  keepAlive: number | string;
+  numCtx?: number;
   maxConcurrent: number;
   maxQueue: number;
   activeRequests: number;
@@ -76,6 +92,8 @@ export interface OllamaStatusData {
   lastLatencyMs: number | null;
   avgLatencyMs: number | null;
   lastError: string | null;
+  capabilities?: OllamaCapabilityItem[];
+  fallbackResponsibilities?: OllamaFallbackItem[];
   activeIntegrations: Array<{
     feature: string;
     endpoint: string;

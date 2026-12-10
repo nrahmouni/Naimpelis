@@ -288,11 +288,11 @@ export const TDT_AMERICAS_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Segundo canal DSports en vivo: LaLiga, Copa Sudamericana, baloncesto FIBA y ciclismo',
     channels: [
       {
-        id: 'dsp2-sharkpro',
-        label: 'Señal Principal DSports 2 / LaLiga 2 FHD · Shark Pro',
+        id: 'dsp2-vod4k',
+        label: 'Señal Principal DSports 2 / LaLiga 2 FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/providers/live/shark-pro/729721.m3u8',
+        sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
         resolverType: 'tdt_hls',
       },
       {

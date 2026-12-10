@@ -14,11 +14,13 @@ import {
   type HlsCodecInspection,
   inspectHlsCodecManifest,
   normalizeTrackUrl,
+  PROBE_TIMEOUT_MS,
   probeChannelTrack,
   STATUS_RANK,
   type TrackHealthInfo,
   unwrapProxyTargetUrl,
 } from './channelHealthProbe.ts';
+import { isPromoTrapStream } from './streamStabilityTracker.ts';
 
 export {
   type ChannelHealthStatus,
@@ -40,6 +42,11 @@ export class ChannelHealthMonitor {
   private readonly trackHealth = new Map<string, TrackHealthInfo>();
   private readonly listeners = new Set<() => void>();
   private readonly lastTrackAlertAt = new Map<string, number>();
+  private readonly healthySinceMap = new Map<string, number>();
+  private readonly channelQuarantineMap = new Map<
+    string,
+    { until: number; failCount: number; backoffMs: number; reason: string }
+  >();
   private sweepPromise: Promise<void> | null = null;
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private initialTimer: ReturnType<typeof setTimeout> | null = null;
@@ -126,6 +133,9 @@ export class ChannelHealthMonitor {
 
   clear(): void {
     this.trackHealth.clear();
+    this.lastTrackAlertAt.clear();
+    this.healthySinceMap.clear();
+    this.channelQuarantineMap.clear();
     this.lastSweepAt = null;
     this.lastSweepDurationMs = 0;
   }
@@ -196,7 +206,17 @@ export class ChannelHealthMonitor {
         track.health;
       const isCoolingDvb =
         unwrapped.includes('90.163.85.113:8093') && isDvbUpstreamCoolingDown(unwrapped);
-      const health: TrackHealthInfo | undefined = isCoolingDvb
+      const isTrap = isPromoTrapStream(track.sourceUrl) || isPromoTrapStream(unwrapped);
+      const health: TrackHealthInfo | undefined = isTrap
+        ? {
+            status: 'down',
+            statusCode: 410,
+            failureReason: 'promo_trap_1001',
+            latencyMs: rawHealth?.latencyMs ?? 0,
+            failCount: (rawHealth?.failCount || 0) + 1,
+            checkedAt: Date.now(),
+          }
+        : isCoolingDvb
         ? {
             status: 'down',
             statusCode: 502,
@@ -366,13 +386,18 @@ export class ChannelHealthMonitor {
       const concurrency = Math.max(1, Math.min(16, options?.concurrency ?? 8));
 
       const uniqueTracks = new Map<string, HealthProbeTrack>();
+      const sweepCheckNow = Date.now();
       for (const ch of channels) {
         for (const tr of ch.channels || []) {
           const key = normalizeTrackUrl(tr.sourceUrl);
           if (!key || uniqueTracks.has(key)) continue;
-          if (!options?.force) {
+          if (!options?.force && !options?.fetchImpl) {
+            const qEntry = this.channelQuarantineMap.get(key);
+            if (qEntry && qEntry.until > sweepCheckNow) {
+              continue;
+            }
             const existing = this.trackHealth.get(key);
-            if (existing?.checkedAt && Date.now() - existing.checkedAt < staleMs) {
+            if (existing?.checkedAt && sweepCheckNow - existing.checkedAt < staleMs) {
               continue;
             }
           }
@@ -380,30 +405,33 @@ export class ChannelHealthMonitor {
         }
       }
 
+      const resolveProviderMirrorGroup = (provId: string): string => {
+        if (provId === 'shark-pro' || provId === 'octopus-tv') return 'mirror:shark-octopus';
+        if (provId === 'vod-4k' || provId === 'sult-vo') return 'mirror:vod-sult';
+        return `prov:${provId}`;
+      };
+
       const normalQueue: Array<[string, HealthProbeTrack]> = [];
       const dvbQueue: Array<[string, HealthProbeTrack]> = [];
+      const futbolVivoQueue: Array<[string, HealthProbeTrack]> = [];
       const providerQueues = new Map<string, Array<[string, HealthProbeTrack]>>();
       for (const entry of uniqueTracks.entries()) {
         const provMatch = entry[0].match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\//i);
         if (provMatch) {
           const provId = decodeURIComponent(provMatch[1]).toLowerCase();
-          let q = providerQueues.get(provId);
+          const groupKey = resolveProviderMirrorGroup(provId);
+          let q = providerQueues.get(groupKey);
           if (!q) {
             q = [];
-            providerQueues.set(provId, q);
+            providerQueues.set(groupKey, q);
           }
-          // Cap per-provider probes in a single sweep to avoid exhausting tight Xtream max_connections
-          if (q.length < 6 || Boolean(options?.fetchImpl)) {
+          // Cap mirror-group probes per sweep so shared-panel Xtream portals stay fast without exhausting max_connections
+          if (q.length < 4 || Boolean(options?.fetchImpl)) {
             q.push(entry);
           }
         } else if (entry[0].startsWith('/api/futbolvivo/live/')) {
-          let q = providerQueues.get('futbolvivo');
-          if (!q) {
-            q = [];
-            providerQueues.set('futbolvivo', q);
-          }
-          if (q.length < 6 || Boolean(options?.fetchImpl)) {
-            q.push(entry);
+          if (futbolVivoQueue.length < 6 || Boolean(options?.fetchImpl)) {
+            futbolVivoQueue.push(entry);
           }
         } else if (entry[0].includes('90.163.85.113:8093')) {
           if (process.env.DISABLE_DVB_PROBE !== '1' || Boolean(options?.fetchImpl)) {
@@ -414,30 +442,167 @@ export class ChannelHealthMonitor {
         }
       }
 
+      const recordProbeOutcome = (key: string, previous: TrackHealthInfo | undefined, result: TrackHealthInfo) => {
+        this.trackHealth.set(key, result);
+        const now = Date.now();
+        if (result.status === 'up' || result.status === 'degraded') {
+          if (this.channelQuarantineMap.has(key)) {
+            this.channelQuarantineMap.delete(key);
+            emitStructuredLog({
+              level: 'info',
+              component: 'stream',
+              durationMs: result.latencyMs,
+              message: 'channel_quarantine_released',
+              context: {
+                url: redactSensitiveText(key),
+                status: result.status,
+              },
+            });
+          }
+        }
+        if (result.status === 'up' && !this.healthySinceMap.has(key)) {
+          this.healthySinceMap.set(key, previous?.checkedAt ?? now);
+        } else if (
+          previous &&
+          (previous.status === 'up' || previous.status === 'degraded') &&
+          result.status === 'down'
+        ) {
+          const healthyDurationMs = Math.max(0, now - (this.healthySinceMap.get(key) ?? previous.checkedAt ?? now));
+          this.healthySinceMap.delete(key);
+          const lastAlert = this.lastTrackAlertAt.get(key) || 0;
+          if (now - lastAlert >= 60_000) {
+            this.lastTrackAlertAt.set(key, now);
+            emitStructuredLog({
+              level: 'error',
+              component: 'stream',
+              durationMs: healthyDurationMs,
+              message: 'channel_healthy_to_down',
+              context: {
+                url: redactSensitiveText(key),
+                previousStatus: previous.status,
+                healthyDurationMs,
+                stableDurationMs: healthyDurationMs,
+                statusCode: result.statusCode,
+                reason: result.failureReason || 'probe_failed',
+                failCount: result.failCount || 1,
+              },
+            });
+          }
+        } else if (result.status === 'down') {
+          this.healthySinceMap.delete(key);
+        }
+
+        const failCount = result.failCount || 0;
+        const reason = result.failureReason || (result.statusCode ? `http_${result.statusCode}` : 'probe_failed');
+        const shouldQuarantine =
+          result.status === 'down' &&
+          failCount >= 3 &&
+          (result.statusCode === 403 ||
+            result.statusCode === 404 ||
+            result.statusCode === 503 ||
+            result.statusCode === 512 ||
+            result.statusCode === 410 ||
+            /timeout|promo_trap|unavailable|unreachable/i.test(reason));
+        if (shouldQuarantine) {
+          const backoffMs = Math.min(
+            15 * 60_000,
+            60_000 * Math.pow(2, Math.min(4, failCount - 3))
+          );
+          const existingQ = this.channelQuarantineMap.get(key);
+          this.channelQuarantineMap.set(key, {
+            until: now + backoffMs,
+            failCount,
+            backoffMs,
+            reason,
+          });
+          if (!existingQ || existingQ.until <= now) {
+            emitStructuredLog({
+              level: 'warn',
+              component: 'stream',
+              durationMs: result.latencyMs,
+              message: 'channel_quarantine_activated',
+              context: {
+                url: redactSensitiveText(key),
+                failCount,
+                backoffMs,
+                statusCode: result.statusCode,
+                reason,
+              },
+            });
+          }
+        }
+      };
+
+      const runBoundedTrackProbe = async (
+        track: HealthProbeTrack,
+        previous: TrackHealthInfo | undefined,
+        probeTimeoutMs: number
+      ): Promise<TrackHealthInfo> => {
+        const wallDeadlineMs = Math.min(5_200, probeTimeoutMs + 900);
+        return Promise.race([
+          probeChannelTrack(track, {
+            timeoutMs: probeTimeoutMs,
+            fetchImpl: options?.fetchImpl,
+            previous,
+          }),
+          new Promise<TrackHealthInfo>((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  status: 'down',
+                  latencyMs: wallDeadlineMs,
+                  failureReason: 'probe_wall_timeout',
+                  failCount: (previous?.failCount || 0) + 1,
+                  checkedAt: Date.now(),
+                }),
+              wallDeadlineMs
+            )
+          ),
+        ]);
+      };
+
       let cursor = 0;
       const worker = async () => {
         while (cursor < normalQueue.length) {
           const currentIndex = cursor++;
           const [key, track] = normalQueue[currentIndex];
           const previous = this.trackHealth.get(key);
-          const result = await probeChannelTrack(track, {
-            timeoutMs: options?.timeoutMs,
-            fetchImpl: options?.fetchImpl,
+          const result = await runBoundedTrackProbe(
+            track,
             previous,
-          });
-          this.trackHealth.set(key, result);
+            options?.timeoutMs ?? PROBE_TIMEOUT_MS
+          );
+          recordProbeOutcome(key, previous, result);
+          if ((currentIndex + 1) % 10 === 0) {
+            await new Promise<void>((r) => setImmediate(r));
+          }
+        }
+      };
+
+      let fvCursor = 0;
+      const futbolVivoWorker = async () => {
+        while (fvCursor < futbolVivoQueue.length) {
+          const currentIndex = fvCursor++;
+          const [key, track] = futbolVivoQueue[currentIndex];
+          const previous = this.trackHealth.get(key);
+          const result = await runBoundedTrackProbe(
+            track,
+            previous,
+            options?.timeoutMs ?? 3_600
+          );
+          recordProbeOutcome(key, previous, result);
         }
       };
 
       const dvbWorker = async () => {
         for (const [key, track] of dvbQueue) {
           const previous = this.trackHealth.get(key);
-          const result = await probeChannelTrack(track, {
-            timeoutMs: options?.timeoutMs,
-            fetchImpl: options?.fetchImpl,
+          const result = await runBoundedTrackProbe(
+            track,
             previous,
-          });
-          this.trackHealth.set(key, result);
+            options?.timeoutMs ?? 4_200
+          );
+          recordProbeOutcome(key, previous, result);
         }
       };
 
@@ -445,14 +610,14 @@ export class ChannelHealthMonitor {
         for (let i = 0; i < queue.length; i++) {
           const [key, track] = queue[i];
           const previous = this.trackHealth.get(key);
-          const result = await probeChannelTrack(track, {
-            timeoutMs: options?.timeoutMs ?? 4_200,
-            fetchImpl: options?.fetchImpl,
+          const result = await runBoundedTrackProbe(
+            track,
             previous,
-          });
-          this.trackHealth.set(key, result);
+            options?.timeoutMs ?? 3_800
+          );
+          recordProbeOutcome(key, previous, result);
           if (!options?.fetchImpl && i + 1 < queue.length) {
-            await new Promise((r) => setTimeout(r, 180));
+            await new Promise((r) => setTimeout(r, 90));
           }
         }
       };
@@ -461,6 +626,10 @@ export class ChannelHealthMonitor {
       const workerCount = Math.min(concurrency, normalQueue.length);
       for (let i = 0; i < workerCount; i++) {
         tasks.push(worker());
+      }
+      const fvWorkerCount = Math.min(2, futbolVivoQueue.length);
+      for (let i = 0; i < fvWorkerCount; i++) {
+        tasks.push(futbolVivoWorker());
       }
       if (dvbQueue.length > 0) {
         tasks.push(dvbWorker());
@@ -474,7 +643,7 @@ export class ChannelHealthMonitor {
         await Promise.all(tasks);
       }
 
-      let totalProviderProbed = 0;
+      let totalProviderProbed = futbolVivoQueue.length;
       for (const queue of providerQueues.values()) {
         totalProviderProbed += queue.length;
       }

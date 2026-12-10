@@ -283,7 +283,7 @@ export async function verifyM3u8HasCleanVideoFrame(
         sourceUrl: m3uUrl,
         force: true,
       }).catch(() => null);
-      if (visualCheck?.status === 'slate_waiting') {
+      if (visualCheck?.status === 'slate_waiting' || visualCheck?.status === 'promo_trap') {
         liveFrameHealthCache.set(m3uUrl, false);
         return false;
       }

@@ -161,15 +161,15 @@ export function emitStructuredLog(input: {
   if (input.level === 'info') {
     logger.info(payload, event.message);
   } else {
-    // Emit structured JSON line to stderr/stdout directly via pino.info? No, preserve pino level semantics by writing sanitized JSON when needed or avoid double-push
-    process.stdout.write(
+    const outStream = input.level === 'error' ? process.stderr : process.stdout;
+    outStream.write(
       JSON.stringify({
         level: input.level === 'error' ? 50 : 40,
         time: event.ts,
         service: 'riffantv-engine',
         component: event.component,
-        requestId: event.requestId,
-        durationMs: event.durationMs,
+        ...(event.requestId ? { requestId: event.requestId } : {}),
+        ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
         msg: event.message,
         ...(event.context || {}),
       }) + '\n'

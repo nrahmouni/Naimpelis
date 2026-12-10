@@ -815,7 +815,7 @@ async function verifyPlayableHlsCandidate(
 async function isSlateWaitingStream(m3u8Url: string): Promise<boolean> {
   if (process.env.VITEST || process.env.NODE_ENV === 'test') return false;
   const vis = await probeVisualStreamHealth({ sourceUrl: m3u8Url, force: true }).catch(() => null);
-  return vis?.status === 'slate_waiting';
+  return vis?.status === 'slate_waiting' || vis?.status === 'promo_trap';
 }
 
 async function resolveWorkerHlsStream(

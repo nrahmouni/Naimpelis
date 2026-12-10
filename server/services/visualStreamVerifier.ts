@@ -8,10 +8,17 @@ import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
+import { channelHealthMonitor } from './channelHealthMonitor.ts';
+import { getCachedProviderSegmentBufferForVisualProbe } from './providers/xtreamMultiProviderService.ts';
+import {
+  isPromoTrapStream,
+  quarantinePromoTrapStream,
+} from './streamStabilityTracker.ts';
 
 export type VisualFeedStatus =
   | 'live_match'
   | 'slate_waiting'
+  | 'promo_trap'
   | 'live_broadcast_other'
   | 'unknown';
 
@@ -24,6 +31,7 @@ export interface VisualFrameMetrics {
   colorBarScore: number;
   vividBlueRatio?: number;
   vividGreenRatio?: number;
+  promoGreenRatio?: number;
   coolDarkGlowRatio?: number;
   warmChromaticRatio?: number;
   otherChromaticRatio?: number;
@@ -145,6 +153,7 @@ export function analyzeVisualFramePair(
   let pitchGreenPixels = 0;
   let vividBluePixels = 0;
   let vividGreenPixels = 0;
+  let promoGreenPixels = 0;
   let otherChromaticPixels = 0;
   let diffSum = 0;
   let hudEdgeHits = 0;
@@ -172,6 +181,15 @@ export function analyzeVisualFramePair(
         (g >= 155 && g - Math.max(r, b) >= 52 && Math.abs(r - b) <= 45) ||
         (g - Math.max(r, b) > 95 && b < 85);
 
+      // Detect glowing emerald/teal green typical of mobile promo cards like "1001"
+      const isPromoEmeraldGreen =
+        !isSyntheticNeonGreen &&
+        g >= 86 &&
+        g > r + 20 &&
+        g >= b + 8 &&
+        r < 115 &&
+        b < 135;
+
       // Detect vivid cobalt blue AND cyan/sky-blue graphics (e.g. Movistar/DAZN "COMENZARÁ" waiting slate)
       const isVividBlueOrCyan =
         (b >= 145 && b > r + 65 && r < 85) ||
@@ -189,6 +207,8 @@ export function analyzeVisualFramePair(
         vividBluePixels += 1;
       } else if (isSyntheticNeonGreen) {
         vividGreenPixels += 1;
+      } else if (isPromoEmeraldGreen) {
+        promoGreenPixels += 1;
       } else if (lum < 150 && b >= r + 4 && r < 122 && chromaDiff <= 70) {
         // Cool dark-bluish radial spotlight glow typical of dark waiting slates
         coolDarkGlowPixels += 1;
@@ -258,6 +278,7 @@ export function analyzeVisualFramePair(
   const pitchGreenRatio = pitchGreenPixels / pitchTotalPixels;
   const vividBlueRatio = vividBluePixels / totalPixels;
   const vividGreenRatio = vividGreenPixels / totalPixels;
+  const promoGreenRatio = promoGreenPixels / totalPixels;
   const otherChromaticRatio = otherChromaticPixels / totalPixels;
   const scoreboardHudScore = hudSamples > 0 ? Math.min(1, (hudEdgeHits / hudSamples) * 4.5) : 0;
 
@@ -278,6 +299,7 @@ export function analyzeVisualFramePair(
     colorBarScore: Number(colorBarScore.toFixed(4)),
     vividBlueRatio: Number(vividBlueRatio.toFixed(4)),
     vividGreenRatio: Number(vividGreenRatio.toFixed(4)),
+    promoGreenRatio: Number(promoGreenRatio.toFixed(4)),
     coolDarkGlowRatio: Number(coolDarkGlowRatio.toFixed(4)),
     warmChromaticRatio: Number(warmChromaticRatio.toFixed(4)),
     otherChromaticRatio: Number(otherChromaticRatio.toFixed(4)),
@@ -320,6 +342,22 @@ export function analyzeVisualFramePair(
       status: 'slate_waiting',
       confidence: 0.96,
       reason: 'Cartel verde de espera detectado («Espere por favor · La transmisión comenzará pronto»)',
+      metrics,
+    };
+  }
+  if (
+    darkOrCoolSlateRatio >= 0.54 &&
+    pitchGreenRatio < 0.035 &&
+    warmChromaticRatio < 0.03 &&
+    (promoGreenRatio >= 0.0025 || vividGreenRatio >= 0.0025) &&
+    otherChromaticRatio < 0.18 &&
+    scoreboardHudScore < 0.35 &&
+    frameDiffRatio < 0.18
+  ) {
+    return {
+      status: 'promo_trap',
+      confidence: 0.96,
+      reason: 'Señal trampa o bucle promocional detectado (canal tipo 1001)',
       metrics,
     };
   }
@@ -620,6 +658,109 @@ function decodeTwoSmallRgbFrames(
   });
 }
 
+function decodeTwoSmallRgbFramesFromBuffer(mpegTsBuf: Buffer): Promise<Buffer | null> {
+  if (!mpegTsBuf || mpegTsBuf.length < 4096) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const args: string[] = [
+      '-y',
+      '-loglevel',
+      'error',
+      '-threads',
+      '1',
+      '-f',
+      'mpegts',
+      '-i',
+      'pipe:0',
+      '-t',
+      '2.0',
+      '-vf',
+      `fps=1.2,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
+      '-vframes',
+      '2',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      'pipe:1',
+    ];
+
+    const child = spawn(FFMPEG_BIN, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    try {
+      if (child.pid) os.setPriority(child.pid, 15);
+    } catch {
+      // ignore
+    }
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const finish = (buf: Buffer | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(buf);
+    };
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      const partial = Buffer.concat(chunks);
+      finish(partial.length >= SINGLE_FRAME_BYTES ? partial : null);
+    }, 3_200);
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      totalBytes += chunk.byteLength;
+      chunks.push(chunk);
+      if (totalBytes >= SINGLE_FRAME_BYTES * 2) {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        finish(Buffer.concat(chunks).subarray(0, SINGLE_FRAME_BYTES * 2));
+      }
+    });
+
+    child.on('error', () => finish(null));
+    child.on('close', () => {
+      const full = Buffer.concat(chunks);
+      finish(full.length >= SINGLE_FRAME_BYTES ? full : null);
+    });
+
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(mpegTsBuf);
+  });
+}
+
+function recordPromoTrapIfDetected(
+  analyzed: ReturnType<typeof analyzeVisualFramePair>,
+  sourceUrl: string,
+  resolvedUrl: string,
+  meta?: { providerId?: string; streamId?: string }
+): void {
+  if (analyzed.status !== 'promo_trap') return;
+  const targetKey =
+    meta?.providerId && meta?.streamId
+      ? `${meta.providerId}:${meta.streamId}`
+      : sourceUrl || resolvedUrl;
+  quarantinePromoTrapStream(targetKey, analyzed.reason, {
+    providerId: meta?.providerId,
+    streamId: meta?.streamId,
+    sourceUrl: sourceUrl || resolvedUrl,
+  });
+  if (!process.env.VITEST) {
+    if (sourceUrl) {
+      channelHealthMonitor.recordPlaybackFeedback(sourceUrl, { failed: true });
+    }
+    if (resolvedUrl && resolvedUrl !== sourceUrl) {
+      channelHealthMonitor.recordPlaybackFeedback(resolvedUrl, { failed: true });
+    }
+  }
+}
+
 export async function probeVisualStreamHealth(opts: {
   sourceUrl: string;
   resolvedStreamUrl?: string;
@@ -640,19 +781,16 @@ export async function probeVisualStreamHealth(opts: {
     };
   }
 
-  // Never spawn a second concurrent FFmpeg segment reader against single-slot Xtream live streams
-  // (/api/providers/live/...): edges like 103.163.132.49 and 192.142.30.82 revoke the active viewer's
-  // HLS token with HTTP 403 when a background probe opens and SIGKILLs a competing segment connection.
-  if (/(?:^|https?:\/\/[^/]+)\/api\/providers\/live\/[^/]+\//i.test(rawUrl)) {
-    const protectedRes: VisualVerifyResult = {
-      status: 'live_match',
-      confidence: 0.88,
-      reason: 'Flujo Xtream activo protegido contra doble conexión concurrente',
+  if (isPromoTrapStream(opts.sourceUrl) || isPromoTrapStream(rawUrl)) {
+    const trapRes: VisualVerifyResult = {
+      status: 'promo_trap',
+      confidence: 0.99,
+      reason: 'Señal promocional en cuarentena (canal tipo 1001)',
       checkedAt: Date.now(),
       latencyMs: Date.now() - startedAt,
     };
-    setCachedVisualStatus(cacheKey, protectedRes);
-    return protectedRes;
+    setCachedVisualStatus(cacheKey, trapRes);
+    return trapRes;
   }
 
   if (!opts.force) {
@@ -670,6 +808,64 @@ export async function probeVisualStreamHealth(opts: {
       checkedAt: Date.now(),
       latencyMs: 0,
     };
+  }
+
+  // Zero-extra-connection inspection for active Xtream feeds (/api/providers/live/:providerId/:streamId):
+  // Read the ALREADY-BUFFERED .ts segment from RAM instead of opening a competing upstream socket.
+  const provLiveMatch = rawUrl.match(
+    /(?:^|https?:\/\/[^/]+)\/api\/providers\/live\/([^/]+)\/([^.?/]+)/i
+  );
+  if (provLiveMatch) {
+    const providerId = decodeURIComponent(provLiveMatch[1]);
+    const streamId = decodeURIComponent(provLiveMatch[2]);
+    const ramBuf = getCachedProviderSegmentBufferForVisualProbe(providerId, streamId);
+    if (!ramBuf) {
+      return {
+        status: 'unknown',
+        confidence: 0,
+        reason: 'Esperando primer segmento en búfer RAM Xtream (sin doble conexión)',
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt,
+      };
+    }
+
+    const acquiredSlot = await acquireVisualProbeSlot(3_400);
+    if (!acquiredSlot) {
+      return {
+        status: 'unknown',
+        confidence: 0,
+        reason: 'Cola de análisis visual agotada temporalmente',
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt,
+      };
+    }
+    try {
+      const frameBuf = await decodeTwoSmallRgbFramesFromBuffer(ramBuf);
+      if (!frameBuf) {
+        return {
+          status: 'unknown',
+          confidence: 0,
+          reason: 'Segmento RAM aún sin fotogramas clave suficientes',
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - startedAt,
+        };
+      }
+      const analyzed = analyzeVisualFramePair(frameBuf);
+      recordPromoTrapIfDetected(analyzed, opts.sourceUrl, rawUrl, { providerId, streamId });
+      const result: VisualVerifyResult = {
+        status: analyzed.status,
+        confidence: analyzed.confidence,
+        reason: analyzed.reason,
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt,
+        metrics: analyzed.metrics,
+      };
+      setCachedVisualStatus(cacheKey, result);
+      if (rawUrl !== cacheKey) setCachedVisualStatus(rawUrl, result);
+      return result;
+    } finally {
+      releaseVisualProbeSlot();
+    }
   }
 
   const acquired = await acquireVisualProbeSlot(4_200);
@@ -792,6 +988,7 @@ export async function probeVisualStreamHealth(opts: {
     }
 
     const analyzed = analyzeVisualFramePair(frameBuf);
+    recordPromoTrapIfDetected(analyzed, opts.sourceUrl, rawUrl);
     const result: VisualVerifyResult = {
       status: analyzed.status,
       confidence: analyzed.confidence,

@@ -42,6 +42,11 @@ import {
 } from './dvbUpstreamHelpers.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
+import {
+  markStreamCleanClose,
+  markStreamHealthy,
+  reportStreamInterruption,
+} from '../../services/streamStabilityTracker.ts';
 
 export {
   buildDvbLiveFfmpegArgs,
@@ -168,6 +173,7 @@ export function hasLiveDvbSessionReady(sessionKey: string): boolean {
 export function destroyLiveDvbSession(key: string): void {
   const sess = liveDvbSessions.get(key);
   videoTranscodeGuard.releaseSlot(`dvb:${key}`);
+  markStreamCleanClose(`dvb:${key}`);
   if (!sess) return;
   sess.dead = true;
   liveDvbSessions.delete(key);
@@ -209,6 +215,13 @@ setInterval(() => {
         const plFile = path.join(sess.dir, 'index.m3u8');
         const st = fs.statSync(plFile);
         if (now - st.mtimeMs > 35_000) {
+          reportStreamInterruption(`dvb:${key}`, {
+            cutReason: 'dvb_playlist_stalled',
+            component: 'ffmpeg',
+            level: 'error',
+            url: sess.upstreamUrl,
+            channelName: key,
+          });
           markDvbUpstreamDown(sess.upstreamUrl, 'Live HLS playlist stalled', 20_000);
           destroyLiveDvbSession(key);
         }
@@ -441,6 +454,17 @@ async function startOrReuseLiveDvbCleanHlsSession(
           }
           return nextPipe;
         }),
+      onInterruption: ({ reason, healthyDurationMs, bytesDelivered }) => {
+        reportStreamInterruption(`dvb:${sessionKey}`, {
+          cutReason: reason,
+          component: 'ffmpeg',
+          level: 'warn',
+          url: cleanUpstream,
+          channelName: sessionKey,
+          bytesDelivered,
+          extraContext: { pipeHealthyDurationMs: healthyDurationMs },
+        });
+      },
       onStall: () => {
         markDvbUpstreamDown(cleanUpstream, 'Upstream TS stream stalled', 25_000);
         destroyLiveDvbSession(sessionKey);
@@ -461,7 +485,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
     } catch {
       // ignore
     }
-    if ((code !== 0 || signal) && !session.dead) {
+    if (!session.dead) {
       hadNetworkFailure =
         /connection timed out|connection refused|no route to host|failed to resolve|404 not found|502 bad gateway|503 service/i.test(
           stderrTail
@@ -473,36 +497,40 @@ async function startOrReuseLiveDvbCleanHlsSession(
       if (hadNetworkFailure) {
         const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
         markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 25_000);
-        logger.warn(
-          {
-            component: 'ffmpeg',
-            key: sessionKey,
+        reportStreamInterruption(`dvb:${sessionKey}`, {
+          cutReason: 'dvb_upstream_unreachable',
+          component: 'ffmpeg',
+          level: 'warn',
+          url: cleanUpstream,
+          channelName: sessionKey,
+          extraContext: {
             host: target.host,
             path: target.path,
             code,
             signal,
             elapsedMs,
-            stderrTail: stderrTail.slice(-240),
+            stderrTail: stderrTail.slice(-200),
           },
-          'dvb_upstream_unreachable'
-        );
+        });
       } else if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio) {
         logger.info({ component: 'ffmpeg', key: sessionKey, code, signal, elapsedMs }, 'dvb_ffmpeg_audio_header_retry');
       } else {
         const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
-        logger.warn(
-          {
-            component: 'ffmpeg',
-            key: sessionKey,
+        reportStreamInterruption(`dvb:${sessionKey}`, {
+          cutReason: code === 0 ? 'dvb_ffmpeg_unexpected_eof' : 'dvb_ffmpeg_exited_early',
+          component: 'ffmpeg',
+          level: 'warn',
+          url: cleanUpstream,
+          channelName: sessionKey,
+          extraContext: {
             host: target.host,
             path: target.path,
             code,
             signal,
             elapsedMs,
-            stderrTail: stderrTail.slice(-240),
+            stderrTail: stderrTail.slice(-200),
           },
-          'dvb_ffmpeg_exited_early'
-        );
+        });
       }
     }
     session.dead = true;
@@ -569,6 +597,11 @@ async function startOrReuseLiveDvbCleanHlsSession(
   const ready = await session.readyPromise;
   if (ready) {
     session.lastAccessAt = Date.now();
+    markStreamHealthy(`dvb:${sessionKey}`, {
+      component: 'ffmpeg',
+      url: cleanUpstream,
+      channelName: sessionKey,
+    });
     return `/api/dvb-live/${sessionKey}/index.m3u8`;
   }
   const elapsed = Date.now() - session.startedAt;

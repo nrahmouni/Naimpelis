@@ -6,10 +6,13 @@
  * - EWMA latency tracking for dynamic health-based steering
  */
 
+import { emitStructuredLog } from '../utils/logger.ts';
+
 export interface ProviderCircuitBucket {
   bucket: string;
   state: 'closed' | 'open' | 'half_open';
   consecutiveFailures: number;
+  tripCount?: number;
   successCount: number;
   failureCount: number;
   ewmaLatencyMs: number;
@@ -20,6 +23,7 @@ export interface ProviderCircuitBucket {
 }
 
 const DEFAULT_OPEN_COOLDOWN_MS = 5 * 60 * 1000;
+const MAX_OPEN_COOLDOWN_MS = 15 * 60 * 1000;
 const FAILURE_THRESHOLD = 3;
 const EWMA_ALPHA = 0.25;
 
@@ -33,6 +37,7 @@ function getOrCreateBucket(bucketName: string): ProviderCircuitBucket {
       bucket: norm,
       state: 'closed',
       consecutiveFailures: 0,
+      tripCount: 0,
       successCount: 0,
       failureCount: 0,
       ewmaLatencyMs: 120,
@@ -53,11 +58,13 @@ export function recordProviderOutcome(
   now = Date.now()
 ): ProviderCircuitBucket {
   const b = getOrCreateBucket(bucketName);
+  const previousState = b.state;
   b.lastOutcomeAt = now;
 
   if (success) {
     b.successCount += 1;
     b.consecutiveFailures = 0;
+    b.tripCount = 0;
     b.state = 'closed';
     b.openUntil = 0;
     b.halfOpenProbing = false;
@@ -65,14 +72,50 @@ export function recordProviderOutcome(
     if (latencyMs > 0) {
       b.ewmaLatencyMs = Math.round(b.ewmaLatencyMs * (1 - EWMA_ALPHA) + latencyMs * EWMA_ALPHA);
     }
+    if (previousState === 'open' || previousState === 'half_open') {
+      emitStructuredLog({
+        level: 'info',
+        component: 'stream',
+        durationMs: latencyMs,
+        message: 'provider_circuit_released',
+        context: {
+          bucket: b.bucket,
+          previousState,
+          ewmaLatencyMs: b.ewmaLatencyMs,
+        },
+      });
+    }
   } else {
     b.failureCount += 1;
     b.consecutiveFailures += 1;
     b.lastError = errorReason;
     if (b.state === 'half_open' || b.consecutiveFailures >= FAILURE_THRESHOLD) {
+      const nextTrips = (b.tripCount || 0) + 1;
+      const backoffMs = Math.min(
+        MAX_OPEN_COOLDOWN_MS,
+        DEFAULT_OPEN_COOLDOWN_MS * Math.pow(2, Math.max(0, nextTrips - 1))
+      );
+      b.tripCount = nextTrips;
       b.state = 'open';
-      b.openUntil = now + DEFAULT_OPEN_COOLDOWN_MS;
+      b.openUntil = now + backoffMs;
       b.halfOpenProbing = false;
+      if (previousState !== 'open') {
+        emitStructuredLog({
+          level: 'warn',
+          component: 'stream',
+          durationMs: latencyMs,
+          message: 'provider_circuit_quarantined',
+          context: {
+            bucket: b.bucket,
+            previousState,
+            consecutiveFailures: b.consecutiveFailures,
+            tripCount: nextTrips,
+            backoffMs,
+            openUntil: b.openUntil,
+            reason: errorReason || 'consecutive_failures',
+          },
+        });
+      }
     }
   }
 
@@ -87,6 +130,12 @@ export function isProviderCircuitOpen(bucketName: string, now = Date.now()): boo
     if (now >= b.openUntil) {
       b.state = 'half_open';
       b.halfOpenProbing = false;
+      emitStructuredLog({
+        level: 'info',
+        component: 'stream',
+        message: 'provider_circuit_half_open_probe',
+        context: { bucket: b.bucket, lastError: b.lastError },
+      });
       return false;
     }
     return true;
@@ -103,6 +152,12 @@ export function canAttemptProvider(bucketName: string, now = Date.now()): boolea
     if (now >= b.openUntil) {
       b.state = 'half_open';
       b.halfOpenProbing = true;
+      emitStructuredLog({
+        level: 'info',
+        component: 'stream',
+        message: 'provider_circuit_half_open_probe',
+        context: { bucket: b.bucket, lastError: b.lastError },
+      });
       return true;
     }
     return false;

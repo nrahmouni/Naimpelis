@@ -154,7 +154,15 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         if (a.idx === activeTrackIndex) return -1;
         if (b.idx === activeTrackIndex) return 1;
         const visRank = (s?: string) =>
-          s === 'live_match' ? 3 : s === 'live_broadcast_other' ? 2 : s === 'slate_waiting' ? 0 : 1;
+          s === 'live_match'
+            ? 4
+            : s === 'live_broadcast_other'
+              ? 3
+              : s === 'slate_waiting'
+                ? 1
+                : s === 'promo_trap'
+                  ? 0
+                  : 2;
         const vrDiff = visRank(b.visualEntry?.status) - visRank(a.visualEntry?.status);
         if (vrDiff !== 0) return vrDiff;
         const aEs = a.langCode === 'ES' ? 1 : 0;
@@ -227,6 +235,11 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         {activeEntry.visualEntry?.status === 'slate_waiting' && (
           <span className="text-[10px] font-bold text-amber-300 shrink-0">
             · {pickLang(lang, { es: 'En espera', ca: 'En espera', en: 'Waiting' })}
+          </span>
+        )}
+        {activeEntry.visualEntry?.status === 'promo_trap' && (
+          <span className="text-[10px] font-bold text-rose-400 shrink-0">
+            · {pickLang(lang, { es: 'Publi 1001', ca: 'Publi 1001', en: 'Promo 1001' })}
           </span>
         )}
         {tracks.length > 1 && (
@@ -375,6 +388,18 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                                 <span aria-hidden="true">·</span>
                                 <span className="text-amber-300 font-sans font-semibold">
                                   {pickLang(lang, { es: 'Cartel en espera', ca: 'En espera', en: 'Waiting slate' })}
+                                </span>
+                              </>
+                            )}
+                            {visualEntry?.status === 'promo_trap' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-rose-400 font-sans font-semibold">
+                                  {pickLang(lang, {
+                                    es: 'Señal promocional (1001)',
+                                    ca: 'Senyal promocional (1001)',
+                                    en: 'Promo trap (1001)',
+                                  })}
                                 </span>
                               </>
                             )}

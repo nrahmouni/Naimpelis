@@ -140,9 +140,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'mplus-laliga2': {
-    label: 'M+ LaLiga 2 FHD · Shark Pro',
+    label: 'M+ LaLiga 2 FHD · VOD 4K',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/729721.m3u8',
+    sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
     resolverType: 'tdt_hls',
   },
   'mplus-laliga3': {

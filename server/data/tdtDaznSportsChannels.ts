@@ -122,7 +122,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
         label: 'Señal Principal DAZN 2 FHD · Shark Pro (Belix)',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/providers/live/shark-pro/729721.m3u8',
+        sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
         resolverType: 'tdt_hls',
       },
       {

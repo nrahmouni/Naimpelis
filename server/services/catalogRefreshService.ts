@@ -14,7 +14,6 @@ import {
   mapTmdbRawToIndexed,
   normalizeCompactCatalogQuery,
   onDemandQueryCache,
-  politeDelay,
   scoreTitleRelevance,
   searchIndexedCatalog,
   sourceMetrics,
@@ -33,6 +32,14 @@ export { fetchTmdbSpanishAltTitles };
 
 const DEFAULT_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 
+interface SourceBackoffState {
+  until: number;
+  consecutiveFails: number;
+  backoffMs: number;
+  lastError?: string;
+}
+
+const sourceBackoffMap = new Map<string, SourceBackoffState>();
 let schedulerTimer: NodeJS.Timeout | null = null;
 let initialWarmupTimer: NodeJS.Timeout | null = null;
 let refreshInFlight: Promise<RefreshCycleSummary> | null = null;
@@ -423,18 +430,147 @@ export async function liveOnDemandFallbackSearch(
   }
 }
 
-export async function runRefreshCycle(): Promise<RefreshCycleSummary> {
+export async function runRefreshCycle(forceAllSources = false): Promise<RefreshCycleSummary> {
   if (refreshInFlight) return refreshInFlight;
 
   refreshInFlight = (async () => {
     const startedAt = Date.now();
-    const vestMetric = await refreshVestMirrors();
-    await politeDelay(250);
-    const bingetrixMetric = await refreshBingetrixAndTmdb();
-    await politeDelay(300);
-    const movidyMetric = await refreshMovidySource();
-    await politeDelay(300);
-    const [gnulaMetric, seriesKaoMetric] = await refreshGnulaAndSeriesKao();
+    const runWithSourceBackoff = async <T extends { source: string; ok: boolean; error?: string; itemsIndexed: number }>(
+      sourceKey: string,
+      fn: () => Promise<T>,
+      fallbackOnSkip: () => T
+    ): Promise<{ metric: T; durationMs: number; skippedBackoff: boolean }> => {
+      const now = Date.now();
+      const backoff = sourceBackoffMap.get(sourceKey);
+      if (!forceAllSources && backoff && backoff.until > now) {
+        return {
+          metric: fallbackOnSkip(),
+          durationMs: 0,
+          skippedBackoff: true,
+        };
+      }
+      const s0 = Date.now();
+      const metric = await fn();
+      const elapsed = Date.now() - s0;
+      if (metric.ok) {
+        if (backoff) {
+          sourceBackoffMap.delete(sourceKey);
+          emitStructuredLog({
+            level: 'info',
+            component: 'catalog',
+            durationMs: elapsed,
+            message: 'catalog_source_backoff_released',
+            context: { source: sourceKey, itemsIndexed: metric.itemsIndexed },
+          });
+        }
+      } else {
+        const nextFails = (backoff?.consecutiveFails || 0) + 1;
+        const backoffMs =
+          nextFails >= 2
+            ? Math.min(60 * 60_000, 5 * 60_000 * Math.pow(2, Math.min(4, nextFails - 2)))
+            : 0;
+        sourceBackoffMap.set(sourceKey, {
+          until: backoffMs > 0 ? Date.now() + backoffMs : 0,
+          consecutiveFails: nextFails,
+          backoffMs,
+          lastError: metric.error,
+        });
+        if (backoffMs > 0) {
+          emitStructuredLog({
+            level: 'warn',
+            component: 'catalog',
+            durationMs: elapsed,
+            message: 'catalog_source_backoff_activated',
+            context: {
+              source: sourceKey,
+              consecutiveFails: nextFails,
+              backoffMs,
+              reason: metric.error || 'source_refresh_failed',
+            },
+          });
+        }
+      }
+      return { metric, durationMs: elapsed, skippedBackoff: false };
+    };
+
+    const cachedOrFallback = (
+      source: 'vest' | 'bingetrix' | 'movidy' | 'gnula' | 'serieskao'
+    ) => {
+      const prev = sourceMetrics.get(source);
+      return {
+        source,
+        lastRunAt: prev?.lastRunAt ?? Date.now(),
+        itemsIndexed: prev?.itemsIndexed ?? 0,
+        ok: false,
+        error: prev?.error || 'source_in_backoff',
+      };
+    };
+
+    const [vestRes, bingetrixRes, movidyRes, gnulaSeriesRes] = await Promise.all([
+      runWithSourceBackoff('vest', refreshVestMirrors, () => cachedOrFallback('vest')),
+      runWithSourceBackoff('bingetrix', refreshBingetrixAndTmdb, () => cachedOrFallback('bingetrix')),
+      runWithSourceBackoff('movidy', refreshMovidySource, () => cachedOrFallback('movidy')),
+      (async () => {
+        const g0 = Date.now();
+        const backoffG = sourceBackoffMap.get('gnula');
+        if (!forceAllSources && backoffG && backoffG.until > Date.now()) {
+          return {
+            metrics: [cachedOrFallback('gnula'), cachedOrFallback('serieskao')],
+            durationMs: 0,
+            skippedBackoff: true,
+          };
+        }
+        const metrics = await refreshGnulaAndSeriesKao();
+        const elapsed = Date.now() - g0;
+        for (const m of metrics) {
+          const prevB = sourceBackoffMap.get(m.source);
+          if (m.ok) {
+            if (prevB) {
+              sourceBackoffMap.delete(m.source);
+              emitStructuredLog({
+                level: 'info',
+                component: 'catalog',
+                durationMs: elapsed,
+                message: 'catalog_source_backoff_released',
+                context: { source: m.source, itemsIndexed: m.itemsIndexed },
+              });
+            }
+          } else {
+            const nextFails = (prevB?.consecutiveFails || 0) + 1;
+            const backoffMs =
+              nextFails >= 2
+                ? Math.min(60 * 60_000, 5 * 60_000 * Math.pow(2, Math.min(4, nextFails - 2)))
+                : 0;
+            sourceBackoffMap.set(m.source, {
+              until: backoffMs > 0 ? Date.now() + backoffMs : 0,
+              consecutiveFails: nextFails,
+              backoffMs,
+              lastError: m.error,
+            });
+            if (backoffMs > 0) {
+              emitStructuredLog({
+                level: 'warn',
+                component: 'catalog',
+                durationMs: elapsed,
+                message: 'catalog_source_backoff_activated',
+                context: {
+                  source: m.source,
+                  consecutiveFails: nextFails,
+                  backoffMs,
+                  reason: m.error || 'source_refresh_failed',
+                },
+              });
+            }
+          }
+        }
+        return { metrics, durationMs: elapsed, skippedBackoff: false };
+      })(),
+    ]);
+
+    const vestMetric = vestRes.metric;
+    const bingetrixMetric = bingetrixRes.metric;
+    const movidyMetric = movidyRes.metric;
+    const [gnulaMetric, seriesKaoMetric] = gnulaSeriesRes.metrics;
 
     const finishedAt = Date.now();
     const durationMs = finishedAt - startedAt;
@@ -452,14 +588,26 @@ export async function runRefreshCycle(): Promise<RefreshCycleSummary> {
       message: `Ciclo lento de catálogo (${durationMs} ms · ${summary.totalIndexed} ítems)`,
       context: { totalIndexed: summary.totalIndexed },
     });
-    const failedSources = sources.filter((s) => !s.ok).map((s) => s.source);
+    const failedSources = sources
+      .filter((s) => !s.ok)
+      .map((s) => `${s.source}:${s.error || 'failed'}`);
+    const sourceDurationsMs = {
+      vest: vestRes.durationMs,
+      bingetrix: bingetrixRes.durationMs,
+      movidy: movidyRes.durationMs,
+      gnula_serieskao: gnulaSeriesRes.durationMs,
+    };
     if (failedSources.length > 0) {
       emitStructuredLog({
         level: 'warn',
         component: 'catalog',
         durationMs,
         message: 'catalog_refresh_partial_source_failures',
-        context: { failedSources, totalIndexed: summary.totalIndexed },
+        context: {
+          failedSources,
+          sourceDurationsMs,
+          totalIndexed: summary.totalIndexed,
+        },
       });
     } else {
       emitStructuredLog({
@@ -469,6 +617,7 @@ export async function runRefreshCycle(): Promise<RefreshCycleSummary> {
         message: 'catalog_refresh_cycle_complete',
         context: {
           totalIndexed: summary.totalIndexed,
+          sourceDurationsMs,
           sources: sources.map((s) => `${s.source}:${s.itemsIndexed}`),
         },
       });

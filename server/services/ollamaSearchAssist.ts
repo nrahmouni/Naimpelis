@@ -13,6 +13,14 @@ export interface NormalizedSearchAssistResult {
   durationMs: number;
 }
 
+export interface CatalogSummaryAssistResult {
+  topic: string;
+  summary: string;
+  suggestions: string[];
+  usedOllama: boolean;
+  durationMs: number;
+}
+
 const searchNormalizeCache = new LruTtlCache<string, NormalizedSearchAssistResult>(
   300,
   30 * 60 * 1000
@@ -73,15 +81,15 @@ export async function normalizeCatalogQueryWithOllama(
   const res = await ollamaService.generateJson<OllamaQueryJson>({
     purpose: 'catalog_query_normalize',
     requestId,
-    maxTokens: 120,
+    maxTokens: 110,
     temperature: 0.1,
     system:
-      'Eres un normalizador de búsquedas de cine, series y TV española. Corrige erratas de teclado/fonética y devuelve únicamente JSON válido con las claves normalizedTitle (string), altTitles (array max 3 strings en español/inglés) y suspectedType ("movie"|"tv"|"channel"|"sports"|"unknown"). No inventes explicaciones.',
-    prompt: `Consulta usuario: "${clean}"\nFiltro actual: "${mediaType}"`,
+      'Normalizador de RiffanTV (cine, series, canales TV y fútbol en directo). Corrige erratas y desambigua tipo. Responde solo JSON: {"normalizedTitle":string,"altTitles":string[<=3],"suspectedType":"movie"|"tv"|"channel"|"sports"|"unknown"}.',
+    prompt: `Consulta: "${clean}"\nFiltro: "${mediaType}"`,
   });
 
   if (!res.ok) {
-    const fallback: NormalizedSearchAssistResult = {
+    return {
       normalizedQuery: clean,
       altTitles: [],
       suspectedMediaType: mediaType === 'movie' ? 'movie' : mediaType === 'tv' ? 'tv' : 'unknown',
@@ -89,7 +97,6 @@ export async function normalizeCatalogQueryWithOllama(
       usedOllama: false,
       durationMs: res.durationMs,
     };
-    return fallback;
   }
 
   const candidateTitle = String(res.data.normalizedTitle || '').trim().slice(0, 100) || clean;
@@ -121,6 +128,69 @@ export async function normalizeCatalogQueryWithOllama(
   return result;
 }
 
+export async function summarizeOrSuggestWithOllama(
+  topic: string,
+  lang = 'es',
+  requestId?: string
+): Promise<CatalogSummaryAssistResult> {
+  const cleanTopic = String(topic || '').trim().slice(0, 160);
+  const deterministicFallback: CatalogSummaryAssistResult = {
+    topic: cleanTopic,
+    summary: cleanTopic
+      ? `Sugerencia rápida determinista para "${cleanTopic}": explora canales TDT/deportes en directo y el catálogo VOD indexado en RiffanTV.`
+      : 'RiffanTV indexa cine, series, TDT en directo y partidos de fútbol en tiempo real.',
+    suggestions: [
+      'Canales TV en directo y TDT',
+      'Cartelera de fútbol y deportes hoy',
+      'Películas y series destacadas del catálogo',
+    ],
+    usedOllama: false,
+    durationMs: 0,
+  };
+
+  if (!cleanTopic || !ollamaService.isConfigured()) {
+    return deterministicFallback;
+  }
+
+  interface SummaryJson {
+    summary?: string;
+    suggestions?: string[];
+  }
+
+  const langHint = lang === 'ca' ? 'catalán' : lang === 'en' ? 'inglés' : 'español';
+  const res = await ollamaService.generateJson<SummaryJson>({
+    purpose: 'catalog_schedule_summary',
+    requestId,
+    maxTokens: 140,
+    temperature: 0.25,
+    system: `Asistente de catálogo y programación de RiffanTV (cine, series, canales TV y fútbol en directo). Responde en ${langHint} solo JSON válido: {"summary":string(max 2 frases),"suggestions":string[<=3]}.`,
+    prompt: `Tema o programación: "${cleanTopic}"`,
+  });
+
+  if (!res.ok || !res.data || typeof res.data !== 'object') {
+    return {
+      ...deterministicFallback,
+      durationMs: res.durationMs,
+    };
+  }
+
+  const summary = String(res.data.summary || '').trim().slice(0, 260) || deterministicFallback.summary;
+  const suggestions = Array.isArray(res.data.suggestions)
+    ? res.data.suggestions
+        .map((s) => String(s || '').trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 3)
+    : deterministicFallback.suggestions;
+
+  return {
+    topic: cleanTopic,
+    summary,
+    suggestions: suggestions.length > 0 ? suggestions : deterministicFallback.suggestions,
+    usedOllama: true,
+    durationMs: res.durationMs,
+  };
+}
+
 export async function planIntentWithOllama(
   query: string,
   userName: string,
@@ -131,7 +201,6 @@ export async function planIntentWithOllama(
 ): Promise<ParsedVoiceIntent> {
   const deterministic = buildFallbackVoicePlan(query, lang);
 
-  // Instant zero-latency fast path for explicit player controls or navigation commands
   if (deterministic.intent === 'player_control' || deterministic.intent === 'open_world') {
     return deterministic;
   }
@@ -150,8 +219,8 @@ export async function planIntentWithOllama(
           : 'Español';
 
   const shortHistory = history
-    .slice(-4)
-    .map((h) => `${h.role === 'user' ? userName || 'Usuario' : 'Asistente'}: ${h.text.slice(0, 140)}`)
+    .slice(-3)
+    .map((h) => `${h.role === 'user' ? userName || 'Usuario' : 'Asistente'}: ${h.text.slice(0, 120)}`)
     .join('\n');
 
   interface OllamaVoiceRaw {
@@ -171,14 +240,14 @@ export async function planIntentWithOllama(
   const res = await ollamaService.generateJson<OllamaVoiceRaw>({
     purpose: 'voice_assistant_intent',
     requestId,
-    maxTokens: 220,
-    temperature: 0.25,
-    system: `Eres el asistente de RiffanTV. Responde SIEMPRE solo JSON válido en ${langLabel}.
-Intents permitidos (lista blanca estricta): play_channel, play_match, play_movie, play_series, play_music, recommend_movies, recommend_series, browse_channels, sports_info, open_world, player_control, chat.
-Si actionType es open_world usa actionPayload en [cine, futbol, tv, musica, juegos, sala].
-Si actionType es player_control usa actionPayload en [pause, play, mute, unmute, fullscreen, next_episode].
-Claves JSON: spokenReply, intent, actionType, actionPayload, channelKeywords (array), categoryHint, matchKeywords (array), titleSearch, mediaType ("movie"|"tv"|"multi"), targetSeason, targetEpisode.`,
-    prompt: `${shortHistory ? `Historial:\n${shortHistory}\n` : ''}${activeMediaTitle ? `Reproduciendo ahora: "${activeMediaTitle}"\n` : ''}Usuario "${userName || 'amigo'}": "${query}"`,
+    maxTokens: 170,
+    temperature: 0.2,
+    system: `Asistente de RiffanTV (cine, series, canales TV y fútbol en directo). Responde SOLO JSON en ${langLabel}.
+Intents permitidos (lista blanca): play_channel, play_match, play_movie, play_series, play_music, recommend_movies, recommend_series, browse_channels, sports_info, open_world, player_control, chat.
+open_world -> actionPayload en [cine, futbol, tv, musica, juegos, sala].
+player_control -> actionPayload en [pause, play, mute, unmute, fullscreen, next_episode].
+Claves: spokenReply, intent, actionType, actionPayload, channelKeywords, categoryHint, matchKeywords, titleSearch, mediaType ("movie"|"tv"|"multi"), targetSeason, targetEpisode.`,
+    prompt: `${shortHistory ? `Historial:\n${shortHistory}\n` : ''}${activeMediaTitle ? `En reproducción: "${activeMediaTitle}"\n` : ''}Usuario "${userName || 'amigo'}": "${query}"`,
   });
 
   if (!res.ok || !res.data || typeof res.data !== 'object') {
@@ -211,7 +280,7 @@ Claves JSON: spokenReply, intent, actionType, actionPayload, channelKeywords (ar
     rawMediaType === 'movie' || rawMediaType === 'tv' ? rawMediaType : deterministic.tmdbQuery.mediaType;
 
   const isChannelIntent = safeIntent === 'play_channel' || safeIntent === 'browse_channels';
-  const spokenReply = String(res.data.spokenReply || '').trim().slice(0, 360) || deterministic.spokenReply;
+  const spokenReply = String(res.data.spokenReply || '').trim().slice(0, 320) || deterministic.spokenReply;
 
   return {
     spokenReply,

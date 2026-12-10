@@ -9,7 +9,7 @@ export interface RankableVerifiedSignal {
   audioCodec?: string;
   epgVerified?: boolean;
   epgMatched?: boolean;
-  visualStatus?: 'live_match' | 'slate_waiting' | 'live_broadcast_other' | 'unknown';
+  visualStatus?: 'live_match' | 'slate_waiting' | 'promo_trap' | 'live_broadcast_other' | 'unknown';
   isWarmServer?: boolean;
   isOfficialTdt?: boolean;
   isScraperFallback?: boolean;
@@ -19,6 +19,7 @@ function visualStatusRank(status?: RankableVerifiedSignal['visualStatus']): numb
   if (status === 'live_match') return 0;
   if (status === 'live_broadcast_other') return 1;
   if (status === 'slate_waiting') return 3;
+  if (status === 'promo_trap') return 4;
   return 2; // unknown / unprobed neutral
 }
 

@@ -23,6 +23,10 @@ import { remuxDvbTsToAac } from './dvbTranscoder.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { observability } from '../../services/observabilityService.ts';
 import { getWarmPrefetchedSegment } from './liveManifestWarmCache.ts';
+import {
+  markStreamHealthy,
+  reportStreamInterruption,
+} from '../../services/streamStabilityTracker.ts';
 
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
   const reqId = getOrCreateRequestId(req);
@@ -207,8 +211,12 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
   const hdrTimer = setTimeout(() => hdrCtrl.abort(), 10_000);
+  let clientAborted = false;
   req.on('close', () => {
-    if (!res.writableEnded) hdrCtrl.abort();
+    if (!res.writableEnded) {
+      clientAborted = true;
+      hdrCtrl.abort();
+    }
   });
 
   const isLiveSportsStreamHost =
@@ -415,30 +423,90 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     res.once('finish', releaseStreamMetric);
 
     let streamIdleTimer: ReturnType<typeof setTimeout> | null = null;
+    const expectedCl = cl && Number.isFinite(Number(cl)) && Number(cl) > 0 ? Number(cl) : 0;
+    const tsSessionKey = `ts:${targetUrl}`;
+    let bytesSent = 0;
+    let streamTimedOut = false;
+    let streamErrored = false;
+
+    const noteBytes = (len: number) => {
+      bytesSent += len;
+      if (bytesSent >= 65_536) {
+        markStreamHealthy(tsSessionKey, {
+          component: 'hls-proxy',
+          url: targetUrl,
+          bytes: len,
+        });
+      }
+    };
+
     const armIdleTimer = () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       streamIdleTimer = setTimeout(() => {
+        streamTimedOut = true;
+        if (!clientAborted) {
+          reportStreamInterruption(tsSessionKey, {
+            cutReason: 'ts_idle_read_timeout',
+            component: 'hls-proxy',
+            requestId: reqId,
+            url: targetUrl,
+            bytesDelivered: bytesSent,
+            level: 'warn',
+          });
+        }
         nodeStream.destroy();
       }, 20_000);
     };
     armIdleTimer();
-    nodeStream.on('data', armIdleTimer);
+    nodeStream.on('data', (chunk: Buffer) => {
+      armIdleTimer();
+      noteBytes(Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk || '')));
+    });
     nodeStream.once('end', () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      if (
+        !clientAborted &&
+        !streamTimedOut &&
+        !streamErrored &&
+        expectedCl > 0 &&
+        bytesSent < expectedCl
+      ) {
+        reportStreamInterruption(tsSessionKey, {
+          cutReason: 'ts_truncated_body',
+          component: 'hls-proxy',
+          requestId: reqId,
+          url: targetUrl,
+          bytesDelivered: bytesSent,
+          level: 'warn',
+          extraContext: { expectedBytes: expectedCl },
+        });
+      }
     });
     nodeStream.once('close', () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       releaseStreamMetric();
     });
-    nodeStream.on('error', () => {
+    nodeStream.on('error', (streamErr) => {
+      streamErrored = true;
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       releaseStreamMetric();
+      if (!clientAborted) {
+        reportStreamInterruption(tsSessionKey, {
+          cutReason: classifyStreamErrorReason(streamErr),
+          component: 'hls-proxy',
+          requestId: reqId,
+          url: targetUrl,
+          bytesDelivered: bytesSent,
+          level: 'warn',
+        });
+      }
       if (!res.headersSent) res.status(424);
       if (!res.writableEnded) res.end();
     });
     req.on('close', () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       releaseStreamMetric();
+      if (!res.writableEnded) clientAborted = true;
       if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
     });
 
@@ -588,8 +656,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           }
         };
 
+        let curlBytesSent = 0;
         req.on('close', () => {
           if (!res.writableEnded) {
+            clientAborted = true;
             try {
               child.kill('SIGKILL');
             } catch {
@@ -602,12 +672,20 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         child.stdout.on('data', (chunk: Buffer) => {
           if (req.destroyed || res.writableEnded) return;
           const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          curlBytesSent += b.length;
           if (!headerFlushed) {
             headChunks.push(b);
             headLen += b.length;
             if (headLen >= 512) flushHead(false);
           } else {
             runtimeMetrics.recordUpstreamTransport(true, b.length);
+            if (curlBytesSent >= 65_536) {
+              markStreamHealthy(`ts:${targetUrl}`, {
+                component: 'hls-proxy',
+                url: targetUrl,
+                bytes: b.length,
+              });
+            }
             if (!res.write(b)) {
               child.stdout.pause();
               res.once('drain', () => child.stdout.resume());
@@ -615,11 +693,24 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           }
         });
 
-        child.on('close', () => {
+        child.on('close', (code) => {
           if (!headerFlushed) {
             flushHead(true);
-          } else if (!res.writableEnded) {
-            res.end();
+          } else {
+            if (code !== 0 && !clientAborted) {
+              reportStreamInterruption(`ts:${targetUrl}`, {
+                cutReason: 'ts_curl_midstream_abort',
+                component: 'hls-proxy',
+                requestId: reqId,
+                url: targetUrl,
+                bytesDelivered: curlBytesSent,
+                level: 'warn',
+                extraContext: { curlExitCode: code ?? -1 },
+              });
+            }
+            if (!res.writableEnded) {
+              res.end();
+            }
           }
           resolve();
         });
