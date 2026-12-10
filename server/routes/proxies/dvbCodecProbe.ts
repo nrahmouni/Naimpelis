@@ -627,32 +627,38 @@ export async function openSingleSocketMpegTsStream(options: {
   try {
     const dispatcher = isXtreamLive ? undefined : getSpainProxyDispatcherForTarget(cleanUpstream);
     let resp: { ok: boolean; status: number; body: ReadableStream<Uint8Array> | null } | null = null;
-    try {
-      const primary = await undiciFetch(cleanUpstream, {
+    if (dispatcher) {
+      const proxied = await undiciFetch(cleanUpstream, {
         method: 'GET',
         headers,
         dispatcher,
         signal: ac.signal,
       });
       resp = {
-        ok: primary.ok,
-        status: primary.status,
-        body: primary.body as ReadableStream<Uint8Array> | null,
+        ok: proxied.ok,
+        status: proxied.status,
+        body: proxied.body as ReadableStream<Uint8Array> | null,
       };
-    } catch (primaryErr) {
-      if (ac.signal.aborted || dispatcher) {
-        throw primaryErr;
-      }
-      const fallback = await streamingFetch(cleanUpstream, {
+    } else {
+      let primary = await streamingFetch(cleanUpstream, {
         method: 'GET',
         headers,
         signal: ac.signal,
-        timeoutMs: 5_500,
+        timeoutMs: boundedConnectMs,
       });
+      if ((primary.status === 403 || primary.status === 401) && !ac.signal.aborted) {
+        void primary.body?.cancel().catch(() => {});
+        primary = await streamingFetch(cleanUpstream, {
+          method: 'GET',
+          headers: { 'User-Agent': 'Lavf/60.16.100', Accept: '*/*' },
+          signal: ac.signal,
+          timeoutMs: Math.max(1_500, boundedConnectMs - (Date.now() - startedAt)),
+        });
+      }
       resp = {
-        ok: fallback.ok,
-        status: fallback.status,
-        body: fallback.body as ReadableStream<Uint8Array> | null,
+        ok: primary.ok,
+        status: primary.status,
+        body: primary.body as ReadableStream<Uint8Array> | null,
       };
     }
     if (!resp || !resp.ok || !resp.body) {

@@ -237,18 +237,40 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       (upstream.status === 400 ||
         upstream.status === 401 ||
         upstream.status === 403 ||
-        upstream.status === 406) &&
-      headers['Origin']
+        upstream.status === 406 ||
+        upstream.status === 416) &&
+      (headers['Origin'] || headers['Referer'] || headers['Range'])
     ) {
-      const noOriginHeaders: Record<string, string> = { ...headers };
-      delete noOriginHeaders['Origin'];
-      const retryResp = await streamingFetch(targetUrl, {
-        headers: noOriginHeaders,
-        signal: hdrCtrl.signal,
-        timeoutMs: 9000,
-      }).catch(() => null);
-      if (retryResp && retryResp.ok && retryResp.body) {
-        upstream = retryResp;
+      void upstream.body?.cancel?.().catch(() => {});
+      if (headers['Origin']) {
+        const noOriginHeaders: Record<string, string> = { ...headers };
+        delete noOriginHeaders['Origin'];
+        const retryResp = await streamingFetch(targetUrl, {
+          headers: noOriginHeaders,
+          signal: hdrCtrl.signal,
+          timeoutMs: 7500,
+        }).catch(() => null);
+        if (retryResp && retryResp.ok && retryResp.body) {
+          upstream = retryResp;
+        } else if (retryResp) {
+          void retryResp.body?.cancel?.().catch(() => {});
+        }
+      }
+      if ((!upstream.ok || !upstream.body) && (headers['Referer'] || headers['Range']) && !hdrCtrl.signal.aborted) {
+        const cleanHeaders: Record<string, string> = {
+          'User-Agent': headers['User-Agent'] || getPreferredUpstreamUa(targetUrl),
+          Accept: '*/*',
+        };
+        const retryClean = await streamingFetch(targetUrl, {
+          headers: cleanHeaders,
+          signal: hdrCtrl.signal,
+          timeoutMs: 6500,
+        }).catch(() => null);
+        if (retryClean && retryClean.ok && retryClean.body) {
+          upstream = retryClean;
+        } else if (retryClean) {
+          void retryClean.body?.cancel?.().catch(() => {});
+        }
       }
     } else if (upstream.status >= 500 || upstream.status === 429) {
       await new Promise((r) => setTimeout(r, 180));

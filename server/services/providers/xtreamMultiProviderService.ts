@@ -3334,9 +3334,34 @@ async function fetchProviderPlaylistText(
       ) {
         void res.body?.cancel().catch(() => {});
         lastReason = classifyStreamErrorReason(null, res.status);
-        // Some IPTV edges/WAFs reject Node's undici fingerprint with 403 on datacenter IPs; allow quick curl retry if budget remains
-        if (res.status === 403 && Date.now() - startedAt < timeoutMs - 1_400) {
-          allowCurlFallbackOnHttp = true;
+        // Some IPTV edges/WAFs reject Referer or IPTVSmartersPlayer with 403 on datacenter IPs; retry cleanly without Referer first
+        if (res.status === 403 && Date.now() - startedAt < timeoutMs - 950) {
+          const cleanRetryRes = await streamingFetch(targetUrl, {
+            headers: { Accept: '*/*', 'User-Agent': 'Lavf/60.16.100' },
+            timeoutMs: Math.max(900, timeoutMs - (Date.now() - startedAt)),
+            signal: controller.signal,
+          }).catch(() => null);
+          if (cleanRetryRes && cleanRetryRes.ok) {
+            const retryText = await cleanRetryRes.text();
+            if (retryText.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(retryText)) {
+              const finalUrl = cleanRetryRes.url || targetUrl;
+              await assertSafeProxyUrl(finalUrl);
+              return { text: retryText, baseUrl: finalUrl, status: cleanRetryRes.status };
+            }
+          } else if (cleanRetryRes) {
+            void cleanRetryRes.body?.cancel().catch(() => {});
+          }
+          if (Date.now() - startedAt < timeoutMs - 1_400) {
+            allowCurlFallbackOnHttp = true;
+          } else {
+            return {
+              text: '',
+              baseUrl: targetUrl,
+              rejectedAuth: true,
+              status: res.status,
+              reason: lastReason,
+            };
+          }
         } else {
           return {
             text: '',
@@ -4160,6 +4185,8 @@ function waitForExpressDrain(res: express.Response, signal: AbortSignal): Promis
   });
 }
 
+const activeSegmentFetchLocks = new Map<string, Promise<void>>();
+
 export async function streamProviderOpaqueSegment(
   req: express.Request,
   res: express.Response,
@@ -4170,6 +4197,13 @@ export async function streamProviderOpaqueSegment(
   const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
 
   if (!rangeHeader) {
+    const existingLock = activeSegmentFetchLocks.get(token);
+    if (existingLock) {
+      await Promise.race([
+        existingLock.catch(() => {}),
+        new Promise<void>((r) => setTimeout(r, 4_500)),
+      ]);
+    }
     const cachedSeg = prefetchedProviderSegmentCache.get(token);
     if (cachedSeg) {
       applyProxyCorsHeaders(res, reqId);
@@ -4227,6 +4261,14 @@ export async function streamProviderOpaqueSegment(
   let bytesReceived = 0;
   let headersSent = false;
 
+  let releaseSegmentLock: (() => void) | undefined;
+  if (!rangeHeader) {
+    const lockPromise = new Promise<void>((resolve) => {
+      releaseSegmentLock = resolve;
+    });
+    activeSegmentFetchLocks.set(token, lockPromise);
+  }
+
   try {
     resetIdleTimer(connectTimeoutMs);
     let upstreamRes = await streamingFetch(entry.rawUrl, {
@@ -4259,10 +4301,19 @@ export async function streamProviderOpaqueSegment(
       }
       resetIdleTimer(connectTimeoutMs);
       upstreamRes = await streamingFetch(entry.rawUrl, {
-        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, rangeHeader, false),
+        headers: buildProviderSegmentHeaders(entry.rawUrl, entry.referer, undefined, true),
         timeoutMs: connectTimeoutMs,
         signal: controller.signal,
       });
+      if ((upstreamRes.status === 403 || upstreamRes.status === 401) && !controller.signal.aborted) {
+        void upstreamRes.body?.cancel().catch(() => {});
+        resetIdleTimer(connectTimeoutMs);
+        upstreamRes = await streamingFetch(entry.rawUrl, {
+          headers: { 'User-Agent': 'Lavf/60.16.100', Accept: '*/*' },
+          timeoutMs: 6_500,
+          signal: controller.signal,
+        });
+      }
     }
 
     lastHttpStatus = upstreamRes.status;
@@ -4484,6 +4535,10 @@ export async function streamProviderOpaqueSegment(
     res.off('close', onClientClose);
     if (idleTimer) clearTimeout(idleTimer);
     clearTimeout(totalTimer);
+    if (!rangeHeader) {
+      activeSegmentFetchLocks.delete(token);
+      releaseSegmentLock?.();
+    }
   }
 
   if (clientClosed || headersSent) {

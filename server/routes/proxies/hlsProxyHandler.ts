@@ -101,11 +101,28 @@ async function fetchUpstreamHlsManifestWithFallback(
     const hdrTimer = setTimeout(() => hdrCtrl.abort(), 7500);
     let shouldTryCurlFallback = false;
     try {
-      const upstream = await streamingFetch(targetUrl, {
+      let upstream = await streamingFetch(targetUrl, {
         headers,
         signal: hdrCtrl.signal,
         timeoutMs: 7500,
       });
+      if ((upstream.status === 403 || upstream.status === 401) && (headers['Origin'] || headers['Referer']) && !hdrCtrl.signal.aborted) {
+        void upstream.body?.cancel?.().catch(() => {});
+        const strippedHeaders: Record<string, string> = {
+          'User-Agent': headers['User-Agent'] || getPreferredUpstreamUa(targetUrl),
+          Accept: '*/*',
+        };
+        const retryClean = await streamingFetch(targetUrl, {
+          headers: strippedHeaders,
+          signal: hdrCtrl.signal,
+          timeoutMs: 5000,
+        }).catch(() => null);
+        if (retryClean && retryClean.ok) {
+          upstream = retryClean;
+        } else if (retryClean) {
+          void retryClean.body?.cancel?.().catch(() => {});
+        }
+      }
       clearTimeout(hdrTimer);
       lastUpstreamStatus = upstream.status;
       if (!upstream.ok) {

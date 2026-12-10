@@ -36,6 +36,14 @@ interface OpaqueProxyEntry {
 const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(2000, 15 * 60 * 1000);
 const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(6000, 8 * 60 * 1000);
 const belixLiveManifestCache = new LruTtlCache<string, string>(160, 4_500);
+const belixLiveSegmentBufferCache = new LruTtlCache<
+  string,
+  { status: number; contentType: string; buffer: Buffer }
+>(24, 20_000);
+const inFlightBelixSegmentMap = new Map<
+  string,
+  Promise<{ status: number; contentType: string; buffer: Buffer } | null>
+>();
 
 function createOpaqueToken(rawUrl: string): string {
   return crypto.createHash('sha1').update(rawUrl).digest('hex').slice(0, 20);
@@ -45,6 +53,8 @@ export function clearBelixOpaqueCaches(): void {
   opaqueSubPlaylistCache.clear();
   opaqueSegmentCache.clear();
   belixLiveManifestCache.clear();
+  belixLiveSegmentBufferCache.clear();
+  inFlightBelixSegmentMap.clear();
 }
 
 export function rewritePlaylistWithOpaqueTokens(
@@ -123,11 +133,19 @@ export async function fetchBelixPlaylistText(
     Referer: referer,
   };
   let timedOut = false;
+  const startedAt = Date.now();
   try {
-    const res = await streamingFetch(targetUrl, {
+    let res = await streamingFetch(targetUrl, {
       headers: { ...baseHeaders, 'User-Agent': 'IPTVSmartersPlayer' },
       timeoutMs,
     });
+    if (res.status === 403 && Date.now() - startedAt < timeoutMs - 900) {
+      void res.body?.cancel().catch(() => {});
+      res = await streamingFetch(targetUrl, {
+        headers: { Accept: '*/*', 'User-Agent': 'Lavf/60.16.100' },
+        timeoutMs: Math.max(900, timeoutMs - (Date.now() - startedAt)),
+      });
+    }
     if (res.ok) {
       const text = await res.text();
       if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
@@ -269,57 +287,104 @@ export async function fetchBelixOpaqueSegment(
   const entry = opaqueSegmentCache.get(token);
   if (!entry) return null;
 
-  await assertSafeProxyUrl(entry.rawUrl);
-  const headers: Record<string, string> = {
-    'User-Agent': 'IPTVSmartersPlayer',
-    Accept: '*/*',
-    Referer: entry.referer,
-  };
-  if (rangeHeader) headers['Range'] = rangeHeader;
+  if (!rangeHeader) {
+    const cachedBuf = belixLiveSegmentBufferCache.get(token);
+    if (cachedBuf) return cachedBuf;
+  }
 
-  try {
-    let res = await streamingFetch(entry.rawUrl, { headers, timeoutMs: 8000 });
-    if (res.status === 403 && headers.Referer) {
-      void res.body?.cancel().catch(() => {});
-      const noRefHeaders: Record<string, string> = {
-        'User-Agent': 'IPTVSmartersPlayer',
-        Accept: '*/*',
-      };
-      if (rangeHeader) noRefHeaders['Range'] = rangeHeader;
-      res = await streamingFetch(entry.rawUrl, { headers: noRefHeaders, timeoutMs: 6000 });
-    }
-    if (res.ok || res.status === 206) {
-      const buf = Buffer.from(await res.arrayBuffer());
-      const sanitized = sanitizeLiveSegmentPayload(buf, { isRangeRequest: Boolean(rangeHeader) });
-      if (sanitized.ok) {
-        const cleanBuf = sanitized.offset > 0 ? buf.subarray(sanitized.offset) : buf;
-        return {
-          status: res.status,
-          contentType: res.headers.get('content-type') || 'video/mp2t',
-          buffer: cleanBuf,
-        };
+  const flightKey = `${token}|${rangeHeader || ''}`;
+  const inFlight = inFlightBelixSegmentMap.get(flightKey);
+  if (inFlight) return inFlight;
+
+  const task = (async (): Promise<{ status: number; contentType: string; buffer: Buffer } | null> => {
+    await assertSafeProxyUrl(entry.rawUrl);
+    const isRawIpHost = (() => {
+      try {
+        return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(new URL(entry.rawUrl).hostname);
+      } catch {
+        return false;
       }
-      return null;
-    }
-  } catch {
-    // fallback to curl
-  }
+    })();
 
-  const curlRes = await curlGetBufferWithStatus(entry.rawUrl, headers, 8).catch(() => ({
-    buf: Buffer.alloc(0),
-    status: 502,
-  }));
-  if (curlRes.buf.length > 0 && curlRes.status >= 200 && curlRes.status < 400) {
-    const sanitized = sanitizeLiveSegmentPayload(curlRes.buf, { isRangeRequest: Boolean(rangeHeader) });
-    if (!sanitized.ok) {
-      return null;
-    }
-    const cleanBuf = sanitized.offset > 0 ? curlRes.buf.subarray(sanitized.offset) : curlRes.buf;
-    return {
-      status: curlRes.status,
-      contentType: 'video/mp2t',
-      buffer: cleanBuf,
+    const primaryHeaders: Record<string, string> = {
+      'User-Agent': 'IPTVSmartersPlayer',
+      Accept: '*/*',
     };
-  }
-  return null;
+    if (!isRawIpHost && entry.referer) {
+      primaryHeaders['Referer'] = entry.referer;
+    }
+    if (rangeHeader) {
+      primaryHeaders['Range'] = rangeHeader;
+    }
+
+    try {
+      let res = await streamingFetch(entry.rawUrl, { headers: primaryHeaders, timeoutMs: 8000 });
+      if (res.status === 403 || res.status === 401 || res.status === 416) {
+        void res.body?.cancel().catch(() => {});
+        const altHeaders: Record<string, string> = {
+          'User-Agent': 'IPTVSmartersPlayer',
+          Accept: '*/*',
+        };
+        if (isRawIpHost && entry.referer) {
+          altHeaders['Referer'] = entry.referer;
+        }
+        res = await streamingFetch(entry.rawUrl, { headers: altHeaders, timeoutMs: 5500 });
+      }
+      if (res.status === 403 || res.status === 401) {
+        void res.body?.cancel().catch(() => {});
+        res = await streamingFetch(entry.rawUrl, {
+          headers: { 'User-Agent': 'Lavf/60.16.100', Accept: '*/*' },
+          timeoutMs: 5000,
+        });
+      }
+      if (res.ok || res.status === 206) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        const sanitized = sanitizeLiveSegmentPayload(buf, { isRangeRequest: Boolean(rangeHeader) });
+        if (sanitized.ok) {
+          const cleanBuf = sanitized.offset > 0 ? buf.subarray(sanitized.offset) : buf;
+          const result = {
+            status: res.status,
+            contentType: res.headers.get('content-type') || 'video/mp2t',
+            buffer: cleanBuf,
+          };
+          if (!rangeHeader && cleanBuf.length <= 12 * 1024 * 1024) {
+            belixLiveSegmentBufferCache.set(token, result);
+          }
+          return result;
+        }
+        return null;
+      }
+    } catch {
+      // fallback to curl
+    }
+
+    const curlRes = await curlGetBufferWithStatus(entry.rawUrl, primaryHeaders, 8).catch(() => ({
+      buf: Buffer.alloc(0),
+      status: 502,
+    }));
+    if (curlRes.buf.length > 0 && curlRes.status >= 200 && curlRes.status < 400) {
+      const sanitized = sanitizeLiveSegmentPayload(curlRes.buf, { isRangeRequest: Boolean(rangeHeader) });
+      if (!sanitized.ok) {
+        return null;
+      }
+      const cleanBuf = sanitized.offset > 0 ? curlRes.buf.subarray(sanitized.offset) : curlRes.buf;
+      const result = {
+        status: curlRes.status,
+        contentType: 'video/mp2t',
+        buffer: cleanBuf,
+      };
+      if (!rangeHeader && cleanBuf.length <= 12 * 1024 * 1024) {
+        belixLiveSegmentBufferCache.set(token, result);
+      }
+      return result;
+    }
+    return null;
+  })().finally(() => {
+    if (inFlightBelixSegmentMap.get(flightKey) === task) {
+      inFlightBelixSegmentMap.delete(flightKey);
+    }
+  });
+
+  inFlightBelixSegmentMap.set(flightKey, task);
+  return task;
 }

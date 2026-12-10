@@ -26,6 +26,11 @@ import { redactSensitiveText } from '../server/services/observabilityService.ts'
 import { serverMetricsCollector } from '../server/services/serverMetricsService.ts';
 import { buildDvbLiveFfmpegArgs } from '../server/routes/proxies/dvbCodecProbe.ts';
 import {
+  sanitizeRedirectHeaders,
+  shouldUseDirectIpv4Http,
+  streamingFetch,
+} from '../server/utils/tlsFetch.ts';
+import {
   extractLiveProviderGroup,
   pickBestCleanSatelliteTrackIndex,
 } from '../src/components/player/hlsHealthWatchdog.ts';
@@ -282,4 +287,90 @@ describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
     const picked = pickBestCleanSatelliteTrackIndex(tracks, 0, failedUrls, failedGroups);
     expect(picked).toBe(2);
   });
+
+  it('routes plain HTTP and raw IPv4 IPTV origins through direct IPv4 sockets while keeping strict TLS APIs separate', () => {
+    expect(shouldUseDirectIpv4Http('90.163.85.113', 'http:')).toBe(true);
+    expect(shouldUseDirectIpv4Http('185.217.39.251', 'https:')).toBe(true);
+    expect(shouldUseDirectIpv4Http('1.sharkpro.ink', 'http:')).toBe(true);
+    expect(shouldUseDirectIpv4Http('octopustv.xyz', 'http:')).toBe(true);
+    expect(shouldUseDirectIpv4Http('api.themoviedb.org', 'https:')).toBe(false);
+    expect(shouldUseDirectIpv4Http('oauth2.googleapis.com', 'https:')).toBe(false);
+  });
+
+  it('sanitizes cross-origin redirect headers to prevent edge WAF 403 blocks on raw-IP IPTV nodes', () => {
+    const initialHeaders: Record<string, string> = {
+      'User-Agent': 'IPTVSmartersPlayer',
+      Host: '1.sharkpro.ink',
+      Origin: 'http://1.sharkpro.ink',
+      Referer: 'http://1.sharkpro.ink/',
+      Authorization: 'Bearer test-token',
+      Cookie: 'session=abc',
+      Accept: '*/*',
+    };
+
+    const crossToRawIp = sanitizeRedirectHeaders(
+      initialHeaders,
+      new URL('http://1.sharkpro.ink/live/u/p/743023.m3u8'),
+      new URL('http://185.217.39.251:8080/hls/token123/743023_1.ts'),
+    );
+    expect(crossToRawIp.Host).toBeUndefined();
+    expect(crossToRawIp.Origin).toBeUndefined();
+    expect(crossToRawIp.Authorization).toBeUndefined();
+    expect(crossToRawIp.Cookie).toBeUndefined();
+    expect(crossToRawIp.Referer).toBeUndefined();
+    expect(crossToRawIp['User-Agent']).toBe('IPTVSmartersPlayer');
+
+    const sameOrigin = sanitizeRedirectHeaders(
+      initialHeaders,
+      new URL('https://directo.atresplayer.com/master.m3u8'),
+      new URL('https://directo.atresplayer.com/1080p/index.m3u8'),
+    );
+    expect(sameOrigin.Referer).toBe('http://1.sharkpro.ink/');
+    expect(sameOrigin.Origin).toBe('http://1.sharkpro.ink');
+  });
+
+  it('enforces SSRF protection on 302 redirect hops in streamingFetch and sanitizes cross-domain redirects', async () => {
+    const httpMod = await import('node:http');
+    const portalServer = httpMod.createServer((_req, res) => {
+      res.writeHead(302, {
+        Location: 'http://127.0.0.1:65530/hls/token99/743023.m3u8',
+      });
+      res.end();
+    });
+    await new Promise<void>((resolve) => portalServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = portalServer.address();
+    const portalPort = typeof addr === 'object' && addr ? addr.port : 0;
+
+    try {
+      await expect(
+        streamingFetch(`http://127.0.0.1:${portalPort}/live/user/pass/743023.m3u8`, {
+          headers: { 'User-Agent': 'IPTVSmartersPlayer' },
+          timeoutMs: 1500,
+        }),
+      ).rejects.toThrow(/Forbidden private or local host/);
+    } finally {
+      await new Promise<void>((resolve) => portalServer.close(() => resolve()));
+    }
+
+    const crossDomain = sanitizeRedirectHeaders(
+      {
+        'User-Agent': 'IPTVSmartersPlayer',
+        Host: 'portal.vod4k.cc',
+        Origin: 'http://portal.vod4k.cc',
+        Referer: 'http://portal.vod4k.cc/',
+        Authorization: 'Bearer secret',
+        Cookie: 'sid=123',
+      },
+      new URL('http://portal.vod4k.cc/live/u/p/743023.m3u8'),
+      new URL('http://edge2.octopustv.xyz:8080/hls/token99/743023.m3u8'),
+    );
+    expect(crossDomain.Host).toBeUndefined();
+    expect(crossDomain.Origin).toBeUndefined();
+    expect(crossDomain.Authorization).toBeUndefined();
+    expect(crossDomain.Cookie).toBeUndefined();
+    expect(crossDomain.Referer).toBe('http://portal.vod4k.cc/');
+  });
 });
+
+
+

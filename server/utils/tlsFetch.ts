@@ -59,6 +59,14 @@ const tlsRelaxedAgent = new https.Agent({
   lookup: cachedDnsLookup as never,
 });
 
+const standardTlsAgent = new https.Agent({
+  rejectUnauthorized: true,
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 64,
+  lookup: cachedDnsLookup as never,
+});
+
 const plainHttpAgent = new http.Agent({
   keepAlive: true,
   keepAliveMsecs: 15_000,
@@ -99,10 +107,7 @@ const PROACTIVE_DIRECT_IPV4_PATTERNS = [
   /(\.|^)ultra-vip\.net$/i,
   /(\.|^)sult-vo\.(?:xyz|com)$/i,
   /(\.|^)24tv\.tn$/i,
-  /^43\.250\.127\.99$/i,
-  /^185\.217\.39\.251$/i,
-  /^103\.163\.132\.49$/i,
-  /^192\.142\.30\.82$/i,
+  /^\d{1,3}(?:\.\d{1,3}){3}$/,
   /(\.|^)footunder\.online$/i,
   /(\.|^)7odxv0l067ka\.net$/i,
   /(\.|^)futlivehd\.com$/i,
@@ -127,9 +132,10 @@ export function shouldRelaxStreamingTls(hostname: string): boolean {
   return STREAMING_TLS_RELAX_PATTERNS.some((rx) => rx.test(clean));
 }
 
-function shouldUseDirectIpv4Http(hostname: string): boolean {
+export function shouldUseDirectIpv4Http(hostname: string, protocol = 'https:'): boolean {
   const clean = hostname.toLowerCase().replace(/\.$/, '');
   if (STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(clean))) return false;
+  if (protocol === 'http:') return true;
   if (DIRECT_IPV4_HTTPS_HOSTS.has(clean)) return true;
   return PROACTIVE_DIRECT_IPV4_PATTERNS.some((rx) => rx.test(clean));
 }
@@ -327,6 +333,28 @@ export function createDecompressedWebStream(
   });
 }
 
+export function sanitizeRedirectHeaders(
+  headers: Record<string, string> | undefined,
+  prevUrl: URL,
+  nextUrl: URL
+): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  const isSameOrigin = prevUrl.origin === nextUrl.origin;
+  const isRawIpNext = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(nextUrl.hostname);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (!isSameOrigin && (lower === 'host' || lower === 'authorization' || lower === 'cookie' || lower === 'origin')) {
+      continue;
+    }
+    if (!isSameOrigin && lower === 'referer' && isRawIpNext) {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 function relaxedHttpsRequest(
   targetUrl: URL,
   options: {
@@ -419,7 +447,7 @@ function relaxedHttpsRequest(
         agent: isHttps
           ? options.rejectUnauthorized === false
             ? tlsRelaxedAgent
-            : undefined
+            : standardTlsAgent
           : plainHttpAgent,
         ...(isHttps && options.rejectUnauthorized === false ? { rejectUnauthorized: false } : {}),
       },
@@ -439,6 +467,7 @@ function relaxedHttpsRequest(
             .then((safeNextUrl) =>
               relaxedHttpsRequest(safeNextUrl, {
                 ...options,
+                headers: sanitizeRedirectHeaders(options.headers, targetUrl, safeNextUrl),
                 deadlineAt,
                 method: status === 303 ? 'GET' : options.method,
                 redirectCount: redirectCount + 1,
@@ -546,7 +575,7 @@ export async function streamingFetch(
   }
 
   // Fast path: skip undici fetch() completely for hosts known to stall undici HTTP/2 or IPv6
-  if (shouldUseDirectIpv4Http(parsed.hostname)) {
+  if (shouldUseDirectIpv4Http(parsed.hostname, parsed.protocol)) {
     return relaxedHttpsRequest(parsed, {
       method: init.method || 'GET',
       headers: normalizeHeaders(),
