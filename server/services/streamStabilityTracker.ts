@@ -80,6 +80,10 @@ export function normalizePromoTrapKey(rawKeyOrUrl: string): string {
   if (provMatch) {
     return `${decodeURIComponent(provMatch[1]).toLowerCase()}:${provMatch[2]}`;
   }
+  const belixMatch = raw.match(/\/api\/belix\/stream\/([a-zA-Z0-9_-]+)(?:\.m3u8)?/i);
+  if (belixMatch) {
+    return `belix:${belixMatch[1]}`;
+  }
   const simpleProv = raw.match(/^([a-z0-9-]+):([a-zA-Z0-9_-]{1,32})$/i);
   if (simpleProv) {
     return `${simpleProv[1].toLowerCase()}:${simpleProv[2]}`;

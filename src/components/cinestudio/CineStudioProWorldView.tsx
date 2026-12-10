@@ -28,6 +28,7 @@ import {
 import type { AppLanguage, CatalogMovie } from '../../types';
 import {
   CINE_STUDIO_VOICES,
+  type CineStudioAiAssistAction,
   type CineStudioColorGrade,
   type CineStudioPartBannerStyle,
   type CineStudioSubtitlePreset,
@@ -205,6 +206,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const seedMovie = useCineStudioStore((s) => s.seedMovie);
   const analyzing = useCineStudioStore((s) => s.analyzing);
   const copilotLoading = useCineStudioStore((s) => s.copilotLoading);
+  const aiAssistAction = useCineStudioStore((s) => s.aiAssistAction);
+  const aiCapabilities = useCineStudioStore((s) => s.aiCapabilities);
+  const lastAiResult = useCineStudioStore((s) => s.lastAiResult);
   const ttsLoadingSceneId = useCineStudioStore((s) => s.ttsLoadingSceneId);
   const hasUnrenderedChanges = useCineStudioStore((s) => s.hasUnrenderedChanges);
   const storeError = useCineStudioStore((s) => s.error);
@@ -214,6 +218,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const setSeedMovie = useCineStudioStore((s) => s.setSeedMovie);
   const loadProjects = useCineStudioStore((s) => s.loadProjects);
+  const loadAiCapabilities = useCineStudioStore((s) => s.loadAiCapabilities);
   const selectProject = useCineStudioStore((s) => s.selectProject);
   const selectScene = useCineStudioStore((s) => s.selectScene);
   const analyzeMovie = useCineStudioStore((s) => s.analyzeMovie);
@@ -227,6 +232,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const deleteScene = useCineStudioStore((s) => s.deleteScene);
   const regenerateSceneTts = useCineStudioStore((s) => s.regenerateSceneTts);
   const runCopilotEdit = useCineStudioStore((s) => s.runCopilotEdit);
+  const runAiAssist = useCineStudioStore((s) => s.runAiAssist);
   const startRender = useCineStudioStore((s) => s.startRender);
   const cancelRender = useCineStudioStore((s) => s.cancelRender);
   const deleteProject = useCineStudioStore((s) => s.deleteProject);
@@ -268,6 +274,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [copiedPartKey, setCopiedPartKey] = useState<string | null>(null);
   const [driveUploadingKey, setDriveUploadingKey] = useState<string | null>(null);
   const [copilotInput, setCopilotInput] = useState('');
+  const [showAiCapabilities, setShowAiCapabilities] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [tiktokDesktopHelperPart, setTiktokDesktopHelperPart] = useState<{
     partNumber: number;
@@ -278,7 +285,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   useEffect(() => {
     void loadProjects();
-  }, [loadProjects]);
+    void loadAiCapabilities();
+  }, [loadProjects, loadAiCapabilities]);
 
   // Automatically jump to Step 2 ('parts') when an active project is loaded and ready
   const prevProjectIdRef = useRef<string | null>(null);
@@ -1810,6 +1818,121 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <span>{copilotLoading ? 'Aplicando...' : 'Aplicar con IA'}</span>
               </button>
             </form>
+
+            {/* OLLAMA (qwen2.5:1.5b) STUDIO CREATIVE ACTIONS & TRANSPARENCY */}
+            <div className="pt-2.5 border-t border-white/[0.07] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-white">
+                    Motor Creativo: {activeProject.aiEngineMeta?.engine || aiCapabilities?.model || 'qwen2.5:1.5b'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
+                      activeProject.aiEngineMeta?.usedOllama
+                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                        : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                    }`}
+                  >
+                    {activeProject.aiEngineMeta?.usedOllama
+                      ? `Ollama activo${typeof activeProject.aiEngineMeta.durationMs === 'number' ? ` · ${activeProject.aiEngineMeta.durationMs}ms` : ''}`
+                      : `Fallback determinista${activeProject.aiEngineMeta?.fallbackReason ? ` (${activeProject.aiEngineMeta.fallbackReason})` : ''}`}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAiCapabilities((v) => !v)}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-semibold text-zinc-300 cursor-pointer"
+                >
+                  {showAiCapabilities ? 'Ocultar matriz IA / Fallback' : 'Ver qué usa qwen2.5:1.5b vs Fallback'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { action: 'generate_script', label: 'Guión Escena IA' },
+                    { action: 'synopsis', label: 'Sinopsis Anti-Spoiler' },
+                    { action: 'scene_ideas', label: 'Ideas de Escenas' },
+                    { action: 'shot_prompts', label: 'Prompts Plano/Luz' },
+                    { action: 'polish_dialogue', label: 'Pulir Diálogo' },
+                    { action: 'titles_tags', label: 'Títulos y Tags' },
+                    { action: 'structure_sequences', label: 'Estructurar Secuencias' },
+                  ] as Array<{ action: CineStudioAiAssistAction; label: string }>
+                ).map((tool) => {
+                  const busy = aiAssistAction === tool.action;
+                  return (
+                    <button
+                      key={tool.action}
+                      type="button"
+                      disabled={Boolean(aiAssistAction) || copilotLoading}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        void runAiAssist(tool.action, {
+                          sceneId: selectedScene?.id,
+                        }).then((res) => {
+                          if (res) notify(res.summary);
+                        });
+                      }}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-[#07080D] hover:bg-[#9146FF]/20 border border-white/[0.1] hover:border-[#9146FF]/50 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors"
+                    >
+                      {busy && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>{tool.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(activeProject.synopsis || (activeProject.sceneIdeas && activeProject.sceneIdeas.length > 0) || lastAiResult?.items) && (
+                <div className="p-2.5 rounded-xl bg-[#07080D] border border-white/[0.07] space-y-1.5 text-xs">
+                  {activeProject.synopsis && (
+                    <p className="text-zinc-200">
+                      <span className="font-semibold text-[#A78BFA]">Sinopsis: </span>
+                      {activeProject.synopsis}
+                    </p>
+                  )}
+                  {(lastAiResult?.items || activeProject.sceneIdeas) && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {(lastAiResult?.items || activeProject.sceneIdeas || []).slice(0, 5).map((item) => (
+                        <span
+                          key={item}
+                          className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] text-[11px] text-zinc-300"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {showAiCapabilities && aiCapabilities && (
+                <div className="p-3 rounded-xl bg-[#07080D] border border-white/[0.09] space-y-2 text-xs">
+                  <div className="font-mono text-[11px] text-zinc-400">
+                    Modelo: {aiCapabilities.model} · keep_alive={String(aiCapabilities.keepAlive)} · num_ctx={aiCapabilities.numCtx} · timeout={aiCapabilities.timeoutMs}ms · {aiCapabilities.healthy ? 'Conectado' : 'Modo Fallback activo'}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <div className="font-bold text-[#A78BFA]">Ejecutado por {aiCapabilities.model}:</div>
+                      {aiCapabilities.ollamaFunctions.map((fn) => (
+                        <div key={fn.action} className="text-[11px] text-zinc-300">
+                          <span className="font-semibold text-white">{fn.label}:</span> {fn.description}{' '}
+                          <span className="text-amber-300/90">(Fallback: {fn.fallbackBehavior})</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-bold text-emerald-300">Determinista / Aislado de CPU IA:</div>
+                      {aiCapabilities.deterministicFunctions.map((det) => (
+                        <div key={det.feature} className="text-[11px] text-zinc-300">
+                          <span className="font-semibold text-white">{det.feature}:</span> {det.description}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -2271,6 +2394,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         placeholder="Subtítulo o frase de voz guiada..."
                         className="w-full p-2 rounded-lg bg-[#0B0C13] border border-white/[0.1] text-xs text-white"
                       />
+
+                      {sc.shotPrompt && (
+                        <div className="p-2 rounded-lg bg-[#0B0C13] border border-white/[0.07] space-y-0.5 text-[11px] text-zinc-300">
+                          <span className="font-mono text-[10px] text-[#A78BFA] uppercase">
+                            Plano / Cámara / Luz:
+                          </span>
+                          <p className="leading-snug line-clamp-2">{sc.shotPrompt}</p>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5 pt-1">
@@ -2282,6 +2414,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         className="flex-1 min-h-[40px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer"
                       >
                         Cambiar Toma
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(aiAssistAction)}
+                        onClick={() => {
+                          triggerHaptic('light');
+                          void runAiAssist('shot_prompts', { sceneId: sc.id }).then((res) => {
+                            if (res) notify(res.summary);
+                          });
+                        }}
+                        title="Generar prompt de plano, cámara e iluminación con Ollama"
+                        className="min-h-[40px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-[#9146FF]/20 border border-white/[0.1] text-xs font-semibold text-[#C4B5FD] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Plano IA</span>
                       </button>
 
                       {isInterleaved && sc.narrationAudioUrl && (

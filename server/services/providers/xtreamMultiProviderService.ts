@@ -3344,6 +3344,10 @@ export function isProviderViewerActive(providerId: string): boolean {
   return provider ? hasActiveDvbSessionForProviderHost(provider.baseUrl) : false;
 }
 
+export function wasProviderSkippedActiveViewer(streamKey: string): boolean {
+  return Boolean(probeSkippedActiveViewerSet.get(String(streamKey || '').trim()));
+}
+
 function isCodecProbeMseIncompatible(probe: ProbedStreamCodecInfo): boolean {
   const isInterlaced = /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(probe.fieldOrder || '');
   const isNonStandardPixFmt = Boolean(probe.pixFmt && !/^yuvj?420p$/i.test(probe.pixFmt));

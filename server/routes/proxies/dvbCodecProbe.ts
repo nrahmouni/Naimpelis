@@ -416,7 +416,7 @@ export function buildDvbLiveFfmpegArgs(options: {
   const isInterlaced = Boolean(
     probe && /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(probe.fieldOrder)
   );
-  const isHighFps = Boolean(probe && probe.fps > 31);
+  const isHighFps = Boolean(probe && probe.fps > 60);
 
   const probeMissingAudioParams = Boolean(
     probe &&
@@ -428,12 +428,13 @@ export function buildDvbLiveFfmpegArgs(options: {
     disableAudio || (probe && !probe.hasAudio) || probeMissingAudioParams
   );
 
-  // Samsung Tizen hardware H.264 decoder often outputs black video + audio on DVB-T
+  // Samsung Tizen hardware H.264 decoder often outputs black video + audio on raw DVB-T
   // Atresmedia streams (Antena 3 / laSexta: High@L4.1, has_b_frames>=2, 50fps/avg_fps=0/0).
-  // Keep fast -c:v copy for clean Main@L4.0 25fps streams (e.g. Telecinco), while normalizing
-  // High@L4.1+ / 50fps / zero-avg-fps DVB feeds to Tizen-universal Main@L4.0 25fps (-bf 0).
+  // Keep fast -c:v copy for clean Main@L4.0 streams and Xtream progressive feeds, while normalizing
+  // High@L4.1+ / zero-avg-fps over-the-air DVB feeds to Tizen-universal Main@L4.0 25fps (-bf 0).
   const isTizenSensitiveDvbVideo = Boolean(
-    probe &&
+    !isXtreamLive &&
+      probe &&
       ((probe.videoLevel ?? 0) > 40 ||
         Boolean(probe.hasZeroAvgFrameRate) ||
         (/high/i.test(probe.videoProfile || '') && (probe.hasBFrames ?? 0) > 0))
@@ -456,8 +457,8 @@ export function buildDvbLiveFfmpegArgs(options: {
       probe?.hasAudio &&
       probe.audioCodec === 'aac' &&
       Boolean(probe.audioProfile && /^(?:lc)$/i.test(probe.audioProfile)) &&
-      (probe.audioSampleRate ?? 0) >= 44100 &&
-      probe.audioChannels === 2
+      (probe.audioSampleRate === undefined || probe.audioSampleRate >= 44100) &&
+      (probe.audioChannels === undefined || probe.audioChannels === 2)
   );
 
   const ffArgs: string[] = ['-hide_banner', '-loglevel', 'error'];

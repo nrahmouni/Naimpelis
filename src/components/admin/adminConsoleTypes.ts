@@ -55,7 +55,7 @@ export interface LogFilesStatsItem {
 export interface OllamaCapabilityItem {
   id: string;
   feature: string;
-  scope: 'movies' | 'series' | 'channels' | 'sports' | 'catalog' | 'assistant' | 'admin';
+  scope: 'movies' | 'series' | 'channels' | 'sports' | 'catalog' | 'assistant' | 'cinestudio' | 'admin';
   endpoint: string;
   engine: string;
   purpose: string;

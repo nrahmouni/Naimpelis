@@ -5,7 +5,10 @@ import {
   isProviderViewerActive,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
+  wasProviderSkippedActiveViewer,
 } from './providers/xtreamMultiProviderService.ts';
+
+export { isProviderViewerActive, wasProviderSkippedActiveViewer };
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import { classifyStreamErrorReason } from '../routes/proxies/proxyUtils.ts';
 import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
@@ -133,6 +136,32 @@ export function normalizeTrackUrl(sourceUrl: string): string {
     .replace(/[?&]profile=(hd|fast)\b/gi, '');
 }
 
+export function isSharedCdnOrMultiTenantHost(hostname: string): boolean {
+  const h = String(hostname || '').toLowerCase();
+  return (
+    h.endsWith('.easybroadcast.io') ||
+    h === 'easybroadcast.io' ||
+    h.endsWith('.jmp2.uk') ||
+    h === 'jmp2.uk' ||
+    h.endsWith('.amagi.tv') ||
+    h === 'amagi.tv' ||
+    h.endsWith('.gestec-video.com') ||
+    h === 'gestec-video.com' ||
+    h.endsWith('.akamaized.net') ||
+    h.endsWith('.akamaihd.net') ||
+    h.endsWith('.cloudfront.net') ||
+    h.endsWith('.fastly.net') ||
+    h.endsWith('rtve.es') ||
+    h.endsWith('3catdirectes.cat') ||
+    h.endsWith('eitb.eus') ||
+    h.endsWith('cdnmedia.tv') ||
+    h.endsWith('tv5monde.com') ||
+    h.endsWith('xurvani.cfd') ||
+    h.endsWith('emisoras.tv') ||
+    h.endsWith('tuyapro.es')
+  );
+}
+
 export function unwrapProxyTargetUrl(sourceUrl: string): string {
   const clean = normalizeTrackUrl(sourceUrl);
   if (clean.startsWith('/api/hls-proxy') || clean.startsWith('/api/dvb-live')) {
@@ -194,6 +223,17 @@ export async function probeChannelTrack(
   }
 
   if (cleanUrl.startsWith('/api/belix/stream/')) {
+    const belixId = cleanUrl.replace(/^\/api\/belix\/stream\//i, '').replace(/\.m3u8$/i, '').trim();
+    if (isPromoTrapStream(`belix:${belixId}`) || isPromoTrapStream(cleanUrl)) {
+      return {
+        status: 'down',
+        statusCode: 410,
+        failureReason: 'promo_trap_1001',
+        latencyMs: 0,
+        checkedAt: now,
+        failCount: prevFails + 1,
+      };
+    }
     const belixReady = options?.belixConnected ?? isAnyBelixConnected();
     return belixReady
       ? { status: 'up', latencyMs: 650, checkedAt: now, failCount: 0 }
@@ -417,7 +457,15 @@ export async function probeChannelTrack(
     const provMatch = cleanUrl.match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
     if (provMatch) {
       const targetProviderId = decodeURIComponent(provMatch[1]);
-      if (!options?.fetchImpl && isProviderViewerActive(targetProviderId)) {
+      const targetStreamId = decodeURIComponent(provMatch[2]);
+      const streamKey = `${targetProviderId}:${targetStreamId}`;
+      if (
+        !options?.fetchImpl &&
+        (isProviderViewerActive(targetProviderId) ||
+          wasProviderSkippedActiveViewer(streamKey) ||
+          isProviderCircuitOpen(targetProviderId) ||
+          isProviderCircuitOpen(`${targetProviderId}:live`))
+      ) {
         return options?.previous
           ? { ...options.previous, checkedAt: now }
           : { status: 'unknown', checkedAt: now, failCount: prevFails };
@@ -425,7 +473,7 @@ export async function probeChannelTrack(
       const t0 = Date.now();
       const probeBudget = options?.timeoutMs ?? 3600;
       const manifest = await Promise.race([
-        resolveProviderLiveManifest(targetProviderId, decodeURIComponent(provMatch[2]), '', {
+        resolveProviderLiveManifest(targetProviderId, targetStreamId, '', {
           allowDvbTranscode: false,
           maxBudgetMs: probeBudget,
         }),
@@ -443,6 +491,16 @@ export async function probeChannelTrack(
           };
         }
         return verifyProviderManifestPlayable(manifest, t0, 2800);
+      }
+      const wasSkippedOrProtected =
+        wasProviderSkippedActiveViewer(streamKey) ||
+        isProviderViewerActive(targetProviderId) ||
+        isProviderCircuitOpen(targetProviderId) ||
+        isProviderCircuitOpen(`${targetProviderId}:live`);
+      if (wasSkippedOrProtected) {
+        return options?.previous
+          ? { ...options.previous, checkedAt: now }
+          : { status: 'unknown', latencyMs: options?.previous?.latencyMs, checkedAt: now, failCount: prevFails };
       }
       return {
         status: 'down',
@@ -474,6 +532,18 @@ export async function probeChannelTrack(
     if (!streamId) {
       return { status: 'unknown', checkedAt: now, failCount: prevFails };
     }
+    const streamKey = `${providerId}:${streamId}`;
+    if (
+      !options?.fetchImpl &&
+      (isProviderViewerActive(providerId) ||
+        wasProviderSkippedActiveViewer(streamKey) ||
+        isProviderCircuitOpen(providerId) ||
+        isProviderCircuitOpen(`${providerId}:live`))
+    ) {
+      return options?.previous
+        ? { ...options.previous, checkedAt: now }
+        : { status: 'unknown', checkedAt: now, failCount: prevFails };
+    }
     const t0 = Date.now();
     const probeBudget = options?.timeoutMs ?? 3400;
     const manifest = await Promise.race([
@@ -495,6 +565,16 @@ export async function probeChannelTrack(
         };
       }
       return verifyProviderManifestPlayable(manifest, t0, 2800);
+    }
+    const wasSkippedOrProtected =
+      wasProviderSkippedActiveViewer(streamKey) ||
+      isProviderViewerActive(providerId) ||
+      isProviderCircuitOpen(providerId) ||
+      isProviderCircuitOpen(`${providerId}:live`);
+    if (wasSkippedOrProtected) {
+      return options?.previous
+        ? { ...options.previous, checkedAt: now }
+        : { status: 'unknown', latencyMs: options?.previous?.latencyMs, checkedAt: now, failCount: prevFails };
     }
     return {
       status: 'down',
@@ -563,17 +643,27 @@ export async function probeChannelTrack(
   let probeHostBucket = '';
   if (!options?.fetchImpl) {
     try {
-      probeHostBucket = `probe:${new URL(cleanUrl).hostname.toLowerCase()}`;
+      const parsedUrl = new URL(cleanUrl);
+      const host = parsedUrl.hostname.toLowerCase();
+      if (isSharedCdnOrMultiTenantHost(host)) {
+        // Multi-tenant CDNs host hundreds of distinct independent streams.
+        // Scope bucket to mount/subpath so 1 bad stream never trips 50 unrelated healthy channels.
+        const mount = parsedUrl.pathname.split('/')[1] || 'root';
+        probeHostBucket = `probe:${host}:${mount}`;
+      } else {
+        probeHostBucket = `probe:${host}`;
+      }
     } catch {
       probeHostBucket = '';
     }
     if (probeHostBucket && isProviderCircuitOpen(probeHostBucket)) {
       return {
-        status: 'down',
+        status: options?.previous?.status ?? 'down',
         statusCode: 503,
+        failureReason: 'circuit_cooldown',
         latencyMs: 0,
         checkedAt: now,
-        failCount: prevFails + 1,
+        failCount: prevFails,
       };
     }
   }

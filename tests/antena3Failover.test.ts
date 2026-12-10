@@ -168,6 +168,22 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       )
     ).toBe(true);
 
+    monitor.setTrackHealth('http://90.163.85.113:8093/stream/20/index.m3u8', {
+      status: 'down',
+      statusCode: 502,
+      latencyMs: 0,
+      failCount: 3,
+      checkedAt: Date.now(),
+    });
+    const [belixFallbackPrioritized] = monitor.prioritizeChannels([a3]);
+    expect(belixFallbackPrioritized.channels[0]?.sourceUrl).toBe('/api/belix/stream/743056.m3u8');
+
+    monitor.setTrackHealth('http://90.163.85.113:8093/stream/20/index.m3u8', {
+      status: 'up',
+      latencyMs: 180,
+      failCount: 0,
+      checkedAt: Date.now(),
+    });
     monitor.setTrackHealth('/api/belix/stream/743056.m3u8', {
       status: 'down',
       statusCode: 502,
@@ -183,23 +199,6 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       checkedAt: Date.now(),
     });
     monitor.setTrackHealth('/api/belix/stream/531071.m3u8', {
-      status: 'down',
-      statusCode: 502,
-      latencyMs: 0,
-      failCount: 3,
-      checkedAt: Date.now(),
-    });
-    const [belixFallbackPrioritized] = monitor.prioritizeChannels([a3]);
-    expect(belixFallbackPrioritized.channels[0]?.sourceUrl).toBe('/api/belix/stream/743056.m3u8');
-
-    monitor.setTrackHealth('/api/belix/stream/743056.m3u8', {
-      status: 'down',
-      statusCode: 502,
-      latencyMs: 0,
-      failCount: 3,
-      checkedAt: Date.now(),
-    });
-    monitor.setTrackHealth('/api/belix/stream/743023.m3u8', {
       status: 'down',
       statusCode: 502,
       latencyMs: 0,

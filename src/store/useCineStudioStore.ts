@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import type { CatalogMovie } from '../types';
 import type {
   AnalyzeCineStudioInput,
+  CineStudioAiAssistAction,
+  CineStudioAiAssistResult,
+  CineStudioAiCapabilityManifest,
   CineStudioProject,
   CineStudioSceneClip,
 } from '../../shared/cineStudioTypes';
@@ -13,6 +16,9 @@ interface CineStudioState {
   seedMovie: CatalogMovie | null;
   analyzing: boolean;
   copilotLoading: boolean;
+  aiAssistAction: CineStudioAiAssistAction | null;
+  aiCapabilities: CineStudioAiCapabilityManifest | null;
+  lastAiResult: Omit<CineStudioAiAssistResult, 'project'> | null;
   ttsLoadingSceneId: string | null;
   savingPatch: boolean;
   hasUnrenderedChanges: boolean;
@@ -40,6 +46,11 @@ interface CineStudioState {
     payload: { narrationText?: string; subtitleText?: string; voiceId?: string; voiceRate?: number }
   ) => Promise<boolean>;
   runCopilotEdit: (instruction: string) => Promise<string | null>;
+  loadAiCapabilities: () => Promise<void>;
+  runAiAssist: (
+    action: CineStudioAiAssistAction,
+    opts?: { sceneId?: string; instruction?: string }
+  ) => Promise<CineStudioAiAssistResult | null>;
   startRender: () => Promise<void>;
   cancelRender: () => Promise<void>;
   deleteProject: (projectId: string) => Promise<boolean>;
@@ -172,6 +183,9 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     seedMovie: null,
     analyzing: false,
     copilotLoading: false,
+    aiAssistAction: null,
+    aiCapabilities: null,
+    lastAiResult: null,
     ttsLoadingSceneId: null,
     savingPatch: false,
     hasUnrenderedChanges: false,
@@ -183,6 +197,19 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     setSeedMovie: (movie) => set({ seedMovie: movie }),
     setError: (err) => set({ error: err }),
     selectScene: (sceneId) => set({ selectedSceneId: sceneId }),
+
+    loadAiCapabilities: async () => {
+      try {
+        const res = await fetch('/api/cinestudio/ai/capabilities');
+        if (!res.ok) return;
+        const json = (await res.json()) as { capabilities?: CineStudioAiCapabilityManifest };
+        if (json.capabilities) {
+          set({ aiCapabilities: json.capabilities });
+        }
+      } catch {
+        // ignore capabilities fetch failures
+      }
+    },
 
     loadProjects: async () => {
       try {
@@ -491,6 +518,66 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         return json.summary || null;
       } catch (err) {
         set({ copilotLoading: false, error: (err as Error)?.message || 'Error en Copiloto IA' });
+        return null;
+      }
+    },
+
+    runAiAssist: async (action, opts) => {
+      const proj = get().activeProject;
+      if (!proj) return null;
+      set((state) => ({
+        aiAssistAction: action,
+        error: null,
+        historyPast: [...state.historyPast.slice(-24), proj],
+        historyFuture: [],
+      }));
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/ai-assist`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action,
+              ...(opts?.sceneId ? { sceneId: opts.sceneId } : {}),
+              ...(opts?.instruction ? { instruction: opts.instruction } : {}),
+            }),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as Partial<CineStudioAiAssistResult> & {
+          error?: string;
+        };
+        if (!res.ok || !json.project) {
+          set({
+            aiAssistAction: null,
+            error: json.error || 'No se pudo ejecutar la asistencia IA',
+          });
+          return null;
+        }
+        applyProjectState(json.project);
+        const metaResult: Omit<CineStudioAiAssistResult, 'project'> = {
+          action: json.action || action,
+          usedOllama: Boolean(json.usedOllama),
+          fallbackUsed: Boolean(json.fallbackUsed),
+          fallbackReason: json.fallbackReason,
+          model: json.model || 'qwen2.5:1.5b',
+          durationMs: typeof json.durationMs === 'number' ? json.durationMs : 0,
+          summary: json.summary || 'Asistencia IA aplicada',
+          generatedText: json.generatedText,
+          items: json.items,
+        };
+        set({
+          aiAssistAction: null,
+          lastAiResult: metaResult,
+          copilotSummary: metaResult.summary,
+          hasUnrenderedChanges: get().hasUnrenderedChanges || proj.status === 'completed',
+        });
+        return { ...metaResult, project: json.project };
+      } catch (err) {
+        set({
+          aiAssistAction: null,
+          error: (err as Error)?.message || 'Error ejecutando asistencia IA en CineStudio',
+        });
         return null;
       }
     },

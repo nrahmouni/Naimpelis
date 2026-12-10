@@ -29,6 +29,7 @@ import {
   probeMediaViaFfmpeg,
 } from '../routes/proxies/proxyUtils.ts';
 import type {
+  CineStudioAiEngineMeta,
   CineStudioAspectRatio,
   CineStudioColorGrade,
   CineStudioMusicMood,
@@ -43,6 +44,11 @@ import type {
   CineStudioVoiceProvider,
   CineStudioWordTimestamp,
 } from '../../shared/cineStudioTypes.ts';
+import {
+  buildDeterministicShotPrompt,
+  enhanceCineStudioPlanWithOllama,
+  interpretCineStudioCopilotWithOllama,
+} from './cineStudioOllamaService.ts';
 import {
   fetchBinarySafe,
   getLocalOrigin,
@@ -1184,6 +1190,8 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
   preferLang: string;
   viralFactoryMode?: boolean;
   viralAudioMode?: CineStudioViralAudioMode;
+  aspectRatio?: CineStudioAspectRatio;
+  colorGrade?: CineStudioColorGrade;
   candidates: CineStudioSceneCandidate[];
   dialogueCues: ParsedSubtitleLine[];
   signal?: AbortSignal;
@@ -1197,9 +1205,16 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     subtitleText: string;
     sceneSummary: string;
     keepOriginalDialogue: boolean;
+    shotPrompt?: string;
+    cameraCue?: string;
+    lightingNote?: string;
+    tags?: string[];
   }>;
   socialCopy: { hookTitle: string; description: string; hashtags: string[] };
   partSocialCopy: CineStudioPartSocialCopy[];
+  synopsis?: string;
+  sceneIdeas?: string[];
+  aiEngineMeta?: CineStudioAiEngineMeta;
 }> {
   const scenesPerPart = opts.viralFactoryMode
     ? 3
@@ -1399,12 +1414,46 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     };
   };
 
+  const buildFallbackWithOllama = async () => {
+    const det = buildDeterministicPlan();
+    if (opts.signal?.aborted || pool.length === 0) {
+      return det;
+    }
+    const enhanced = await enhanceCineStudioPlanWithOllama({
+      title: opts.title,
+      origTitle: opts.origTitle,
+      year: opts.year,
+      tmdbOverview: opts.tmdbOverview,
+      tmdbTagline: opts.tmdbTagline,
+      genres: opts.genres,
+      partCount: opts.partCount,
+      narrativeStyle: opts.narrativeStyle,
+      spoilerFree: opts.spoilerFree,
+      preferLang: opts.preferLang,
+      viralAudioMode: effectiveAudioMode,
+      aspectRatio: opts.aspectRatio,
+      colorGrade: opts.colorGrade,
+      actCount: det.acts.length,
+      deterministicActs: det.acts,
+      deterministicSocialCopy: det.socialCopy,
+    });
+    return {
+      usedVision: false,
+      acts: enhanced.acts,
+      socialCopy: enhanced.socialCopy,
+      partSocialCopy: buildPartSocialCopyList(enhanced.acts, enhanced.socialCopy.hashtags),
+      synopsis: enhanced.synopsis,
+      sceneIdeas: enhanced.sceneIdeas,
+      aiEngineMeta: enhanced.aiEngineMeta,
+    };
+  };
+
   if (opts.signal?.aborted || pool.length === 0) {
     return buildDeterministicPlan();
   }
   const ai = createGeminiClientSafe();
   if (!ai) {
-    return buildDeterministicPlan();
+    return buildFallbackWithOllama();
   }
 
   try {
@@ -1570,21 +1619,53 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     }
 
     const hashtags = (Array.isArray(parsed.hashtags) ? parsed.hashtags : ['#TikTokCine', '#ClipsDePeliculas']).slice(0, 6);
+    const geminiActs = normalizedActs.map((act, idx) => {
+      const shot = buildDeterministicShotPrompt(
+        {
+          actTitle: act.actTitle,
+          focalPanRatio: 0.5,
+          audioPeakScore: idx % 3 === 1 ? 0.78 : 0.55,
+          keepOriginalDialogue: act.keepOriginalDialogue,
+          partIndex: act.partIndex,
+        },
+        {
+          title: opts.title,
+          colorGrade: opts.colorGrade || 'topaz_4k_crisp',
+          aspectRatio: opts.aspectRatio || '9:16',
+          spoilerFree: opts.spoilerFree,
+        }
+      );
+      return {
+        ...act,
+        shotPrompt: shot.shotPrompt,
+        cameraCue: shot.cameraCue,
+        lightingNote: shot.lightingNote,
+        tags: shot.tags,
+      };
+    });
     return {
       usedVision: visualSubset.some((v) => Boolean(v.thumbnailDataUrl)),
-      acts: normalizedActs,
+      acts: geminiActs,
       socialCopy: {
         hookTitle: String(parsed.hookTitle || `${opts.title} · Serie Viral en ${opts.partCount} Partes`).slice(0, 100),
         description: String(parsed.description || `Clips virales de ${opts.title}`).slice(0, 400),
         hashtags,
       },
-      partSocialCopy: buildPartSocialCopyList(normalizedActs, hashtags),
+      partSocialCopy: buildPartSocialCopyList(geminiActs, hashtags),
+      aiEngineMeta: {
+        engine: 'gemini',
+        model: 'gemini-4-hydrogen',
+        usedOllama: false,
+        fallbackUsed: false,
+        lastAction: 'analyze_plan',
+        updatedAt: Date.now(),
+      },
     };
   } catch (err) {
     if (!markGeminiKeyUnavailableIfAuthError(err, 'cinestudio_vision')) {
       logger.info({ reason: (err as Error)?.message?.slice(0, 160) }, 'cinestudio_vision_fallback_local');
     }
-    return buildDeterministicPlan();
+    return buildFallbackWithOllama();
   }
 }
 
@@ -3134,6 +3215,7 @@ export async function applyAiCopilotEditToProject(opts: {
   }
 
   const ai = next.scenes.length > 0 ? createGeminiClientSafe() : null;
+  let usedGeminiCopilot = false;
   if (ai) {
     try {
       const resp = await ai.models.generateContent({
@@ -3183,10 +3265,58 @@ export async function applyAiCopilotEditToProject(opts: {
         });
       }
       if (parsed.summary) changes.push(parsed.summary);
+      usedGeminiCopilot = true;
+      next.aiEngineMeta = {
+        engine: 'gemini',
+        model: 'gemini-4-hydrogen',
+        usedOllama: false,
+        fallbackUsed: false,
+        lastAction: 'copilot',
+        updatedAt: Date.now(),
+      };
     } catch (err) {
       markGeminiKeyUnavailableIfAuthError(err, 'cinestudio_copilot');
-      // keep deterministic edits
     }
+  }
+
+  if (!usedGeminiCopilot && next.scenes.length > 0) {
+    const ollamaCopilot = await interpretCineStudioCopilotWithOllama({
+      project: next,
+      instruction: instr,
+      deterministicChanges: changes,
+    });
+    if (ollamaCopilot.usedOllama) {
+      next.scenes = next.scenes.map((sc) => {
+        const edit = ollamaCopilot.sceneTextEdits.get(sc.id);
+        if (!edit) return sc;
+        return {
+          ...sc,
+          ...(edit.narrationText && next.narrationEnabled ? { narrationText: edit.narrationText } : {}),
+          ...(edit.subtitleText ? { subtitleText: edit.subtitleText } : {}),
+          ...(edit.shotPrompt ? { shotPrompt: edit.shotPrompt } : {}),
+        };
+      });
+      if (ollamaCopilot.socialHook && next.outputs.socialCopy) {
+        next.outputs.socialCopy.tiktokHook = ollamaCopilot.socialHook;
+        next.outputs.socialCopy.youtubeTitle = ollamaCopilot.socialHook;
+      }
+      if (ollamaCopilot.socialTags && next.outputs.socialCopy) {
+        next.outputs.socialCopy.hashtags = ollamaCopilot.socialTags;
+      }
+      if (ollamaCopilot.summaryNote) {
+        changes.push(ollamaCopilot.summaryNote);
+      }
+    }
+    next.aiEngineMeta = {
+      engine: ollamaCopilot.usedOllama ? 'qwen2.5:1.5b' : 'deterministic_fallback',
+      model: 'qwen2.5:1.5b',
+      usedOllama: ollamaCopilot.usedOllama,
+      fallbackUsed: !ollamaCopilot.usedOllama,
+      ...(ollamaCopilot.fallbackReason ? { fallbackReason: ollamaCopilot.fallbackReason } : {}),
+      lastAction: 'copilot',
+      durationMs: ollamaCopilot.durationMs,
+      updatedAt: Date.now(),
+    };
   }
 
   next.updatedAt = Date.now();

@@ -13,6 +13,12 @@ import {
   getActiveDvbSessionPath,
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
+import {
+  isPromoTrapStream,
+  quarantinePromoTrapStream,
+} from '../streamStabilityTracker.ts';
+
+const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|\/1001\/|\/1001\.ts\b)/i;
 
 export interface BelixSessionCredentials {
   origin: string;
@@ -165,6 +171,8 @@ export async function resolveBelixManifestForSession(
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return null;
+  const belixKey = `belix:${cleanId}`;
+  if (isPromoTrapStream(belixKey)) return null;
 
   const u = encodeURIComponent(session.username);
   const p = encodeURIComponent(session.password);
@@ -187,6 +195,14 @@ export async function resolveBelixManifestForSession(
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
   const loaded = await fetchBelixPlaylistText(targetUrl, referer, 4200, false).catch(() => null);
   if (loaded) {
+    if (PROMO_TRAP_MANIFEST_RE.test(`${loaded.baseUrl}\n${loaded.text}`)) {
+      quarantinePromoTrapStream(belixKey, 'manifest_1001_promo_trap', {
+        providerId: 'belix',
+        streamId: cleanId,
+        sourceUrl: `/api/belix/stream/${encodeURIComponent(cleanId)}.m3u8`,
+      });
+      return null;
+    }
     return rewritePlaylistWithOpaqueTokens(loaded.text, loaded.baseUrl, referer, originPrefix);
   }
 
@@ -209,6 +225,9 @@ export async function resolveBelixSubPlaylist(
   if (!entry) return null;
   const loaded = await fetchBelixPlaylistText(entry.rawUrl, entry.referer).catch(() => null);
   if (!loaded) return null;
+  if (PROMO_TRAP_MANIFEST_RE.test(`${loaded.baseUrl}\n${loaded.text}`)) {
+    return null;
+  }
   return rewritePlaylistWithOpaqueTokens(loaded.text, loaded.baseUrl, entry.referer, originPrefix);
 }
 

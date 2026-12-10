@@ -4,6 +4,8 @@ import os from 'os';
 import path from 'path';
 import type {
   AnalyzeCineStudioInput,
+  CineStudioAiAssistAction,
+  CineStudioAiAssistResult,
   CineStudioAntiCopyrightConfig,
   CineStudioAspectRatio,
   CineStudioColorGrade,
@@ -21,6 +23,13 @@ import type {
   CineStudioViralTemplate,
   CineStudioVoiceProvider,
 } from '../../shared/cineStudioTypes.ts';
+import {
+  buildDeterministicSceneIdeas,
+  buildDeterministicShotPrompt,
+  buildDeterministicSynopsis,
+  runCineStudioAiToolAction,
+} from './cineStudioOllamaService.ts';
+import { ollamaService } from './ollamaService.ts';
 import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
@@ -905,7 +914,9 @@ async function executeAnalyzePipeline(
     project.progressPct = 66;
     project.statusMessage =
       !getSanitizedGeminiApiKey() || isGeminiKeyCircuitOpen()
-        ? 'Construyendo guión cronológico con análisis local y sinopsis...'
+        ? ollamaService.isConfigured()
+          ? 'Construyendo guión cronológico y planos con Ollama (qwen2.5:1.5b)...'
+          : 'Construyendo guión cronológico con análisis local y sinopsis...'
         : 'Construyendo guión cronológico con Gemini Vision...';
     await persistProjectToDisk(project);
     broadcastProjectUpdate(project);
@@ -926,6 +937,8 @@ async function executeAnalyzePipeline(
       dialogueCues,
       viralFactoryMode: project.viralFactoryMode,
       viralAudioMode: project.viralAudioMode,
+      aspectRatio: project.aspectRatio,
+      colorGrade: project.colorGrade,
     });
 
     const candMap = new Map(candidates.map((c) => [c.id, c]));
@@ -963,6 +976,16 @@ async function executeAnalyzePipeline(
       const narDelay =
         keepOrig || effectiveAudioMode !== 'interleaved_hybrid' ? 0 : leadInSec;
       const subText = act.subtitleText || act.narrationText;
+      const fallbackShot = buildDeterministicShotPrompt(
+        {
+          actTitle: act.actTitle,
+          focalPanRatio: matched.focalPanRatio ?? 0.5,
+          audioPeakScore: matched.audioPeakScore ?? 0.5,
+          keepOriginalDialogue: keepOrig,
+          partIndex: act.partIndex,
+        },
+        project
+      );
       return {
         id: `sc_${idx + 1}`,
         partIndex: act.partIndex,
@@ -983,6 +1006,10 @@ async function executeAnalyzePipeline(
         thumbnailDataUrl: matched.thumbnailDataUrl,
         audioPeakScore: matched.audioPeakScore ?? 0.5,
         sceneSummary: act.sceneSummary,
+        shotPrompt: act.shotPrompt || fallbackShot.shotPrompt,
+        cameraCue: act.cameraCue || fallbackShot.cameraCue,
+        lightingNote: act.lightingNote || fallbackShot.lightingNote,
+        tags: act.tags || fallbackShot.tags,
       };
     });
 
@@ -1051,6 +1078,12 @@ async function executeAnalyzePipeline(
       },
       partSocialCopy: plan.partSocialCopy,
     };
+    project.synopsis = plan.synopsis || buildDeterministicSynopsis(project);
+    project.sceneIdeas =
+      plan.sceneIdeas && plan.sceneIdeas.length > 0
+        ? plan.sceneIdeas
+        : buildDeterministicSceneIdeas(project);
+    project.aiEngineMeta = plan.aiEngineMeta;
     project.analysis = {
       streamResolved: Boolean(resolved.candidate),
       sourceKind: resolved.sourceKind,
@@ -1070,6 +1103,7 @@ async function executeAnalyzePipeline(
           : plan.usedVision
             ? 'vision_scene_detect'
             : 'heuristic_scene_detect',
+      aiEngineMeta: plan.aiEngineMeta,
       analyzedAt: Date.now(),
     };
     project.status = 'ready';
@@ -1485,6 +1519,32 @@ export async function runCineStudioCopilot(
   await persistProjectToDisk(updatedProject);
   broadcastProjectUpdate(updatedProject);
   return { project: updatedProject, summary };
+}
+
+export async function runCineStudioAiAssistAction(
+  projectId: string,
+  opts: {
+    action: CineStudioAiAssistAction;
+    sceneId?: string;
+    instruction?: string;
+    requestId?: string;
+  }
+): Promise<CineStudioAiAssistResult | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+
+  const result = await runCineStudioAiToolAction({
+    project,
+    action: opts.action,
+    sceneId: opts.sceneId,
+    instruction: opts.instruction,
+    requestId: opts.requestId,
+  });
+
+  projectsMap.set(projectId, result.project);
+  await persistProjectToDisk(result.project);
+  broadcastProjectUpdate(result.project);
+  return result;
 }
 
 export async function cancelCineStudioRender(projectId: string): Promise<CineStudioProject | null> {

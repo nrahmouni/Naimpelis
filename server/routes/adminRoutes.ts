@@ -589,7 +589,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     const reqId = (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
 
     if (mode === 'normalize') {
-      const normalized = await normalizeCatalogQueryWithOllama(prompt, 'all', reqId);
+      const normalized = await normalizeCatalogQueryWithOllama(prompt, 'all', reqId, {
+        allowQueue: false,
+        timeoutMs: 13_000,
+      });
       await persistAdminAuditEvent({
         actor,
         action: 'ollama_live_test_normalize',
@@ -610,7 +613,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     }
 
     if (mode === 'summary') {
-      const summaryRes = await summarizeOrSuggestWithOllama(prompt, 'es', reqId);
+      const summaryRes = await summarizeOrSuggestWithOllama(prompt, 'es', reqId, {
+        allowQueue: false,
+        timeoutMs: 13_000,
+      });
       await persistAdminAuditEvent({
         actor,
         action: 'ollama_live_test_summary',
@@ -631,15 +637,22 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     }
 
     const capabilitiesContext = ollamaService.getSystemCapabilitiesPrompt();
+    const systemPrompt =
+      mode === 'capabilities'
+        ? `Eres el asistente de RiffanTV. Responde en 2-3 frases en español basándote en:\n${capabilitiesContext}`
+        : 'Eres el asistente técnico de RiffanTV. Responde conciso en español (máximo 3 frases).';
+
     const chatRes = await ollamaService.chatText({
       purpose: mode === 'capabilities' ? 'admin_capabilities_probe' : 'admin_live_test',
       requestId: reqId,
-      maxTokens: 180,
+      maxTokens: 95,
       temperature: 0.2,
+      allowQueue: false,
+      timeoutMs: 13_000,
       messages: [
         {
           role: 'system',
-          content: `Eres el asistente técnico integrado en RiffanTV. Responde de forma concisa y útil en español (máximo 4 frases) usando únicamente esta arquitectura real:\n${capabilitiesContext}`,
+          content: systemPrompt,
         },
         { role: 'user', content: prompt },
       ],

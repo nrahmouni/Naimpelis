@@ -2,6 +2,9 @@ import fs from 'fs';
 import express from 'express';
 import { createSlidingWindowRateLimiter, asyncHandler } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
+import type { CineStudioAiAssistAction } from '../../shared/cineStudioTypes.ts';
+import { getCineStudioAiCapabilitiesManifest } from '../services/cineStudioOllamaService.ts';
+import { ollamaService } from '../services/ollamaService.ts';
 import {
   analyzeAndCreateCineStudioProject,
   createCineStudioProjectZipStream,
@@ -15,11 +18,23 @@ import {
   patchCineStudioProject,
   regenerateSceneSpeech,
   resolveSafeProjectFilePath,
+  runCineStudioAiAssistAction,
   runCineStudioCopilot,
   startCineStudioAnalyzeJob,
   startCineStudioProjectRender,
   subscribeCineStudioProject,
 } from '../services/cineStudioProjectService.ts';
+
+const ALLOWED_AI_ASSIST_ACTIONS = new Set<CineStudioAiAssistAction>([
+  'generate_script',
+  'synopsis',
+  'scene_ideas',
+  'shot_prompts',
+  'polish_dialogue',
+  'titles_tags',
+  'structure_sequences',
+  'copilot_curate',
+]);
 
 const cineStudioWriteLimiter = createSlidingWindowRateLimiter({
   maxRequests: 80,
@@ -227,6 +242,53 @@ export function registerCineStudioRoutes(app: express.Application): void {
         return;
       }
       res.json({ ok: true, success: true, project: result.project, scene: result.scene });
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/ai/capabilities',
+    asyncHandler(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      await ollamaService.checkHealth(false).catch(() => null);
+      res.json({
+        ok: true,
+        success: true,
+        capabilities: getCineStudioAiCapabilitiesManifest(),
+      });
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/ai-assist',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const rawAction = String(req.body?.action || '').trim() as CineStudioAiAssistAction;
+      if (!isValidCineStudioProjectId(id) || !ALLOWED_AI_ASSIST_ACTIONS.has(rawAction)) {
+        res.status(400).json({ ok: false, error: 'Acción o ID de proyecto inválido' });
+        return;
+      }
+      const sceneId =
+        typeof req.body?.sceneId === 'string' && /^[a-zA-Z0-9_-]{2,48}$/.test(req.body.sceneId.trim())
+          ? req.body.sceneId.trim()
+          : undefined;
+      const instruction =
+        typeof req.body?.instruction === 'string'
+          ? req.body.instruction.trim().slice(0, 240)
+          : undefined;
+      const reqId =
+        (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
+      const result = await runCineStudioAiAssistAction(id, {
+        action: rawAction,
+        sceneId,
+        instruction,
+        requestId: reqId,
+      });
+      if (!result) {
+        res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+        return;
+      }
+      res.json({ ok: true, success: true, ...result });
     })
   );
 

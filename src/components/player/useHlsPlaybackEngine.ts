@@ -1029,6 +1029,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setStreamRefreshPhase('recovering');
             setIsBuffering(true);
             try {
+              if (
+                data.details === Hls.ErrorDetails.BUFFER_APPEND_ERROR ||
+                (typeof data.details === 'string' && data.details.toLowerCase().includes('mediasourcerequiresreset'))
+              ) {
+                try {
+                  hls.detachMedia();
+                  hls.attachMedia(video);
+                } catch {
+                  // ignore
+                }
+              }
               hls.recoverMediaError();
               return;
             } catch {
@@ -1170,7 +1181,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           return;
         }
 
-        if (data.fatal) {
+        const maxNetRecoveries = videoState.isLive ? (video.videoWidth === 0 ? 1 : 2) : 5;
+        const isRecoverableMedia = data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries;
+        const isRecoverableNet = data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < maxNetRecoveries;
+
+        if (data.fatal && !isRecoverableMedia && !isRecoverableNet) {
           reportClientTelemetryEvent({
             component: 'stream',
             severity: 'error',
@@ -1200,7 +1215,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
         }
 
-        const maxNetRecoveries = videoState.isLive ? (video.videoWidth === 0 ? 1 : 2) : 5;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < maxNetRecoveries) {
           const backoffMs = computeRetryBackoffMs(networkRecoveries, 400, 3000);
           networkRecoveries += 1;
@@ -1233,6 +1247,27 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           setStreamRefreshPhase('recovering');
           setIsBuffering(true);
           try {
+            const detailStr = String(data.details || '').toLowerCase();
+            const isBufferAppendOrReset =
+              data.details === Hls.ErrorDetails.BUFFER_APPEND_ERROR ||
+              detailStr.includes('append') ||
+              detailStr.includes('mediasourcerequiresreset');
+            if (isBufferAppendOrReset || mediaRecoveries >= 2) {
+              reportClientTelemetryEvent({
+                component: 'stream',
+                severity: 'warn',
+                source: 'hls:media_recover_reattach',
+                message: `${videoState.title || 'Player'}: reiniciando MediaSource por ${String(data.details || 'media_error')}`,
+              });
+              try {
+                hls.detachMedia();
+                hls.attachMedia(video);
+                hls.recoverMediaError();
+                return;
+              } catch {
+                // fallback to regular recovery
+              }
+            }
             if (mediaRecoveries >= 2 && typeof hls.swapAudioCodec === 'function') {
               hls.swapAudioCodec();
             }

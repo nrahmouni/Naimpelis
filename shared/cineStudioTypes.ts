@@ -115,6 +115,12 @@ export interface CineStudioSceneClip {
   thumbnailDataUrl?: string;
   audioPeakScore: number;
   sceneSummary?: string;
+  shotPrompt?: string;
+  cameraCue?: string;
+  lightingNote?: string;
+  dialogueLine?: string;
+  sceneIdeas?: string[];
+  tags?: string[];
 }
 
 export interface CineStudioAnalysisReport {
@@ -134,7 +140,74 @@ export interface CineStudioAnalysisReport {
     | 'multimodal_vision_subtitles'
     | 'vision_scene_detect'
     | 'heuristic_scene_detect';
+  aiEngineMeta?: CineStudioAiEngineMeta;
   analyzedAt: number;
+}
+
+export type CineStudioAiAssistAction =
+  | 'generate_script'
+  | 'synopsis'
+  | 'scene_ideas'
+  | 'shot_prompts'
+  | 'polish_dialogue'
+  | 'titles_tags'
+  | 'structure_sequences'
+  | 'copilot_curate';
+
+export interface CineStudioAiEngineMeta {
+  engine: 'qwen2.5:1.5b' | 'gemini' | 'deterministic_fallback';
+  model: string;
+  usedOllama: boolean;
+  fallbackUsed: boolean;
+  fallbackReason?: string;
+  lastAction?: CineStudioAiAssistAction | 'analyze_plan' | 'copilot';
+  durationMs?: number;
+  keepAlive?: number | string;
+  numCtx?: number;
+  updatedAt?: number;
+}
+
+export interface CineStudioAiCapabilityFunction {
+  action: CineStudioAiAssistAction;
+  label: string;
+  engine: 'qwen2.5:1.5b';
+  fallbackBehavior: string;
+  description: string;
+}
+
+export interface CineStudioAiCapabilityManifest {
+  configured: boolean;
+  healthy: boolean;
+  model: string;
+  keepAlive: number | string;
+  numCtx: number;
+  timeoutMs: number;
+  ollamaFunctions: CineStudioAiCapabilityFunction[];
+  deterministicFunctions: Array<{
+    feature: string;
+    engine: string;
+    description: string;
+  }>;
+  fallbackPolicy: string;
+}
+
+export interface CineStudioAiAssistRequest {
+  action: CineStudioAiAssistAction;
+  sceneId?: string;
+  instruction?: string;
+}
+
+export interface CineStudioAiAssistResult {
+  action: CineStudioAiAssistAction;
+  usedOllama: boolean;
+  fallbackUsed: boolean;
+  fallbackReason?: string;
+  model: string;
+  durationMs: number;
+  summary: string;
+  generatedText?: string;
+  items?: string[];
+  project: CineStudioProject;
 }
 
 export interface CineStudioRenderedPartOutput {
@@ -225,6 +298,9 @@ export interface CineStudioProject {
   statusMessage: string;
   error?: string;
   analysis?: CineStudioAnalysisReport;
+  synopsis?: string;
+  sceneIdeas?: string[];
+  aiEngineMeta?: CineStudioAiEngineMeta;
   candidatePool: CineStudioSceneCandidate[];
   scenes: CineStudioSceneClip[];
   outputs: CineStudioOutputs;

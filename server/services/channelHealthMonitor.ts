@@ -13,6 +13,7 @@ import {
   type HealthProbeTrack,
   type HlsCodecInspection,
   inspectHlsCodecManifest,
+  isProviderViewerActive,
   normalizeTrackUrl,
   PROBE_TIMEOUT_MS,
   probeChannelTrack,
@@ -264,7 +265,7 @@ export class ChannelHealthMonitor {
         (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
       );
       const status = health?.status ?? ('unknown' as ChannelHealthStatus);
-      const isNativePrimary = isBelix || isFutbolVivo || isHttpsCdn || isResidentialDvb;
+      const isNativePrimary = isBelix || isFutbolVivo || isResidentialDvb;
       const effectiveStatusRank =
         status === 'unknown' && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
       return {
@@ -297,10 +298,10 @@ export class ChannelHealthMonitor {
       }
       const rankDiff = a.effectiveStatusRank - b.effectiveStatusRank;
       if (rankDiff !== 0) return rankDiff;
-      if (a.isBelix && b.isBelix && a.status === b.status) {
+      if (a.isBelix && b.isBelix && a.effectiveStatusRank === b.effectiveStatusRank) {
         return a.originalIndex - b.originalIndex;
       }
-      if (a.isFutbolVivo && b.isFutbolVivo && a.status === b.status) {
+      if (a.isFutbolVivo && b.isFutbolVivo && a.effectiveStatusRank === b.effectiveStatusRank) {
         return a.originalIndex - b.originalIndex;
       }
       if (a.effectiveStatusRank === 0 && b.effectiveStatusRank === 0) {
@@ -419,6 +420,14 @@ export class ChannelHealthMonitor {
         const provMatch = entry[0].match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\//i);
         if (provMatch) {
           const provId = decodeURIComponent(provMatch[1]).toLowerCase();
+          if (!options?.fetchImpl && isProviderViewerActive(provId)) {
+            // Keep existing health info without probing during active viewing to protect max_connections
+            const existing = this.trackHealth.get(entry[0]);
+            if (existing) {
+              this.trackHealth.set(entry[0], { ...existing, checkedAt: sweepCheckNow });
+            }
+            continue;
+          }
           const groupKey = resolveProviderMirrorGroup(provId);
           let q = providerQueues.get(groupKey);
           if (!q) {
@@ -494,7 +503,9 @@ export class ChannelHealthMonitor {
 
         const failCount = result.failCount || 0;
         const reason = result.failureReason || (result.statusCode ? `http_${result.statusCode}` : 'probe_failed');
+        const isCircuitCooldown = result.failureReason === 'circuit_cooldown';
         const shouldQuarantine =
+          !isCircuitCooldown &&
           result.status === 'down' &&
           failCount >= 3 &&
           (result.statusCode === 403 ||
@@ -561,20 +572,60 @@ export class ChannelHealthMonitor {
         ]);
       };
 
-      let cursor = 0;
+      const inFlightByHost = new Map<string, number>();
+      const MAX_CONCURRENT_PER_HOST = 2;
+      const unprobed = new Set<number>(normalQueue.map((_, idx) => idx));
+
+      const extractHost = (u: string): string => {
+        try {
+          if (u.startsWith('http://') || u.startsWith('https://')) {
+            return new URL(u).hostname.toLowerCase();
+          }
+        } catch {
+          // ignore
+        }
+        return 'other';
+      };
+
       const worker = async () => {
-        while (cursor < normalQueue.length) {
-          const currentIndex = cursor++;
-          const [key, track] = normalQueue[currentIndex];
-          const previous = this.trackHealth.get(key);
-          const result = await runBoundedTrackProbe(
-            track,
-            previous,
-            options?.timeoutMs ?? PROBE_TIMEOUT_MS
-          );
-          recordProbeOutcome(key, previous, result);
-          if ((currentIndex + 1) % 10 === 0) {
-            await new Promise<void>((r) => setImmediate(r));
+        while (unprobed.size > 0) {
+          let selectedIdx: number | null = null;
+          let selectedHost = '';
+          for (const idx of unprobed) {
+            const [key] = normalQueue[idx];
+            const host = extractHost(key);
+            const inFlight = inFlightByHost.get(host) || 0;
+            if (inFlight < MAX_CONCURRENT_PER_HOST) {
+              selectedIdx = idx;
+              selectedHost = host;
+              break;
+            }
+          }
+
+          if (selectedIdx === null) {
+            await new Promise((r) => setTimeout(r, 60));
+            continue;
+          }
+
+          unprobed.delete(selectedIdx);
+          inFlightByHost.set(selectedHost, (inFlightByHost.get(selectedHost) || 0) + 1);
+
+          try {
+            const [key, track] = normalQueue[selectedIdx];
+            const previous = this.trackHealth.get(key);
+            const result = await runBoundedTrackProbe(
+              track,
+              previous,
+              options?.timeoutMs ?? PROBE_TIMEOUT_MS
+            );
+            recordProbeOutcome(key, previous, result);
+          } finally {
+            const current = inFlightByHost.get(selectedHost) || 1;
+            if (current <= 1) {
+              inFlightByHost.delete(selectedHost);
+            } else {
+              inFlightByHost.set(selectedHost, current - 1);
+            }
           }
         }
       };

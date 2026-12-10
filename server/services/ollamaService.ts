@@ -10,7 +10,7 @@ export interface OllamaChatMessage {
 export interface OllamaCapabilityDescriptor {
   id: string;
   feature: string;
-  scope: 'movies' | 'series' | 'channels' | 'sports' | 'catalog' | 'assistant' | 'admin';
+  scope: 'movies' | 'series' | 'channels' | 'sports' | 'catalog' | 'assistant' | 'cinestudio' | 'admin';
   endpoint: string;
   engine: 'qwen2.5:1.5b';
   purpose: string;
@@ -79,8 +79,8 @@ export const OLLAMA_NUM_CTX = 2048;
 export const OLLAMA_KEEP_ALIVE_PAYLOAD = -1;
 const MAX_CONCURRENT_OLLAMA = 1;
 const MAX_QUEUE_OLLAMA = 3;
-const MAX_PREDICT_GENERATE = 180;
-const MAX_PREDICT_CHAT = 220;
+const MAX_PREDICT_GENERATE = 120;
+const MAX_PREDICT_CHAT = 120;
 const SLOW_CALL_THRESHOLD_MS = 5000;
 
 const OLLAMA_CAPABILITIES: readonly OllamaCapabilityDescriptor[] = [
@@ -121,6 +121,24 @@ const OLLAMA_CAPABILITIES: readonly OllamaCapabilityDescriptor[] = [
       'Planifica intents seguros (play_channel, play_match, play_movie, play_series, play_music, open_world, player_control, chat).',
   },
   {
+    id: 'cine_studio_script_and_shots',
+    feature: 'Cine Studio / cinepro: guiones, sinopsis, ideas y prompts de plano/luz',
+    scope: 'cinestudio',
+    endpoint: '/api/cinestudio/projects/analyze · /api/cinestudio/projects/:id/ai-assist',
+    engine: 'qwen2.5:1.5b',
+    purpose:
+      'Genera y mejora guiones en español, sinopsis anti-spoiler, ideas de escenas, prompts de plano/cámara/iluminación, diálogos, títulos virales, hashtags y estructura de secuencias.',
+  },
+  {
+    id: 'cine_studio_copilot_and_curation',
+    feature: 'Cine Studio Copiloto IA y curación NLE',
+    scope: 'cinestudio',
+    endpoint: '/api/cinestudio/projects/:id/copilot · /api/cinestudio/ai/capabilities',
+    engine: 'qwen2.5:1.5b',
+    purpose:
+      'Interpreta órdenes de edición y curación narrativa manteniendo reglas deterministas NLE para ritmo, formato 9:16/16:9 y filtros.',
+  },
+  {
     id: 'admin_diagnostics_and_copy',
     feature: 'Diagnóstico interactivo y subtítulos breves en /admin',
     scope: 'admin',
@@ -143,6 +161,11 @@ const OLLAMA_FALLBACK_RESPONSIBILITIES: readonly OllamaFallbackDescriptor[] = [
     trigger: 'Comandos directos (pausa, volumen, pantalla completa, abrir cine/fútbol/tv/música).',
   },
   {
+    feature: 'Cine Studio / cinepro: guiones, prompts de plano/cámara, títulos y edición NLE',
+    fallbackEngine: 'cineStudioOllamaService.ts + cineStudioEngine.ts (plantillas deterministas)',
+    trigger: 'Cuando OLLAMA_BASE_URL está inactivo, la cola (max 3) está llena, vence timeout o JSON inválido.',
+  },
+  {
     feature: 'Planificador de voz y resúmenes de respaldo',
     fallbackEngine: 'buildFallbackVoicePlan + plantillas deterministas',
     trigger: 'Cuando OLLAMA_BASE_URL está desactivado, cola llena (>3), aborto/timeout o JSON inválido.',
@@ -153,6 +176,7 @@ const OLLAMA_EXCLUDED_HOT_PATHS: readonly string[] = [
   '/api/hls-proxy/* (manifiestos .m3u8 y reescritura directa sin IA)',
   '/api/ts-proxy/* (streaming binario de segmentos .ts/.m4s sin IA)',
   '/api/dvb-live/* y FFmpeg transcoder (baja latencia y aislamiento CPU/RAM)',
+  'Cine Studio render FFmpeg / slice HLS / TTS sync (aislado de Ollama)',
   '/api/providers/live|sub|seg/* (proxies Xtream en tiempo real)',
   'Arranque HTTP del servidor (bind inmediato sin bloquear en Ollama)',
 ];
@@ -196,26 +220,107 @@ class OllamaService {
     return str;
   }
 
+  constructor() {
+    if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+      const timer = setTimeout(() => {
+        void this.prewarm();
+      }, 1500);
+      timer.unref?.();
+    }
+  }
+
+  async prewarm(): Promise<boolean> {
+    if (!this.isConfigured() || process.env.VITEST || process.env.NODE_ENV === 'test') {
+      return false;
+    }
+    const t0 = Date.now();
+    try {
+      emitStructuredLog({
+        level: 'info',
+        component: 'ollama',
+        message: 'ollama_prewarm_started',
+        context: {
+          model: ENV.ollamaModel,
+          baseUrl: ENV.ollamaBaseUrl,
+          keepAlive: this.getKeepAliveValue(),
+          numCtx: OLLAMA_NUM_CTX,
+        },
+      });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12_000);
+      const resp = await fetch(`${ENV.ollamaBaseUrl}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: ENV.ollamaModel,
+          prompt: '1',
+          stream: false,
+          keep_alive: OLLAMA_KEEP_ALIVE_PAYLOAD,
+          options: {
+            temperature: 0.1,
+            num_predict: 2,
+            num_ctx: OLLAMA_NUM_CTX,
+          },
+        }),
+      }).finally(() => clearTimeout(timer));
+      const elapsed = Date.now() - t0;
+      if (resp.ok) {
+        this.healthy = true;
+        this.modelAvailable = true;
+        emitStructuredLog({
+          level: 'info',
+          component: 'ollama',
+          durationMs: elapsed,
+          message: 'ollama_prewarm_complete',
+          context: {
+            model: ENV.ollamaModel,
+            keepAlive: this.getKeepAliveValue(),
+            numCtx: OLLAMA_NUM_CTX,
+          },
+        });
+        return true;
+      }
+      emitStructuredLog({
+        level: 'warn',
+        component: 'ollama',
+        durationMs: elapsed,
+        message: 'ollama_prewarm_http_rejected',
+        context: { status: resp.status },
+      });
+      return false;
+    } catch (err) {
+      const elapsed = Date.now() - t0;
+      emitStructuredLog({
+        level: 'warn',
+        component: 'ollama',
+        durationMs: elapsed,
+        message: 'ollama_prewarm_skipped',
+        context: { error: err instanceof Error ? err.message : String(err) },
+      });
+      return false;
+    }
+  }
+
   getSystemCapabilitiesPrompt(): string {
     return [
-      `Modelo activo: ${ENV.ollamaModel} (keep_alive=${String(this.getKeepAliveValue())}, num_ctx=${OLLAMA_NUM_CTX}).`,
-      'Tareas activas de qwen2.5:1.5b en RiffanTV:',
-      '1) Películas y series VOD: normalización, corrección ortográfica ES/EN y desambiguación (/api/catalog/movies, /api/catalog/series, /api/ai/request-movie).',
-      '2) Canales TV y fútbol/deportes en directo: reconocimiento de canales, equipos, competiciones y sugerencias (/api/ai/voice-assistant, /api/catalog/channels, /api/sports/*).',
-      '3) Resúmenes rápidos y sugerencias breves de catálogo/programación (summarizeOrSuggestWithOllama y /api/admin/ollama/test).',
-      '4) Asistente con lista blanca estricta de intents (play_channel, play_match, play_movie, play_series, play_music, open_world, player_control, chat).',
-      '5) Diagnóstico en vivo y subtítulos cortos en /admin.',
-      'Fallback determinista: búsqueda exacta/fuzzy, controles directos del reproductor (0 ms) y respaldo si Ollama excede timeout o está ocupado.',
-      'Excluido por aislamiento CPU/RAM: /api/hls-proxy/*, /api/ts-proxy/*, /api/dvb-live/*, FFmpeg y /api/providers/*.',
+      `Modelo: ${ENV.ollamaModel} (keep_alive=${String(this.getKeepAliveValue())}, num_ctx=${OLLAMA_NUM_CTX}).`,
+      'Funciones activas:',
+      '- VOD (películas/series): normalización, desambiguación y corrección de búsqueda.',
+      '- TV y Deportes: reconocimiento de canales, equipos y agenda deportiva.',
+      '- Cine Studio / cinepro: guiones, sinopsis, ideas, prompts de cámara/luz y copiloto NLE.',
+      '- Asistente de voz: intents permitidos en lista blanca estricta.',
+      '- Fallback determinista: búsqueda local exacta/fuzzy, controles 0 ms y plantillas.',
+      '- Excluido de IA: streaming en vivo, proxies HLS/TS y transcodificación FFmpeg.',
     ].join('\n');
   }
 
-  private acquireSlot(): Promise<boolean> {
+  private acquireSlot(allowQueue = true): Promise<boolean> {
     if (this.activeRequests < MAX_CONCURRENT_OLLAMA) {
       this.activeRequests += 1;
       return Promise.resolve(true);
     }
-    if (this.waiters.length >= MAX_QUEUE_OLLAMA) {
+    if (!allowQueue || this.waiters.length >= MAX_QUEUE_OLLAMA) {
       return Promise.resolve(false);
     }
     return new Promise<boolean>((resolve) => {
@@ -245,6 +350,9 @@ class OllamaService {
   private emitCallTelemetry(params: {
     mode: 'generate' | 'chat';
     purpose: string;
+    source?: string;
+    action?: string;
+    projectId?: string;
     requestId?: string;
     durationMs: number;
     usedOllama: boolean;
@@ -269,10 +377,14 @@ class OllamaService {
       context: {
         mode: params.mode,
         purpose: params.purpose,
+        source: params.source || 'core',
+        action: params.action || params.purpose,
+        ...(params.projectId ? { projectId: params.projectId } : {}),
         model: ENV.ollamaModel,
         usedOllama: params.usedOllama,
         fallbackUsed: params.fallbackUsed,
         reason: params.reason,
+        ...(!params.usedOllama ? { fallbackReason: params.reason } : {}),
         keepAlive: this.getKeepAliveValue(),
         numCtx: OLLAMA_NUM_CTX,
         timeoutMs: ENV.ollamaTimeoutMs,
@@ -397,7 +509,12 @@ class OllamaService {
     maxTokens?: number;
     temperature?: number;
     purpose: string;
+    source?: string;
+    action?: string;
+    projectId?: string;
     requestId?: string;
+    allowQueue?: boolean;
+    timeoutMs?: number;
   }): Promise<OllamaCallResult<T>> {
     this.totalCalls += 1;
     const t0 = Date.now();
@@ -406,6 +523,9 @@ class OllamaService {
       this.emitCallTelemetry({
         mode: 'generate',
         purpose: options.purpose,
+        source: options.source,
+        action: options.action,
+        projectId: options.projectId,
         requestId: options.requestId,
         durationMs: 0,
         usedOllama: false,
@@ -416,7 +536,7 @@ class OllamaService {
       return { ok: false, reason: 'disabled', error: 'Ollama disabled', durationMs: 0 };
     }
 
-    const granted = await this.acquireSlot();
+    const granted = await this.acquireSlot(options.allowQueue !== false);
     if (!granted) {
       this.busyRejectedCalls += 1;
       this.fallbackCalls += 1;
@@ -424,23 +544,29 @@ class OllamaService {
       this.emitCallTelemetry({
         mode: 'generate',
         purpose: options.purpose,
+        source: options.source,
+        action: options.action,
+        projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
         usedOllama: false,
         fallbackUsed: true,
         reason: 'busy',
-        error: `Concurrency queue full (${this.waiters.length}/${MAX_QUEUE_OLLAMA})`,
+        error:
+          options.allowQueue === false
+            ? 'Inferencia activa en curso (rechazo sin encolar)'
+            : `Concurrency queue full (${this.waiters.length}/${MAX_QUEUE_OLLAMA})`,
       });
       return {
         ok: false,
         reason: 'busy',
-        error: 'Ollama concurrency queue full; deterministic fallback active',
+        error: 'Ollama ocupado con otra inferencia en CPU; respaldo determinista activo',
         durationMs,
       };
     }
 
     const ctrl = new AbortController();
-    const timeoutMs = ENV.ollamaTimeoutMs;
+    const timeoutMs = Math.min(options.timeoutMs ?? ENV.ollamaTimeoutMs, 14_000);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -482,6 +608,9 @@ class OllamaService {
         this.emitCallTelemetry({
           mode: 'generate',
           purpose: options.purpose,
+          source: options.source,
+          action: options.action,
+          projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
           usedOllama: false,
@@ -510,6 +639,9 @@ class OllamaService {
         this.emitCallTelemetry({
           mode: 'generate',
           purpose: options.purpose,
+          source: options.source,
+          action: options.action,
+          projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
           usedOllama: true,
@@ -530,6 +662,9 @@ class OllamaService {
         this.emitCallTelemetry({
           mode: 'generate',
           purpose: options.purpose,
+          source: options.source,
+          action: options.action,
+          projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
           usedOllama: false,
@@ -565,6 +700,9 @@ class OllamaService {
       this.emitCallTelemetry({
         mode: 'generate',
         purpose: options.purpose,
+        source: options.source,
+        action: options.action,
+        projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
         usedOllama: false,
@@ -589,7 +727,12 @@ class OllamaService {
     maxTokens?: number;
     temperature?: number;
     purpose: string;
+    source?: string;
+    action?: string;
+    projectId?: string;
     requestId?: string;
+    allowQueue?: boolean;
+    timeoutMs?: number;
   }): Promise<OllamaCallResult<string>> {
     this.totalCalls += 1;
     const t0 = Date.now();
@@ -598,6 +741,9 @@ class OllamaService {
       this.emitCallTelemetry({
         mode: 'chat',
         purpose: options.purpose,
+        source: options.source,
+        action: options.action,
+        projectId: options.projectId,
         requestId: options.requestId,
         durationMs: 0,
         usedOllama: false,
@@ -608,7 +754,7 @@ class OllamaService {
       return { ok: false, reason: 'disabled', error: 'Ollama disabled', durationMs: 0 };
     }
 
-    const granted = await this.acquireSlot();
+    const granted = await this.acquireSlot(options.allowQueue !== false);
     if (!granted) {
       this.busyRejectedCalls += 1;
       this.fallbackCalls += 1;
@@ -616,27 +762,34 @@ class OllamaService {
       this.emitCallTelemetry({
         mode: 'chat',
         purpose: options.purpose,
+        source: options.source,
+        action: options.action,
+        projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
         usedOllama: false,
         fallbackUsed: true,
         reason: 'busy',
-        error: `Concurrency queue full (${this.waiters.length}/${MAX_QUEUE_OLLAMA})`,
+        error:
+          options.allowQueue === false
+            ? 'Inferencia activa en curso (rechazo sin encolar)'
+            : `Concurrency queue full (${this.waiters.length}/${MAX_QUEUE_OLLAMA})`,
       });
       return {
         ok: false,
         reason: 'busy',
-        error: 'Ollama busy; fallback used',
+        error: 'Ollama ocupado con otra inferencia en CPU; respaldo determinista activo',
         durationMs,
       };
     }
 
     const ctrl = new AbortController();
+    const timeoutMs = Math.min(options.timeoutMs ?? ENV.ollamaTimeoutMs, 14_000);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       ctrl.abort();
-    }, ENV.ollamaTimeoutMs);
+    }, timeoutMs);
 
     const boundedPredict = Math.min(
       MAX_PREDICT_CHAT,
@@ -671,6 +824,9 @@ class OllamaService {
         this.emitCallTelemetry({
           mode: 'chat',
           purpose: options.purpose,
+          source: options.source,
+          action: options.action,
+          projectId: options.projectId,
           requestId: options.requestId,
           durationMs,
           usedOllama: false,
@@ -697,6 +853,9 @@ class OllamaService {
       this.emitCallTelemetry({
         mode: 'chat',
         purpose: options.purpose,
+        source: options.source,
+        action: options.action,
+        projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
         usedOllama: true,
@@ -731,6 +890,9 @@ class OllamaService {
       this.emitCallTelemetry({
         mode: 'chat',
         purpose: options.purpose,
+        source: options.source,
+        action: options.action,
+        projectId: options.projectId,
         requestId: options.requestId,
         durationMs,
         usedOllama: false,

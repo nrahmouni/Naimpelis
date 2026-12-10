@@ -54,7 +54,8 @@ const ALLOWED_PLAYER_CONTROLS = new Set([
 export async function normalizeCatalogQueryWithOllama(
   rawQuery: string,
   mediaType: 'movie' | 'tv' | 'all' = 'all',
-  requestId?: string
+  requestId?: string,
+  options?: { allowQueue?: boolean; timeoutMs?: number }
 ): Promise<NormalizedSearchAssistResult> {
   const clean = String(rawQuery || '').trim().slice(0, 120);
   if (clean.length < 3 || !ollamaService.isConfigured()) {
@@ -81,8 +82,10 @@ export async function normalizeCatalogQueryWithOllama(
   const res = await ollamaService.generateJson<OllamaQueryJson>({
     purpose: 'catalog_query_normalize',
     requestId,
-    maxTokens: 110,
+    maxTokens: 80,
     temperature: 0.1,
+    allowQueue: options?.allowQueue,
+    timeoutMs: options?.timeoutMs ?? 13_000,
     system:
       'Normalizador de RiffanTV (cine, series, canales TV y fútbol en directo). Corrige erratas y desambigua tipo. Responde solo JSON: {"normalizedTitle":string,"altTitles":string[<=3],"suspectedType":"movie"|"tv"|"channel"|"sports"|"unknown"}.',
     prompt: `Consulta: "${clean}"\nFiltro: "${mediaType}"`,
@@ -131,7 +134,8 @@ export async function normalizeCatalogQueryWithOllama(
 export async function summarizeOrSuggestWithOllama(
   topic: string,
   lang = 'es',
-  requestId?: string
+  requestId?: string,
+  options?: { allowQueue?: boolean; timeoutMs?: number }
 ): Promise<CatalogSummaryAssistResult> {
   const cleanTopic = String(topic || '').trim().slice(0, 160);
   const deterministicFallback: CatalogSummaryAssistResult = {
@@ -161,8 +165,10 @@ export async function summarizeOrSuggestWithOllama(
   const res = await ollamaService.generateJson<SummaryJson>({
     purpose: 'catalog_schedule_summary',
     requestId,
-    maxTokens: 140,
+    maxTokens: 85,
     temperature: 0.25,
+    allowQueue: options?.allowQueue,
+    timeoutMs: options?.timeoutMs ?? 13_000,
     system: `Asistente de catálogo y programación de RiffanTV (cine, series, canales TV y fútbol en directo). Responde en ${langHint} solo JSON válido: {"summary":string(max 2 frases),"suggestions":string[<=3]}.`,
     prompt: `Tema o programación: "${cleanTopic}"`,
   });
