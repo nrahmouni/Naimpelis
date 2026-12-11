@@ -74,6 +74,7 @@ import {
   CURATED_4K_SERIES_SET,
 } from './server/data/vodConstants.ts';
 import { createRoomHub } from './server/ws/roomHub.ts';
+import { MAX_WS_PAYLOAD_BYTES } from './server/ws/roomHubHelpers.ts';
 import { fetchTmdbUrlJson } from './server/services/tmdbService.ts';
 import { channelHealthMonitor } from './server/services/channelHealthMonitor.ts';
 import { stopCatalogRefreshScheduler } from './server/services/catalogRefreshService.ts';
@@ -145,6 +146,7 @@ httpServer.maxRequestsPerSocket = 0;
 
 const wss = new WebSocketServer({
   noServer: true,
+  maxPayload: MAX_WS_PAYLOAD_BYTES,
   perMessageDeflate: {
     zlibDeflateOptions: { level: 4 },
     threshold: 1024,
@@ -218,37 +220,42 @@ app.use('/api', (req, res, next) => {
   const isSensitivePath =
     req.path.startsWith('/auth') ||
     req.path.startsWith('/user') ||
-    req.path.startsWith('/admin');
+    req.path.startsWith('/admin') ||
+    req.path.startsWith('/drive') ||
+    req.path.startsWith('/push') ||
+    req.path.startsWith('/cinestudio');
 
-  if (isSensitivePath) {
-    if (rawOrigin) {
-      let allowed = false;
-      try {
-        const originHost = new URL(rawOrigin).host.toLowerCase();
-        const forwardedHost = String(req.headers['x-forwarded-host'] || '')
-          .split(',')[0]
-          .trim()
-          .toLowerCase();
-        const requestHost = forwardedHost || String(req.get('host') || '').trim().toLowerCase();
-        const configuredHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : '';
-        allowed = Boolean(
-          (requestHost && originHost === requestHost) ||
-          (configuredHost && originHost === configuredHost)
-        );
-      } catch {
-        allowed = false;
-      }
-      if (allowed) {
-        res.setHeader('Access-Control-Allow-Origin', rawOrigin);
-        res.setHeader('Access-Control-Allow-Credentials', 'true');
-        res.setHeader('Vary', 'Origin');
-      }
+  let isTrustedOrigin = false;
+  if (rawOrigin) {
+    try {
+      const originHost = new URL(rawOrigin).host.toLowerCase();
+      const forwardedHost = String(req.headers['x-forwarded-host'] || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const requestHost = forwardedHost || String(req.get('host') || '').trim().toLowerCase();
+      const configuredHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : '';
+      const isLocalOrigin =
+        originHost.startsWith('localhost:') ||
+        originHost === 'localhost' ||
+        originHost.startsWith('127.0.0.1:') ||
+        originHost === '127.0.0.1';
+      isTrustedOrigin = Boolean(
+        (requestHost && originHost === requestHost) ||
+        (configuredHost && originHost === configuredHost) ||
+        (!ENV.isProd && isLocalOrigin)
+      );
+    } catch {
+      isTrustedOrigin = false;
     }
-  } else if (rawOrigin) {
+  }
+
+  if (isTrustedOrigin && rawOrigin) {
     res.setHeader('Access-Control-Allow-Origin', rawOrigin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
-  } else {
+  } else if (!isSensitivePath) {
+    // Public read/media endpoints allow cross-origin access without reflecting credentials
     res.setHeader('Access-Control-Allow-Origin', '*');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD');
@@ -353,10 +360,17 @@ const musicMatchRateLimit = createSlidingWindowRateLimiter({
   keyPrefix: 'music-match',
 });
 
+const embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
+  maxRequests: 180,
+  windowMs: 60_000,
+  keyPrefix: 'embed-img-proxy',
+});
+
 app.use('/api/extract/stream', extractStreamRateLimit);
 app.use('/api/hls-proxy', hlsProxyRateLimit);
 app.use('/api/admin', adminRateLimit);
 app.use('/api/music/match-tracks', musicMatchRateLimit);
+app.use(['/api/img-proxy', '/api/embed-proxy', '/api/embed-script', '/api/embed-fetch'], embedAndImgProxyRateLimit);
 
 registerOperationalRoutes(app, {
   getStats: () => ({
@@ -424,6 +438,22 @@ geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
 
 let cachedTvHtmlSig = '';
 let cachedTvHtmlBody = '';
+let cachedTvHtmlPath = '';
+
+function resolveSmartTvHtmlPath(): string | null {
+  if (ENV.isProd && cachedTvHtmlPath) return cachedTvHtmlPath;
+  const publicPath = path.resolve(__dirname, 'public', 'tv-receiver.html');
+  const distPath = path.resolve(__dirname, 'dist', 'tv-receiver.html');
+  const target = fs.existsSync(publicPath)
+    ? publicPath
+    : fs.existsSync(distPath)
+      ? distPath
+      : null;
+  if (target && ENV.isProd) {
+    cachedTvHtmlPath = target;
+  }
+  return target;
+}
 
 function hasNonEmptyVersionParam(req: express.Request): boolean {
   const raw = req.query.v;
@@ -441,10 +471,8 @@ function sendSmartTvReceiverHtml(res: express.Response) {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   res.setHeader('Surrogate-Control', 'no-store');
-  const publicPath = path.resolve(__dirname, 'public', 'tv-receiver.html');
-  const distPath = path.resolve(__dirname, 'dist', 'tv-receiver.html');
-  const target = fs.existsSync(publicPath) ? publicPath : distPath;
-  if (!fs.existsSync(target)) {
+  const target = resolveSmartTvHtmlPath();
+  if (!target) {
     res.status(404).type('text/plain').send('TV receiver not found');
     return;
   }

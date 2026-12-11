@@ -30,6 +30,7 @@ export class SocketTransport {
   private hasConnectedOnce = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private lastPongAt = 0;
   private burstTimers: Array<ReturnType<typeof setTimeout>> = [];
   private pingSamples: Array<{ rtt: number; offsetMs: number }> = [];
   private pendingMessages: Array<{ type: string; payload: unknown }> = [];
@@ -55,7 +56,12 @@ export class SocketTransport {
       if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
-            this.forceImmediateReconnect();
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+              this.lastPongAt = Date.now();
+              this.sendRaw('PING', { clientTs: Date.now() });
+            } else {
+              this.forceImmediateReconnect();
+            }
           }
         });
       }
@@ -309,6 +315,7 @@ export class SocketTransport {
           const message = JSON.parse(String(event.data)) as SocketEvent;
           if (message.type === 'PONG' && message.payload?.clientTs) {
             const now = Date.now();
+            this.lastPongAt = now;
             const rtt = Math.max(4, now - Number(message.payload.clientTs));
             if (rtt < 5000 && typeof message.payload.serverTs === 'number') {
               const offsetMs = message.payload.serverTs + Math.round(rtt / 2) - now;
@@ -383,13 +390,26 @@ export class SocketTransport {
 
   private startHeartbeat() {
     this.stopHeartbeat();
+    this.lastPongAt = Date.now();
     this.sendRaw('PING', { clientTs: Date.now() });
     this.burstTimers.push(
       setTimeout(() => this.sendRaw('PING', { clientTs: Date.now() }), 120),
       setTimeout(() => this.sendRaw('PING', { clientTs: Date.now() }), 240)
     );
     this.pingTimer = setInterval(() => {
-      this.sendRaw('PING', { clientTs: Date.now() });
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
+      const now = Date.now();
+      if (this.ws && this.ws.readyState === WebSocket.OPEN && this.lastPongAt > 0 && now - this.lastPongAt > 24_000) {
+        try {
+          this.ws.close();
+        } catch {
+          // reconnect triggered by onclose
+        }
+        return;
+      }
+      this.sendRaw('PING', { clientTs: now });
     }, 6000);
   }
 
@@ -436,7 +456,13 @@ export class SocketTransport {
   }
 
   private notifyListeners(event: SocketEvent) {
-    this.listeners.forEach((listener) => listener(event));
+    this.listeners.forEach((listener) => {
+      try {
+        listener(event);
+      } catch {
+        // Isolate subscriber failure so other listeners still receive room/game updates
+      }
+    });
   }
 
   protected sendRaw(type: string, payload: unknown) {

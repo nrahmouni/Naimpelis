@@ -673,21 +673,26 @@ export class ChannelHealthMonitor {
           if (now - lastAlert >= 60_000) {
             this.lastTrackAlertAt.set(key, now);
             const expectedGeo403 = isExpectedGeoBlockedHttp403(key, result.statusCode);
-            emitStructuredLog({
-              level: expectedGeo403 ? 'debug' : 'error',
-              component: 'stream',
-              durationMs: healthyDurationMs,
-              message: 'channel_healthy_to_down',
-              context: {
-                url: redactSensitiveText(key),
-                previousStatus: previous.status,
-                healthyDurationMs,
-                stableDurationMs: healthyDurationMs,
-                statusCode: result.statusCode,
-                reason: expectedGeo403 ? 'geo_403_expected' : result.failureReason || 'probe_failed',
-                failCount: result.failCount || 1,
-              },
-            });
+            const dropContext = {
+              url: redactSensitiveText(key),
+              previousStatus: previous.status,
+              healthyDurationMs,
+              stableDurationMs: healthyDurationMs,
+              statusCode: result.statusCode,
+              reason: expectedGeo403 ? 'geo_403_expected' : result.failureReason || 'probe_failed',
+              failCount: result.failCount || 1,
+            };
+            if (expectedGeo403) {
+              logger.debug({ component: 'stream', durationMs: healthyDurationMs, ...dropContext }, 'channel_healthy_to_down');
+            } else {
+              emitStructuredLog({
+                level: 'error',
+                component: 'stream',
+                durationMs: healthyDurationMs,
+                message: 'channel_healthy_to_down',
+                context: dropContext,
+              });
+            }
           }
         } else if (result.status === 'down') {
           this.healthySinceMap.delete(key);
@@ -733,19 +738,24 @@ export class ChannelHealthMonitor {
             reason: expectedGeo403 ? 'geo_403_expected' : reason,
           });
           if (!existingQ || existingQ.until <= now) {
-            emitStructuredLog({
-              level: expectedGeo403 ? 'debug' : 'warn',
-              component: 'stream',
-              durationMs: result.latencyMs,
-              message: 'channel_quarantine_activated',
-              context: {
-                url: redactSensitiveText(key),
-                failCount,
-                backoffMs,
-                statusCode: result.statusCode,
-                reason: expectedGeo403 ? 'geo_403_expected' : reason,
-              },
-            });
+            const quarantineContext = {
+              url: redactSensitiveText(key),
+              failCount,
+              backoffMs,
+              statusCode: result.statusCode,
+              reason: expectedGeo403 ? 'geo_403_expected' : reason,
+            };
+            if (expectedGeo403) {
+              logger.debug({ component: 'stream', durationMs: result.latencyMs, ...quarantineContext }, 'channel_quarantine_activated');
+            } else {
+              emitStructuredLog({
+                level: 'warn',
+                component: 'stream',
+                durationMs: result.latencyMs,
+                message: 'channel_quarantine_activated',
+                context: quarantineContext,
+              });
+            }
           }
         }
       };

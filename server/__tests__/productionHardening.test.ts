@@ -468,10 +468,10 @@ describe('Dokploy & Live TV production hardening', () => {
     expect(isKnownDeadOrBrokenProviderStream('24tv', '182848')).toBe(false);
 
     const championsTracks = [
-      { id: 'shark', label: 'Shark Pro FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/742765.m3u8', resolverType: 'tdt_hls' },
-      { id: 'oct', label: 'Octopus TV FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8', resolverType: 'tdt_hls' },
-      { id: '24tv', label: '24TV HD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182817.m3u8', resolverType: 'tdt_hls' },
-      { id: 'vod4k', label: 'VOD 4K HD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397489.m3u8', resolverType: 'tdt_hls' },
+      { id: 'shark', label: 'Shark Pro FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/742765.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'oct', label: 'Octopus TV FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8', resolverType: 'tdt_hls' as const },
+      { id: '24tv', label: '24TV HD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182817.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'vod4k', label: 'VOD 4K HD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397489.m3u8', resolverType: 'tdt_hls' as const },
     ];
     for (const isTvClient of [false, true]) {
       const sortedUcl = sortTdtTracksForProfile(championsTracks, 'mplus-champions', { isTvClient });
@@ -480,9 +480,9 @@ describe('Dokploy & Live TV production hardening', () => {
     }
 
     const daznLaLigaTracks = [
-      { id: 'shark', label: 'Shark Pro FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/729724.m3u8', resolverType: 'tdt_hls' },
-      { id: 'vod4k', label: 'VOD 4K FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397509.m3u8', resolverType: 'tdt_hls' },
-      { id: '24tv', label: '24TV HD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182838.m3u8', resolverType: 'tdt_hls' },
+      { id: 'shark', label: 'Shark Pro FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/729724.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'vod4k', label: 'VOD 4K FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397509.m3u8', resolverType: 'tdt_hls' as const },
+      { id: '24tv', label: '24TV HD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182838.m3u8', resolverType: 'tdt_hls' as const },
     ];
     const sortedDazn = sortTdtTracksForProfile(daznLaLigaTracks, 'dazn-laliga', { isTvClient: false });
     expect(sortedDazn[0].sourceUrl).toBe('/api/providers/live/24tv/182838.m3u8');
@@ -507,9 +507,9 @@ describe('Dokploy & Live TV production hardening', () => {
     ).toBe(true);
 
     const mplusLaLigaTracks = [
-      { id: 'mlaliga-24tv', label: 'Señal 2 M+ LaLiga FHD · 24TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182848.m3u8', resolverType: 'tdt_hls' },
-      { id: 'mlaliga-octopus', label: 'Señal 3 M+ LaLiga FHD · Octopus TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8', resolverType: 'tdt_hls' },
-      { id: 'mlaliga-vod4k', label: 'Señal Principal M+ LaLiga FHD · VOD 4K', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397519.m3u8', resolverType: 'tdt_hls' },
+      { id: 'mlaliga-24tv', label: 'Señal 2 M+ LaLiga FHD · 24TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182848.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'mlaliga-octopus', label: 'Señal 3 M+ LaLiga FHD · Octopus TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'mlaliga-vod4k', label: 'Señal Principal M+ LaLiga FHD · VOD 4K', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397519.m3u8', resolverType: 'tdt_hls' as const },
     ];
     for (const isTvClient of [false, true]) {
       const sortedLaLiga = sortTdtTracksForProfile(mplusLaLigaTracks, 'mplus-laliga', { isTvClient });

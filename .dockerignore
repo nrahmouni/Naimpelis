@@ -1,5 +1,6 @@
 .git
 .gitignore
+.agents
 node_modules
 dist
 dist-server
@@ -31,6 +32,10 @@ data
 *.log
 *.tmp
 *.bak
+*.md
+*.txt
+vitest.config.*
+docker-compose*.yml
 public/assets/aistudio
 bun.lock
 lighthouserc.json

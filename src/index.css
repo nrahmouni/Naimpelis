@@ -115,11 +115,19 @@ body,
 }
 
 .rtv-gpu-card {
-  transform: translateZ(0);
+  contain: layout style;
+}
+
+.rtv-gpu-card:hover,
+.rtv-gpu-card:focus-visible,
+.rtv-gpu-card:active {
   will-change: transform;
 }
 
-:root[data-lite="true"] .rtv-gpu-card {
+:root[data-lite="true"] .rtv-gpu-card,
+:root[data-lite="true"] .rtv-gpu-card:hover,
+:root[data-lite="true"] .rtv-gpu-card:focus-visible,
+:root[data-lite="true"] .rtv-gpu-card:active {
   will-change: auto;
 }
 
@@ -775,6 +783,9 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .smooth-scroll-area {
+    scroll-behavior: auto !important;
+  }
   .rtv-intro-tile,
   .rtv-intro-ring,
   .rtv-intro-rim,
@@ -783,6 +794,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-intro-comet,
   .rtv-intro-flash,
   .rtv-intro-sheen,
+  .rtv-world-touchdown,
   .rtv-we-glow,
   .rtv-we-orbit,
   .rtv-we-eq,
@@ -791,12 +803,27 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-ico *,
   .skeleton-shimmer,
   .rtv-signal-sweep,
+  .animate-fade-in,
+  .animate-scale-in,
+  .animate-sheet-up,
+  .animate-sheet-left,
+  .animate-float-up,
+  .animate-shake,
+  .animate-room-warp,
   .nc-eq-bar-1,
   .nc-eq-bar-2,
   .nc-eq-bar-3,
+  .nc-pop-spring,
+  .nc-c4-drop,
+  .nc-uno-shake,
   .nc-ray-spin,
   .nc-dice-tumbling {
     animation: none !important;
+  }
+  .nc-card-sheen::after,
+  .nc-btn-shine::after,
+  .nc-game-card {
+    transition: none !important;
   }
   .rtv-intro-mk,
   .rtv-intro-rim {

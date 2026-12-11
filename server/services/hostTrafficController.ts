@@ -112,18 +112,15 @@ function pruneIdleHostStates(now = Date.now()): void {
     ) {
       hostTrafficMap.delete(k);
     }
-    if (hostTrafficMap.size <= 240) break;
+    if (hostTrafficMap.size <= 240) return;
   }
-  while (hostTrafficMap.size > 400) {
-    let deleted = false;
+  if (hostTrafficMap.size > 400) {
     for (const [k, st] of hostTrafficMap.entries()) {
       if (st.activeInteractive === 0 && st.activeNonInteractive === 0 && st.waiters.length === 0) {
         hostTrafficMap.delete(k);
-        deleted = true;
-        break;
+        if (hostTrafficMap.size <= 400) break;
       }
     }
-    if (!deleted) break;
   }
 }
 
@@ -202,6 +199,25 @@ export interface AcquireTrafficSlotOptions {
   signal?: AbortSignal;
 }
 
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function acquireHostTrafficSlot(
   targetOrHost: string,
   options?: AcquireTrafficSlotOptions
@@ -218,15 +234,19 @@ export async function acquireHostTrafficSlot(
   if (jitter > 0 && priority !== 'interactive') {
     const waitJitter = Math.floor(Math.random() * jitter);
     if (waitJitter > 0) {
-      await new Promise<void>((r) => setTimeout(r, waitJitter));
+      await sleepAbortable(waitJitter, options?.signal);
     }
   }
 
   if (priority === 'background' && state.cooldownUntil > Date.now()) {
     const cooldownWait = Math.min(800, state.cooldownUntil - Date.now());
     if (cooldownWait > 0) {
-      await new Promise<void>((r) => setTimeout(r, cooldownWait));
+      await sleepAbortable(cooldownWait, options?.signal);
     }
+  }
+
+  if (options?.signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
   }
 
   const interactiveBlocked =

@@ -5,9 +5,9 @@ import { DEFAULT_ADMIN_EMAILS } from '../../src/shared/adminAccess.ts';
 import { isDistributedStoreEnabled, loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
 import {
   authenticateLocalUser,
-  hashPasswordScrypt,
+  hashPasswordScryptAsync,
   verifyLocalJwt,
-  verifyPasswordScrypt,
+  verifyPasswordScryptAsync,
 } from './localAuthService.ts';
 import { readJsonFile, writeJsonFileAtomic } from './localDataStore.ts';
 
@@ -114,7 +114,7 @@ export async function claimInitialAdminPasscode(
   if (clean.length < 8 || clean.length > 128) {
     return { ok: false, error: 'La clave debe tener entre 8 y 128 caracteres.', status: 400 };
   }
-  const { salt, hash } = hashPasswordScrypt(clean);
+  const { salt, hash } = await hashPasswordScryptAsync(clean);
   const record: ClaimedAdminRecord = {
     salt,
     hash,
@@ -170,7 +170,7 @@ export async function verifyAdminPasscode(
       status: 428,
     };
   }
-  if (!verifyPasswordScrypt(clean, claimed.salt, claimed.hash)) {
+  if (!(await verifyPasswordScryptAsync(clean, claimed.salt, claimed.hash))) {
     return { ok: false, error: 'Clave de administrador incorrecta.', status: 401 };
   }
   const claims: AdminSessionClaims = {

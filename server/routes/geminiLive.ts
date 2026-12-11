@@ -441,7 +441,11 @@ Reglas clave de herramientas:
 
             const calls = message.toolCall?.functionCalls ?? [];
             if (calls.length > 0 && liveSession) {
-              const responses = [];
+              const responses: Array<{
+                id?: string;
+                name?: string;
+                response: Record<string, unknown>;
+              }> = [];
               for (const call of calls) {
                 const resPayload = await handleToolCall(call);
                 responses.push({

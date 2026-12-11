@@ -2,7 +2,7 @@ import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { ENV } from '../config/env.ts';
 import { serviceMesh } from '../gateway/serviceMesh.ts';
-import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
+import { asyncHandler, createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
 import {
   deleteLiveChannelInRegistry,
@@ -318,19 +318,19 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     keyPrefix: 'admin-auth',
   });
 
-  app.get('/api/feature-flags', async (_req: Request, res: Response) => {
+  app.get('/api/feature-flags', asyncHandler(async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-cache');
     const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
     res.json({ ok: true, flags, descriptors });
-  });
+  }));
 
-  app.get('/api/admin/auth/status', async (_req: Request, res: Response) => {
+  app.get('/api/admin/auth/status', asyncHandler(async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const status = await getAdminAuthStatus();
     res.json({ ok: true, ...status });
-  });
+  }));
 
-  app.post('/api/admin/auth/login', authRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/admin/auth/login', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const email = String(req.body?.email || '').trim();
     const password = String(req.body?.password || '');
@@ -347,9 +347,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: { method: result.claims.method },
     });
     res.json({ ok: true, token: result.token, claims: result.claims });
-  });
+  }));
 
-  app.post('/api/admin/auth/firebase', authRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/admin/auth/firebase', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const idToken = String(req.body?.idToken || '').trim();
     const result = await verifyFirebaseAdminIdToken(idToken);
@@ -365,9 +365,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: { method: result.claims.method },
     });
     res.json({ ok: true, token: result.token, claims: result.claims });
-  });
+  }));
 
-  app.post('/api/admin/auth/passcode', authRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/admin/auth/passcode', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const passcode = String(req.body?.passcode || '');
     const result = await verifyAdminPasscode(passcode);
@@ -383,9 +383,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: { method: result.claims.method },
     });
     res.json({ ok: true, token: result.token, claims: result.claims });
-  });
+  }));
 
-  app.post('/api/admin/auth/claim', authRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/admin/auth/claim', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const passcode = String(req.body?.passcode || '');
     const label = String(req.body?.label || 'admin');
@@ -402,7 +402,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: { method: result.claims.method },
     });
     res.status(201).json({ ok: true, token: result.token, claims: result.claims });
-  });
+  }));
 
   app.get('/api/admin/overview', requireAdminRequest, async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -419,7 +419,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     livePushHub.attachAdminClient(req, res);
   });
 
-  app.post('/api/admin/actions/probe-channels', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/actions/probe-channels', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const channels = [
@@ -445,9 +445,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       actor,
     });
     res.json({ ok: true, summary });
-  });
+  }));
 
-  app.post('/api/admin/actions/refresh-catalog', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/actions/refresh-catalog', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     await Promise.allSettled([
@@ -470,9 +470,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       actor,
     });
     res.json({ ok: true, catalog: getCatalogRefreshStatus() });
-  });
+  }));
 
-  app.post('/api/admin/actions/cleanup-dvb', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/actions/cleanup-dvb', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const before = getActiveDvbSessionCount();
@@ -491,9 +491,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       actor,
     });
     res.json({ ok: true, closedCount: before, activeDvbSessions: getActiveDvbSessionCount() });
-  });
+  }));
 
-  app.post('/api/admin/actions/clear-caches', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/actions/clear-caches', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     clearAiModelCooldowns();
@@ -514,15 +514,15 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       actor,
     });
     res.json({ ok: true });
-  });
+  }));
 
-  app.get('/api/admin/feature-flags', requireAdminRequest, async (_req: Request, res: Response) => {
+  app.get('/api/admin/feature-flags', requireAdminRequest, asyncHandler(async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
     res.json({ ok: true, flags, descriptors });
-  });
+  }));
 
-  app.post('/api/admin/feature-flags', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/feature-flags', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const key = String(req.body?.key || '').trim();
     if (!isFeatureFlagKey(key)) {
@@ -548,9 +548,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       actor,
     });
     res.json({ ok: true, updated, flags, descriptors });
-  });
+  }));
 
-  app.get('/api/admin/observability/logs', requireAdminRequest, async (req: Request, res: Response) => {
+  app.get('/api/admin/observability/logs', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const rawLevel = String(req.query.level || 'all').toLowerCase();
     const level: ObservabilityLevel | 'all' =
@@ -585,16 +585,16 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       subsystems: observability.getSubsystemSummaries(),
       logFiles,
     });
-  });
+  }));
 
-  app.get('/api/admin/metrics', requireAdminRequest, async (req: Request, res: Response) => {
+  app.get('/api/admin/metrics', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const windowMinutes = Math.max(5, Math.min(360, Number(req.query.windowMinutes) || 30));
     const snapshot = await serverMetricsCollector.getMetricsSnapshot(windowMinutes);
     res.json(snapshot);
-  });
+  }));
 
-  app.get('/api/admin/dokploy-logs', requireAdminRequest, async (req: Request, res: Response) => {
+  app.get('/api/admin/dokploy-logs', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const rawService = String(req.query.service || 'all').toLowerCase();
     const validServices = new Set<DokployServiceTag>([
@@ -623,9 +623,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       containerId,
     });
     res.json(result);
-  });
+  }));
 
-  app.post('/api/admin/observability/logs/clear', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/observability/logs/clear', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const cleared = await observability.clearLogs(actor);
@@ -638,16 +638,16 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: cleared,
     });
     res.json({ ok: true, ...cleared, logFiles });
-  });
+  }));
 
-  app.get('/api/admin/ollama/status', requireAdminRequest, async (req: Request, res: Response) => {
+  app.get('/api/admin/ollama/status', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const force = req.query.force === '1';
     await ollamaService.checkHealth(force);
     res.json({ ok: true, status: ollamaService.getStatusSnapshot() });
-  });
+  }));
 
-  app.post('/api/admin/ollama/test', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/ollama/test', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const rawPrompt = String(req.body?.prompt || '').trim().slice(0, 400);
@@ -760,18 +760,18 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       fallbackUsed: !chatRes.ok,
       status: ollamaService.getStatusSnapshot(),
     });
-  });
+  }));
 
-  app.get('/api/admin/data-files', requireAdminRequest, async (_req: Request, res: Response) => {
+  app.get('/api/admin/data-files', requireAdminRequest, asyncHandler(async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const [listing, disk] = await Promise.all([
       listManagedDataFiles(),
       runtimeMetrics.refreshDiskSnapshot(true),
     ]);
     res.json({ ok: true, ...listing, disk });
-  });
+  }));
 
-  app.post('/api/admin/data-files/generate-asset', requireAdminRequest, async (req: Request, res: Response) => {
+  app.post('/api/admin/data-files/generate-asset', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const title = String(req.body?.title || '').trim().slice(0, 60);
@@ -808,9 +808,9 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: { sizeBytes: asset.sizeBytes },
     });
     res.status(201).json({ ok: true, asset });
-  });
+  }));
 
-  app.delete('/api/admin/data-files', requireAdminRequest, async (req: Request, res: Response) => {
+  app.delete('/api/admin/data-files', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const relativePath = String(req.body?.relativePath || req.query.path || '').trim();
@@ -827,7 +827,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       details: {},
     });
     res.json({ ok: true, relativePath });
-  });
+  }));
 
   const adminProviderAccountSchema = z.object({
     username: z.string().min(1).max(160),
@@ -856,7 +856,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     toggleAccountActive: z.boolean().optional(),
   });
 
-  app.get('/api/admin/providers', requireAdminRequest, async (_req: Request, res: Response) => {
+  app.get('/api/admin/providers', requireAdminRequest, asyncHandler(async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const [providers, summary] = await Promise.all([
       listProvidersForAdmin(),
@@ -867,7 +867,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       providers,
       summary,
     });
-  });
+  }));
 
   app.post('/api/admin/providers', requireAdminRequest, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');

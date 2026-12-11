@@ -505,7 +505,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       vestUrl: opts.project.vestUrl,
       directUrl: opts.project.directUrl,
       forceAllMirrors: forceAll,
-    }).catch(() => []);
+    }).catch((): ResolvedRecapStreamCandidate[] => []);
     return excluded?.size ? list.filter((c) => !excluded.has(c.streamUrl)) : list;
   };
 

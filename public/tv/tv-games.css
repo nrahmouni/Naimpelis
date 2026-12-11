@@ -784,14 +784,26 @@
   left: 0;
   width: 48%;
   pointer-events: none;
+  opacity: 0;
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 0%,
     rgba(255, 255, 255, 0.14) 50%,
     rgba(255, 255, 255, 0) 100%
   );
-  -webkit-animation: tvFoilSheen 4.4s ease-in-out infinite;
-  animation: tvFoilSheen 4.4s ease-in-out infinite;
+  -webkit-transform: translateX(-140%) skewX(-18deg);
+  transform: translateX(-140%) skewX(-18deg);
+}
+
+.tv-card-foil:focus::after,
+.tv-card-foil:hover::after {
+  opacity: 1;
+  -webkit-animation: tvFoilSheen 1.8s ease-in-out 1;
+  animation: tvFoilSheen 1.8s ease-in-out 1;
+}
+
+html.is-smart-tv .tv-card-foil::after {
+  display: none;
 }
 
 

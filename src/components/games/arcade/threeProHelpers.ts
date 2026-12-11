@@ -141,9 +141,33 @@ export function createThreeFramePacer(
   let rafId = 0;
   let timeoutId = 0;
   let cancelled = false;
+  let pendingTick: (() => void) | null = null;
+  let visListenerAttached = false;
+
+  const onVisibilityChange = () => {
+    if (cancelled || !pendingTick) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const resumeTick = pendingTick;
+    pendingTick = null;
+    schedule(resumeTick);
+  };
+
+  const attachVisListener = () => {
+    if (visListenerAttached || typeof document === 'undefined') return;
+    visListenerAttached = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  };
+
+  const detachVisListener = () => {
+    if (!visListenerAttached || typeof document === 'undefined') return;
+    visListenerAttached = false;
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  };
 
   const cancel = () => {
     cancelled = true;
+    pendingTick = null;
+    detachVisListener();
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -184,6 +208,11 @@ export function createThreeFramePacer(
 
   const schedule = (tick: () => void) => {
     cancelled = false;
+    if (typeof document !== 'undefined' && document.hidden) {
+      pendingTick = tick;
+      attachVisListener();
+      return;
+    }
     if (isSoftwareGl) {
       afterDraw(tick);
     } else {
@@ -202,9 +231,15 @@ export function loadCachedGltf(relPath: string): Promise<GLTF | null> {
   const p = new Promise<GLTF | null>((resolve) => {
     sharedGltfLoader.load(
       url,
-      (gltf) => resolve(gltf || null),
+      (gltf) => {
+        if (!gltf) GLTF_CACHE.delete(url);
+        resolve(gltf || null);
+      },
       undefined,
-      () => resolve(null)
+      () => {
+        GLTF_CACHE.delete(url);
+        resolve(null);
+      }
     );
   });
   GLTF_CACHE.set(url, p);
@@ -244,7 +279,10 @@ export function loadCachedPbrTexture(
         resolve(tex);
       },
       undefined,
-      () => resolve(null)
+      () => {
+        TEXTURE_CACHE.delete(key);
+        resolve(null);
+      }
     );
   });
   TEXTURE_CACHE.set(key, p);

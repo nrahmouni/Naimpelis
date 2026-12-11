@@ -5167,8 +5167,8 @@ function stripProxyAndInternalHeaders(headers, publicDomain = ENV.publicDomain) 
   const cleaned = {};
   for (const [rawKey, rawVal] of Object.entries(headers || {})) {
     const key = String(rawKey || "").trim();
-    const val = rawVal === void 0 ? "" : String(rawVal).trim();
-    if (!key || !val) continue;
+    const val = rawVal === void 0 ? "" : String(rawVal).replace(/[\r\n\0]+/g, " ").trim();
+    if (!key || !val || !SAFE_HTTP_HEADER_NAME_RE.test(key)) continue;
     if (PROXY_LEAK_HEADER_RE.test(key)) continue;
     const lowerKey = key.toLowerCase();
     if ((lowerKey === "referer" || lowerKey === "origin") && isInternalLeakUrl(val, publicDomain)) {
@@ -5380,7 +5380,7 @@ function injectHlsStartDirective(manifestText, offsetSeconds = -12) {
   }
   return out.join("\n");
 }
-var DEFAULT_BROWSER_UA, DEFAULT_DVB_UA, DEFAULT_XTREAM_UA, PROXY_LEAK_HEADER_RE, INTERNAL_HOST_OR_LOOPBACK_RE;
+var DEFAULT_BROWSER_UA, DEFAULT_DVB_UA, DEFAULT_XTREAM_UA, PROXY_LEAK_HEADER_RE, INTERNAL_HOST_OR_LOOPBACK_RE, SAFE_HTTP_HEADER_NAME_RE;
 var init_domainHeaderProfiles = __esm({
   "server/routes/proxies/domainHeaderProfiles.ts"() {
     init_env();
@@ -5389,6 +5389,7 @@ var init_domainHeaderProfiles = __esm({
     DEFAULT_XTREAM_UA = "IPTVSmartersPlayer";
     PROXY_LEAK_HEADER_RE = /^(?:x-forwarded-(?:for|host|proto|port|server)|forwarded|via|x-real-ip|x-proxy-[a-z0-9-]+|cf-connecting-ip|true-client-ip|x-client-ip|x-cluster-client-ip|x-original-forwarded-for|x-originating-ip)$/i;
     INTERNAL_HOST_OR_LOOPBACK_RE = /\b(?:riffantv\.duckdns\.org|localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])\b/i;
+    SAFE_HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
   }
 });
 
@@ -5439,18 +5440,15 @@ function pruneIdleHostStates(now = Date.now()) {
     if (st.activeInteractive === 0 && st.activeNonInteractive === 0 && st.waiters.length === 0 && st.cooldownUntil < now && now - st.lastGrantedAt > 6e4) {
       hostTrafficMap.delete(k);
     }
-    if (hostTrafficMap.size <= 240) break;
+    if (hostTrafficMap.size <= 240) return;
   }
-  while (hostTrafficMap.size > 400) {
-    let deleted = false;
+  if (hostTrafficMap.size > 400) {
     for (const [k, st] of hostTrafficMap.entries()) {
       if (st.activeInteractive === 0 && st.activeNonInteractive === 0 && st.waiters.length === 0) {
         hostTrafficMap.delete(k);
-        deleted = true;
-        break;
+        if (hostTrafficMap.size <= 400) break;
       }
     }
-    if (!deleted) break;
   }
 }
 function getOrCreateHostState(host) {
@@ -5509,6 +5507,24 @@ function grantSlot(host, state2, priority, resolve) {
     dispatchNextWaiter(host, state2);
   });
 }
+function sleepAbortable(ms, signal) {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("The operation was aborted.", "AbortError"));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 async function acquireHostTrafficSlot(targetOrHost, options) {
   const host = extractNormalizedHost(targetOrHost);
   const priority = options?.priority ?? "interactive";
@@ -5520,14 +5536,17 @@ async function acquireHostTrafficSlot(targetOrHost, options) {
   if (jitter > 0 && priority !== "interactive") {
     const waitJitter = Math.floor(Math.random() * jitter);
     if (waitJitter > 0) {
-      await new Promise((r) => setTimeout(r, waitJitter));
+      await sleepAbortable(waitJitter, options?.signal);
     }
   }
   if (priority === "background" && state2.cooldownUntil > Date.now()) {
     const cooldownWait = Math.min(800, state2.cooldownUntil - Date.now());
     if (cooldownWait > 0) {
-      await new Promise((r) => setTimeout(r, cooldownWait));
+      await sleepAbortable(cooldownWait, options?.signal);
     }
+  }
+  if (options?.signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
   }
   const interactiveBlocked = priority === "background" && (state2.activeInteractive > 0 || state2.waiters.some((w) => w.priority === "interactive"));
   if (!interactiveBlocked && totalActive(state2) < state2.maxConcurrent) {
@@ -6830,13 +6849,20 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4, si
     let locationHeader = "";
     let contentEncoding = "";
     const chunks = [];
+    let totalBytes = 0;
     req.on("response", (resHeaders) => {
       status = Number(resHeaders[":status"] || 0);
       locationHeader = String(resHeaders["location"] || "");
       contentEncoding = String(resHeaders["content-encoding"] || "").toLowerCase();
     });
     req.on("data", (chunk) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_H2_RESPONSE_BYTES) {
+        finishErr(new Error("HTTP/2 response exceeded maximum allowed buffer size"));
+        return;
+      }
+      chunks.push(buf);
     });
     const finalize = () => {
       if (settled) return;
@@ -6847,8 +6873,17 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4, si
       } catch {
       }
       if ([301, 302, 303, 307, 308].includes(status) && locationHeader && redirectsLeft > 0) {
-        const nextUrl = new URL(locationHeader, targetUrl).href;
-        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1, signal).then(resolve).catch(reject);
+        let nextUrl;
+        try {
+          nextUrl = new URL(locationHeader, targetUrl);
+        } catch (err) {
+          reject(err);
+          return;
+        }
+        assertSafeProxyUrl(nextUrl.href).then((safeNext) => {
+          const safeHeaders = sanitizeRedirectHeaders(headers, u, safeNext) || {};
+          return h2GetRaw(safeNext.href, safeHeaders, maxTimeSec, redirectsLeft - 1, signal);
+        }).then(resolve).catch(reject);
         return;
       }
       void (async () => {
@@ -6908,6 +6943,7 @@ async function curlGetText(targetUrl, headers = {}, maxTimeSec = 6, preferCurlCl
       "-sS",
       "-L",
       "-k",
+      ...CURL_SAFE_PROTO_ARGS,
       "--compressed",
       "--connect-timeout",
       String(Math.min(3, Math.max(2, maxTimeSec))),
@@ -6918,9 +6954,9 @@ async function curlGetText(targetUrl, headers = {}, maxTimeSec = 6, preferCurlCl
       "\n__FINAL_URL__:%{url_effective}"
     ];
     for (const [k, v] of Object.entries(headers)) {
-      if (v) args.push("-H", `${k}: ${v}`);
+      if (v) args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
     }
-    args.push(targetUrl);
+    args.push("--", targetUrl);
     execFile("curl", args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
       if (signal?.aborted || err?.name === "AbortError") {
         return reject(new DOMException("The operation was aborted.", "AbortError"));
@@ -6958,6 +6994,7 @@ async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7, 
       "-sS",
       "-L",
       "-k",
+      ...CURL_SAFE_PROTO_ARGS,
       "--connect-timeout",
       String(Math.min(3, Math.max(2, maxTimeSec))),
       "--max-time",
@@ -6967,9 +7004,9 @@ async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7, 
       "\n__HTTP_STATUS__:%{http_code}"
     ];
     for (const [k, v] of Object.entries(hdrs)) {
-      if (v) args.push("-H", `${k}: ${v}`);
+      if (v) args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
     }
-    args.push(targetUrl);
+    args.push("--", targetUrl);
     execFile(
       "curl",
       args,
@@ -7047,6 +7084,7 @@ async function curlPostJsonText(url, payload, headers, maxTimeSec = 5) {
       "-sS",
       "-L",
       "-k",
+      ...CURL_SAFE_PROTO_ARGS,
       "--compressed",
       "--connect-timeout",
       String(Math.min(3, Math.max(2, maxTimeSec))),
@@ -7059,9 +7097,11 @@ async function curlPostJsonText(url, payload, headers, maxTimeSec = 5) {
       "Content-Type: application/json"
     ];
     for (const [k, v] of Object.entries(headers)) {
-      if (v && k.toLowerCase() !== "content-type") args.push("-H", `${k}: ${v}`);
+      if (v && k.toLowerCase() !== "content-type") {
+        args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
+      }
     }
-    args.push("-d", JSON.stringify(payload), url);
+    args.push("-d", JSON.stringify(payload), "--", url);
     execFile("curl", args, { maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
       if (err && !stdout) return resolve("");
       resolve(String(stdout || ""));
@@ -7178,12 +7218,15 @@ async function probeHlsSegmentHealth(rawM3u8Url, origin) {
     return false;
   }
 }
-var gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, easyBroadcastTokenCache, tlsFallbackHostsCache;
+var MAX_H2_RESPONSE_BYTES, CURL_SAFE_PROTO_ARGS, gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, easyBroadcastTokenCache, tlsFallbackHostsCache;
 var init_curlAndH2Client = __esm({
   "server/extractors/httpHelperParts/curlAndH2Client.ts"() {
     init_tlsFetch();
     init_lruCache2();
+    init_ssrfGuard();
     init_spainVpnGatewayService();
+    MAX_H2_RESPONSE_BYTES = 25 * 1024 * 1024;
+    CURL_SAFE_PROTO_ARGS = ["--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "5"];
     gunzipAsync = promisify(zlib2.gunzip);
     inflateAsync = promisify(zlib2.inflate);
     brotliDecompressAsync = promisify(zlib2.brotliDecompress);
@@ -20896,21 +20939,26 @@ var init_channelHealthMonitor = __esm({
               if (now - lastAlert >= 6e4) {
                 this.lastTrackAlertAt.set(key, now);
                 const expectedGeo403 = isExpectedGeoBlockedHttp403(key, result.statusCode);
-                emitStructuredLog({
-                  level: expectedGeo403 ? "debug" : "error",
-                  component: "stream",
-                  durationMs: healthyDurationMs,
-                  message: "channel_healthy_to_down",
-                  context: {
-                    url: redactSensitiveText(key),
-                    previousStatus: previous.status,
-                    healthyDurationMs,
-                    stableDurationMs: healthyDurationMs,
-                    statusCode: result.statusCode,
-                    reason: expectedGeo403 ? "geo_403_expected" : result.failureReason || "probe_failed",
-                    failCount: result.failCount || 1
-                  }
-                });
+                const dropContext = {
+                  url: redactSensitiveText(key),
+                  previousStatus: previous.status,
+                  healthyDurationMs,
+                  stableDurationMs: healthyDurationMs,
+                  statusCode: result.statusCode,
+                  reason: expectedGeo403 ? "geo_403_expected" : result.failureReason || "probe_failed",
+                  failCount: result.failCount || 1
+                };
+                if (expectedGeo403) {
+                  logger.debug({ component: "stream", durationMs: healthyDurationMs, ...dropContext }, "channel_healthy_to_down");
+                } else {
+                  emitStructuredLog({
+                    level: "error",
+                    component: "stream",
+                    durationMs: healthyDurationMs,
+                    message: "channel_healthy_to_down",
+                    context: dropContext
+                  });
+                }
               }
             } else if (result.status === "down") {
               this.healthySinceMap.delete(key);
@@ -20932,19 +20980,24 @@ var init_channelHealthMonitor = __esm({
                 reason: expectedGeo403 ? "geo_403_expected" : reason
               });
               if (!existingQ || existingQ.until <= now) {
-                emitStructuredLog({
-                  level: expectedGeo403 ? "debug" : "warn",
-                  component: "stream",
-                  durationMs: result.latencyMs,
-                  message: "channel_quarantine_activated",
-                  context: {
-                    url: redactSensitiveText(key),
-                    failCount,
-                    backoffMs,
-                    statusCode: result.statusCode,
-                    reason: expectedGeo403 ? "geo_403_expected" : reason
-                  }
-                });
+                const quarantineContext = {
+                  url: redactSensitiveText(key),
+                  failCount,
+                  backoffMs,
+                  statusCode: result.statusCode,
+                  reason: expectedGeo403 ? "geo_403_expected" : reason
+                };
+                if (expectedGeo403) {
+                  logger.debug({ component: "stream", durationMs: result.latencyMs, ...quarantineContext }, "channel_quarantine_activated");
+                } else {
+                  emitStructuredLog({
+                    level: "warn",
+                    component: "stream",
+                    durationMs: result.latencyMs,
+                    message: "channel_quarantine_activated",
+                    context: quarantineContext
+                  });
+                }
               }
             }
           };
@@ -25462,9 +25515,7 @@ function createSlidingWindowRateLimiter(options) {
       }
     }
     if (!clientIp) clientIp = "unknown";
-    const rawGuestId = req.headers["x-riffan-user-id"];
-    const guestId = typeof rawGuestId === "string" && /^[a-zA-Z0-9_-]{4,64}$/.test(rawGuestId.trim()) ? rawGuestId.trim() : "";
-    const key = guestId ? `${keyPrefix}:${clientIp}:${guestId}` : `${keyPrefix}:${clientIp}`;
+    const key = `${keyPrefix}:${clientIp}`;
     let bucket = buckets.get(key);
     if (!bucket || now >= bucket.resetAt) {
       const resetAt = now + windowMs;
@@ -25531,17 +25582,22 @@ function asyncHandler(fn) {
   };
 }
 function expressErrorHandler(err, req, res, _next) {
-  const errMsg = err?.message || "Internal Server Error";
+  const errObj = err;
+  const errMsg = errObj?.message || "Internal Server Error";
+  const rawStatus = Number(errObj?.status ?? errObj?.statusCode ?? 0);
+  const statusCode = errObj?.type === "entity.too.large" ? 413 : errObj?.type === "entity.parse.failed" ? 400 : Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
   const requestId = typeof req.headers["x-request-id"] === "string" && req.headers["x-request-id"] || void 0;
   logger.error(
-    { component: "http", requestId, err: errMsg, path: req.path, method: req.method },
+    { component: "http", requestId, statusCode, err: errMsg, path: req.path, method: req.method },
     "express_request_error"
   );
   if (res.headersSent) return;
-  res.status(500).json({
+  const safeClientError = statusCode === 413 ? "Payload too large" : statusCode === 400 ? "Invalid request payload" : statusCode < 500 ? errMsg : ENV.isProd ? "Internal Server Error" : errMsg || "Internal Server Error";
+  res.status(statusCode).json({
     success: false,
     ok: false,
-    error: errMsg || "Internal Server Error"
+    error: safeClientError,
+    ...requestId ? { requestId } : {}
   });
 }
 
@@ -38582,37 +38638,108 @@ init_proxyUtils();
 init_runtimeMetricsCollector();
 import express2 from "express";
 import { Readable as Readable2 } from "stream";
+var SAFE_IMAGE_CONTENT_TYPES = /* @__PURE__ */ new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/bmp",
+  "image/x-icon",
+  "image/vnd.microsoft.icon"
+]);
+var MAX_EMBED_HTML_BYTES = 2 * 1024 * 1024;
+var MAX_EMBED_SCRIPT_BYTES = 2 * 1024 * 1024;
+var MAX_EMBED_FETCH_BYTES = 4 * 1024 * 1024;
+async function readBoundedResponseBuffer(response, maxBytes) {
+  const contentLength = Number(response.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    void response.body?.cancel?.().catch(() => {
+    });
+    return null;
+  }
+  if (!response.body) {
+    return Buffer.alloc(0);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {
+          });
+          return null;
+        }
+        chunks.push(Buffer.from(value));
+      }
+    }
+    return Buffer.concat(chunks, total);
+  } catch {
+    await reader.cancel().catch(() => {
+    });
+    return null;
+  }
+}
 function registerEmbedProxyRoutes(app2) {
   app2.get("/api/img-proxy", async (req, res) => {
     const rawUrl = String(req.query.url || "");
     const reqId = getOrCreateRequestId(req);
     if (!rawUrl) return res.status(400).end();
+    const abortCtrl = new AbortController();
+    const onReqClose = () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    };
+    req.once("close", onReqClose);
+    res.once("finish", () => req.off("close", onReqClose));
     try {
       const fullUrl = rawUrl.startsWith("//") ? `https:${rawUrl}` : rawUrl;
       await assertSafeProxyUrl(fullUrl);
       const parsedImg = new URL(fullUrl);
       const imgHeaders = {
-        "User-Agent": CHROME_UA
+        "User-Agent": CHROME_UA,
+        Accept: "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.5"
       };
       if (/(?:movidy|gnula|cuevana|pelis|repelis)/i.test(parsedImg.hostname)) {
         imgHeaders.Referer = "https://movidy.work/";
       }
       const upstream = await streamingFetch(fullUrl, {
         headers: imgHeaders,
-        timeoutMs: 6e3
+        timeoutMs: 6e3,
+        signal: abortCtrl.signal
       });
-      if (!upstream.ok || !upstream.body) return res.status(404).end();
+      if (!upstream.ok || !upstream.body) {
+        void upstream.body?.cancel?.().catch(() => {
+        });
+        return res.status(404).end();
+      }
+      const rawMime = String(upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (rawMime && !SAFE_IMAGE_CONTENT_TYPES.has(rawMime) && rawMime !== "application/octet-stream") {
+        void upstream.body.cancel().catch(() => {
+        });
+        return res.status(415).end();
+      }
+      const safeContentType = rawMime && SAFE_IMAGE_CONTENT_TYPES.has(rawMime) ? rawMime : "image/webp";
       res.setHeader("X-Naim-Request-Id", reqId);
-      res.setHeader("Content-Type", upstream.headers.get("content-type") || "image/webp");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.setHeader("Content-Type", safeContentType);
       res.setHeader("Cache-Control", "public, max-age=86400");
       const imgStream = Readable2.fromWeb(upstream.body);
       imgStream.on("error", () => {
         if (!res.headersSent) res.status(404);
         if (!res.writableEnded) res.end();
       });
-      req.on("close", () => {
+      const onStreamAbort = () => {
         if (!res.writableEnded && !imgStream.destroyed) imgStream.destroy();
-      });
+      };
+      req.once("close", onStreamAbort);
+      res.once("finish", () => req.off("close", onStreamAbort));
       imgStream.pipe(res);
     } catch {
       if (!res.headersSent) res.status(404).end();
@@ -38667,13 +38794,16 @@ function registerEmbedProxyRoutes(app2) {
             } catch {
             }
           } else {
-            const rawBuf = Buffer.from(await up.arrayBuffer());
-            if (isBinaryBuffer(rawBuf)) {
+            const rawBuf = await readBoundedResponseBuffer(up, MAX_EMBED_HTML_BYTES);
+            if (!rawBuf || isBinaryBuffer(rawBuf)) {
               rejectedAsBinary = true;
             } else {
               html = rawBuf.toString("utf8");
             }
           }
+        } else {
+          void up.body?.cancel?.().catch(() => {
+          });
         }
       } catch {
       }
@@ -38728,7 +38858,11 @@ function registerEmbedProxyRoutes(app2) {
         const up = await streamingFetch(targetUrl, { headers, timeoutMs: 6500 });
         if (up.ok) {
           effectiveUrl = up.url || targetUrl;
-          jsCode = await up.text();
+          const scriptBuf = await readBoundedResponseBuffer(up, MAX_EMBED_SCRIPT_BYTES);
+          jsCode = scriptBuf ? scriptBuf.toString("utf8") : "";
+        } else {
+          void up.body?.cancel?.().catch(() => {
+          });
         }
       } catch {
       }
@@ -38847,7 +38981,11 @@ function registerEmbedProxyRoutes(app2) {
           effectiveUrl = up.url || targetUrl;
           upstreamCt = up.headers.get("content-type") || "";
           if (up.ok && req.method !== "HEAD") {
-            bodyBuf = Buffer.from(await up.arrayBuffer());
+            const bounded = await readBoundedResponseBuffer(up, MAX_EMBED_FETCH_BYTES);
+            if (bounded) bodyBuf = bounded;
+          } else {
+            void up.body?.cancel?.().catch(() => {
+            });
           }
         } catch {
         }
@@ -40908,6 +41046,8 @@ async function handleTsProxy(req, res) {
       if (upstream.status === 429 || upstream.status === 503) {
         markHostRateLimitCooldown(targetUrl, 3e3);
       }
+      void upstream.body?.cancel?.().catch(() => {
+      });
       await new Promise((r) => setTimeout(r, 180));
       if (!hdrCtrl.signal.aborted) {
         const retryResp = await streamingFetch(targetUrl, {
@@ -40918,6 +41058,9 @@ async function handleTsProxy(req, res) {
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
+        } else if (retryResp) {
+          void retryResp.body?.cancel?.().catch(() => {
+          });
         }
       }
     }
@@ -41074,6 +41217,7 @@ async function handleTsProxy(req, res) {
         }
         nodeStream.destroy();
       }, 2e4);
+      streamIdleTimer.unref?.();
     };
     armIdleTimer();
     nodeStream.on("data", (chunk) => {
@@ -41197,15 +41341,30 @@ async function handleTsProxy(req, res) {
     }
     if (!rangeMatch) {
       await new Promise((resolve) => {
-        const args = ["-4", "-sS", "-L", "-k", "--connect-timeout", "5", "--max-time", "12"];
+        const args = [
+          "-4",
+          "-sS",
+          "-L",
+          "-k",
+          "--proto",
+          "=http,https",
+          "--proto-redir",
+          "=http,https",
+          "--max-redirs",
+          "5",
+          "--connect-timeout",
+          "5",
+          "--max-time",
+          "12"
+        ];
         const curlProxyUrl = getSpainProxyUrlForTarget(targetUrl);
         if (curlProxyUrl) {
           args.push("--proxy", curlProxyUrl);
         }
         for (const [k, v] of Object.entries(headers)) {
-          if (v) args.push("-H", `${k}: ${v}`);
+          if (v) args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
         }
-        args.push(targetUrl);
+        args.push("--", targetUrl);
         const child = spawn7("curl", args, { stdio: ["ignore", "pipe", "pipe"] });
         let headerFlushed = false;
         const headChunks = [];
@@ -88984,9 +89143,7 @@ function registerBelixRoutes(app2, deps) {
       if (!isProbeReq) {
         channelHealthMonitor.recordPlaybackFeedback(trackKey, {
           failed: false,
-          startupMs: Math.max(1, Date.now() - startedAt),
-          reason: "belix_manifest_unavailable",
-          statusCode: 424
+          startupMs: Math.max(1, Date.now() - startedAt)
         });
         runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
       }
@@ -105653,6 +105810,7 @@ init_postgresClient();
 init_redisClient();
 init_repositories();
 init_logger();
+init_lruCache2();
 init_localDataStore();
 import crypto33 from "crypto";
 var USERS_STORE_PATH = "users.json";
@@ -105664,7 +105822,9 @@ var SYNC_REDIS_TTL_SEC = 300;
 var cachedJwtSecret = null;
 var usersMap = null;
 var postgresUsersHydrated = false;
-var userSyncCache = /* @__PURE__ */ new Map();
+var userSyncCache = new LruTtlCache(200, 10 * 60 * 1e3);
+var DUMMY_TIMING_SALT = "00112233445566778899aabbccddeeff";
+var DUMMY_TIMING_HASH = "0".repeat(128);
 function normalizeAuthProvider(raw) {
   if (raw === "google" || raw === "hybrid") return raw;
   return "local";
@@ -105762,18 +105922,6 @@ function resolveJwtSecret() {
     );
   }
   return cachedJwtSecret;
-}
-function hashPasswordScrypt(password, saltHex) {
-  const salt = saltHex || crypto33.randomBytes(16).toString("hex");
-  const derived = crypto33.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
-  return { salt, hash: derived };
-}
-function verifyPasswordScrypt(password, salt, expectedHash) {
-  if (!password || !salt || !expectedHash) return false;
-  const derived = crypto33.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
-  const expected = Buffer.from(expectedHash, "hex");
-  if (derived.length !== expected.length) return false;
-  return crypto33.timingSafeEqual(derived, expected);
 }
 function hashPasswordScryptAsync(password, saltHex) {
   const salt = saltHex || crypto33.randomBytes(16).toString("hex");
@@ -106021,7 +106169,11 @@ async function authenticateLocalUser(params) {
   }
   const map = loadUsersSync();
   const user = findUserByEmail(email);
-  if (!user || !await verifyPasswordScryptAsync(password, user.passwordSalt, user.passwordHash)) {
+  if (!user) {
+    await verifyPasswordScryptAsync(password, DUMMY_TIMING_SALT, DUMMY_TIMING_HASH);
+    return { ok: false, status: 401, error: "Correo o contrase\xF1a incorrectos." };
+  }
+  if (!await verifyPasswordScryptAsync(password, user.passwordSalt, user.passwordHash)) {
     return { ok: false, status: 401, error: "Correo o contrase\xF1a incorrectos." };
   }
   user.lastLoginAt = Date.now();
@@ -109702,6 +109854,16 @@ var MESSAGE_HANDLERS = [
   handleCastMessage,
   handleMotionCameraMessage
 ];
+var MAX_WS_BUFFERED_BYTES = 512 * 1024;
+var WS_HEARTBEAT_INTERVAL_MS = 3e4;
+function safeSendWs(clientWs, serialized) {
+  if (clientWs.readyState !== WebSocket8.OPEN) return;
+  if (clientWs.bufferedAmount > MAX_WS_BUFFERED_BYTES) return;
+  try {
+    clientWs.send(serialized);
+  } catch {
+  }
+}
 function createRoomHub(app2, wss2) {
   const rooms = /* @__PURE__ */ new Map();
   const cloudSessions = /* @__PURE__ */ new Map();
@@ -109781,6 +109943,7 @@ function createRoomHub(app2, wss2) {
       const serializable = Array.from(rooms.values()).slice(-100).map(serializeRoomSnapshot);
       writeRoomsSnapshotToDisk(serializable);
     }, 1200);
+    persistDiskTimer.unref?.();
   }
   function cleanupInactiveRooms() {
     const now = Date.now();
@@ -109826,10 +109989,10 @@ function createRoomHub(app2, wss2) {
       }
     }
     for (let attempt = 0; attempt < 40; attempt++) {
-      const code = String(Math.floor(1e3 + Math.random() * 9e3));
+      const code = String(crypto36.randomInt(1e3, 1e4));
       if (!tvPairingSessions.has(code)) return code;
     }
-    return String(Math.floor(1e3 + Math.random() * 9e3));
+    return String(crypto36.randomInt(1e3, 1e4));
   }
   function getOrCreateRoom(roomId, roomName) {
     const existing = rooms.get(roomId);
@@ -109855,8 +110018,8 @@ function createRoomHub(app2, wss2) {
     if (!targets || targets.size === 0) return;
     const serialized = JSON.stringify(message);
     for (const clientWs of targets) {
-      if (clientWs.readyState === WebSocket8.OPEN && clientWs !== excludeWs) {
-        clientWs.send(serialized);
+      if (clientWs !== excludeWs) {
+        safeSendWs(clientWs, serialized);
       }
     }
   }
@@ -109884,7 +110047,8 @@ function createRoomHub(app2, wss2) {
     for (const clientWs of targets) {
       if (clientWs.readyState === WebSocket8.OPEN) {
         const meta = clients.get(clientWs);
-        clientWs.send(
+        safeSendWs(
+          clientWs,
           JSON.stringify({
             type: "POKER_STATE_UPDATED",
             payload: {
@@ -109911,7 +110075,8 @@ function createRoomHub(app2, wss2) {
     for (const clientWs of targets) {
       if (clientWs.readyState === WebSocket8.OPEN) {
         const meta = clients.get(clientWs);
-        clientWs.send(
+        safeSendWs(
+          clientWs,
           JSON.stringify({
             type: "PINTURILLO_STATE_UPDATED",
             payload: {
@@ -110101,14 +110266,10 @@ function createRoomHub(app2, wss2) {
         payload: { users: snapshot }
       });
       clients.forEach((_meta, clientWs) => {
-        if (clientWs.readyState === WebSocket8.OPEN) {
-          try {
-            clientWs.send(packet);
-          } catch {
-          }
-        }
+        safeSendWs(clientWs, packet);
       });
     }, 150);
+    broadcastPresenceTimer.unref?.();
   }
   function flushPendingInvitesForClient(ws, userId, friendCode) {
     const now = Date.now();
@@ -110265,9 +110426,37 @@ function createRoomHub(app2, wss2) {
     startCloudSession,
     ...timers
   };
+  const socketAliveMap = /* @__PURE__ */ new WeakMap();
+  const wsHeartbeatTimer = setInterval(() => {
+    for (const clientWs of wss2.clients) {
+      if (clientWs.readyState !== WebSocket8.OPEN) continue;
+      if (socketAliveMap.get(clientWs) === false) {
+        try {
+          clientWs.terminate();
+        } catch {
+        }
+        continue;
+      }
+      socketAliveMap.set(clientWs, false);
+      try {
+        clientWs.ping();
+      } catch {
+        try {
+          clientWs.terminate();
+        } catch {
+        }
+      }
+    }
+  }, WS_HEARTBEAT_INTERVAL_MS);
+  wsHeartbeatTimer.unref?.();
   wss2.on("connection", (ws) => {
     clients.set(ws, { ws });
+    socketAliveMap.set(ws, true);
+    ws.on("pong", () => {
+      socketAliveMap.set(ws, true);
+    });
     ws.on("message", async (raw) => {
+      socketAliveMap.set(ws, true);
       try {
         const rawText = raw.toString();
         if (Buffer.byteLength(rawText, "utf8") > MAX_WS_PAYLOAD_BYTES) {
@@ -111656,7 +111845,7 @@ async function claimInitialAdminPasscode(passcode, label = "admin") {
   if (clean.length < 8 || clean.length > 128) {
     return { ok: false, error: "La clave debe tener entre 8 y 128 caracteres.", status: 400 };
   }
-  const { salt, hash } = hashPasswordScrypt(clean);
+  const { salt, hash } = await hashPasswordScryptAsync(clean);
   const record = {
     salt,
     hash,
@@ -111706,7 +111895,7 @@ async function verifyAdminPasscode(passcode) {
       status: 428
     };
   }
-  if (!verifyPasswordScrypt(clean, claimed.salt, claimed.hash)) {
+  if (!await verifyPasswordScryptAsync(clean, claimed.salt, claimed.hash)) {
     return { ok: false, error: "Clave de administrador incorrecta.", status: 401 };
   }
   const claims = {
@@ -112491,17 +112680,17 @@ function registerAdminRoutes(app2, deps) {
     windowMs: 6e4,
     keyPrefix: "admin-auth"
   });
-  app2.get("/api/feature-flags", async (_req, res) => {
+  app2.get("/api/feature-flags", asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
     res.json({ ok: true, flags, descriptors });
-  });
-  app2.get("/api/admin/auth/status", async (_req, res) => {
+  }));
+  app2.get("/api/admin/auth/status", asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const status = await getAdminAuthStatus();
     res.json({ ok: true, ...status });
-  });
-  app2.post("/api/admin/auth/login", authRateLimit, async (req, res) => {
+  }));
+  app2.post("/api/admin/auth/login", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const email = String(req.body?.email || "").trim();
     const password = String(req.body?.password || "");
@@ -112518,8 +112707,8 @@ function registerAdminRoutes(app2, deps) {
       details: { method: result.claims.method }
     });
     res.json({ ok: true, token: result.token, claims: result.claims });
-  });
-  app2.post("/api/admin/auth/firebase", authRateLimit, async (req, res) => {
+  }));
+  app2.post("/api/admin/auth/firebase", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const idToken = String(req.body?.idToken || "").trim();
     const result = await verifyFirebaseAdminIdToken(idToken);
@@ -112535,8 +112724,8 @@ function registerAdminRoutes(app2, deps) {
       details: { method: result.claims.method }
     });
     res.json({ ok: true, token: result.token, claims: result.claims });
-  });
-  app2.post("/api/admin/auth/passcode", authRateLimit, async (req, res) => {
+  }));
+  app2.post("/api/admin/auth/passcode", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const passcode = String(req.body?.passcode || "");
     const result = await verifyAdminPasscode(passcode);
@@ -112552,8 +112741,8 @@ function registerAdminRoutes(app2, deps) {
       details: { method: result.claims.method }
     });
     res.json({ ok: true, token: result.token, claims: result.claims });
-  });
-  app2.post("/api/admin/auth/claim", authRateLimit, async (req, res) => {
+  }));
+  app2.post("/api/admin/auth/claim", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const passcode = String(req.body?.passcode || "");
     const label = String(req.body?.label || "admin");
@@ -112570,7 +112759,7 @@ function registerAdminRoutes(app2, deps) {
       details: { method: result.claims.method }
     });
     res.status(201).json({ ok: true, token: result.token, claims: result.claims });
-  });
+  }));
   app2.get("/api/admin/overview", requireAdminRequest, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {
@@ -112584,7 +112773,7 @@ function registerAdminRoutes(app2, deps) {
   app2.get("/api/admin/stream", requireAdminRequest, (req, res) => {
     livePushHub.attachAdminClient(req, res);
   });
-  app2.post("/api/admin/actions/probe-channels", requireAdminRequest, async (req, res) => {
+  app2.post("/api/admin/actions/probe-channels", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     const channels = [
@@ -112610,8 +112799,8 @@ function registerAdminRoutes(app2, deps) {
       actor
     });
     res.json({ ok: true, summary });
-  });
-  app2.post("/api/admin/actions/refresh-catalog", requireAdminRequest, async (req, res) => {
+  }));
+  app2.post("/api/admin/actions/refresh-catalog", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     await Promise.allSettled([
@@ -112634,8 +112823,8 @@ function registerAdminRoutes(app2, deps) {
       actor
     });
     res.json({ ok: true, catalog: getCatalogRefreshStatus() });
-  });
-  app2.post("/api/admin/actions/cleanup-dvb", requireAdminRequest, async (req, res) => {
+  }));
+  app2.post("/api/admin/actions/cleanup-dvb", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     const before = getActiveDvbSessionCount();
@@ -112654,8 +112843,8 @@ function registerAdminRoutes(app2, deps) {
       actor
     });
     res.json({ ok: true, closedCount: before, activeDvbSessions: getActiveDvbSessionCount() });
-  });
-  app2.post("/api/admin/actions/clear-caches", requireAdminRequest, async (req, res) => {
+  }));
+  app2.post("/api/admin/actions/clear-caches", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     clearAiModelCooldowns();
@@ -112676,13 +112865,13 @@ function registerAdminRoutes(app2, deps) {
       actor
     });
     res.json({ ok: true });
-  });
-  app2.get("/api/admin/feature-flags", requireAdminRequest, async (_req, res) => {
+  }));
+  app2.get("/api/admin/feature-flags", requireAdminRequest, asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
     res.json({ ok: true, flags, descriptors });
-  });
-  app2.post("/api/admin/feature-flags", requireAdminRequest, async (req, res) => {
+  }));
+  app2.post("/api/admin/feature-flags", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const key = String(req.body?.key || "").trim();
     if (!isFeatureFlagKey(key)) {
@@ -112708,8 +112897,8 @@ function registerAdminRoutes(app2, deps) {
       actor
     });
     res.json({ ok: true, updated, flags, descriptors });
-  });
-  app2.get("/api/admin/observability/logs", requireAdminRequest, async (req, res) => {
+  }));
+  app2.get("/api/admin/observability/logs", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const rawLevel = String(req.query.level || "all").toLowerCase();
     const level = rawLevel === "info" || rawLevel === "warn" || rawLevel === "error" ? rawLevel : "all";
@@ -112740,14 +112929,14 @@ function registerAdminRoutes(app2, deps) {
       subsystems: observability.getSubsystemSummaries(),
       logFiles
     });
-  });
-  app2.get("/api/admin/metrics", requireAdminRequest, async (req, res) => {
+  }));
+  app2.get("/api/admin/metrics", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const windowMinutes = Math.max(5, Math.min(360, Number(req.query.windowMinutes) || 30));
     const snapshot = await serverMetricsCollector.getMetricsSnapshot(windowMinutes);
     res.json(snapshot);
-  });
-  app2.get("/api/admin/dokploy-logs", requireAdminRequest, async (req, res) => {
+  }));
+  app2.get("/api/admin/dokploy-logs", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const rawService = String(req.query.service || "all").toLowerCase();
     const validServices = /* @__PURE__ */ new Set([
@@ -112772,8 +112961,8 @@ function registerAdminRoutes(app2, deps) {
       containerId
     });
     res.json(result);
-  });
-  app2.post("/api/admin/observability/logs/clear", requireAdminRequest, async (req, res) => {
+  }));
+  app2.post("/api/admin/observability/logs/clear", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     const cleared = await observability.clearLogs(actor);
@@ -112786,14 +112975,14 @@ function registerAdminRoutes(app2, deps) {
       details: cleared
     });
     res.json({ ok: true, ...cleared, logFiles });
-  });
-  app2.get("/api/admin/ollama/status", requireAdminRequest, async (req, res) => {
+  }));
+  app2.get("/api/admin/ollama/status", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const force = req.query.force === "1";
     await ollamaService.checkHealth(force);
     res.json({ ok: true, status: ollamaService.getStatusSnapshot() });
-  });
-  app2.post("/api/admin/ollama/test", requireAdminRequest, async (req, res) => {
+  }));
+  app2.post("/api/admin/ollama/test", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     const rawPrompt = String(req.body?.prompt || "").trim().slice(0, 400);
@@ -112887,16 +113076,16 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
       fallbackUsed: !chatRes.ok,
       status: ollamaService.getStatusSnapshot()
     });
-  });
-  app2.get("/api/admin/data-files", requireAdminRequest, async (_req, res) => {
+  }));
+  app2.get("/api/admin/data-files", requireAdminRequest, asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const [listing, disk] = await Promise.all([
       listManagedDataFiles(),
       runtimeMetrics.refreshDiskSnapshot(true)
     ]);
     res.json({ ok: true, ...listing, disk });
-  });
-  app2.post("/api/admin/data-files/generate-asset", requireAdminRequest, async (req, res) => {
+  }));
+  app2.post("/api/admin/data-files/generate-asset", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     const title = String(req.body?.title || "").trim().slice(0, 60);
@@ -112933,8 +113122,8 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
       details: { sizeBytes: asset.sizeBytes }
     });
     res.status(201).json({ ok: true, asset });
-  });
-  app2.delete("/api/admin/data-files", requireAdminRequest, async (req, res) => {
+  }));
+  app2.delete("/api/admin/data-files", requireAdminRequest, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const actor = req.adminClaims?.email || "admin";
     const relativePath = String(req.body?.relativePath || req.query.path || "").trim();
@@ -112951,7 +113140,7 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
       details: {}
     });
     res.json({ ok: true, relativePath });
-  });
+  }));
   const adminProviderAccountSchema = z5.object({
     username: z5.string().min(1).max(160),
     password: z5.string().max(160).optional().default(""),
@@ -112976,7 +113165,7 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
     toggleAccountIndex: z5.number().int().min(0).max(50).optional(),
     toggleAccountActive: z5.boolean().optional()
   });
-  app2.get("/api/admin/providers", requireAdminRequest, async (_req, res) => {
+  app2.get("/api/admin/providers", requireAdminRequest, asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const [providers, summary] = await Promise.all([
       listProvidersForAdmin(),
@@ -112987,7 +113176,7 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
       providers,
       summary
     });
-  });
+  }));
   app2.post("/api/admin/providers", requireAdminRequest, async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const parsed = adminProviderCreateSchema.safeParse(req.body);
@@ -113415,15 +113604,17 @@ function clearAuthCookie(req, res) {
 }
 function isSameOriginMutationAllowed(req) {
   const originHeader = String(req.headers.origin || "").trim();
-  if (!originHeader) return true;
+  const refererHeader = String(req.headers.referer || "").trim();
+  const candidate = originHeader || refererHeader;
+  if (!candidate) return true;
   try {
-    const originHost = new URL(originHeader).host.toLowerCase();
+    const candidateHost = new URL(candidate).host.toLowerCase();
     const forwardedHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim().toLowerCase();
     const requestHost = forwardedHost || String(req.get("host") || "").trim().toLowerCase();
-    if (requestHost && originHost === requestHost) return true;
+    if (requestHost && candidateHost === requestHost) return true;
     if (ENV.publicBaseUrl) {
       const configuredHost = new URL(ENV.publicBaseUrl).host.toLowerCase();
-      if (originHost === configuredHost) return true;
+      if (candidateHost === configuredHost) return true;
     }
     return false;
   } catch {
@@ -113485,7 +113676,7 @@ function registerAuthRoutes(app2) {
     windowMs: 6e4,
     keyPrefix: "local-auth"
   });
-  app2.post("/api/auth/register", authRateLimit, async (req, res) => {
+  app2.post("/api/auth/register", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const result = await registerLocalUser({
       email: String(req.body?.email || ""),
@@ -113500,8 +113691,8 @@ function registerAuthRoutes(app2) {
     }
     setAuthCookie(req, res, result.token);
     res.status(201).json({ ok: true, user: result.user, token: result.token });
-  });
-  app2.post("/api/auth/login", authRateLimit, async (req, res) => {
+  }));
+  app2.post("/api/auth/login", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const result = await authenticateLocalUser({
       email: String(req.body?.email || ""),
@@ -113513,7 +113704,7 @@ function registerAuthRoutes(app2) {
     }
     setAuthCookie(req, res, result.token);
     res.json({ ok: true, user: result.user, token: result.token });
-  });
+  }));
   app2.post("/api/auth/logout", (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     if (!isSameOriginMutationAllowed(req)) {
@@ -113569,7 +113760,7 @@ function registerAuthRoutes(app2) {
     }
     res.redirect(302, built.url);
   });
-  app2.get("/api/auth/google/callback", authRateLimit, async (req, res) => {
+  app2.get("/api/auth/google/callback", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const stateStr = typeof req.query.state === "string" ? req.query.state : "";
     const code = typeof req.query.code === "string" ? req.query.code : "";
@@ -113589,8 +113780,8 @@ function registerAuthRoutes(app2) {
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
     res.redirect(302, stateResult.returnTo);
-  });
-  app2.post("/api/auth/google", authRateLimit, async (req, res) => {
+  }));
+  app2.post("/api/auth/google", authRateLimit, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const idToken = String(req.body?.idToken || req.body?.credential || "").trim();
     if (!idToken) {
@@ -113605,13 +113796,13 @@ function registerAuthRoutes(app2) {
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
     res.json({ ok: true, user: authRes.user, token: authRes.token });
-  });
-  app2.get("/api/user/sync", requireLocalAuth, async (req, res) => {
+  }));
+  app2.get("/api/user/sync", requireLocalAuth, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const doc = await loadUserSyncDocument(req.authUser.uid);
     res.json({ ok: true, data: doc });
-  });
-  app2.put("/api/user/profile", requireLocalAuth, async (req, res) => {
+  }));
+  app2.put("/api/user/profile", requireLocalAuth, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const uid = req.authUser.uid;
     const displayName = clampText(req.body?.displayName ?? req.body?.name, 40, "Cineasta");
@@ -113629,8 +113820,8 @@ function registerAuthRoutes(app2) {
     };
     await saveUserSyncDocument(syncDoc);
     res.json({ ok: true, user: updatedUser, profile: syncDoc.profile });
-  });
-  app2.put("/api/user/watch-history", requireLocalAuth, async (req, res) => {
+  }));
+  app2.put("/api/user/watch-history", requireLocalAuth, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const uid = req.authUser.uid;
     const itemId = sanitizeKey(req.body?.id ?? req.body?.itemId, 120);
@@ -113663,11 +113854,11 @@ function registerAuthRoutes(app2) {
     doc.watchHistory = [record, ...doc.watchHistory.filter((item) => item.id !== itemId)].slice(0, 80);
     await saveUserSyncDocument(doc);
     res.json({ ok: true, item: record });
-  });
+  }));
   app2.patch(
     "/api/user/watch-history/:itemId/progress",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const itemId = sanitizeKey(req.params.itemId, 120);
@@ -113688,12 +113879,12 @@ function registerAuthRoutes(app2) {
       };
       await saveUserSyncDocument(doc);
       res.json({ ok: true, item: doc.watchHistory[idx] });
-    }
+    })
   );
   app2.delete(
     "/api/user/watch-history/:itemId",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const itemId = sanitizeKey(req.params.itemId, 120);
@@ -113701,19 +113892,19 @@ function registerAuthRoutes(app2) {
       doc.watchHistory = doc.watchHistory.filter((item) => item.id !== itemId);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
-  app2.delete("/api/user/watch-history", requireLocalAuth, async (req, res) => {
+  app2.delete("/api/user/watch-history", requireLocalAuth, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const doc = await loadUserSyncDocument(req.authUser.uid);
     doc.watchHistory = [];
     await saveUserSyncDocument(doc);
     res.json({ ok: true });
-  });
+  }));
   app2.put(
     "/api/user/favorites/catalog",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const favId = sanitizeKey(req.body?.favId ?? req.body?.id, 120);
@@ -113744,12 +113935,12 @@ function registerAuthRoutes(app2) {
       ].slice(0, 150);
       await saveUserSyncDocument(doc);
       res.json({ ok: true, item: record });
-    }
+    })
   );
   app2.put(
     "/api/user/favorites/channel",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const favId = sanitizeKey(req.body?.favId, 120);
@@ -113776,12 +113967,12 @@ function registerAuthRoutes(app2) {
       ].slice(0, 100);
       await saveUserSyncDocument(doc);
       res.json({ ok: true, item: record });
-    }
+    })
   );
   app2.delete(
     "/api/user/favorites/:favId",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const favId = sanitizeKey(req.params.favId, 120);
@@ -113790,12 +113981,12 @@ function registerAuthRoutes(app2) {
       doc.favoriteChannels = doc.favoriteChannels.filter((ch) => ch.favId !== favId);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
   app2.put(
     "/api/user/saved-rooms",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const roomCode = String(req.body?.roomCode || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
@@ -113820,12 +114011,12 @@ function registerAuthRoutes(app2) {
       doc.savedRooms = [record, ...doc.savedRooms.filter((r) => r.roomCode !== roomCode)].slice(0, 40);
       await saveUserSyncDocument(doc);
       res.json({ ok: true, room: record });
-    }
+    })
   );
   app2.delete(
     "/api/user/saved-rooms/:roomCode",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const roomCode = String(req.params.roomCode || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
@@ -113833,9 +114024,9 @@ function registerAuthRoutes(app2) {
       doc.savedRooms = doc.savedRooms.filter((r) => r.roomCode !== roomCode);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
-  app2.put("/api/user/friends", requireLocalAuth, async (req, res) => {
+  app2.put("/api/user/friends", requireLocalAuth, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const uid = req.authUser.uid;
     const friendId = sanitizeKey(req.body?.friendId, 80);
@@ -113855,11 +114046,11 @@ function registerAuthRoutes(app2) {
     doc.friends = [record, ...doc.friends.filter((f) => f.friendId !== friendId)].slice(0, 100);
     await saveUserSyncDocument(doc);
     res.json({ ok: true, friend: record });
-  });
+  }));
   app2.delete(
     "/api/user/friends/:friendId",
     requireLocalAuth,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const uid = req.authUser.uid;
       const friendId = sanitizeKey(req.params.friendId, 80);
@@ -113867,14 +114058,14 @@ function registerAuthRoutes(app2) {
       doc.friends = doc.friends.filter((f) => f.friendId !== friendId);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
-  app2.get("/api/user/music-library", requireLocalAuth, async (req, res) => {
+  app2.get("/api/user/music-library", requireLocalAuth, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const doc = await loadUserSyncDocument(req.authUser.uid);
     res.json({ ok: true, musicLibrary: doc.musicLibrary });
-  });
-  app2.put("/api/user/music-library", requireLocalAuth, async (req, res) => {
+  }));
+  app2.put("/api/user/music-library", requireLocalAuth, asyncHandler(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     if (!req.body || typeof req.body !== "object") {
       res.status(400).json({ ok: false, error: "Payload de biblioteca inv\xE1lido." });
@@ -113884,7 +114075,7 @@ function registerAuthRoutes(app2) {
     doc.musicLibrary = req.body;
     await saveUserSyncDocument(doc);
     res.json({ ok: true });
-  });
+  }));
 }
 
 // server/routes/tizenRoutes.ts
@@ -115262,6 +115453,7 @@ httpServer.requestTimeout = 0;
 httpServer.maxRequestsPerSocket = 0;
 var wss = new WebSocketServer3({
   noServer: true,
+  maxPayload: MAX_WS_PAYLOAD_BYTES,
   perMessageDeflate: {
     zlibDeflateOptions: { level: 4 },
     threshold: 1024
@@ -115296,32 +115488,27 @@ app.use(
 app.use(securityHeadersMiddleware);
 app.use("/api", (req, res, next) => {
   const rawOrigin = String(req.headers.origin || "").trim();
-  const isSensitivePath = req.path.startsWith("/auth") || req.path.startsWith("/user") || req.path.startsWith("/admin");
-  if (isSensitivePath) {
-    if (rawOrigin) {
-      let allowed = false;
-      try {
-        const originHost = new URL(rawOrigin).host.toLowerCase();
-        const forwardedHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim().toLowerCase();
-        const requestHost = forwardedHost || String(req.get("host") || "").trim().toLowerCase();
-        const configuredHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : "";
-        allowed = Boolean(
-          requestHost && originHost === requestHost || configuredHost && originHost === configuredHost
-        );
-      } catch {
-        allowed = false;
-      }
-      if (allowed) {
-        res.setHeader("Access-Control-Allow-Origin", rawOrigin);
-        res.setHeader("Access-Control-Allow-Credentials", "true");
-        res.setHeader("Vary", "Origin");
-      }
+  const isSensitivePath = req.path.startsWith("/auth") || req.path.startsWith("/user") || req.path.startsWith("/admin") || req.path.startsWith("/drive") || req.path.startsWith("/push") || req.path.startsWith("/cinestudio");
+  let isTrustedOrigin = false;
+  if (rawOrigin) {
+    try {
+      const originHost = new URL(rawOrigin).host.toLowerCase();
+      const forwardedHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim().toLowerCase();
+      const requestHost = forwardedHost || String(req.get("host") || "").trim().toLowerCase();
+      const configuredHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : "";
+      const isLocalOrigin = originHost.startsWith("localhost:") || originHost === "localhost" || originHost.startsWith("127.0.0.1:") || originHost === "127.0.0.1";
+      isTrustedOrigin = Boolean(
+        requestHost && originHost === requestHost || configuredHost && originHost === configuredHost || !ENV.isProd && isLocalOrigin
+      );
+    } catch {
+      isTrustedOrigin = false;
     }
-  } else if (rawOrigin) {
+  }
+  if (isTrustedOrigin && rawOrigin) {
     res.setHeader("Access-Control-Allow-Origin", rawOrigin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
-  } else {
+  } else if (!isSensitivePath) {
     res.setHeader("Access-Control-Allow-Origin", "*");
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD");
@@ -115411,10 +115598,16 @@ var musicMatchRateLimit = createSlidingWindowRateLimiter({
   windowMs: 6e4,
   keyPrefix: "music-match"
 });
+var embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
+  maxRequests: 180,
+  windowMs: 6e4,
+  keyPrefix: "embed-img-proxy"
+});
 app.use("/api/extract/stream", extractStreamRateLimit);
 app.use("/api/hls-proxy", hlsProxyRateLimit);
 app.use("/api/admin", adminRateLimit);
 app.use("/api/music/match-tracks", musicMatchRateLimit);
+app.use(["/api/img-proxy", "/api/embed-proxy", "/api/embed-script", "/api/embed-fetch"], embedAndImgProxyRateLimit);
 registerOperationalRoutes(app, {
   getStats: () => ({
     ...roomHub.getStats(),
@@ -115477,6 +115670,17 @@ geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
 });
 var cachedTvHtmlSig = "";
 var cachedTvHtmlBody = "";
+var cachedTvHtmlPath = "";
+function resolveSmartTvHtmlPath() {
+  if (ENV.isProd && cachedTvHtmlPath) return cachedTvHtmlPath;
+  const publicPath = path36.resolve(__dirname3, "public", "tv-receiver.html");
+  const distPath = path36.resolve(__dirname3, "dist", "tv-receiver.html");
+  const target = fs40.existsSync(publicPath) ? publicPath : fs40.existsSync(distPath) ? distPath : null;
+  if (target && ENV.isProd) {
+    cachedTvHtmlPath = target;
+  }
+  return target;
+}
 function hasNonEmptyVersionParam(req) {
   const raw = req.query.v;
   if (typeof raw === "string") {
@@ -115492,10 +115696,8 @@ function sendSmartTvReceiverHtml(res) {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.setHeader("Surrogate-Control", "no-store");
-  const publicPath = path36.resolve(__dirname3, "public", "tv-receiver.html");
-  const distPath = path36.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs40.existsSync(publicPath) ? publicPath : distPath;
-  if (!fs40.existsSync(target)) {
+  const target = resolveSmartTvHtmlPath();
+  if (!target) {
     res.status(404).type("text/plain").send("TV receiver not found");
     return;
   }

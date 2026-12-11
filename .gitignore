@@ -23,3 +23,5 @@ public/assets/aistudio/
 .cache/
 tmp/
 logs/
+.agents/skills/
+GEMINI.md

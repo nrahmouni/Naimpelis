@@ -1,6 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import { ENV } from '../config/env.ts';
-import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
+import { asyncHandler, createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import {
   buildGoogleAuthorizationUrl,
   exchangeGoogleAuthCodeForProfile,
@@ -105,18 +105,20 @@ function clearAuthCookie(req: Request, res: Response): void {
 
 function isSameOriginMutationAllowed(req: Request): boolean {
   const originHeader = String(req.headers.origin || '').trim();
-  if (!originHeader) return true;
+  const refererHeader = String(req.headers.referer || '').trim();
+  const candidate = originHeader || refererHeader;
+  if (!candidate) return true;
   try {
-    const originHost = new URL(originHeader).host.toLowerCase();
+    const candidateHost = new URL(candidate).host.toLowerCase();
     const forwardedHost = String(req.headers['x-forwarded-host'] || '')
       .split(',')[0]
       .trim()
       .toLowerCase();
     const requestHost = forwardedHost || String(req.get('host') || '').trim().toLowerCase();
-    if (requestHost && originHost === requestHost) return true;
+    if (requestHost && candidateHost === requestHost) return true;
     if (ENV.publicBaseUrl) {
       const configuredHost = new URL(ENV.publicBaseUrl).host.toLowerCase();
-      if (originHost === configuredHost) return true;
+      if (candidateHost === configuredHost) return true;
     }
     return false;
   } catch {
@@ -190,7 +192,7 @@ export function registerAuthRoutes(app: Express): void {
     keyPrefix: 'local-auth',
   });
 
-  app.post('/api/auth/register', authRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/auth/register', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const result = await registerLocalUser({
       email: String(req.body?.email || ''),
@@ -205,9 +207,9 @@ export function registerAuthRoutes(app: Express): void {
     }
     setAuthCookie(req, res, result.token);
     res.status(201).json({ ok: true, user: result.user, token: result.token });
-  });
+  }));
 
-  app.post('/api/auth/login', authRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/auth/login', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const result = await authenticateLocalUser({
       email: String(req.body?.email || ''),
@@ -219,7 +221,7 @@ export function registerAuthRoutes(app: Express): void {
     }
     setAuthCookie(req, res, result.token);
     res.json({ ok: true, user: result.user, token: result.token });
-  });
+  }));
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -283,7 +285,7 @@ export function registerAuthRoutes(app: Express): void {
     res.redirect(302, built.url);
   });
 
-  app.get('/api/auth/google/callback', authRateLimit, async (req: Request, res: Response) => {
+  app.get('/api/auth/google/callback', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const stateStr = typeof req.query.state === 'string' ? req.query.state : '';
     const code = typeof req.query.code === 'string' ? req.query.code : '';
@@ -303,9 +305,9 @@ export function registerAuthRoutes(app: Express): void {
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
     res.redirect(302, stateResult.returnTo);
-  });
+  }));
 
-  app.post('/api/auth/google', authRateLimit, async (req: Request, res: Response) => {
+  app.post('/api/auth/google', authRateLimit, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const idToken = String(req.body?.idToken || req.body?.credential || '').trim();
     if (!idToken) {
@@ -320,18 +322,18 @@ export function registerAuthRoutes(app: Express): void {
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
     res.json({ ok: true, user: authRes.user, token: authRes.token });
-  });
+  }));
 
   // ============================================================================
   // USER SYNC ROUTES (PostgreSQL + Redis cache + local-disk fallback)
   // ============================================================================
-  app.get('/api/user/sync', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/user/sync', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const doc = await loadUserSyncDocument(req.authUser!.uid);
     res.json({ ok: true, data: doc });
-  });
+  }));
 
-  app.put('/api/user/profile', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.put('/api/user/profile', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const uid = req.authUser!.uid;
     const displayName = clampText(req.body?.displayName ?? req.body?.name, 40, 'Cineasta');
@@ -350,9 +352,9 @@ export function registerAuthRoutes(app: Express): void {
     };
     await saveUserSyncDocument(syncDoc);
     res.json({ ok: true, user: updatedUser, profile: syncDoc.profile });
-  });
+  }));
 
-  app.put('/api/user/watch-history', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.put('/api/user/watch-history', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const uid = req.authUser!.uid;
     const itemId = sanitizeKey(req.body?.id ?? req.body?.itemId, 120);
@@ -388,12 +390,12 @@ export function registerAuthRoutes(app: Express): void {
     doc.watchHistory = [record, ...doc.watchHistory.filter((item) => item.id !== itemId)].slice(0, 80);
     await saveUserSyncDocument(doc);
     res.json({ ok: true, item: record });
-  });
+  }));
 
   app.patch(
     '/api/user/watch-history/:itemId/progress',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const itemId = sanitizeKey(req.params.itemId, 120);
@@ -414,13 +416,13 @@ export function registerAuthRoutes(app: Express): void {
       };
       await saveUserSyncDocument(doc);
       res.json({ ok: true, item: doc.watchHistory[idx] });
-    }
+    })
   );
 
   app.delete(
     '/api/user/watch-history/:itemId',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const itemId = sanitizeKey(req.params.itemId, 120);
@@ -428,21 +430,21 @@ export function registerAuthRoutes(app: Express): void {
       doc.watchHistory = doc.watchHistory.filter((item) => item.id !== itemId);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
 
-  app.delete('/api/user/watch-history', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.delete('/api/user/watch-history', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const doc = await loadUserSyncDocument(req.authUser!.uid);
     doc.watchHistory = [];
     await saveUserSyncDocument(doc);
     res.json({ ok: true });
-  });
+  }));
 
   app.put(
     '/api/user/favorites/catalog',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const favId = sanitizeKey(req.body?.favId ?? req.body?.id, 120);
@@ -476,13 +478,13 @@ export function registerAuthRoutes(app: Express): void {
       ].slice(0, 150);
       await saveUserSyncDocument(doc);
       res.json({ ok: true, item: record });
-    }
+    })
   );
 
   app.put(
     '/api/user/favorites/channel',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const favId = sanitizeKey(req.body?.favId, 120);
@@ -512,13 +514,13 @@ export function registerAuthRoutes(app: Express): void {
       ].slice(0, 100);
       await saveUserSyncDocument(doc);
       res.json({ ok: true, item: record });
-    }
+    })
   );
 
   app.delete(
     '/api/user/favorites/:favId',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const favId = sanitizeKey(req.params.favId, 120);
@@ -527,13 +529,13 @@ export function registerAuthRoutes(app: Express): void {
       doc.favoriteChannels = doc.favoriteChannels.filter((ch) => ch.favId !== favId);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
 
   app.put(
     '/api/user/saved-rooms',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const roomCode = String(req.body?.roomCode || '')
@@ -568,13 +570,13 @@ export function registerAuthRoutes(app: Express): void {
       doc.savedRooms = [record, ...doc.savedRooms.filter((r) => r.roomCode !== roomCode)].slice(0, 40);
       await saveUserSyncDocument(doc);
       res.json({ ok: true, room: record });
-    }
+    })
   );
 
   app.delete(
     '/api/user/saved-rooms/:roomCode',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const roomCode = String(req.params.roomCode || '')
@@ -586,10 +588,10 @@ export function registerAuthRoutes(app: Express): void {
       doc.savedRooms = doc.savedRooms.filter((r) => r.roomCode !== roomCode);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
 
-  app.put('/api/user/friends', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.put('/api/user/friends', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const uid = req.authUser!.uid;
     const friendId = sanitizeKey(req.body?.friendId, 80);
@@ -609,12 +611,12 @@ export function registerAuthRoutes(app: Express): void {
     doc.friends = [record, ...doc.friends.filter((f) => f.friendId !== friendId)].slice(0, 100);
     await saveUserSyncDocument(doc);
     res.json({ ok: true, friend: record });
-  });
+  }));
 
   app.delete(
     '/api/user/friends/:friendId',
     requireLocalAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       const uid = req.authUser!.uid;
       const friendId = sanitizeKey(req.params.friendId, 80);
@@ -622,16 +624,16 @@ export function registerAuthRoutes(app: Express): void {
       doc.friends = doc.friends.filter((f) => f.friendId !== friendId);
       await saveUserSyncDocument(doc);
       res.json({ ok: true });
-    }
+    })
   );
 
-  app.get('/api/user/music-library', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/user/music-library', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const doc = await loadUserSyncDocument(req.authUser!.uid);
     res.json({ ok: true, musicLibrary: doc.musicLibrary });
-  });
+  }));
 
-  app.put('/api/user/music-library', requireLocalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.put('/api/user/music-library', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!req.body || typeof req.body !== 'object') {
       res.status(400).json({ ok: false, error: 'Payload de biblioteca inválido.' });
@@ -641,5 +643,5 @@ export function registerAuthRoutes(app: Express): void {
     doc.musicLibrary = req.body as Record<string, unknown>;
     await saveUserSyncDocument(doc);
     res.json({ ok: true });
-  });
+  }));
 }

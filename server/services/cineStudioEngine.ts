@@ -1316,7 +1316,15 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     const genreTag = opts.genres && opts.genres.length > 0 ? opts.genres.slice(0, 2).join(' y ').toLowerCase() : '';
     const taglineClean = String(opts.tmdbTagline || '').trim();
 
-    const acts = [];
+    const acts: Array<{
+      partIndex: number;
+      actTitle: string;
+      selectedCandidateId: string;
+      narrationText: string;
+      subtitleText: string;
+      sceneSummary: string;
+      keepOriginalDialogue: boolean;
+    }> = [];
     for (let s = 0; s < totalSlots; s += 1) {
       const partIndex = Math.min(opts.partCount - 1, Math.floor(s / scenesPerPart));
       // Pick the highest viral intensity candidate within this chronological window

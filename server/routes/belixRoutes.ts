@@ -171,8 +171,6 @@ export function registerBelixRoutes(
         channelHealthMonitor.recordPlaybackFeedback(trackKey, {
           failed: false,
           startupMs: Math.max(1, Date.now() - startedAt),
-          reason: 'belix_manifest_unavailable',
-          statusCode: 424,
         });
         runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
       }

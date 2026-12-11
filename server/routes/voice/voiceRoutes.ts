@@ -341,7 +341,9 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
       }
 
       if (plan.intent === 'play_match' || plan.intent === 'sports_info') {
-        const matches = await deps.getSportsMatches().catch(() => []);
+        const matches = await deps
+          .getSportsMatches()
+          .catch((): Awaited<ReturnType<RegisterVoiceAssistantDeps['getSportsMatches']>> => []);
         const kws = (plan.matchKeywords.length ? plan.matchKeywords : query.split(' '))
           .map((w) => normalizeSearchStr(w))
           .filter((w) => w.length >= 3);

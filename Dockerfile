@@ -1,23 +1,27 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.7
 
 FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 
 ENV NODE_OPTIONS="--max-old-space-size=1536"
+ENV CI=true
 
 COPY package*.json ./
-RUN npm install --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm \
+  npm ci --no-audit --no-fund
 
 COPY . .
-RUN npm run build
-RUN npm prune --omit=dev && npm cache clean --force
+RUN npm run build \
+  && npm prune --omit=dev \
+  && npm cache clean --force
 
 FROM node:22-bookworm-slim AS runner
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg curl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 WORKDIR /app
 
@@ -38,6 +42,7 @@ COPY --from=builder /app/public ./public
 VOLUME ["/app/data"]
 
 EXPOSE 3000
+STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${PORT:-3000}/api/health" || exit 1

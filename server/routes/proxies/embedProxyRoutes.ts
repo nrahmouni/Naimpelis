@@ -14,11 +14,66 @@ import {
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 
+const SAFE_IMAGE_CONTENT_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+]);
+
+const MAX_EMBED_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_EMBED_SCRIPT_BYTES = 2 * 1024 * 1024;
+const MAX_EMBED_FETCH_BYTES = 4 * 1024 * 1024;
+
+async function readBoundedResponseBuffer(response: Response, maxBytes: number): Promise<Buffer | null> {
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    void response.body?.cancel?.().catch(() => {});
+    return null;
+  }
+  if (!response.body) {
+    return Buffer.alloc(0);
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(Buffer.from(value));
+      }
+    }
+    return Buffer.concat(chunks, total);
+  } catch {
+    await reader.cancel().catch(() => {});
+    return null;
+  }
+}
+
 export function registerEmbedProxyRoutes(app: express.Express): void {
   app.get('/api/img-proxy', async (req, res) => {
     const rawUrl = String(req.query.url || '');
     const reqId = getOrCreateRequestId(req);
     if (!rawUrl) return res.status(400).end();
+
+    const abortCtrl = new AbortController();
+    const onReqClose = () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    };
+    req.once('close', onReqClose);
+    res.once('finish', () => req.off('close', onReqClose));
 
     try {
       const fullUrl = rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl;
@@ -26,6 +81,7 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
       const parsedImg = new URL(fullUrl);
       const imgHeaders: Record<string, string> = {
         'User-Agent': CHROME_UA,
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.5',
       };
       if (/(?:movidy|gnula|cuevana|pelis|repelis)/i.test(parsedImg.hostname)) {
         imgHeaders.Referer = 'https://movidy.work/';
@@ -33,20 +89,40 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
       const upstream = await streamingFetch(fullUrl, {
         headers: imgHeaders,
         timeoutMs: 6000,
+        signal: abortCtrl.signal,
       });
-      if (!upstream.ok || !upstream.body) return res.status(404).end();
+      if (!upstream.ok || !upstream.body) {
+        void upstream.body?.cancel?.().catch(() => {});
+        return res.status(404).end();
+      }
+
+      const rawMime = String(upstream.headers.get('content-type') || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      // Reject active/scriptable content types (SVG, HTML, JS) to prevent same-origin XSS
+      if (rawMime && !SAFE_IMAGE_CONTENT_TYPES.has(rawMime) && rawMime !== 'application/octet-stream') {
+        void upstream.body.cancel().catch(() => {});
+        return res.status(415).end();
+      }
+      const safeContentType =
+        rawMime && SAFE_IMAGE_CONTENT_TYPES.has(rawMime) ? rawMime : 'image/webp';
 
       res.setHeader('X-Naim-Request-Id', reqId);
-      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/webp');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Content-Type', safeContentType);
       res.setHeader('Cache-Control', 'public, max-age=86400');
       const imgStream = Readable.fromWeb(upstream.body as never);
       imgStream.on('error', () => {
         if (!res.headersSent) res.status(404);
         if (!res.writableEnded) res.end();
       });
-      req.on('close', () => {
+      const onStreamAbort = () => {
         if (!res.writableEnded && !imgStream.destroyed) imgStream.destroy();
-      });
+      };
+      req.once('close', onStreamAbort);
+      res.once('finish', () => req.off('close', onStreamAbort));
       imgStream.pipe(res);
     } catch {
       if (!res.headersSent) res.status(404).end();
@@ -121,13 +197,15 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
               // ignore
             }
           } else {
-            const rawBuf = Buffer.from(await up.arrayBuffer());
-            if (isBinaryBuffer(rawBuf)) {
+            const rawBuf = await readBoundedResponseBuffer(up, MAX_EMBED_HTML_BYTES);
+            if (!rawBuf || isBinaryBuffer(rawBuf)) {
               rejectedAsBinary = true;
             } else {
               html = rawBuf.toString('utf8');
             }
           }
+        } else {
+          void up.body?.cancel?.().catch(() => {});
         }
       } catch {
         // fallback to curl
@@ -193,7 +271,10 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
         const up = await streamingFetch(targetUrl, { headers, timeoutMs: 6500 });
         if (up.ok) {
           effectiveUrl = up.url || targetUrl;
-          jsCode = await up.text();
+          const scriptBuf = await readBoundedResponseBuffer(up, MAX_EMBED_SCRIPT_BYTES);
+          jsCode = scriptBuf ? scriptBuf.toString('utf8') : '';
+        } else {
+          void up.body?.cancel?.().catch(() => {});
         }
       } catch {
         // fallback to curl
@@ -333,7 +414,10 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
           effectiveUrl = up.url || targetUrl;
           upstreamCt = up.headers.get('content-type') || '';
           if (up.ok && req.method !== 'HEAD') {
-            bodyBuf = Buffer.from(await up.arrayBuffer());
+            const bounded = await readBoundedResponseBuffer(up, MAX_EMBED_FETCH_BYTES);
+            if (bounded) bodyBuf = bounded;
+          } else {
+            void up.body?.cancel?.().catch(() => {});
           }
         } catch {
           // fallback to curl below

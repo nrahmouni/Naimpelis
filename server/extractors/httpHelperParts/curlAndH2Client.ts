@@ -2,9 +2,13 @@ import { execFile } from 'child_process';
 import http2 from 'http2';
 import { promisify } from 'util';
 import zlib from 'zlib';
-import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { sanitizeRedirectHeaders, streamingFetch } from '../../utils/tlsFetch.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
+
+const MAX_H2_RESPONSE_BYTES = 25 * 1024 * 1024;
+const CURL_SAFE_PROTO_ARGS = ['--proto', '=http,https', '--proto-redir', '=http,https', '--max-redirs', '5'];
 
 const gunzipAsync = promisify(zlib.gunzip);
 const inflateAsync = promisify(zlib.inflate);
@@ -341,6 +345,7 @@ export function h2GetRaw(
     let locationHeader = '';
     let contentEncoding = '';
     const chunks: Buffer[] = [];
+    let totalBytes = 0;
 
     req.on('response', (resHeaders) => {
       status = Number(resHeaders[':status'] || 0);
@@ -349,7 +354,13 @@ export function h2GetRaw(
     });
 
     req.on('data', (chunk: Buffer) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_H2_RESPONSE_BYTES) {
+        finishErr(new Error('HTTP/2 response exceeded maximum allowed buffer size'));
+        return;
+      }
+      chunks.push(buf);
     });
 
     const finalize = () => {
@@ -363,8 +374,20 @@ export function h2GetRaw(
       }
 
       if ([301, 302, 303, 307, 308].includes(status) && locationHeader && redirectsLeft > 0) {
-        const nextUrl = new URL(locationHeader, targetUrl).href;
-        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1, signal).then(resolve).catch(reject);
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(locationHeader, targetUrl);
+        } catch (err) {
+          reject(err);
+          return;
+        }
+        assertSafeProxyUrl(nextUrl.href)
+          .then((safeNext) => {
+            const safeHeaders = sanitizeRedirectHeaders(headers, u, safeNext) || {};
+            return h2GetRaw(safeNext.href, safeHeaders, maxTimeSec, redirectsLeft - 1, signal);
+          })
+          .then(resolve)
+          .catch(reject);
         return;
       }
 
@@ -440,6 +463,7 @@ export async function curlGetText(
       '-sS',
       '-L',
       '-k',
+      ...CURL_SAFE_PROTO_ARGS,
       '--compressed',
       '--connect-timeout',
       String(Math.min(3, Math.max(2, maxTimeSec))),
@@ -450,9 +474,9 @@ export async function curlGetText(
       '\n__FINAL_URL__:%{url_effective}',
     ];
     for (const [k, v] of Object.entries(headers)) {
-      if (v) args.push('-H', `${k}: ${v}`);
+      if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
     }
-    args.push(targetUrl);
+    args.push('--', targetUrl);
     execFile('curl', args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
       if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
         return reject(new DOMException('The operation was aborted.', 'AbortError'));
@@ -499,6 +523,7 @@ export async function curlGetBufferWithStatus(
         '-sS',
         '-L',
         '-k',
+        ...CURL_SAFE_PROTO_ARGS,
         '--connect-timeout',
         String(Math.min(3, Math.max(2, maxTimeSec))),
         '--max-time',
@@ -508,9 +533,9 @@ export async function curlGetBufferWithStatus(
         '\n__HTTP_STATUS__:%{http_code}',
       ];
       for (const [k, v] of Object.entries(hdrs)) {
-        if (v) args.push('-H', `${k}: ${v}`);
+        if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
       }
-      args.push(targetUrl);
+      args.push('--', targetUrl);
       execFile(
         'curl',
         args,
@@ -605,6 +630,7 @@ export async function curlPostJsonText(
       '-sS',
       '-L',
       '-k',
+      ...CURL_SAFE_PROTO_ARGS,
       '--compressed',
       '--connect-timeout',
       String(Math.min(3, Math.max(2, maxTimeSec))),
@@ -617,9 +643,11 @@ export async function curlPostJsonText(
       'Content-Type: application/json',
     ];
     for (const [k, v] of Object.entries(headers)) {
-      if (v && k.toLowerCase() !== 'content-type') args.push('-H', `${k}: ${v}`);
+      if (v && k.toLowerCase() !== 'content-type') {
+        args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
+      }
     }
-    args.push('-d', JSON.stringify(payload), url);
+    args.push('-d', JSON.stringify(payload), '--', url);
     execFile('curl', args, { maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
       if (err && !stdout) return resolve('');
       resolve(String(stdout || ''));

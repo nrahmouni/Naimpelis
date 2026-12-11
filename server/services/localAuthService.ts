@@ -11,6 +11,7 @@ import {
 } from '../db/repositories.ts';
 import type { VerifiedGoogleProfile } from './googleAuthService.ts';
 import { logger } from '../utils/logger.ts';
+import { LruTtlCache } from '../utils/lruCache.ts';
 import {
   readJsonFile,
   readJsonFileSync,
@@ -158,7 +159,9 @@ const SYNC_REDIS_TTL_SEC = 300;
 let cachedJwtSecret: string | null = null;
 let usersMap: Map<string, StoredLocalUser> | null = null;
 let postgresUsersHydrated = false;
-const userSyncCache = new Map<string, UserSyncDocument>();
+const userSyncCache = new LruTtlCache<string, UserSyncDocument>(200, 10 * 60 * 1000);
+const DUMMY_TIMING_SALT = '00112233445566778899aabbccddeeff';
+const DUMMY_TIMING_HASH = '0'.repeat(128);
 
 function normalizeAuthProvider(raw: unknown): UserAuthProvider {
   if (raw === 'google' || raw === 'hybrid') return raw;
@@ -605,7 +608,12 @@ export async function authenticateLocalUser(params: {
 
   const map = loadUsersSync();
   const user = findUserByEmail(email);
-  if (!user || !(await verifyPasswordScryptAsync(password, user.passwordSalt, user.passwordHash))) {
+  if (!user) {
+    // Equalize scrypt work factor on unknown email to mitigate user-enumeration timing oracles
+    await verifyPasswordScryptAsync(password, DUMMY_TIMING_SALT, DUMMY_TIMING_HASH);
+    return { ok: false, status: 401, error: 'Correo o contraseña incorrectos.' };
+  }
+  if (!(await verifyPasswordScryptAsync(password, user.passwordSalt, user.passwordHash))) {
     return { ok: false, status: 401, error: 'Correo o contraseña incorrectos.' };
   }
 

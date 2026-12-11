@@ -113,12 +113,7 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
     }
     if (!clientIp) clientIp = 'unknown';
 
-    const rawGuestId = req.headers['x-riffan-user-id'];
-    const guestId =
-      typeof rawGuestId === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(rawGuestId.trim())
-        ? rawGuestId.trim()
-        : '';
-    const key = guestId ? `${keyPrefix}:${clientIp}:${guestId}` : `${keyPrefix}:${clientIp}`;
+    const key = `${keyPrefix}:${clientIp}`;
     let bucket = buckets.get(key);
 
     if (!bucket || now >= bucket.resetAt) {
@@ -207,18 +202,45 @@ export function expressErrorHandler(
   res: express.Response,
   _next: express.NextFunction
 ): void {
-  const errMsg = (err as Error)?.message || 'Internal Server Error';
+  const errObj = err as {
+    message?: string;
+    status?: number;
+    statusCode?: number;
+    type?: string;
+    expose?: boolean;
+  } | null;
+  const errMsg = errObj?.message || 'Internal Server Error';
+  const rawStatus = Number(errObj?.status ?? errObj?.statusCode ?? 0);
+  const statusCode =
+    errObj?.type === 'entity.too.large'
+      ? 413
+      : errObj?.type === 'entity.parse.failed'
+        ? 400
+        : Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600
+          ? rawStatus
+          : 500;
   const requestId =
     (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
   logger.error(
-    { component: 'http', requestId, err: errMsg, path: req.path, method: req.method },
+    { component: 'http', requestId, statusCode, err: errMsg, path: req.path, method: req.method },
     'express_request_error'
   );
   if (res.headersSent) return;
-  res.status(500).json({
+  const safeClientError =
+    statusCode === 413
+      ? 'Payload too large'
+      : statusCode === 400
+        ? 'Invalid request payload'
+        : statusCode < 500
+          ? errMsg
+          : ENV.isProd
+            ? 'Internal Server Error'
+            : errMsg || 'Internal Server Error';
+  res.status(statusCode).json({
     success: false,
     ok: false,
-    error: errMsg || 'Internal Server Error',
+    error: safeClientError,
+    ...(requestId ? { requestId } : {}),
   });
 }
 

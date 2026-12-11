@@ -178,11 +178,16 @@ function buildArMember(name: string, bytes: Uint8Array, mtimeSec: number): Uint8
     : concatUint8Arrays([hdr, bytes]);
 }
 
+export interface IpkInputFile {
+  relPath: string;
+  bytes: Uint8Array;
+}
+
 export interface PackWebOsIpkOptions {
   appId: string;
   version: string;
   appName?: string;
-  files: Array<{ relPath: string; bytes: Uint8Array }>;
+  files: IpkInputFile[];
 }
 
 export async function packWebOsIpkBinary(options: PackWebOsIpkOptions): Promise<Uint8Array> {

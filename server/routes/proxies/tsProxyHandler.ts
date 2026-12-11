@@ -333,6 +333,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       if (upstream.status === 429 || upstream.status === 503) {
         markHostRateLimitCooldown(targetUrl, 3_000);
       }
+      void upstream.body?.cancel?.().catch(() => {});
       await new Promise((r) => setTimeout(r, 180));
       if (!hdrCtrl.signal.aborted) {
         const retryResp = await streamingFetch(targetUrl, {
@@ -343,6 +344,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
+        } else if (retryResp) {
+          void retryResp.body?.cancel?.().catch(() => {});
         }
       }
     }
@@ -548,6 +551,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         }
         nodeStream.destroy();
       }, 20_000);
+      streamIdleTimer.unref?.();
     };
     armIdleTimer();
     nodeStream.on('data', (chunk: Buffer) => {
@@ -687,15 +691,30 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
     if (!rangeMatch) {
       await new Promise<void>((resolve) => {
-        const args = ['-4', '-sS', '-L', '-k', '--connect-timeout', '5', '--max-time', '12'];
+        const args = [
+          '-4',
+          '-sS',
+          '-L',
+          '-k',
+          '--proto',
+          '=http,https',
+          '--proto-redir',
+          '=http,https',
+          '--max-redirs',
+          '5',
+          '--connect-timeout',
+          '5',
+          '--max-time',
+          '12',
+        ];
         const curlProxyUrl = getSpainProxyUrlForTarget(targetUrl);
         if (curlProxyUrl) {
           args.push('--proxy', curlProxyUrl);
         }
         for (const [k, v] of Object.entries(headers)) {
-          if (v) args.push('-H', `${k}: ${v}`);
+          if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
         }
-        args.push(targetUrl);
+        args.push('--', targetUrl);
         const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'] });
         let headerFlushed = false;
         const headChunks: Buffer[] = [];

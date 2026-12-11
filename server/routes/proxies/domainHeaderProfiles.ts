@@ -48,9 +48,12 @@ function isInternalLeakUrl(rawValue: string, publicDomain = ENV.publicDomain): b
   return false;
 }
 
+const SAFE_HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
 /**
- * Removes proxy-forwarding headers and any Referer/Origin values that leak
- * internal app domains (such as riffantv.duckdns.org or localhost) to third-party CDNs.
+ * Removes proxy-forwarding headers, strips CR/LF/NUL control characters to prevent
+ * header injection, and drops Referer/Origin values that leak internal app domains
+ * (such as riffantv.duckdns.org or localhost) to third-party CDNs.
  */
 export function stripProxyAndInternalHeaders(
   headers: Record<string, string | undefined>,
@@ -59,8 +62,9 @@ export function stripProxyAndInternalHeaders(
   const cleaned: Record<string, string> = {};
   for (const [rawKey, rawVal] of Object.entries(headers || {})) {
     const key = String(rawKey || '').trim();
-    const val = rawVal === undefined ? '' : String(rawVal).trim();
-    if (!key || !val) continue;
+    const val =
+      rawVal === undefined ? '' : String(rawVal).replace(/[\r\n\0]+/g, ' ').trim();
+    if (!key || !val || !SAFE_HTTP_HEADER_NAME_RE.test(key)) continue;
     if (PROXY_LEAK_HEADER_RE.test(key)) continue;
     const lowerKey = key.toLowerCase();
     if ((lowerKey === 'referer' || lowerKey === 'origin') && isInternalLeakUrl(val, publicDomain)) {

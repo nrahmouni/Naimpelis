@@ -73,6 +73,19 @@ const MESSAGE_HANDLERS: WsMessageHandler[] = [
   handleMotionCameraMessage,
 ];
 
+const MAX_WS_BUFFERED_BYTES = 512 * 1024;
+const WS_HEARTBEAT_INTERVAL_MS = 30_000;
+
+function safeSendWs(clientWs: WebSocket, serialized: string): void {
+  if (clientWs.readyState !== WebSocket.OPEN) return;
+  if (clientWs.bufferedAmount > MAX_WS_BUFFERED_BYTES) return;
+  try {
+    clientWs.send(serialized);
+  } catch {
+    // ignore transient broken pipe during teardown
+  }
+}
+
 export function createRoomHub(app: express.Express, wss: WebSocketServer) {
   const rooms = new Map<string, RoomRecord>();
   const cloudSessions = new Map<string, CloudRoomSession>();
@@ -159,6 +172,7 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
         .map(serializeRoomSnapshot);
       writeRoomsSnapshotToDisk(serializable);
     }, 1200);
+    persistDiskTimer.unref?.();
   }
 
   function cleanupInactiveRooms() {
@@ -206,10 +220,10 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
       }
     }
     for (let attempt = 0; attempt < 40; attempt++) {
-      const code = String(Math.floor(1000 + Math.random() * 9000));
+      const code = String(crypto.randomInt(1000, 10000));
       if (!tvPairingSessions.has(code)) return code;
     }
-    return String(Math.floor(1000 + Math.random() * 9000));
+    return String(crypto.randomInt(1000, 10000));
   }
 
   function getOrCreateRoom(roomId: string, roomName?: string): { room: RoomRecord; isFresh: boolean } {
@@ -240,8 +254,8 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     if (!targets || targets.size === 0) return;
     const serialized = JSON.stringify(message);
     for (const clientWs of targets) {
-      if (clientWs.readyState === WebSocket.OPEN && clientWs !== excludeWs) {
-        clientWs.send(serialized);
+      if (clientWs !== excludeWs) {
+        safeSendWs(clientWs, serialized);
       }
     }
   }
@@ -272,7 +286,8 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     for (const clientWs of targets) {
       if (clientWs.readyState === WebSocket.OPEN) {
         const meta = clients.get(clientWs);
-        clientWs.send(
+        safeSendWs(
+          clientWs,
           JSON.stringify({
             type: 'POKER_STATE_UPDATED',
             payload: {
@@ -301,7 +316,8 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     for (const clientWs of targets) {
       if (clientWs.readyState === WebSocket.OPEN) {
         const meta = clients.get(clientWs);
-        clientWs.send(
+        safeSendWs(
+          clientWs,
           JSON.stringify({
             type: 'PINTURILLO_STATE_UPDATED',
             payload: {
@@ -533,15 +549,10 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
         payload: { users: snapshot },
       });
       clients.forEach((_meta, clientWs) => {
-        if (clientWs.readyState === WebSocket.OPEN) {
-          try {
-            clientWs.send(packet);
-          } catch {
-            // ignore
-          }
-        }
+        safeSendWs(clientWs, packet);
       });
     }, 150);
+    broadcastPresenceTimer.unref?.();
   }
 
   function flushPendingInvitesForClient(ws: WebSocket, userId: string, friendCode: string) {
@@ -718,10 +729,41 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     ...timers,
   };
 
+  const socketAliveMap = new WeakMap<WebSocket, boolean>();
+  const wsHeartbeatTimer = setInterval(() => {
+    for (const clientWs of wss.clients) {
+      if (clientWs.readyState !== WebSocket.OPEN) continue;
+      if (socketAliveMap.get(clientWs) === false) {
+        try {
+          clientWs.terminate();
+        } catch {
+          // ignore teardown errors
+        }
+        continue;
+      }
+      socketAliveMap.set(clientWs, false);
+      try {
+        clientWs.ping();
+      } catch {
+        try {
+          clientWs.terminate();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, WS_HEARTBEAT_INTERVAL_MS);
+  wsHeartbeatTimer.unref?.();
+
   wss.on('connection', (ws) => {
     clients.set(ws, { ws });
+    socketAliveMap.set(ws, true);
+    ws.on('pong', () => {
+      socketAliveMap.set(ws, true);
+    });
 
     ws.on('message', async (raw) => {
+      socketAliveMap.set(ws, true);
       try {
         const rawText = raw.toString();
         if (Buffer.byteLength(rawText, 'utf8') > MAX_WS_PAYLOAD_BYTES) {
