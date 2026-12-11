@@ -8,7 +8,9 @@
  */
 
 import dns from 'node:dns/promises';
+import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import {
   ProxyAgent,
   Socks5ProxyAgent,
@@ -103,22 +105,27 @@ const SPANISH_GEO_ROUTING_PATTERNS: RegExp[] = [
   /^90\.163\.85\.113$/i,
 ];
 
-const BYPASS_PROXY_HOST_PATTERNS: RegExp[] = [
+const METADATA_ALWAYS_BYPASS_PATTERNS: RegExp[] = [
   /(?:^|\.)themoviedb\.org$/i,
   /(?:^|\.)tmdb\.org$/i,
   /(?:^|\.)googleapis\.com$/i,
   /(?:^|\.)firebaseio\.com$/i,
   /(?:^|\.)google\.com$/i,
+  /(?:^|\.)fotmob\.com$/i,
+  /(?:^|\.)espn\.com$/i,
+  /(?:^|\.)thesportsdb\.com$/i,
+];
+
+const BYPASS_PROXY_HOST_PATTERNS: RegExp[] = [
+  ...METADATA_ALWAYS_BYPASS_PATTERNS,
   /(?:^|\.)sharkpro\.ink$/i,
   /(?:^|\.)vod4k\.cc$/i,
   /(?:^|\.)octopustv\.xyz$/i,
   /(?:^|\.)2m2h\.im$/i,
   /(?:^|\.)dana4kpro\.com$/i,
   /(?:^|\.)activecdns\.net$/i,
+  /(?:^|\.)active\.cdns\.today$/i,
   /(?:^|\.)24tv\.tn$/i,
-  /(?:^|\.)fotmob\.com$/i,
-  /(?:^|\.)espn\.com$/i,
-  /(?:^|\.)thesportsdb\.com$/i,
   /^43\.250\.127\.99$/i,
   /^185\.217\.39\.251$/i,
   /^103\.163\.132\.49$/i,
@@ -142,6 +149,51 @@ const CHINA_BYPASS_PROXY_PATTERNS: RegExp[] = [
   /(?:^|\.)(?:7766\.org|jdshipin\.com|epg\.pw|miguvideo\.com|cctv\.com|cntv\.cn|cn)$/i,
 ];
 
+const TRUSTED_SIDECAR_PROXY_HOSTS = new Set([
+  'gluetun',
+  'spain-vpn',
+  'riffan-vpn',
+  'riffan-gluetun',
+  'vpn-proxy',
+  'warp',
+  'warp-proxy',
+  'riffan-warp',
+  'wireproxy',
+]);
+
+const AUTO_DISCOVER_SIDECAR_CANDIDATES: ReadonlyArray<{
+  url: string;
+  host: string;
+  port: number;
+  label: string;
+}> = [
+  { url: 'http://gluetun:8888', host: 'gluetun', port: 8888, label: 'Gluetun HTTP Proxy' },
+  { url: 'http://spain-vpn:8888', host: 'spain-vpn', port: 8888, label: 'Spain VPN Sidecar' },
+  { url: 'http://riffan-vpn:8888', host: 'riffan-vpn', port: 8888, label: 'Riffan VPN Sidecar' },
+  { url: 'http://riffan-gluetun:8888', host: 'riffan-gluetun', port: 8888, label: 'Riffan Gluetun Sidecar' },
+  { url: 'socks5h://warp:1080', host: 'warp', port: 1080, label: 'Cloudflare WARP SOCKS5' },
+  { url: 'http://warp-proxy:8888', host: 'warp-proxy', port: 8888, label: 'WARP HTTP Proxy' },
+];
+
+export function isTrustedSidecarProxyHost(rawHost: string): boolean {
+  const host = String(rawHost || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host || net.isIP(host)) return false;
+  if (
+    host === 'localhost' ||
+    host === 'metadata.google.internal' ||
+    host.endsWith('.local') ||
+    host.endsWith('.localhost')
+  ) {
+    return false;
+  }
+  if (TRUSTED_SIDECAR_PROXY_HOSTS.has(host)) return true;
+  const envAllowed = String(process.env.RIFFAN_ALLOWED_PROXY_HOSTS || '')
+    .split(/[,\s]+/)
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  return envAllowed.includes(host);
+}
+
 interface RuntimeProxyState {
   proxyUrl: string;
   streamEgressProxyUrl: string;
@@ -150,6 +202,58 @@ interface RuntimeProxyState {
   enabled: boolean;
   source: 'env' | 'runtime' | 'none';
   updatedAt: number;
+}
+
+interface PersistedProxyFilePayload {
+  proxyUrl?: string;
+  streamEgressProxyUrl?: string;
+  egressDomains?: string[];
+  scope?: SpainProxyScope;
+  enabled?: boolean;
+  updatedAt?: number;
+}
+
+function getPersistedProxyConfigPath(): string {
+  return path.join(ENV.dataDir, 'spain-vpn-config.json');
+}
+
+function loadPersistedProxyConfig(): PersistedProxyFilePayload | null {
+  if (process.env.VITEST || ENV.nodeEnv === 'test') return null;
+  try {
+    const filePath = getPersistedProxyConfigPath();
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as PersistedProxyFilePayload;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedProxyConfig(): void {
+  if (process.env.VITEST || ENV.nodeEnv === 'test') return;
+  try {
+    const filePath = getPersistedProxyConfigPath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (!state.proxyUrl && !state.streamEgressProxyUrl) {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      return;
+    }
+    const payload: PersistedProxyFilePayload = {
+      proxyUrl: state.proxyUrl,
+      streamEgressProxyUrl: state.streamEgressProxyUrl,
+      egressDomains: state.egressDomains,
+      scope: state.scope,
+      enabled: state.enabled,
+      updatedAt: state.updatedAt,
+    };
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    logger.warn({ err }, 'spain_vpn_config_persist_failed');
+  }
 }
 
 function normalizeEgressDomainList(domains: string[]): string[] {
@@ -162,17 +266,47 @@ function normalizeEgressDomainList(domains: string[]): string[] {
   );
 }
 
-const initialUnifiedProxyUrl = ENV.spainProxyUrl || ENV.streamEgressProxyUrl || '';
+const persistedInitial = !ENV.spainProxyUrl && !ENV.streamEgressProxyUrl
+  ? loadPersistedProxyConfig()
+  : null;
+const initialUnifiedProxyUrl =
+  ENV.spainProxyUrl ||
+  ENV.streamEgressProxyUrl ||
+  String(persistedInitial?.proxyUrl || '').trim() ||
+  String(persistedInitial?.streamEgressProxyUrl || '').trim() ||
+  '';
+const initialScope: SpainProxyScope = ENV.spainProxyUrl || ENV.streamEgressProxyUrl
+  ? ENV.spainProxyScope
+  : persistedInitial?.scope === 'all_streaming' || persistedInitial?.scope === 'off'
+    ? persistedInitial.scope
+    : 'auto_spanish';
 
 const state: RuntimeProxyState = {
-  proxyUrl: initialUnifiedProxyUrl,
-  streamEgressProxyUrl: ENV.streamEgressProxyUrl || '',
-  egressDomains: normalizeEgressDomainList(ENV.streamEgressProxyDomains),
-  scope: initialUnifiedProxyUrl ? ENV.spainProxyScope : 'auto_spanish',
-  enabled: Boolean(initialUnifiedProxyUrl && ENV.spainProxyScope !== 'off'),
-  source: initialUnifiedProxyUrl ? 'env' : 'none',
-  updatedAt: Date.now(),
+  proxyUrl: ENV.spainProxyUrl || String(persistedInitial?.proxyUrl || '').trim() || ENV.streamEgressProxyUrl || '',
+  streamEgressProxyUrl: ENV.streamEgressProxyUrl || String(persistedInitial?.streamEgressProxyUrl || '').trim() || '',
+  egressDomains: normalizeEgressDomainList(
+    ENV.streamEgressProxyDomains.length > 0
+      ? ENV.streamEgressProxyDomains
+      : Array.isArray(persistedInitial?.egressDomains)
+        ? persistedInitial.egressDomains
+        : []
+  ),
+  scope: initialUnifiedProxyUrl ? initialScope : 'auto_spanish',
+  enabled:
+    ENV.spainProxyUrl || ENV.streamEgressProxyUrl
+      ? Boolean(initialUnifiedProxyUrl && initialScope !== 'off')
+      : Boolean(initialUnifiedProxyUrl && persistedInitial?.enabled !== false && initialScope !== 'off'),
+  source:
+    ENV.spainProxyUrl || ENV.streamEgressProxyUrl
+      ? 'env'
+      : initialUnifiedProxyUrl
+        ? 'runtime'
+        : 'none',
+  updatedAt: Number(persistedInitial?.updatedAt) || Date.now(),
 };
+
+// Hosts whose direct requests recently hit geo-block/403/451/429 and succeeded via egress proxy
+const geoFallbackHosts = new LruTtlCache<string, true>(200, 15 * 60 * 1000);
 
 const dispatcherCache = new Map<string, Dispatcher>();
 const geoCache = new LruTtlCache<string, GeoExitInfo>(16, 45_000);
@@ -446,7 +580,7 @@ export async function validateSpainProxyUrl(
     return { ok: false, error: 'Falta el servidor o IP del proxy.' };
   }
 
-  if (!options?.allowPrivateEnv) {
+  if (!options?.allowPrivateEnv && !isTrustedSidecarProxyHost(host)) {
     if (isDisallowedHostnameSyntax(host)) {
       return { ok: false, error: 'Host privado o local bloqueado por seguridad SSRF.' };
     }
@@ -564,19 +698,88 @@ export function resolveEgressProxyUrlForTarget(targetUrl: string): string | null
     if (egressUrl) return egressUrl;
   }
 
-  if (!state.enabled || !state.proxyUrl || state.scope === 'off') return null;
+  const effectiveProxy = state.proxyUrl || state.streamEgressProxyUrl;
+  if (!state.enabled || !effectiveProxy || state.scope === 'off') return null;
+
+  // Never proxy core metadata/Google APIs or China-specific direct relays
+  if (
+    METADATA_ALWAYS_BYPASS_PATTERNS.some((rx) => rx.test(host)) ||
+    CHINA_BYPASS_PROXY_PATTERNS.some((rx) => rx.test(host))
+  ) {
+    return null;
+  }
+
+  // 2. Previously geo-blocked / datacenter-banned hosts automatically route through the active proxy
+  if (geoFallbackHosts.has(host)) {
+    return effectiveProxy;
+  }
+
+  // 3. Explicit all_streaming mode routes all streaming hosts (including Xtream/IPTV when VPS IP is blocked)
+  if (state.scope === 'all_streaming') {
+    return effectiveProxy;
+  }
+
+  // 4. Default auto_spanish mode keeps IPTV/Xtream direct for minimum latency unless fallback triggers
   if (
     BYPASS_PROXY_HOST_PATTERNS.some((rx) => rx.test(host)) ||
-    CHINA_BYPASS_PROXY_PATTERNS.some((rx) => rx.test(host)) ||
     IPTV_AND_FOOTBALL_BYPASS_PATH_RE.test(parsed.pathname) ||
     /\/gslb\/(?:dsdq|zbdq)|\/live\/bfgd\//i.test(parsed.pathname)
   ) {
     return null;
   }
-  if (state.scope === 'all_streaming') {
-    return state.proxyUrl;
+
+  return SPANISH_GEO_ROUTING_PATTERNS.some((rx) => rx.test(host)) ? effectiveProxy : null;
+}
+
+export function markHostNeedsProxyFallback(targetUrl: string): void {
+  try {
+    const host = new URL(targetUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (!host || METADATA_ALWAYS_BYPASS_PATTERNS.some((rx) => rx.test(host))) return;
+    if (net.isIP(host) && isPrivateIpAddress(host)) return;
+    geoFallbackHosts.set(host, true);
+  } catch {
+    // ignore malformed URL
   }
-  return SPANISH_GEO_ROUTING_PATTERNS.some((rx) => rx.test(host)) ? state.proxyUrl : null;
+}
+
+export function isHostMarkedForProxyFallback(targetUrl: string): boolean {
+  try {
+    const host = new URL(targetUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return Boolean(host && geoFallbackHosts.has(host));
+  } catch {
+    return false;
+  }
+}
+
+export function getFallbackEgressProxyUrlForTarget(targetUrl: string): string | null {
+  const effectiveProxy = state.proxyUrl || state.streamEgressProxyUrl;
+  if (!state.enabled || !effectiveProxy || state.scope === 'off') return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    isDisallowedHostnameSyntax(host) ||
+    (net.isIP(host) && isPrivateIpAddress(host)) ||
+    METADATA_ALWAYS_BYPASS_PATTERNS.some((rx) => rx.test(host)) ||
+    CHINA_BYPASS_PROXY_PATTERNS.some((rx) => rx.test(host))
+  ) {
+    return null;
+  }
+  return effectiveProxy;
+}
+
+export function getFallbackEgressProxyDispatcher(targetUrl: string): Dispatcher | undefined {
+  const proxyUrl = getFallbackEgressProxyUrlForTarget(targetUrl);
+  if (!proxyUrl) return undefined;
+  return createDispatcherForProxy(proxyUrl);
 }
 
 export function shouldRouteThroughSpainProxy(targetUrl: string): boolean {
@@ -591,6 +794,53 @@ export function getSpainProxyDispatcherForTarget(targetUrl: string): Dispatcher 
   const proxyUrl = getSpainProxyUrlForTarget(targetUrl);
   if (!proxyUrl) return undefined;
   return createDispatcherForProxy(proxyUrl);
+}
+
+function probeTcpEndpoint(host: string, port: number, timeoutMs = 800): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const sock = net.createConnection({ host, port, timeout: timeoutMs });
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      sock.destroy();
+      resolve(ok);
+    };
+    sock.once('connect', () => done(true));
+    sock.once('timeout', () => done(false));
+    sock.once('error', () => done(false));
+  });
+}
+
+export async function autoDiscoverLocalVpnSidecar(): Promise<{
+  discovered: boolean;
+  proxyUrl?: string;
+  label?: string;
+}> {
+  if (process.env.VITEST || ENV.nodeEnv === 'test') return { discovered: false };
+  if (state.proxyUrl || state.streamEgressProxyUrl) {
+    return { discovered: false };
+  }
+  const checks = await Promise.all(
+    AUTO_DISCOVER_SIDECAR_CANDIDATES.map(async (cand) => ({
+      cand,
+      ok: await probeTcpEndpoint(cand.host, cand.port, 850),
+    }))
+  );
+  const hit = checks.find((c) => c.ok)?.cand;
+  if (!hit) return { discovered: false };
+
+  state.proxyUrl = hit.url;
+  state.scope = 'auto_spanish';
+  state.enabled = true;
+  state.source = 'runtime';
+  state.updatedAt = Date.now();
+  geoCache.clear();
+  logger.info(
+    { maskedProxyUrl: maskProxyUrl(hit.url), label: hit.label, scope: state.scope },
+    'spain_vpn_sidecar_autodiscovered'
+  );
+  return { discovered: true, proxyUrl: hit.url, label: hit.label };
 }
 
 export function getSpainFfmpegHttpProxyArgs(targetUrl: string): string[] {
@@ -761,6 +1011,8 @@ export async function setRuntimeSpainProxyConfig(input: {
       : Boolean(state.proxyUrl || state.streamEgressProxyUrl) && nextScope !== 'off';
   state.updatedAt = Date.now();
   geoCache.clear();
+  geoFallbackHosts.clear();
+  savePersistedProxyConfig();
 
   const effectiveUrl = state.proxyUrl || state.streamEgressProxyUrl;
   const shouldProbe =
@@ -796,6 +1048,8 @@ export function clearRuntimeSpainProxyConfig(): SpainGatewayPublicConfig {
   state.scope = 'auto_spanish';
   state.updatedAt = Date.now();
   geoCache.clear();
+  geoFallbackHosts.clear();
+  savePersistedProxyConfig();
   return getSpainGatewayPublicConfig();
 }
 

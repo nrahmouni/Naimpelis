@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearRuntimeSpainProxyConfig,
+  getFallbackEgressProxyUrlForTarget,
   getSpainFfmpegHttpProxyArgs,
   getSpainGatewayPublicConfig,
   getSpainProxyUrlForTarget,
+  isHostMarkedForProxyFallback,
+  markHostNeedsProxyFallback,
   maskProxyUrl,
   setRuntimeSpainProxyConfig,
   shouldRouteThroughSpainProxy,
@@ -111,5 +114,35 @@ describe('Urban VPN 1.0.97 Audit & Cross-Device Spain VPN Gateway', () => {
     const cleared = clearRuntimeSpainProxyConfig();
     expect(cleared.enabled).toBe(false);
     expect(shouldRouteThroughSpainProxy('https://api.atresplayer.com/client/v1/row/live')).toBe(false);
+  });
+
+  it('allows trusted Dokploy VPN sidecar hostnames and supports automatic geo-block fallback for Xtream/IPTV hosts', async () => {
+    const gluetunValid = await validateSpainProxyUrl('http://gluetun:8888');
+    expect(gluetunValid.ok).toBe(true);
+
+    const warpValid = await validateSpainProxyUrl('socks5h://warp:1080');
+    expect(warpValid.ok).toBe(true);
+
+    const updated = await setRuntimeSpainProxyConfig({
+      proxyUrl: 'http://gluetun:8888',
+      scope: 'auto_spanish',
+      enabled: true,
+    });
+    expect(updated.ok).toBe(true);
+
+    const xtreamUrl = 'http://1.sharkpro.ink:80/live/user/pass/729724.m3u8';
+    // Direct by default in auto_spanish for lowest latency
+    expect(shouldRouteThroughSpainProxy(xtreamUrl)).toBe(false);
+    expect(getFallbackEgressProxyUrlForTarget(xtreamUrl)).toBe('http://gluetun:8888/');
+
+    // Once a direct request hits a geo/datacenter block and fallback succeeds, subsequent requests use the proxy
+    markHostNeedsProxyFallback(xtreamUrl);
+    expect(isHostMarkedForProxyFallback(xtreamUrl)).toBe(true);
+    expect(shouldRouteThroughSpainProxy(xtreamUrl)).toBe(true);
+    expect(getSpainProxyUrlForTarget(xtreamUrl)).toBe('http://gluetun:8888/');
+
+    // Core metadata APIs remain direct even if fallback is triggered
+    markHostNeedsProxyFallback('https://api.themoviedb.org/3/movie/popular');
+    expect(shouldRouteThroughSpainProxy('https://api.themoviedb.org/3/movie/popular')).toBe(false);
   });
 });

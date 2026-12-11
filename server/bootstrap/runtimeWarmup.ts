@@ -9,6 +9,7 @@ import { workerBridge } from '../services/workerBridge.ts';
 import { roomPubSubBridge } from '../services/roomPubSubBridge.ts';
 import { ensureInitialAdminUser } from '../services/localAuthService.ts';
 import { initBelixFromEnv } from '../services/belix/belixXtreamClient.ts';
+import { autoDiscoverLocalVpnSidecar } from '../services/spainVpnGatewayService.ts';
 import {
   getAllWarmProviderCatalogs,
   hydrateWarmProviderCachesFromDiskAsync,
@@ -87,6 +88,9 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
       try {
         void ensureInitialAdminUser().catch((err) =>
           logger.warn({ err }, 'initial_admin_seed_failed')
+        );
+        void autoDiscoverLocalVpnSidecar().catch((err) =>
+          logger.warn({ err }, 'spain_vpn_sidecar_autodiscover_failed')
         );
         void hydrateCatalogIndexFromPersistence()
           .then((hydratedEntries) => {

@@ -8,7 +8,11 @@ import { fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'und
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from './lruCache.ts';
 import { assertSafeProxyUrl } from './ssrfGuard.ts';
-import { getSpainProxyDispatcherForTarget } from '../services/spainVpnGatewayService.ts';
+import {
+  getFallbackEgressProxyDispatcher,
+  getSpainProxyDispatcherForTarget,
+  markHostNeedsProxyFallback,
+} from '../services/spainVpnGatewayService.ts';
 import {
   resolveDomainHeaderProfile,
   stripProxyAndInternalHeaders,
@@ -120,6 +124,7 @@ const PROACTIVE_DIRECT_IPV4_PATTERNS = [
   /(\.|^)2m2h\.im$/i,
   /(\.|^)dana4kpro\.com$/i,
   /(\.|^)activecdns\.net$/i,
+  /(\.|^)active\.cdns\.today$/i,
   /(\.|^)24tv\.tn$/i,
   /^\d{1,3}(?:\.\d{1,3}){3}$/,
   /(\.|^)footunder\.online$/i,
@@ -680,6 +685,36 @@ export async function streamingFetch(
   const bodyPayload =
     typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined;
 
+  const tryEgressProxyFallback = async (currentRes?: Response): Promise<Response | null> => {
+    if (spainDispatcher || init.signal?.aborted) return null;
+    const fallbackDispatcher = getFallbackEgressProxyDispatcher(parsed.toString());
+    if (!fallbackDispatcher) return null;
+    try {
+      const remainingMs = Math.max(2_500, timeoutMs - (Date.now() - startedAt));
+      const proxyRes = (await undiciFetch(parsed.toString(), {
+        ...(init as unknown as UndiciRequestInit),
+        headers: cleanHeaders,
+        dispatcher: fallbackDispatcher,
+        signal: init.signal ?? AbortSignal.timeout(remainingMs),
+      })) as unknown as Response;
+      if (proxyRes.ok) {
+        markHostNeedsProxyFallback(parsed.toString());
+        if (currentRes) {
+          void currentRes.body?.cancel?.().catch(() => {});
+        }
+        logger.info({ host: parsed.host, status: proxyRes.status }, 'streaming_egress_proxy_fallback_ok');
+        return proxyRes;
+      }
+      if (!currentRes) {
+        return proxyRes;
+      }
+      void proxyRes.body?.cancel?.().catch(() => {});
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
   const tryStealthEscalate = async (currentRes?: Response): Promise<Response | null> => {
     if (!allowStealthFallback) return null;
     try {
@@ -780,6 +815,10 @@ export async function streamingFetch(
         const escalated = await tryStealthEscalate(res);
         if (escalated) return escalated;
       }
+      if (res.status === 403 || res.status === 451 || res.status === 429) {
+        const proxied = await tryEgressProxyFallback(res);
+        if (proxied) return proxied;
+      }
       recordStreamStageEvent({
         stage: stageHint,
         ok: res.ok,
@@ -807,6 +846,10 @@ export async function streamingFetch(
             const escalated = await tryStealthEscalate(freshRes);
             if (escalated) return escalated;
           }
+          if (freshRes.status === 403 || freshRes.status === 451 || freshRes.status === 429) {
+            const proxied = await tryEgressProxyFallback(freshRes);
+            if (proxied) return proxied;
+          }
           recordStreamStageEvent({
             stage: stageHint,
             ok: freshRes.ok,
@@ -817,6 +860,8 @@ export async function streamingFetch(
           });
           return freshRes;
         } catch (retryErr) {
+          const proxied = await tryEgressProxyFallback();
+          if (proxied) return proxied;
           recordStreamStageEvent({
             stage: classifyTransportStageFromError(stageHint, retryErr),
             ok: false,
@@ -827,6 +872,8 @@ export async function streamingFetch(
           throw retryErr;
         }
       }
+      const proxied = await tryEgressProxyFallback();
+      if (proxied) return proxied;
       recordStreamStageEvent({
         stage: classifyTransportStageFromError(stageHint, err),
         ok: false,
@@ -850,6 +897,10 @@ export async function streamingFetch(
     if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
       const escalated = await tryStealthEscalate(res);
       if (escalated) return escalated;
+    }
+    if (res.status === 403 || res.status === 451 || res.status === 429) {
+      const proxied = await tryEgressProxyFallback(res);
+      if (proxied) return proxied;
     }
     recordStreamStageEvent({
       stage: stageHint,
@@ -882,6 +933,8 @@ export async function streamingFetch(
       logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, 'streaming_tls_relaxed_fallback');
       return invokeDirectIpv4WithFreshRetry(parsed.protocol === 'https:' ? false : undefined);
     }
+    const proxied = await tryEgressProxyFallback();
+    if (proxied) return proxied;
     recordStreamStageEvent({
       stage: classifyTransportStageFromError(stageHint, err),
       ok: false,

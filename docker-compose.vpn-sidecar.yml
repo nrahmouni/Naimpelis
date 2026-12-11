@@ -1,0 +1,78 @@
+# ==============================================================================
+# RiffanTV · Sidecar VPN / Proxy de Salida para Dokploy (España + Anti-Bloqueo)
+# ==============================================================================
+# Por qué NO UrbanVPN en servidor:
+#   UrbanVPN cifra sus credenciales OpenVPN dentro del binario Android ARM y su
+#   EULA gratuito convierte tu VPS en nodo P2P para tráfico de terceros.
+#
+# Qué SÍ funciona de forma fiable en Dokploy:
+#   Despliega UNO de estos dos servicios como "Compose" en tu mismo proyecto de
+#   Dokploy (conectado a `dokploy-network`). RiffanTV detectará automáticamente
+#   `http://gluetun:8888` o `socks5h://warp:1080` al arrancar, o puedes fijarlo
+#   con `RIFFAN_SPAIN_PROXY_URL` en las variables de entorno de RiffanTV.
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # OPCIÓN A (RECOMENDADA PARA TDT ESPAÑA + MOVISTAR/DAZN): Gluetun con IP España
+  # Compatible con ProtonVPN, Windscribe, Mullvad, Surfshark, NordVPN o Custom OpenVPN/WireGuard.
+  # RiffanTV lo detecta automáticamente en: http://gluetun:8888
+  # ----------------------------------------------------------------------------
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      # Cambia VPN_SERVICE_PROVIDER por tu proveedor: protonvpn, windscribe, mullvad, surfshark, nordvpn, custom
+      - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER:-protonvpn}
+      - VPN_TYPE=${VPN_TYPE:-wireguard}
+      # Para WireGuard (ProtonVPN / Mullvad / Windscribe / Surfshark):
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY:-}
+      - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES:-}
+      # Para OpenVPN (si eliges VPN_TYPE=openvpn):
+      - OPENVPN_USER=${OPENVPN_USER:-}
+      - OPENVPN_PASSWORD=${OPENVPN_PASSWORD:-}
+      # País de salida: España (desbloquea RTVE, Atresplayer, Mediaset, 3Cat y canales TDT)
+      - SERVER_COUNTRIES=${VPN_SERVER_COUNTRIES:-Spain}
+      # Proxy HTTP interno dentro de dokploy-network (sin exponerlo a Internet)
+      - HTTPPROXY=on
+      - HTTPPROXY_LISTENING_ADDRESS=:8888
+      - HTTPPROXY_LOG=off
+      - SHADOWSOCKS=off
+      - DOT=on
+      - TZ=Europe/Madrid
+    networks:
+      - dokploy-network
+
+  # ----------------------------------------------------------------------------
+  # OPCIÓN B (100% GRATIS, SIN CUENTA): Cloudflare WARP SOCKS5 Proxy
+  # Útil si tu VPS sufre bloqueos de IP de datacenter en proveedores IPTV/Xtream.
+  # Descomenta este servicio (y comenta gluetun si solo quieres WARP).
+  # RiffanTV lo detecta automáticamente en: socks5h://warp:1080
+  # ----------------------------------------------------------------------------
+  # warp:
+  #   image: caomingjun/warp:latest
+  #   container_name: warp
+  #   restart: unless-stopped
+  #   cap_add:
+  #     - NET_ADMIN
+  #   sysctls:
+  #     - net.ipv6.conf.all.disable_ipv6=0
+  #     - net.ipv4.conf.all.src_valid_mark=1
+  #   environment:
+  #     - WARP_SLEEP=2
+  #   volumes:
+  #     - warp_data:/var/lib/cloudflare-warp
+  #   networks:
+  #     - dokploy-network
+
+# volumes:
+#   warp_data:
+
+networks:
+  dokploy-network:
+    external: true
