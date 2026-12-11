@@ -19,10 +19,27 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     target: 'es2020',
+    cssCodeSplit: true,
     chunkSizeWarningLimit: 1800,
+    modulePreload: {
+      polyfill: true,
+      resolveDependencies: (_filename, deps) =>
+        deps.filter(
+          (dep) =>
+            !/(?:three-vendor|pixi-vendor|vision-vendor|hls-vendor|zip-vendor|firebase-vendor)/.test(
+              dep
+            )
+        ),
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (
+            id.includes('/src/utils/rifTranslationsPart') ||
+            id.includes('/src/utils/zhTranslationsPart')
+          ) {
+            return 'i18n-packs';
+          }
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
             return 'react-vendor';
@@ -42,8 +59,23 @@ export default defineConfig({
           if (id.includes('/firebase/') || id.includes('/@firebase/')) {
             return 'firebase-vendor';
           }
-          if (id.includes('/three/') || id.includes('/pixi.js/')) {
-            return 'graphics-vendor';
+          if (id.includes('/three/')) {
+            return 'three-vendor';
+          }
+          if (id.includes('/pixi.js/') || id.includes('/@pixi/')) {
+            return 'pixi-vendor';
+          }
+          if (id.includes('/@mediapipe/')) {
+            return 'vision-vendor';
+          }
+          if (id.includes('/jszip/')) {
+            return 'zip-vendor';
+          }
+          if (id.includes('/lenis/')) {
+            return 'scroll-vendor';
+          }
+          if (id.includes('/qrcode.react/')) {
+            return 'qr-vendor';
           }
           return undefined;
         },

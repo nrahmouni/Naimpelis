@@ -32,7 +32,7 @@ interface SwitcherItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-export const WorldSwitcher: React.FC<WorldSwitcherProps> = ({
+export const WorldSwitcher: React.FC<WorldSwitcherProps> = React.memo(({
   lang,
   activeWorld,
   onSelectWorld,
@@ -40,6 +40,7 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const popoverId = useId();
 
   useBackInterceptor(open, `world-switcher-${popoverId}`, () => setOpen(false), {
@@ -54,7 +55,28 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = ({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        return;
+      }
+      if (!popoverRef.current) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const buttons = Array.from(
+          popoverRef.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+        );
+        if (!buttons.length) return;
+        e.preventDefault();
+        const curIdx = buttons.findIndex((b) => b === document.activeElement);
+        if (e.key === 'Home') {
+          buttons[0].focus();
+        } else if (e.key === 'End') {
+          buttons[buttons.length - 1].focus();
+        } else if (e.key === 'ArrowDown') {
+          buttons[curIdx >= 0 ? (curIdx + 1) % buttons.length : 0].focus();
+        } else {
+          buttons[curIdx > 0 ? curIdx - 1 : buttons.length - 1].focus();
+        }
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -64,7 +86,8 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = ({
     };
   }, [open]);
 
-  const items: SwitcherItem[] = [
+  const { primaryItems, platformItems } = React.useMemo(() => {
+    const items: SwitcherItem[] = [
     {
       id: 'entry',
       label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home', zh: '首页' }),
@@ -155,10 +178,12 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = ({
       group: 'platform',
       icon: Compass,
     },
-  ];
-
-  const primaryItems = items.filter((i) => i.group === 'primary');
-  const platformItems = items.filter((i) => i.group === 'platform');
+    ];
+    return {
+      primaryItems: items.filter((i) => i.group === 'primary'),
+      platformItems: items.filter((i) => i.group === 'platform'),
+    };
+  }, [lang]);
 
   return (
     <div ref={containerRef} className="relative flex items-center gap-1 min-w-0">
@@ -223,10 +248,11 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = ({
 
       {open && (
         <div
+          ref={popoverRef}
           id={popoverId}
           role="dialog"
           aria-label={pickLang(lang, { es: 'Selector de mundos', ca: 'Selector de mons', en: 'World switcher' })}
-          className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[min(92vw,340px)] rounded-[var(--radius-lg)] glass-panel shadow-[var(--shadow-elevation-3)] p-3 space-y-3 z-50 animate-fade-in"
+          className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[min(92vw,340px)] rounded-[var(--radius-lg)] bg-[#000000]/96 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.92)] p-3 space-y-3 z-50 animate-fade-in"
         >
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold text-[var(--text-muted)] px-1">
@@ -305,4 +331,5 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = ({
       )}
     </div>
   );
-};
+});
+WorldSwitcher.displayName = 'WorldSwitcher';

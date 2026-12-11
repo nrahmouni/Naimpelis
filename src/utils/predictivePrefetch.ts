@@ -5,13 +5,27 @@
  * - Focus-dwell warmer: after ~380ms dwell on a card, silently warms EPG/pre-playback/details endpoints so Play is instant.
  */
 
+import { computeNetworkAdaptationProfile } from './networkAdaptation';
+
 const MAX_CACHED_IMAGES = 140;
+const MAX_PREWARM_ENTRIES = 80;
 const preloadedImageCache = new Map<string, HTMLImageElement>();
 const prewarmResultCache = new Map<string, { ts: number; data: unknown }>();
 const PREWARM_TTL_MS = 90_000;
 
 let activeDwellTimer: number | null = null;
 let activeDwellKey: string | null = null;
+let activeDwellController: AbortController | null = null;
+
+function setBoundedPrewarmResult(key: string, data: unknown): void {
+  if (prewarmResultCache.has(key)) {
+    prewarmResultCache.delete(key);
+  } else if (prewarmResultCache.size >= MAX_PREWARM_ENTRIES) {
+    const oldestKey = prewarmResultCache.keys().next().value;
+    if (oldestKey) prewarmResultCache.delete(oldestKey);
+  }
+  prewarmResultCache.set(key, { ts: Date.now(), data });
+}
 
 function touchImageUrl(url: string): void {
   const clean = String(url || '').trim();
@@ -50,13 +64,16 @@ export function prefetchRailWindowImages(
   lookAhead = 10
 ): void {
   if (!imageUrls.length || typeof window === 'undefined') return;
+  const net = computeNetworkAdaptationProfile();
+  if (!net.allowPrefetch) return;
+  const adaptiveLookAhead = net.tier === 'fast' ? lookAhead : Math.min(lookAhead, 6);
   const start =
     direction >= 0
       ? Math.max(0, centerIndex - 2)
-      : Math.max(0, centerIndex - lookAhead);
+      : Math.max(0, centerIndex - adaptiveLookAhead);
   const end =
     direction >= 0
-      ? Math.min(imageUrls.length - 1, centerIndex + lookAhead)
+      ? Math.min(imageUrls.length - 1, centerIndex + adaptiveLookAhead)
       : Math.min(imageUrls.length - 1, centerIndex + 2);
 
   for (let i = start; i <= end; i++) {
@@ -91,6 +108,10 @@ export function cancelFocusDwellPrewarm(id?: string): void {
     window.clearTimeout(activeDwellTimer);
     activeDwellTimer = null;
   }
+  if (activeDwellController) {
+    activeDwellController.abort();
+    activeDwellController = null;
+  }
   activeDwellKey = null;
 }
 
@@ -99,6 +120,7 @@ export function scheduleFocusDwellPrewarm(
   delayMs = 380
 ): void {
   if (typeof window === 'undefined' || !target?.id) return;
+  if (!computeNetworkAdaptationProfile().allowPrefetch) return;
   const cacheKey = `${target.kind}:${target.id}`;
   if (prewarmResultCache.has(cacheKey)) {
     const cached = getCachedPrewarm(cacheKey);
@@ -110,10 +132,13 @@ export function scheduleFocusDwellPrewarm(
 
   activeDwellTimer = window.setTimeout(() => {
     activeDwellTimer = null;
+    const ctrl = new AbortController();
+    activeDwellController = ctrl;
     if (target.kind === 'channel' && target.streamUrl) {
       fetch('/api/verify/preplay', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
         body: JSON.stringify({
           streamUrl: target.streamUrl,
           channelId: target.channelId,
@@ -124,23 +149,29 @@ export function scheduleFocusDwellPrewarm(
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data) {
-            prewarmResultCache.set(cacheKey, { ts: Date.now(), data });
+            setBoundedPrewarmResult(cacheKey, data);
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (activeDwellController === ctrl) activeDwellController = null;
+        });
     } else if ((target.kind === 'movie' || target.kind === 'series') && target.tmdbId) {
       const endpoint =
         target.kind === 'series'
           ? `/api/tmdb/tv/${target.tmdbId}`
           : `/api/tmdb/movie/${target.tmdbId}`;
-      fetch(endpoint)
+      fetch(endpoint, { signal: ctrl.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data) {
-            prewarmResultCache.set(cacheKey, { ts: Date.now(), data });
+            setBoundedPrewarmResult(cacheKey, data);
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (activeDwellController === ctrl) activeDwellController = null;
+        });
     }
   }, delayMs);
 }

@@ -121,7 +121,50 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
 
   let cachedDistIndexHtml: string | null = null;
   let cachedDistIndexMtimeMs = 0;
+  let cachedDistIndexEtag = '';
+  let cachedAssetsMap: Map<string, string> | null = null;
+  let cachedAssetsMapAt = 0;
+  const ASSETS_MAP_TTL_MS = 30_000;
   const publicDir = path.resolve(rootDir, 'public');
+
+  const getDistIndexHtml = async (): Promise<{ html: string; etag: string } | null> => {
+    try {
+      const st = await fs.promises.stat(distIndex);
+      if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
+        cachedDistIndexHtml = await fs.promises.readFile(distIndex, 'utf8');
+        cachedDistIndexMtimeMs = st.mtimeMs;
+        cachedDistIndexEtag = `W/"${st.size}-${Math.floor(st.mtimeMs)}"`;
+      }
+      return { html: cachedDistIndexHtml, etag: cachedDistIndexEtag };
+    } catch {
+      return null;
+    }
+  };
+
+  const resolveHashedAssetCandidate = async (
+    stem: string,
+    ext: string
+  ): Promise<string | null> => {
+    const assetsDir = path.join(distDir, 'assets');
+    const now = Date.now();
+    if (!cachedAssetsMap || now - cachedAssetsMapAt > ASSETS_MAP_TTL_MS) {
+      try {
+        const files = await fs.promises.readdir(assetsDir);
+        const nextMap = new Map<string, string>();
+        for (const f of files) {
+          const m = f.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
+          if (m) {
+            nextMap.set(`${m[1]}.${m[2]}`, path.join(assetsDir, f));
+          }
+        }
+        cachedAssetsMap = nextMap;
+        cachedAssetsMapAt = now;
+      } catch {
+        return null;
+      }
+    }
+    return cachedAssetsMap.get(`${stem}.${ext}`) ?? null;
+  };
 
   const staticCacheOptions: Parameters<typeof express.static>[1] = {
     maxAge: '30d',
@@ -137,11 +180,19 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         return;
       }
+      if (/\.(?:js|css|svg|json|html)$/i.test(filePath)) {
+        res.setHeader('Vary', 'Accept-Encoding');
+      }
       if (
-        filePath.includes(`${path.sep}assets${path.sep}`) &&
-        /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)
+        (filePath.includes(`${path.sep}assets${path.sep}`) &&
+          /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)) ||
+        filePath.includes(`${path.sep}draco${path.sep}`)
       ) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        return;
+      }
+      if (filePath.includes(`${path.sep}assets${path.sep}games${path.sep}`)) {
+        res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
       }
     },
   };
@@ -171,25 +222,16 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
       return sendSmartTvReceiverHtml(res);
     }
     // If a live browser tab requests an older hashed chunk `/assets/Foo-OLDHASH.js` right after a rebuild,
-    // transparently resolve the current `dist/assets/Foo-NEWHASH.js` if a single matching stem exists.
+    // transparently resolve the current `dist/assets/Foo-NEWHASH.js` from the cached asset stem map.
     if (req.path.startsWith('/assets/')) {
       const requestedBase = path.basename(req.path);
       const hashMatch = requestedBase.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
       if (hashMatch) {
         const [, stem, ext] = hashMatch;
-        const assetsDir = path.join(distDir, 'assets');
-        try {
-          const files = await fs.promises.readdir(assetsDir);
-          const prefix = `${stem}-`;
-          const suffix = `.${ext}`;
-          const candidate = files.find((f) => f.startsWith(prefix) && f.endsWith(suffix));
-          if (candidate) {
-            const candidatePath = path.join(assetsDir, candidate);
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-            return res.sendFile(candidatePath);
-          }
-        } catch {
-          // ignore fallback lookup errors
+        const candidatePath = await resolveHashedAssetCandidate(stem, ext);
+        if (candidatePath) {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+          return res.sendFile(candidatePath);
         }
       }
     }
@@ -207,19 +249,15 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
         .send('Asset not found');
     }
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-    if (fs.existsSync(distIndex)) {
+    const cachedIndex = await getDistIndexHtml();
+    if (cachedIndex) {
       const isMusicReq = isMusicAppPath(req.path);
       if (isMusicReq || shouldInjectDeepLinkOg(req.path)) {
         try {
-          const st = await fs.promises.stat(distIndex);
-          if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
-            cachedDistIndexHtml = await fs.promises.readFile(distIndex, 'utf8');
-            cachedDistIndexMtimeMs = st.mtimeMs;
-          }
           const ogMeta = shouldInjectDeepLinkOg(req.path)
             ? await resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin(req))
             : null;
-          let finalHtml = ogMeta ? injectDynamicOgMeta(cachedDistIndexHtml, ogMeta) : cachedDistIndexHtml;
+          let finalHtml = ogMeta ? injectDynamicOgMeta(cachedIndex.html, ogMeta) : cachedIndex.html;
           if (isMusicReq) {
             finalHtml = injectMusicPwaMeta(finalHtml, getPublicOrigin(req));
           }
@@ -227,10 +265,11 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
             return res.type('html').send(finalHtml);
           }
         } catch {
-          // Fall through cleanly to static dist/index.html
+          // Fall through cleanly to RAM-cached dist/index.html
         }
       }
-      return res.sendFile(distIndex);
+      res.setHeader('ETag', cachedIndex.etag);
+      return res.type('html').send(cachedIndex.html);
     }
     return res
       .status(503)

@@ -3394,8 +3394,24 @@ var init_lruCache = __esm({
         }
         return removed;
       }
+      peek(key) {
+        const entry = this.cache.get(key);
+        if (!entry) return void 0;
+        if (Date.now() > entry.expiresAt) {
+          this.cache.delete(key);
+          return void 0;
+        }
+        return entry.value;
+      }
+      getOrSet(key, factory, ttlMs) {
+        const existing = this.get(key);
+        if (existing !== void 0) return existing;
+        const computed = factory();
+        this.set(key, computed, ttlMs);
+        return computed;
+      }
       has(key) {
-        return this.get(key) !== void 0;
+        return this.peek(key) !== void 0;
       }
       delete(key) {
         return this.cache.delete(key);
@@ -25415,12 +25431,19 @@ function createSlidingWindowRateLimiter(options) {
   const buckets = /* @__PURE__ */ new Map();
   const { maxRequests, windowMs, keyPrefix = "api", skip } = options;
   const maxRequestsHeader = String(maxRequests);
+  const MAX_BUCKETS = 1e4;
   let lastPrunedAt = 0;
   const pruneExpired = (now) => {
-    if (buckets.size < 4e3 || now - lastPrunedAt < 3e4) return;
+    const overHardCap = buckets.size >= MAX_BUCKETS;
+    if (!overHardCap && (buckets.size < 4e3 || now - lastPrunedAt < 3e4)) return;
     lastPrunedAt = now;
     for (const [k, v] of buckets.entries()) {
       if (now >= v.resetAt) buckets.delete(k);
+    }
+    while (buckets.size >= MAX_BUCKETS) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey === void 0) break;
+      buckets.delete(oldestKey);
     }
   };
   return function rateLimitMiddleware(req, res, next) {
@@ -39805,6 +39828,9 @@ var WARM_SEGMENT_CACHE_TTL_MS = 5e3;
 var warmRawManifestCache = new LruTtlCache(64, 4500);
 var warmSegmentEntries = /* @__PURE__ */ new Map();
 var warmSegmentTotalBytes = 0;
+var warmSegmentHits = 0;
+var warmSegmentMisses = 0;
+var lastWarmPruneAt = 0;
 var inFlightSegmentPrefetch = /* @__PURE__ */ new Map();
 function deleteWarmSegmentEntry(targetUrl) {
   const existing = warmSegmentEntries.get(targetUrl);
@@ -39834,7 +39860,10 @@ function storeWarmSegmentEntry(targetUrl, entry) {
   const bytes = entry.buffer.byteLength;
   if (!targetUrl || bytes <= 0 || bytes > MAX_PREFETCH_SEGMENT_BYTES) return;
   const now = Date.now();
-  pruneExpiredWarmSegments(now);
+  if (warmSegmentEntries.size >= MAX_WARM_SEGMENT_CACHE_ENTRIES - 1 || now - lastWarmPruneAt >= 2e3) {
+    lastWarmPruneAt = now;
+    pruneExpiredWarmSegments(now);
+  }
   deleteWarmSegmentEntry(targetUrl);
   while (warmSegmentEntries.size > 0 && (warmSegmentEntries.size >= MAX_WARM_SEGMENT_CACHE_ENTRIES || warmSegmentTotalBytes + bytes > MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES)) {
     const oldestKey = warmSegmentEntries.keys().next().value;
@@ -39866,11 +39895,16 @@ function consumeWarmRawManifest(targetUrl) {
 function getWarmPrefetchedSegment(targetUrl) {
   if (!targetUrl) return null;
   const record = warmSegmentEntries.get(targetUrl);
-  if (!record) return null;
-  deleteWarmSegmentEntry(targetUrl);
-  if (Date.now() >= record.expiresAt) {
+  if (!record) {
+    warmSegmentMisses += 1;
     return null;
   }
+  deleteWarmSegmentEntry(targetUrl);
+  if (Date.now() >= record.expiresAt) {
+    warmSegmentMisses += 1;
+    return null;
+  }
+  warmSegmentHits += 1;
   return record.entry;
 }
 async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
@@ -69829,6 +69863,8 @@ var MAX_LIVE_TS_CACHE_TOTAL_BYTES = 48 * 1024 * 1024;
 var liveManifestCache = new LruTtlCache(400, 1e4);
 var liveTsEntries = /* @__PURE__ */ new Map();
 var liveTsTotalBytes = 0;
+var liveTsHits = 0;
+var liveTsMisses = 0;
 function deleteLiveTsEntry(key) {
   const existing = liveTsEntries.get(key);
   if (!existing) return false;
@@ -69839,12 +69875,17 @@ function deleteLiveTsEntry(key) {
 function getCachedLiveTsSegment(url) {
   if (!url) return null;
   const record = liveTsEntries.get(url);
-  if (!record) return null;
+  if (!record) {
+    liveTsMisses += 1;
+    return null;
+  }
   const now = Date.now();
   if (now >= record.expiresAt) {
     deleteLiveTsEntry(url);
+    liveTsMisses += 1;
     return null;
   }
+  liveTsHits += 1;
   liveTsEntries.delete(url);
   liveTsEntries.set(url, record);
   return record.entry;
@@ -111089,7 +111130,45 @@ function mountSpaFrontend(app2, deps) {
   }
   let cachedDistIndexHtml = null;
   let cachedDistIndexMtimeMs = 0;
+  let cachedDistIndexEtag = "";
+  let cachedAssetsMap = null;
+  let cachedAssetsMapAt = 0;
+  const ASSETS_MAP_TTL_MS = 3e4;
   const publicDir = path30.resolve(rootDir, "public");
+  const getDistIndexHtml = async () => {
+    try {
+      const st = await fs33.promises.stat(distIndex);
+      if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
+        cachedDistIndexHtml = await fs33.promises.readFile(distIndex, "utf8");
+        cachedDistIndexMtimeMs = st.mtimeMs;
+        cachedDistIndexEtag = `W/"${st.size}-${Math.floor(st.mtimeMs)}"`;
+      }
+      return { html: cachedDistIndexHtml, etag: cachedDistIndexEtag };
+    } catch {
+      return null;
+    }
+  };
+  const resolveHashedAssetCandidate = async (stem, ext) => {
+    const assetsDir = path30.join(distDir, "assets");
+    const now = Date.now();
+    if (!cachedAssetsMap || now - cachedAssetsMapAt > ASSETS_MAP_TTL_MS) {
+      try {
+        const files = await fs33.promises.readdir(assetsDir);
+        const nextMap = /* @__PURE__ */ new Map();
+        for (const f of files) {
+          const m = f.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
+          if (m) {
+            nextMap.set(`${m[1]}.${m[2]}`, path30.join(assetsDir, f));
+          }
+        }
+        cachedAssetsMap = nextMap;
+        cachedAssetsMapAt = now;
+      } catch {
+        return null;
+      }
+    }
+    return cachedAssetsMap.get(`${stem}.${ext}`) ?? null;
+  };
   const staticCacheOptions = {
     maxAge: "30d",
     etag: true,
@@ -111099,8 +111178,15 @@ function mountSpaFrontend(app2, deps) {
         res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
         return;
       }
-      if (filePath.includes(`${path30.sep}assets${path30.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)) {
+      if (/\.(?:js|css|svg|json|html)$/i.test(filePath)) {
+        res.setHeader("Vary", "Accept-Encoding");
+      }
+      if (filePath.includes(`${path30.sep}assets${path30.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath) || filePath.includes(`${path30.sep}draco${path30.sep}`)) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        return;
+      }
+      if (filePath.includes(`${path30.sep}assets${path30.sep}games${path30.sep}`)) {
+        res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=86400");
       }
     }
   };
@@ -111124,18 +111210,10 @@ function mountSpaFrontend(app2, deps) {
       const hashMatch = requestedBase.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
       if (hashMatch) {
         const [, stem, ext] = hashMatch;
-        const assetsDir = path30.join(distDir, "assets");
-        try {
-          const files = await fs33.promises.readdir(assetsDir);
-          const prefix = `${stem}-`;
-          const suffix = `.${ext}`;
-          const candidate = files.find((f) => f.startsWith(prefix) && f.endsWith(suffix));
-          if (candidate) {
-            const candidatePath = path30.join(assetsDir, candidate);
-            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-            return res.sendFile(candidatePath);
-          }
-        } catch {
+        const candidatePath = await resolveHashedAssetCandidate(stem, ext);
+        if (candidatePath) {
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+          return res.sendFile(candidatePath);
         }
       }
     }
@@ -111145,17 +111223,13 @@ function mountSpaFrontend(app2, deps) {
       return res.status(404).setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0").type("text/plain").send("Asset not found");
     }
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-    if (fs33.existsSync(distIndex)) {
+    const cachedIndex = await getDistIndexHtml();
+    if (cachedIndex) {
       const isMusicReq = isMusicAppPath(req.path);
       if (isMusicReq || shouldInjectDeepLinkOg(req.path)) {
         try {
-          const st = await fs33.promises.stat(distIndex);
-          if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
-            cachedDistIndexHtml = await fs33.promises.readFile(distIndex, "utf8");
-            cachedDistIndexMtimeMs = st.mtimeMs;
-          }
           const ogMeta = shouldInjectDeepLinkOg(req.path) ? await resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : null;
-          let finalHtml = ogMeta ? injectDynamicOgMeta(cachedDistIndexHtml, ogMeta) : cachedDistIndexHtml;
+          let finalHtml = ogMeta ? injectDynamicOgMeta(cachedIndex.html, ogMeta) : cachedIndex.html;
           if (isMusicReq) {
             finalHtml = injectMusicPwaMeta(finalHtml, getPublicOrigin2(req));
           }
@@ -111165,7 +111239,8 @@ function mountSpaFrontend(app2, deps) {
         } catch {
         }
       }
-      return res.sendFile(distIndex);
+      res.setHeader("ETag", cachedIndex.etag);
+      return res.type("html").send(cachedIndex.html);
     }
     return res.status(503).type("text/plain").send("RiffanTV engine is running; frontend build (dist/index.html) not found.");
   });
@@ -115185,7 +115260,7 @@ app.use(
     level: 4,
     filter: (req, res) => {
       const p = (req.path || "").toLowerCase();
-      if (p.endsWith(".m3u") || p.endsWith(".m3u8") || p.endsWith(".ts") || p.startsWith("/api/iptv/") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/hls-proxy") || p.startsWith("/api/dvb-live/") || p.startsWith("/api/belix/stream") || p.startsWith("/api/belix/sub") || p.startsWith("/api/belix/seg") || p.startsWith("/api/futbolvivo/live") || p.startsWith("/api/futbolvivo/sub") || p.startsWith("/api/futbolvivo/seg") || p.startsWith("/api/providers/live") || p.startsWith("/api/providers/sub") || p.startsWith("/api/providers/seg") || p.startsWith("/api/providers/vod") || p.startsWith("/api/providers/series-stream") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/cinestudio/") || p.startsWith("/api/sports/match-events/stream")) {
+      if (p.endsWith(".m3u") || p.endsWith(".m3u8") || p.endsWith(".ts") || p.endsWith(".webp") || p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".avif") || p.endsWith(".mp4") || p.endsWith(".woff2") || p.endsWith(".wasm") || p.startsWith("/api/iptv/") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/hls-proxy") || p.startsWith("/api/dvb-live/") || p.startsWith("/api/belix/stream") || p.startsWith("/api/belix/sub") || p.startsWith("/api/belix/seg") || p.startsWith("/api/futbolvivo/live") || p.startsWith("/api/futbolvivo/sub") || p.startsWith("/api/futbolvivo/seg") || p.startsWith("/api/providers/live") || p.startsWith("/api/providers/sub") || p.startsWith("/api/providers/seg") || p.startsWith("/api/providers/vod") || p.startsWith("/api/providers/series-stream") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/cinestudio/") || p.startsWith("/api/sports/match-events/stream")) {
         return false;
       }
       return compression.filter(req, res);
@@ -115248,6 +115323,14 @@ app.use((req, res, next) => {
   req.headers["x-request-id"] = reqId;
   res.setHeader("X-Request-Id", reqId);
   const t0 = Date.now();
+  const origWriteHead = res.writeHead.bind(res);
+  res.writeHead = ((...args) => {
+    if (!res.headersSent) {
+      const durMs = Math.max(0, Date.now() - t0);
+      res.setHeader("Server-Timing", `app;dur=${durMs}`);
+    }
+    return origWriteHead(...args);
+  });
   res.on("finish", () => {
     const durationMs = Date.now() - t0;
     runtimeMetrics.recordHttpRequest(res.statusCode, durationMs);

@@ -209,7 +209,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
   const activeMultiCount =
     roomState.videoState.mode !== 'idle' ? 1 + (roomState.secondaryStreams?.length || 0) : 0;
 
-  const handleShareActiveWorld = () => {
+  const handleShareActiveWorld = React.useCallback(() => {
     const store = useAppStore.getState();
     let target: CanonicalLinkInput = { kind: 'home' };
     let title = 'RiffanTV';
@@ -310,7 +310,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
-  };
+  }, [activeWorld, cineTab, cineCastellano, futbolTab, activeServerId, shareRoomId, roomState.activeHubGameRef]);
 
   if (activeWorld === 'entry') {
     return (

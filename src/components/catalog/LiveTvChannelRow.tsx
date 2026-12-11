@@ -13,6 +13,7 @@ import type {
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
+import { prewarmStreamHead } from '../../utils/streamPrewarm';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
 
 interface LiveTvChannelRowProps {
@@ -43,19 +44,28 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
     activeVideoRawUrl && ch.channels.some((s) => s.sourceUrl === activeVideoRawUrl)
   );
 
+  const primaryUrl = ch.channels[0]?.sourceUrl || '';
+  const handleWarmChannel = () => {
+    if (primaryUrl && primaryUrl.startsWith('/api/')) {
+      prewarmStreamHead(primaryUrl);
+    }
+  };
+
   return (
     <div
-      className={`cv-row-auto relative group min-h-[82px] p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+      className={`cv-row-auto rtv-contain-card relative group min-h-[82px] p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
         isPlaying
           ? 'border-[#9146FF] bg-[#9146FF]/[0.16] shadow-[0_8px_24px_rgba(145,70,255,0.25)]'
-          : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20 hover:bg-[#13131B]'
+          : 'bg-[#08080C] border-white/[0.08] hover:border-white/20 hover:bg-[#101018]'
       }`}
     >
       <button
         type="button"
+        onPointerEnter={handleWarmChannel}
+        onFocus={handleWarmChannel}
         onClick={() => onPlayChannel(ch, chEpg?.now?.title)}
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
-        className="absolute inset-0 z-0 rounded-2xl cursor-pointer"
+        className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
       />
 
       <div className="relative z-10 flex-1 min-w-0 flex items-center gap-3 pointer-events-none">
@@ -89,7 +99,14 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             )}
           </div>
           {chEpg?.now && (
-            <div className="h-1.5 w-full max-w-[240px] rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(Math.max(0, Math.min(100, chEpg.progressPct)))}
+              aria-label={chEpg.now.title}
+              className="h-1.5 w-full max-w-[240px] rounded-full bg-white/[0.08] overflow-hidden"
+            >
               <div
                 className="h-full bg-[#9146FF] rounded-full transition-all"
                 style={{

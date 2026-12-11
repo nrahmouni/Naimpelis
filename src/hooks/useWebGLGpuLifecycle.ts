@@ -66,6 +66,14 @@ export function useWebGLGpuLifecycle({
       stateRef.current.isDocumentHidden = typeof document !== 'undefined' ? document.hidden : false;
       evaluate();
     };
+    const handlePageHide = () => {
+      stateRef.current.isDocumentHidden = true;
+      evaluate();
+    };
+    const handlePageShow = () => {
+      stateRef.current.isDocumentHidden = typeof document !== 'undefined' ? document.hidden : false;
+      evaluate();
+    };
 
     let io: IntersectionObserver | null = null;
     if (el && typeof IntersectionObserver !== 'undefined') {
@@ -81,10 +89,19 @@ export function useWebGLGpuLifecycle({
       io.observe(el);
     }
 
+    let pendingRaf: number | null = null;
+    const scheduleEvaluate = () => {
+      if (pendingRaf !== null) return;
+      pendingRaf = window.requestAnimationFrame(() => {
+        pendingRaf = null;
+        evaluate();
+      });
+    };
+
     let bodyObserver: MutationObserver | null = null;
     if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
       bodyObserver = new MutationObserver(() => {
-        evaluate();
+        scheduleEvaluate();
       });
       bodyObserver.observe(document.body, {
         attributes: true,
@@ -93,10 +110,15 @@ export function useWebGLGpuLifecycle({
     }
 
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
     evaluate();
 
     return () => {
+      if (pendingRaf !== null) window.cancelAnimationFrame(pendingRaf);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
       io?.disconnect();
       bodyObserver?.disconnect();
     };

@@ -61,8 +61,26 @@ export class LruTtlCache<K, V> {
     return removed;
   }
 
+  peek(key: K): V | undefined {
+    const entry = this.cache.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      this.cache.delete(key);
+      return undefined;
+    }
+    return entry.value;
+  }
+
+  getOrSet(key: K, factory: () => V, ttlMs?: number): V {
+    const existing = this.get(key);
+    if (existing !== undefined) return existing;
+    const computed = factory();
+    this.set(key, computed, ttlMs);
+    return computed;
+  }
+
   has(key: K): boolean {
-    return this.get(key) !== undefined;
+    return this.peek(key) !== undefined;
   }
 
   delete(key: K): boolean {

@@ -38,12 +38,47 @@ export function cloneGrid(grid: TileKind[][]): TileKind[][] {
   return grid.map((r) => [...r]);
 }
 
+const portalTwinCache = new WeakMap<TileKind[][], Map<number, GridCoord>>();
+
+function getPortalTwinMap(grid: TileKind[][]): Map<number, GridCoord> {
+  const cached = portalTwinCache.get(grid);
+  if (cached) return cached;
+  const cols = grid[0]?.length ?? 0;
+  const portalsA: GridCoord[] = [];
+  const portalsB: GridCoord[] = [];
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      const cell = grid[r][c];
+      if (cell === 'portalA') portalsA.push({ row: r, col: c });
+      else if (cell === 'portalB') portalsB.push({ row: r, col: c });
+    }
+  }
+  const map = new Map<number, GridCoord>();
+  if (portalsA.length >= 2) {
+    map.set(portalsA[0].row * cols + portalsA[0].col, portalsA[1]);
+    map.set(portalsA[1].row * cols + portalsA[1].col, portalsA[0]);
+  }
+  if (portalsB.length >= 2) {
+    map.set(portalsB[0].row * cols + portalsB[0].col, portalsB[1]);
+    map.set(portalsB[1].row * cols + portalsB[1].col, portalsB[0]);
+  }
+  portalTwinCache.set(grid, map);
+  return map;
+}
+
 export function findPortalTwin(
   grid: TileKind[][],
   kind: 'portalA' | 'portalB',
   row: number,
   col: number
 ): GridCoord | null {
+  const cols = grid[0]?.length ?? 0;
+  if (cols > 0) {
+    const cachedHit = getPortalTwinMap(grid).get(row * cols + col);
+    if (cachedHit && grid[cachedHit.row]?.[cachedHit.col] === kind) {
+      return cachedHit;
+    }
+  }
   for (let r = 0; r < grid.length; r++) {
     for (let c = 0; c < grid[r].length; c++) {
       if (grid[r][c] === kind && (r !== row || c !== col)) {
@@ -89,18 +124,19 @@ function simulateBfsSlide(
   startRow: number,
   startCol: number,
   dir: Direction,
-  indexOf: Map<string, number>
+  indexGrid: Int16Array,
+  cols: number
 ): BfsStepOutcome {
   const rows = grid.length;
-  const cols = grid[0].length;
   const { dr, dc } = DIR_DELTA[dir];
   let r = startRow;
   let c = startCol;
   const visited: number[] = [];
   let safety = 0;
   let usedPortalThisSlide = false;
+  const maxSteps = rows * cols * 2;
 
-  while (safety < rows * cols * 2) {
+  while (safety < maxSteps) {
     safety += 1;
     const nr = r + dr;
     const nc = c + dc;
@@ -114,8 +150,8 @@ function simulateBfsSlide(
 
     r = nr;
     c = nc;
-    const idx = indexOf.get(coordKey(r, c));
-    if (idx !== undefined) visited.push(idx);
+    const idx = indexGrid[r * cols + c];
+    if (idx >= 0) visited.push(idx);
 
     if (nextTile === 'honey') {
       break;
@@ -127,8 +163,8 @@ function simulateBfsSlide(
         usedPortalThisSlide = true;
         r = twin.row;
         c = twin.col;
-        const twinIdx = indexOf.get(coordKey(r, c));
-        if (twinIdx !== undefined) visited.push(twinIdx);
+        const twinIdx = indexGrid[r * cols + c];
+        if (twinIdx >= 0) visited.push(twinIdx);
       }
     }
   }
@@ -144,24 +180,32 @@ export interface MazeSolverResult {
 }
 
 /**
- * Exact BFS solver over (position, paintedBitset) using BigInt bitmask.
- * Guarantees 100% solvability from `start` to all paintable tiles painted
- * and returns the minimum number of moves (`optimalMoves`).
+ * Exact BFS solver over (position, paintedBitset).
+ * Uses flat Int16Array coordinate indexing + numeric bitmask fast-path (<= 30 tiles)
+ * and BigInt bitmask for larger grids, guaranteeing 100% solvability with minimum moves.
  */
 export function solveMazeBFS(
   grid: TileKind[][],
   maxExpandedStates = 65_000
 ): MazeSolverResult {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
+  if (rows === 0 || cols === 0) {
+    return { solvable: false, optimalMoves: 0, paintableCount: 0, solutionPath: [] };
+  }
+
   const start = getStartCoord(grid);
   const paintableCoords: GridCoord[] = [];
-  const indexOf = new Map<string, number>();
+  const indexGrid = new Int16Array(rows * cols);
+  indexGrid.fill(-1);
 
-  for (let r = 0; r < grid.length; r++) {
-    for (let c = 0; c < grid[r].length; c++) {
+  for (let r = 0; r < rows; r++) {
+    const rowOffset = r * cols;
+    for (let c = 0; c < cols; c++) {
       if (isPaintableTile(grid[r][c])) {
         const idx = paintableCoords.length;
         paintableCoords.push({ row: r, col: c });
-        indexOf.set(coordKey(r, c), idx);
+        indexGrid[rowOffset + c] = idx;
       }
     }
   }
@@ -171,8 +215,8 @@ export function solveMazeBFS(
     return { solvable: false, optimalMoves: 0, paintableCount: 0, solutionPath: [] };
   }
 
-  const startIdx = indexOf.get(coordKey(start.row, start.col));
-  if (startIdx === undefined) {
+  const startIdx = indexGrid[start.row * cols + start.col];
+  if (startIdx < 0) {
     return { solvable: false, optimalMoves: 0, paintableCount, solutionPath: [] };
   }
 
@@ -183,40 +227,98 @@ export function solveMazeBFS(
   }
 
   // Precompute deterministic transitions from each paintable tile for each direction
-  const transitions: Array<Array<{ toIdx: number; paintMask: bigint; dir: Direction }>> =
+  const transitions: Array<Array<{ toIdx: number; paintMask: bigint; paintMask32: number; dir: Direction }>> =
     Array.from({ length: paintableCount }, () => []);
+  const useFast32 = paintableCount <= 30;
 
   for (let i = 0; i < paintableCount; i++) {
     const coord = paintableCoords[i];
     for (const dir of ALL_DIRECTIONS) {
-      const outcome = simulateBfsSlide(grid, coord.row, coord.col, dir, indexOf);
-      const toIdx = indexOf.get(coordKey(outcome.endRow, outcome.endCol));
-      if (toIdx === undefined) continue;
+      const outcome = simulateBfsSlide(grid, coord.row, coord.col, dir, indexGrid, cols);
+      const toIdx = indexGrid[outcome.endRow * cols + outcome.endCol];
+      if (toIdx < 0) continue;
       if (toIdx === i && outcome.visitedIndices.length === 0) continue;
       let deltaMask = 0n;
+      let deltaMask32 = 0;
       for (const vi of outcome.visitedIndices) {
+        if (useFast32) {
+          deltaMask32 |= 1 << vi;
+        }
         deltaMask |= 1n << BigInt(vi);
       }
-      transitions[i].push({ toIdx, paintMask: deltaMask, dir });
+      transitions[i].push({ toIdx, paintMask: deltaMask, paintMask32: deltaMask32, dir });
     }
   }
 
-  // Quick reachability sanity check: every paintable tile must be paintable by SOME slide
+  // Quick reachability sanity check using O(1) head pointer (no Array.shift)
   let reachableUnion = initialMask;
   const reachQueue: number[] = [startIdx];
-  const seenPos = new Set<number>([startIdx]);
-  while (reachQueue.length > 0) {
-    const cur = reachQueue.shift()!;
+  const seenPos = new Uint8Array(paintableCount);
+  seenPos[startIdx] = 1;
+  let reachHead = 0;
+  while (reachHead < reachQueue.length) {
+    const cur = reachQueue[reachHead++];
     for (const t of transitions[cur]) {
       reachableUnion |= t.paintMask;
-      if (!seenPos.has(t.toIdx)) {
-        seenPos.add(t.toIdx);
+      if (!seenPos[t.toIdx]) {
+        seenPos[t.toIdx] = 1;
         reachQueue.push(t.toIdx);
       }
     }
   }
   if (reachableUnion !== fullMask) {
     return { solvable: false, optimalMoves: -1, paintableCount, solutionPath: [] };
+  }
+
+  if (useFast32) {
+    const fullMask32 = (1 << paintableCount) - 1;
+    const initMask32 = 1 << startIdx;
+    const nodePos: number[] = [startIdx];
+    const nodeMask: number[] = [initMask32];
+    const nodeMoves: number[] = [0];
+    const nodeParent: number[] = [-1];
+    const nodeDir: Array<Direction | null> = [null];
+    // Pack (pos <= 30, mask < 2^30) into a single exact IEEE-754 integer key (<= 2^35 < 2^53)
+    const visitedFast = new Set<number>([startIdx * 1073741824 + initMask32]);
+    let head = 0;
+
+    while (head < nodePos.length && head < maxExpandedStates) {
+      const curPos = nodePos[head];
+      const curMask = nodeMask[head];
+      const curMoves = nodeMoves[head];
+      const trs = transitions[curPos];
+      for (let ti = 0; ti < trs.length; ti++) {
+        const tr = trs[ti];
+        const nextMask = curMask | tr.paintMask32;
+        if (nextMask === fullMask32) {
+          const path: Direction[] = [tr.dir];
+          let p = head;
+          while (p > 0) {
+            const d = nodeDir[p];
+            if (d) path.push(d);
+            p = nodeParent[p];
+          }
+          path.reverse();
+          return {
+            solvable: true,
+            optimalMoves: curMoves + 1,
+            paintableCount,
+            solutionPath: path,
+          };
+        }
+        const key = tr.toIdx * 1073741824 + nextMask;
+        if (!visitedFast.has(key)) {
+          visitedFast.add(key);
+          nodePos.push(tr.toIdx);
+          nodeMask.push(nextMask);
+          nodeMoves.push(curMoves + 1);
+          nodeParent.push(head);
+          nodeDir.push(tr.dir);
+        }
+      }
+      head += 1;
+    }
+    return solveMazeGuidedFallback(paintableCount, startIdx, initialMask, fullMask, transitions);
   }
 
   interface QueueNode {
@@ -1097,6 +1199,9 @@ export function buildHandcraftedFallbackLevel(
   };
 }
 
+const LEVEL_SPEC_CACHE_MAX = 64;
+const levelSpecCache = new Map<string, MazeLevelSpec>();
+
 export function buildLevelForNode(
   nodeId: string,
   worldId: WorldId,
@@ -1104,14 +1209,31 @@ export function buildLevelForNode(
   globalIndex: number,
   tier: AgeTier
 ): MazeLevelSpec {
+  const cacheKey = `${nodeId}|${worldId}|${nodeKind}|${globalIndex}|${tier}`;
+  const cached = levelSpecCache.get(cacheKey);
+  if (cached) {
+    return {
+      ...cached,
+      grid: cloneGrid(cached.grid),
+    };
+  }
   const tierOffset = tier === 'explorer' ? 101 : tier === 'adventurer' ? 211 : 307;
-  return generateVerifiedMaze({
+  const built = generateVerifiedMaze({
     id: `${nodeId}-${tier}`,
     worldId,
     tier,
     nodeKind,
     seed: (globalIndex + 1) * 37 + tierOffset,
   });
+  if (levelSpecCache.size >= LEVEL_SPEC_CACHE_MAX) {
+    const oldestKey = levelSpecCache.keys().next().value;
+    if (oldestKey !== undefined) levelSpecCache.delete(oldestKey);
+  }
+  levelSpecCache.set(cacheKey, built);
+  return {
+    ...built,
+    grid: cloneGrid(built.grid),
+  };
 }
 
 export function computeStarsForMoves(

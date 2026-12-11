@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { RiffanLoaderR } from './components/ui/RiffanIcons';
 import { pickLang } from './utils/i18n';
@@ -72,18 +72,36 @@ export function App() {
   } = c;
 
   const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
+  const xtreamSyncScheduledRef = useRef(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
   useEffect(() => {
     if (activeWorld === 'server') {
+      xtreamSyncScheduledRef.current = true;
       ensureXtreamCatalogSyncStarted(false);
       return;
     }
+    if (xtreamSyncScheduledRef.current) return;
+    let idleId: number | null = null;
     const timer = window.setTimeout(() => {
-      ensureXtreamCatalogSyncStarted(false);
+      const start = () => {
+        if (xtreamSyncScheduledRef.current) return;
+        xtreamSyncScheduledRef.current = true;
+        ensureXtreamCatalogSyncStarted(false);
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(start, { timeout: 4_000 });
+      } else {
+        start();
+      }
     }, 12_000);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
   }, [activeWorld]);
 
   const activeClipboxTab = resolveActiveClipboxTab({
@@ -183,6 +201,49 @@ export function App() {
 
   const isEarlyRoute =
     isMotionCamPage || isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+
+  const handleOpenSala = useCallback(() => {
+    setShowWatchlistOnly(false);
+    enterWorld('sala');
+  }, [setShowWatchlistOnly, enterWorld]);
+
+  const handleOpenDrawer = useCallback(() => {
+    setClipboxDrawerOpen(true);
+  }, []);
+
+  const handleCloseDrawer = useCallback(() => {
+    setClipboxDrawerOpen(false);
+  }, []);
+
+  const handleOpenSearch = useCallback(() => {
+    setShowCommandSearch(true);
+  }, [setShowCommandSearch]);
+
+  const handleOpenProfile = useCallback(() => {
+    setAvatarMenuOpen(true);
+  }, [setAvatarMenuOpen]);
+
+  const handleOpenSettings = useCallback(() => {
+    setSettingsSheetOpen(true);
+  }, [setSettingsSheetOpen]);
+
+  const handleLogoClick = useCallback(() => {
+    if (activeWorld === 'entry') {
+      catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      setShowWatchlistOnly(false);
+      enterWorld('entry');
+    }
+  }, [activeWorld, catalogScrollRef, mainScrollRef, setShowWatchlistOnly, enterWorld]);
+
+  const handleSelectDrawerWorld = useCallback(
+    (w: Parameters<typeof enterWorld>[0]) => {
+      setShowWatchlistOnly(false);
+      enterWorld(w);
+    },
+    [setShowWatchlistOnly, enterWorld]
+  );
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {
@@ -343,24 +404,13 @@ export function App() {
                 sessionMode={sessionMode}
                 participantsCount={roomState.participants.length}
                 onSelectTab={handleSelectClipboxTab}
-                onOpenSala={() => {
-                  setShowWatchlistOnly(false);
-                  enterWorld('sala');
-                }}
-                onOpenDrawer={() => setClipboxDrawerOpen(true)}
+                onOpenSala={handleOpenSala}
+                onOpenDrawer={handleOpenDrawer}
                 drawerOpen={clipboxDrawerOpen}
-                onBackStep={() => c.triggerBackStep()}
-                onLogoClick={() => {
-                  if (activeWorld === 'entry') {
-                    catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                  } else {
-                    setShowWatchlistOnly(false);
-                    enterWorld('entry');
-                  }
-                }}
-                onOpenSearch={() => setShowCommandSearch(true)}
-                onOpenProfile={() => setAvatarMenuOpen(true)}
+                onBackStep={c.triggerBackStep}
+                onLogoClick={handleLogoClick}
+                onOpenSearch={handleOpenSearch}
+                onOpenProfile={handleOpenProfile}
               />
             </SectionErrorBoundary>
           )}
@@ -585,14 +635,11 @@ export function App() {
             lang={lang}
             activeTab={activeClipboxTab}
             activeWorld={activeWorld}
-            onClose={() => setClipboxDrawerOpen(false)}
+            onClose={handleCloseDrawer}
             onSelectMainTab={handleSelectClipboxTab}
-            onSelectWorld={(w) => {
-              setShowWatchlistOnly(false);
-              enterWorld(w);
-            }}
+            onSelectWorld={handleSelectDrawerWorld}
             onChangeLang={setLang}
-            onOpenSettings={() => setSettingsSheetOpen(true)}
+            onOpenSettings={handleOpenSettings}
           />
 
           {!isMobileChatWithKeyboard &&

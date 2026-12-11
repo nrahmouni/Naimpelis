@@ -355,23 +355,38 @@ export function addRecentRoom(room: {
 // ============================================================================
 // FAVORITE MOVIES & TV SERIES ('MI LISTA / SERIES FAVORITAS')
 // ============================================================================
+let cachedWatchlistRaw: string | null = null;
+let cachedWatchlistValue: CatalogMovie[] | null = null;
+let cachedFavChannelsRaw: string | null = null;
+let cachedFavChannelsValue: FavoriteChannelItem[] | null = null;
+
 export function getWatchlist(): CatalogMovie[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(WATCHLIST_KEY);
+    if (raw === cachedWatchlistRaw && cachedWatchlistValue !== null) {
+      return cachedWatchlistValue.slice();
+    }
     if (raw) {
       const list = JSON.parse(raw);
       if (Array.isArray(list)) {
         const deduped = deduplicateWatchlist(list);
         if (deduped.length !== list.length) {
-          localStorage.setItem(WATCHLIST_KEY, JSON.stringify(deduped));
+          const serialized = JSON.stringify(deduped);
+          localStorage.setItem(WATCHLIST_KEY, serialized);
+          cachedWatchlistRaw = serialized;
+        } else {
+          cachedWatchlistRaw = raw;
         }
-        return deduped;
+        cachedWatchlistValue = deduped;
+        return deduped.slice();
       }
     }
   } catch {
     // ignore
   }
+  cachedWatchlistRaw = null;
+  cachedWatchlistValue = [];
   return [];
 }
 
@@ -379,11 +394,15 @@ export function saveWatchlist(items: CatalogMovie[]): CatalogMovie[] {
   const deduped = deduplicateWatchlist(items);
   if (typeof window === 'undefined') return deduped;
   try {
-    localStorage.setItem(WATCHLIST_KEY, JSON.stringify(deduped));
+    const serialized = JSON.stringify(deduped);
+    localStorage.setItem(WATCHLIST_KEY, serialized);
+    cachedWatchlistRaw = serialized;
+    cachedWatchlistValue = deduped;
   } catch {
-    // ignore
+    cachedWatchlistRaw = null;
+    cachedWatchlistValue = null;
   }
-  return deduped;
+  return deduped.slice();
 }
 
 export function toggleWatchlistItem(item: CatalogMovie): {
@@ -434,13 +453,23 @@ export function getFavoriteChannels(): FavoriteChannelItem[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(FAVORITE_CHANNELS_KEY);
+    if (raw === cachedFavChannelsRaw && cachedFavChannelsValue !== null) {
+      return cachedFavChannelsValue.slice();
+    }
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed.slice(0, 40);
+      if (Array.isArray(parsed)) {
+        const sliced = parsed.slice(0, 40);
+        cachedFavChannelsRaw = raw;
+        cachedFavChannelsValue = sliced;
+        return sliced.slice();
+      }
     }
   } catch {
     // ignore
   }
+  cachedFavChannelsRaw = null;
+  cachedFavChannelsValue = [];
   return [];
 }
 
@@ -450,11 +479,15 @@ export function saveFavoriteChannels(
   if (typeof window === 'undefined') return items;
   const trimmed = items.slice(0, 40);
   try {
-    localStorage.setItem(FAVORITE_CHANNELS_KEY, JSON.stringify(trimmed));
+    const serialized = JSON.stringify(trimmed);
+    localStorage.setItem(FAVORITE_CHANNELS_KEY, serialized);
+    cachedFavChannelsRaw = serialized;
+    cachedFavChannelsValue = trimmed;
   } catch {
-    // ignore
+    cachedFavChannelsRaw = null;
+    cachedFavChannelsValue = null;
   }
-  return trimmed;
+  return trimmed.slice();
 }
 
 export function toggleFavoriteChannel(

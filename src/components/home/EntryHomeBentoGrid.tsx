@@ -41,7 +41,7 @@ interface EntryHomeBentoGridProps {
   onCardClick: (worldId: PrimaryWorldId, e?: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
-export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
+export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(({
   lang,
   sessionMode = 'party',
   lastUsedWorld,
@@ -424,7 +424,7 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
                   onPointerEnter={() => onPreloadWorld?.(tile.id)}
                   onTouchStart={() => onPreloadWorld?.(tile.id)}
                   onClick={(e) => onCardClick(tile.id, e)}
-                  className={`scroll-snap-item group flex items-center gap-3 min-w-[205px] md:min-w-0 min-h-[60px] px-3 py-2.5 rounded-lg bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.07] ${tile.accentClass} text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0`}
+                  className={`scroll-snap-item rtv-contain-card group flex items-center gap-3 min-w-[205px] md:min-w-0 min-h-[60px] px-3 py-2.5 rounded-lg bg-[#08080C] hover:bg-[#11111A] border border-white/[0.08] ${tile.accentClass} text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0`}
                 >
                   {tile.icon}
                   <div className="min-w-0 flex-1">
@@ -471,7 +471,7 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
                 onPointerEnter={() => onPreloadWorld?.(tile.id)}
                 onTouchStart={() => onPreloadWorld?.(tile.id)}
                 onClick={(e) => onCardClick(tile.id, e)}
-                className={`scroll-snap-item group flex items-center gap-2.5 min-w-[186px] sm:min-w-0 min-h-[56px] p-2.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.065] border border-white/[0.07] ${tile.accentBorder} text-left cursor-pointer active:scale-97 transition-all tv-focus-ring shrink-0`}
+                className={`scroll-snap-item rtv-contain-card group flex items-center gap-2.5 min-w-[186px] sm:min-w-0 min-h-[56px] p-2.5 rounded-lg bg-[#08080C] hover:bg-[#11111A] border border-white/[0.08] ${tile.accentBorder} text-left cursor-pointer active:scale-97 transition-all tv-focus-ring shrink-0`}
               >
                 {tile.icon}
                 <div className="min-w-0 flex-1">
@@ -487,4 +487,5 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
       )}
     </div>
   );
-};
+});
+EntryHomeBentoGrid.displayName = 'EntryHomeBentoGrid';

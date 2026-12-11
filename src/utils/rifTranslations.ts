@@ -382,120 +382,138 @@ export const RIF_DICTIONARY: Record<string, string> = {
   "Rutas URL": "Ibridan URL"
 };
 
+const RIF_LOOKUP_CACHE_MAX = 600;
+const rifLookupCache = new Map<string, string | null>();
+
+function cacheRifLookup(key: string, val: string | null): string | null {
+  if (rifLookupCache.size >= RIF_LOOKUP_CACHE_MAX) {
+    const oldest = rifLookupCache.keys().next().value;
+    if (oldest !== undefined) rifLookupCache.delete(oldest);
+  }
+  rifLookupCache.set(key, val);
+  return val;
+}
+
 /**
  * Intelligent Riffian translator supporting exact dictionary matches
  * and dynamic template patterns (e.g. "{name}'s Room", "Leave room ({roomName})", "{count} watched").
  */
 export function lookupRifTranslation(enText?: string, esText?: string): string | null {
   if (!enText && !esText) return null;
+  const cacheKey = `${enText || ''}\u0000${esText || ''}`;
+  if (rifLookupCache.has(cacheKey)) {
+    return rifLookupCache.get(cacheKey) ?? null;
+  }
 
   // 1. Direct & trimmed dictionary match (prefer explicit EN/ES lookup)
   if (enText) {
     const directEn = RIF_DICTIONARY[enText] || RIF_DICTIONARY[enText.trim()];
-    if (directEn) return directEn;
+    if (directEn) return cacheRifLookup(cacheKey, directEn);
   }
   if (esText) {
     const directEs = RIF_DICTIONARY[esText] || RIF_DICTIONARY[esText.trim()];
-    if (directEs) return directEs;
+    if (directEs) return cacheRifLookup(cacheKey, directEs);
   }
 
   const query = (esText || enText || '').trim();
   const candidate = (enText || esText || '').trim();
-  if (!query) return null;
+  if (!query) return cacheRifLookup(cacheKey, null);
+
+  let resolved: string | null = null;
 
   // 2. Dynamic pattern: "Hola, {name}" / "Hi, {name}" -> "Azul, {name}"
   const hiMatch = query.match(/^(?:Hola|Hi|Azul),?\s*(.+)$/i);
   if (hiMatch) {
-    return `Azul, ${hiMatch[1]}`;
+    resolved = `Azul, ${hiMatch[1]}`;
+  } else {
+    // 3. Dynamic pattern: "Leave room ({name})" / "Salir de la sala ({name})" -> "Ffeɣ zi texxamt ({name})"
+    const leaveMatch = query.match(/^(?:Leave room|Salir de la sala|Sortir de la sala)\s*\((.+)\)$/i);
+    if (leaveMatch) {
+      resolved = `Ffeɣ zi texxamt (${leaveMatch[1]})`;
+    } else {
+      // 4. Dynamic pattern: "{name}'s Room" / "Sala de {name}" -> "Taxxamt n {name}"
+      const roomNameMatch = query.match(/^(.+)'s Room$/i) || query.match(/^Sala de\s+(.+)$/i);
+      if (roomNameMatch) {
+        resolved = `Taxxamt n ${roomNameMatch[1]}`;
+      } else {
+        // 5. Dynamic pattern: "Room #{code}" / "Sala #{code}" -> "Taxxamt #{code}"
+        const roomNumMatch = candidate.match(/^(?:Room|Sala)\s*#(.+)$/i) || query.match(/^(?:Room|Sala)\s*#(.+)$/i);
+        if (roomNumMatch) {
+          resolved = `Taxxamt #${roomNumMatch[1]}`;
+        } else {
+          // 6. Dynamic pattern: "{count} watched" / "{count} vistos" -> "{count} txzared"
+          const watchedMatch = query.match(/^(\d+)\s*(?:watched|vistos|vists)$/i);
+          if (watchedMatch) {
+            resolved = `${watchedMatch[1]} txzared`;
+          } else {
+            // 7. Dynamic pattern: "{count} saved" / "{count} guardados" -> "{count} iḥefḍen"
+            const savedMatch = query.match(/^(\d+)\s*(?:saved|guardados|desats)$/i);
+            if (savedMatch) {
+              resolved = `${savedMatch[1]} iḥefḍen`;
+            } else {
+              // 8. Dynamic pattern: "{count} channels" / "{count} canales" -> "{count} lkanalat"
+              const channelsMatch = candidate.match(/^(\d+)\s*(?:channels?|canales?|canals?)$/i) || query.match(/^(\d+)\s*(?:channels?|canales?|canals?)$/i);
+              if (channelsMatch) {
+                resolved = `${channelsMatch[1]} lkanalat`;
+              } else {
+                // 9. Dynamic pattern: "{count} episodes" / "{count} capítulos" -> "{count} lḥalqat"
+                const epMatch = candidate.match(/^(\d+)\s*(?:episodes?|cap[íi]tulos?)$/i) || query.match(/^(\d+)\s*(?:episodes?|cap[íi]tulos?)$/i);
+                if (epMatch) {
+                  resolved = `${epMatch[1]} lḥalqat`;
+                } else {
+                  // 10. Dynamic pattern: "{count} matches" / "{count} partidos" -> "{count} lmatchat"
+                  const matchCountMatch = candidate.match(/^(\d+)\s*(?:matches?|partidos?)$/i) || query.match(/^(\d+)\s*(?:matches?|partidos?)$/i);
+                  if (matchCountMatch) {
+                    resolved = `${matchCountMatch[1]} lmatchat`;
+                  } else {
+                    // 11. Dynamic pattern: "{count} programs today" / "{count} programas hoy" -> "{count} lbaramij ass-a"
+                    const progMatch = candidate.match(/^(\d+)\s*(?:programs? today|programas? hoy)$/i) || query.match(/^(\d+)\s*(?:programs? today|programas? hoy)$/i);
+                    if (progMatch) {
+                      resolved = `${progMatch[1]} lbaramij ass-a`;
+                    } else {
+                      // 12. Dynamic pattern: "Season X" / "Temporada X" -> "Sizon X"
+                      const sMatch = candidate.match(/^(?:Season|Temporada|Temp\.?)\s*(\d+)$/i) || query.match(/^(?:Season|Temporada|Temp\.?)\s*(\d+)$/i);
+                      if (sMatch) {
+                        resolved = `Sizon ${sMatch[1]}`;
+                      } else {
+                        // 13. Dynamic pattern: "Episode X" / "Capítulo X" -> "Lḥalqa X"
+                        const capMatch = candidate.match(/^(?:Episode|Cap[íi]tulo)\s*(\d+)$/i) || query.match(/^(?:Episode|Cap[íi]tulo)\s*(\d+)$/i);
+                        if (capMatch) {
+                          resolved = `Lḥalqa ${capMatch[1]}`;
+                        } else {
+                          // 14. Dynamic pattern: "Dial X" -> "Nimru X"
+                          const dialMatch = candidate.match(/^Dial\s*(\d+)$/i) || query.match(/^Dial\s*(\d+)$/i);
+                          if (dialMatch) {
+                            resolved = `Nimru ${dialMatch[1]}`;
+                          } else {
+                            // 15. Dynamic pattern: "X min" -> "X dqiqa"
+                            const minMatch = candidate.match(/^(\d+)\s*min$/i) || query.match(/^(\d+)\s*min$/i);
+                            if (minMatch) {
+                              resolved = `${minMatch[1]} dqiqa`;
+                            } else {
+                              // 16. Dynamic annual stats string
+                              const statsMatch = query.match(/🎬\s*(\d+)\s*(?:vistos|watched|desats).*?♥\s*(\d+)\s*(?:guardados|saved|desats).*?⭐\s*(\d+)\s*(?:canales|channels|canals)/i);
+                              if (statsMatch) {
+                                resolved = `🎬 ${statsMatch[1]} txzared · ♥ ${statsMatch[2]} iḥefḍen · ⭐ ${statsMatch[3]} lkanalat`;
+                              } else if (/Lite:\s*ON/i.test(query)) {
+                                resolved = 'Afessas: Yexdem';
+                              } else if (/Lite:\s*OFF/i.test(query)) {
+                                resolved = 'Afessas: Yensa';
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
-  // 3. Dynamic pattern: "Leave room ({name})" / "Salir de la sala ({name})" -> "Ffeɣ zi texxamt ({name})"
-  const leaveMatch = query.match(/^(?:Leave room|Salir de la sala|Sortir de la sala)\s*\((.+)\)$/i);
-  if (leaveMatch) {
-    return `Ffeɣ zi texxamt (${leaveMatch[1]})`;
-  }
-
-  // 4. Dynamic pattern: "{name}'s Room" / "Sala de {name}" -> "Taxxamt n {name}"
-  const roomNameMatch = query.match(/^(.+)'s Room$/i) || query.match(/^Sala de\s+(.+)$/i);
-  if (roomNameMatch) {
-    return `Taxxamt n ${roomNameMatch[1]}`;
-  }
-
-  // 5. Dynamic pattern: "Room #{code}" / "Sala #{code}" -> "Taxxamt #{code}"
-  const roomNumMatch = candidate.match(/^(?:Room|Sala)\s*#(.+)$/i) || query.match(/^(?:Room|Sala)\s*#(.+)$/i);
-  if (roomNumMatch) {
-    return `Taxxamt #${roomNumMatch[1]}`;
-  }
-
-  // 6. Dynamic pattern: "{count} watched" / "{count} vistos" -> "{count} txzared"
-  const watchedMatch = query.match(/^(\d+)\s*(?:watched|vistos|vists)$/i);
-  if (watchedMatch) {
-    return `${watchedMatch[1]} txzared`;
-  }
-
-  // 7. Dynamic pattern: "{count} saved" / "{count} guardados" -> "{count} iḥefḍen"
-  const savedMatch = query.match(/^(\d+)\s*(?:saved|guardados|desats)$/i);
-  if (savedMatch) {
-    return `${savedMatch[1]} iḥefḍen`;
-  }
-
-  // 8. Dynamic pattern: "{count} channels" / "{count} canales" -> "{count} lkanalat"
-  const channelsMatch = candidate.match(/^(\d+)\s*(?:channels?|canales?|canals?)$/i) || query.match(/^(\d+)\s*(?:channels?|canales?|canals?)$/i);
-  if (channelsMatch) {
-    return `${channelsMatch[1]} lkanalat`;
-  }
-
-  // 9. Dynamic pattern: "{count} episodes" / "{count} capítulos" -> "{count} lḥalqat"
-  const epMatch = candidate.match(/^(\d+)\s*(?:episodes?|cap[íi]tulos?)$/i) || query.match(/^(\d+)\s*(?:episodes?|cap[íi]tulos?)$/i);
-  if (epMatch) {
-    return `${epMatch[1]} lḥalqat`;
-  }
-
-  // 10. Dynamic pattern: "{count} matches" / "{count} partidos" -> "{count} lmatchat"
-  const matchCountMatch = candidate.match(/^(\d+)\s*(?:matches?|partidos?)$/i) || query.match(/^(\d+)\s*(?:matches?|partidos?)$/i);
-  if (matchCountMatch) {
-    return `${matchCountMatch[1]} lmatchat`;
-  }
-
-  // 11. Dynamic pattern: "{count} programs today" / "{count} programas hoy" -> "{count} lbaramij ass-a"
-  const progMatch = candidate.match(/^(\d+)\s*(?:programs? today|programas? hoy)$/i) || query.match(/^(\d+)\s*(?:programs? today|programas? hoy)$/i);
-  if (progMatch) {
-    return `${progMatch[1]} lbaramij ass-a`;
-  }
-
-  // 12. Dynamic pattern: "Season X" / "Temporada X" -> "Sizon X"
-  const sMatch = candidate.match(/^(?:Season|Temporada|Temp\.?)\s*(\d+)$/i) || query.match(/^(?:Season|Temporada|Temp\.?)\s*(\d+)$/i);
-  if (sMatch) {
-    return `Sizon ${sMatch[1]}`;
-  }
-
-  // 13. Dynamic pattern: "Episode X" / "Capítulo X" -> "Lḥalqa X"
-  const capMatch = candidate.match(/^(?:Episode|Cap[íi]tulo)\s*(\d+)$/i) || query.match(/^(?:Episode|Cap[íi]tulo)\s*(\d+)$/i);
-  if (capMatch) {
-    return `Lḥalqa ${capMatch[1]}`;
-  }
-
-  // 14. Dynamic pattern: "Dial X" -> "Nimru X"
-  const dialMatch = candidate.match(/^Dial\s*(\d+)$/i) || query.match(/^Dial\s*(\d+)$/i);
-  if (dialMatch) {
-    return `Nimru ${dialMatch[1]}`;
-  }
-
-  // 15. Dynamic pattern: "X min" -> "X dqiqa"
-  const minMatch = candidate.match(/^(\d+)\s*min$/i) || query.match(/^(\d+)\s*min$/i);
-  if (minMatch) {
-    return `${minMatch[1]} dqiqa`;
-  }
-
-  // 16. Dynamic annual stats string
-  const statsMatch = query.match(/🎬\s*(\d+)\s*(?:vistos|watched|desats).*?♥\s*(\d+)\s*(?:guardados|saved|desats).*?⭐\s*(\d+)\s*(?:canales|channels|canals)/i);
-  if (statsMatch) {
-    return `🎬 ${statsMatch[1]} txzared · ♥ ${statsMatch[2]} iḥefḍen · ⭐ ${statsMatch[3]} lkanalat`;
-  }
-
-  // 17. Lite mode toggles
-  if (/Lite:\s*ON/i.test(query)) return 'Afessas: Yexdem';
-  if (/Lite:\s*OFF/i.test(query)) return 'Afessas: Yensa';
-
-  return null;
+  return cacheRifLookup(cacheKey, resolved);
 }

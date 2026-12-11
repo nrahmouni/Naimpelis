@@ -52,6 +52,12 @@ export function useHomeLenisScroll({
     const prefersReduced =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isTouchCoarse =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const isLiteMode =
+      typeof document !== 'undefined' &&
+      document.documentElement.getAttribute('data-lite') === 'true';
 
     const computeHeroSpan = () =>
       Math.max(360, Math.min(720, wrapperEl.clientHeight * 0.85 || 520));
@@ -89,7 +95,8 @@ export function useHomeLenisScroll({
     wrapperEl.addEventListener('scroll', handleNativeScroll, { passive: true });
     handleNativeScroll();
 
-    if (prefersReduced) {
+    // Skip Lenis continuous RAF loop on reduced-motion, touch-primary mobile/tablets (syncTouch is false), or lite devices
+    if (prefersReduced || isTouchCoarse || isLiteMode) {
       return () => {
         wrapperEl.removeEventListener('scroll', handleNativeScroll);
         if (decayTimer !== null) window.clearTimeout(decayTimer);
@@ -101,18 +108,9 @@ export function useHomeLenisScroll({
     const contentEl =
       contentRef?.current || (wrapperEl.firstElementChild as HTMLElement | null) || undefined;
 
-    const lenis = new Lenis({
-      wrapper: wrapperEl,
-      content: contentEl,
-      eventsTarget: wrapperEl,
-      lerp: 0.085,
-      smoothWheel: true,
-      syncTouch: false,
-      wheelMultiplier: 0.95,
-      allowNestedScroll: true,
-      autoRaf: true,
-      autoResize: true,
-    });
+    let lenis: Lenis | null = null;
+    let cancelled = false;
+    let idleHandle: number | null = null;
 
     const handleLenisScroll = (instance: Lenis) => {
       const scrollVal = instance.scroll ?? 0;
@@ -127,11 +125,43 @@ export function useHomeLenisScroll({
       globalWorldScrollMetrics.velocity = velocityVal;
     };
 
-    lenis.on('scroll', handleLenisScroll);
+    const initLenis = () => {
+      if (cancelled || lenis) return;
+      lenis = new Lenis({
+        wrapper: wrapperEl,
+        content: contentEl,
+        eventsTarget: wrapperEl,
+        lerp: 0.085,
+        smoothWheel: true,
+        syncTouch: false,
+        wheelMultiplier: 0.95,
+        allowNestedScroll: true,
+        autoRaf: true,
+        autoResize: true,
+      });
+      lenis.on('scroll', handleLenisScroll);
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      idleHandle = window.requestIdleCallback(initLenis, { timeout: 600 });
+    } else {
+      idleHandle = window.setTimeout(initLenis, 120);
+    }
 
     return () => {
-      lenis.off('scroll', handleLenisScroll);
-      lenis.destroy();
+      cancelled = true;
+      if (idleHandle !== null) {
+        if (typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleHandle);
+        } else {
+          window.clearTimeout(idleHandle);
+        }
+      }
+      if (lenis) {
+        lenis.off('scroll', handleLenisScroll);
+        lenis.destroy();
+        lenis = null;
+      }
       wrapperEl.removeEventListener('scroll', handleNativeScroll);
       if (decayTimer !== null) window.clearTimeout(decayTimer);
       scrollStateRef.current.velocity = 0;

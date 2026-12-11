@@ -73,13 +73,21 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
   const buckets = new Map<string, RateBucket>();
   const { maxRequests, windowMs, keyPrefix = 'api', skip } = options;
   const maxRequestsHeader = String(maxRequests);
+  const MAX_BUCKETS = 10_000;
   let lastPrunedAt = 0;
 
   const pruneExpired = (now: number) => {
-    if (buckets.size < 4000 || now - lastPrunedAt < 30_000) return;
+    const overHardCap = buckets.size >= MAX_BUCKETS;
+    if (!overHardCap && (buckets.size < 4000 || now - lastPrunedAt < 30_000)) return;
     lastPrunedAt = now;
     for (const [k, v] of buckets.entries()) {
       if (now >= v.resetAt) buckets.delete(k);
+    }
+    // Enforce hard memory cap by evicting oldest insertion-ordered entries if still over limit
+    while (buckets.size >= MAX_BUCKETS) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      buckets.delete(oldestKey);
     }
   };
 

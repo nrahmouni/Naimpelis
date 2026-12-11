@@ -30,8 +30,11 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
     <link rel="dns-prefetch" href="https://image.tmdb.org" />
+    <link rel="preconnect" href="https://media.api-sports.io" crossorigin />
     <link rel="dns-prefetch" href="https://media.api-sports.io" />
+    <link rel="dns-prefetch" href="https://www.gstatic.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -137,10 +140,28 @@
           /iPad|iPhone|iPod/i.test(ua) ||
           (navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         if (isAppleMobile) return;
-        var s = document.createElement('script');
-        s.defer = true;
-        s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
-        document.head.appendChild(s);
+        var castLoaded = false;
+        function injectCastSdk() {
+          if (castLoaded) return;
+          castLoaded = true;
+          var s = document.createElement('script');
+          s.async = true;
+          s.defer = true;
+          s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+          document.head.appendChild(s);
+        }
+        function scheduleCastSdk() {
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(injectCastSdk, { timeout: 2500 });
+          } else {
+            window.setTimeout(injectCastSdk, 1500);
+          }
+        }
+        if (document.readyState === 'complete') {
+          scheduleCastSdk();
+        } else {
+          window.addEventListener('load', scheduleCastSdk, { once: true });
+        }
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

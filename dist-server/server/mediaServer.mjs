@@ -1177,8 +1177,24 @@ var init_lruCache = __esm({
         }
         return removed;
       }
+      peek(key) {
+        const entry = this.cache.get(key);
+        if (!entry) return void 0;
+        if (Date.now() > entry.expiresAt) {
+          this.cache.delete(key);
+          return void 0;
+        }
+        return entry.value;
+      }
+      getOrSet(key, factory, ttlMs) {
+        const existing = this.get(key);
+        if (existing !== void 0) return existing;
+        const computed = factory();
+        this.set(key, computed, ttlMs);
+        return computed;
+      }
       has(key) {
-        return this.get(key) !== void 0;
+        return this.peek(key) !== void 0;
       }
       delete(key) {
         return this.cache.delete(key);
@@ -20188,12 +20204,19 @@ function createSlidingWindowRateLimiter(options) {
   const buckets = /* @__PURE__ */ new Map();
   const { maxRequests, windowMs, keyPrefix = "api", skip } = options;
   const maxRequestsHeader = String(maxRequests);
+  const MAX_BUCKETS = 1e4;
   let lastPrunedAt = 0;
   const pruneExpired = (now) => {
-    if (buckets.size < 4e3 || now - lastPrunedAt < 3e4) return;
+    const overHardCap = buckets.size >= MAX_BUCKETS;
+    if (!overHardCap && (buckets.size < 4e3 || now - lastPrunedAt < 3e4)) return;
     lastPrunedAt = now;
     for (const [k, v] of buckets.entries()) {
       if (now >= v.resetAt) buckets.delete(k);
+    }
+    while (buckets.size >= MAX_BUCKETS) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey === void 0) break;
+      buckets.delete(oldestKey);
     }
   };
   return function rateLimitMiddleware(req, res, next) {
@@ -20969,6 +20992,9 @@ var WARM_SEGMENT_CACHE_TTL_MS = 5e3;
 var warmRawManifestCache = new LruTtlCache(64, 4500);
 var warmSegmentEntries = /* @__PURE__ */ new Map();
 var warmSegmentTotalBytes = 0;
+var warmSegmentHits = 0;
+var warmSegmentMisses = 0;
+var lastWarmPruneAt = 0;
 var inFlightSegmentPrefetch = /* @__PURE__ */ new Map();
 function deleteWarmSegmentEntry(targetUrl) {
   const existing = warmSegmentEntries.get(targetUrl);
@@ -20998,7 +21024,10 @@ function storeWarmSegmentEntry(targetUrl, entry) {
   const bytes = entry.buffer.byteLength;
   if (!targetUrl || bytes <= 0 || bytes > MAX_PREFETCH_SEGMENT_BYTES) return;
   const now = Date.now();
-  pruneExpiredWarmSegments(now);
+  if (warmSegmentEntries.size >= MAX_WARM_SEGMENT_CACHE_ENTRIES - 1 || now - lastWarmPruneAt >= 2e3) {
+    lastWarmPruneAt = now;
+    pruneExpiredWarmSegments(now);
+  }
   deleteWarmSegmentEntry(targetUrl);
   while (warmSegmentEntries.size > 0 && (warmSegmentEntries.size >= MAX_WARM_SEGMENT_CACHE_ENTRIES || warmSegmentTotalBytes + bytes > MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES)) {
     const oldestKey = warmSegmentEntries.keys().next().value;
@@ -21026,11 +21055,16 @@ function consumeWarmRawManifest(targetUrl) {
 function getWarmPrefetchedSegment(targetUrl) {
   if (!targetUrl) return null;
   const record = warmSegmentEntries.get(targetUrl);
-  if (!record) return null;
-  deleteWarmSegmentEntry(targetUrl);
-  if (Date.now() >= record.expiresAt) {
+  if (!record) {
+    warmSegmentMisses += 1;
     return null;
   }
+  deleteWarmSegmentEntry(targetUrl);
+  if (Date.now() >= record.expiresAt) {
+    warmSegmentMisses += 1;
+    return null;
+  }
+  warmSegmentHits += 1;
   return record.entry;
 }
 async function prefetchSegmentToWarmCache(targetUrl, referer, options) {

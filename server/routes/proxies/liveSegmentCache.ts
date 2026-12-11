@@ -19,6 +19,10 @@ export interface LiveSegmentCacheStats {
   maxEntries: number;
   maxSegmentBytes: number;
   ttlMs: number;
+  hits: number;
+  misses: number;
+  coalesced: number;
+  hitRate: number;
 }
 
 interface InternalLiveSegmentRecord {
@@ -34,9 +38,13 @@ export const LIVE_TS_CACHE_TTL_MS = 20_000;
 
 const liveManifestCache = new LruTtlCache<string, CachedLiveManifestEntry>(400, 10_000);
 const inFlightManifestMap = new Map<string, Promise<CachedLiveManifestEntry | null>>();
+const inFlightSegmentMap = new Map<string, Promise<CachedLiveSegmentEntry | null>>();
 
 const liveTsEntries = new Map<string, InternalLiveSegmentRecord>();
 let liveTsTotalBytes = 0;
+let liveTsHits = 0;
+let liveTsMisses = 0;
+let liveTsCoalesced = 0;
 
 function deleteLiveTsEntry(key: string): boolean {
   const existing = liveTsEntries.get(key);
@@ -111,15 +119,49 @@ export async function coalesceLiveManifestFetch<
 export function getCachedLiveTsSegment(url: string): CachedLiveSegmentEntry | null {
   if (!url) return null;
   const record = liveTsEntries.get(url);
-  if (!record) return null;
+  if (!record) {
+    liveTsMisses += 1;
+    return null;
+  }
   const now = Date.now();
   if (now >= record.expiresAt) {
     deleteLiveTsEntry(url);
+    liveTsMisses += 1;
     return null;
   }
+  liveTsHits += 1;
   liveTsEntries.delete(url);
   liveTsEntries.set(url, record);
   return record.entry;
+}
+
+export async function coalesceLiveTsSegmentFetch(
+  url: string,
+  fetcher: () => Promise<{ buf: Buffer; contentType?: string } | null>
+): Promise<CachedLiveSegmentEntry | null> {
+  const cached = getCachedLiveTsSegment(url);
+  if (cached) return cached;
+
+  const existing = inFlightSegmentMap.get(url);
+  if (existing) {
+    liveTsCoalesced += 1;
+    return existing;
+  }
+
+  const flight = (async () => {
+    try {
+      const res = await fetcher();
+      if (!res || !res.buf || res.buf.byteLength === 0) return null;
+      const contentType = res.contentType || 'video/mp2t';
+      setCachedLiveTsSegment(url, res.buf, contentType);
+      return { buf: res.buf, contentType, ts: Date.now() };
+    } finally {
+      inFlightSegmentMap.delete(url);
+    }
+  })();
+
+  inFlightSegmentMap.set(url, flight);
+  return flight;
 }
 
 export function setCachedLiveTsSegment(
@@ -155,10 +197,14 @@ export function setCachedLiveTsSegment(
 export function clearLiveTsSegmentCache(): void {
   liveTsEntries.clear();
   liveTsTotalBytes = 0;
+  liveTsHits = 0;
+  liveTsMisses = 0;
+  liveTsCoalesced = 0;
 }
 
 export function getLiveSegmentCacheStats(): LiveSegmentCacheStats {
   pruneExpiredLiveTsEntries(Date.now());
+  const totalLookups = liveTsHits + liveTsMisses;
   return {
     entries: liveTsEntries.size,
     totalBytes: liveTsTotalBytes,
@@ -166,6 +212,10 @@ export function getLiveSegmentCacheStats(): LiveSegmentCacheStats {
     maxEntries: MAX_LIVE_TS_CACHE_ENTRIES,
     maxSegmentBytes: MAX_LIVE_TS_SEGMENT_BYTES,
     ttlMs: LIVE_TS_CACHE_TTL_MS,
+    hits: liveTsHits,
+    misses: liveTsMisses,
+    coalesced: liveTsCoalesced,
+    hitRate: totalLookups > 0 ? Number((liveTsHits / totalLookups).toFixed(3)) : 0,
   };
 }
 

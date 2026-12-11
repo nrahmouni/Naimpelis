@@ -1,36 +1,62 @@
 import type { CatalogMovie } from '../types';
 
+const NORM_TEXT_CACHE_MAX = 1500;
+const normTextCache = new Map<string, string>();
+
 export function normalizeSearchText(raw: string): string {
-  return String(raw || '')
+  const input = String(raw || '');
+  if (!input) return '';
+  const cached = normTextCache.get(input);
+  if (cached !== undefined) return cached;
+
+  const normalized = input
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9ñç\s]/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+  if (normTextCache.size >= NORM_TEXT_CACHE_MAX) {
+    const oldest = normTextCache.keys().next().value;
+    if (oldest !== undefined) normTextCache.delete(oldest);
+  }
+  normTextCache.set(input, normalized);
+  return normalized;
 }
 
 export function compactSearchText(raw: string): string {
   return normalizeSearchText(raw).replace(/\s+/g, '');
 }
 
-export function levenshteinDistance(a: string, b: string): number {
+export function levenshteinDistance(a: string, b: string, maxThreshold?: number): number {
   if (a === b) return 0;
-  if (!a.length) return b.length;
-  if (!b.length) return a.length;
-  const row: number[] = [];
-  for (let i = 0; i <= b.length; i++) row[i] = i;
-  for (let i = 1; i <= a.length; i++) {
+  const alen = a.length;
+  const blen = b.length;
+  if (!alen) return blen;
+  if (!blen) return alen;
+  if (maxThreshold !== undefined && Math.abs(alen - blen) > maxThreshold) {
+    return maxThreshold + 1;
+  }
+  const row = new Array<number>(blen + 1);
+  for (let i = 0; i <= blen; i++) row[i] = i;
+  for (let i = 1; i <= alen; i++) {
     let prev = i;
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+    let rowMin = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= blen; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
       const val = Math.min(prev + 1, row[j] + 1, row[j - 1] + cost);
       row[j - 1] = prev;
       prev = val;
+      if (val < rowMin) rowMin = val;
     }
-    row[b.length] = prev;
+    row[blen] = prev;
+    if (maxThreshold !== undefined && rowMin > maxThreshold) {
+      return maxThreshold + 1;
+    }
   }
-  return row[b.length];
+  return row[blen];
 }
 
 export const SEARCH_ALIASES: Record<string, string[]> = {
@@ -158,7 +184,7 @@ export function scoreCatalogItemForQuery(
     const words = [...title.split(' '), ...orig.split(' ')].filter((w) => w.length >= 4);
     const maxAllowedDist = normQ.length >= 7 ? 2 : 1;
     for (const w of words) {
-      const dist = levenshteinDistance(normQ, w);
+      const dist = levenshteinDistance(normQ, w, maxAllowedDist);
       if (dist <= maxAllowedDist) {
         score = Math.max(score, 280 - dist * 50);
         break;

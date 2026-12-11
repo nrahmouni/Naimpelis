@@ -36,7 +36,7 @@ interface MobileBottomNavProps {
   onPreloadWorld?: (world: PrimaryWorldId) => void;
 }
 
-export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
   lang,
   activeWorld,
   liveMatchesCount = 0,
@@ -45,45 +45,50 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 }) => {
   const currentPillar = resolveMainPillar(activeWorld);
 
-  const items: Array<{
-    id: MainPillarId;
-    target: 'entry' | PrimaryWorldId;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    hasLiveDot?: boolean;
-  }> = [
-    {
-      id: 'entry',
-      target: 'entry',
-      label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home', zh: '首页' }),
-      icon: Home,
-    },
-    {
-      id: 'tv',
-      target: 'tv',
-      label: pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live TV', zh: '直播' }),
-      icon: Tv,
-    },
-    {
-      id: 'futbol',
-      target: 'futbol',
-      label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football', zh: '足球' }),
-      icon: Trophy,
-      hasLiveDot: liveMatchesCount > 0,
-    },
-    {
-      id: 'cine',
-      target: 'cine',
-      label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema', zh: '影视' }),
-      icon: Clapperboard,
-    },
-    {
-      id: 'mas',
-      target: 'mas',
-      label: pickLang(lang, { es: 'Más', ca: 'Més', en: 'More', zh: '更多' }),
-      icon: Compass,
-    },
-  ];
+  const items = React.useMemo<
+    Array<{
+      id: MainPillarId;
+      target: 'entry' | PrimaryWorldId;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      hasLiveDot?: boolean;
+    }>
+  >(
+    () => [
+      {
+        id: 'entry',
+        target: 'entry',
+        label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home', zh: '首页' }),
+        icon: Home,
+      },
+      {
+        id: 'tv',
+        target: 'tv',
+        label: pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live TV', zh: '直播' }),
+        icon: Tv,
+      },
+      {
+        id: 'futbol',
+        target: 'futbol',
+        label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football', zh: '足球' }),
+        icon: Trophy,
+        hasLiveDot: liveMatchesCount > 0,
+      },
+      {
+        id: 'cine',
+        target: 'cine',
+        label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema', zh: '影视' }),
+        icon: Clapperboard,
+      },
+      {
+        id: 'mas',
+        target: 'mas',
+        label: pickLang(lang, { es: 'Más', ca: 'Més', en: 'More', zh: '更多' }),
+        icon: Compass,
+      },
+    ],
+    [lang, liveMatchesCount]
+  );
 
   return (
     <nav
@@ -93,7 +98,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         en: 'Mobile primary navigation',
       })}
       data-testid="mobile-bottom-nav"
-      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[var(--bg-obsidian)]/96 border-t border-white/[0.08] pb-safe shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
+      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#000000]/96 backdrop-blur-xl border-t border-white/[0.08] pb-safe shadow-[0_-12px_32px_rgba(0,0,0,0.8)]"
     >
       <div className="grid grid-cols-5 items-center h-[54px] max-w-xl mx-auto px-1">
         {items.map((item) => {
@@ -122,7 +127,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-[2px] rounded-full bg-[var(--brand-primary)]"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-[var(--brand-primary)] shadow-[0_0_10px_rgba(145,70,255,0.85)]"
                 />
               )}
               <span className="relative inline-flex items-center justify-center">
@@ -134,7 +139,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 {item.hasLiveDot && (
                   <span
                     aria-hidden="true"
-                    className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-[var(--bg-obsidian)]"
+                    className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-[#000000]"
                   />
                 )}
               </span>
@@ -151,4 +156,5 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       </div>
     </nav>
   );
-};
+});
+MobileBottomNav.displayName = 'MobileBottomNav';

@@ -54,10 +54,11 @@ input:focus,
   height: 280px;
   background: radial-gradient(
     ellipse at 50% 0%,
-    rgba(145, 70, 255, 0.16) 0%,
+    rgba(145, 70, 255, 0.14) 0%,
     rgba(0, 0, 0, 0) 72%
   );
   pointer-events: none;
+  contain: strict;
   z-index: 0;
 }
 

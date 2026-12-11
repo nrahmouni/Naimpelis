@@ -154,7 +154,9 @@ export const PixiGameFxLayer = React.forwardRef<
   { className?: string; enabled?: boolean }
 >(({ className = '', enabled = true }, ref) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const appRef = useRef<Application | null>(null);
   const particlesRef = useRef<ActivePixiParticle[]>([]);
+  const spritePoolRef = useRef<Sprite[]>([]);
   const ringsRef = useRef<ActivePixiRing[]>([]);
   const stageRef = useRef<Container | null>(null);
   const texturesRef = useRef<Map<string, Texture>>(new Map());
@@ -213,7 +215,10 @@ export const PixiGameFxLayer = React.forwardRef<
 
         app.stage.addChild(particleContainer);
         stageRef.current = particleContainer;
+        appRef.current = app;
         readyRef.current = true;
+        // Zero-GPU idle mode: stop ticker until a burst is actually emitted
+        app.ticker.stop();
 
         // Preload Kenney particle textures asynchronously
         await Promise.all(
@@ -242,7 +247,12 @@ export const PixiGameFxLayer = React.forwardRef<
             p.life -= dt;
             if (p.life <= 0) {
               p.sprite.parent?.removeChild(p.sprite);
-              p.sprite.destroy();
+              if (spritePoolRef.current.length < 160) {
+                p.sprite.visible = false;
+                spritePoolRef.current.push(p.sprite);
+              } else {
+                p.sprite.destroy();
+              }
               list.splice(i, 1);
               continue;
             }
@@ -292,6 +302,11 @@ export const PixiGameFxLayer = React.forwardRef<
             r.gfx.scale.set(0.25 + eased * r.maxScale);
             r.gfx.alpha = Math.max(0, (1 - progress) * 0.85);
           }
+
+          if (list.length === 0 && ringList.length === 0) {
+            app.renderer.render(app.stage);
+            app.ticker.stop();
+          }
         });
       } catch {
         readyRef.current = false;
@@ -302,10 +317,15 @@ export const PixiGameFxLayer = React.forwardRef<
       disposed = true;
       readyRef.current = false;
       stageRef.current = null;
+      appRef.current = null;
       for (const p of particlesRef.current) {
         p.sprite.destroy();
       }
       particlesRef.current = [];
+      for (const pooled of spritePoolRef.current) {
+        pooled.destroy();
+      }
+      spritePoolRef.current = [];
       for (const r of ringsRef.current) {
         r.gfx.destroy();
       }
@@ -348,11 +368,30 @@ export const PixiGameFxLayer = React.forwardRef<
           });
         }
 
+        const acquireSprite = (tex: Texture): Sprite => {
+          const recycled = spritePoolRef.current.pop();
+          if (recycled) {
+            recycled.texture = tex;
+            recycled.visible = true;
+            recycled.alpha = 1;
+            recycled.rotation = 0;
+            return recycled;
+          }
+          const created = new Sprite(tex);
+          created.anchor.set(0.5);
+          return created;
+        };
+
         if (particlesRef.current.length > 140) {
           const drop = particlesRef.current.splice(0, 32);
           drop.forEach((d) => {
             d.sprite.parent?.removeChild(d.sprite);
-            d.sprite.destroy();
+            if (spritePoolRef.current.length < 160) {
+              d.sprite.visible = false;
+              spritePoolRef.current.push(d.sprite);
+            } else {
+              d.sprite.destroy();
+            }
           });
         }
 
@@ -361,7 +400,7 @@ export const PixiGameFxLayer = React.forwardRef<
           if (firstTex) {
             const boomCount = count > 16 ? 2 : 1;
             for (let b = 0; b < boomCount; b += 1) {
-              const bSpr = new Sprite(firstTex);
+              const bSpr = acquireSprite(firstTex);
               bSpr.anchor.set(0.5);
               bSpr.position.set(cx + (b - 0.5) * 14, cy + (b - 0.5) * 10);
               if (useAdditiveRef.current) bSpr.blendMode = 'add';
@@ -393,7 +432,7 @@ export const PixiGameFxLayer = React.forwardRef<
           const relPath = paths[i % paths.length];
           const tex = texturesRef.current.get(relPath);
           if (!tex) continue;
-          const spr = new Sprite(tex);
+          const spr = acquireSprite(tex);
           spr.anchor.set(0.5);
           spr.position.set(cx, cy);
           if (useAdditiveRef.current) {
@@ -421,6 +460,14 @@ export const PixiGameFxLayer = React.forwardRef<
             alignVelocity: isVelocitySpark,
             tumbleFreq: isConfettiTumble ? 9 + Math.random() * 7 : undefined,
           });
+        }
+
+        if (
+          appRef.current &&
+          !appRef.current.ticker.started &&
+          (particlesRef.current.length > 0 || ringsRef.current.length > 0)
+        ) {
+          appRef.current.ticker.start();
         }
       },
     }),

@@ -1,6 +1,11 @@
 import React from 'react';
-import { AppEarlyRouteView } from './AppEarlyRouteView';
 import type { useAppController } from '../hooks/useAppController';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import { RiffanLoaderR } from './ui/RiffanIcons';
+
+const AppEarlyRouteView = lazyWithRetry(() =>
+  import('./AppEarlyRouteView').then((m) => ({ default: m.AppEarlyRouteView }))
+);
 
 export const AppEarlyRouteBridge: React.FC<{
   controller: ReturnType<typeof useAppController>;
@@ -66,7 +71,14 @@ export const AppEarlyRouteBridge: React.FC<{
   } = c;
 
   return (
-    <AppEarlyRouteView
+    <React.Suspense
+      fallback={
+        <div className="min-h-[100dvh] w-full bg-[#000000] text-[#F4F5F8] flex items-center justify-center">
+          <RiffanLoaderR size={44} />
+        </div>
+      }
+    >
+      <AppEarlyRouteView
       showDesignSystem={showDesignSystem}
       isAdsPageOpen={isAdsPageOpen}
       isAdminPage={isAdminPage}
@@ -151,6 +163,7 @@ export const AppEarlyRouteBridge: React.FC<{
       onPromoteCloudStreamToNative={playback.handlePromoteCloudStreamToNative}
       onPrevEpisode={playback.handlePrevEpisode}
       onNextEpisode={playback.handleNextEpisode}
-    />
+      />
+    </React.Suspense>
   );
 };

@@ -1,17 +1,24 @@
 // ===================================================================
 // PLAYER ENGINES (HLS.JS / MP4 / YOUTUBE / WEB EMBED + FAST ZAP)
 // ===================================================================
+var ytApiCallbacksQueue = [];
 function ensureYouTubeApi(cb) {
   if (window.YT && window.YT.Player) {
     cb();
     return;
   }
+  ytApiCallbacksQueue.push(cb);
   window.onYouTubeIframeAPIReady = function () {
-    cb();
+    var pending = ytApiCallbacksQueue.slice();
+    ytApiCallbacksQueue.length = 0;
+    for (var i = 0; i < pending.length; i++) {
+      try { pending[i](); } catch (e) {}
+    }
   };
   if (!document.getElementById('yt-api-script')) {
     var tag = document.createElement('script');
     tag.id = 'yt-api-script';
+    tag.async = true;
     tag.src = 'https://www.youtube.com/iframe_api';
     document.head.appendChild(tag);
   }

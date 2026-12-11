@@ -103,11 +103,14 @@
   padding: 0;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #0D0D12;
+  background: #08080C;
   color: #f8fafc;
   text-align: left;
   overflow: hidden;
   cursor: pointer;
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: 320px 230px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;

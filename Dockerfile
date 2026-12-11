@@ -4,12 +4,14 @@ FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 
+ENV NODE_OPTIONS="--max-old-space-size=1536"
+
 COPY package*.json ./
 RUN npm install --no-audit --no-fund
 
 COPY . .
 RUN npm run build
-RUN npm prune --omit=dev
+RUN npm prune --omit=dev && npm cache clean --force
 
 FROM node:22-bookworm-slim AS runner
 

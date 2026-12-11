@@ -2,7 +2,10 @@
  * Responsive TMDB & Poster Image Helpers + Poster Ambient Color Extractor
  */
 
-export function toTmdbSizedUrl(url: string | undefined, size: 'w300' | 'w342' | 'w500' | 'w780' | 'w1280' | 'original'): string {
+export function toTmdbSizedUrl(
+  url: string | undefined,
+  size: 'w185' | 'w300' | 'w342' | 'w500' | 'w780' | 'w1280' | 'original'
+): string {
   if (!url) return '/icon.svg';
   if (!url.includes('image.tmdb.org/t/p/')) return url;
   return url.replace(/\/t\/p\/[^/]+\//, `/t/p/${size}/`);
@@ -10,7 +13,7 @@ export function toTmdbSizedUrl(url: string | undefined, size: 'w300' | 'w342' | 
 
 export function buildPosterSrcSet(url: string | undefined): string | undefined {
   if (!url || !url.includes('image.tmdb.org/t/p/')) return undefined;
-  return `${toTmdbSizedUrl(url, 'w342')} 342w, ${toTmdbSizedUrl(url, 'w500')} 500w, ${toTmdbSizedUrl(url, 'w780')} 780w`;
+  return `${toTmdbSizedUrl(url, 'w185')} 185w, ${toTmdbSizedUrl(url, 'w342')} 342w, ${toTmdbSizedUrl(url, 'w500')} 500w, ${toTmdbSizedUrl(url, 'w780')} 780w`;
 }
 
 export function buildBackdropSrcSet(url: string | undefined): string | undefined {

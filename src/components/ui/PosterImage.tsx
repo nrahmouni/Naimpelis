@@ -21,9 +21,22 @@ const ASPECT_CLASSES: Record<NonNullable<PosterImageProps['aspect']>, string> = 
   none: '',
 };
 
+const MAX_DECODED_POSTER_CACHE = 320;
+const decodedPosterUrlCache = new Set<string>();
+
+function rememberDecodedPosterUrl(url: string): void {
+  if (!url) return;
+  if (decodedPosterUrlCache.has(url)) return;
+  if (decodedPosterUrlCache.size >= MAX_DECODED_POSTER_CACHE) {
+    const oldest = decodedPosterUrlCache.values().next().value;
+    if (oldest) decodedPosterUrlCache.delete(oldest);
+  }
+  decodedPosterUrlCache.add(url);
+}
+
 /**
  * Fixed-aspect progressive artwork frame preventing Cumulative Layout Shift (CLS = 0)
- * with a subtle shimmer skeleton until loaded and clean broken-image fallback.
+ * with instant paint for already-decoded URLs, shimmer skeleton until loaded, and clean fallback.
  */
 export const PosterImage: React.FC<PosterImageProps> = React.memo(({
   src,
@@ -39,6 +52,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
   const cleanSrc = rawSrc
     ? adaptTmdbImageUrl(rawSrc, aspect === 'video' ? 'backdrop' : 'poster')
     : '';
+  const isKnownDecoded = Boolean(cleanSrc && decodedPosterUrlCache.has(cleanSrc));
   const srcSet = useMemo(() => {
     if (!cleanSrc) return undefined;
     return aspect === 'video' ? buildBackdropSrcSet(cleanSrc) : buildPosterSrcSet(cleanSrc);
@@ -48,7 +62,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
       ? '(max-width: 640px) 92vw, (max-width: 1024px) 50vw, 480px'
       : '(max-width: 640px) 44vw, (max-width: 1024px) 22vw, 220px';
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>(
-    cleanSrc ? 'loading' : 'error'
+    !cleanSrc ? 'error' : isKnownDecoded ? 'loaded' : 'loading'
   );
   const imgRef = useRef<HTMLImageElement | null>(null);
 
@@ -57,8 +71,13 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
       setStatus((prev) => (prev === 'error' ? prev : 'error'));
       return;
     }
+    if (decodedPosterUrlCache.has(cleanSrc)) {
+      setStatus((prev) => (prev === 'loaded' ? prev : 'loaded'));
+      return;
+    }
     const el = imgRef.current;
     if (el && el.complete && el.naturalWidth > 0) {
+      rememberDecodedPosterUrl(cleanSrc);
       setStatus((prev) => (prev === 'loaded' ? prev : 'loaded'));
     } else {
       setStatus((prev) => (prev === 'loading' ? prev : 'loading'));
@@ -67,7 +86,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
 
   return (
     <div
-      className={`relative overflow-hidden bg-[var(--bg-elevated)] ${ASPECT_CLASSES[aspect]} ${className}`}
+      className={`relative overflow-hidden bg-[#08080C] ${ASPECT_CLASSES[aspect]} ${className}`}
     >
       {status === 'loading' && (
         <div
@@ -87,7 +106,10 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
           decoding="async"
           fetchPriority={priority ? 'high' : 'low'}
           referrerPolicy="no-referrer"
-          onLoad={() => setStatus((prev) => (prev === 'loaded' ? prev : 'loaded'))}
+          onLoad={() => {
+            rememberDecodedPosterUrl(cleanSrc);
+            setStatus((prev) => (prev === 'loaded' ? prev : 'loaded'));
+          }}
           onError={() => setStatus((prev) => (prev === 'error' ? prev : 'error'))}
           className={`w-full h-full transition-opacity duration-300 ease-out ${imgClassName} ${
             status === 'loaded' ? 'opacity-100' : 'opacity-0'

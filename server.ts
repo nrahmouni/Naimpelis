@@ -176,6 +176,14 @@ app.use(
         p.endsWith('.m3u') ||
         p.endsWith('.m3u8') ||
         p.endsWith('.ts') ||
+        p.endsWith('.webp') ||
+        p.endsWith('.png') ||
+        p.endsWith('.jpg') ||
+        p.endsWith('.jpeg') ||
+        p.endsWith('.avif') ||
+        p.endsWith('.mp4') ||
+        p.endsWith('.woff2') ||
+        p.endsWith('.wasm') ||
         p.startsWith('/api/iptv/') ||
         p.startsWith('/api/ts-proxy') ||
         p.startsWith('/api/hls-proxy') ||
@@ -268,6 +276,14 @@ app.use((req, res, next) => {
   req.headers['x-request-id'] = reqId;
   res.setHeader('X-Request-Id', reqId);
   const t0 = Date.now();
+  const origWriteHead = res.writeHead.bind(res);
+  res.writeHead = ((...args: Parameters<typeof res.writeHead>) => {
+    if (!res.headersSent) {
+      const durMs = Math.max(0, Date.now() - t0);
+      res.setHeader('Server-Timing', `app;dur=${durMs}`);
+    }
+    return origWriteHead(...args);
+  }) as typeof res.writeHead;
   res.on('finish', () => {
     const durationMs = Date.now() - t0;
     runtimeMetrics.recordHttpRequest(res.statusCode, durationMs);

@@ -42,6 +42,17 @@ interface UniversalHomeSearchProps {
 }
 
 const RECENT_SEARCHES_KEY = 'riffantv_home_recent_searches_v1';
+const REMOTE_SEARCH_CACHE_TTL_MS = 60_000;
+const REMOTE_SEARCH_CACHE_MAX = 40;
+const remoteSearchCache = new Map<
+  string,
+  {
+    ts: number;
+    movies: CatalogMovie[];
+    series: CatalogMovie[];
+    music: { tracks: MusicTrack[]; artists: MusicArtistRef[]; radios: MusicRadioStation[] };
+  }
+>();
 
 function readRecentSearches(): string[] {
   try {
@@ -208,15 +219,44 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       return;
     }
 
+    const cacheKey = `${lang === 'en' ? 'en' : 'es'}:${cleanQuery.toLowerCase()}`;
+    const cachedHit = remoteSearchCache.get(cacheKey);
+    if (cachedHit && Date.now() - cachedHit.ts < REMOTE_SEARCH_CACHE_TTL_MS) {
+      setRemoteMovies(cachedHit.movies);
+      setRemoteSeries(cachedHit.series);
+      setRemoteMusic(cachedHit.music);
+      setLoadingRemote(false);
+      return;
+    }
+
     const controller = new AbortController();
     let active = true;
     setLoadingRemote(true);
 
     const timer = window.setTimeout(() => {
       let pending = 3;
+      let nextMovies: CatalogMovie[] = [];
+      let nextSeries: CatalogMovie[] = [];
+      let nextMusic: {
+        tracks: MusicTrack[];
+        artists: MusicArtistRef[];
+        radios: MusicRadioStation[];
+      } = { tracks: [], artists: [], radios: [] };
       const doneOne = () => {
         pending -= 1;
-        if (active && pending <= 0) setLoadingRemote(false);
+        if (active && pending <= 0) {
+          setLoadingRemote(false);
+          if (remoteSearchCache.size >= REMOTE_SEARCH_CACHE_MAX) {
+            const oldestKey = remoteSearchCache.keys().next().value;
+            if (oldestKey) remoteSearchCache.delete(oldestKey);
+          }
+          remoteSearchCache.set(cacheKey, {
+            ts: Date.now(),
+            movies: nextMovies,
+            series: nextSeries,
+            music: nextMusic,
+          });
+        }
       };
 
       fetch(
@@ -231,7 +271,8 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             : Array.isArray(data?.items)
             ? data.items
             : [];
-          setRemoteMovies(list.slice(0, 16));
+          nextMovies = list.slice(0, 16);
+          setRemoteMovies(nextMovies);
         })
         .catch(() => {
           if (active && !controller.signal.aborted) setRemoteMovies([]);
@@ -250,7 +291,8 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             : Array.isArray(data?.items)
             ? data.items
             : [];
-          setRemoteSeries(list.slice(0, 16));
+          nextSeries = list.slice(0, 16);
+          setRemoteSeries(nextSeries);
         })
         .catch(() => {
           if (active && !controller.signal.aborted) setRemoteSeries([]);
@@ -263,11 +305,12 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (!active) return;
-          setRemoteMusic({
+          nextMusic = {
             tracks: Array.isArray(data?.tracks) ? data.tracks.slice(0, 10) : [],
             artists: Array.isArray(data?.artists) ? data.artists.slice(0, 8) : [],
             radios: Array.isArray(data?.radios) ? data.radios.slice(0, 6) : [],
-          });
+          };
+          setRemoteMusic(nextMusic);
         })
         .catch(() => {
           if (active && !controller.signal.aborted) {
@@ -275,7 +318,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           }
         })
         .finally(doneOne);
-    }, 200);
+    }, 180);
 
     return () => {
       active = false;
@@ -689,11 +732,11 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, y: 10 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 bg-[#0B0D14]/96 backdrop-blur-2xl flex flex-col px-3.5 sm:px-8 md:px-10 pb-8 overflow-y-auto"
+            className="fixed inset-0 z-50 bg-[#000000]/96 backdrop-blur-2xl flex flex-col px-3.5 sm:px-8 md:px-10 pb-8 overflow-y-auto"
           >
             <div className="max-w-6xl mx-auto w-full space-y-3 sm:space-y-4">
               {/* Header with explicit Back + Search Input + Clear/Close */}
-              <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-8 md:-mx-10 px-3.5 sm:px-8 md:px-10 pt-3.5 sm:pt-7 pb-2.5 bg-[#0B0D14]/95 backdrop-blur-2xl pt-safe">
+              <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-8 md:-mx-10 px-3.5 sm:px-8 md:px-10 pt-3.5 sm:pt-7 pb-2.5 bg-[#000000]/95 backdrop-blur-2xl border-b border-white/[0.06] pt-safe">
                 <div className="flex items-center gap-2 sm:gap-3">
                 <button
                   type="button"
@@ -711,7 +754,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                   <ArrowLeft className="w-5 h-5" />
                 </button>
 
-                <div className="relative flex-1 flex items-center min-h-[52px] sm:min-h-[56px] px-3.5 sm:px-4 rounded-2xl bg-[#131622] border border-[#9146FF]/45 shadow-[0_10px_30px_rgba(145,70,255,0.2)]">
+                <div className="relative flex-1 flex items-center min-h-[52px] sm:min-h-[56px] px-3.5 sm:px-4 rounded-2xl bg-[#0B0B10] border border-[#9146FF]/50 shadow-[0_10px_30px_rgba(145,70,255,0.22)]">
                   <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-[#9146FF]/20 text-[#A78BFA] mr-2.5 shrink-0">
                     <Search className="w-4 h-4" />
                   </div>
@@ -719,6 +762,12 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     ref={overlayInputRef}
                     type="text"
                     value={query}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        dismissSearchOverlay();
+                      }
+                    }}
                     onChange={(e) => {
                       clearAiPoll();
                       setQuery(e.target.value);
@@ -733,6 +782,15 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     })}
                     className="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-semibold text-white placeholder:text-zinc-500 focus:outline-none"
                   />
+                  <span className="sr-only" aria-live="polite" aria-atomic="true">
+                    {hasMinQuery && !loadingRemote
+                      ? pickLang(lang, {
+                          es: `${totalHits} resultados para ${cleanQuery}`,
+                          ca: `${totalHits} resultats per a ${cleanQuery}`,
+                          en: `${totalHits} results for ${cleanQuery}`,
+                        })
+                      : ''}
+                  </span>
                   {loadingRemote && (
                     <Loader2 className="w-4 h-4 text-[#9146FF] animate-spin shrink-0 mx-1.5" />
                   )}

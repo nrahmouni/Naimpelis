@@ -13,7 +13,9 @@ var SVG_ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 var SVG_ICON_PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>';
 
 function escapeHtml(str) {
-  return String(str || '')
+  var s = String(str || '');
+  if (!/[&<>"]/.test(s)) return s;
+  return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -70,37 +72,39 @@ function isExcludedKidsChannel(ch) {
   return false;
 }
 
+var TV_FLAGSHIP_CHANNEL_IDS = {
+  'tdt-la1': 1,
+  'tdt-la2': 2,
+  'tdt-antena3': 3,
+  'tdt-cuatro': 4,
+  'tdt-telecinco': 5,
+  'tdt-lasexta': 6,
+  'dazn-laliga': 7,
+  'mplus-laliga': 8,
+  'mplus-canal': 9,
+  'mplus-champions': 10,
+  'dazn-1': 11,
+  'dazn-2': 12,
+  'dazn-f1': 13,
+  'mplus-vamos': 14,
+  'mplus-hypermotion': 15,
+  'tdt-teledeporte': 16,
+  'tdt-24h': 17,
+  'tdt-neox': 18,
+  'tdt-nova': 19,
+  'tdt-mega': 20,
+  'tdt-atreseries': 21,
+  'tdt-fdf': 22,
+  'tdt-divinity': 23,
+  'tdt-energy': 24,
+  'tdt-bemad': 25
+};
+
 function getChannelPriorityRank(ch) {
   var id = String(ch.id || '').toLowerCase();
+  var flagship = TV_FLAGSHIP_CHANNEL_IDS[id];
+  if (flagship) return flagship;
   var cat = String(ch.category || '').toLowerCase();
-  var flagshipIds = {
-    'tdt-la1': 1,
-    'tdt-la2': 2,
-    'tdt-antena3': 3,
-    'tdt-cuatro': 4,
-    'tdt-telecinco': 5,
-    'tdt-lasexta': 6,
-    'dazn-laliga': 7,
-    'mplus-laliga': 8,
-    'mplus-canal': 9,
-    'mplus-champions': 10,
-    'dazn-1': 11,
-    'dazn-2': 12,
-    'dazn-f1': 13,
-    'mplus-vamos': 14,
-    'mplus-hypermotion': 15,
-    'tdt-teledeporte': 16,
-    'tdt-24h': 17,
-    'tdt-neox': 18,
-    'tdt-nova': 19,
-    'tdt-mega': 20,
-    'tdt-atreseries': 21,
-    'tdt-fdf': 22,
-    'tdt-divinity': 23,
-    'tdt-energy': 24,
-    'tdt-bemad': 25
-  };
-  if (flagshipIds[id]) return flagshipIds[id];
   if (cat === 'generalistas') return 30 + (ch.dial || 50);
   if (cat === 'dazn') return 60 + (ch.dial || 50);
   if (cat === 'movistar') return 80 + (ch.dial || 50);
@@ -115,24 +119,28 @@ function getChannelPriorityRank(ch) {
 function mergeTvLiveCatalog() {
   var base = Array.isArray(catalogData.tdtBase) ? catalogData.tdtBase : [];
   var world = Array.isArray(catalogData.worldTv) ? catalogData.worldTv : [];
-  var merged = [];
+  var decorated = [];
   var seen = {};
   var i;
   for (i = 0; i < base.length; i++) {
     if (base[i] && base[i].id && !seen[base[i].id] && !isExcludedKidsChannel(base[i])) {
       seen[base[i].id] = true;
-      merged.push(base[i]);
+      decorated.push({ ch: base[i], rank: getChannelPriorityRank(base[i]) });
     }
   }
   for (i = 0; i < world.length; i++) {
     if (world[i] && world[i].id && !seen[world[i].id] && !isExcludedKidsChannel(world[i])) {
       seen[world[i].id] = true;
-      merged.push(world[i]);
+      decorated.push({ ch: world[i], rank: getChannelPriorityRank(world[i]) });
     }
   }
-  merged.sort(function (a, b) {
-    return getChannelPriorityRank(a) - getChannelPriorityRank(b);
+  decorated.sort(function (a, b) {
+    return a.rank - b.rank;
   });
+  var merged = new Array(decorated.length);
+  for (i = 0; i < decorated.length; i++) {
+    merged[i] = decorated[i].ch;
+  }
   catalogData.tdt = merged;
 }
 

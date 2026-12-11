@@ -18,21 +18,43 @@ export interface NetworkAdaptationProfile {
   allowPrefetch: boolean;
 }
 
+interface NavigatorConnectionWithEvents extends NetworkConnectionSnapshot {
+  addEventListener?: (type: 'change', listener: () => void) => void;
+}
+
+let cachedDefaultProfile: NetworkAdaptationProfile | null = null;
+let connectionListenerBound = false;
+
 export function readNavigatorConnection(): NetworkConnectionSnapshot {
   if (typeof navigator === 'undefined') return {};
-  const conn = (navigator as unknown as { connection?: NetworkConnectionSnapshot }).connection;
+  const conn = (navigator as unknown as { connection?: NavigatorConnectionWithEvents }).connection;
+  if (conn && !connectionListenerBound && typeof conn.addEventListener === 'function') {
+    connectionListenerBound = true;
+    conn.addEventListener('change', () => {
+      cachedDefaultProfile = null;
+    });
+  }
   return conn || {};
 }
 
 export function computeNetworkAdaptationProfile(
-  conn: NetworkConnectionSnapshot = readNavigatorConnection()
+  conn?: NetworkConnectionSnapshot
 ): NetworkAdaptationProfile {
-  const saveData = Boolean(conn.saveData);
-  const effectiveType = String(conn.effectiveType || '4g').toLowerCase();
-  const downlink = typeof conn.downlink === 'number' && Number.isFinite(conn.downlink) ? conn.downlink : 10;
+  const isDefaultCall = conn === undefined;
+  if (isDefaultCall && cachedDefaultProfile) {
+    return cachedDefaultProfile;
+  }
+  const activeConn = conn ?? readNavigatorConnection();
+  const saveData = Boolean(activeConn.saveData);
+  const effectiveType = String(activeConn.effectiveType || '4g').toLowerCase();
+  const downlink =
+    typeof activeConn.downlink === 'number' && Number.isFinite(activeConn.downlink)
+      ? activeConn.downlink
+      : 10;
 
+  let profile: NetworkAdaptationProfile;
   if (saveData || effectiveType === 'slow-2g' || effectiveType === '2g' || downlink < 1.2) {
-    return {
+    profile = {
       tier: saveData ? 'saver' : 'congested',
       saveData,
       effectiveType,
@@ -44,10 +66,8 @@ export function computeNetworkAdaptationProfile(
       defaultAbrEstimate: 700_000,
       allowPrefetch: false,
     };
-  }
-
-  if (effectiveType === '3g' || downlink < 3.5) {
-    return {
+  } else if (effectiveType === '3g' || downlink < 3.5) {
+    profile = {
       tier: 'congested',
       saveData: false,
       effectiveType,
@@ -59,10 +79,8 @@ export function computeNetworkAdaptationProfile(
       defaultAbrEstimate: 1_800_000,
       allowPrefetch: false,
     };
-  }
-
-  if (downlink >= 15) {
-    return {
+  } else if (downlink >= 15) {
+    profile = {
       tier: 'fast',
       saveData: false,
       effectiveType,
@@ -74,20 +92,25 @@ export function computeNetworkAdaptationProfile(
       defaultAbrEstimate: 4_800_000,
       allowPrefetch: true,
     };
+  } else {
+    profile = {
+      tier: 'standard',
+      saveData: false,
+      effectiveType,
+      tmdbPosterSize: 'w342',
+      tmdbBackdropSize: 'w780',
+      maxBufferLength: 36,
+      maxMaxBufferLength: 75,
+      capLevelToPlayerSize: true,
+      defaultAbrEstimate: 3_200_000,
+      allowPrefetch: true,
+    };
   }
 
-  return {
-    tier: 'standard',
-    saveData: false,
-    effectiveType,
-    tmdbPosterSize: 'w342',
-    tmdbBackdropSize: 'w780',
-    maxBufferLength: 36,
-    maxMaxBufferLength: 75,
-    capLevelToPlayerSize: true,
-    defaultAbrEstimate: 3_200_000,
-    allowPrefetch: true,
-  };
+  if (isDefaultCall) {
+    cachedDefaultProfile = profile;
+  }
+  return profile;
 }
 
 export function adaptTmdbImageUrl(

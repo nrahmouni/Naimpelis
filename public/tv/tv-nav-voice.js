@@ -24,47 +24,69 @@ function getFocusableRoot() {
   return hubScreen;
 }
 
+var tvFocusCacheRoot = null;
+var tvFocusCacheTs = 0;
+var tvFocusCacheList = null;
+
+function invalidateTvFocusCache() {
+  tvFocusCacheList = null;
+  tvFocusCacheTs = 0;
+}
+window.invalidateTvFocusCache = invalidateTvFocusCache;
+
 function getVisibleFocusables() {
   var root = getFocusableRoot();
+  var now = Date.now();
+  if (tvFocusCacheList && tvFocusCacheRoot === root && now - tvFocusCacheTs < 65) {
+    return tvFocusCacheList;
+  }
   var all = root.querySelectorAll('button, input, a[href], [tabindex="0"]');
   var out = [];
   for (var i = 0; i < all.length; i++) {
     var el = all[i];
-    if (el.disabled || el.offsetWidth <= 0 || el.offsetHeight <= 0) continue;
+    if (el.disabled) continue;
     var rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
     out.push({ el: el, rect: rect });
   }
+  tvFocusCacheRoot = root;
+  tvFocusCacheTs = now;
+  tvFocusCacheList = out;
   return out;
 }
 
 function ensureFocusVisibleInContainer(el) {
   if (!el) return;
   try {
+    var eRect = el.getBoundingClientRect();
     var parent = el.parentNode;
+    var didScroll = false;
     while (parent && parent !== document.body) {
-      if (parent.className && (parent.className.indexOf('tv-rail') !== -1 || parent.className.indexOf('mg-channel-list') !== -1)) {
+      var cls = typeof parent.className === 'string' ? parent.className : '';
+      if (cls && cls.indexOf('tv-rail') !== -1) {
         var pRect = parent.getBoundingClientRect();
-        var eRect = el.getBoundingClientRect();
-        if (parent.className.indexOf('tv-rail') !== -1) {
-          if (eRect.right > pRect.right - 28 || eRect.left < pRect.left + 28) {
-            parent.scrollLeft += (eRect.left + eRect.width / 2) - (pRect.left + pRect.width / 2);
-          }
+        if (eRect.right > pRect.right - 28 || eRect.left < pRect.left + 28) {
+          parent.scrollLeft += (eRect.left + eRect.width / 2) - (pRect.left + pRect.width / 2);
+          didScroll = true;
         }
+        break;
       }
       parent = parent.parentNode;
     }
     if (hubScrollBody && hubDynamicContent && hubDynamicContent.contains(el)) {
       var sRect = hubScrollBody.getBoundingClientRect();
-      var elRect = el.getBoundingClientRect();
-      if (elRect.bottom > sRect.bottom - 28) {
-        hubScrollBody.scrollTop += (elRect.bottom - sRect.bottom) + 44;
-      } else if (elRect.top < sRect.top + 20) {
-        hubScrollBody.scrollTop -= (sRect.top - elRect.top) + 36;
+      if (eRect.bottom > sRect.bottom - 28) {
+        hubScrollBody.scrollTop += (eRect.bottom - sRect.bottom) + 44;
+        didScroll = true;
+      } else if (eRect.top < sRect.top + 20) {
+        hubScrollBody.scrollTop -= (sRect.top - eRect.top) + 36;
+        didScroll = true;
       }
     } else if (el.scrollIntoView) {
       el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      didScroll = true;
     }
+    if (didScroll) invalidateTvFocusCache();
   } catch (e) {}
 }
 

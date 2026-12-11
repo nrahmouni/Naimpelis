@@ -1223,13 +1223,22 @@ export const CRAZY_CHALLENGES: readonly CrazyChallenge[] = [
   },
 ] as const;
 
+const questionsIndexCache = new Map<string, CurriculumQuestion[]>();
+const decisionsByTierCache = new Map<AgeTier, DecisionCorridorQuestion[]>();
+const crazyByTierCache = new Map<AgeTier, CrazyChallenge[]>();
+
 export function getQuestionsForTier(
   tier: AgeTier,
   subject?: SubjectId | 'mixed'
 ): CurriculumQuestion[] {
-  return CURRICULUM_QUESTIONS.filter(
+  const key = `${tier}:${subject || 'mixed'}`;
+  const cached = questionsIndexCache.get(key);
+  if (cached) return cached;
+  const filtered = CURRICULUM_QUESTIONS.filter(
     (q) => q.tier === tier && (!subject || subject === 'mixed' || q.subject === subject)
   );
+  questionsIndexCache.set(key, filtered);
+  return filtered;
 }
 
 export function pickQuestionForTier(
@@ -1248,7 +1257,11 @@ export function pickDecisionForTier(
   tier: AgeTier,
   seed: number
 ): DecisionCorridorQuestion {
-  const pool = DECISION_CORRIDORS.filter((d) => d.tier === tier);
+  let pool = decisionsByTierCache.get(tier);
+  if (!pool) {
+    pool = DECISION_CORRIDORS.filter((d) => d.tier === tier);
+    decisionsByTierCache.set(tier, pool);
+  }
   return pool[Math.abs(seed) % pool.length] ?? DECISION_CORRIDORS[0];
 }
 
@@ -1256,7 +1269,11 @@ export function pickCrazyChallengeForTier(
   tier: AgeTier,
   usedIds: Set<string>
 ): CrazyChallenge {
-  const pool = CRAZY_CHALLENGES.filter((c) => c.tier === tier);
+  let pool = crazyByTierCache.get(tier);
+  if (!pool) {
+    pool = CRAZY_CHALLENGES.filter((c) => c.tier === tier);
+    crazyByTierCache.set(tier, pool);
+  }
   const unused = pool.filter((c) => !usedIds.has(c.id));
   const candidates = unused.length > 0 ? unused : pool;
   return candidates[Math.floor(Math.random() * candidates.length)] ?? CRAZY_CHALLENGES[0];
