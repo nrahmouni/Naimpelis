@@ -111,7 +111,19 @@ export interface AppEnvironmentConfig {
 }
 
 const isProdEnv = process.env.NODE_ENV === 'production';
-const parsedEnvPort = Number(process.env.PORT);
+function parsePortFromArgvOrEnv(): number {
+  const portArgIdx = process.argv.indexOf('--port');
+  if (portArgIdx !== -1 && process.argv[portArgIdx + 1]) {
+    const p = Number(process.argv[portArgIdx + 1]);
+    if (Number.isFinite(p) && p > 0) return p;
+  }
+  if (!isProdEnv) {
+    return 3000;
+  }
+  const parsedEnvPort = Number(process.env.PORT);
+  return Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3000;
+}
+const resolvedPort = parsePortFromArgvOrEnv();
 const parsedOllamaTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
 const rawProxyScope = String(process.env.RIFFAN_SPAIN_PROXY_SCOPE || 'auto_spanish')
   .trim()
@@ -168,7 +180,7 @@ function parseOllamaKeepAlive(raw: string | undefined): number | string {
 const resolvedOllamaKeepAlive = parseOllamaKeepAlive(process.env.OLLAMA_KEEP_ALIVE);
 
 export const ENV: AppEnvironmentConfig = {
-  port: Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3000,
+  port: resolvedPort,
   nodeEnv:
     isProdEnv
       ? 'production'
