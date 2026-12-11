@@ -30,7 +30,8 @@ export function registerSystemMiscRoutes(app: express.Express, deps: SystemMiscR
 
   // Serve ES5 UMD Hls.js locally for Samsung Tizen / LG webOS Smart TVs
   app.get('/vendor/hls.min.js', (_req, res) => {
-    const hlsPath = path.resolve(rootDir, 'node_modules', 'hls.js', 'dist', 'hls.min.js');
+    const bundledPath = path.resolve(rootDir, 'public/vendor/hls.min.js');
+    const hlsPath = fs.existsSync(bundledPath) ? bundledPath : path.resolve(rootDir, 'node_modules/hls.js/dist/hls.min.js');
     if (fs.existsSync(hlsPath)) {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
       applyPublicCacheHeaders(res, 86400, 86400);

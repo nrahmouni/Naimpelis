@@ -179,6 +179,19 @@ export function registerOperationalRoutes(
     });
   });
 
+  app.get('/api/ready', (_req, res) => {
+    const storage = getTelemetryStorageStatus();
+    const unavailable = [
+      ...(storage.postgresConfigured && !storage.postgresReady ? ['postgres'] : []),
+      ...(storage.redisConfigured && !storage.redisReady ? ['redis'] : []),
+    ];
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(unavailable.length ? 503 : 200).json({
+      ready: unavailable.length === 0,
+      unavailable,
+    });
+  });
+
   app.get('/api/channels/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({

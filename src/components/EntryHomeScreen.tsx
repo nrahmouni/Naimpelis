@@ -164,40 +164,13 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     onSelectWorld('cine');
   };
 
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const showHeroSkeleton =
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
   return (
     <div className="w-full bg-[#000000] overflow-x-clip">
       <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 pb-12 space-y-8">
-        {/* 1. HERO SPOTLIGHT */}
-        {showHeroSkeleton ? (
-          <div
-            aria-hidden="true"
-            className="w-full min-h-[260px] sm:min-h-[340px] rounded-[var(--radius-lg)] bg-[#0D0D12] border border-white/[0.08] animate-pulse"
-          />
-        ) : (
-          <HomeHeroSpotlight
-            lang={lang}
-            movies={movies}
-            series={series}
-            liveMatches={liveMatches}
-            nowMs={nowMs}
-            onPlayMovie={(m) => onOpenMovieDetails(m)}
-            onOpenSeries={(s) => onOpenSeriesPage(s)}
-            onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
-            onOpenSpecialMatch={() => handleWorldNavigate('especial')}
-          />
-        )}
-
-        <BarcaMadridDirectBanner
-          lang={lang}
-          matches={directBarcaMadridMatches}
-          nowMs={nowMs}
-          loadingItemId={loadingItemId}
-          onPlayMatch={onPlayMatch}
-        />
-
         {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
         {watchHistory.length > 0 && (
           <section className="space-y-3">
@@ -289,6 +262,34 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
           </section>
         )}
+
+        {/* 1. HERO SPOTLIGHT */}
+        {showHeroSkeleton ? (
+          <button type="button" onClick={(event) => handleWorldNavigate('tv', event)}
+            className="min-h-12 rounded-xl bg-violet-600 px-5 font-semibold text-white tv-focus-ring">
+            {pickLang(lang, { es: 'Ver en directo', ca: 'Veure en directe', en: 'Watch live', zh: '观看直播' })}
+          </button>
+        ) : (
+          <HomeHeroSpotlight
+            lang={lang}
+            movies={movies}
+            series={series}
+            liveMatches={liveMatches}
+            nowMs={nowMs}
+            onPlayMovie={(m) => onOpenMovieDetails(m)}
+            onOpenSeries={(s) => onOpenSeriesPage(s)}
+            onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
+            onOpenSpecialMatch={() => handleWorldNavigate('especial')}
+          />
+        )}
+
+        <BarcaMadridDirectBanner
+          lang={lang}
+          matches={directBarcaMadridMatches}
+          nowMs={nowMs}
+          loadingItemId={loadingItemId}
+          onPlayMatch={onPlayMatch}
+        />
 
         {/* 3. EN DIRECTO: TV & FÚTBOL */}
         {(recommendedTdtChannels.length > 0 || featuredFootballMatches.length > 0) && (
@@ -498,7 +499,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     key={`home-mov-${mov.id}`}
                     item={mov}
                     forcedKind="movie"
-                    priority={idx < 7}
+                    priority={idx === 0}
                     onSelect={onOpenMovieDetails}
                     className="scroll-snap-item w-[128px] sm:w-[152px] shrink-0"
                   />
@@ -511,7 +512,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     key={`home-ser-${ser.id}`}
                     item={ser}
                     forcedKind="tv"
-                    priority={idx < 7}
+                    priority={idx === 0}
                     onSelect={onOpenSeriesPage}
                     className="scroll-snap-item w-[128px] sm:w-[152px] shrink-0"
                   />
@@ -522,17 +523,24 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         )}
 
         {/* 5. SERVIDORES PRECARGADOS + ACCESOS RÁPIDOS */}
-        <ServersPortalHub
-          lang={lang}
-          onPreloadServer={() => onPreloadWorld?.('server')}
-          onSelectServer={(serverId, originRect) => {
-            if (onOpenServerPortal) {
-              onOpenServerPortal(serverId, originRect);
-            } else {
-              onSelectWorld('server', originRect);
-            }
-          }}
-        />
+        <details onToggle={(event) => setSourcesOpen(event.currentTarget.open)}>
+          <summary className="cursor-pointer rounded-xl py-3 font-semibold text-zinc-200 tv-focus-ring">
+            {pickLang(lang, { es: 'Estado de las fuentes', ca: 'Estat de les fonts', en: 'Source status', zh: '来源状态' })}
+          </summary>
+          {sourcesOpen && (
+            <ServersPortalHub
+              lang={lang}
+              onPreloadServer={() => onPreloadWorld?.('server')}
+              onSelectServer={(serverId, originRect) => {
+                if (onOpenServerPortal) {
+                  onOpenServerPortal(serverId, originRect);
+                } else {
+                  onSelectWorld('server', originRect);
+                }
+              }}
+            />
+          )}
+        </details>
 
         <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">

@@ -518,7 +518,7 @@ function startTvRacingGame(scr) {
     try {
       var sEl = document.createElement('script');
       var isFileProto = window.location && window.location.protocol === 'file:';
-      sEl.src = (isFileProto ? './vendor/riffan-racing-3d.iife.js' : '/vendor/riffan-racing-3d.iife.js') + '?_upd=' + Date.now();
+      sEl.src = (isFileProto ? './vendor/riffan-racing-3d.iife.js' : '/vendor/riffan-racing-3d.iife.js') + '?v=' + encodeURIComponent(currentTvBuildSig || '20261124d');
       sEl.async = true;
       sEl.onload = sEl.onerror = function () {
         if (mountedOnce || TV_GAME_ACTIVE !== 'racing3d') return;

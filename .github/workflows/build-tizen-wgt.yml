@@ -40,11 +40,8 @@ jobs:
 
       - name: Install dependencies & build relative SPA bundle
         run: |
-          if [ -f package-lock.json ]; then
-            npm ci --legacy-peer-deps --no-audit --no-fund || npm install --legacy-peer-deps --no-audit --no-fund
-          else
-            npm install --legacy-peer-deps --no-audit --no-fund
-          fi
+          npm ci --no-audit --no-fund
+          cp node_modules/hls.js/dist/hls.min.js public/vendor/hls.min.js
           npx vite build --base=./
 
       - name: Prepare Tizen staging folder (.wgt payload)
