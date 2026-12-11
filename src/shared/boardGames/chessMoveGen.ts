@@ -6,7 +6,7 @@ import {
   type BoardGameState,
   type BoardLegalMove,
   type BoardSide,
-} from './types';
+} from './types.ts';
 
 export function isSquareAttacked(
   board: Array<Array<string | null>>,

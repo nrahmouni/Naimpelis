@@ -15,7 +15,7 @@ import {
   evaluateExact5,
   formatPokerRank,
   redactPokerStateForUser,
-} from './pokerHandEvaluator';
+} from './pokerHandEvaluator.ts';
 
 export type {
   PokerActionKind,

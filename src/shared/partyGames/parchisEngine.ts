@@ -8,7 +8,7 @@ import {
   type PartySeatPlayer,
   buildFourSeats,
   preserveSeatsForRematch,
-} from './typesAndSeats';
+} from './typesAndSeats.ts';
 
 export const PARCHIS_START_OFFSETS: Record<PartyColor, number> = {
   yellow: 4,

@@ -41,13 +41,22 @@ const DVB_FRESHNESS_WINDOW_MS = 40_000;
 class DvbByteBoundedSegmentCache {
   private readonly store = new Map<string, InternalDvbSegmentRecord>();
   private totalBytes = 0;
+  private readonly maxEntries: number;
+  private readonly maxBytes: number;
+  private readonly maxSegmentBytes: number;
+  private readonly ttlMs: number;
 
   constructor(
-    private readonly maxEntries: number,
-    private readonly maxBytes: number,
-    private readonly maxSegmentBytes: number,
-    private readonly ttlMs: number
-  ) {}
+    maxEntries: number,
+    maxBytes: number,
+    maxSegmentBytes: number,
+    ttlMs: number
+  ) {
+    this.maxEntries = maxEntries;
+    this.maxBytes = maxBytes;
+    this.maxSegmentBytes = maxSegmentBytes;
+    this.ttlMs = ttlMs;
+  }
 
   private removeKey(key: string): boolean {
     const existing = this.store.get(key);

@@ -4,9 +4,9 @@ import {
   normalizeWebOsAppId,
   normalizeWebOsVersion,
   type WebOsTargetTier,
-} from './webosConfigGenerator';
-import { encodeUtf8, packWebOsIpkBinary } from './debianIpkPacker';
-import { createCanvasTizenIconPng, hasPngSignature } from './tizenWgtBuilder';
+} from './webosConfigGenerator.ts';
+import { encodeUtf8, packWebOsIpkBinary } from './debianIpkPacker.ts';
+import { createCanvasTizenIconPng, hasPngSignature } from './tizenWgtBuilder.ts';
 
 export type WebOsPackageMode = 'universal_launcher' | 'modern_bundle';
 

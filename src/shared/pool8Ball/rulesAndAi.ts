@@ -21,8 +21,8 @@ import {
   type PoolShotCommand,
   type PoolSimEvent,
   type PoolSimRuntime,
-} from './types';
-import { simulatePoolShot } from './physics';
+} from './types.ts';
+import { simulatePoolShot } from './physics.ts';
 
 export interface PoolHumanIdentity {
   id: string;

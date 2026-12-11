@@ -14,7 +14,7 @@ import {
   type PinturilloGuessEntry,
   type PinturilloPlayerSeat,
   type PinturilloStroke,
-} from './typesAndWords';
+} from './typesAndWords.ts';
 
 export interface PinturilloHumanIdentity {
   id: string;

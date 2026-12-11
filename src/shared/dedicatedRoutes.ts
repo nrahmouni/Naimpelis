@@ -16,6 +16,29 @@ export const PUBLIC_PRODUCTION_DOMAIN = PUBLIC_PRODUCTION_ORIGIN
   ? PUBLIC_PRODUCTION_ORIGIN.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
   : 'riffantv.duckdns.org';
 
+export function resolveConfiguredPublicOrigin(): string {
+  return PUBLIC_PRODUCTION_ORIGIN;
+}
+
+export function parseTimestampParam(search?: string | null): number | null {
+  if (!search) return null;
+  const raw = String(search).replace(/^\?/, '');
+  const params = new URLSearchParams(raw);
+  const token = (params.get('t') || params.get('start') || '').trim().toLowerCase();
+  if (!token) return null;
+  if (/^\d+(?:\.\d+)?$/.test(token)) {
+    const secs = Math.floor(Number(token));
+    return Number.isFinite(secs) && secs > 0 ? secs : null;
+  }
+  const match = token.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  if (!match) return null;
+  const hours = Number(match[1] || 0);
+  const mins = Number(match[2] || 0);
+  const secs = Number(match[3] || 0);
+  const total = hours * 3600 + mins * 60 + secs;
+  return Number.isFinite(total) && total > 0 ? total : null;
+}
+
 export function slugify(text: string): string {
   return String(text || '')
     .normalize('NFD')

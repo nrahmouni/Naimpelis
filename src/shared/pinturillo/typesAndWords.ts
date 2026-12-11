@@ -2,6 +2,19 @@ export const PINTURILLO_MAX_PLAYERS = 6;
 export const PINTURILLO_CHOOSE_MS = 12_000;
 export const PINTURILLO_ROUND_MS = 60_000;
 export const PINTURILLO_ROUND_END_MS = 4_500;
+export const PINTURILLO_SWATCHES: readonly string[] = [
+  '#111827',
+  '#EF4444',
+  '#F59E0B',
+  '#10B981',
+  '#3B82F6',
+  '#8B5CF6',
+  '#EC4899',
+  '#92400E',
+  '#FFFFFF',
+];
+
+export type PinturilloPlayer = PinturilloPlayerSeat;
 
 export interface PinturilloWord {
   id: string;

@@ -1,3 +1,3 @@
-export * from './pinturillo/typesAndWords';
-export * from './pinturillo/botSketches';
-export * from './pinturillo/engine';
+export * from './pinturillo/typesAndWords.ts';
+export * from './pinturillo/botSketches.ts';
+export * from './pinturillo/engine.ts';

@@ -8,3 +8,5 @@ export function isAllowedAdminEmail(email: string | null | undefined): boolean {
   if (!normalized) return false;
   return DEFAULT_ADMIN_EMAILS.includes(normalized);
 }
+
+export const isDefaultAdminEmail = isAllowedAdminEmail;

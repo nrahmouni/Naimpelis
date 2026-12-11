@@ -1,4 +1,4 @@
-import { generateTizenConfigXml, normalizeTizenPackageId } from './tizenConfigGenerator';
+import { generateTizenConfigXml, normalizeTizenPackageId } from './tizenConfigGenerator.ts';
 
 const PNG_MAGIC = [137, 80, 78, 71, 13, 10, 26, 10];
 const MINIMAL_FALLBACK_PNG_B64 =

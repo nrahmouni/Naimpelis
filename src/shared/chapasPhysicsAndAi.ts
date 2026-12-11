@@ -16,7 +16,7 @@ import {
   type ChapasGameState,
   type ChapasShotInput,
   type ChapasTeam,
-} from './futbolChapas';
+} from './futbolChapas.ts';
 
 export interface ChapasPhysicsStepResult {
   anyMoving: boolean;

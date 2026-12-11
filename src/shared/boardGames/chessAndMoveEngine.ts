@@ -10,7 +10,7 @@ import {
   type BoardGameState,
   type BoardLegalMove,
   type BoardSide,
-} from './types';
+} from './types.ts';
 import {
   checkConnect4Win,
   findConnect4WinningLine,
@@ -19,12 +19,12 @@ import {
   getCheckersSimpleMovesFrom,
   getConnect4DropRow,
   maxCheckersCaptureChain,
-} from './checkersAndConnect4';
+} from './checkersAndConnect4.ts';
 import {
   getPseudoChessMoves,
   isChessKingInCheck,
   simulateChessBoardMove,
-} from './chessMoveGen';
+} from './chessMoveGen.ts';
 
 export function getLegalMovesForSquare(
   state: BoardGameState,

@@ -23,7 +23,7 @@ import {
   type PoolShotCommand,
   type PoolSimEvent,
   type PoolSimRuntime,
-} from './types';
+} from './types.ts';
 
 function solveCircleCircleToi(
   dx: number,

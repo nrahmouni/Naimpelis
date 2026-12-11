@@ -1,3 +1,3 @@
-export * from './partyGames/typesAndSeats';
-export * from './partyGames/parchisEngine';
-export * from './partyGames/unoEngine';
+export * from './partyGames/typesAndSeats.ts';
+export * from './partyGames/parchisEngine.ts';
+export * from './partyGames/unoEngine.ts';

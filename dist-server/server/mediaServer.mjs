@@ -48,6 +48,18 @@ function deriveHostFromUrl(rawUrl) {
     return "";
   }
 }
+function parsePortFromArgvOrEnv() {
+  const portArgIdx = process.argv.indexOf("--port");
+  if (portArgIdx !== -1 && process.argv[portArgIdx + 1]) {
+    const p = Number(process.argv[portArgIdx + 1]);
+    if (Number.isFinite(p) && p > 0) return p;
+  }
+  if (!isProdEnv) {
+    return 3e3;
+  }
+  const parsedEnvPort = Number(process.env.PORT);
+  return Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3e3;
+}
 function parseOllamaKeepAlive(raw) {
   const clean = String(raw ?? "").trim();
   if (!clean) return -1;
@@ -56,14 +68,14 @@ function parseOllamaKeepAlive(raw) {
   }
   return clean;
 }
-var __filename, __dirname, ROOT_DIR, isProdEnv, parsedEnvPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
+var __filename, __dirname, ROOT_DIR, isProdEnv, resolvedPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
 var init_env = __esm({
   "server/config/env.ts"() {
     __filename = fileURLToPath(import.meta.url);
     __dirname = path.dirname(__filename);
     ROOT_DIR = resolveWorkspaceRootDir();
     isProdEnv = process.env.NODE_ENV === "production";
-    parsedEnvPort = Number(process.env.PORT);
+    resolvedPort = parsePortFromArgvOrEnv();
     parsedOllamaTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
     rawProxyScope = String(process.env.RIFFAN_SPAIN_PROXY_SCOPE || "auto_spanish").trim().toLowerCase();
     resolvedProxyScope = rawProxyScope === "all_streaming" || rawProxyScope === "off" ? rawProxyScope : "auto_spanish";
@@ -88,7 +100,7 @@ var init_env = __esm({
     resolvedOllamaTimeoutMs = Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1e3 ? Math.min(6e4, Math.round(parsedOllamaTimeout)) : 22e3;
     resolvedOllamaKeepAlive = parseOllamaKeepAlive(process.env.OLLAMA_KEEP_ALIVE);
     ENV = {
-      port: Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3e3,
+      port: resolvedPort,
       nodeEnv: isProdEnv ? "production" : process.env.NODE_ENV === "test" ? "test" : "development",
       isProd: isProdEnv,
       dataDir: resolvedDataDir,
@@ -5552,18 +5564,18 @@ var init_dvbSegmentRemuxer = __esm({
     ESTIMATED_INFLIGHT_DVB_BYTES = 1536 * 1024;
     DVB_FRESHNESS_WINDOW_MS = 4e4;
     DvbByteBoundedSegmentCache = class {
+      store = /* @__PURE__ */ new Map();
+      totalBytes = 0;
+      maxEntries;
+      maxBytes;
+      maxSegmentBytes;
+      ttlMs;
       constructor(maxEntries, maxBytes, maxSegmentBytes, ttlMs) {
         this.maxEntries = maxEntries;
         this.maxBytes = maxBytes;
         this.maxSegmentBytes = maxSegmentBytes;
         this.ttlMs = ttlMs;
       }
-      maxEntries;
-      maxBytes;
-      maxSegmentBytes;
-      ttlMs;
-      store = /* @__PURE__ */ new Map();
-      totalBytes = 0;
       removeKey(key) {
         const existing = this.store.get(key);
         if (!existing) return false;

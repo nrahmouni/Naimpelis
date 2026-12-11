@@ -1,4 +1,4 @@
-import { HS_MATCH_DURATION_SEC, type HeadSoccerSkinId } from './headSoccerConstants';
+import { HS_MATCH_DURATION_SEC, type HeadSoccerSkinId } from './headSoccerConstants.ts';
 
 export interface HeadSoccerPlayerSeat {
   seatIndex: 0 | 1;

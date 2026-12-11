@@ -7,10 +7,10 @@ import {
   HS_HEAD_RADIUS,
   HS_MATCH_DURATION_SEC,
   HS_POST_RADIUS,
-} from './headSoccerConstants';
+} from './headSoccerConstants.ts';
 
-export * from './headSoccerConstants';
-export * from './headSoccerOnline';
+export * from './headSoccerConstants.ts';
+export * from './headSoccerOnline.ts';
 
 export interface HeadSoccerInput {
   left: boolean;
@@ -416,3 +416,5 @@ export function computeHeadSoccerAiInput(
     superKick,
   };
 }
+
+export const chooseHeadSoccerAiInput = computeHeadSoccerAiInput;

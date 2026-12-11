@@ -1,4 +1,4 @@
-import { chooseChapasAiShot, stepChapasPhysicsFrame } from './chapasPhysicsAndAi';
+import { chooseChapasAiShot, stepChapasPhysicsFrame } from './chapasPhysicsAndAi.ts';
 
 export { chooseChapasAiShot, stepChapasPhysicsFrame };
 
@@ -133,6 +133,15 @@ export const CHAPAS_TEAM_PRESETS: ChapasTeamPreset[] = [
 
 export function isChapasFlippedForTeam(team?: ChapasTeam | null): boolean {
   return team === 'A';
+}
+
+export function orientChapasArenaPoint(
+  x: number,
+  y: number,
+  flipped: boolean
+): { x: number; y: number } {
+  if (!flipped) return { x, y };
+  return { x: CHAPAS_ARENA_W - x, y: CHAPAS_ARENA_H - y };
 }
 
 function clamp(v: number, min: number, max: number): number {

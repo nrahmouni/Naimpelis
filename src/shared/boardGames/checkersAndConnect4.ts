@@ -5,7 +5,7 @@ import {
   type BoardCoord,
   type BoardLegalMove,
   type BoardSide,
-} from './types';
+} from './types.ts';
 
 export function getCheckersJumpsFrom(
   board: Array<Array<string | null>>,

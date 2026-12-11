@@ -10,7 +10,7 @@ import {
   type UnoGameState,
   buildFourSeats,
   preserveSeatsForRematch,
-} from './typesAndSeats';
+} from './typesAndSeats.ts';
 
 export const UNO_TARGET_SCORE = 500;
 
