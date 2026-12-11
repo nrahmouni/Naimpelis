@@ -21,11 +21,19 @@ export function getPermanent247SportsMatches() {
       is247Channel: true,
       channels: [
         {
-          id: 'ch-mlaliga-sharkpro',
-          label: 'M+ LaLiga FHD · Shark Pro (Belix)',
+          id: 'ch-laliga-24tv',
+          label: 'DAZN LaLiga HD · 24TV',
           lang: 'ES',
           quality: '1080p',
-          sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
+          sourceUrl: '/api/providers/live/24tv/182838.m3u8',
+          resolverType: 'tdt_hls',
+        },
+        {
+          id: 'ch-mlaliga-24tv',
+          label: 'M+ LaLiga FHD · 24TV',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: '/api/providers/live/24tv/182848.m3u8',
           resolverType: 'tdt_hls',
         },
         {
@@ -37,19 +45,19 @@ export function getPermanent247SportsMatches() {
           resolverType: 'tdt_hls',
         },
         {
-          id: 'ch-laliga-octopus',
-          label: 'DAZN LaLiga FHD · Octopus TV',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
           id: 'ch-laliga-vod4k',
           label: 'DAZN LaLiga FHD · VOD 4K',
           lang: 'ES',
           quality: '1080p',
           sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+          resolverType: 'tdt_hls',
+        },
+        {
+          id: 'ch-mlaliga-sharkpro',
+          label: 'M+ LaLiga FHD · Shark Pro (Belix)',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
           resolverType: 'tdt_hls',
         },
         {
@@ -115,19 +123,27 @@ export function getPermanent247SportsMatches() {
       is247Channel: true,
       channels: [
         {
-          id: 'ch-ucl-sharkpro-mucl',
-          label: 'M+ Liga de Campeones FHD · Shark Pro (Belix)',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
           id: 'ch-ucl-vod4k',
           label: 'M+ Liga de Campeones HD · VOD 4K',
           lang: 'ES',
           quality: '1080p',
           sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
+          resolverType: 'tdt_hls',
+        },
+        {
+          id: 'ch-ucl-24tv',
+          label: 'M+ Liga de Campeones HD · 24TV',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: '/api/providers/live/24tv/182817.m3u8',
+          resolverType: 'tdt_hls',
+        },
+        {
+          id: 'ch-ucl-sharkpro-mucl',
+          label: 'M+ Liga de Campeones FHD · Shark Pro (Belix)',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
           resolverType: 'tdt_hls',
         },
         {
@@ -144,14 +160,6 @@ export function getPermanent247SportsMatches() {
           lang: 'ES',
           quality: '1080p',
           sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
-          id: 'ch-ucl-sharkpro',
-          label: 'DAZN 1 Champions FHD · Shark Pro (Belix)',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
           resolverType: 'tdt_hls',
         },
         {

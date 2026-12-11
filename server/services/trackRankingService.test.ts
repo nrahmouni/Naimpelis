@@ -87,4 +87,75 @@ describe('trackRankingService Movidy & HLS priority', () => {
     assert.equal(orderedTracks[0].id, 'provider-mp4');
     assert.equal(orderedTracks[1].id, 'provider-mkv');
   });
+
+  it('strictly prioritizes SeriesMetro, Movidy, Gnula, and Bingetrix ahead of clicked/warm Xtream providers', () => {
+    const candidates: TrackRecord[] = [
+      {
+        id: 'provider-clicked-es',
+        label: 'Servidor Directo · Castellano',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/series-stream/belix/999.mp4',
+        resolvedStreamUrl: '/api/providers/series-stream/belix/999.mp4',
+        resolverType: 'direct_mp4',
+      },
+      {
+        id: 'provider-belix-mkv',
+        label: 'Belix TV · HD · MKV · 1x07',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/series-stream/belix/1000.mkv',
+        resolvedStreamUrl: '/api/providers/series-stream/belix/1000.mkv',
+        resolverType: 'direct_mp4',
+      },
+      {
+        id: 'bingetrix-hls-1',
+        label: 'Bingetrix · Castellano 1080p',
+        lang: 'ES',
+        quality: '1080p HLS',
+        sourceUrl: 'https://bingetrix.sc/watch/tv/1/1/7',
+        resolvedStreamUrl: '/api/hls-proxy?url=https%3A%2F%2Fcdn.example%2Fb.m3u8',
+        resolverType: 'direct_hls',
+      },
+      {
+        id: 'gnula-1',
+        label: 'GnulaHD · Castellano · 1080p',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: 'https://gnula.example/embed/1',
+        resolvedStreamUrl: '/api/hls-proxy?url=https%3A%2F%2Fcdn.example%2Fg.m3u8',
+        resolverType: 'direct_hls',
+      },
+      {
+        id: 'movidy-1',
+        label: 'Movidy · Castellano · 1080p',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: 'https://movidy.work/ver/nocturno',
+        resolverType: 'movidy_embed',
+      },
+      {
+        id: 'seriesmetro-1',
+        label: 'SeriesMetro · Castellano · Fastream',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: 'https://fastream.example/e/1',
+        resolverType: 'vidhide_hls',
+      },
+    ];
+
+    const { orderedTracks } = rankCandidateTracks({
+      allDiscovered: candidates,
+      preferLang: 'ES',
+      isVestLink: false,
+      hasExplicitMovidyUrl: false,
+      hasExplicitGnulaUrl: false,
+      healthMap: {},
+    });
+
+    const ids = orderedTracks.map((t) => t.id);
+    assert.deepEqual(ids.slice(0, 4), ['movidy-1', 'seriesmetro-1', 'gnula-1', 'bingetrix-hls-1']);
+    assert.equal(ids[4], 'provider-clicked-es');
+    assert.equal(ids[5], 'provider-belix-mkv');
+  });
 });

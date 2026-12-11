@@ -251,6 +251,7 @@ export async function handleCatalogMediaExtract(
   let movidySettled = false;
   let gnulaSettled = false;
   let spanishSeriesSettled = effectiveMediaType !== 'tv' || preferLang === 'EN';
+  let bingetrixSettled = !resolvedTmdbId;
   let fastDirectReadyResolve: (() => void) | null = null;
   let fastDirectReadyFired = false;
   const fastDirectReadyPromise = new Promise<void>((resolve) => {
@@ -258,19 +259,24 @@ export async function handleCatalogMediaExtract(
   });
   const signalFastDirectEsIfReady = (
     tracks: TrackRecord[],
-    sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'clipbox' | 'other' = 'other'
+    sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'bingetrix' | 'clipbox' | 'other' = 'other'
   ) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
-    // Never let Xtream RAM cache or ClipBox preempt Movidy, GnulaHD, or SeriesMetro before they settle
-    if (sourceKind !== 'spanish_series' && sourceKind !== 'gnula' && sourceKind !== 'movidy') {
-      if (!movidySettled || !gnulaSettled || !spanishSeriesSettled) {
+    // Never let Xtream RAM cache or ClipBox preempt Movidy, GnulaHD, SeriesMetro, or Bingetrix before they settle
+    if (
+      sourceKind !== 'spanish_series' &&
+      sourceKind !== 'gnula' &&
+      sourceKind !== 'movidy' &&
+      sourceKind !== 'bingetrix'
+    ) {
+      if (!movidySettled || !gnulaSettled || !spanishSeriesSettled || !bingetrixSettled) {
         return;
       }
     }
     if (sourceKind === 'clipbox' && (preferLang === 'ES' || preferLang === 'LAT')) {
       return;
     }
-    const coreHlsSourcesReady = movidySettled && gnulaSettled && spanishSeriesSettled;
+    const coreHlsSourcesReady = movidySettled && gnulaSettled && spanishSeriesSettled && bingetrixSettled;
     for (const t of tracks) {
       const isMovidyTrack = sourceKind === 'movidy' && t.resolverType === 'movidy_embed';
       const isSeriesMetroPreferredTrack =
@@ -281,6 +287,7 @@ export async function handleCatalogMediaExtract(
       const isGnulaHlsTrack =
         t.id.startsWith('gnula-') &&
         (t.resolverType === 'direct_hls' || t.resolverType === 'vidhide_hls');
+      const isBingetrixNative = sourceKind === 'bingetrix' && isVerifiedClipboxNativeTrack(t);
       const isClipboxNative = isVerifiedClipboxNativeTrack(t);
       const rawUrlStr = String(t.resolvedStreamUrl || t.sourceUrl || '').toLowerCase();
       const isRemuxContainer = /\.(?:mkv|avi)(?:$|[?#])/.test(rawUrlStr);
@@ -291,6 +298,7 @@ export async function handleCatalogMediaExtract(
         !isMovidyTrack &&
         !isSeriesMetroPreferredTrack &&
         !isGnulaHlsTrack &&
+        !isBingetrixNative &&
         !isClipboxNative &&
         ((t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
           !t.resolvedStreamUrl ||
@@ -305,7 +313,9 @@ export async function handleCatalogMediaExtract(
         : isGnulaHlsTrack
         ? 390
         : isMovidyTrack
-        ? 380
+        ? 385
+        : isBingetrixNative
+        ? 370
         : /4K|2160|UHD/.test(qRaw)
         ? 400
         : /1080|FHD/.test(qRaw)
@@ -314,13 +324,9 @@ export async function handleCatalogMediaExtract(
         ? 200
         : 160;
       const isPreferredLang = langUp === preferLang || (preferLang === 'ES' && langUp === 'ES');
-      const isVerifiedDirectHlsWinner =
-        (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
-        Boolean(t.resolvedStreamUrl) &&
-        !FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || ''));
       if (isPreferredLang && qScore >= 300) {
         bestFastDirectScore = Math.max(bestFastDirectScore, qScore);
-        if ((coreHlsSourcesReady || isVerifiedDirectHlsWinner) && !fastDirectReadyFired) {
+        if (coreHlsSourcesReady && !fastDirectReadyFired) {
           fastDirectReadyFired = true;
           fastDirectReadyResolve?.();
         }
@@ -348,7 +354,7 @@ export async function handleCatalogMediaExtract(
       season: effectiveSeason,
       episode: effectiveEpisode,
     }),
-    4800,
+    5400,
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
@@ -371,13 +377,13 @@ export async function handleCatalogMediaExtract(
       effectiveEpisode,
       preferLang,
     }),
-    5000,
+    5600,
     [] as TrackRecord[]
   ).then((res) => {
     gnulaTracks = res;
     gnulaSettled = true;
     signalFastDirectEsIfReady(res, 'gnula');
-    if (movidySettled && spanishSeriesSettled && res.length === 0 && providerTracks.length > 0) {
+    if (movidySettled && spanishSeriesSettled && bingetrixSettled && res.length === 0 && providerTracks.length > 0) {
       signalFastDirectEsIfReady(providerTracks, 'other');
     }
   });
@@ -450,7 +456,7 @@ export async function handleCatalogMediaExtract(
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
           }),
-          4800,
+          5400,
           [] as TrackRecord[]
         ).then((res) => {
           spanishSeriesTracks = res;
@@ -459,6 +465,7 @@ export async function handleCatalogMediaExtract(
           if (res.length === 0) {
             if (movidyTracks.length > 0) signalFastDirectEsIfReady(movidyTracks, 'movidy');
             if (gnulaTracks.length > 0) signalFastDirectEsIfReady(gnulaTracks, 'gnula');
+            if (bingetrixTracks.length > 0) signalFastDirectEsIfReady(bingetrixTracks, 'bingetrix');
             if (providerTracks.length > 0) signalFastDirectEsIfReady(providerTracks, 'other');
           }
         })
@@ -588,7 +595,7 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
           }),
-          4200,
+          4800,
           [] as TrackRecord[]
         ).then((res) => {
           bingetrixTracks = (res || [])
@@ -601,9 +608,21 @@ export async function handleCatalogMediaExtract(
                 : `Bingetrix · ${String(tr.label || 'Original 1080p').trim()}`,
               resolverType: 'direct_hls' as const,
             }));
-          signalFastDirectEsIfReady(bingetrixTracks, 'clipbox');
+          bingetrixSettled = true;
+          signalFastDirectEsIfReady(bingetrixTracks, 'bingetrix');
+          if (
+            movidySettled &&
+            gnulaSettled &&
+            spanishSeriesSettled &&
+            bingetrixTracks.length === 0 &&
+            providerTracks.length > 0
+          ) {
+            signalFastDirectEsIfReady(providerTracks, 'other');
+          }
         })
-      : Promise.resolve();
+      : Promise.resolve().then(() => {
+          bingetrixSettled = true;
+        });
 
   const primaryAllPromise = Promise.all([
     movidyP,
@@ -621,14 +640,14 @@ export async function handleCatalogMediaExtract(
   ]);
   primaryAllPromise.catch(() => {});
 
-  const coreSpanishReadyPromise = Promise.all([movidyP, gnulaP, spanishSeriesP, providerP]);
+  const coreSpanishReadyPromise = Promise.all([movidyP, gnulaP, spanishSeriesP, bingetrixP, providerP]);
   coreSpanishReadyPromise.catch(() => {});
 
   // Always let Movidy, GnulaHD, SeriesMetro, Bingetrix & warm providers settle within the extraction budget.
-  // Never cut off Spanish/multi-language sources at 280ms just because a card carried a direct Xtream provider URL
+  // Never cut off Spanish/multi-language sources early just because a card carried a direct Xtream provider URL
   // (many Xtream series are English + Arabic subtitles without Castellano).
   const elapsedBeforeWait = Date.now() - extractStartedAt;
-  const maxWaitForSourcesMs = Math.max(2800, Math.min(5000, 7400 - elapsedBeforeWait));
+  const maxWaitForSourcesMs = Math.max(3600, Math.min(6200, 8600 - elapsedBeforeWait));
   await Promise.race([
     primaryAllPromise,
     fastDirectReadyPromise.then(
@@ -636,10 +655,9 @@ export async function handleCatalogMediaExtract(
     ),
     coreSpanishReadyPromise.then(() =>
       Promise.race([
-        bingetrixP.then(() => new Promise<void>((resolve) => setTimeout(resolve, 120))),
         fastDirectReadyPromise,
         new Promise<void>((resolve) =>
-          setTimeout(resolve, isSpanishNativePreferred ? 300 : 450)
+          setTimeout(resolve, isSpanishNativePreferred ? 260 : 400)
         ),
       ])
     ),
@@ -685,9 +703,9 @@ export async function handleCatalogMediaExtract(
         ...spanishSeriesTracks,
         ...movidyTracks,
         ...gnulaTracks,
+        ...bingetrixTracks,
         ...montepinarTracks,
         ...esTracks,
-        ...bingetrixTracks,
         ...providerTracks,
         ...clickedProviderTracks,
         ...dailymotionTracks,
@@ -700,9 +718,9 @@ export async function handleCatalogMediaExtract(
         ...gnulaTracks,
         ...spanishSeriesTracks,
         ...movidyTracks,
+        ...bingetrixTracks,
         ...montepinarTracks,
         ...esTracks,
-        ...bingetrixTracks,
         ...providerTracks,
         ...clickedProviderTracks,
         ...dailymotionTracks,
@@ -715,9 +733,9 @@ export async function handleCatalogMediaExtract(
         ...spanishSeriesTracks,
         ...movidyTracks,
         ...gnulaTracks,
+        ...bingetrixTracks,
         ...montepinarTracks,
         ...esTracks,
-        ...bingetrixTracks,
         ...providerTracks,
         ...clickedProviderTracks,
         ...dailymotionTracks,
@@ -775,7 +793,7 @@ export async function handleCatalogMediaExtract(
     healthMap: channelHealthMonitor.getAllTrackStatuses(),
   });
 
-  const maxResolveBudgetMs = Math.max(1600, Math.min(3400, 9600 - (Date.now() - extractStartedAt)));
+  const maxResolveBudgetMs = Math.max(2400, Math.min(4200, 10800 - (Date.now() - extractStartedAt)));
   const resolvedSelection = await resolveOrderedCandidateTracks({
     orderedTracks,
     getLangScore,
@@ -801,6 +819,7 @@ export async function handleCatalogMediaExtract(
           gnula: gnulaTracks.length,
           seriesMetro: spanishSeriesTracks.length,
           movidy: movidyTracks.length,
+          bingetrix: bingetrixTracks.length,
           providers: providerTracks.length,
           montepinar: montepinarTracks.length,
           embed69: esTracks.length,

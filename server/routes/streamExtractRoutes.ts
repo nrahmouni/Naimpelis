@@ -95,7 +95,7 @@ export function registerStreamExtractRoute(
       return res.status(400).json({ success: false, error: 'Falta el enlace o título del contenido.' });
     }
 
-    const cacheKey = `v4|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
+    const cacheKey = `v5|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
     const cached = !forceExtract ? extractionCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       return res.json(formatResp(req, cached));

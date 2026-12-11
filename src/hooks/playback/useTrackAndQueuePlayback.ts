@@ -157,12 +157,47 @@ export function createTrackAndQueuePlaybackHandlers(
         nextMode
       );
       if (urlCheck.valid && urlCheck.normalizedUrl) {
-        const chosenTrackUrl =
+        const isAutoFailover = Boolean(selectOpts?.isAutoFailover);
+        const baseTrackUrl =
           videoState.isLive && nextMode === 'hls'
             ? toHttpsSafeLiveStreamUrl(urlCheck.normalizedUrl)
             : urlCheck.normalizedUrl;
+        // When the user manually selects a live provider signal from the dropdown, append manual=1
+        // so the backend tries THAT exact provider/stream directly without silently substituting another provider.
+        const chosenTrackUrl =
+          !isAutoFailover &&
+          videoState.isLive &&
+          /^\/api\/providers\/live\//i.test(baseTrackUrl) &&
+          !/[?&]manual=1(?:&|$)/i.test(baseTrackUrl)
+            ? `${baseTrackUrl}${baseTrackUrl.includes('?') ? '&' : '?'}manual=1`
+            : baseTrackUrl;
+
+        if (!isAutoFailover) {
+          const failureKey = getFailureStreamKey({
+            isLive: videoState.isLive,
+            title: videoState.title,
+            season:
+              typeof videoState.seriesMeta?.season === 'number'
+                ? videoState.seriesMeta.season
+                : undefined,
+            episode:
+              typeof videoState.seriesMeta?.episode === 'number'
+                ? videoState.seriesMeta.episode
+                : undefined,
+            tracks: videoState.tracks,
+            rawSourceUrl: videoState.rawSourceUrl,
+          });
+          const existingFailedMap = failedRuntimeUrlsByStream.get(failureKey);
+          if (existingFailedMap) {
+            existingFailedMap.delete(normalizeFailureTrackUrl(targetTrack.sourceUrl));
+            if (targetTrack.resolvedStreamUrl) {
+              existingFailedMap.delete(normalizeFailureTrackUrl(targetTrack.resolvedStreamUrl));
+            }
+            existingFailedMap.delete(normalizeFailureTrackUrl(chosenTrackUrl));
+          }
+        }
+
         const { reqSeq, signal } = beginMediaExtraction();
-        const isAutoFailover = Boolean(selectOpts?.isAutoFailover);
         const shouldProbeLivePlaylist =
           isAutoFailover &&
           videoState.isLive &&
@@ -230,6 +265,7 @@ export function createTrackAndQueuePlaybackHandlers(
           currentTime: resumeAt,
           isPlaying: true,
           activeTrackIndex: trackIndex,
+          manualTrackSelectedAt: isAutoFailover ? undefined : Date.now(),
           lastUpdated: Date.now(),
           updatedBy: profileName,
         };
@@ -244,6 +280,8 @@ export function createTrackAndQueuePlaybackHandlers(
               ? `Sincronizando en el segundo (${Math.floor(resumeAt / 60)}:${String(
                   Math.floor(resumeAt % 60)
                 ).padStart(2, '0')})...`
+              : !isAutoFailover && videoState.isLive
+              ? 'Probando señal seleccionada directamente...'
               : 'Cargando señal HD...',
         });
         return true;
@@ -336,6 +374,7 @@ export function createTrackAndQueuePlaybackHandlers(
         isPlaying: true,
         tracks: updatedTracks,
         activeTrackIndex: trackIndex,
+        manualTrackSelectedAt: selectOpts?.isAutoFailover ? undefined : Date.now(),
         lastUpdated: Date.now(),
         updatedBy: profileName,
       };
@@ -504,10 +543,15 @@ export function createTrackAndQueuePlaybackHandlers(
       if (nextIdx === -1) break;
 
       const backupTrack = videoState.tracks[nextIdx];
+      const wasManualPick =
+        Boolean(videoState.manualTrackSelectedAt) &&
+        Date.now() - Number(videoState.manualTrackSelectedAt) < 30_000;
       showLanguageNotice({
         type: 'warning',
         title: videoState.isLive
-          ? '⚡ Pista 1080p alternativa activada'
+          ? wasManualPick && currentTrack?.label
+            ? `⚠️ ${currentTrack.label} no respondió`
+            : '⚡ Señal alternativa activada'
           : '⚡ Servidor alternativo activado',
         subtitle: videoState.isLive
           ? `Conmutando a ${backupTrack.label}...`

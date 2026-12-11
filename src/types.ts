@@ -211,6 +211,7 @@ export interface VideoState {
   lastUpdated: number;
   updatedBy?: string;
   playbackRate?: number;
+  manualTrackSelectedAt?: number;
 }
 
 export interface SecondaryStreamState {
@@ -335,6 +336,9 @@ export interface TvSeriesDetails {
     episodes?: TvEpisodeItem[];
   }>;
   episodesBySeason?: Record<number, TvEpisodeItem[]>;
+  movidyUrl?: string;
+  gnulaUrl?: string;
+  vestUrl?: string;
 }
 
 export interface MediaRichDetails {

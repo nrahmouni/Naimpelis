@@ -179,13 +179,16 @@ export function isExplicitPriorityChannelTrack(
     );
   }
   if (channelId === 'mplus-champions') {
-    return /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src);
+    return /\/api\/providers\/live\/(?:vod-4k\/397489|24tv\/182817)(?:\.m3u8)?$/i.test(src);
   }
   if (channelId === 'mplus-laliga') {
-    return /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src);
+    return /\/api\/providers\/live\/(?:24tv\/182848|vod-4k\/397519)(?:\.m3u8)?$/i.test(src);
   }
-  if (channelId === 'dazn-laliga' || channelId === 'dazn-1') {
-    return /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src);
+  if (channelId === 'dazn-laliga') {
+    return /\/api\/providers\/live\/(?:24tv\/182838|vod-4k\/397509)(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === 'dazn-1') {
+    return /\/api\/providers\/live\/(?:vod-4k\/397509|24tv\/182835)(?:\.m3u8)?$/i.test(src);
   }
   return false;
 }
@@ -252,7 +255,23 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
             ? 500
             : channelId === 'tdt-lasexta' && /\/api\/providers\/live\/vod-4k\/397604/i.test(src)
               ? 500
-              : 0;
+              : channelId === 'mplus-champions' && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src)
+                ? 900
+                : channelId === 'mplus-champions' && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src)
+                  ? 500
+                  : channelId === 'dazn-laliga' && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src)
+                    ? 900
+                    : channelId === 'dazn-laliga' && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src)
+                      ? 500
+                      : channelId === 'mplus-laliga' && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src)
+                        ? 900
+                        : channelId === 'mplus-laliga' && /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src)
+                          ? 500
+                          : channelId === 'dazn-1' && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src)
+                            ? 800
+                            : channelId === 'dazn-1' && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src)
+                              ? 500
+                              : 0;
         return 100_000 + channelSpecificTieBreak + upBonus;
       }
       const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
@@ -279,14 +298,14 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         /\/api\/providers\/live\/(?:octopus-tv|vod-4k|shark-pro)\//i.test(src);
       const providerStabilityBonus = isFastPrimary
         ? 260
+        : is24Tv
+        ? 240
         : isSultVo
         ? 120
         : isUltraVip
         ? healthStatus === 'up'
           ? 180
           : -320
-        : is24Tv
-        ? -6_000
         : 0;
       return (
         isEs +

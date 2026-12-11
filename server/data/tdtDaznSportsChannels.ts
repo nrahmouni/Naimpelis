@@ -20,8 +20,16 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Partidos exclusivos de LaLiga EA Sports en directo, previas a pie de campo y El Post',
     channels: [
       {
+        id: 'daznll-24tv',
+        label: 'Señal Principal DAZN LaLiga HD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182838.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'daznll-vod4k',
-        label: 'Señal Principal DAZN LaLiga FHD · VOD 4K',
+        label: 'Señal 2 DAZN LaLiga FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
@@ -29,7 +37,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'daznll-sharkpro',
-        label: 'Señal 2 LaLiga Directo FHD · Shark Pro',
+        label: 'Señal 3 LaLiga Directo FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
@@ -37,7 +45,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'daznll-octopus',
-        label: 'Señal 3 LaLiga Directo FHD · Octopus TV',
+        label: 'Señal 4 LaLiga Directo FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
@@ -65,8 +73,16 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
+        id: 'dazn1-24tv',
+        label: 'Señal 2 DAZN 1 FHD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182835.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'dazn1-sharkpro',
-        label: 'Señal 2 DAZN España FHD · Shark Pro',
+        label: 'Señal 3 DAZN España FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
@@ -74,7 +90,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'dazn1-octopus',
-        label: 'Señal 3 DAZN España FHD · Octopus TV',
+        label: 'Señal 4 DAZN España FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/742788.m3u8',
@@ -94,8 +110,16 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Segundo canal lineal DAZN España: Premier League, Champions, Moto2/Moto3 y ciclismo',
     channels: [
       {
+        id: 'dazn2-24tv',
+        label: 'Señal Principal DAZN 2 FHD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182837.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'dazn2-sharkpro',
-        label: 'Señal Principal DAZN 2 FHD · Shark Pro',
+        label: 'Señal 2 DAZN 2 FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
@@ -103,7 +127,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'dazn2-octopus',
-        label: 'Señal 2 DAZN 2 FHD · Octopus TV',
+        label: 'Señal 3 DAZN 2 FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/742788.m3u8',
@@ -111,7 +135,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'dazn2-vod4k',
-        label: 'Señal 3 DAZN 2 FHD · VOD 4K',
+        label: 'Señal 4 DAZN 2 FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
@@ -131,8 +155,16 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Canal multievento DAZN 3 para jornadas simultáneas de fútbol europeo y motor',
     channels: [
       {
+        id: 'dazn3-24tv',
+        label: 'Señal Principal DAZN 3 FHD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182839.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'dazn3-vod4k',
-        label: 'Señal Principal DAZN Multievento FHD · VOD 4K',
+        label: 'Señal 2 DAZN Multievento FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
@@ -140,7 +172,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'dazn3-sharkpro',
-        label: 'Señal 2 DAZN Multievento FHD · Shark Pro',
+        label: 'Señal 3 DAZN Multievento FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742787.m3u8',
@@ -148,7 +180,7 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'dazn3-octopus',
-        label: 'Señal 3 DAZN Multievento FHD · Octopus TV',
+        label: 'Señal 4 DAZN Multievento FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/742787.m3u8',

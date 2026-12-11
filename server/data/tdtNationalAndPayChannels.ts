@@ -506,8 +506,16 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'LaLiga EA Sports en directo, previas, postpartidos y resúmenes oficiales 24/7',
     channels: [
       {
+        id: 'mlaliga-24tv',
+        label: 'Señal Principal M+ LaLiga FHD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182848.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'mlaliga-vod4k',
-        label: 'Señal Principal M+ LaLiga FHD · VOD 4K',
+        label: 'Señal 2 M+ LaLiga FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
@@ -515,7 +523,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mlaliga-sharkpro',
-        label: 'Señal 2 M+ LaLiga FHD · Shark Pro',
+        label: 'Señal 3 M+ LaLiga FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
@@ -523,7 +531,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mlaliga-octopus',
-        label: 'Señal 3 M+ LaLiga FHD · Octopus TV',
+        label: 'Señal 4 M+ LaLiga FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
@@ -588,8 +596,16 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
+        id: 'mucl-24tv',
+        label: 'Señal 2 M+ Liga de Campeones HD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182817.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'mucl-sharkpro',
-        label: 'Señal 2 M+ Liga de Campeones FHD · Shark Pro',
+        label: 'Señal 3 M+ Liga de Campeones FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
@@ -597,7 +613,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mucl-octopus',
-        label: 'Señal 3 M+ Liga de Campeones FHD · Octopus TV',
+        label: 'Señal 4 M+ Liga de Campeones FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8',

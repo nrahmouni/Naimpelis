@@ -276,12 +276,12 @@ export function matchPrioritySpanishChannelKey(
 export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
   belix: 202,
   'vod-4k': 200,
+  '24tv': 198,
   'shark-pro': 195,
   'octopus-tv': 185,
   'dana-4k-pro': 170,
   '2m2h': 165,
   'active-cdns': 160,
-  '24tv': 10,
 };
 
 export function getProviderReliabilityScore(providerId: string): number {

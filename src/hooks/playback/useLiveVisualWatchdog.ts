@@ -252,11 +252,18 @@ export function useLiveVisualWatchdog({
               });
             }
           }
-          if (canAutoSwitch && targetIdx >= 0 && targetIdx !== vs.activeTrackIndex) {
+          const withinManualGrace =
+            Boolean(vs.manualTrackSelectedAt) &&
+            Date.now() - Number(vs.manualTrackSelectedAt) < 22_000;
+          if (!withinManualGrace && canAutoSwitch && targetIdx >= 0 && targetIdx !== vs.activeTrackIndex) {
             autoSwitchedUrlsRef.current.set(activeUrl, Date.now());
             autoSwitchedUrlsRef.current.set(vs.url, Date.now());
             showToastRef.current('Señal promocional (1001) descartada · Cambiando a señal alternativa...');
             onSelectTrackRef.current(targetIdx, 0);
+            return;
+          }
+          if (withinManualGrace) {
+            scheduleNext(10_000);
             return;
           }
           const trapReason =

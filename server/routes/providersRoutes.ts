@@ -376,6 +376,8 @@ export function registerProvidersRoutes(
 
     const isProbeReq =
       req.query.probe === '1' || req.headers['x-riffan-probe'] === '1';
+    const isManualReq =
+      !isProbeReq && (req.query.manual === '1' || req.query.direct === '1');
     const ua = String(req.headers['user-agent'] || '');
     const isSmartTvUa = /\b(?:Tizen|SMART-TV|SmartTV|Web0S|webOS|Android\s*TV|Google\s*TV|BRAVIA|VIDAA|NetCast)\b/i.test(
       ua
@@ -397,17 +399,22 @@ export function registerProvidersRoutes(
         allowDvbTranscode: !isProbeReq,
         preferAac,
         forceTranscode,
-        maxBudgetMs: isProbeReq ? 4_200 : 14_000,
+        skipReplacements: isManualReq,
+        manualSelection: isManualReq,
+        maxBudgetMs: isProbeReq ? 4_200 : isManualReq ? 12_000 : 14_000,
       });
       const elapsedMs = Date.now() - probeStarted;
       recordProviderModeOutcome(providerId, 'live', Boolean(manifest), elapsedMs);
       if (!manifest) {
         logger.warn(
-          { reqId, providerId, streamId, isProbeReq, preferAac, forceTranscode, elapsedMs },
+          { reqId, providerId, streamId, isProbeReq, isManualReq, preferAac, forceTranscode, elapsedMs },
           'provider_live_route_failed'
         );
         applyProxyCorsHeaders(res, reqId);
         res.setHeader('X-Riffan-Failure-Reason', 'provider_live_unavailable');
+        if (isManualReq) {
+          res.setHeader('X-Riffan-Manual-Direct', '1');
+        }
         res.status(424).json({ success: false, error: 'Canal no disponible temporalmente' });
         return;
       }
@@ -416,6 +423,9 @@ export function registerProvidersRoutes(
         runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
       }
       applyProxyCorsHeaders(res, reqId);
+      if (isManualReq) {
+        res.setHeader('X-Riffan-Manual-Direct', '1');
+      }
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.status(200).send(manifest);
