@@ -29,6 +29,7 @@ import { isPromoTrapStream } from './streamStabilityTracker.ts';
 import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 import { getDefaultProviderById } from '../config/defaultProviders.ts';
 import { acquireHostTrafficSlot } from './hostTrafficController.ts';
+import { getSpainGatewayPublicConfig } from './spainVpnGatewayService.ts';
 
 export {
   type ChannelHealthStatus,
@@ -51,8 +52,19 @@ const TRACK_HEALTH_STALE_PRUNE_MS = 6 * 60 * 60 * 1000;
 const PERSIST_DEBOUNCE_MS = 45_000;
 
 function hasConfiguredSpainProxy(): boolean {
+  try {
+    if (getSpainGatewayPublicConfig().enabled) return true;
+  } catch {
+    // ignore startup circular fallback
+  }
   return Boolean(
-    String(process.env.SPAIN_PROXY_URL || process.env.STREAM_EGRESS_PROXY_URL || '').trim()
+    String(
+      process.env.RIFFAN_SPAIN_PROXY_URL ||
+        process.env.SPAIN_VPN_PROXY_URL ||
+        process.env.SPAIN_PROXY_URL ||
+        process.env.STREAM_EGRESS_PROXY_URL ||
+        ''
+    ).trim()
   );
 }
 

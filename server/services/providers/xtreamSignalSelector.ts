@@ -114,7 +114,7 @@ const FOREIGN_CATEGORY_RE =
   /\b(?:latino|latin|argentin|brazil|brasil|caribbean|suisse|swiss|sunrise|austria|bulgaria|czech|slovak|romania|poland|greece|russia|turkey|germany|deutsch|italiano|360net|canada|united\s*states|go3\s*sport|seria\s*a|serie\s*a|molotov)\b/i;
 
 const FOREIGN_BROADCAST_BRAND_RE =
-  /\b(?:internacional|int\b|latam|miami|nbc|cnn|rsi|kino\s*nova|nova\s*news|nova\s*sport|mega\s*pix|el\s*trece|antena\s*motor|tele\s*5\s*\([di]\))\b/i;
+  /\b(?:internacional|int\b|latam|miami|nbc|cnn|rsi|kino\s*nova|nova\s*news|nova\s*sport|mega\s*pix|el\s*trece|antena\s*motor|antena\s*stars|antena\s*3\s*(?:cnn|ro\b|romania|romanian|news)|tele\s*5\s*\([di]\))\b|\.ro\b/i;
 
 const SPANISH_ORIGIN_NAME_PREFIX_RE =
   /(?:^|\|\s*4k\s*\|\s*|\s)(?:es|esp|p-es|es-z|es\s+ti)\s*[|:\-]/i;
@@ -167,7 +167,11 @@ export function matchPrioritySpanishChannelKey(
   }
 
   // Atresmedia & Spanish TDT Generalistas
-  if (/\bantena\s*3\b(?!.*(?:internacional|int\b|motor))|\ba3\b(?!\s*series)/.test(name)) {
+  if (
+    /\bantena\s*3\b(?!.*(?:internacional|int\b|motor|cnn|romania|romanian|\bro\b|stars|news))|\ba3\b(?!\s*series)/.test(
+      name
+    )
+  ) {
     return 'tdt-antena3';
   }
   if (/\bla\s*sexta\b|\blasexta\b/.test(name)) return 'tdt-lasexta';
@@ -206,42 +210,46 @@ export function matchPrioritySpanishChannelKey(
   if (/\btv\s*canaria\b|\btelevision\s*canaria\b/.test(name)) return 'tdt-tvcanaria';
   if (/\btvg\b|\btelevision\s*de\s*galicia\b|\btv\s*galicia\b/.test(name)) return 'tdt-tvg';
 
-  // DAZN España (distinguish #1 main feed from #2 / #3 / #4)
-  if (/\bdazn\s*(?:la\s*liga|laliga)\s*2\b/.test(name)) return 'dazn-laliga2';
-  if (/\bdazn\s*(?:la\s*liga|laliga)\b(?!\s*[2-9])/.test(name)) return 'dazn-laliga';
-  if (/\bdazn\s*f1\b/.test(name)) return 'dazn-f1';
-  if (/\bdazn\s*1\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-1';
-  if (/\bdazn\s*2\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-2';
-  if (/\bdazn\s*3\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-3';
-  if (/\bdazn\s*4\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-4';
-  if (/\bdazn\s*combat\b/.test(name)) return 'dazn-combat';
+  // Never map beIN Sports feeds into linear Movistar+ / DAZN 24/7 channels
+  // (beIN Sports stays fully available in its own channels and as verified live match alternatives)
+  if (!/\bbein\b/i.test(name)) {
+    // DAZN España (distinguish #1 main feed from #2 / #3 / #4)
+    if (/\bdazn\s*(?:la\s*liga|laliga)\s*2\b/.test(name)) return 'dazn-laliga2';
+    if (/\bdazn\s*(?:la\s*liga|laliga)\b(?!\s*[2-9])/.test(name)) return 'dazn-laliga';
+    if (/\bdazn\s*f1\b/.test(name)) return 'dazn-f1';
+    if (/\bdazn\s*1\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-1';
+    if (/\bdazn\s*2\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-2';
+    if (/\bdazn\s*3\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-3';
+    if (/\bdazn\s*4\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-4';
+    if (/\bdazn\s*combat\b/.test(name)) return 'dazn-combat';
 
-  // Movistar+ (strictly separate channel #1 from #2, #3, #4, #5 multiplex feeds)
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
-    return 'mplus-laliga2';
-  }
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
-    return 'mplus-laliga3';
-  }
-  if (
-    (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
-      /(?:^|\W)la\s*liga\s*(?:1\b|tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) &&
-    !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b/i.test(name)
-  ) {
-    return 'mplus-laliga';
-  }
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*2\b/.test(name)) {
-    return 'mplus-champions2';
-  }
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*3\b/.test(name)) {
-    return 'mplus-champions3';
-  }
-  if (
-    /\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(
-      name
-    )
-  ) {
-    return 'mplus-champions';
+    // Movistar+ (strictly separate channel #1 from #2, #3, #4, #5 multiplex feeds)
+    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
+      return 'mplus-laliga2';
+    }
+    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
+      return 'mplus-laliga3';
+    }
+    if (
+      (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
+        /(?:^|\W)la\s*liga\s*(?:1\b|tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) &&
+      !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b/i.test(name)
+    ) {
+      return 'mplus-laliga';
+    }
+    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*2\b/.test(name)) {
+      return 'mplus-champions2';
+    }
+    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*3\b/.test(name)) {
+      return 'mplus-champions3';
+    }
+    if (
+      /\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(
+        name
+      )
+    ) {
+      return 'mplus-champions';
+    }
   }
   if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\s*2\b/.test(name)) {
     return 'mplus-hypermotion2';
@@ -273,7 +281,7 @@ export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
   'dana-4k-pro': 170,
   '2m2h': 165,
   'active-cdns': 160,
-  '24tv': 60,
+  '24tv': 10,
 };
 
 export function getProviderReliabilityScore(providerId: string): number {
@@ -332,8 +340,12 @@ export function parseVodLanguageAndQuality(
   qualityLabel: '4K UHD' | '1080p' | '720p' | 'HD' | 'SD';
 } {
   const hay = ` ${name} ${categoryName} `.toLowerCase();
-  let langCode: 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK_TW' | 'MULTI' = 'ES';
-  let langBadge = 'Castellano';
+  const hasExplicitSpanish =
+    /\b(?:esp|españa|espana|espanol|español|castellano|spain|spanish|cine\s*es|series\s*es|dual\s*es)\b|(?:^|[\s|\[])(?:es|esp)(?:[\s|:\-\]])/i.test(
+      hay
+    );
+  let langCode: 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK_TW' | 'MULTI' = 'MULTI';
+  let langBadge = 'VO / Multi';
 
   if (/\b(?:vose|subtitul|sub\s*esp|dual\s*sub)\b/i.test(hay)) {
     langCode = 'VOSE';
@@ -347,12 +359,27 @@ export function parseVodLanguageAndQuality(
   } else if (/\b(?:hk|hong\s*kong|tw|taiwan|taiwán|canton|mandarin)\b/i.test(hay)) {
     langCode = 'HK_TW';
     langBadge = 'HK/TW';
-  } else if (/\b(?:eng|english|uk|usa|vo\s*\||\|vo\b)\b/i.test(hay) && !/\b(?:es|esp|castellano|spain)\b/i.test(hay)) {
+  } else if (
+    (/\b(?:ar|arab|arabic|arabe|árabe|sub\s*ar|ar\s*sub|shahid|mbc|osn|mena)\b|(?:^|[\s|\[])ar(?:[\s|:\-\]])/i.test(
+      hay
+    ) ||
+      /[\u0600-\u06ff]/.test(hay)) &&
+    !hasExplicitSpanish
+  ) {
+    langCode = 'MULTI';
+    langBadge = 'VO / Sub AR';
+  } else if (
+    /\b(?:eng|english|uk|usa|vo\s*\||\|vo\b)\b/i.test(hay) &&
+    !hasExplicitSpanish
+  ) {
     langCode = 'EN';
     langBadge = 'English';
-  } else if (/\bdual\b/i.test(hay)) {
+  } else if (/\bdual\b/i.test(hay) && hasExplicitSpanish) {
     langCode = 'ES';
     langBadge = 'Dual ES';
+  } else if (hasExplicitSpanish) {
+    langCode = 'ES';
+    langBadge = 'Castellano';
   }
 
   let qualityLabel: '4K UHD' | '1080p' | '720p' | 'HD' | 'SD' = 'HD';

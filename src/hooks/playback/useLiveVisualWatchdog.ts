@@ -50,6 +50,7 @@ export function useLiveVisualWatchdog({
   const [visualStatusByUrl, setVisualStatusByUrl] = useState<Record<string, VisualStatusEntry>>({});
   const autoSwitchedUrlsRef = useRef<Map<string, number>>(new Map());
   const confirmedLiveUrlRef = useRef<string>('');
+  const cleanBroadcastCountRef = useRef<{ url: string; count: number }>({ url: '', count: 0 });
   const consecutiveSlateCountRef = useRef<{ url: string; count: number }>({ url: '', count: 0 });
   const trackStartedAtRef = useRef<number>(Date.now());
   const onSelectTrackRef = useRef(onSelectTrack);
@@ -85,6 +86,7 @@ export function useLiveVisualWatchdog({
 
     trackStartedAtRef.current = Date.now();
     consecutiveSlateCountRef.current = { url: videoState.url, count: 0 };
+    cleanBroadcastCountRef.current = { url: videoState.url, count: 0 };
 
     let cancelled = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
@@ -194,30 +196,67 @@ export function useLiveVisualWatchdog({
         const activeStatus = data.activeStatus || 'unknown';
         const withinStartupWindow = Date.now() - trackStartedAtRef.current <= STARTUP_SLATE_WINDOW_MS;
 
-        if (activeStatus === 'live_match' || activeStatus === 'live_broadcast_other') {
+        if (activeStatus === 'live_match') {
           confirmedLiveUrlRef.current = vs.url;
           consecutiveSlateCountRef.current = { url: vs.url, count: 0 };
-          // Signal is live & stable: stop background visual watchdog polling so it never interrupts playback
+          cleanBroadcastCountRef.current = { url: vs.url, count: 2 };
+          // Live sports action confirmed: stop background visual watchdog polling
+          return;
+        }
+
+        if (activeStatus === 'live_broadcast_other') {
+          consecutiveSlateCountRef.current = { url: vs.url, count: 0 };
+          const cleanCount =
+            cleanBroadcastCountRef.current.url === vs.url
+              ? cleanBroadcastCountRef.current.count + 1
+              : 1;
+          cleanBroadcastCountRef.current = { url: vs.url, count: cleanCount };
+          // Require 2 clean frames during startup window so animated 1001 promo loops cannot slip past
+          if (cleanCount >= 2 || Date.now() - trackStartedAtRef.current > 25_000) {
+            confirmedLiveUrlRef.current = vs.url;
+            return;
+          }
+          scheduleNext(6_000);
           return;
         }
 
         if (activeStatus === 'promo_trap') {
           consecutiveSlateCountRef.current = { url: vs.url, count: 0 };
+          cleanBroadcastCountRef.current = { url: vs.url, count: 0 };
           const lastSwitchAt =
             autoSwitchedUrlsRef.current.get(activeUrl) ||
             autoSwitchedUrlsRef.current.get(vs.url) ||
             0;
           const canAutoSwitch = Date.now() - lastSwitchAt > AUTO_SWITCH_COOLDOWN_MS;
-          if (
-            canAutoSwitch &&
+          let targetIdx =
             typeof data.recommendedSwitchIndex === 'number' &&
             data.recommendedSwitchIndex >= 0 &&
             data.recommendedSwitchIndex !== vs.activeTrackIndex
-          ) {
+              ? data.recommendedSwitchIndex
+              : -1;
+          if (targetIdx < 0 && tracks.length > 1) {
+            const activeProv = String(activeUrl).match(/\/api\/providers\/live\/([^/]+)\//i)?.[1] || '';
+            // Prefer a track from a different provider that isn't already flagged as promo_trap
+            targetIdx = tracks.findIndex((t, idx) => {
+              if (idx === vs.activeTrackIndex) return false;
+              const src = String(t.sourceUrl || '');
+              if (data.results?.[src]?.status === 'promo_trap') return false;
+              const prov = src.match(/\/api\/providers\/live\/([^/]+)\//i)?.[1] || '';
+              return !activeProv || prov !== activeProv;
+            });
+            if (targetIdx < 0) {
+              targetIdx = tracks.findIndex((t, idx) => {
+                if (idx === vs.activeTrackIndex) return false;
+                const src = String(t.sourceUrl || '');
+                return data.results?.[src]?.status !== 'promo_trap';
+              });
+            }
+          }
+          if (canAutoSwitch && targetIdx >= 0 && targetIdx !== vs.activeTrackIndex) {
             autoSwitchedUrlsRef.current.set(activeUrl, Date.now());
             autoSwitchedUrlsRef.current.set(vs.url, Date.now());
             showToastRef.current('Señal promocional (1001) descartada · Cambiando a señal alternativa...');
-            onSelectTrackRef.current(data.recommendedSwitchIndex, 0);
+            onSelectTrackRef.current(targetIdx, 0);
             return;
           }
           const trapReason =
@@ -254,8 +293,8 @@ export function useLiveVisualWatchdog({
       }
     };
 
-    // Wait 4.5s so initial buffering completes while catching "Comenzará pronto" slates reliably
-    scheduleNext(4_500);
+    // Wait 2.5s so initial buffering completes while catching 1001 promo loops and slates quickly
+    scheduleNext(2_500);
 
     return () => {
       cancelled = true;

@@ -166,7 +166,11 @@ export interface ProviderQualityMeta {
   tier: '4k' | 'fhd' | 'hd' | 'sd';
 }
 
-export function inferProviderTrackLang(categoryName: string, itemName: string): ProviderTrackLang {
+export function inferProviderTrackLang(
+  categoryName: string,
+  itemName: string,
+  options?: { strictSpanish?: boolean }
+): ProviderTrackLang {
   const itemHay = ` ${itemName} `.toLowerCase();
   const hay = ` ${categoryName} ${itemName} `.toLowerCase();
   const nonAsianBroadcastLeakRe =
@@ -290,13 +294,22 @@ export function inferProviderTrackLang(categoryName: string, itemName: string): 
     /\b(?:nordic|scandi|scandinavia|swedish|svenska|sverige|norway|norsk|danish|dansk|finnish|suomi|dutch|nederland|holland|polish|polska|poland|turkish|turkiye|türkiye|greek|greece|russian|russia|romanian|romania|bulgaria|bulgarian|hungarian|czech|slovak|austria|suisse|swiss|switzerland|sunrise|caribbean|balkan|ex-yu|montenegro|bosnia|serbia|croatia|ukraine|hindi|indian|punjabi|go3\s*sport|malaysia|astro|brazil|brasil|australia|zealand|dstv|south\s*africa)\b/i;
 
   const hasExplicitSpanish =
-    /\b(?:esp|españa|espana|castellano|spain|أسبانيا|espagne|tivify|zapi)\b|(?:^|[\s|\[])(?:es|esp|p-es|es-z|es\s+ti)(?:[\s|:\-\]])/i.test(
+    /\b(?:esp|españa|espana|espanol|español|castellano|spain|spanish|cine\s*es|series\s*es|dual\s*es|أسبانيا|espagne|tivify|zapi)\b|(?:^|[\s|\[])(?:es|esp|p-es|es-z|es\s+ti)(?:[\s|:\-\]])/i.test(
       hay
     );
   const hasForeignItemMarker = foreignPrefixOrCatRe.test(itemName) || foreignCatRe.test(hay);
 
   if (
-    (/\b(?:eng|english|uk|usa|us|united\s*states|united\s*kingdom|australia|australian|new\s*zealand|canada|ireland|south\s*africa|dstv|bbc|itv|sky\s*sports|tnt\s*sports|nbc\s*miami|caribbean)\b|(?:^|[\s|\[])(?:en|uk|us|usa|au|nz|ca|ie|za|car)(?:[\s|:\-\]])/i.test(
+    (/\b(?:ar|arab|arabic|arabe|árabe|sub\s*ar|ar\s*sub|arabic\s*sub|mena|maroc|maghreb|mbc|shahid|osn|rotana|ssc|algeria|egypt|gulf|netflix\s*ar|net\s*ar)\b|(?:^|[\s|\[])(?:ar|dz)(?:[\s|:\-\]])/i.test(
+      hay
+    ) ||
+      /[\u0600-\u06ff]/.test(hay)) &&
+    !hasExplicitSpanish
+  ) {
+    return 'AR';
+  }
+  if (
+    (/\b(?:eng|english|uk|usa|us|united\s*states|united\s*kingdom|australia|australian|new\s*zealand|canada|ireland|south\s*africa|dstv|bbc|itv|sky\s*sports|tnt\s*sports|nbc\s*miami|caribbean|multi[\s-]*sub|multi[\s-]*lang)\b|(?:^|[\s|\[])(?:en|uk|us|usa|au|nz|ca|ie|za|car)(?:[\s|:\-\]])/i.test(
       hay
     ) ||
       /^\s*af\s*[|:\-].*\bdstv\b/i.test(hay)) &&
@@ -310,15 +323,6 @@ export function inferProviderTrackLang(categoryName: string, itemName: string): 
   if (/\b(?:pt|portugal|portugues|português|brasil|brazil|sport\s*tv|eleven\s*pt|mega\s*pix)\b|(?:^|[\s|\[])(?:pt|br)(?:[\s|:\-\]])/i.test(hay) && !hasExplicitSpanish) {
     return 'PT';
   }
-  if (
-    (/\b(?:ar|arab|arabic|arabe|árabe|mena|maroc|maghreb|mbc|shahid|ssc|algeria)\b|(?:^|[\s|\[])(?:ar|dz)(?:[\s|:\-\]])/i.test(
-      hay
-    ) ||
-      /[\u0600-\u06ff]/.test(hay)) &&
-    !hasExplicitSpanish
-  ) {
-    return 'AR';
-  }
   if (/\b(?:it|italy|italia|italian|italiano|rai|mediaset|sky\s*sport\s*it|rsi\s*la)\b|(?:^|[\s|\[])it(?:[\s|:\-\]])/i.test(hay) && !hasExplicitSpanish) {
     return 'IT';
   }
@@ -329,6 +333,9 @@ export function inferProviderTrackLang(categoryName: string, itemName: string): 
     return 'OTHER';
   }
   if (hasExplicitSpanish) return 'ES';
+  if (options?.strictSpanish) {
+    return 'OTHER';
+  }
   return hasForeignItemMarker ? 'OTHER' : 'ES';
 }
 

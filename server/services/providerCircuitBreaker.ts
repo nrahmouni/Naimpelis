@@ -24,6 +24,8 @@ export interface ProviderCircuitBucket {
 
 const DEFAULT_OPEN_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_OPEN_COOLDOWN_MS = 15 * 60 * 1000;
+const LIVE_OPEN_COOLDOWN_MS = 60 * 1000;
+const LIVE_MAX_OPEN_COOLDOWN_MS = 3 * 60 * 1000;
 const FAILURE_THRESHOLD = 3;
 const EWMA_ALPHA = 0.25;
 
@@ -91,9 +93,12 @@ export function recordProviderOutcome(
     b.lastError = errorReason;
     if (b.state === 'half_open' || b.consecutiveFailures >= FAILURE_THRESHOLD) {
       const nextTrips = (b.tripCount || 0) + 1;
+      const isLiveBucket = b.bucket.endsWith(':live');
+      const baseCooldownMs = isLiveBucket ? LIVE_OPEN_COOLDOWN_MS : DEFAULT_OPEN_COOLDOWN_MS;
+      const maxCooldownMs = isLiveBucket ? LIVE_MAX_OPEN_COOLDOWN_MS : MAX_OPEN_COOLDOWN_MS;
       const backoffMs = Math.min(
-        MAX_OPEN_COOLDOWN_MS,
-        DEFAULT_OPEN_COOLDOWN_MS * Math.pow(2, Math.max(0, nextTrips - 1))
+        maxCooldownMs,
+        baseCooldownMs * Math.pow(2, Math.max(0, nextTrips - 1))
       );
       b.tripCount = nextTrips;
       b.state = 'open';

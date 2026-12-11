@@ -159,7 +159,8 @@ export async function resolveOrderedCandidateTracks(opts: {
   ): Promise<{ idx: number; streamUrl: string; mode: 'hls' | 'direct'; updatedTrack: TrackRecord } | null> => {
     if (
       candidate.resolverType === 'web_embed' ||
-      candidate.resolverType === 'bingetrix_en'
+      (candidate.resolverType === 'bingetrix_en' &&
+        !/^\/api\//.test(String(candidate.resolvedStreamUrl || '')))
     ) {
       deadTrackIndices.add(idx);
       return null;

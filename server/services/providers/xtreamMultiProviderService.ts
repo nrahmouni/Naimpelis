@@ -129,7 +129,27 @@ const seriesInfoCache = new LruTtlCache<string, ProviderSeriesInfoResult>(300, 1
 const vodCodecProbeCache = new LruTtlCache<string, ProbedVodCodec>(600, 60 * 60 * 1000);
 const probeAliveCache = new LruTtlCache<string, boolean>(800, 45_000);
 const brokenLiveStreamCache = new LruTtlCache<string, boolean>(400, 5 * 60 * 1000);
+const providerDistinctFailingStreams = new Map<string, Map<string, number>>();
+const DISTINCT_FAIL_WINDOW_MS = 2 * 60 * 1000;
+const DISTINCT_FAIL_THRESHOLD = 3;
+
+function recordDistinctLiveStreamFailure(providerId: string, streamId: string, now = Date.now()): number {
+  let map = providerDistinctFailingStreams.get(providerId);
+  if (!map) {
+    map = new Map<string, number>();
+    providerDistinctFailingStreams.set(providerId, map);
+  }
+  for (const [sid, ts] of map.entries()) {
+    if (now - ts > DISTINCT_FAIL_WINDOW_MS) {
+      map.delete(sid);
+    }
+  }
+  map.set(streamId, now);
+  return map.size;
+}
+
 const DEAD_XTREAM_STREAM_IDS = new Set<string>([
+  'vod-4k:397605', // Antena 3 CNN Romania (not Spanish Antena 3)
   'shark-pro:742789',
   'octopus-tv:742789',
   'ultra-vip:646806',
@@ -636,7 +656,7 @@ function normalizeVodStreams(
     const categoryId = String(r.category_id ?? '').trim();
     const categoryName = catMap.get(categoryId) || 'Películas';
     const ext = sanitizeExt(r.container_extension, 'mp4');
-    const langTag = inferProviderTrackLang(categoryName, name);
+    const langTag = inferProviderTrackLang(categoryName, name, { strictSpanish: true });
     const qualityMeta = inferProviderQualityMeta(name, categoryName);
     out.push({
       id: `${provider.id}-vod-${streamId}`,
@@ -674,7 +694,7 @@ function normalizeSeriesList(
     if (!seriesId || !name) continue;
     const categoryId = String(r.category_id ?? '').trim();
     const categoryName = catMap.get(categoryId) || 'Series';
-    const langTag = inferProviderTrackLang(categoryName, name);
+    const langTag = inferProviderTrackLang(categoryName, name, { strictSpanish: true });
     const qualityMeta = inferProviderQualityMeta(name, categoryName);
     out.push({
       id: `${provider.id}-series-${seriesId}`,
@@ -2559,7 +2579,7 @@ export async function findBestWarmProviderStreams(opts: {
     categoryName: string,
     ext: string
   ): { lang: ProviderTrackLang; quality: ProviderQualityMeta; bonus: number } => {
-    const lang = inferProviderTrackLang(categoryName, itemName);
+    const lang = inferProviderTrackLang(categoryName, itemName, { strictSpanish: true });
     const quality = inferProviderQualityMeta(itemName, categoryName);
     let langBonus = 0;
     if (lang === preferredLang) langBonus = 480;
@@ -3731,28 +3751,27 @@ interface LiveStreamReplacementTarget {
 }
 
 const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplacementTarget[]> = {
-  // Dead ultra-vip (HTTP 512) -> live-verified Belix (shark-pro) / vod-4k equivalents
+  // Dead ultra-vip (HTTP 512) -> live-verified Octopus TV / Shark Pro / VOD 4K equivalents
   'ultra-vip:274897': [
-    { providerId: 'vod-4k', streamId: '397605' },
-    { providerId: 'shark-pro', streamId: '743023' },
     { providerId: 'octopus-tv', streamId: '743023' },
+    { providerId: 'shark-pro', streamId: '743023' },
     { providerId: 'shark-pro', streamId: '743056' },
   ],
   'ultra-vip:720072': [
     { providerId: 'shark-pro', streamId: '743037' },
     { providerId: 'octopus-tv', streamId: '743037' },
   ],
-  'ultra-vip:646401': [{ providerId: 'shark-pro', streamId: '742789' }, { providerId: 'vod-4k', streamId: '397509' }],
+  'ultra-vip:646401': [{ providerId: 'vod-4k', streamId: '397509' }, { providerId: 'shark-pro', streamId: '729724' }],
   'ultra-vip:646404': [{ providerId: 'shark-pro', streamId: '742788' }, { providerId: 'vod-4k', streamId: '397508' }],
   'ultra-vip:646406': [{ providerId: 'shark-pro', streamId: '742787' }, { providerId: 'vod-4k', streamId: '397503' }],
   'ultra-vip:646408': [{ providerId: 'shark-pro', streamId: '742786' }, { providerId: 'vod-4k', streamId: '397502' }],
   'ultra-vip:646477': [{ providerId: 'shark-pro', streamId: '742674' }, { providerId: 'octopus-tv', streamId: '742674' }],
-  'ultra-vip:646455': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
-  'ultra-vip:646460': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
-  'ultra-vip:692711': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
-  'ultra-vip:646471': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
-  'ultra-vip:646470': [{ providerId: 'shark-pro', streamId: '769033' }, { providerId: 'shark-pro', streamId: '742765' }],
-  'ultra-vip:646472': [{ providerId: 'shark-pro', streamId: '769035' }, { providerId: 'shark-pro', streamId: '769033' }],
+  'ultra-vip:646455': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
+  'ultra-vip:646460': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
+  'ultra-vip:692711': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
+  'ultra-vip:646471': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
+  'ultra-vip:646470': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
+  'ultra-vip:646472': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
   'ultra-vip:646433': [{ providerId: 'shark-pro', streamId: '742687' }, { providerId: 'shark-pro', streamId: '742686' }],
   'ultra-vip:646432': [{ providerId: 'shark-pro', streamId: '742687' }, { providerId: 'shark-pro', streamId: '742686' }],
   'ultra-vip:646435': [{ providerId: 'shark-pro', streamId: '742686' }, { providerId: 'shark-pro', streamId: '742687' }],
@@ -3770,11 +3789,13 @@ const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplaceme
   'ultra-vip:646416': [{ providerId: 'shark-pro', streamId: '742666' }, { providerId: 'vod-4k', streamId: '397522' }],
   'ultra-vip:646417': [{ providerId: 'shark-pro', streamId: '742666' }, { providerId: 'vod-4k', streamId: '397522' }],
   'ultra-vip:646419': [{ providerId: 'shark-pro', streamId: '742667' }, { providerId: 'vod-4k', streamId: '397522' }],
-  // Dead 24tv (HTTP 404) Champions League IDs -> Belix / vod-4k
-  '24tv:182817': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
-  '24tv:182820': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
-  '24tv:182835': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
-  '24tv:182837': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
+  // Dead 24tv (HTTP 404) Champions League & LaLiga IDs -> VOD 4K / Shark Pro
+  '24tv:182817': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
+  '24tv:182820': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
+  '24tv:182835': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
+  '24tv:182837': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
+  '24tv:182848': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
+  '24tv:182850': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
   // UK TNT Sports 1-3 returning 503 on 103.163.132.49 -> live-verified vod-4k TNT Sports HD
   'octopus-tv:771635': [{ providerId: 'vod-4k', streamId: '397641' }, { providerId: 'shark-pro', streamId: '772143' }],
   'shark-pro:771635': [{ providerId: 'vod-4k', streamId: '397641' }, { providerId: 'octopus-tv', streamId: '772143' }],
@@ -4131,10 +4152,10 @@ export async function resolveProviderLiveManifest(
       const baseTimeout = isTestEnv
         ? 1_800
         : !allowDvbTranscode
-        ? 2_200
+        ? 2_400
         : attemptIdx === 0
-        ? 3_200
-        : 2_600;
+        ? 4_800
+        : 3_400;
       const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, remainingMs));
       const loaded = await fetchProviderPlaylistText(m3u8Url, referer, m3u8Timeout).catch(() => null);
       if (loaded) {
@@ -4146,7 +4167,8 @@ export async function resolveProviderLiveManifest(
       }
 
       if (loaded && loaded.text) {
-        const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
+        const promoManifestRe =
+          /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
         if (promoManifestRe.test(`${loaded.baseUrl}\n${loaded.text}`)) {
           lastFailureReason = 'promo_trap_1001';
           quarantinePromoTrapStream(streamKey, 'manifest_1001_promo_trap', {
@@ -4321,15 +4343,20 @@ export async function resolveProviderLiveManifest(
         }
       }
     }
-    // Dynamic cross-provider live mirror fallback by normalized channel name on real viewer playback
+    // Dynamic cross-provider live mirror fallback on real viewer playback:
+    // For priority Spanish channels, require an exact matchPrioritySpanishChannelKey match so Antena 3 Spain
+    // can never fall back to Antena 3 Romania, and skip 24tv unless no reliable provider matches.
     if (allowDvbTranscode && !isTestEnv && !options?.skipReplacements) {
       const remainingDynamicBudget = resolveDeadline - Date.now();
       if (remainingDynamicBudget >= 2_500) {
         const sourceCatalog = serverCatalogCache.get(provider.id)?.data;
         const sourceEntry = sourceCatalog?.liveStreams.find((s) => String(s.streamId) === cleanId);
+        const sourceSpanishKey = sourceEntry
+          ? matchPrioritySpanishChannelKey(sourceEntry.name || '', sourceEntry.categoryName || '')
+          : null;
         const sourceNorm = sourceEntry?.name ? normalizeAsianChannelGroupingKey(sourceEntry.name) : '';
-        if (sourceNorm && sourceNorm.length >= 4) {
-          const dynamicMirrors: Array<{ providerId: string; streamId: string }> = [];
+        if (sourceSpanishKey || (sourceNorm && sourceNorm.length >= 4)) {
+          const dynamicMirrors: Array<{ providerId: string; streamId: string; score: number }> = [];
           const triedMirrorKeys = new Set<string>([streamKey]);
           for (const [otherProvId, otherEntry] of serverCatalogCache.entries()) {
             if (otherProvId === provider.id) continue;
@@ -4339,17 +4366,31 @@ export async function resolveProviderLiveManifest(
               const sid = String(s.streamId || '').trim();
               if (!sid) return false;
               const k = `${otherProvId}:${sid}`;
-              if (triedMirrorKeys.has(k) || brokenLiveStreamCache.get(k)) return false;
+              if (
+                triedMirrorKeys.has(k) ||
+                DEAD_XTREAM_STREAM_IDS.has(k) ||
+                brokenLiveStreamCache.get(k) ||
+                isPromoTrapStream(k)
+              ) {
+                return false;
+              }
+              if (sourceSpanishKey) {
+                return matchPrioritySpanishChannelKey(s.name || '', s.categoryName || '') === sourceSpanishKey;
+              }
               return normalizeAsianChannelGroupingKey(s.name || '') === sourceNorm;
             });
             if (hit) {
               const sid = String(hit.streamId).trim();
               triedMirrorKeys.add(`${otherProvId}:${sid}`);
-              dynamicMirrors.push({ providerId: otherProvId, streamId: sid });
-              if (dynamicMirrors.length >= 2) break;
+              dynamicMirrors.push({
+                providerId: otherProvId,
+                streamId: sid,
+                score: getProviderReliabilityScore(otherProvId),
+              });
             }
           }
-          for (const mirror of dynamicMirrors) {
+          dynamicMirrors.sort((a, b) => b.score - a.score);
+          for (const mirror of dynamicMirrors.slice(0, 2)) {
             const perMirrorBudget = Math.min(4_500, Math.max(2_200, resolveDeadline - Date.now()));
             if (perMirrorBudget < 1_800) break;
             const mirrorManifest = await resolveProviderLiveManifest(
@@ -4371,10 +4412,16 @@ export async function resolveProviderLiveManifest(
     }
     if (!isTestEnv) {
       const elapsedMs = Math.max(1, Date.now() - startedAt);
-      // Only live viewer requests or global account-wide 512/451/458 rejects should trip the live provider circuit.
-      // Background health probes must not quarantine a provider for active viewers.
+      // Quarantine this specific streamId so a single broken channel never trips the entire provider circuit breaker.
+      // Only trip `${provider.id}:live` when >= 3 distinct streamIds fail in 2 minutes or a global 512/451/458 hits.
+      if (!isBackgroundProbe && allowDvbTranscode) {
+        brokenLiveStreamCache.set(streamKey, true);
+      }
       if (!isBackgroundProbe && !sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
-        recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
+        const distinctFailCount = recordDistinctLiveStreamFailure(provider.id, cleanId);
+        if (sawGlobalProvider512 || distinctFailCount >= DISTINCT_FAIL_THRESHOLD) {
+          recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
+        }
       }
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);
       const provStabilityKey = `prov:${streamKey}`;

@@ -8,7 +8,10 @@ import {
   type TrackRecord,
 } from '../../extractors/httpHelpers.ts';
 import { extractEmbed69SpanishTracks } from '../../extractors/vidhideEmbed69.ts';
-import { isMovidyVerUrl } from '../../extractors/bingetrixMovidy.ts';
+import {
+  extractBingetrixEnglishTracks,
+  isMovidyVerUrl,
+} from '../../extractors/bingetrixMovidy.ts';
 import { isGnulaHdUrl } from '../../extractors/gnulaHdExtractor.ts';
 import { extractDailymotionSeriesTracks } from '../../extractors/dailymotionExtractor.ts';
 import { extractArchiveOrgTracks } from '../../extractors/archiveOrgExtractor.ts';
@@ -232,6 +235,7 @@ export async function handleCatalogMediaExtract(
     subtitles: [],
   };
   let esTracks: TrackRecord[] = [];
+  let bingetrixTracks: TrackRecord[] = [];
   let clipboxExtracted: ClipboxDirectExtractResult = { tracks: [], subtitles: [] };
   let vidrockTracks: TrackRecord[] = [];
   const vestExtractedHolder: {
@@ -239,7 +243,7 @@ export async function handleCatalogMediaExtract(
   } = { value: null };
 
   const isVerifiedClipboxNativeTrack = (t: TrackRecord): boolean =>
-    (t.id.startsWith('clipbox-') || t.id.startsWith('vidrock-')) &&
+    (t.id.startsWith('clipbox-') || t.id.startsWith('vidrock-') || t.id.startsWith('bingetrix-')) &&
     (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
     /^\/api\//.test(String(t.resolvedStreamUrl || ''));
 
@@ -258,7 +262,7 @@ export async function handleCatalogMediaExtract(
   ) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
     // Never let Xtream RAM cache or ClipBox preempt Movidy, GnulaHD, or SeriesMetro before they settle
-    if (!directPlaybackUrlParam && sourceKind !== 'spanish_series' && sourceKind !== 'gnula' && sourceKind !== 'movidy') {
+    if (sourceKind !== 'spanish_series' && sourceKind !== 'gnula' && sourceKind !== 'movidy') {
       if (!movidySettled || !gnulaSettled || !spanishSeriesSettled) {
         return;
       }
@@ -575,6 +579,32 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
 
+  const bingetrixP =
+    resolvedTmdbId
+      ? withExtractTimeout(
+          extractBingetrixEnglishTracks({
+            tmdbId: resolvedTmdbId,
+            mediaType: effectiveMediaType,
+            season: effectiveSeason,
+            episode: effectiveEpisode,
+          }),
+          4200,
+          [] as TrackRecord[]
+        ).then((res) => {
+          bingetrixTracks = (res || [])
+            .filter((tr) => /^\/api\//.test(String(tr.resolvedStreamUrl || '')))
+            .map((tr, idx) => ({
+              ...tr,
+              id: tr.id?.startsWith('bingetrix-') ? tr.id : `bingetrix-hls-${idx + 1}`,
+              label: /^bingetrix\b/i.test(tr.label || '')
+                ? tr.label
+                : `Bingetrix · ${String(tr.label || 'Original 1080p').trim()}`,
+              resolverType: 'direct_hls' as const,
+            }));
+          signalFastDirectEsIfReady(bingetrixTracks, 'clipbox');
+        })
+      : Promise.resolve();
+
   const primaryAllPromise = Promise.all([
     movidyP,
     gnulaP,
@@ -587,47 +617,54 @@ export async function handleCatalogMediaExtract(
     vestP,
     clipboxP,
     vidrockP,
+    bingetrixP,
   ]);
   primaryAllPromise.catch(() => {});
 
   const coreSpanishReadyPromise = Promise.all([movidyP, gnulaP, spanishSeriesP, providerP]);
   coreSpanishReadyPromise.catch(() => {});
 
-  if (directPlaybackUrlParam && /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam)) {
-    // Immediate direct provider hit: wait at most 280ms for secondary tracks, never block playback
-    await Promise.race([
-      primaryAllPromise,
-      new Promise<void>((resolve) => setTimeout(resolve, 280)),
-    ]);
-  } else {
-    // Always let GnulaHD, SeriesMetro, Movidy & warm providers settle within a strict budget, or return immediately (+180ms grace) once a verified direct_hls winner arrives
-    const elapsedBeforeWait = Date.now() - extractStartedAt;
-    const maxWaitForSourcesMs = Math.max(2400, Math.min(4800, 7200 - elapsedBeforeWait));
-    await Promise.race([
-      primaryAllPromise,
-      fastDirectReadyPromise.then(
-        () => new Promise<void>((resolve) => setTimeout(resolve, 180))
-      ),
-      coreSpanishReadyPromise.then(() =>
-        Promise.race([
-          fastDirectReadyPromise,
-          new Promise<void>((resolve) =>
-            setTimeout(resolve, isSpanishNativePreferred ? 220 : 120)
-          ),
-        ])
-      ),
-      new Promise<void>((resolve) => setTimeout(resolve, maxWaitForSourcesMs)),
-    ]);
-  }
+  // Always let Movidy, GnulaHD, SeriesMetro, Bingetrix & warm providers settle within the extraction budget.
+  // Never cut off Spanish/multi-language sources at 280ms just because a card carried a direct Xtream provider URL
+  // (many Xtream series are English + Arabic subtitles without Castellano).
+  const elapsedBeforeWait = Date.now() - extractStartedAt;
+  const maxWaitForSourcesMs = Math.max(2800, Math.min(5000, 7400 - elapsedBeforeWait));
+  await Promise.race([
+    primaryAllPromise,
+    fastDirectReadyPromise.then(
+      () => new Promise<void>((resolve) => setTimeout(resolve, 220))
+    ),
+    coreSpanishReadyPromise.then(() =>
+      Promise.race([
+        bingetrixP.then(() => new Promise<void>((resolve) => setTimeout(resolve, 120))),
+        fastDirectReadyPromise,
+        new Promise<void>((resolve) =>
+          setTimeout(resolve, isSpanishNativePreferred ? 300 : 450)
+        ),
+      ])
+    ),
+    new Promise<void>((resolve) => setTimeout(resolve, maxWaitForSourcesMs)),
+  ]);
 
+  const alreadyHasClickedProvider =
+    Boolean(directPlaybackUrlParam) &&
+    providerTracks.some(
+      (pt) =>
+        pt.resolvedStreamUrl === directPlaybackUrlParam || pt.sourceUrl === directPlaybackUrlParam
+    );
+  const clickedHasExplicitSpanishHint =
+    /\b(?:castellano|españa|espana|espanol|español|dual\s*es|es\s*[|:\-])\b/i.test(titleHint);
   const clickedProviderTracks: TrackRecord[] =
+    !alreadyHasClickedProvider &&
     /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam) &&
     !FORBIDDEN_EMBED_OR_VID_RE.test(directPlaybackUrlParam)
       ? [
           {
-            id: `provider-clicked-${preferLang.toLowerCase()}`,
-            label: `Servidor Seleccionado · Directo`,
-            lang: preferLang || 'ES',
+            id: `provider-clicked-${clickedHasExplicitSpanishHint ? 'es' : 'vo'}`,
+            label: clickedHasExplicitSpanishHint
+              ? 'Servidor Directo · Castellano'
+              : 'Servidor Directo · VO / Multi',
+            lang: clickedHasExplicitSpanishHint ? 'ES' : 'OTHER',
             quality: /4k|2160/i.test(titleHint) ? '4K UHD' : '1080p FHD',
             sourceUrl: directPlaybackUrlParam,
             resolvedStreamUrl: directPlaybackUrlParam,
@@ -644,44 +681,47 @@ export async function handleCatalogMediaExtract(
 
   const rawDiscovered: TrackRecord[] = isVestLink
     ? [
-        ...clickedProviderTracks,
         ...vestTracks,
         ...spanishSeriesTracks,
         ...movidyTracks,
-        ...providerTracks,
         ...gnulaTracks,
         ...montepinarTracks,
+        ...esTracks,
+        ...bingetrixTracks,
+        ...providerTracks,
+        ...clickedProviderTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
-        ...esTracks,
         ...clipboxExtracted.tracks,
         ...vidrockTracks,
       ]
     : !hasExplicitMovidyUrl && hasExplicitGnulaUrl
     ? [
-        ...clickedProviderTracks,
         ...gnulaTracks,
         ...spanishSeriesTracks,
-        ...providerTracks,
+        ...movidyTracks,
         ...montepinarTracks,
+        ...esTracks,
+        ...bingetrixTracks,
+        ...providerTracks,
+        ...clickedProviderTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
-        ...movidyTracks,
-        ...esTracks,
         ...vestTracks,
         ...clipboxExtracted.tracks,
         ...vidrockTracks,
       ]
     : [
-        ...clickedProviderTracks,
         ...spanishSeriesTracks,
         ...movidyTracks,
-        ...providerTracks,
         ...gnulaTracks,
         ...montepinarTracks,
+        ...esTracks,
+        ...bingetrixTracks,
+        ...providerTracks,
+        ...clickedProviderTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
-        ...esTracks,
         ...vestTracks,
         ...clipboxExtracted.tracks,
         ...vidrockTracks,
@@ -691,7 +731,10 @@ export async function handleCatalogMediaExtract(
   const seenTrackIds = new Set<string>();
   const allDiscovered: TrackRecord[] = rawDiscovered
     .filter((tr) => {
-      if (tr.resolverType === 'web_embed' || tr.resolverType === 'bingetrix_en') {
+      if (tr.resolverType === 'web_embed') {
+        return false;
+      }
+      if (tr.resolverType === 'bingetrix_en' && !/^\/api\//.test(String(tr.resolvedStreamUrl || ''))) {
         return false;
       }
       if (

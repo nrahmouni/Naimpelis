@@ -806,6 +806,14 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (allowServerFallback && /\bdazn\s*laliga\b/.test(b)) {
     pushTrack({
+      id: `${matchId}-es-daznll-vod4k`,
+      label: 'DAZN LaLiga FHD · VOD 4K',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
       id: `${matchId}-es-daznll-sharkpro`,
       label: 'DAZN LaLiga / DAZN 1 FHD · Shark Pro',
       lang: 'ES',
@@ -815,18 +823,10 @@ function mapConfirmedSpanishBroadcasterToTracks(
     });
     pushTrack({
       id: `${matchId}-es-daznll-octopus`,
-      label: 'DAZN LaLiga / DAZN 1 FHD · Octopus TV',
+      label: 'DAZN LaLiga FHD · Octopus TV',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-daznll-vod4k`,
-      label: 'DAZN LaLiga FHD · VOD 4K',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -834,19 +834,19 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (allowServerFallback && /m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-mlaliga-sharkpro`,
-      label: 'M+ LaLiga FHD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
       id: `${matchId}-es-mlaliga-vod4k`,
       label: 'M+ LaLiga FHD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-mlaliga-sharkpro`,
+      label: 'M+ LaLiga FHD · Shark Pro',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
@@ -882,11 +882,11 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (allowServerFallback && /\bdazn\s*1\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-dazn1-octopus`,
-      label: 'DAZN 1 FHD · Octopus TV',
+      id: `${matchId}-es-dazn1-vod4k`,
+      label: 'DAZN 1 FHD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
+      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
@@ -894,15 +894,15 @@ function mapConfirmedSpanishBroadcasterToTracks(
       label: 'DAZN 1 FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
-      id: `${matchId}-es-dazn1-vod4k`,
-      label: 'DAZN 1 FHD · VOD 4K',
+      id: `${matchId}-es-dazn1-octopus`,
+      label: 'DAZN 1 FHD · Octopus TV',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -928,14 +928,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
   }
   if (allowServerFallback && /\bdazn\s*3\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-dazn3`,
-      label: 'DAZN 3 FHD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
       id: `${matchId}-es-dazn3-vod4k`,
       label: 'DAZN 3 FHD · VOD 4K',
       lang: 'ES',
@@ -943,23 +935,31 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
       resolverType: 'tdt_hls',
     });
+    pushTrack({
+      id: `${matchId}-es-dazn3`,
+      label: 'DAZN 3 FHD · Shark Pro',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/shark-pro/742787.m3u8',
+      resolverType: 'tdt_hls',
+    });
     return;
   }
   if (allowServerFallback && /\bdazn\s*4\b/.test(b)) {
+    pushTrack({
+      id: `${matchId}-es-dazn4-vod4k`,
+      label: 'DAZN 4 FHD · VOD 4K',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      resolverType: 'tdt_hls',
+    });
     pushTrack({
       id: `${matchId}-es-dazn4`,
       label: 'DAZN 4 FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-dazn4-oct`,
-      label: 'DAZN 4 FHD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -971,19 +971,19 @@ function mapConfirmedSpanishBroadcasterToTracks(
     !/(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/.test(b)
   ) {
     pushTrack({
-      id: `${matchId}-es-mucl-sharkpro`,
-      label: 'M+ Liga de Campeones FHD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
       id: `${matchId}-es-mucl-vod4k`,
       label: 'M+ Liga de Campeones HD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-mucl-sharkpro`,
+      label: 'M+ Liga de Campeones FHD · Shark Pro',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
@@ -1103,6 +1103,39 @@ function mapConfirmedEnglishBroadcasterToTracks(
       lang: 'EN',
       quality: '1080p',
       sourceUrl: '/api/providers/live/shark-pro/772143.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    return;
+  }
+
+  if (/bein\s*sports?/i.test(b)) {
+    const isBeinEs = /\b(?:ñ|espanol|español|es|xtra\s*es)\b/i.test(b);
+    if (isBeinEs) {
+      pushTrack({
+        id: `${matchId}-bein-es-xtra`,
+        label: 'beIN SPORTS en Español (Alternativa Confirmada)',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
+        resolverType: 'tdt_hls',
+      });
+    }
+    if (allowServerFallback) {
+      pushTrack({
+        id: `${matchId}-bein-live-sharkpro`,
+        label: `${broadcasterName.trim()} HD · Alternativa Confirmada`,
+        lang: isBeinEs ? 'ES' : 'EN',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/shark-pro/769033.m3u8',
+        resolverType: 'tdt_hls',
+      });
+    }
+    pushTrack({
+      id: `${matchId}-bein-xtra-en`,
+      label: 'beIN SPORTS XTRA HD · Alternativa',
+      lang: 'EN',
+      quality: '1080p',
+      sourceUrl: 'https://bein-xtra-bein.amagi.tv/playlist.m3u8',
       resolverType: 'tdt_hls',
     });
     return;

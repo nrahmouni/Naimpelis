@@ -24,7 +24,8 @@ import {
   stripProxyAndInternalHeaders,
 } from '../../routes/proxies/domainHeaderProfiles.ts';
 
-const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|\/1001\/|\/1001\.ts\b)/i;
+const PROMO_TRAP_MANIFEST_RE =
+  /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
 
 export interface BelixSessionCredentials {
   origin: string;

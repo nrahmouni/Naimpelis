@@ -1410,11 +1410,11 @@ async function resolveBelixManifestInternal(
   if (options?.allowDvbTranscode !== false && !isTestEnv && resolveDeadline - Date.now() >= 2_200) {
     const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
     const BELIX_CROSS_PROVIDER_FALLBACK: Record<string, Array<{ providerId: string; streamId: string }>> = {
-      '531071': [{ providerId: 'vod-4k', streamId: '397605' }, { providerId: 'octopus-tv', streamId: '743023' }],
-      '743023': [{ providerId: 'vod-4k', streamId: '397605' }, { providerId: 'octopus-tv', streamId: '743023' }],
-      '743056': [{ providerId: 'vod-4k', streamId: '397605' }, { providerId: 'octopus-tv', streamId: '743056' }],
+      '531071': [{ providerId: 'octopus-tv', streamId: '743023' }, { providerId: 'shark-pro', streamId: '743023' }],
+      '743023': [{ providerId: 'octopus-tv', streamId: '743023' }, { providerId: 'shark-pro', streamId: '743056' }],
+      '743056': [{ providerId: 'octopus-tv', streamId: '743023' }, { providerId: 'octopus-tv', streamId: '743056' }],
       '742765': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'octopus-tv', streamId: '742765' }],
-      '729724': [{ providerId: 'vod-4k', streamId: '397509' }, { providerId: 'octopus-tv', streamId: '729724' }],
+      '729724': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'octopus-tv', streamId: '729724' }],
       '743022': [{ providerId: 'vod-4k', streamId: '397607' }, { providerId: 'octopus-tv', streamId: '743022' }],
       '743021': [{ providerId: 'vod-4k', streamId: '397606' }, { providerId: 'octopus-tv', streamId: '743021' }],
       '743002': [{ providerId: 'vod-4k', streamId: '397604' }, { providerId: 'octopus-tv', streamId: '743002' }],

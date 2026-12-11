@@ -13,6 +13,7 @@ import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
 import { getPermanent247SportsMatches } from '../sports.ts';
 import { getBelixLiveChannels } from '../../services/belix/belixXtreamClient.ts';
 import { curateSportsTracks, getCuratedRbtvChannels } from '../../services/rbtv/rbtvLiveCurator.ts';
+import { injectPriorityXtreamTracksIntoChannels } from '../../services/providers/xtreamMultiProviderService.ts';
 
 interface CachedIptvSnapshot {
   channels: any[];
@@ -195,7 +196,8 @@ export function getAllIptvChannels(): any[] {
     combined.push(r);
   }
 
-  const prioritized = channelHealthMonitor.prioritizeChannels(combined);
+  const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(combined);
+  const prioritized = channelHealthMonitor.prioritizeChannels(withPriorityXtream);
   const byId = new Map<string, any>();
   for (const ch of prioritized) {
     if (ch?.id) byId.set(ch.id, ch);

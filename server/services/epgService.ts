@@ -163,9 +163,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'dazn-laliga': {
-    label: 'DAZN LaLiga FHD · Shark Pro',
+    label: 'DAZN LaLiga FHD · VOD 4K',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+    sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
     resolverType: 'tdt_hls',
   },
   'dazn-laliga2': {
@@ -175,27 +175,27 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'mplus-champions': {
-    label: 'M+ Liga de Campeones FHD · Shark Pro',
+    label: 'M+ Liga de Campeones HD · VOD 4K',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
+    sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
     resolverType: 'tdt_hls',
   },
   'mplus-champions2': {
-    label: 'M+ Liga de Campeones 2 FHD · Shark Pro',
+    label: 'M+ Liga de Campeones 2 HD · VOD 4K',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/769033.m3u8',
+    sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
     resolverType: 'tdt_hls',
   },
   'mplus-champions3': {
     label: 'M+ Liga de Campeones 3 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/769035.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
     resolverType: 'tdt_hls',
   },
   'dazn-1': {
-    label: 'DAZN 1 FHD · Shark Pro',
+    label: 'DAZN 1 FHD · VOD 4K',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+    sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
     resolverType: 'tdt_hls',
   },
   'dazn-2': {

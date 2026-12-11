@@ -27,6 +27,7 @@ import {
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { getDefaultProviderById } from '../config/defaultProviders.ts';
 import { isProviderCircuitOpen } from '../services/providerCircuitBreaker.ts';
+import { isPromoTrapStream } from '../services/streamStabilityTracker.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { loadSpanishEpgSchedule } from '../services/epgService.ts';
 import { getAllIptvChannels, getIptvChannelById, invalidateIptvChannelCache } from './iptvHelpers/iptvChannelRegistry.ts';
@@ -164,11 +165,27 @@ export function isExplicitPriorityChannelTrack(
     return /\/api\/providers\/live\/(?:shark-pro\/743037|octopus-tv\/743037)/i.test(src);
   }
   if (channelId === 'tdt-antena3') {
-    const isTopFhd =
-      /\/api\/providers\/live\/(?:vod-4k\/397605|shark-pro\/743023|octopus-tv\/743023)/i.test(src) &&
-      !/646564/.test(src) &&
-      /1080|fhd/i.test(`${lbl} ${tr.quality || ''}`);
-    return isTopFhd;
+    // Octopus TV 743023 is verified Spanish Antena 3 FHD; never prioritize vod-4k/397605 (Antena 3 Romania)
+    return (
+      /\/api\/providers\/live\/(?:octopus-tv\/743023|shark-pro\/743023)/i.test(src) &&
+      !/646564|397605/.test(src) &&
+      /1080|fhd/i.test(`${lbl} ${tr.quality || ''}`)
+    );
+  }
+  if (channelId === 'tdt-lasexta') {
+    return (
+      /\/api\/providers\/live\/vod-4k\//i.test(src) &&
+      !/\b(?:hevc|h\.?265|x265|4k\s*uhd|2160)\b/i.test(String(tr.quality || ''))
+    );
+  }
+  if (channelId === 'mplus-champions') {
+    return /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === 'mplus-laliga') {
+    return /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === 'dazn-laliga' || channelId === 'dazn-1') {
+    return /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src);
   }
   return false;
 }
@@ -183,7 +200,18 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
   return [...tracks].sort((a, b) => {
     const score = (tr: T) => {
       const src = String(tr.sourceUrl || '');
+      const labelAndSrc = `${src} ${tr.label || ''}`;
       if (src === `/api/iptv/live/${channelId}.m3u8`) return -60_000;
+      if (isPromoTrapStream(src)) return -80_000;
+      if (channelId === 'tdt-antena3' && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
+        return -90_000;
+      }
+      if (
+        (channelId.startsWith('mplus-') || channelId.startsWith('dazn-')) &&
+        /769033|769035|\bbein\b/i.test(labelAndSrc)
+      ) {
+        return -90_000;
+      }
       const cleanQ = String(tr.quality || '').trim();
       const strippedLbl = String(tr.label || '')
         .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
@@ -219,7 +247,13 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         !providerCircuitTripped &&
         isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })
       ) {
-        return 100_000 + upBonus;
+        const channelSpecificTieBreak =
+          channelId === 'tdt-antena3' && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src)
+            ? 500
+            : channelId === 'tdt-lasexta' && /\/api\/providers\/live\/vod-4k\/397604/i.test(src)
+              ? 500
+              : 0;
+        return 100_000 + channelSpecificTieBreak + upBonus;
       }
       const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
       const isProviderFeed = src.startsWith('/api/providers/');
@@ -252,7 +286,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
           ? 180
           : -320
         : is24Tv
-        ? -240
+        ? -6_000
         : 0;
       return (
         isEs +
@@ -285,6 +319,11 @@ export async function prewarmTopTdtLiveChannels(): Promise<void> {
         targets.map(async (ch) => {
           const cached = iptvChannelResolveCache.get(ch.id);
           if (cached && Date.now() - cached.ts < 90_000) return;
+          // Do not pre-cache lower-priority external CDN URLs when the channel has an explicit verified provider priority
+          const hasExplicitPriority = (ch.channels || []).some((tr) =>
+            isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient: false })
+          );
+          if (hasExplicitPriority) return;
           const directCandidate = (ch.channels || []).find((tr) => {
             const src = String(tr.sourceUrl || '').trim();
             return (
@@ -373,7 +412,18 @@ export function registerIptvAndTdtRoutes(
     }
     const prioritized = channelHealthMonitor.prioritizeChannels(payload.channels).map((ch): SpanishTdtChannel => {
       const activeOnly = (ch.channels || []).filter((tr) => {
-        const pm = String(tr.sourceUrl || '').match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
+        const src = String(tr.sourceUrl || '');
+        const labelAndSrc = `${src} ${tr.label || ''}`;
+        if (ch.id === 'tdt-antena3' && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
+          return false;
+        }
+        if (
+          (ch.id.startsWith('mplus-') || ch.id.startsWith('dazn-')) &&
+          /769033|769035|\bbein\b/i.test(labelAndSrc)
+        ) {
+          return false;
+        }
+        const pm = src.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
         if (!pm?.[1]) return true;
         const cfg = getDefaultProviderById(decodeURIComponent(pm[1]).toLowerCase());
         return Boolean(cfg && cfg.enabled !== false);
@@ -383,10 +433,19 @@ export function registerIptvAndTdtRoutes(
         isTvClient,
         belixActive,
       });
-      if (ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta')) {
+      if (
+        ch.id === 'tdt-antena3' ||
+        ch.id === 'tdt-lasexta' ||
+        ch.id === 'tdt-la1' ||
+        ch.id === 'mplus-champions' ||
+        ch.id === 'mplus-laliga' ||
+        ch.id === 'dazn-laliga' ||
+        ch.id === 'dazn-1'
+      ) {
         const prefIdx = nextChannels.findIndex(
           (tr) =>
             tr.health?.status !== 'down' &&
+            !isPromoTrapStream(String(tr.sourceUrl || '')) &&
             (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
             isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
         );
@@ -884,6 +943,12 @@ export function registerIptvAndTdtRoutes(
 
   app.get('/api/iptv/live/:channelId', async (req, res) => {
     const rawId = String(req.params.channelId || '').replace(/\.m3u8$/i, '');
+    if (getAllWarmProviderCatalogs().length === 0) {
+      await waitForWarmLiveCatalogs(1500).catch(() => {});
+      if (getAllWarmProviderCatalogs().length > 0) {
+        invalidateIptvChannelCache();
+      }
+    }
     const channel = getIptvChannelById(rawId);
     if (!channel) {
       return res.status(404).send('Channel not found');
@@ -896,7 +961,9 @@ export function registerIptvAndTdtRoutes(
       req.query.probe === '1' ||
       req.headers['x-riffan-probe'] === '1';
     const cached = iptvChannelResolveCache.get(channel.id);
-    if (cached && Date.now() - cached.ts < (cached.isDvb ? 10 * 60 * 1000 : 45_000)) {
+    if (cached && isPromoTrapStream(cached.rawM3u8Url)) {
+      iptvChannelResolveCache.delete(channel.id);
+    } else if (cached && Date.now() - cached.ts < (cached.isDvb ? 10 * 60 * 1000 : 45_000)) {
       if (cached.isDvb) {
         const activeDvbPath = getActiveDvbSessionPath(cached.rawM3u8Url, 'hd', !isProbeReq);
         const dvbText =
@@ -1000,6 +1067,17 @@ export function registerIptvAndTdtRoutes(
       try {
         const sourceUrl = String(track?.sourceUrl || '').trim();
         if (!sourceUrl) return null;
+        if (isPromoTrapStream(sourceUrl)) return null;
+        const labelAndSrc = `${sourceUrl} ${track?.label || ''}`;
+        if (channel.id === 'tdt-antena3' && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
+          return null;
+        }
+        if (
+          (channel.id.startsWith('mplus-') || channel.id.startsWith('dazn-')) &&
+          /769033|769035|\bbein\b/i.test(labelAndSrc)
+        ) {
+          return null;
+        }
 
         const isElahmad = track.resolverType === 'elahmad_live' || isElahmadUrl(sourceUrl);
         if (isElahmad) {

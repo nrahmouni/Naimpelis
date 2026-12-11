@@ -217,4 +217,31 @@ test('parseVodLanguageAndQuality extracts clean badges for VOD cards', () => {
     langBadge: 'Latino',
     qualityLabel: '1080p',
   });
+  assert.deepEqual(parseVodLanguageAndQuality('Nocturno (2025)', 'NETFLIX SERIES'), {
+    langCode: 'MULTI',
+    langBadge: 'VO / Multi',
+    qualityLabel: 'HD',
+  });
+  assert.deepEqual(parseVodLanguageAndQuality('Nocturno SUB AR', 'ARABIC SERIES'), {
+    langCode: 'MULTI',
+    langBadge: 'VO / Sub AR',
+    qualityLabel: 'HD',
+  });
 });
+
+test('matchPrioritySpanishChannelKey blocks Antena 3 Romania and prevents beIN from hijacking linear Movistar/DAZN channels', () => {
+  assert.equal(matchPrioritySpanishChannelKey('RO | ANTENA 3 CNN HD', 'ROMANIA'), null);
+  assert.equal(matchPrioritySpanishChannelKey('ES | ANTENA 3 CNN', 'ESPAÑA TDT'), null);
+  assert.equal(matchPrioritySpanishChannelKey('ANTENA 3.RO', 'ESPAÑA'), null);
+  assert.equal(matchPrioritySpanishChannelKey('ES | beIN Sports LaLiga HD', 'ESPAÑA DEPORTES'), null);
+  assert.equal(matchPrioritySpanishChannelKey('ES | beIN Sports Champions', 'ESPAÑA FUTBOL'), null);
+});
+
+test('inferProviderTrackLang strictSpanish prevents Arabic-subbed and untagged series from defaulting to Castellano', () => {
+  assert.equal(inferProviderTrackLang('NETFLIX SERIES', 'Nocturno', { strictSpanish: true }), 'OTHER');
+  assert.equal(inferProviderTrackLang('SERIES SUB AR', 'Nocturno', { strictSpanish: true }), 'AR');
+  assert.equal(inferProviderTrackLang('مسلسلات اجنبية', 'Nocturno', { strictSpanish: true }), 'AR');
+  assert.equal(inferProviderTrackLang('SERIES ESPAÑA CASTELLANO', 'Nocturno', { strictSpanish: true }), 'ES');
+  assert.equal(inferProviderTrackLang('SERIES', 'ES | Nocturno', { strictSpanish: true }), 'ES');
+});
+
