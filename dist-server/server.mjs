@@ -2092,6 +2092,41 @@ var init_postgresClient = __esm({
       CREATE INDEX IF NOT EXISTS idx_catalog_index_tmdb_id
         ON catalog_index_entries (tmdb_id) WHERE tmdb_id IS NOT NULL;
     `
+      },
+      {
+        id: "009_recent_channels_and_resume",
+        sql: `
+      CREATE TABLE IF NOT EXISTS user_recent_channels (
+        uid TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        channel_name TEXT NOT NULL DEFAULT '',
+        source_url TEXT NOT NULL DEFAULT '',
+        dial INTEGER,
+        logo_url TEXT,
+        watched_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, channel_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_recent_channels_uid_watched
+        ON user_recent_channels (uid, watched_at DESC);
+      CREATE TABLE IF NOT EXISTS user_vod_resume (
+        uid TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        media_type TEXT NOT NULL DEFAULT 'movie',
+        tmdb_id INTEGER,
+        title TEXT NOT NULL DEFAULT '',
+        poster TEXT,
+        backdrop TEXT,
+        season INTEGER,
+        episode INTEGER,
+        resume_time_sec INTEGER NOT NULL DEFAULT 0,
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        device_kind TEXT,
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, item_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_vod_resume_uid_updated
+        ON user_vod_resume (uid, updated_at DESC);
+    `
       }
     ];
     RECONNECT_BASE_MS = 5e3;

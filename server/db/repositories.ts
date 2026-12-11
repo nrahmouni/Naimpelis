@@ -568,3 +568,198 @@ export async function prunePostgresTelemetryRows(maxAgeDays = 14): Promise<void>
     'xtream_catalog_prune'
   );
 }
+
+// ============================================================================
+// Recent channels & VOD resume (PG + Redis cache + in-RAM LRU fallback)
+// ============================================================================
+export interface UserRecentChannel {
+  channelId: string;
+  channelName: string;
+  sourceUrl: string;
+  dial: number | null;
+  logoUrl: string | null;
+  watchedAt: number;
+}
+
+export interface UserVodResumeItem {
+  itemId: string;
+  mediaType: string;
+  tmdbId: number | null;
+  title: string;
+  poster: string | null;
+  backdrop: string | null;
+  season: number | null;
+  episode: number | null;
+  resumeTimeSec: number;
+  durationSec: number;
+  deviceKind: string | null;
+  updatedAt: number;
+}
+
+const USER_LIST_TTL_SEC = 120;
+const LRU_MAX_USERS = 500;
+const LRU_MAX_ITEMS_PER_USER = 60;
+const recentChannelsLru = new Map<string, UserRecentChannel[]>();
+const vodResumeLru = new Map<string, UserVodResumeItem[]>();
+
+function lruGet<T>(m: Map<string, T[]>, uid: string): T[] {
+  const v = m.get(uid);
+  if (!v) return [];
+  m.delete(uid);
+  m.set(uid, v);
+  return v;
+}
+
+function lruSet<T>(m: Map<string, T[]>, uid: string, list: T[]): void {
+  m.delete(uid);
+  m.set(uid, list.slice(0, LRU_MAX_ITEMS_PER_USER));
+  while (m.size > LRU_MAX_USERS) {
+    const oldest = m.keys().next().value;
+    if (oldest === undefined) break;
+    m.delete(oldest);
+  }
+}
+
+function safeUid(uid: string): string {
+  return String(uid || '').slice(0, 80);
+}
+
+function nInt(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = Math.trunc(Number(v));
+  return Number.isFinite(n) ? n : null;
+}
+
+function mapRecentChannelRow(r: Record<string, unknown>): UserRecentChannel {
+  return {
+    channelId: String(r.channel_id ?? ''),
+    channelName: String(r.channel_name ?? ''),
+    sourceUrl: String(r.source_url ?? ''),
+    dial: nInt(r.dial),
+    logoUrl: r.logo_url ? String(r.logo_url) : null,
+    watchedAt: Number(r.watched_at) || 0,
+  };
+}
+
+function mapVodResumeRow(r: Record<string, unknown>): UserVodResumeItem {
+  return {
+    itemId: String(r.item_id ?? ''),
+    mediaType: String(r.media_type ?? 'movie'),
+    tmdbId: nInt(r.tmdb_id),
+    title: String(r.title ?? ''),
+    poster: r.poster ? String(r.poster) : null,
+    backdrop: r.backdrop ? String(r.backdrop) : null,
+    season: nInt(r.season),
+    episode: nInt(r.episode),
+    resumeTimeSec: Math.max(0, nInt(r.resume_time_sec) ?? 0),
+    durationSec: Math.max(0, nInt(r.duration_sec) ?? 0),
+    deviceKind: r.device_kind ? String(r.device_kind) : null,
+    updatedAt: Number(r.updated_at) || 0,
+  };
+}
+
+export async function recordUserRecentChannel(
+  uid: string,
+  input: Omit<UserRecentChannel, 'watchedAt'> & { watchedAt?: number }
+): Promise<UserRecentChannel> {
+  const u = safeUid(uid);
+  const channel: UserRecentChannel = {
+    channelId: input.channelId.slice(0, 160),
+    channelName: input.channelName.slice(0, 200),
+    sourceUrl: input.sourceUrl.slice(0, 2048),
+    dial: input.dial ?? null,
+    logoUrl: input.logoUrl ? input.logoUrl.slice(0, 2048) : null,
+    watchedAt: input.watchedAt ?? Date.now(),
+  };
+  const mem = lruGet(recentChannelsLru, u).filter((c) => c.channelId !== channel.channelId);
+  lruSet(recentChannelsLru, u, [channel, ...mem]);
+  await pgExec(
+    `INSERT INTO user_recent_channels (uid, channel_id, channel_name, source_url, dial, logo_url, watched_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (uid, channel_id) DO UPDATE SET
+       channel_name = EXCLUDED.channel_name,
+       source_url = EXCLUDED.source_url,
+       dial = EXCLUDED.dial,
+       logo_url = EXCLUDED.logo_url,
+       watched_at = EXCLUDED.watched_at`,
+    [u, channel.channelId, channel.channelName, channel.sourceUrl, channel.dial, channel.logoUrl, channel.watchedAt],
+    'user_recent_channel_upsert'
+  ).catch(() => false);
+  await redisDel(`user:recent-channels:${u}`).catch(() => {});
+  return channel;
+}
+
+export async function loadUserRecentChannels(uid: string, limit = 12): Promise<UserRecentChannel[]> {
+  const u = safeUid(uid);
+  const lim = Math.max(1, Math.min(50, Math.floor(limit) || 12));
+  const key = `user:recent-channels:${u}`;
+  const cached = await redisGetJson<UserRecentChannel[]>(key).catch(() => null);
+  if (Array.isArray(cached)) return cached.slice(0, lim);
+  const res = await pgQuery<Record<string, unknown>>(
+    `SELECT channel_id, channel_name, source_url, dial, logo_url, watched_at
+       FROM user_recent_channels WHERE uid = $1 ORDER BY watched_at DESC LIMIT 50`,
+    [u],
+    'user_recent_channels_load'
+  ).catch(() => null);
+  if (!res) return lruGet(recentChannelsLru, u).slice(0, lim);
+  const rows = res.rows.map(mapRecentChannelRow);
+  lruSet(recentChannelsLru, u, rows);
+  await redisSetJson(key, rows, USER_LIST_TTL_SEC).catch(() => false);
+  return rows.slice(0, lim);
+}
+
+export async function upsertUserVodResume(
+  uid: string,
+  input: Omit<UserVodResumeItem, 'updatedAt'> & { updatedAt?: number }
+): Promise<UserVodResumeItem> {
+  const u = safeUid(uid);
+  const item: UserVodResumeItem = {
+    ...input,
+    itemId: input.itemId.slice(0, 160),
+    mediaType: input.mediaType.slice(0, 20),
+    title: input.title.slice(0, 300),
+    poster: input.poster ? input.poster.slice(0, 2048) : null,
+    backdrop: input.backdrop ? input.backdrop.slice(0, 2048) : null,
+    deviceKind: input.deviceKind ? input.deviceKind.slice(0, 20) : null,
+    updatedAt: input.updatedAt ?? Date.now(),
+  };
+  const mem = lruGet(vodResumeLru, u).filter((c) => c.itemId !== item.itemId);
+  lruSet(vodResumeLru, u, [item, ...mem]);
+  await pgExec(
+    `INSERT INTO user_vod_resume
+       (uid, item_id, media_type, tmdb_id, title, poster, backdrop, season, episode,
+        resume_time_sec, duration_sec, device_kind, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+     ON CONFLICT (uid, item_id) DO UPDATE SET
+       media_type = EXCLUDED.media_type, tmdb_id = EXCLUDED.tmdb_id, title = EXCLUDED.title,
+       poster = EXCLUDED.poster, backdrop = EXCLUDED.backdrop, season = EXCLUDED.season,
+       episode = EXCLUDED.episode, resume_time_sec = EXCLUDED.resume_time_sec,
+       duration_sec = EXCLUDED.duration_sec, device_kind = EXCLUDED.device_kind,
+       updated_at = EXCLUDED.updated_at`,
+    [u, item.itemId, item.mediaType, item.tmdbId, item.title, item.poster, item.backdrop, item.season,
+      item.episode, item.resumeTimeSec, item.durationSec, item.deviceKind, item.updatedAt],
+    'user_vod_resume_upsert'
+  ).catch(() => false);
+  await redisDel(`user:vod-resume:${u}`).catch(() => {});
+  return item;
+}
+
+export async function loadUserVodResume(uid: string, limit = 24): Promise<UserVodResumeItem[]> {
+  const u = safeUid(uid);
+  const lim = Math.max(1, Math.min(60, Math.floor(limit) || 24));
+  const key = `user:vod-resume:${u}`;
+  const cached = await redisGetJson<UserVodResumeItem[]>(key).catch(() => null);
+  if (Array.isArray(cached)) return cached.slice(0, lim);
+  const res = await pgQuery<Record<string, unknown>>(
+    `SELECT item_id, media_type, tmdb_id, title, poster, backdrop, season, episode,
+            resume_time_sec, duration_sec, device_kind, updated_at
+       FROM user_vod_resume WHERE uid = $1 ORDER BY updated_at DESC LIMIT 60`,
+    [u],
+    'user_vod_resume_load'
+  ).catch(() => null);
+  if (!res) return lruGet(vodResumeLru, u).slice(0, lim);
+  const rows = res.rows.map(mapVodResumeRow);
+  lruSet(vodResumeLru, u, rows);
+  await redisSetJson(key, rows, USER_LIST_TTL_SEC).catch(() => false);
+  return rows.slice(0, lim);
+}
