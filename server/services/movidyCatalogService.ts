@@ -4,8 +4,11 @@
  */
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
-import { CHROME_UA, fetchTextWithCurlFallback } from '../extractors/httpHelpers.ts';
-import { MOVIDY_ORIGIN, normalizeMovidyUrl } from '../extractors/bingetrixMovidy.ts';
+import {
+  MOVIDY_ORIGIN,
+  fetchMovidyWithMirrorFailover,
+  normalizeMovidyUrl,
+} from '../extractors/bingetrixMovidy.ts';
 import { MOVIDY_GENRE_SLUGS } from '../data/vodConstants.ts';
 
 const movidyCatalogCache = new LruTtlCache<string, { movies: any[]; hasMore: boolean }>(
@@ -25,25 +28,18 @@ export async function scrapeMovidyCatalog(opts: {
     const cached = movidyCatalogCache.get(cacheKey);
     if (cached) return cached;
 
-    let targetUrl = `${MOVIDY_ORIGIN}/pelis/`;
+    let relPath = '/pelis/';
 
     if (cleanQ) {
-      targetUrl = `${MOVIDY_ORIGIN}/?s=${encodeURIComponent(cleanQ)}`;
+      relPath = page > 1 ? `/page/${page}/?s=${encodeURIComponent(cleanQ)}` : `/?s=${encodeURIComponent(cleanQ)}`;
     } else if (MOVIDY_GENRE_SLUGS[category]) {
       const slug = MOVIDY_GENRE_SLUGS[category];
-      targetUrl =
-        page > 1
-          ? `${MOVIDY_ORIGIN}/genero/${slug}/page/${page}`
-          : `${MOVIDY_ORIGIN}/genero/${slug}/`;
+      relPath = page > 1 ? `/genero/${slug}/page/${page}` : `/genero/${slug}/`;
     } else {
-      targetUrl = page > 1 ? `${MOVIDY_ORIGIN}/pelis/page/${page}` : `${MOVIDY_ORIGIN}/pelis/`;
+      relPath = page > 1 ? `/pelis/page/${page}` : '/pelis/';
     }
 
-    const html = await fetchTextWithCurlFallback(
-      targetUrl,
-      { 'User-Agent': CHROME_UA, Referer: `${MOVIDY_ORIGIN}/` },
-      4500
-    );
+    const html = await fetchMovidyWithMirrorFailover(relPath, '/', 4500);
 
     if (!html) return { movies: [], hasMore: false };
 

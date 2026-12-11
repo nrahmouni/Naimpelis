@@ -387,12 +387,12 @@ export function createVodPlaybackHealthMonitor() {
       const deltaDropped = dropped - prevDroppedFrames;
       prevTotalFrames = total;
       prevDroppedFrames = dropped;
-      if (deltaTotal >= 25 && deltaDropped / deltaTotal >= 0.15) {
+      if (deltaTotal >= 40 && deltaDropped / deltaTotal >= 0.35) {
         highDropWindows += 1;
       } else {
         highDropWindows = 0;
       }
-      return highDropWindows >= 2;
+      return highDropWindows >= 3;
     },
   };
 }

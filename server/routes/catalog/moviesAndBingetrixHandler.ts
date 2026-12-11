@@ -194,7 +194,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
             hasMore: false,
           })
         ),
-        query ? 800 : 1_150,
+        query ? 2400 : 2800,
         { items: [], hasMore: false }
       );
     };
@@ -208,7 +208,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
             hasMore: false,
           })
         ),
-        query ? 800 : 1_150,
+        query ? 2400 : 2800,
         { movies: [], hasMore: false }
       );
 

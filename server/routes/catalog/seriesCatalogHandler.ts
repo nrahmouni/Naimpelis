@@ -14,13 +14,12 @@ import {
   resolveEffectiveProviderAndQuery,
 } from '../../data/vodConstants.ts';
 import {
-  CHROME_UA,
   areTitlesStrictlyEqual,
-  fetchTextWithCurlFallback,
   normalizeTitleForMatch,
 } from '../../extractors/httpHelpers.ts';
 import {
   MOVIDY_ORIGIN,
+  fetchMovidyWithMirrorFailover,
   normalizeMovidyUrl,
 } from '../../extractors/bingetrixMovidy.ts';
 import {
@@ -93,11 +92,7 @@ async function resolveMovidyShowToTmdbSeries(rawItem: {
   try {
     if (rawItem.verifyShowOnMovidy && rawItem.movidyUrl) {
       const checkUrl = normalizeMovidyUrl(rawItem.movidyUrl);
-      const pageHtml = await fetchTextWithCurlFallback(
-        checkUrl,
-        { 'User-Agent': CHROME_UA, Referer: `${MOVIDY_ORIGIN}/` },
-        3500
-      );
+      const pageHtml = await fetchMovidyWithMirrorFailover(checkUrl, '/', 3500);
       if (!pageHtml || !pageHtml.includes('id="eps"')) {
         movidyTvTmdbCache.set(cacheKey, null);
         return null;
@@ -110,26 +105,47 @@ async function resolveMovidyShowToTmdbSeries(rawItem: {
 
     let bestMatch: any = null;
     for (const q of candidates) {
-      const tJson = await fetchTmdbJson<any>(
-        '/search/tv',
-        { language: 'es-ES', query: q, page: 1, include_adult: false },
-        15 * 60 * 1000
-      ).catch(() => null);
-      const results: any[] = Array.isArray(tJson?.results) ? tJson.results : [];
-      if (results.length === 0) continue;
+      for (const searchLang of ['es-ES', 'en-US'] as const) {
+        const tJson = await fetchTmdbJson<any>(
+          '/search/tv',
+          { language: searchLang, query: q, page: 1, include_adult: false },
+          15 * 60 * 1000
+        ).catch(() => null);
+        const results: any[] = Array.isArray(tJson?.results) ? tJson.results : [];
+        if (results.length === 0) continue;
 
-      bestMatch =
-        results.find(
-          (r) =>
-            areTitlesStrictlyEqual(String(r.name || ''), [q]) ||
-            areTitlesStrictlyEqual(String(r.original_name || ''), [q])
-        ) || null;
+        bestMatch =
+          results.find(
+            (r) =>
+              areTitlesStrictlyEqual(String(r.name || ''), [q]) ||
+              areTitlesStrictlyEqual(String(r.original_name || ''), [q])
+          ) || null;
+        if (bestMatch) break;
+      }
       if (bestMatch) break;
     }
 
     if (!bestMatch?.id) {
-      movidyTvTmdbCache.set(cacheKey, null);
-      return null;
+      const slug =
+        rawItem.movidyUrl
+          .split('/ver/')[1]
+          ?.replace(/\//g, '')
+          .replace(/[^a-zA-Z0-9_-]/g, '') || normalizeTitleForMatch(rawItem.title) || 'serie';
+      const nativeShow = {
+        id: `movidy-${slug}`,
+        mediaType: 'tv' as const,
+        title: cleanTitle || rawItem.title || 'Serie',
+        originalTitle: parenTitle || cleanTitle || rawItem.title || '',
+        year: 'HD',
+        rating: '',
+        overview: 'Disponible en streaming directo Castellano, Latino y VOSE vía Movidy.',
+        poster: rawItem.poster,
+        backdrop: rawItem.poster,
+        movidyUrl: rawItem.movidyUrl,
+        languages: ['Castellano', 'Latino', 'VOSE'],
+      };
+      movidyTvTmdbCache.set(cacheKey, nativeShow);
+      return nativeShow;
     }
 
     const resolved = {
@@ -152,7 +168,7 @@ async function resolveMovidyShowToTmdbSeries(rawItem: {
         ? `https://image.tmdb.org/t/p/w1280${bestMatch.backdrop_path}`
         : rawItem.poster,
       movidyUrl: rawItem.movidyUrl,
-      languages: ['Español', 'VOSE'],
+      languages: ['Castellano', 'Latino', 'VOSE', 'EN'],
     };
 
     movidyTvTmdbCache.set(cacheKey, resolved);
@@ -169,24 +185,21 @@ async function scrapeMovidySeriesCatalog(opts: {
   query: string;
 }): Promise<{ series: any[]; hasMore: boolean }> {
   const { category, page, query } = opts;
-  if (!query && category !== 'trending' && category !== 'popular') {
+  const ALLOWED_CATS = new Set(['trending', 'popular', 'all', 'now_playing', 'top_rated']);
+  if (!query && !ALLOWED_CATS.has(category)) {
     return { series: [], hasMore: false };
   }
 
   try {
-    const targetUrl = query
+    const relPath = query
       ? page > 1
-        ? `${MOVIDY_ORIGIN}/page/${page}/?s=${encodeURIComponent(query)}`
-        : `${MOVIDY_ORIGIN}/?s=${encodeURIComponent(query)}`
+        ? `/page/${page}/?s=${encodeURIComponent(query)}`
+        : `/?s=${encodeURIComponent(query)}`
       : page > 1
-      ? `${MOVIDY_ORIGIN}/shows/page/${page}`
-      : `${MOVIDY_ORIGIN}/shows/`;
+      ? `/shows/page/${page}`
+      : '/shows/';
 
-    const html = await fetchTextWithCurlFallback(
-      targetUrl,
-      { 'User-Agent': CHROME_UA, Referer: `${MOVIDY_ORIGIN}/` },
-      4800
-    );
+    const html = await fetchMovidyWithMirrorFailover(relPath, '/', 4800);
 
     if (!html) return { series: [], hasMore: false };
 
@@ -199,7 +212,7 @@ async function scrapeMovidySeriesCatalog(opts: {
       verifyShowOnMovidy: boolean;
     }[] = [];
 
-    const maxItems = query ? 6 : 12;
+    const maxItems = query ? 14 : 24;
     let m: RegExpExecArray | null;
     while ((m = itemRe.exec(html)) !== null && rawItems.length < maxItems) {
       const rawHref = String(m[1] || '').trim();
@@ -489,7 +502,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<MovidySeriesResult>((resolve) =>
-          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 800 : 1_150)
+          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 2400 : 2800)
         ),
       ]);
     };
@@ -507,7 +520,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<GnulaSeriesResult>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 800 : 1_150)
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 2400 : 2800)
         ),
       ]);
     };
@@ -649,15 +662,30 @@ export async function handleSeriesCatalogRequest(
       : movidySeriesData.series;
 
     for (const ms of filteredMovidySeries) {
-      if (!ms?.tmdbId) continue;
-      const existing = seriesByTmdbId.get(Number(ms.tmdbId));
-      if (existing) {
-        if (!existing.movidyUrl && ms.movidyUrl) {
-          existing.movidyUrl = ms.movidyUrl;
-          seenMovidyUrls.add(ms.movidyUrl);
-          existing.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+      if (ms?.tmdbId) {
+        const existing = seriesByTmdbId.get(Number(ms.tmdbId));
+        if (existing) {
+          if (!existing.movidyUrl && ms.movidyUrl) {
+            existing.movidyUrl = ms.movidyUrl;
+            seenMovidyUrls.add(ms.movidyUrl);
+            existing.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+          }
+          continue;
         }
-        continue;
+      } else {
+        const normKey = normalizeTitleForMatch(String(ms.title || ''));
+        const existingByTitle = normKey ? seriesByNormTitle.get(normKey) : undefined;
+        if (
+          existingByTitle &&
+          areTitlesStrictlyEqual(ms.title, [existingByTitle.title, existingByTitle.originalTitle].filter(Boolean))
+        ) {
+          if (!existingByTitle.movidyUrl && ms.movidyUrl) {
+            existingByTitle.movidyUrl = ms.movidyUrl;
+            seenMovidyUrls.add(ms.movidyUrl);
+            existingByTitle.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+          }
+          continue;
+        }
       }
       pushSeriesEntry(ms);
     }

@@ -244,6 +244,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         setLoading(false);
         setFetchError(false);
       } else if (!silent) {
+        setMatches([]);
         setLoading(true);
         setFetchError(false);
       }

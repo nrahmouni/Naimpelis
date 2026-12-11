@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import pg from 'pg';
 import { ENV } from '../config/env.ts';
 import { emitStructuredLog } from '../utils/logger.ts';
@@ -16,6 +18,8 @@ export interface ResolvedPostgresConfig {
   statementTimeoutMs: number;
   queryTimeoutMs: number;
   sslMode: 'disable' | 'require' | 'no-verify';
+  socketMissing?: boolean;
+  discoveredSocketFallback?: boolean;
   poolConfig: pg.PoolConfig | null;
 }
 
@@ -304,7 +308,8 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
 type ReadyListener = () => void | Promise<void>;
 
 const RECONNECT_BASE_MS = 5_000;
-const RECONNECT_MAX_MS = 60_000;
+const RECONNECT_MAX_MS = 30_000;
+const MAX_RECONNECT_ATTEMPTS = 3;
 
 let sharedPool: pg.Pool | null = null;
 let initInFlight: Promise<boolean> | null = null;
@@ -316,12 +321,62 @@ let lastConnectedAt: number | null = null;
 let lastError: string | null = null;
 let reconnectAttempts = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let fallbackNoticeLogged = false;
 let totalQueries = 0;
 let failedQueries = 0;
 let lastQueryLatencyMs: number | null = null;
 let resolvedMeta: Omit<ResolvedPostgresConfig, 'poolConfig'> | null = null;
 
 const readyListeners = new Set<ReadyListener>();
+
+function resolveUnixSocketHost(
+  rawHost: string,
+  port: number
+): { host: string; socketMissing: boolean; discoveredSocketFallback: boolean } {
+  if (!rawHost.startsWith('/')) {
+    return { host: rawHost, socketMissing: false, discoveredSocketFallback: false };
+  }
+  const socketFilename = `.s.PGSQL.${port}`;
+  try {
+    if (fs.existsSync(path.join(rawHost, socketFilename))) {
+      return { host: rawHost, socketMissing: false, discoveredSocketFallback: false };
+    }
+  } catch {
+    // fall through to Cloud SQL directory lookup
+  }
+
+  if (rawHost.startsWith('/app/cloudsql/')) {
+    try {
+      const parentDir = '/app/cloudsql';
+      const configuredBase = path.basename(rawHost);
+      const colonIdx = configuredBase.indexOf(':');
+      const regionInstanceSuffix = colonIdx >= 0 ? configuredBase.slice(colonIdx) : '';
+      const entries = fs.existsSync(parentDir) ? fs.readdirSync(parentDir) : [];
+      const liveDirs = entries.filter((entry) => {
+        try {
+          return fs.existsSync(path.join(parentDir, entry, socketFilename));
+        } catch {
+          return false;
+        }
+      });
+      const suffixMatch = regionInstanceSuffix
+        ? liveDirs.find((entry) => entry.endsWith(regionInstanceSuffix))
+        : undefined;
+      const chosen = suffixMatch || (liveDirs.length === 1 ? liveDirs[0] : undefined);
+      if (chosen) {
+        return {
+          host: path.join(parentDir, chosen),
+          socketMissing: false,
+          discoveredSocketFallback: true,
+        };
+      }
+    } catch {
+      // ignore fs lookup failures
+    }
+  }
+
+  return { host: rawHost, socketMissing: true, discoveredSocketFallback: false };
+}
 
 function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
   const n = Number(raw);
@@ -404,10 +459,11 @@ export function resolvePostgresConfig(
   const pgPass = String(envSource.PGPASSWORD || '').trim();
   const pgPort = clampInt(envSource.PGPORT, 5432, 1, 65535);
   if (pgHost && pgDb && pgUser) {
+    const resolvedSocket = resolveUnixSocketHost(pgHost, pgPort);
     return {
       configured: true,
       source: 'pg_env',
-      host: pgHost,
+      host: resolvedSocket.host,
       port: pgPort,
       database: pgDb,
       user: pgUser,
@@ -417,8 +473,10 @@ export function resolvePostgresConfig(
       statementTimeoutMs,
       queryTimeoutMs,
       sslMode,
+      socketMissing: resolvedSocket.socketMissing,
+      discoveredSocketFallback: resolvedSocket.discoveredSocketFallback,
       poolConfig: {
-        host: pgHost,
+        host: resolvedSocket.host,
         port: pgPort,
         database: pgDb,
         user: pgUser,
@@ -442,10 +500,11 @@ export function resolvePostgresConfig(
   const sqlPass = String(envSource.SQL_PASSWORD || '').trim();
   const sqlPort = clampInt(envSource.SQL_PORT, 5432, 1, 65535);
   if (sqlHost && sqlDb && sqlUser) {
+    const resolvedSocket = resolveUnixSocketHost(sqlHost, sqlPort);
     return {
       configured: true,
       source: 'sql_env',
-      host: sqlHost,
+      host: resolvedSocket.host,
       port: sqlPort,
       database: sqlDb,
       user: sqlUser,
@@ -455,8 +514,10 @@ export function resolvePostgresConfig(
       statementTimeoutMs,
       queryTimeoutMs,
       sslMode,
+      socketMissing: resolvedSocket.socketMissing,
+      discoveredSocketFallback: resolvedSocket.discoveredSocketFallback,
       poolConfig: {
-        host: sqlHost,
+        host: resolvedSocket.host,
         port: sqlPort,
         database: sqlDb,
         user: sqlUser,
@@ -648,10 +709,37 @@ export function recordPostgresOperationError(label: string, err: unknown): void 
   });
 }
 
+function isNonRetryablePostgresInitError(err: unknown, cfg: ResolvedPostgresConfig): boolean {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (code === 'ENOENT' || code === 'EACCES' || code === '28P01' || code === '28000' || code === '3D000') {
+    return true;
+  }
+  if (/connect\s+ENOENT|password authentication failed|database\s+"[^"]+"\s+does not exist/i.test(msg)) {
+    return true;
+  }
+  if (
+    (cfg.discoveredSocketFallback || cfg.host.startsWith('/app/cloudsql/')) &&
+    /Connection terminated unexpectedly/i.test(msg)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function scheduleReconnect(): void {
-  if (closing || reconnectTimer || process.env.VITEST || process.env.NODE_ENV === 'test') return;
+  if (
+    closing ||
+    reconnectTimer ||
+    reconnectAttempts >= MAX_RECONNECT_ATTEMPTS ||
+    process.env.VITEST ||
+    process.env.NODE_ENV === 'test'
+  ) {
+    return;
+  }
   reconnectAttempts += 1;
-  const delayMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(1.6, Math.min(reconnectAttempts - 1, 6)));
+  const delayMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, reconnectAttempts - 1));
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     void initializePostgres();
@@ -678,11 +766,28 @@ export async function initializePostgres(): Promise<boolean> {
     statementTimeoutMs: cfg.statementTimeoutMs,
     queryTimeoutMs: cfg.queryTimeoutMs,
     sslMode: cfg.sslMode,
+    socketMissing: cfg.socketMissing,
+    discoveredSocketFallback: cfg.discoveredSocketFallback,
   };
 
   if (!cfg.configured || !cfg.poolConfig) {
     ready = false;
     lastError = null;
+    return false;
+  }
+
+  if (cfg.socketMissing) {
+    ready = false;
+    lastError = null;
+    if (!fallbackNoticeLogged) {
+      fallbackNoticeLogged = true;
+      emitStructuredLog({
+        level: 'info',
+        component: 'database',
+        message: 'postgres_socket_absent_using_fallback',
+        context: { host: cfg.host, port: cfg.port, database: cfg.database },
+      });
+    }
     return false;
   }
 
@@ -714,6 +819,7 @@ export async function initializePostgres(): Promise<boolean> {
       lastQueryLatencyMs = Date.now() - t0;
       lastError = null;
       reconnectAttempts = 0;
+      fallbackNoticeLogged = false;
 
       emitStructuredLog({
         level: 'info',
@@ -733,17 +839,29 @@ export async function initializePostgres(): Promise<boolean> {
       return true;
     } catch (err) {
       const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      const permanent = isNonRetryablePostgresInitError(err, cfg);
       ready = false;
-      lastError = safeErr;
+      lastError = permanent ? null : safeErr;
       await pool.end().catch(() => {});
-      emitStructuredLog({
-        level: 'warn',
-        component: 'database',
-        durationMs: Date.now() - t0,
-        message: 'postgres_unavailable_using_fallback',
-        context: { host: cfg.host, port: cfg.port, database: cfg.database, error: safeErr },
-      });
-      scheduleReconnect();
+      if (!fallbackNoticeLogged) {
+        fallbackNoticeLogged = true;
+        emitStructuredLog({
+          level: 'info',
+          component: 'database',
+          durationMs: Date.now() - t0,
+          message: 'postgres_unavailable_using_fallback',
+          context: {
+            host: cfg.host,
+            port: cfg.port,
+            database: cfg.database,
+            permanent,
+            error: safeErr,
+          },
+        });
+      }
+      if (!permanent) {
+        scheduleReconnect();
+      }
       return false;
     } finally {
       initInFlight = null;
@@ -866,6 +984,7 @@ export async function resetPostgresForTest(): Promise<void> {
   lastConnectedAt = null;
   lastError = null;
   reconnectAttempts = 0;
+  fallbackNoticeLogged = false;
   totalQueries = 0;
   failedQueries = 0;
   lastQueryLatencyMs = null;

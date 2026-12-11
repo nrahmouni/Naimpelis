@@ -488,6 +488,23 @@ describe('Dokploy & Live TV production hardening', () => {
     expect(sortedDazn[0].sourceUrl).toBe('/api/providers/live/24tv/182838.m3u8');
     expect(sortedDazn[1].sourceUrl).toBe('/api/providers/live/vod-4k/397509.m3u8');
 
+    const mplusLaLiga = SPANISH_TDT_CHANNELS.find((ch) => ch.id === 'mplus-laliga');
+    expect(mplusLaLiga).toBeDefined();
+    expect(
+      (mplusLaLiga?.channels || []).some(
+        (tr) => tr.id === 'mlaliga-sharkpro' || tr.sourceUrl.includes('/shark-pro/729724')
+      )
+    ).toBe(false);
+    expect(
+      (mplusLaLiga?.channels || []).some((tr) => tr.sourceUrl.includes('/24tv/182848'))
+    ).toBe(true);
+    expect(
+      (mplusLaLiga?.channels || []).some((tr) => tr.sourceUrl.includes('/vod-4k/397519'))
+    ).toBe(true);
+    expect(
+      (mplusLaLiga?.channels || []).some((tr) => tr.sourceUrl.includes('/octopus-tv/729724'))
+    ).toBe(true);
+
     const providersRouteSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'server/routes/providersRoutes.ts'),
       'utf8'

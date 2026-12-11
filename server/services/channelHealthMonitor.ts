@@ -68,6 +68,18 @@ function hasConfiguredSpainProxy(): boolean {
   );
 }
 
+const EXPECTED_ES_GEOBLOCK_HOST_RE =
+  /rtvelivestream\.rtve\.es|cdn-redge\.media|atresplayer\.com|mediaset\.es|mitele\.es|3catdirectes\.cat|energytv\.es|bemad\.es|divinity\.es|cuatro\.com|telecinco\.es|rmtv\.akamaized\.net|easybroadcast\.io|xurvani\.com/i;
+
+function isExpectedGeoBlockedHttp403(trackUrl: string, statusCode?: number): boolean {
+  if (statusCode !== 403 || hasConfiguredSpainProxy()) return false;
+  const unwrapped = unwrapProxyTargetUrl(trackUrl);
+  return (
+    EXPECTED_ES_GEOBLOCK_HOST_RE.test(unwrapped) ||
+    EXPECTED_ES_GEOBLOCK_HOST_RE.test(String(trackUrl || ''))
+  );
+}
+
 export class ChannelHealthMonitor {
   private readonly trackHealth = new Map<string, TrackHealthInfo>();
   private readonly listeners = new Set<() => void>();
@@ -660,8 +672,9 @@ export class ChannelHealthMonitor {
           const lastAlert = this.lastTrackAlertAt.get(key) || 0;
           if (now - lastAlert >= 60_000) {
             this.lastTrackAlertAt.set(key, now);
+            const expectedGeo403 = isExpectedGeoBlockedHttp403(key, result.statusCode);
             emitStructuredLog({
-              level: 'error',
+              level: expectedGeo403 ? 'debug' : 'error',
               component: 'stream',
               durationMs: healthyDurationMs,
               message: 'channel_healthy_to_down',
@@ -671,7 +684,7 @@ export class ChannelHealthMonitor {
                 healthyDurationMs,
                 stableDurationMs: healthyDurationMs,
                 statusCode: result.statusCode,
-                reason: result.failureReason || 'probe_failed',
+                reason: expectedGeo403 ? 'geo_403_expected' : result.failureReason || 'probe_failed',
                 failCount: result.failCount || 1,
               },
             });
@@ -699,27 +712,29 @@ export class ChannelHealthMonitor {
             result.statusCode === 512 ||
             /timeout|bytes_zero|connection_refused|high_latency|promo_trap|unavailable|unreachable/i.test(reason));
         if (shouldQuarantine) {
+          const expectedGeo403 = isExpectedGeoBlockedHttp403(key, result.statusCode);
           const isPermanentReject =
             result.statusCode === 400 ||
             result.statusCode === 403 ||
             result.statusCode === 404 ||
             result.statusCode === 410;
-          const backoffMs =
+          const baseBackoffMs =
             failCount >= 12 && isPermanentReject
               ? 120 * 60_000
               : failCount >= 6
                 ? Math.min(60 * 60_000, 15 * 60_000 * Math.pow(2, Math.min(2, failCount - 6)))
                 : Math.min(15 * 60_000, 60_000 * Math.pow(2, Math.min(4, Math.max(0, failCount - 2))));
+          const backoffMs = expectedGeo403 ? Math.max(baseBackoffMs, 60 * 60_000) : baseBackoffMs;
           const existingQ = this.channelQuarantineMap.get(key);
           this.channelQuarantineMap.set(key, {
             until: now + backoffMs,
             failCount,
             backoffMs,
-            reason,
+            reason: expectedGeo403 ? 'geo_403_expected' : reason,
           });
           if (!existingQ || existingQ.until <= now) {
             emitStructuredLog({
-              level: 'warn',
+              level: expectedGeo403 ? 'debug' : 'warn',
               component: 'stream',
               durationMs: result.latencyMs,
               message: 'channel_quarantine_activated',
@@ -728,7 +743,7 @@ export class ChannelHealthMonitor {
                 failCount,
                 backoffMs,
                 statusCode: result.statusCode,
-                reason,
+                reason: expectedGeo403 ? 'geo_403_expected' : reason,
               },
             });
           }
@@ -999,15 +1014,18 @@ export class ChannelHealthMonitor {
       const problemAlerts: Array<{ url: string; info: TrackHealthInfo }> = [];
       const nowTs = Date.now();
       for (const [urlKey, info] of this.trackHealth.entries()) {
+        const expectedGeo403 = isExpectedGeoBlockedHttp403(urlKey, info.statusCode);
         const isSlowOrAudio =
           info.status === 'degraded' && ((info.latencyMs ?? 0) >= 3500 || Boolean(info.audioOnly));
         if (info.status === 'down' || info.status === 'degraded') {
-          const reasonKey =
-            info.failureReason ||
-            (info.statusCode ? `http_${info.statusCode}` : info.status === 'degraded' ? 'high_latency' : 'unknown');
+          const reasonKey = expectedGeo403
+            ? 'geo_403_expected'
+            : info.failureReason ||
+              (info.statusCode ? `http_${info.statusCode}` : info.status === 'degraded' ? 'high_latency' : 'unknown');
           failureBreakdown[reasonKey] = (failureBreakdown[reasonKey] || 0) + 1;
         }
         if (
+          !expectedGeo403 &&
           (info.status === 'down' || isSlowOrAudio) &&
           info.failureReason !== 'circuit_cooldown' &&
           info.failureReason !== 'provider_stream_offline' &&

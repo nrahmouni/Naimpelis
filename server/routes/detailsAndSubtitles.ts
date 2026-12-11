@@ -303,21 +303,26 @@ export function registerDetailsAndSubtitlesRoutes(
           }
           return vids;
         })(),
-        probeAvailableLanguages({
-          tmdbId: cleanId,
-          imdbId: tmdbImdbId,
-          mediaType: effectiveMediaType,
-          season: effectiveMediaType === 'tv' ? 1 : undefined,
-          episode: effectiveMediaType === 'tv' ? 1 : undefined,
-          titleHints: allTitleHints,
-          movidyUrl: movidyUrlHint || undefined,
-          gnulaUrl: gnulaUrlHint || undefined,
-          vestUrl: String(req.query.vestUrl || '').trim() || undefined,
-          yearHint: tmdbYear || undefined,
-          directorHint: director || undefined,
-          runtimeMinHint: runtimeMin || undefined,
-          force,
-        }),
+        Promise.race([
+          probeAvailableLanguages({
+            tmdbId: cleanId,
+            imdbId: tmdbImdbId,
+            mediaType: effectiveMediaType,
+            season: effectiveMediaType === 'tv' ? 1 : undefined,
+            episode: effectiveMediaType === 'tv' ? 1 : undefined,
+            titleHints: allTitleHints,
+            movidyUrl: movidyUrlHint || undefined,
+            gnulaUrl: gnulaUrlHint || undefined,
+            vestUrl: String(req.query.vestUrl || '').trim() || undefined,
+            yearHint: tmdbYear || undefined,
+            directorHint: director || undefined,
+            runtimeMinHint: runtimeMin || undefined,
+            force,
+          }).catch(() => [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[]),
+          new Promise<('ES' | 'LAT' | 'VOSE' | 'EN')[]>((resolve) =>
+            setTimeout(() => resolve([]), force ? 4400 : 2700)
+          ),
+        ]),
         fetchTmdbTitleLogo(Number(cleanId), effectiveMediaType, req.query.lang === 'en' ? 'en' : 'es'),
       ]);
 

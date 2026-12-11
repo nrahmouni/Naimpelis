@@ -173,11 +173,12 @@ export async function probeAvailableLanguages(opts: {
       new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
     ]);
 
+  const probeBudgetMs = opts.force ? 4200 : 2600;
   const [mvTracks, gnTracks, esTracks, warmProvTracks] = await Promise.all([
-    withProbeTimeout(movidyPromise, 5500, [] as TrackRecord[]),
-    withProbeTimeout(gnulaPromise, 5500, [] as TrackRecord[]),
-    withProbeTimeout(embedPromise, opts.force ? 7500 : 5200, [] as TrackRecord[]),
-    withProbeTimeout(providerPromise, 1500, [] as TrackRecord[]),
+    withProbeTimeout(movidyPromise, probeBudgetMs, [] as TrackRecord[]),
+    withProbeTimeout(gnulaPromise, probeBudgetMs, [] as TrackRecord[]),
+    withProbeTimeout(embedPromise, probeBudgetMs, [] as TrackRecord[]),
+    withProbeTimeout(providerPromise, 950, [] as TrackRecord[]),
   ]);
   const foundSet = new Set<'ES' | 'LAT' | 'VOSE' | 'EN'>();
 

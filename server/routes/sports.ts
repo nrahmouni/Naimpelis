@@ -152,6 +152,70 @@ function orderBoardChannels(
   return [...indexed.map((x) => x.c), ...down];
 }
 
+const STREAMXHD_CODE_TO_FLAG_ISO: Record<string, string> = {
+  ES: 'es', ESP: 'es', SP: 'es', ESPAÑA: 'es', ESPANA: 'es',
+  ENG: 'gb-eng', ING: 'gb-eng', UK: 'gb-eng', GBR: 'gb-eng', EN: 'gb-eng', INGLATERRA: 'gb-eng',
+  SCO: 'gb-sct', ESC: 'gb-sct', ESCOCIA: 'gb-sct',
+  WAL: 'gb-wls', GAL: 'gb-wls',
+  ALE: 'de', GER: 'de', DEU: 'de', DE: 'de', ALEMANIA: 'de',
+  FRA: 'fr', FR: 'fr', FRANCIA: 'fr',
+  ITA: 'it', IT: 'it', ITALIA: 'it',
+  POR: 'pt', PT: 'pt', PORTUGAL: 'pt',
+  TUR: 'tr', TR: 'tr', TURQUÍA: 'tr', TURQUIA: 'tr',
+  NED: 'nl', HOL: 'nl', NL: 'nl',
+  BEL: 'be', BE: 'be', BÉLGICA: 'be', BELGICA: 'be',
+  SUI: 'ch', CHE: 'ch',
+  AUT: 'at', AT: 'at', AUSTRIA: 'at',
+  DEN: 'dk', DIN: 'dk', DK: 'dk',
+  SWE: 'se', SUE: 'se', SE: 'se',
+  NOR: 'no', NO: 'no',
+  POL: 'pl', PL: 'pl', POLONIA: 'pl',
+  GRE: 'gr', GR: 'gr', GRECIA: 'gr',
+  RUS: 'ru', RU: 'ru',
+  UKR: 'ua', UCR: 'ua', UA: 'ua',
+  CRO: 'hr', HR: 'hr',
+  CZE: 'cz', CZ: 'cz',
+  ROU: 'ro', RUM: 'ro', RO: 'ro',
+  HUN: 'hu', HU: 'hu',
+  SRB: 'rs', SER: 'rs', RS: 'rs',
+  COL: 'co', COLOMBIA: 'co', ARG: 'ar', ARGENTINA: 'ar',
+  MEX: 'mx', MÉXICO: 'mx', MEXICO: 'mx',
+  CHL: 'cl', CHI: 'cl', CHILE: 'cl',
+  PER: 'pe', PERÚ: 'pe', PERU: 'pe',
+  BRA: 'br', BRASIL: 'br', URU: 'uy', URUGUAY: 'uy',
+  ECU: 'ec', ECUA: 'ec', ECUADOR: 'ec',
+  PAR: 'py', VEN: 've', BOL: 'bo',
+  USA: 'us', EEUU: 'us', CAN: 'ca',
+  MAR: 'ma', MOR: 'ma', EGY: 'eg', ALG: 'dz', TUN: 'tn', NGA: 'ng', SEN: 'sn',
+  SAU: 'sa', KSA: 'sa', QAT: 'qa', UAE: 'ae', EAU: 'ae',
+  JPN: 'jp', KOR: 'kr', AUS: 'au',
+  EUR: 'eu', EUROPA: 'eu', UEFA: 'eu', UCL: 'eu', UEL: 'eu', UECL: 'eu',
+};
+
+function resolveSportsFlagIso(codeUpper: string, leagueTxt: string): string {
+  const mapped = STREAMXHD_CODE_TO_FLAG_ISO[codeUpper];
+  if (mapped) return mapped;
+  if (codeUpper === 'CH') {
+    return /champions/i.test(leagueTxt) ? 'eu' : 'ch';
+  }
+  const low = leagueTxt.toLowerCase();
+  if (/\b(?:laliga|la liga|copa del rey|hypermotion|supercopa de espa|rfef)\b/.test(low)) return 'es';
+  if (/\b(?:premier league|championship|fa cup|carabao|efl|league one|league two)\b/.test(low)) return 'gb-eng';
+  if (/\b(?:bundesliga|dfb[\s-]*pokal)\b/.test(low)) return 'de';
+  if (/\b(?:serie [ab]|coppa italia)\b/.test(low)) return 'it';
+  if (/\b(?:ligue [12]|coupe de france)\b/.test(low)) return 'fr';
+  if (/\b(?:primeira liga|liga portugal)\b/.test(low)) return 'pt';
+  if (/\b(?:eredivisie|knvb)\b/.test(low)) return 'nl';
+  if (/\b(?:super lig|süper lig|superliga turqu)\b/.test(low)) return 'tr';
+  if (/\b(?:ligapro|serie a ecuador)\b/.test(low)) return 'ec';
+  if (/\b(?:liga betplay)\b/.test(low)) return 'co';
+  if (/\b(?:liga mx)\b/.test(low)) return 'mx';
+  if (/\b(?:brasileirao|brasileir|copa do brasil)\b/.test(low)) return 'br';
+  if (/\b(?:liga profesional|copa argentina|primera nacional)\b/.test(low)) return 'ar';
+  if (/\b(?:champions league|europa league|conference league|nations league|eurocopa)\b/.test(low)) return 'eu';
+  return 'un';
+}
+
 function shiftDateKey(dateKey: string, deltaDays: number): string {
   const y = Number(dateKey.slice(0, 4));
   const m = Number(dateKey.slice(4, 6)) - 1;
@@ -201,10 +265,15 @@ export async function getFootballBoardMatches(opts?: {
 
   if (calendarScope) {
     try {
-      const liveFeeds = await fetchLiveSportsAgendaFeeds().catch(() => ({
-        rojaMatches: [],
-        streamXhdFootball: [],
-      }));
+      const liveFeeds = await Promise.race([
+        fetchLiveSportsAgendaFeeds().catch(() => ({
+          rojaMatches: [],
+          streamXhdFootball: [],
+        })),
+        new Promise<{ rojaMatches: any[]; streamXhdFootball: any[] }>((resolve) =>
+          setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 1200)
+        ),
+      ]);
       const calendarItems = await fetchExtendedFootballCalendar(
         calendarScope,
         liveFeeds.rojaMatches,
@@ -236,8 +305,17 @@ export async function getFootballBoardMatches(opts?: {
         d && !Number.isNaN(d.getTime())
           ? formatDateLabelInTimeZone(d, safeTz, localToday)
           : m.kickoffDateLabel;
+      let fixedFlagUrl = m.regionFlagUrl;
+      if (typeof fixedFlagUrl === 'string' && fixedFlagUrl.includes('/un.png')) {
+        const prefixCode = String(m.regionName || String(m.groupTitle || '').split(':')[0] || '').trim().toUpperCase();
+        const inferredIso = resolveSportsFlagIso(prefixCode, String(m.leagueName || m.groupTitle || ''));
+        if (inferredIso !== 'un') {
+          fixedFlagUrl = `https://flagcdn.com/w40/${inferredIso}.png`;
+        }
+      }
       return {
         ...m,
+        regionFlagUrl: fixedFlagUrl,
         kickoffTime: localizedTime,
         kickoffDateLabel: localizedDateLabel,
         channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
@@ -747,11 +825,9 @@ async function fetchAndCacheFootballBoard(opts: {
               : sx.timeStr || 'EN VIVO';
 
           const sxId = `sxhd-${idx + 1}-${normalizeTeamToken(sx.homeTeam).slice(0, 8)}`;
-          const codeUpper = String(sx.code || '').toUpperCase();
-          const flagIso =
-            codeUpper === 'COL' ? 'co' : codeUpper === 'ARG' ? 'ar' : codeUpper === 'MEX' ? 'mx'
-            : codeUpper === 'CHL' || codeUpper === 'CHI' ? 'cl' : codeUpper === 'PER' ? 'pe'
-            : codeUpper === 'BRA' ? 'br' : codeUpper === 'URU' ? 'uy' : codeUpper === 'ECU' ? 'ec' : 'un';
+          const codeUpper = String(sx.code || '').trim().toUpperCase();
+          const sxLeagueRaw = String(eg?.tournamentName || fm?.leagueName || sx.leagueName || '');
+          const flagIso = resolveSportsFlagIso(codeUpper, sxLeagueRaw);
 
           const sanitizedSxChannels = (sx.channels || []).map((ch: any, cIdx: number) => ({
             ...ch,
@@ -761,7 +837,10 @@ async function fetchAndCacheFootballBoard(opts: {
           const sxSlug = eg?.leagueSlug || (fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || 'directo')}`);
           const sxRegion = fm ? getFotmobRegionLabel(fm.ccode) : codeUpper || 'Internacional';
           const sxLeagueName = eg?.tournamentName || fm?.leagueName || sx.leagueName || 'Fútbol en Vivo';
-          const sxFlag = fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`;
+          const sxFlag =
+            fm?.regionFlagUrl && !fm.regionFlagUrl.includes('/un.png')
+              ? fm.regionFlagUrl
+              : `https://flagcdn.com/w40/${flagIso}.png`;
           const sxPriority = codeUpper === 'ES' || fm?.ccode === 'ESP' || fm?.ccode === 'EUR' ? 5 : 22;
           const sxLeagueDef: SoccerLeagueFeedDef = {
             slug: sxSlug,

@@ -23,11 +23,15 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
     try {
       const fullUrl = rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl;
       await assertSafeProxyUrl(fullUrl);
+      const parsedImg = new URL(fullUrl);
+      const imgHeaders: Record<string, string> = {
+        'User-Agent': CHROME_UA,
+      };
+      if (/(?:movidy|gnula|cuevana|pelis|repelis)/i.test(parsedImg.hostname)) {
+        imgHeaders.Referer = 'https://movidy.work/';
+      }
       const upstream = await streamingFetch(fullUrl, {
-        headers: {
-          Referer: 'https://movidy.work/',
-          'User-Agent': CHROME_UA,
-        },
+        headers: imgHeaders,
         timeoutMs: 6000,
       });
       if (!upstream.ok || !upstream.body) return res.status(404).end();

@@ -11284,6 +11284,9 @@ function injectPriorityXtreamTracksIntoChannels(channels) {
         }
         const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
         if (!targetId) continue;
+        if (targetId === "mplus-laliga" && streamKey === "shark-pro:729724") {
+          continue;
+        }
         const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
         if (lang !== "ES" && lang !== "CAT" && lang !== "VOSE") {
           continue;
@@ -14141,8 +14144,8 @@ var init_xtreamMultiProviderService = __esm({
       "ultra-vip:646406": [{ providerId: "shark-pro", streamId: "742787" }, { providerId: "vod-4k", streamId: "397503" }],
       "ultra-vip:646408": [{ providerId: "shark-pro", streamId: "742786" }, { providerId: "vod-4k", streamId: "397502" }],
       "ultra-vip:646477": [{ providerId: "shark-pro", streamId: "742674" }, { providerId: "octopus-tv", streamId: "742674" }],
-      "ultra-vip:646455": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "shark-pro", streamId: "729724" }],
-      "ultra-vip:646460": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "shark-pro", streamId: "729724" }],
+      "ultra-vip:646455": [{ providerId: "24tv", streamId: "182848" }, { providerId: "vod-4k", streamId: "397519" }],
+      "ultra-vip:646460": [{ providerId: "24tv", streamId: "182848" }, { providerId: "vod-4k", streamId: "397519" }],
       "ultra-vip:692711": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
       "ultra-vip:646471": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
       "ultra-vip:646470": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
@@ -16614,7 +16617,12 @@ function hasConfiguredSpainProxy() {
     ).trim()
   );
 }
-var CHANNEL_HEALTH_SNAPSHOT_REL_PATH, HEALTH_HYDRATE_MAX_AGE_MS, MAX_TRACK_HEALTH_ENTRIES, MAX_NORMAL_PROBES_PER_SWEEP, TRACK_HEALTH_STALE_PRUNE_MS, PERSIST_DEBOUNCE_MS, ChannelHealthMonitor, channelHealthMonitor;
+function isExpectedGeoBlockedHttp403(trackUrl, statusCode) {
+  if (statusCode !== 403 || hasConfiguredSpainProxy()) return false;
+  const unwrapped = unwrapProxyTargetUrl(trackUrl);
+  return EXPECTED_ES_GEOBLOCK_HOST_RE.test(unwrapped) || EXPECTED_ES_GEOBLOCK_HOST_RE.test(String(trackUrl || ""));
+}
+var CHANNEL_HEALTH_SNAPSHOT_REL_PATH, HEALTH_HYDRATE_MAX_AGE_MS, MAX_TRACK_HEALTH_ENTRIES, MAX_NORMAL_PROBES_PER_SWEEP, TRACK_HEALTH_STALE_PRUNE_MS, PERSIST_DEBOUNCE_MS, EXPECTED_ES_GEOBLOCK_HOST_RE, ChannelHealthMonitor, channelHealthMonitor;
 var init_channelHealthMonitor = __esm({
   "server/services/channelHealthMonitor.ts"() {
     init_logger();
@@ -16634,6 +16642,7 @@ var init_channelHealthMonitor = __esm({
     MAX_NORMAL_PROBES_PER_SWEEP = 48;
     TRACK_HEALTH_STALE_PRUNE_MS = 6 * 60 * 60 * 1e3;
     PERSIST_DEBOUNCE_MS = 45e3;
+    EXPECTED_ES_GEOBLOCK_HOST_RE = /rtvelivestream\.rtve\.es|cdn-redge\.media|atresplayer\.com|mediaset\.es|mitele\.es|3catdirectes\.cat|energytv\.es|bemad\.es|divinity\.es|cuatro\.com|telecinco\.es|rmtv\.akamaized\.net|easybroadcast\.io|xurvani\.com/i;
     ChannelHealthMonitor = class {
       trackHealth = /* @__PURE__ */ new Map();
       listeners = /* @__PURE__ */ new Set();
@@ -17105,8 +17114,9 @@ var init_channelHealthMonitor = __esm({
               const lastAlert = this.lastTrackAlertAt.get(key) || 0;
               if (now - lastAlert >= 6e4) {
                 this.lastTrackAlertAt.set(key, now);
+                const expectedGeo403 = isExpectedGeoBlockedHttp403(key, result.statusCode);
                 emitStructuredLog({
-                  level: "error",
+                  level: expectedGeo403 ? "debug" : "error",
                   component: "stream",
                   durationMs: healthyDurationMs,
                   message: "channel_healthy_to_down",
@@ -17116,7 +17126,7 @@ var init_channelHealthMonitor = __esm({
                     healthyDurationMs,
                     stableDurationMs: healthyDurationMs,
                     statusCode: result.statusCode,
-                    reason: result.failureReason || "probe_failed",
+                    reason: expectedGeo403 ? "geo_403_expected" : result.failureReason || "probe_failed",
                     failCount: result.failCount || 1
                   }
                 });
@@ -17129,18 +17139,20 @@ var init_channelHealthMonitor = __esm({
             const isCircuitCooldown = result.failureReason === "circuit_cooldown";
             const shouldQuarantine = !isCircuitCooldown && result.status === "down" && failCount >= 2 && (result.statusCode === 400 || result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 410 || result.statusCode === 424 || result.statusCode === 429 || result.statusCode === 502 || result.statusCode === 503 || result.statusCode === 504 || result.statusCode === 512 || /timeout|bytes_zero|connection_refused|high_latency|promo_trap|unavailable|unreachable/i.test(reason));
             if (shouldQuarantine) {
+              const expectedGeo403 = isExpectedGeoBlockedHttp403(key, result.statusCode);
               const isPermanentReject = result.statusCode === 400 || result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 410;
-              const backoffMs = failCount >= 12 && isPermanentReject ? 120 * 6e4 : failCount >= 6 ? Math.min(60 * 6e4, 15 * 6e4 * Math.pow(2, Math.min(2, failCount - 6))) : Math.min(15 * 6e4, 6e4 * Math.pow(2, Math.min(4, Math.max(0, failCount - 2))));
+              const baseBackoffMs = failCount >= 12 && isPermanentReject ? 120 * 6e4 : failCount >= 6 ? Math.min(60 * 6e4, 15 * 6e4 * Math.pow(2, Math.min(2, failCount - 6))) : Math.min(15 * 6e4, 6e4 * Math.pow(2, Math.min(4, Math.max(0, failCount - 2))));
+              const backoffMs = expectedGeo403 ? Math.max(baseBackoffMs, 60 * 6e4) : baseBackoffMs;
               const existingQ = this.channelQuarantineMap.get(key);
               this.channelQuarantineMap.set(key, {
                 until: now + backoffMs,
                 failCount,
                 backoffMs,
-                reason
+                reason: expectedGeo403 ? "geo_403_expected" : reason
               });
               if (!existingQ || existingQ.until <= now) {
                 emitStructuredLog({
-                  level: "warn",
+                  level: expectedGeo403 ? "debug" : "warn",
                   component: "stream",
                   durationMs: result.latencyMs,
                   message: "channel_quarantine_activated",
@@ -17149,7 +17161,7 @@ var init_channelHealthMonitor = __esm({
                     failCount,
                     backoffMs,
                     statusCode: result.statusCode,
-                    reason
+                    reason: expectedGeo403 ? "geo_403_expected" : reason
                   }
                 });
               }
@@ -17398,12 +17410,13 @@ var init_channelHealthMonitor = __esm({
           const problemAlerts = [];
           const nowTs = Date.now();
           for (const [urlKey, info] of this.trackHealth.entries()) {
+            const expectedGeo403 = isExpectedGeoBlockedHttp403(urlKey, info.statusCode);
             const isSlowOrAudio = info.status === "degraded" && ((info.latencyMs ?? 0) >= 3500 || Boolean(info.audioOnly));
             if (info.status === "down" || info.status === "degraded") {
-              const reasonKey = info.failureReason || (info.statusCode ? `http_${info.statusCode}` : info.status === "degraded" ? "high_latency" : "unknown");
+              const reasonKey = expectedGeo403 ? "geo_403_expected" : info.failureReason || (info.statusCode ? `http_${info.statusCode}` : info.status === "degraded" ? "high_latency" : "unknown");
               failureBreakdown[reasonKey] = (failureBreakdown[reasonKey] || 0) + 1;
             }
-            if ((info.status === "down" || isSlowOrAudio) && info.failureReason !== "circuit_cooldown" && info.failureReason !== "provider_stream_offline" && info.checkedAt && nowTs - info.checkedAt < 6e4) {
+            if (!expectedGeo403 && (info.status === "down" || isSlowOrAudio) && info.failureReason !== "circuit_cooldown" && info.failureReason !== "provider_stream_offline" && info.checkedAt && nowTs - info.checkedAt < 6e4) {
               const lastAlert = this.lastTrackAlertAt.get(urlKey) || 0;
               const isChronicDead = (info.failCount || 0) >= 10;
               const minAlertIntervalMs = isChronicDead ? 60 * 6e4 : 3e5;
@@ -17813,12 +17826,30 @@ var init_teamMatchingAndFotmobDay = __esm({
       ENG: "gb-eng",
       ITA: "it",
       GER: "de",
+      DEU: "de",
       FRA: "fr",
       POR: "pt",
       NED: "nl",
       BEL: "be",
       TUR: "tr",
       SCO: "gb-sct",
+      WAL: "gb-wls",
+      SUI: "ch",
+      CHE: "ch",
+      AUT: "at",
+      DEN: "dk",
+      SWE: "se",
+      NOR: "no",
+      POL: "pl",
+      GRE: "gr",
+      RUS: "ru",
+      UKR: "ua",
+      CRO: "hr",
+      CZE: "cz",
+      ROU: "ro",
+      HUN: "hu",
+      SRB: "rs",
+      IRL: "ie",
       ARG: "ar",
       BRA: "br",
       COL: "co",
@@ -17826,27 +17857,52 @@ var init_teamMatchingAndFotmobDay = __esm({
       USA: "us",
       URU: "uy",
       CHI: "cl",
+      CHL: "cl",
       PER: "pe",
       ECU: "ec",
+      PAR: "py",
+      VEN: "ve",
+      BOL: "bo",
+      CAN: "ca",
       INT: "eu",
       EUR: "eu",
       SAM: "ar",
       SAU: "sa",
+      QAT: "qa",
+      UAE: "ae",
+      MAR: "ma",
+      EGY: "eg",
+      ALG: "dz",
+      TUN: "tn",
       JPN: "jp",
-      KOR: "kr"
+      KOR: "kr",
+      AUS: "au"
     };
     CCODE_TO_REGION = {
       ESP: "Espa\xF1a",
       ENG: "Inglaterra",
       ITA: "Italia",
       GER: "Alemania",
+      DEU: "Alemania",
       FRA: "Francia",
       POR: "Portugal",
       NED: "Pa\xEDses Bajos",
+      BEL: "B\xE9lgica",
+      TUR: "Turqu\xEDa",
+      SCO: "Escocia",
+      SUI: "Suiza",
+      AUT: "Austria",
+      POL: "Polonia",
+      GRE: "Grecia",
       ARG: "Argentina",
       BRA: "Brasil",
       COL: "Colombia",
       MEX: "M\xE9xico",
+      ECU: "Ecuador",
+      CHI: "Chile",
+      CHL: "Chile",
+      PER: "Per\xFA",
+      URU: "Uruguay",
       USA: "EE. UU.",
       INT: "Internacional",
       EUR: "Europa",
@@ -20238,11 +20294,15 @@ function registerEmbedProxyRoutes(app2) {
     try {
       const fullUrl = rawUrl.startsWith("//") ? `https:${rawUrl}` : rawUrl;
       await assertSafeProxyUrl(fullUrl);
+      const parsedImg = new URL(fullUrl);
+      const imgHeaders = {
+        "User-Agent": CHROME_UA
+      };
+      if (/(?:movidy|gnula|cuevana|pelis|repelis)/i.test(parsedImg.hostname)) {
+        imgHeaders.Referer = "https://movidy.work/";
+      }
       const upstream = await streamingFetch(fullUrl, {
-        headers: {
-          Referer: "https://movidy.work/",
-          "User-Agent": CHROME_UA
-        },
+        headers: imgHeaders,
         timeoutMs: 6e3
       });
       if (!upstream.ok || !upstream.body) return res.status(404).end();
@@ -30346,14 +30406,6 @@ function getPermanent247SportsMatches() {
           resolverType: "tdt_hls"
         },
         {
-          id: "ch-mlaliga-sharkpro",
-          label: "M+ LaLiga FHD \xB7 Shark Pro (Belix)",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
           id: "ch-mlaliga-octopus",
           label: "M+ LaLiga FHD \xB7 Octopus TV (Respaldo)",
           lang: "ES",
@@ -31664,16 +31716,8 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         resolverType: "tdt_hls"
       },
       {
-        id: "mlaliga-sharkpro",
-        label: "Se\xF1al 3 M+ LaLiga FHD \xB7 Shark Pro",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "mlaliga-octopus",
-        label: "Se\xF1al 4 M+ LaLiga FHD \xB7 Octopus TV",
+        label: "Se\xF1al 3 M+ LaLiga FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
@@ -36252,7 +36296,7 @@ var SPANISH_TDT_CHANNELS = [
 init_postgresClient();
 init_ssrfGuard();
 init_logger();
-var CURRENT_LIVE_CHANNELS_SEED_VERSION = 2;
+var CURRENT_LIVE_CHANNELS_SEED_VERSION = 3;
 function isTrackProviderActive(sourceUrl) {
   const match = String(sourceUrl || "").trim().match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
   if (!match?.[1]) return true;
@@ -36260,12 +36304,15 @@ function isTrackProviderActive(sourceUrl) {
   const cfg = getDefaultProviderById(providerId);
   return Boolean(cfg && cfg.enabled !== false);
 }
-function sanitizeChannelTracks(tracks) {
+function sanitizeChannelTracks(tracks, channelId) {
   const seen = /* @__PURE__ */ new Set();
   const clean = [];
   for (const tr of tracks) {
     const sourceUrl = String(tr.sourceUrl || "").trim();
     if (!sourceUrl) continue;
+    if (channelId === "mplus-laliga" && (tr.id === "mlaliga-sharkpro" || /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(sourceUrl) || /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(String(tr.label || "")))) {
+      continue;
+    }
     if (!isTrackProviderActive(sourceUrl)) continue;
     if (seen.has(sourceUrl)) continue;
     seen.add(sourceUrl);
@@ -36291,7 +36338,7 @@ function buildSanitizedSeedChannels() {
   for (const ch of SPANISH_TDT_CHANNELS) {
     if (!ch?.id || seenIds.has(ch.id)) continue;
     seenIds.add(ch.id);
-    const activeTracks = sanitizeChannelTracks(ch.channels || []);
+    const activeTracks = sanitizeChannelTracks(ch.channels || [], ch.id);
     out.push({
       ...ch,
       channels: activeTracks.length > 0 ? activeTracks : ch.channels || []
@@ -36420,9 +36467,9 @@ var EPG_CHANNEL_MAPPING = {
 };
 var EPG_CHANNEL_STREAM_INFO = {
   "mplus-laliga": {
-    label: "M+ LaLiga FHD \xB7 Shark Pro",
+    label: "M+ LaLiga FHD \xB7 24TV",
     lang: "ES",
-    sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
+    sourceUrl: "/api/providers/live/24tv/182848.m3u8",
     resolverType: "tdt_hls"
   },
   "mplus-laliga2": {
@@ -38051,14 +38098,6 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
       resolverType: "tdt_hls"
     });
     pushTrack({
-      id: `${matchId}-es-mlaliga-sharkpro`,
-      label: "M+ LaLiga FHD \xB7 Shark Pro",
-      lang: "ES",
-      quality: "1080p",
-      sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
-      resolverType: "tdt_hls"
-    });
-    pushTrack({
       id: `${matchId}-es-mlaliga-octopus`,
       label: "M+ LaLiga FHD \xB7 Octopus TV",
       lang: "ES",
@@ -39515,6 +39554,155 @@ function orderBoardChannels(channels, leagueSlug, preferredLang = "ES") {
   );
   return [...indexed.map((x) => x.c), ...down];
 }
+var STREAMXHD_CODE_TO_FLAG_ISO = {
+  ES: "es",
+  ESP: "es",
+  SP: "es",
+  ESPA\u00D1A: "es",
+  ESPANA: "es",
+  ENG: "gb-eng",
+  ING: "gb-eng",
+  UK: "gb-eng",
+  GBR: "gb-eng",
+  EN: "gb-eng",
+  INGLATERRA: "gb-eng",
+  SCO: "gb-sct",
+  ESC: "gb-sct",
+  ESCOCIA: "gb-sct",
+  WAL: "gb-wls",
+  GAL: "gb-wls",
+  ALE: "de",
+  GER: "de",
+  DEU: "de",
+  DE: "de",
+  ALEMANIA: "de",
+  FRA: "fr",
+  FR: "fr",
+  FRANCIA: "fr",
+  ITA: "it",
+  IT: "it",
+  ITALIA: "it",
+  POR: "pt",
+  PT: "pt",
+  PORTUGAL: "pt",
+  TUR: "tr",
+  TR: "tr",
+  TURQU\u00CDA: "tr",
+  TURQUIA: "tr",
+  NED: "nl",
+  HOL: "nl",
+  NL: "nl",
+  BEL: "be",
+  BE: "be",
+  B\u00C9LGICA: "be",
+  BELGICA: "be",
+  SUI: "ch",
+  CHE: "ch",
+  AUT: "at",
+  AT: "at",
+  AUSTRIA: "at",
+  DEN: "dk",
+  DIN: "dk",
+  DK: "dk",
+  SWE: "se",
+  SUE: "se",
+  SE: "se",
+  NOR: "no",
+  NO: "no",
+  POL: "pl",
+  PL: "pl",
+  POLONIA: "pl",
+  GRE: "gr",
+  GR: "gr",
+  GRECIA: "gr",
+  RUS: "ru",
+  RU: "ru",
+  UKR: "ua",
+  UCR: "ua",
+  UA: "ua",
+  CRO: "hr",
+  HR: "hr",
+  CZE: "cz",
+  CZ: "cz",
+  ROU: "ro",
+  RUM: "ro",
+  RO: "ro",
+  HUN: "hu",
+  HU: "hu",
+  SRB: "rs",
+  SER: "rs",
+  RS: "rs",
+  COL: "co",
+  COLOMBIA: "co",
+  ARG: "ar",
+  ARGENTINA: "ar",
+  MEX: "mx",
+  M\u00C9XICO: "mx",
+  MEXICO: "mx",
+  CHL: "cl",
+  CHI: "cl",
+  CHILE: "cl",
+  PER: "pe",
+  PER\u00DA: "pe",
+  PERU: "pe",
+  BRA: "br",
+  BRASIL: "br",
+  URU: "uy",
+  URUGUAY: "uy",
+  ECU: "ec",
+  ECUA: "ec",
+  ECUADOR: "ec",
+  PAR: "py",
+  VEN: "ve",
+  BOL: "bo",
+  USA: "us",
+  EEUU: "us",
+  CAN: "ca",
+  MAR: "ma",
+  MOR: "ma",
+  EGY: "eg",
+  ALG: "dz",
+  TUN: "tn",
+  NGA: "ng",
+  SEN: "sn",
+  SAU: "sa",
+  KSA: "sa",
+  QAT: "qa",
+  UAE: "ae",
+  EAU: "ae",
+  JPN: "jp",
+  KOR: "kr",
+  AUS: "au",
+  EUR: "eu",
+  EUROPA: "eu",
+  UEFA: "eu",
+  UCL: "eu",
+  UEL: "eu",
+  UECL: "eu"
+};
+function resolveSportsFlagIso(codeUpper, leagueTxt) {
+  const mapped = STREAMXHD_CODE_TO_FLAG_ISO[codeUpper];
+  if (mapped) return mapped;
+  if (codeUpper === "CH") {
+    return /champions/i.test(leagueTxt) ? "eu" : "ch";
+  }
+  const low = leagueTxt.toLowerCase();
+  if (/\b(?:laliga|la liga|copa del rey|hypermotion|supercopa de espa|rfef)\b/.test(low)) return "es";
+  if (/\b(?:premier league|championship|fa cup|carabao|efl|league one|league two)\b/.test(low)) return "gb-eng";
+  if (/\b(?:bundesliga|dfb[\s-]*pokal)\b/.test(low)) return "de";
+  if (/\b(?:serie [ab]|coppa italia)\b/.test(low)) return "it";
+  if (/\b(?:ligue [12]|coupe de france)\b/.test(low)) return "fr";
+  if (/\b(?:primeira liga|liga portugal)\b/.test(low)) return "pt";
+  if (/\b(?:eredivisie|knvb)\b/.test(low)) return "nl";
+  if (/\b(?:super lig|süper lig|superliga turqu)\b/.test(low)) return "tr";
+  if (/\b(?:ligapro|serie a ecuador)\b/.test(low)) return "ec";
+  if (/\b(?:liga betplay)\b/.test(low)) return "co";
+  if (/\b(?:liga mx)\b/.test(low)) return "mx";
+  if (/\b(?:brasileirao|brasileir|copa do brasil)\b/.test(low)) return "br";
+  if (/\b(?:liga profesional|copa argentina|primera nacional)\b/.test(low)) return "ar";
+  if (/\b(?:champions league|europa league|conference league|nations league|eurocopa)\b/.test(low)) return "eu";
+  return "un";
+}
 function shiftDateKey(dateKey, deltaDays) {
   const y = Number(dateKey.slice(0, 4));
   const m = Number(dateKey.slice(4, 6)) - 1;
@@ -39548,10 +39736,15 @@ async function getFootballBoardMatches(opts) {
   });
   if (calendarScope) {
     try {
-      const liveFeeds = await fetchLiveSportsAgendaFeeds().catch(() => ({
-        rojaMatches: [],
-        streamXhdFootball: []
-      }));
+      const liveFeeds = await Promise.race([
+        fetchLiveSportsAgendaFeeds().catch(() => ({
+          rojaMatches: [],
+          streamXhdFootball: []
+        })),
+        new Promise(
+          (resolve) => setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 1200)
+        )
+      ]);
       const calendarItems = await fetchExtendedFootballCalendar(
         calendarScope,
         liveFeeds.rojaMatches,
@@ -39577,8 +39770,17 @@ async function getFootballBoardMatches(opts) {
     const d = hasValidKickoff ? new Date(m.kickoffMs) : m.kickoffIso ? new Date(m.kickoffIso) : null;
     const localizedTime = d && !Number.isNaN(d.getTime()) ? formatKickoffTimeInTimeZone(d, safeTz) : m.kickoffTime;
     const localizedDateLabel = d && !Number.isNaN(d.getTime()) ? formatDateLabelInTimeZone(d, safeTz, localToday) : m.kickoffDateLabel;
+    let fixedFlagUrl = m.regionFlagUrl;
+    if (typeof fixedFlagUrl === "string" && fixedFlagUrl.includes("/un.png")) {
+      const prefixCode = String(m.regionName || String(m.groupTitle || "").split(":")[0] || "").trim().toUpperCase();
+      const inferredIso = resolveSportsFlagIso(prefixCode, String(m.leagueName || m.groupTitle || ""));
+      if (inferredIso !== "un") {
+        fixedFlagUrl = `https://flagcdn.com/w40/${inferredIso}.png`;
+      }
+    }
     return {
       ...m,
+      regionFlagUrl: fixedFlagUrl,
       kickoffTime: localizedTime,
       kickoffDateLabel: localizedDateLabel,
       channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang)
@@ -39909,8 +40111,9 @@ async function fetchAndCacheFootballBoard(opts) {
         const resolvedDateObj = resolvedKickoffMs > 0 ? new Date(resolvedKickoffMs) : /* @__PURE__ */ new Date();
         const formattedLocalTime = resolvedKickoffMs > 0 ? formatKickoffTimeInTimeZone(resolvedDateObj, timeZone) : sx.timeStr || "EN VIVO";
         const sxId = `sxhd-${idx + 1}-${normalizeTeamToken(sx.homeTeam).slice(0, 8)}`;
-        const codeUpper = String(sx.code || "").toUpperCase();
-        const flagIso = codeUpper === "COL" ? "co" : codeUpper === "ARG" ? "ar" : codeUpper === "MEX" ? "mx" : codeUpper === "CHL" || codeUpper === "CHI" ? "cl" : codeUpper === "PER" ? "pe" : codeUpper === "BRA" ? "br" : codeUpper === "URU" ? "uy" : codeUpper === "ECU" ? "ec" : "un";
+        const codeUpper = String(sx.code || "").trim().toUpperCase();
+        const sxLeagueRaw = String(eg?.tournamentName || fm?.leagueName || sx.leagueName || "");
+        const flagIso = resolveSportsFlagIso(codeUpper, sxLeagueRaw);
         const sanitizedSxChannels = (sx.channels || []).map((ch, cIdx) => ({
           ...ch,
           label: sanitizeScrapedChannelLabel(ch.label, cIdx + 1)
@@ -39918,7 +40121,7 @@ async function fetchAndCacheFootballBoard(opts) {
         const sxSlug = eg?.leagueSlug || (fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || "directo")}`);
         const sxRegion = fm ? getRegionLabelFromCcode(fm.ccode) : codeUpper || "Internacional";
         const sxLeagueName = eg?.tournamentName || fm?.leagueName || sx.leagueName || "F\xFAtbol en Vivo";
-        const sxFlag = fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`;
+        const sxFlag = fm?.regionFlagUrl && !fm.regionFlagUrl.includes("/un.png") ? fm.regionFlagUrl : `https://flagcdn.com/w40/${flagIso}.png`;
         const sxPriority = codeUpper === "ES" || fm?.ccode === "ESP" || fm?.ccode === "EUR" ? 5 : 22;
         const sxLeagueDef = {
           slug: sxSlug,

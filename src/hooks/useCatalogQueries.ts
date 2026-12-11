@@ -94,11 +94,11 @@ export function writeCachedFootballBoardSnapshot(
   lang: string,
   matches: FootballMatchboardItem[]
 ): void {
-  if (typeof localStorage === 'undefined' || !Array.isArray(matches)) return;
+  if (typeof localStorage === 'undefined' || !Array.isArray(matches) || matches.length === 0) return;
   try {
     const payload = JSON.stringify({ ts: Date.now(), dateKey, matches: matches.slice(0, 90) });
     localStorage.setItem(`${FOOTBALL_BOARD_CACHE_PREFIX}${dateKey}:${scope}:${lang}`, payload);
-    if (scope === 'daily' && matches.length > 0) {
+    if (scope === 'daily') {
       localStorage.setItem(`${FOOTBALL_BOARD_CACHE_PREFIX}latest:${lang}`, payload);
     }
   } catch {

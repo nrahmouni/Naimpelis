@@ -193,6 +193,21 @@ export function isExplicitPriorityChannelTrack(
   return false;
 }
 
+function isRemovedMovistarLaligaSignal(
+  channelId: string,
+  tr: { id?: string; label?: string; sourceUrl?: string }
+): boolean {
+  if (channelId !== 'mplus-laliga') return false;
+  const src = String(tr.sourceUrl || '');
+  const id = String(tr.id || '');
+  const label = String(tr.label || '');
+  return (
+    id === 'mlaliga-sharkpro' ||
+    /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) ||
+    /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(label)
+  );
+}
+
 export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][number]>(
   tracks: T[],
   channelId: string,
@@ -205,6 +220,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const src = String(tr.sourceUrl || '');
       const labelAndSrc = `${src} ${tr.label || ''}`;
       if (src === `/api/iptv/live/${channelId}.m3u8`) return -60_000;
+      if (isRemovedMovistarLaligaSignal(channelId, tr)) return -95_000;
       if (isPromoTrapStream(src)) return -80_000;
       if (channelId === 'tdt-antena3' && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
         return -90_000;
@@ -433,6 +449,9 @@ export function registerIptvAndTdtRoutes(
       const activeOnly = (ch.channels || []).filter((tr) => {
         const src = String(tr.sourceUrl || '');
         const labelAndSrc = `${src} ${tr.label || ''}`;
+        if (isRemovedMovistarLaligaSignal(ch.id, tr)) {
+          return false;
+        }
         if (ch.id === 'tdt-antena3' && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
           return false;
         }

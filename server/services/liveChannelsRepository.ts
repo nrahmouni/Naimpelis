@@ -24,7 +24,7 @@ import {
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { logger } from '../utils/logger.ts';
 
-export const CURRENT_LIVE_CHANNELS_SEED_VERSION = 2;
+export const CURRENT_LIVE_CHANNELS_SEED_VERSION = 3;
 
 const VALID_CHANNEL_CATEGORIES = new Set<SpanishTdtChannelDef['category']>([
   'movistar',
@@ -108,12 +108,23 @@ function isTrackProviderActive(sourceUrl: string): boolean {
   return Boolean(cfg && cfg.enabled !== false);
 }
 
-function sanitizeChannelTracks(tracks: ReadonlyArray<TrackRecord | StoredLiveChannelTrackRecord>): TrackRecord[] {
+function sanitizeChannelTracks(
+  tracks: ReadonlyArray<TrackRecord | StoredLiveChannelTrackRecord>,
+  channelId?: string
+): TrackRecord[] {
   const seen = new Set<string>();
   const clean: TrackRecord[] = [];
   for (const tr of tracks) {
     const sourceUrl = String(tr.sourceUrl || '').trim();
     if (!sourceUrl) continue;
+    if (
+      channelId === 'mplus-laliga' &&
+      (tr.id === 'mlaliga-sharkpro' ||
+        /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(sourceUrl) ||
+        /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(String(tr.label || '')))
+    ) {
+      continue;
+    }
     if (!isTrackProviderActive(sourceUrl)) continue;
     if (seen.has(sourceUrl)) continue;
     seen.add(sourceUrl);
@@ -163,7 +174,7 @@ function buildSanitizedSeedChannels(): SpanishTdtChannelDef[] {
   for (const ch of SPANISH_TDT_CHANNELS) {
     if (!ch?.id || seenIds.has(ch.id)) continue;
     seenIds.add(ch.id);
-    const activeTracks = sanitizeChannelTracks(ch.channels || []);
+    const activeTracks = sanitizeChannelTracks(ch.channels || [], ch.id);
     out.push({
       ...ch,
       channels: activeTracks.length > 0 ? activeTracks : ch.channels || [],
@@ -201,7 +212,7 @@ function updateInMemoryCache(records: LiveChannelAdminRecord[]): void {
   const byId = new Map<string, SpanishTdtChannelDef>();
   for (const rec of records) {
     if (!rec.enabled) continue;
-    const activeTracks = sanitizeChannelTracks(rec.channels);
+    const activeTracks = sanitizeChannelTracks(rec.channels, rec.id);
     const def: SpanishTdtChannelDef = {
       id: rec.id,
       dial: rec.dial,
@@ -226,7 +237,7 @@ function updateInMemoryCache(records: LiveChannelAdminRecord[]): void {
 }
 
 function rowToAdminRecord(row: typeof liveChannelsRegistry.$inferSelect): LiveChannelAdminRecord {
-  const tracks = sanitizeChannelTracks(Array.isArray(row.tracks) ? row.tracks : []);
+  const tracks = sanitizeChannelTracks(Array.isArray(row.tracks) ? row.tracks : [], row.id);
   return {
     id: row.id,
     dial: Number.isFinite(row.dial) ? row.dial : 999,

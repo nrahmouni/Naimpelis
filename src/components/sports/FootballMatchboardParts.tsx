@@ -136,9 +136,18 @@ export const TeamCrestImg: React.FC<{
   shortCode?: string;
   alt: string;
 }> = ({ src, shortCode = '', alt }) => {
-  const [failed, setFailed] = useState(false);
+  const [stage, setStage] = useState<'direct' | 'proxy' | 'failed'>('direct');
 
-  if (!src || failed) {
+  useEffect(() => {
+    setStage('direct');
+  }, [src]);
+
+  const effectiveSrc =
+    stage === 'proxy' && src && /^https?:\/\//i.test(src)
+      ? `/api/img-proxy?url=${encodeURIComponent(src)}`
+      : src;
+
+  if (!src || stage === 'failed' || !effectiveSrc) {
     const abbr = String(shortCode || alt || '').trim().slice(0, 2).toUpperCase();
     return (
       <span
@@ -152,11 +161,17 @@ export const TeamCrestImg: React.FC<{
 
   return (
     <img
-      src={src}
+      src={effectiveSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (stage === 'direct' && /^https?:\/\//i.test(src) && !src.startsWith('/api/img-proxy')) {
+          setStage('proxy');
+        } else {
+          setStage('failed');
+        }
+      }}
       className="w-6 h-6 object-contain shrink-0"
     />
   );
@@ -167,26 +182,42 @@ export const RegionFlagImg: React.FC<{
   alt: string;
   groupTitle?: string;
 }> = ({ src, alt, groupTitle = '' }) => {
-  const [failed, setFailed] = useState(false);
+  const [stage, setStage] = useState<'direct' | 'proxy' | 'failed'>('direct');
+
+  useEffect(() => {
+    setStage('direct');
+  }, [src]);
+
   const haystack = `${alt} ${groupTitle}`.toLowerCase();
   const isNonEuOrIntl =
     /africa|caf|afcon|azadegan|iran|asia|afc|concacaf|conmebol|world|mundial|friendly|amistoso|internacional|fifa|liberta|sudam|qualif/i.test(
       haystack
     );
   const isGenericEuFlag =
-    !src || /\/(eu|europe|uefa)(\.|_|-)/i.test(src) || /euro-flag/i.test(src);
+    !src || /\/(eu|europe|uefa|un)(\.|_|-)/i.test(src) || /euro-flag/i.test(src);
 
-  if (!src || failed || (isNonEuOrIntl && (isGenericEuFlag || !/^[a-z]{2}$/i.test(alt)))) {
+  const effectiveSrc =
+    stage === 'proxy' && src && /^https?:\/\//i.test(src)
+      ? `/api/img-proxy?url=${encodeURIComponent(src)}`
+      : src;
+
+  if (!src || stage === 'failed' || !effectiveSrc || (isNonEuOrIntl && (isGenericEuFlag || !/^[a-z]{2}$/i.test(alt)))) {
     return <Globe className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />;
   }
 
   return (
     <img
-      src={src}
+      src={effectiveSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (stage === 'direct' && /^https?:\/\//i.test(src) && !src.startsWith('/api/img-proxy')) {
+          setStage('proxy');
+        } else {
+          setStage('failed');
+        }
+      }}
       className="w-5 h-3.5 rounded-[2px] object-cover shrink-0 border border-white/10"
     />
   );

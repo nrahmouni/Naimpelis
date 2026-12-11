@@ -114,6 +114,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   const prevSyncOffsetMsRef = useRef<number>(syncOffsetMs);
   const playbackSpeedRef = useRef<number>(playbackSpeed);
   playbackSpeedRef.current = playbackSpeed;
+  const latestVideoStateRef = useRef<VideoState>(videoState);
+  latestVideoStateRef.current = videoState;
   const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
   const ultraLowLatencyEnabled = useAppStore((s) => s.ultraLowLatencyEnabled);
 
@@ -155,6 +157,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
+    }
+
+    if (videoState.isPlaying) {
+      delete video.dataset.riffanUserPaused;
     }
 
     setStreamError(null);
@@ -232,6 +238,31 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       useAppStore.getState().setPendingDeepLinkStartSec(null);
     }
 
+    let pendingResumeSec: number | null =
+      !videoState.isLive && targetResumeSec > 3 ? targetResumeSec : null;
+    let didShowInitialResumeToast = false;
+    let lastKnownVodTimeSec = !videoState.isLive && targetResumeSec > 3 ? targetResumeSec : 0;
+
+    const onVodTimeTrack = () => {
+      if (cancelled || latestVideoStateRef.current.isLive) return;
+      if (video.readyState >= 2 && Number.isFinite(video.currentTime) && video.currentTime > 0.5) {
+        if (pendingResumeSec === null) {
+          lastKnownVodTimeSec = video.currentTime;
+        }
+      }
+    };
+    const onVodSeekingTrack = () => {
+      if (cancelled || latestVideoStateRef.current.isLive) return;
+      if (didShowInitialResumeToast) {
+        pendingResumeSec = null;
+      }
+      if (Number.isFinite(video.currentTime) && video.currentTime > 0.5) {
+        lastKnownVodTimeSec = video.currentTime;
+      }
+    };
+    video.addEventListener('timeupdate', onVodTimeTrack);
+    video.addEventListener('seeking', onVodSeekingTrack);
+
     const readSavedAbrBw = (): number => {
       try {
         const raw = Number(localStorage.getItem('riffan_abr_bw_bps') || 0);
@@ -296,9 +327,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setStreamRefreshPhase('idle');
           }
         }, 24_000);
-        const liveOrCurrentSec = videoState.isLive
+        const liveOrCurrentSec = latestVideoStateRef.current.isLive
           ? 0
-          : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
+          : video.currentTime > 1
+          ? Math.floor(video.currentTime)
+          : Math.floor(lastKnownVodTimeSec || targetResumeSec);
         const res = onAutoSwitchBackupTrack(reason, liveOrCurrentSec);
         if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>)
@@ -373,30 +406,54 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
     };
 
-    const startPlaybackSafely = async () => {
-      if (!video || cancelled) return;
+    const applyPendingVodResumeIfReady = () => {
+      if (!video || cancelled || pendingResumeSec === null || pendingResumeSec <= 3) return;
+      const curState = latestVideoStateRef.current;
+      if (curState.isLive) {
+        pendingResumeSec = null;
+        return;
+      }
       const activeDirectSrc = String(video.currentSrc || video.src || playbackUrl || '');
       const hasServerSideSeek =
-        videoState.mode === 'direct' &&
+        curState.mode === 'direct' &&
         /[?&]remux=1\b/i.test(activeDirectSrc) &&
         /[?&]t=\d+/i.test(activeDirectSrc);
-      if (targetResumeSec > 3 && !hasServerSideSeek) {
+      if (hasServerSideSeek) {
+        pendingResumeSec = null;
+        return;
+      }
+      if (video.readyState < 1) {
+        return;
+      }
+      const resumeSec = pendingResumeSec;
+      pendingResumeSec = null;
+      const curSec = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const shouldSeek = didShowInitialResumeToast
+        ? Math.abs(curSec - resumeSec) > 2
+        : curSec < resumeSec - 2;
+      if (shouldSeek) {
         try {
-          if (Math.abs((video.currentTime || 0) - targetResumeSec) > 2) {
-            video.currentTime = targetResumeSec;
-          }
-          showTransientToast(
-            `${pickLang(lang, {
-              es: 'Reanudando en',
-              ca: 'Reprenent a',
-              en: 'Resuming at',
-            })} ${formatTimecode(targetResumeSec)}`
-          );
+          video.currentTime = resumeSec;
         } catch {
           // ignore
         }
       }
-      if (!videoState.isPlaying) {
+      if (!didShowInitialResumeToast) {
+        didShowInitialResumeToast = true;
+        showTransientToast(
+          `${pickLang(lang, {
+            es: 'Reanudando en',
+            ca: 'Reprenent a',
+            en: 'Resuming at',
+          })} ${formatTimecode(resumeSec)}`
+        );
+      }
+    };
+
+    const startPlaybackSafely = async () => {
+      if (!video || cancelled) return;
+      applyPendingVodResumeIfReady();
+      if (!latestVideoStateRef.current.isPlaying || video.dataset.riffanUserPaused === '1') {
         video.pause();
         setLocalPlaying(false);
         return;
@@ -579,7 +636,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const onHlsCanPlayOrPlaying = () => {
         if (cancelled || hlsRef.current !== hls) return;
         clearPreManifestTimer();
-        if (videoState.isPlaying && video.paused) {
+        applyPendingVodResumeIfReady();
+        if (
+          latestVideoStateRef.current.isPlaying &&
+          video.dataset.riffanUserPaused !== '1' &&
+          video.paused
+        ) {
           void startPlaybackSafely();
         }
         if (video.readyState >= 2 && video.videoWidth > 0 && (videoState.isLive || video.currentTime > 0.05)) {
@@ -587,11 +649,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           clearBufferingIndicator();
         }
       };
+      const onHlsLoadedMetadata = () => {
+        if (cancelled || hlsRef.current !== hls) return;
+        applyPendingVodResumeIfReady();
+      };
+      video.addEventListener('loadedmetadata', onHlsLoadedMetadata);
       video.addEventListener('canplay', onHlsCanPlayOrPlaying);
       video.addEventListener('playing', onHlsCanPlayOrPlaying);
       const prevDirectCleanupHls = cleanupDirectListeners;
       cleanupDirectListeners = () => {
         clearPreManifestTimer();
+        video.removeEventListener('loadedmetadata', onHlsLoadedMetadata);
         video.removeEventListener('canplay', onHlsCanPlayOrPlaying);
         video.removeEventListener('playing', onHlsCanPlayOrPlaying);
         prevDirectCleanupHls?.();
@@ -678,7 +746,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
           if (cancelled || !video || hlsRef.current !== hls) return;
-          if (videoState.isPlaying && video.paused) {
+          if (
+            latestVideoStateRef.current.isPlaying &&
+            video.dataset.riffanUserPaused !== '1' &&
+            video.paused
+          ) {
             void startPlaybackSafely();
           }
           const isStuckStartup =
@@ -942,7 +1014,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           clearStartupBufferingTimer();
           clearBufferingIndicator();
         }
-        if (videoState.isPlaying && video.paused) {
+        if (
+          latestVideoStateRef.current.isPlaying &&
+          video.dataset.riffanUserPaused !== '1' &&
+          video.paused
+        ) {
           void startPlaybackSafely();
         }
         if (hls.bandwidthEstimate > 0) {
@@ -1034,6 +1110,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 (typeof data.details === 'string' && data.details.toLowerCase().includes('mediasourcerequiresreset'))
               ) {
                 try {
+                  if (!latestVideoStateRef.current.isLive) {
+                    const preDetachSec = video.currentTime > 1 ? video.currentTime : lastKnownVodTimeSec;
+                    if (preDetachSec > 3) {
+                      lastKnownVodTimeSec = preDetachSec;
+                      pendingResumeSec = Math.floor(preDetachSec);
+                      didShowInitialResumeToast = true;
+                    }
+                  }
                   hls.detachMedia();
                   hls.attachMedia(video);
                 } catch {
@@ -1260,6 +1344,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 message: `${videoState.title || 'Player'}: reiniciando MediaSource por ${String(data.details || 'media_error')}`,
               });
               try {
+                if (!latestVideoStateRef.current.isLive) {
+                  const preDetachSec = video.currentTime > 1 ? video.currentTime : lastKnownVodTimeSec;
+                  if (preDetachSec > 3) {
+                    lastKnownVodTimeSec = preDetachSec;
+                    pendingResumeSec = Math.floor(preDetachSec);
+                    didShowInitialResumeToast = true;
+                  }
+                }
                 hls.detachMedia();
                 hls.attachMedia(video);
                 hls.recoverMediaError();
@@ -1306,7 +1398,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   // ignore
                 }
               }
-              if (videoState.isPlaying) {
+              if (latestVideoStateRef.current.isPlaying && video.dataset.riffanUserPaused !== '1') {
                 void startPlaybackSafely();
               }
             },
@@ -1718,6 +1810,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       cancelled = true;
       clearStartupBufferingTimer();
       effectAbortCtrl.abort();
+      video.removeEventListener('timeupdate', onVodTimeTrack);
+      video.removeEventListener('seeking', onVodSeekingTrack);
       cleanupUnmuteListener?.();
       cleanupDirectListeners?.();
       if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);

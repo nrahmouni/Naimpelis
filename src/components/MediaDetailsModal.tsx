@@ -422,19 +422,23 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const directMappedLangs = Array.from(
     new Set(
       (item.languages || [])
-        .map((l) => String(l || '').trim().toUpperCase())
-        .filter((l): l is MovieAudioLangPreference =>
-          l === 'ES' || l === 'LAT' || l === 'VOSE' || l === 'EN'
-        )
+        .map((l): MovieAudioLangPreference | null => {
+          const upper = String(l || '').trim().toUpperCase();
+          if (upper === 'ES' || /CASTELLANO|ESPA[ÑN]OL|ESP/.test(upper)) return 'ES';
+          if (upper === 'LAT' || /LATINO/.test(upper)) return 'LAT';
+          if (upper === 'VOSE' || /VOSE|SUB/.test(upper)) return 'VOSE';
+          if (upper === 'EN' || /ENGLISH|INGL/.test(upper)) return 'EN';
+          return null;
+        })
+        .filter((l): l is MovieAudioLangPreference => l !== null)
     )
+  );
+  const optimisticLangOptions = AUDIO_LANGUAGE_OPTIONS.filter((opt) =>
+    (directMappedLangs.length > 0 ? directMappedLangs : (['ES', 'LAT', 'VOSE'] as MovieAudioLangPreference[])).includes(opt.code)
   );
   const visibleAudioOptions = hasProbedLanguages
     ? AUDIO_LANGUAGE_OPTIONS.filter((opt) => details!.availableLanguages!.includes(opt.code))
-    : item.directPlaybackUrl
-    ? AUDIO_LANGUAGE_OPTIONS.filter((opt) =>
-        (directMappedLangs.length > 0 ? directMappedLangs : ['ES']).includes(opt.code)
-      )
-    : [];
+    : optimisticLangOptions;
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
   const selectedOpt = visibleAudioOptions.find((o) => o.code === selectedAudioLang);
@@ -629,8 +633,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   <button
                     type="button"
                     disabled={
-                      (loading && !hasProbedLanguages && !item.directPlaybackUrl) ||
-                      (hasProbedLanguages && visibleAudioOptions.length === 0 && !item.directPlaybackUrl)
+                      hasProbedLanguages &&
+                      visibleAudioOptions.length === 0 &&
+                      !item.directPlaybackUrl
                     }
                     onClick={() => {
                       triggerHaptic('success');
@@ -651,19 +656,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     }}
                     className="rtv-cta-primary flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95"
                   >
-                    {loading && !hasProbedLanguages ? (
-                      <RiffanSpinner size={16} tone="current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current shrink-0" />
-                    )}
+                    <Play className="w-4 h-4 fill-current shrink-0" />
                     <span>
-                      {loading && !hasProbedLanguages
-                        ? pickLang(lang, {
-                            es: 'Verificando idiomas...',
-                            ca: 'Verificant idiomes...',
-                            en: 'Checking languages...',
-                          })
-                        : visibleAudioOptions.length === 0 && hasProbedLanguages
+                      {visibleAudioOptions.length === 0 && hasProbedLanguages && !item.directPlaybackUrl
                         ? pickLang(lang, {
                             es: 'No disponible ahora',
                             ca: 'No disponible ara',

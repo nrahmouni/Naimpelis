@@ -2785,6 +2785,9 @@ export function injectPriorityXtreamTracksIntoChannels(
         }
         const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
         if (!targetId) continue;
+        if (targetId === 'mplus-laliga' && streamKey === 'shark-pro:729724') {
+          continue;
+        }
 
         const lang =
           (item.langTag as ProviderTrackLang | undefined) ||
@@ -3774,8 +3777,8 @@ const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplaceme
   'ultra-vip:646406': [{ providerId: 'shark-pro', streamId: '742787' }, { providerId: 'vod-4k', streamId: '397503' }],
   'ultra-vip:646408': [{ providerId: 'shark-pro', streamId: '742786' }, { providerId: 'vod-4k', streamId: '397502' }],
   'ultra-vip:646477': [{ providerId: 'shark-pro', streamId: '742674' }, { providerId: 'octopus-tv', streamId: '742674' }],
-  'ultra-vip:646455': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
-  'ultra-vip:646460': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
+  'ultra-vip:646455': [{ providerId: '24tv', streamId: '182848' }, { providerId: 'vod-4k', streamId: '397519' }],
+  'ultra-vip:646460': [{ providerId: '24tv', streamId: '182848' }, { providerId: 'vod-4k', streamId: '397519' }],
   'ultra-vip:692711': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
   'ultra-vip:646471': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
   'ultra-vip:646470': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],

@@ -842,14 +842,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       resolverType: 'tdt_hls',
     });
     pushTrack({
-      id: `${matchId}-es-mlaliga-sharkpro`,
-      label: 'M+ LaLiga FHD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
       id: `${matchId}-es-mlaliga-octopus`,
       label: 'M+ LaLiga FHD · Octopus TV',
       lang: 'ES',

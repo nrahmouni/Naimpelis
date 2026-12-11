@@ -218,9 +218,17 @@ export async function fetchGnulaPathWithMirrorFailover(
           },
           timeoutMs
         );
+        const snippet = String(html || '').slice(0, 1400);
+        const trimmedStart = String(html || '').trimStart();
+        const isValidJsonIfNeeded = !opts?.acceptJson || trimmedStart.startsWith('{') || trimmedStart.startsWith('[');
+        const is404ErrorPage =
+          /<title>[^<]*(?:404|p[áa]gina no encontrada|page not found|nothing found)/i.test(snippet) ||
+          /<body[^>]+class=["'][^"']*error404/i.test(snippet);
         if (
           html &&
           html.length > 20 &&
+          isValidJsonIfNeeded &&
+          !is404ErrorPage &&
           !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))
         ) {
           recordGnulaMirrorOutcome(origin, true);
