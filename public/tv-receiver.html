@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
     <title>Riffan TV — Smart TV 1080p (Samsung Tizen & Google TV)</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
@@ -15,7 +16,8 @@
     <script src="/vendor/hls.min.js"></script>
   </head>
   <body>
-    <div class="ambient-glow"></div>
+    <div class="ambient-glow" aria-hidden="true"></div>
+    <div id="tv-a11y-live" aria-live="polite" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;"></div>
 
     <!-- =================================================================== -->
     <!-- SCREEN 0: TV v2 COLLAPSIBLE LEFT RAIL + 10-FOOT BROADCAST STAGE     -->
@@ -33,7 +35,7 @@
         </div>
 
         <nav class="rail-nav-list" id="hub-nav-tabs">
-          <button type="button" class="hub-tab-btn rail-item active" data-tab="home" tabindex="0">
+          <button type="button" class="hub-tab-btn rail-item active" data-tab="home" tabindex="0" aria-current="page">
             <span class="rail-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
             </span>

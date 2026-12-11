@@ -6,6 +6,7 @@ export interface BackInterceptorEntry {
   handler: () => boolean | void;
 }
 
+const MAX_INTERCEPTOR_STACK = 64;
 const interceptorStack: BackInterceptorEntry[] = [];
 const listeners = new Set<() => void>();
 
@@ -27,6 +28,9 @@ export function registerBackInterceptor(
   const existingIdx = interceptorStack.findIndex((item) => item.id === id);
   if (existingIdx >= 0) {
     interceptorStack.splice(existingIdx, 1);
+  }
+  if (interceptorStack.length >= MAX_INTERCEPTOR_STACK) {
+    interceptorStack.shift();
   }
   interceptorStack.push({ id, priority, handler });
   interceptorStack.sort((a, b) => a.priority - b.priority);
@@ -70,9 +74,13 @@ export function tryConsumeBackInterceptor(): boolean {
   for (let i = interceptorStack.length - 1; i >= 0; i--) {
     const entry = interceptorStack[i];
     if (!entry) continue;
-    const result = entry.handler();
-    if (result !== false) {
-      return true;
+    try {
+      const result = entry.handler();
+      if (result !== false) {
+        return true;
+      }
+    } catch (err) {
+      console.warn(`[backInterceptor] Handler "${entry.id}" threw:`, err);
     }
   }
   return false;

@@ -490,7 +490,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const viralPartCards = useMemo(() => {
     if (!activeProject) return [];
     const totalParts = activeProject.partCount;
-    const cards = [];
+    const cards: Array<{
+      partIndex: number;
+      partNumber: number;
+      totalParts: typeof totalParts;
+      sceneCount: number;
+      scenes: typeof activeProject.scenes;
+      leadScene: (typeof activeProject.scenes)[number] | null;
+      estimatedSec: number;
+      renderedPart: (typeof activeProject.outputs.parts)[number] | null;
+      hook: string;
+      caption: string;
+      pinnedSearchComment: string;
+      hashtags: string[];
+    }> = [];
     for (let p = 0; p < totalParts; p += 1) {
       const partScenes = activeProject.scenes.filter((s) => s.partIndex === p);
       const rawEstSec = Math.round(

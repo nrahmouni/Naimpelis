@@ -50,6 +50,8 @@ const ALLOWED_SVG_ATTRS = new Set([
 
 const SAFE_ATTR_VALUE_RE = /^[#a-zA-Z0-9(),.\s%+\-_/]+$/;
 const SAFE_URL_REF_RE = /^url\(#[a-zA-Z0-9_-]+\)$/;
+const MAX_SVG_DEPTH = 12;
+const MAX_SVG_NODES = 250;
 
 export function stripUnicodeEmojis(input: string): string {
   return String(input || '')
@@ -95,15 +97,25 @@ function sanitizeViaDomParser(raw: string): string | null {
     const root = doc.documentElement;
     if (!root || root.tagName.toLowerCase() !== 'svg') return null;
 
-    const serializeNode = (el: Element): string => {
+    let visitedNodes = 0;
+
+    const serializeNode = (el: Element, depth: number): string => {
+      if (depth > MAX_SVG_DEPTH || visitedNodes >= MAX_SVG_NODES) return '';
       const tag = el.tagName.toLowerCase();
       if (!ALLOWED_SVG_TAGS.has(tag)) return '';
+      visitedNodes += 1;
       const attrs: string[] = [];
       for (let i = 0; i < el.attributes.length; i++) {
         const attr = el.attributes[i];
         const lowerName = attr.name.toLowerCase();
-        if (lowerName.startsWith('on')) continue;
-        if (lowerName === 'href' || lowerName === 'xlink:href' || lowerName === 'style') continue;
+        if (
+          lowerName.startsWith('on') ||
+          lowerName.startsWith('xlink:') ||
+          lowerName === 'xml:base'
+        ) {
+          continue;
+        }
+        if (lowerName === 'href' || lowerName === 'style') continue;
         if (!ALLOWED_SVG_ATTRS.has(lowerName)) continue;
         if (lowerName === 'viewbox') continue;
         if (!isSafeAttrValue(lowerName, attr.value)) continue;
@@ -114,7 +126,8 @@ function sanitizeViaDomParser(raw: string): string | null {
       }
       const children: string[] = [];
       for (let i = 0; i < el.children.length; i++) {
-        const childOut = serializeNode(el.children[i]);
+        if (visitedNodes >= MAX_SVG_NODES) break;
+        const childOut = serializeNode(el.children[i], depth + 1);
         if (childOut) children.push(childOut);
       }
       const attrStr = attrs.length > 0 ? ` ${attrs.join(' ')}` : '';
@@ -124,7 +137,7 @@ function sanitizeViaDomParser(raw: string): string | null {
       return `<${tag}${attrStr}>${children.join('')}</${tag}>`;
     };
 
-    const output = serializeNode(root);
+    const output = serializeNode(root, 0);
     return output.includes('<path') ||
       output.includes('<circle') ||
       output.includes('<rect') ||

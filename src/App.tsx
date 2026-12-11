@@ -26,6 +26,7 @@ import {
   type ClipboxTabKey,
 } from './components/AppClipboxNav';
 import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
+import { SkipToContentLink } from './components/ui/A11yUtilities';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 
 const PartySidebar = lazyWithRetry(() =>
@@ -318,6 +319,7 @@ export function App() {
               : 'bg-[#000000]'
           }`}
         >
+          <SkipToContentLink lang={lang} />
           <PreviewAutoEscapeBanner variant="bar" />
           <OfflineIndicator lang={lang} />
 
@@ -346,6 +348,7 @@ export function App() {
                   enterWorld('sala');
                 }}
                 onOpenDrawer={() => setClipboxDrawerOpen(true)}
+                drawerOpen={clipboxDrawerOpen}
                 onBackStep={() => c.triggerBackStep()}
                 onLogoClick={() => {
                   if (activeWorld === 'entry') {
@@ -530,7 +533,9 @@ export function App() {
                   void playback.handlePlaySeriesEpisode(series, episode, pLang || 'ES');
                 }}
                 onSelectMovie={(movieItem, pLang) => {
-                  void playback.handlePlayMovie(movieItem, (pLang || 'ES') as any);
+                  const normalizedLang: 'ES' | 'LAT' | 'VOSE' | 'EN' =
+                    pLang === 'LAT' || pLang === 'VOSE' || pLang === 'EN' ? pLang : 'ES';
+                  void playback.handlePlayMovie(movieItem, normalizedLang);
                 }}
                 onSelectChannel={(ch, progHint) => {
                   void playback.handlePlayTdtChannel(ch, 0, progHint);

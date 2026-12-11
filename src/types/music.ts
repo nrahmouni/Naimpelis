@@ -105,6 +105,7 @@ export interface PlaybackSourceCandidate {
 }
 
 export interface ResolvedTrackPlayback {
+  trackId?: string;
   sourceType: 'audio-hls' | 'audio-mp3' | 'youtube' | 'preview';
   sourceLabel: string;
   streamUrl?: string;
@@ -122,60 +123,28 @@ export interface ResolvedTrackPlayback {
   alternatives?: PlaybackSourceCandidate[];
 }
 
-export interface MusicHomePayload {
-  topTracks: MusicTrack[];
-  youtubeMusicHits: MusicTrack[];
-  youtubeMusicAlbums: MusicAlbumRef[];
-  spotifyHits: MusicTrack[];
-  spotifyAlbums: MusicAlbumRef[];
-  spainHits: MusicTrack[];
-  belgiumMix: MusicTrack[];
-  moroccoMix: MusicTrack[];
-  arabMix: MusicTrack[];
-  africaMix: MusicTrack[];
-  russiaMix: MusicTrack[];
-  romaniaMix: MusicTrack[];
-  chinaMix: MusicTrack[];
-  usaMix: MusicTrack[];
-  urbanoMix: MusicTrack[];
-  popMix: MusicTrack[];
-  electronicMix: MusicTrack[];
-  rockIndieMix: MusicTrack[];
-  latinSalsaMix: MusicTrack[];
-  rnbSoulMix: MusicTrack[];
-  chillLofiMix: MusicTrack[];
-  flamencoAcousticMix: MusicTrack[];
-  soundtrackMix: MusicTrack[];
-  classicsMix: MusicTrack[];
-  audiusTrending: MusicTrack[];
-  topAlbums: MusicAlbumRef[];
-  newReleases: MusicAlbumRef[];
-  topArtists: MusicArtistRef[];
-  editorialPlaylists: MusicPlaylist[];
-  genres: MusicGenre[];
-  radios: MusicRadioStation[];
+export interface UserMusicPlaylist {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: number;
+  updatedAt?: number;
+  tracks: MusicTrack[];
 }
 
 export type EqPresetId = 'flat' | 'bass' | 'vocal' | 'club' | 'acoustic';
-
 export type CanonicalSpatialPresetId =
   | 'orbit_drift'
   | 'arena_live'
   | 'deep_3d'
   | 'dynamic_groove'
   | 'intimate_room';
-
-export type Spatial8dMode =
-  | CanonicalSpatialPresetId
-  | 'orbit'
-  | 'concert'
-  | 'club';
-
-export type SpatialTrajectory = 'orbit' | 'elevated' | 'figure8' | 'pendulum';
-
-export type VocalStemMode = 'both' | 'vocals' | 'instrumental';
-
+export type Spatial8dMode = CanonicalSpatialPresetId | 'orbit' | 'concert' | 'club';
+export type SpatialTrajectory = 'orbit' | 'pendulum' | 'figure8' | 'elevated';
+export type MusicRepeatMode = 'off' | 'all' | 'one';
+export type MusicViewMode = 'audio' | 'video';
 export type ExportBitrate = '128k' | '192k' | '320k';
+export type VocalStemMode = 'both' | 'vocals' | 'instrumental';
 
 export type AudioEffectId =
   | 'none'
@@ -204,52 +173,205 @@ export interface AudioFxParams {
   trebleBoostDb: number;
 }
 
+export type EqBands5 = [number, number, number, number, number];
+export type EqBands10 = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+export type ProVibePresetId =
+  | 'original'
+  | '8d_ultra'
+  | 'slowed_reverb'
+  | 'nightcore'
+  | 'bass_extreme'
+  | 'lofi_warmth';
+
+export interface CustomStudioPreset {
+  id: string;
+  name: string;
+  createdAt: number;
+  eqBands10: EqBands10;
+  spatial8dEnabled: boolean;
+  spatial8dMode: Spatial8dMode;
+  spatialTrajectory: SpatialTrajectory;
+  spatial8dSpeedSec: number;
+  bassBoostDb: number;
+  reverbMix: number;
+  stereoWidth: number;
+  exciterMix: number;
+  vinylCrackle: number;
+  vocalCancel: boolean;
+  pitchSemitones: number;
+  playbackRate: number;
+  preservesPitch: boolean;
+}
+
+export interface TrackStudioProfile {
+  trackId: string;
+  eqBands10?: EqBands10;
+  spatial8dEnabled?: boolean;
+  spatialTrajectory?: SpatialTrajectory;
+  spatial8dSpeedSec?: number;
+  bassBoostDb?: number;
+  reverbMix?: number;
+  stereoWidth?: number;
+  exciterMix?: number;
+  vinylCrackle?: number;
+  vocalCancel?: boolean;
+  pitchSemitones?: number;
+  playbackRate?: number;
+  preservesPitch?: boolean;
+  trimStartSec?: number;
+  trimEndSec?: number;
+  fadeSec?: number;
+}
+
+export interface DownloadJob {
+  id: string;
+  track: MusicTrack;
+  mode: string;
+  bitrate: ExportBitrate;
+  status: 'queued' | 'downloading' | 'done' | 'error' | 'cancelled';
+  progressPct: number;
+  loadedBytes: number;
+  totalBytes: number;
+  error?: string;
+  createdAt: number;
+}
+
+export interface ListeningTrackStat {
+  count: number;
+  title: string;
+  artist: string;
+  artistName?: string;
+  cover: string;
+  lastPlayedAt: number;
+}
+
+export interface ListeningArtistStat {
+  count: number;
+  name: string;
+  picture?: string;
+}
+
+export interface TrackSignalStat {
+  completions?: number;
+  skips?: number;
+  lastSignalAt?: number;
+  artist?: string;
+}
+
+export interface ListeningStats {
+  totalPlays: number;
+  totalListenSec: number;
+  trackPlayCounts: Record<string, ListeningTrackStat>;
+  artistPlayCounts: Record<string, ListeningArtistStat>;
+  trackSignals?: Record<string, TrackSignalStat>;
+}
+
+export interface ImportedTasteSource {
+  id: string;
+  provider: 'spotify' | 'youtube_music' | 'file';
+  label: string;
+  trackCount: number;
+  importedAt: number;
+}
+
+export interface TasteProfile {
+  favoriteArtists: string[];
+  favoriteGenres: string[];
+  importedSources: ImportedTasteSource[];
+}
+
+export interface ImportedTrackInput {
+  title: string;
+  artist: string;
+  album?: string;
+  durationSec?: number;
+  sourceHint?: string;
+  spotifyId?: string;
+  isrc?: string;
+  previewUrl?: string;
+  cover?: string;
+  explicit?: boolean;
+  genres?: string[];
+  releaseDate?: string;
+}
+
+export interface MusicHomePayload {
+  topTracks: MusicTrack[];
+  youtubeMusicHits: MusicTrack[];
+  youtubeMusicAlbums: MusicAlbumRef[];
+  spotifyHits: MusicTrack[];
+  spotifyAlbums: MusicAlbumRef[];
+  spainHits: MusicTrack[];
+  belgiumMix?: MusicTrack[];
+  moroccoMix: MusicTrack[];
+  arabMix: MusicTrack[];
+  africaMix: MusicTrack[];
+  russiaMix: MusicTrack[];
+  romaniaMix: MusicTrack[];
+  chinaMix: MusicTrack[];
+  usaMix: MusicTrack[];
+  urbanoMix: MusicTrack[];
+  popMix: MusicTrack[];
+  electronicMix: MusicTrack[];
+  rockIndieMix: MusicTrack[];
+  latinSalsaMix: MusicTrack[];
+  rnbSoulMix: MusicTrack[];
+  chillLofiMix: MusicTrack[];
+  flamencoAcousticMix: MusicTrack[];
+  soundtrackMix: MusicTrack[];
+  classicsMix: MusicTrack[];
+  audiusTrending: MusicTrack[];
+  topAlbums: MusicAlbumRef[];
+  newReleases: MusicAlbumRef[];
+  topArtists: MusicArtistRef[];
+  editorialPlaylists: MusicPlaylist[];
+  genres: MusicGenre[];
+  radios: MusicRadioStation[];
+}
+
+export type MusicNavTab = 'home' | 'search' | 'library' | 'radios';
+
+export type MusicSearchFilter = 'all' | 'tracks' | 'artists' | 'albums' | 'playlists' | 'radios';
+
 export type HomeMoodFilterId =
   | 'all'
-  | 'belgium'
   | 'youtube_music'
   | 'spotify'
-  | 'spain'
   | 'morocco'
   | 'arab'
   | 'africa'
-  | 'urbano'
-  | 'pop'
-  | 'chill'
-  | 'flamenco'
-  | 'electronic'
-  | 'rock'
-  | 'latin'
-  | 'rnb'
-  | 'usa'
   | 'russia'
   | 'romania'
   | 'china'
+  | 'usa'
+  | 'latin'
+  | 'spain'
+  | 'belgium'
+  | 'urbano'
+  | 'pop'
+  | 'electronic'
+  | 'rock'
+  | 'chill'
+  | 'flamenco'
+  | 'rnb'
   | 'soundtrack'
   | 'classics'
   | 'audius';
 
-export type MusicSearchFilter = 'all' | 'tracks' | 'artists' | 'albums' | 'playlists' | 'radios';
-
-export interface ImportedTrackInput {
-  title: string;
-  artist?: string;
-  album?: string;
-  cover?: string;
-  spotifyId?: string;
-  youtubeVideoId?: string;
-  isrc?: string;
-  durationSec?: number;
-}
-
 export type MusicDetailView =
-  | {
-      kind: 'album';
-      id: string;
-      album?: MusicAlbumRef;
-      tracks: MusicTrack[];
-      loading?: boolean;
-    }
+  | { kind: 'album'; id: string; album?: MusicAlbumRef; tracks: MusicTrack[]; loading: boolean }
   | {
       kind: 'artist';
       id: string;
@@ -257,33 +379,69 @@ export type MusicDetailView =
       topTracks: MusicTrack[];
       albums: MusicAlbumRef[];
       related: MusicArtistRef[];
-      loading?: boolean;
+      loading: boolean;
     }
   | {
       kind: 'playlist';
       id: string;
       playlist?: MusicPlaylist;
       tracks: MusicTrack[];
-      loading?: boolean;
+      loading: boolean;
     }
   | {
       kind: 'genre';
       genre: MusicGenre;
       artists: MusicArtistRef[];
       tracks: MusicTrack[];
-      loading?: boolean;
+      loading: boolean;
     }
-  | {
-      kind: 'liked';
-    }
-  | {
-      kind: 'user_playlist';
-      id: string;
-    }
-  | {
-      kind: 'curated';
-      title: string;
-      subtitle?: string;
-      cover?: string;
-      tracks: MusicTrack[];
-    };
+  | { kind: 'liked' }
+  | { kind: 'stats' }
+  | { kind: 'curated'; title: string; subtitle: string; cover: string; tracks: MusicTrack[] }
+  | { kind: 'user_playlist'; playlistId: string };
+
+export type PlaylistSortMode = 'default' | 'alpha' | 'artist' | 'duration';
+
+export type ImportMatchStrategy = 'isrc' | 'search' | 'fallback';
+
+export interface YouTubeVersionCandidate {
+  videoId: string;
+  title: string;
+  channel?: string;
+  durationSec?: number;
+  isVideo?: boolean;
+}
+
+export interface TrackAudioAlternativesPayload {
+  streamAlternatives: PlaybackSourceCandidate[];
+  youtubeVersions: YouTubeVersionCandidate[];
+}
+
+export interface MusicSearchResultsPayload {
+  tracks: MusicTrack[];
+  albums: MusicAlbumRef[];
+  artists: MusicArtistRef[];
+  playlists: MusicPlaylist[];
+  radios: MusicRadioStation[];
+}
+
+export interface JamSessionState {
+  active: boolean;
+  roomId?: string;
+  roomCode?: string;
+  hostName?: string;
+  listeners: number;
+}
+
+export interface SeedRadioResult {
+  seedTrack: MusicTrack;
+  genreName: string | null;
+  tracks: MusicTrack[];
+}
+
+export interface AiMoodPlaylistResult {
+  title: string;
+  subtitle: string;
+  moodTags: string[];
+  tracks: MusicTrack[];
+}

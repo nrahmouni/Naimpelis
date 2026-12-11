@@ -1,5 +1,8 @@
 export function triggerHaptic(type: 'light' | 'medium' | 'success' | 'warning' = 'light') {
   if (typeof window === 'undefined' || !('vibrate' in navigator)) return;
+  if (typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true') {
+    return;
+  }
   try {
     switch (type) {
       case 'light':
@@ -60,6 +63,12 @@ export function playCinemaSound(type: 'popcorn' | 'reaction' | 'join' | 'sync' |
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {}
+    };
 
     if (type === 'reaction' || type === 'popcorn') {
       osc.type = 'sine';
@@ -297,6 +306,12 @@ export function playTvFocusTick() {
     g.gain.exponentialRampToValueAtTime(0.0005, now + 0.024);
     osc.connect(g);
     g.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        g.disconnect();
+      } catch {}
+    };
     osc.start(now);
     osc.stop(now + 0.028);
   } catch {}

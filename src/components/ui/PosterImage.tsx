@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Film } from 'lucide-react';
 import { adaptTmdbImageUrl } from '../../utils/networkAdaptation';
+import { buildBackdropSrcSet, buildPosterSrcSet } from '../../utils/imageUrl';
 
 export interface PosterImageProps {
   src?: string | null;
@@ -38,6 +39,14 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
   const cleanSrc = rawSrc
     ? adaptTmdbImageUrl(rawSrc, aspect === 'video' ? 'backdrop' : 'poster')
     : '';
+  const srcSet = useMemo(() => {
+    if (!cleanSrc) return undefined;
+    return aspect === 'video' ? buildBackdropSrcSet(cleanSrc) : buildPosterSrcSet(cleanSrc);
+  }, [cleanSrc, aspect]);
+  const sizesAttr =
+    aspect === 'video'
+      ? '(max-width: 640px) 92vw, (max-width: 1024px) 50vw, 480px'
+      : '(max-width: 640px) 44vw, (max-width: 1024px) 22vw, 220px';
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>(
     cleanSrc ? 'loading' : 'error'
   );
@@ -63,7 +72,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
       {status === 'loading' && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 skeleton-shimmer bg-[#1A1A22]"
+          className="absolute inset-0 skeleton-shimmer bg-[#08080D]"
         />
       )}
 
@@ -71,6 +80,8 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
         <img
           ref={imgRef}
           src={cleanSrc}
+          srcSet={srcSet}
+          sizes={srcSet ? sizesAttr : undefined}
           alt={alt}
           loading={priority ? 'eager' : 'lazy'}
           decoding="async"
@@ -83,7 +94,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
           }`}
         />
       ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#191923] via-[#13131A] to-[var(--bg-surface)] text-zinc-400">
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#0F0F16] via-[#09090E] to-[#000000] text-zinc-400">
           <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center mb-1.5 text-zinc-400">
             {fallbackIcon ?? <Film className="w-4 h-4" />}
           </div>

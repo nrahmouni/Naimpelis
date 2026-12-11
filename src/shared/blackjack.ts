@@ -7,7 +7,10 @@ export interface BlackjackCard {
   suit: BlackjackSuit;
 }
 
+export type BjCard = BlackjackCard;
+
 export type BlackjackHandOutcome = 'pending' | 'win' | 'lose' | 'push' | 'bust' | 'blackjack';
+export type BlackjackSeat = BlackjackSeatState;
 
 export interface BlackjackHandState {
   id: string;

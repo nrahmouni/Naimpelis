@@ -127,7 +127,15 @@ export const RiffanCommandPaletteHost: React.FC<RiffanCommandPaletteHostProps> =
       });
     }
 
-    for (const ch of tdtChannels.slice(0, q ? 40 : 6)) {
+    const matchQuery = (haystack: string) => !q || haystack.toLowerCase().includes(q);
+
+    const matchedChannels = q
+      ? tdtChannels
+          .filter((ch) => matchQuery(`${ch.name} ${ch.network || ''} ${ch.shortMark || ''}`))
+          .slice(0, 40)
+      : tdtChannels.slice(0, 6);
+
+    for (const ch of matchedChannels) {
       list.push({
         id: `ch-${ch.id}`,
         label: ch.name,
@@ -138,7 +146,13 @@ export const RiffanCommandPaletteHost: React.FC<RiffanCommandPaletteHostProps> =
       });
     }
 
-    for (const m of liveMatches.slice(0, q ? 20 : 4)) {
+    const matchedMatches = q
+      ? liveMatches
+          .filter((m) => matchQuery(`${m.title} ${m.competition || ''}`))
+          .slice(0, 20)
+      : liveMatches.slice(0, 4);
+
+    for (const m of matchedMatches) {
       list.push({
         id: `match-${m.id}`,
         label: m.title,
@@ -149,7 +163,13 @@ export const RiffanCommandPaletteHost: React.FC<RiffanCommandPaletteHostProps> =
       });
     }
 
-    for (const mov of movies.slice(0, q ? 25 : 5)) {
+    const matchedMovies = q
+      ? movies
+          .filter((mov) => matchQuery(`${mov.title} ${mov.originalTitle || ''} ${mov.year || ''}`))
+          .slice(0, 25)
+      : movies.slice(0, 5);
+
+    for (const mov of matchedMovies) {
       list.push({
         id: `mov-${mov.id}`,
         label: mov.title,
@@ -162,7 +182,13 @@ export const RiffanCommandPaletteHost: React.FC<RiffanCommandPaletteHostProps> =
       });
     }
 
-    for (const ser of series.slice(0, q ? 25 : 4)) {
+    const matchedSeries = q
+      ? series
+          .filter((ser) => matchQuery(`${ser.title} ${ser.originalTitle || ''} ${ser.year || ''}`))
+          .slice(0, 25)
+      : series.slice(0, 4);
+
+    for (const ser of matchedSeries) {
       list.push({
         id: `ser-${ser.id}`,
         label: ser.title,

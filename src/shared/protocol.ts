@@ -30,10 +30,50 @@ export interface RoomChatMessage {
 }
 
 export interface TypingUserPayload {
+  roomId?: string;
   userId: string;
   userName: string;
   isTyping?: boolean;
   updatedAt?: number;
+}
+
+export interface VoiceSignalPayload {
+  toUserId?: string;
+  fromUserId?: string;
+  signalType?: 'offer' | 'answer' | 'ice-candidate' | 'ice' | string;
+  sdp?: RTCSessionDescriptionInit | string;
+  candidate?: RTCIceCandidateInit | unknown;
+  [key: string]: unknown;
+}
+
+export interface GyroInputPayload {
+  playerId?: string;
+  steer?: number;
+  tiltX?: number;
+  tiltY?: number;
+  alpha?: number;
+  beta?: number;
+  gamma?: number;
+  jump?: boolean;
+  kick?: boolean;
+  boost?: boolean;
+  brake?: boolean;
+  action?: string;
+  ts?: number;
+  [key: string]: unknown;
+}
+
+export interface RacingTelemetryPayload {
+  speedKmh?: number;
+  lap?: number;
+  totalLaps?: number;
+  position?: number;
+  nitroPct?: number;
+  drift?: boolean;
+  offTrack?: boolean;
+  impact?: number;
+  finished?: boolean;
+  [key: string]: unknown;
 }
 
 export interface VoicePeerState {

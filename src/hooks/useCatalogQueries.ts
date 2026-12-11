@@ -29,6 +29,40 @@ const LIVE_SCORES_CACHE_KEY = 'riffan_live_scores_v2';
 const SNAPSHOT_TTL_MS = 12 * 60 * 60 * 1000;
 export const LIVE_SCORE_FRESHNESS_MS = 60_000;
 
+interface CachedBoardSnapshot {
+  ts: number;
+  matches: FootballMatchboardItem[];
+}
+
+interface CachedScoresSnapshot {
+  ts: number;
+  scores: LiveScoreMatch[];
+}
+
+function isValidBoardSnapshot(value: unknown): value is CachedBoardSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return Array.isArray(candidate.matches) && typeof candidate.ts === 'number';
+}
+
+function isValidScoresSnapshot(value: unknown): value is CachedScoresSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return Array.isArray(candidate.scores) && typeof candidate.ts === 'number';
+}
+
+export function getSharedSseStatus(): {
+  connected: boolean;
+  subscribers: number;
+  clientId: string | null;
+} {
+  return {
+    connected: sharedPushConnected,
+    subscribers: sharedPushSubscribers,
+    clientId: sharedPushClientId,
+  };
+}
+
 export function readCachedFootballBoardSnapshotWithMeta(
   dateKey: string,
   scope: string,
@@ -42,13 +76,8 @@ export function readCachedFootballBoardSnapshotWithMeta(
     const exactKey = `${FOOTBALL_BOARD_CACHE_PREFIX}${dateKey}:${scope}:${lang}`;
     const raw = localStorage.getItem(exactKey);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (
-        parsed &&
-        Array.isArray(parsed.matches) &&
-        typeof parsed.ts === 'number' &&
-        now - parsed.ts < SNAPSHOT_TTL_MS
-      ) {
+      const parsed: unknown = JSON.parse(raw);
+      if (isValidBoardSnapshot(parsed) && now - parsed.ts < SNAPSHOT_TTL_MS) {
         return {
           matches: parsed.matches,
           ts: parsed.ts,
@@ -59,13 +88,8 @@ export function readCachedFootballBoardSnapshotWithMeta(
     if (scope === 'daily') {
       const fallbackRaw = localStorage.getItem(`${FOOTBALL_BOARD_CACHE_PREFIX}latest:${lang}`);
       if (fallbackRaw) {
-        const parsed = JSON.parse(fallbackRaw);
-        if (
-          parsed &&
-          Array.isArray(parsed.matches) &&
-          typeof parsed.ts === 'number' &&
-          now - parsed.ts < SNAPSHOT_TTL_MS
-        ) {
+        const parsed: unknown = JSON.parse(fallbackRaw);
+        if (isValidBoardSnapshot(parsed) && now - parsed.ts < SNAPSHOT_TTL_MS) {
           return {
             matches: parsed.matches,
             ts: parsed.ts,
@@ -267,7 +291,13 @@ export function useLiveCatalogPush(enabled: boolean) {
       }
     }
 
+    const handleOnlineReconnect = () => {
+      void queryClient.invalidateQueries({ queryKey: ['sports'] });
+    };
+    window.addEventListener('online', handleOnlineReconnect);
+
     return () => {
+      window.removeEventListener('online', handleOnlineReconnect);
       sharedPushSubscribers = Math.max(0, sharedPushSubscribers - 1);
       if (sharedPushSubscribers === 0 && sharedPushSource) {
         sharedPushSource.close();
@@ -279,35 +309,37 @@ export function useLiveCatalogPush(enabled: boolean) {
   }, [enabled]);
 }
 
+function readCachedLiveScores(): LiveScoreMatch[] | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  try {
+    const raw = localStorage.getItem(LIVE_SCORES_CACHE_KEY);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (isValidScoresSnapshot(parsed) && Date.now() - parsed.ts < 30 * 60_000) {
+      return parsed.scores;
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return undefined;
+}
+
 export function useLiveScoresQuery(enabled = true) {
   useLiveCatalogPush(enabled);
-  const initialScores = (() => {
-    if (typeof localStorage === 'undefined') return undefined;
-    try {
-      const raw = localStorage.getItem(LIVE_SCORES_CACHE_KEY);
-      if (!raw) return undefined;
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.scores) && Date.now() - Number(parsed.ts || 0) < 30 * 60_000) {
-        return parsed.scores as LiveScoreMatch[];
-      }
-    } catch {
-      // ignore
-    }
-    return undefined;
-  })();
 
   return useQuery<LiveScoreMatch[]>({
     queryKey: ['sports', 'live-scores'],
     enabled,
     staleTime: 45_000,
-    initialData: initialScores,
+    initialData: readCachedLiveScores,
     placeholderData: (prev) => prev,
+    refetchIntervalInBackground: false,
     refetchInterval: () => {
       if (!enabled) return false;
       return sharedPushConnected ? 120_000 : 45_000;
     },
-    queryFn: async () => {
-      const res = await fetch('/api/sports/scores');
+    queryFn: async ({ signal }) => {
+      const res = await fetch('/api/sports/scores', { signal });
       if (!res.ok) throw new Error('Failed to load scores');
       const data = await res.json();
       const scores = Array.isArray(data?.scores) ? data.scores : [];
@@ -327,16 +359,19 @@ export function useFootballBoardQuery(enabled = true, lang = 'es') {
   useLiveCatalogPush(enabled);
   const deviceTz = getDeviceTimeZone();
   const todayKey = formatLocalDateKey(new Date(), deviceTz);
-  const cachedSnapshot = readCachedFootballBoardSnapshot(todayKey, 'daily', lang);
-  const initialBoard =
-    cachedSnapshot.length > 0 ? mapRawBoardToSportsMatches(cachedSnapshot, deviceTz) : undefined;
 
   return useQuery<SportsMatch[]>({
     queryKey: ['sports', 'football-board-home', lang, deviceTz],
     enabled,
     staleTime: 45_000,
-    initialData: initialBoard,
+    initialData: () => {
+      const cachedSnapshot = readCachedFootballBoardSnapshot(todayKey, 'daily', lang);
+      return cachedSnapshot.length > 0
+        ? mapRawBoardToSportsMatches(cachedSnapshot, deviceTz)
+        : undefined;
+    },
     placeholderData: (prev) => prev,
+    refetchIntervalInBackground: false,
     refetchInterval: (query) => {
       if (!enabled) return false;
       const matches = query.state.data;
@@ -352,11 +387,12 @@ export function useFootballBoardQuery(enabled = true, lang = 'es') {
       }
       return sharedPushConnected ? 120_000 : 60_000;
     },
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const tz = getDeviceTimeZone();
       const dateKey = formatLocalDateKey(new Date(), tz);
       const res = await fetch(
-        `/api/sports/football-board?date=${dateKey}&lang=${encodeURIComponent(lang)}&tz=${encodeURIComponent(tz)}`
+        `/api/sports/football-board?date=${dateKey}&lang=${encodeURIComponent(lang)}&tz=${encodeURIComponent(tz)}`,
+        { signal }
       );
       if (!res.ok) throw new Error('Failed to load football board');
       const data = await res.json();

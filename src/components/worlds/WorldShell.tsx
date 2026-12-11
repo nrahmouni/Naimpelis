@@ -56,7 +56,8 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const desktopSearchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
   const handleHeaderBack = () => {
@@ -126,7 +127,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
     moreMenuOpen && (
       <div
         role="menu"
-        className="absolute right-0 mt-2 w-60 rounded-xl bg-[#0A0A0E] border border-white/[0.12] shadow-[0_18px_48px_rgba(0,0,0,0.88)] p-1.5 space-y-1 z-50 animate-fade-in"
+        className="absolute right-0 mt-2 w-60 rounded-xl bg-[#000000] border border-white/[0.12] shadow-[0_18px_48px_rgba(0,0,0,0.95)] p-1.5 space-y-1 z-50 animate-fade-in"
       >
         {headerActions && <div className="px-1 py-0.5 flex flex-wrap gap-1">{headerActions}</div>}
         {showWatchPartyAction && onUpgradeSoloToParty && (
@@ -246,7 +247,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
               <div className="pointer-events-auto w-full max-w-md ml-auto flex items-center gap-1 h-9 px-2 rounded-full bg-[#0C0C0F]/94 backdrop-blur-xl border border-[#3B82F6]/45">
                 <RiffanSearchIcon size={14} animate="always" className="text-zinc-400 shrink-0" />
                 <input
-                  ref={searchInputRef}
+                  ref={mobileSearchInputRef}
                   type="search"
                   value={searchValue}
                   onChange={(e) => onSearchChange(e.target.value)}
@@ -290,7 +291,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       type="button"
                       onClick={() => {
                         setSearchOpen(true);
-                        window.setTimeout(() => searchInputRef.current?.focus(), 60);
+                        window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
                       }}
                       aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
                       className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
@@ -350,7 +351,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
                       />
                       <input
-                        ref={searchInputRef}
+                        ref={desktopSearchInputRef}
                         type="search"
                         value={searchValue}
                         onChange={(e) => onSearchChange(e.target.value)}
@@ -362,7 +363,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                             en: 'Search here...',
                           })
                         }
-                        className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#0D0D12] border border-white/[0.08] focus:border-[#9146FF] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
+                        className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#050508] border border-white/[0.08] focus:border-[#9146FF] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
                       />
                       {searchValue.trim().length > 0 && (
                         <button
@@ -382,7 +383,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         setSearchOpen((prev) => {
                           const next = !prev;
                           if (next) {
-                            window.setTimeout(() => searchInputRef.current?.focus(), 40);
+                            window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
                           }
                           return next;
                         });
@@ -432,7 +433,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
                 />
                 <input
-                  ref={searchInputRef}
+                  ref={mobileSearchInputRef}
                   type="search"
                   value={searchValue}
                   onChange={(e) => onSearchChange(e.target.value)}
@@ -444,7 +445,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       en: 'Search here...',
                     })
                   }
-                  className="w-full h-10 pl-10 pr-9 rounded-xl bg-[#0D0D12] border border-white/[0.1] focus:border-[#9146FF] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
+                  className="w-full h-10 pl-10 pr-9 rounded-xl bg-[#050508] border border-white/[0.1] focus:border-[#9146FF] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
                 />
                 <button
                   type="button"

@@ -38,6 +38,8 @@ export function VirtualizedRail<T>({
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(1120);
   const [measuredHeight, setMeasuredHeight] = useState<number>(minTrackHeight);
+  const isLiteMode =
+    typeof document !== 'undefined' && document.documentElement.dataset.lite === 'true';
   const lastScrollRef = useRef(0);
   const directionRef = useRef<1 | -1>(1);
   const rafRef = useRef<number | null>(null);
@@ -130,6 +132,28 @@ export function VirtualizedRail<T>({
     return undefined;
   }, [visibleSlice.length, itemWidth]);
 
+  // Keyboard navigation across virtualized horizontal rail
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const el = scrollerRef.current;
+      if (!el || items.length === 0) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        el.scrollBy({ left: stride * 2, behavior: 'smooth' });
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        el.scrollBy({ left: -stride * 2, behavior: 'smooth' });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        el.scrollTo({ left: 0, behavior: 'smooth' });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        el.scrollTo({ left: totalWidth, behavior: 'smooth' });
+      }
+    },
+    [items.length, stride, totalWidth]
+  );
+
   // Keep TV/keyboard focused cards centered smoothly inside horizontal scroller
   const handleFocusCapture = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
     const el = scrollerRef.current;
@@ -148,11 +172,13 @@ export function VirtualizedRail<T>({
     <div
       ref={scrollerRef}
       role="region"
+      aria-roledescription={ariaLabel ? 'carousel' : undefined}
       aria-label={ariaLabel}
       onScroll={handleScroll}
+      onKeyDown={handleKeyDown}
       onFocusCapture={handleFocusCapture}
       className={`relative w-full overflow-x-auto no-scrollbar pb-2 ${className}`}
-      style={{ WebkitOverflowScrolling: 'touch' }}
+      style={{ WebkitOverflowScrolling: 'touch', contain: 'layout style' }}
     >
       <div
         className="relative"
@@ -168,7 +194,7 @@ export function VirtualizedRail<T>({
               left: 0,
               width: `${itemWidth}px`,
               transform: `translate3d(${index * stride}px, 0, 0)`,
-              willChange: 'transform',
+              willChange: isLiteMode ? 'auto' : 'transform',
             }}
           >
             {renderItem(item, index)}

@@ -11,6 +11,7 @@ import {
 
 export * from './headSoccerConstants.ts';
 export * from './headSoccerOnline.ts';
+export type { HeadSoccerPlayerSeat as HeadSoccerSeat } from './headSoccerOnline.ts';
 
 export interface HeadSoccerInput {
   left: boolean;
@@ -99,7 +100,10 @@ function resetKickoffPositions(sim: HeadSoccerSimulation, serveToSide?: 0 | 1): 
   };
 }
 
-export function createHeadSoccerSimulation(): HeadSoccerSimulation {
+export function createHeadSoccerSimulation(
+  _p1Skin?: string,
+  _p2Skin?: string
+): HeadSoccerSimulation {
   const sim: HeadSoccerSimulation = {
     phase: 'playing',
     scores: [0, 0],

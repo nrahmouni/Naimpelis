@@ -337,7 +337,7 @@ export function buildShortInviteUrl(roomId: string, tvMode = false): string {
 export function buildGameInviteUrl(roomId: string, gameType: string): string {
   if (!roomId?.trim()) {
     return buildCanonicalShareUrl(
-      { kind: 'game', gameId: gameType },
+      { kind: 'game', gameId: gameType as import('../shared/protocol').RoomGameInviteType },
       { origin: resolvePublicLinkOrigin() }
     );
   }

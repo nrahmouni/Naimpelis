@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { WifiOff } from 'lucide-react';
 import { RiffanDownloadIcon } from './ui/RiffanIcons';
 import { AppLanguage } from '../types';
@@ -110,7 +110,16 @@ export const PWAInstallOptionsSheet: React.FC<PWAInstallOptionsSheetProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [dynamicChannels, setDynamicChannels] = useState<SmartTvChannelInfo[]>(STATIC_CHANNELS_CATALOG);
   const [totalCount, setTotalCount] = useState<number>(STATIC_CHANNELS_CATALOG.length);
+  const copiedTimerRef = useRef<number | null>(null);
+  const apkDoneTimerRef = useRef<number | null>(null);
   const displayTotal = totalCount > STATIC_CHANNELS_CATALOG.length ? totalCount : 900;
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      if (apkDoneTimerRef.current !== null) window.clearTimeout(apkDoneTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -171,7 +180,11 @@ export const PWAInstallOptionsSheet: React.FC<PWAInstallOptionsSheetProps> = ({
         document.body.removeChild(el);
       }
       setCopiedType(type);
-      setTimeout(() => setCopiedType(null), 2500);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedType(null);
+      }, 2500);
     } catch {
       // Fallback
     }
@@ -190,7 +203,11 @@ export const PWAInstallOptionsSheet: React.FC<PWAInstallOptionsSheetProps> = ({
     setApkDownloading(null);
     if (res.ok) {
       setApkDone(flavor);
-      setTimeout(() => setApkDone(null), 3000);
+      if (apkDoneTimerRef.current !== null) window.clearTimeout(apkDoneTimerRef.current);
+      apkDoneTimerRef.current = window.setTimeout(() => {
+        apkDoneTimerRef.current = null;
+        setApkDone(null);
+      }, 3000);
     } else {
       setApkError(
         res.error ||
@@ -300,8 +317,8 @@ export const OfflineIndicator: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
   if (forceOffline) {
     return (
       <div
-        role="status"
-        aria-live="polite"
+        role="alert"
+        aria-live="assertive"
         data-testid="force-offline-banner"
         className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 rounded-lg bg-amber-400/96 border border-amber-200/60 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
       >
@@ -341,8 +358,8 @@ export const OfflineIndicator: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role="alert"
+      aria-live="assertive"
       className="fixed top-16 left-1/2 -translate-x-1/2 z-[125] flex items-center gap-2.5 rounded-lg bg-amber-500/95 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-xl"
     >
       <span className="h-2 w-2 rounded-full bg-zinc-950 shrink-0" />

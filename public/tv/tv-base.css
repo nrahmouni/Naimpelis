@@ -1,3 +1,14 @@
+:root {
+  --tv-bg-oled: #000000;
+  --tv-bg-surface: #0b0b10;
+  --tv-bg-elevated: #14141d;
+  --tv-brand-primary: #9146ff;
+  --tv-brand-glow: #a78bfa;
+  --tv-text-primary: #fafafa;
+  --tv-text-secondary: #d4d4dc;
+  --tv-border-subtle: rgba(255, 255, 255, 0.12);
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -7,8 +18,8 @@ html,
 body {
   width: 100%;
   height: 100%;
-  background-color: #000000;
-  color: #FAFAFA;
+  background-color: var(--tv-bg-oled, #000000);
+  color: var(--tv-text-primary, #FAFAFA);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   overflow: hidden;
   -webkit-user-select: none;
@@ -1372,4 +1383,17 @@ html.is-smart-tv .aircast-hud,
 html.is-smart-tv .aircast-dock {
   -webkit-transition: none !important;
   transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    -webkit-animation-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    -webkit-animation-iteration-count: 1 !important;
+    animation-iteration-count: 1 !important;
+    -webkit-transition-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

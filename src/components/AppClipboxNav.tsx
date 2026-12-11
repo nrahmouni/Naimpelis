@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Bookmark,
   ChevronLeft,
@@ -22,6 +22,7 @@ import type { CineSubTab, PrimaryWorldId, WorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { useBackInterceptor } from '../lib/backInterceptor';
+import { useFocusTrap } from '../utils/useFocusTrap';
 import { NaimBrandLogo } from './NaimBrandLogo';
 import { getMonogramInitials } from './MobileViewportGuard';
 
@@ -70,13 +71,14 @@ interface ClipboxTopBarProps {
   onSelectTab?: (tab: ClipboxTabKey) => void;
   onOpenSala?: () => void;
   onOpenDrawer: () => void;
+  drawerOpen?: boolean;
   onBackStep: () => void;
   onLogoClick: () => void;
   onOpenSearch: () => void;
   onOpenProfile: () => void;
 }
 
-export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
+export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   lang,
   activeWorld,
   activeTab = null,
@@ -89,6 +91,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
   onSelectTab,
   onOpenSala,
   onOpenDrawer,
+  drawerOpen = false,
   onBackStep,
   onLogoClick,
   onOpenSearch,
@@ -101,24 +104,42 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
     activeWorld !== 'futbol' &&
     activeWorld !== 'server';
 
-  const desktopTabs: Array<{ id: ClipboxTabKey; label: string }> = [
-    { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }) },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }) },
-    { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }) },
-    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
-    { id: 'music', label: 'Riffan Music' },
-    { id: 'juegos', label: pickLang(lang, { es: 'Juegos AR', ca: 'Jocs AR', en: 'AR Games' }) },
-    { id: 'servidores', label: pickLang(lang, { es: 'Servidores', ca: 'Servidors', en: 'Servers' }) },
-  ];
+  const desktopTabs = useMemo<Array<{ id: ClipboxTabKey; label: string }>>(
+    () => [
+      { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }) },
+      { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }) },
+      { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }) },
+      { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
+      { id: 'music', label: 'Riffan Music' },
+      { id: 'juegos', label: pickLang(lang, { es: 'Juegos AR', ca: 'Jocs AR', en: 'AR Games' }) },
+      { id: 'servidores', label: pickLang(lang, { es: 'Servidores', ca: 'Servidors', en: 'Servers' }) },
+    ],
+    [lang]
+  );
+
+  const profileAriaLabel =
+    unreadNotificationsCount > 0
+      ? pickLang(lang, {
+          es: `Menú de perfil (${unreadNotificationsCount} notificaciones sin leer)`,
+          ca: `Menú de perfil (${unreadNotificationsCount} notificacions sense llegir)`,
+          en: `Profile menu (${unreadNotificationsCount} unread notifications)`,
+        })
+      : pickLang(lang, {
+          es: 'Menú de perfil',
+          ca: 'Menú de perfil',
+          en: 'Profile menu',
+        });
 
   return (
-    <header className="shrink-0 z-30 h-11 sm:h-12 bg-[#080910]/64 backdrop-blur-2xl backdrop-saturate-150 border-b border-white/[0.08] shadow-[0_6px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.06)] supports-[backdrop-filter]:bg-[#080910]/55">
+    <header className="shrink-0 z-30 h-11 sm:h-12 bg-[#000000]/92 backdrop-blur-2xl backdrop-saturate-150 border-b border-white/[0.08] shadow-[0_6px_24px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.05)] supports-[backdrop-filter]:bg-[#000000]/82">
       <div className="max-w-[1440px] mx-auto h-full px-2.5 sm:px-5 flex items-center justify-between gap-2">
         {/* Zone 1: Menu + Brand (+ contextual back) */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
             data-tv-focusable="true"
+            aria-expanded={drawerOpen}
+            aria-controls="rtv-clipbox-drawer"
             onClick={() => {
               triggerHaptic('light');
               onOpenDrawer();
@@ -238,6 +259,9 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
             <span className="hidden lg:inline text-xs font-medium text-zinc-300">
               {pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
             </span>
+            <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-white/[0.07] border border-white/[0.1] text-[10px] font-mono text-zinc-400">
+              ⌘K
+            </kbd>
           </button>
 
           <button
@@ -247,11 +271,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
               triggerHaptic('light');
               onOpenProfile();
             }}
-            aria-label={pickLang(lang, {
-              es: 'Menú de perfil',
-              ca: 'Menú de perfil',
-              en: 'Profile menu',
-            })}
+            aria-label={profileAriaLabel}
             className="w-8.5 h-8.5 sm:w-9 sm:h-9 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
           >
             <span
@@ -270,7 +290,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
               {unreadNotificationsCount > 0 && (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#38BDF8] ring-2 ring-[#07080C]"
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#38BDF8] ring-2 ring-[#000000]"
                 />
               )}
             </span>
@@ -279,7 +299,8 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
       </div>
     </header>
   );
-};
+});
+ClipboxTopBar.displayName = 'ClipboxTopBar';
 
 interface ClipboxDrawerProps {
   open: boolean;
@@ -304,7 +325,9 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   onChangeLang,
   onOpenSettings,
 }) => {
-  useBackInterceptor(open, 'clipbox-nav-drawer', onClose, { priority: 25 });
+  const drawerRef = useRef<HTMLElement | null>(null);
+  useFocusTrap(open, onClose, drawerRef);
+  useBackInterceptor(open, 'clipbox-nav-drawer', onClose, { priority: 25, lockScroll: true });
 
   useEffect(() => {
     if (!open) return undefined;
@@ -339,7 +362,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
     { world: 'drive', label: pickLang(lang, { es: 'Mi Drive · Resúmenes', ca: 'El meu Drive · Resums', en: 'My Drive · Recaps' }), Icon: HardDrive },
     { world: 'sala', label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }), Icon: Users },
-    { world: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
     { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
   ];
 
@@ -348,13 +370,16 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-black/75 backdrop-blur-sm animate-fade-in"
+        className="fixed inset-0 bg-black/80 backdrop-blur-sm animate-fade-in"
       />
       <aside
+        id="rtv-clipbox-drawer"
+        ref={drawerRef}
         role="dialog"
         aria-modal="true"
         aria-label="RiffanTV Navegación"
-        className="relative z-10 w-72 max-w-[84vw] h-full bg-[#09090D] border-r border-white/[0.08] flex flex-col justify-between overflow-y-auto custom-scrollbar pt-safe pb-safe"
+        tabIndex={-1}
+        className="relative z-10 w-72 max-w-[84vw] h-full bg-[#000000] border-r border-white/[0.08] flex flex-col justify-between overflow-y-auto custom-scrollbar pt-safe pb-safe outline-none"
       >
         <div>
           <div className="h-14 px-4 border-b border-white/[0.08] flex items-center justify-between gap-2">
@@ -376,6 +401,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                 <button
                   key={id}
                   type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => {
                     triggerHaptic('light');
                     onSelectMainTab(id);
@@ -426,16 +452,21 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
         </div>
 
         <div className="p-3 border-t border-white/[0.08] space-y-2.5">
-          <div className="grid grid-cols-4 gap-1 bg-[#141418] p-1 rounded-xl border border-white/[0.06]">
-            {(['es', 'ca', 'en', 'zh'] as const).map((code) => (
+          <div
+            role="group"
+            aria-label={pickLang(lang, { es: 'Idioma', ca: 'Idioma', en: 'Language' })}
+            className="grid grid-cols-5 gap-1 bg-[#0B0B10] p-1 rounded-xl border border-white/[0.08]"
+          >
+            {(['es', 'ca', 'en', 'zh', 'rif'] as const).map((code) => (
               <button
                 key={code}
                 type="button"
+                aria-pressed={lang === code}
                 onClick={() => {
                   triggerHaptic('light');
                   onChangeLang(code);
                 }}
-                className={`min-h-9 rounded-lg text-xs font-bold uppercase cursor-pointer transition-colors ${
+                className={`min-h-9 rounded-lg text-[11px] font-bold uppercase cursor-pointer transition-colors ${
                   lang === code ? 'bg-[#9146FF] text-white' : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -467,27 +498,32 @@ interface ClipboxBottomNavProps {
   onSelectTab: (tab: ClipboxTabKey) => void;
 }
 
-export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = ({
+export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   lang,
   activeTab,
   onSelectTab,
 }) => {
-  const items: Array<{
-    id: ClipboxTabKey;
-    label: string;
-    Icon: React.FC<{ className?: string }>;
-  }> = [
-    { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
-    { id: 'tv', label: 'TV', Icon: Tv },
-    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: Trophy },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: Film },
-    { id: 'music', label: 'Music', Icon: Music },
-  ];
+  const items = useMemo<
+    Array<{
+      id: ClipboxTabKey;
+      label: string;
+      Icon: React.FC<{ className?: string }>;
+    }>
+  >(
+    () => [
+      { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
+      { id: 'tv', label: 'TV', Icon: Tv },
+      { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: Trophy },
+      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: Film },
+      { id: 'music', label: 'Music', Icon: Music },
+    ],
+    [lang]
+  );
 
   return (
     <nav
       aria-label="Navegación móvil RiffanTV"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#06060A]/96 backdrop-blur-xl border-t border-white/[0.08]"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#000000]/96 backdrop-blur-xl border-t border-white/[0.08]"
     >
       <div className="max-w-lg mx-auto h-[54px] grid grid-cols-5 items-center px-1">
         {items.map(({ id, label, Icon }) => {
@@ -526,4 +562,5 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = ({
       </div>
     </nav>
   );
-};
+});
+ClipboxBottomNav.displayName = 'ClipboxBottomNav';

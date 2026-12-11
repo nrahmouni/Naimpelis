@@ -237,7 +237,9 @@ export function useDeepLinkRouter({
         const cfg = target.config;
         store.setFutbolTab(cfg.futbolTab || 'matches');
         store.setFutbolDayOffset(cfg.dayOffset ?? 0);
-        store.setFutbolStatusTab(cfg.statusTab || 'all');
+        const nextStatusTab =
+          cfg.statusTab === 'live' || cfg.statusTab === 'upcoming' ? cfg.statusTab : 'all';
+        store.setFutbolStatusTab(nextStatusTab);
         store.setFutbolLeagueFilter(cfg.leagueFilter || 'all');
         store.setFutbolSearchQuery(cfg.searchQuery || '');
         if (cfg.brandFilter) store.setFootballLiveBrand(cfg.brandFilter);

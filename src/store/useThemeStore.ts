@@ -88,6 +88,12 @@ function persistThemePrefs(state: ThemeState): void {
   }
 }
 
+function resolveThemeColorMeta(state: Pick<ThemeState, 'officialTheme' | 'oledBlack'>): string {
+  if (state.officialTheme === 'daylight') return '#F7F6F2';
+  if (state.oledBlack || state.officialTheme === 'high-contrast') return '#000000';
+  return '#08080C';
+}
+
 function applyAttributesToRoot(
   state: Pick<
     ThemeState,
@@ -103,17 +109,22 @@ function applyAttributesToRoot(
   root.setAttribute('data-lite', state.liteMode ? 'true' : 'false');
   root.setAttribute('data-reduced-motion', state.reducedMotion ? 'true' : 'false');
   root.style.setProperty('--ambient-poster-glow', state.posterAmbientColor || 'rgba(124, 58, 237, 0.24)');
+
+  const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.content = resolveThemeColorMeta(state);
+  }
 }
 
 const saved = loadSavedThemePrefs();
-const initialNormalized = normalizeAppTheme(saved.theme || 'obsidian');
+const initialNormalized = normalizeAppTheme(saved.theme || 'oled');
 const initialOled = saved.oledBlack ?? initialNormalized.oledBlack;
 const initialTheme: AppTheme =
   saved.theme === 'light'
     ? 'daylight'
     : saved.theme === 'dark' || saved.theme === 'soft-dark'
     ? 'obsidian'
-    : (saved.theme as AppTheme) || 'obsidian';
+    : (saved.theme as AppTheme) || 'oled';
 
 const initialLiteAuto = saved.liteModeAuto ?? true;
 const initialLite = initialLiteAuto ? detectLowEndDevice() : Boolean(saved.liteMode);

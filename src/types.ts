@@ -8,8 +8,10 @@ import type {
 } from './shared/boardGames';
 import type { BlackjackGameState } from './shared/blackjack';
 import type {
+  ChapasBall,
   ChapasCap,
   ChapasFlagId,
+  ChapasPlayerSeat,
   ChapasShotInput,
   ChapasTeamId,
   FutbolChapasState,
@@ -20,7 +22,7 @@ import type {
   HeadSoccerSimulation,
   HeadSoccerSkinId,
 } from './shared/headSoccer';
-import type { PartyGameState } from './shared/partyGames';
+import type { PartyColor, PartyGameState, PartyGameType } from './shared/partyGames';
 import type { PinturilloGameState, PinturilloStroke } from './shared/pinturillo';
 import type { PokerActionKind, PokerGameState } from './shared/texasHoldem';
 import type {
@@ -32,7 +34,6 @@ import type {
   PoolShotInput,
   PoolSimRuntime,
 } from './shared/pool8Ball';
-import type { SpanishTdtChannel, StreamTrack, TdtCategory } from './typesMediaAndSports';
 
 export type {
   BlackjackGameState,
@@ -41,8 +42,10 @@ export type {
   BoardGameState,
   BoardGameType,
   BoardSide,
+  ChapasBall,
   ChapasCap,
   ChapasFlagId,
+  ChapasPlayerSeat,
   ChapasShotInput,
   ChapasTeamId,
   ChessPromotionPiece,
@@ -51,7 +54,9 @@ export type {
   HeadSoccerOnlineState,
   HeadSoccerSimulation,
   HeadSoccerSkinId,
+  PartyColor,
   PartyGameState,
+  PartyGameType,
   PinturilloGameState,
   PinturilloStroke,
   PokerGameState,
@@ -62,54 +67,133 @@ export type {
   PoolPocketId,
   PoolShotInput,
   PoolSimRuntime,
-  SpanishTdtChannel,
-  StreamTrack,
-  TdtCategory,
 };
 
 export type PokerActionType = PokerActionKind;
 
-export const MAX_MULTI_SCREENS = 4;
+import type {
+  RoomPollState,
+  RoomQueueItem,
+  StreamTrack,
+} from './typesMediaAndSports';
+export * from './typesMediaAndSports';
 
-export type AppLanguage = 'es' | 'ca' | 'en';
-
-export type AppTheme = 'obsidian' | 'oled' | 'daylight' | 'high-contrast' | 'dark' | 'light' | 'soft-dark';
-
-export type PlaybackEngineMode = 'idle' | 'hls' | 'direct' | 'youtube' | 'embed' | 'cloud';
-
-export type RoomRole = 'host' | 'cohost' | 'viewer' | 'member';
-
-export type StreamingProviderId =
-  | 'all'
-  | 'netflix'
-  | 'prime'
-  | 'disney'
-  | 'max'
-  | 'apple'
-  | 'movistar'
-  | 'skyshowtime'
-  | 'filmin'
-  | 'atresplayer'
-  | 'rtve'
-  | 'crunchyroll'
-  | 'anime'
-  | 'catala'
-  | (string & {});
+export type AppLanguage = 'es' | 'ca' | 'en' | 'zh' | 'rif';
+export type OfficialAppTheme = 'obsidian' | 'daylight' | 'high-contrast';
+export type AppTheme = OfficialAppTheme | 'oled' | 'soft-dark' | 'light' | 'dark';
+export type TextDensity = 'comfortable' | 'compact';
+export type RoomRole = 'host' | 'mod' | 'viewer';
 
 export interface Participant {
   id: string;
   name: string;
   avatar: string;
   color: string;
-  isHost?: boolean;
-  isCoHost?: boolean;
+  isHost: boolean;
   role?: RoomRole;
-  friendCode?: string;
-  photoURL?: string;
-  joinedAt?: number;
-  isTyping?: boolean;
-  isMuted?: boolean;
-  isSpeaking?: boolean;
+  joinedAt: number;
+  isOnline?: boolean;
+}
+
+export interface CustomPlayMeta {
+  title?: string;
+  subtitle?: string;
+  poster?: string;
+  year?: string;
+  mediaType?: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
+  episodeTitle?: string;
+  providerId?: string;
+  tmdbId?: number;
+}
+
+export type PlaybackEngineMode =
+  | 'idle'
+  | 'hls'
+  | 'direct'
+  | 'youtube'
+  | 'embed'
+  | 'cloud';
+
+export interface ActiveSeriesContext {
+  tmdbId: number;
+  seriesTitle: string;
+  season: number;
+  episode: number;
+  episodeTitle?: string;
+  totalEpisodesInSeason?: number;
+  totalSeasons?: number;
+  poster?: string;
+  backdrop?: string;
+}
+
+export interface VideoState {
+  mode: PlaybackEngineMode;
+  /** Currently playing proxied HLS URL, direct MP4 URL, YouTube video ID, or remote URL */
+  url: string;
+  backupStreamUrl?: string;
+  rawSourceUrl: string;
+  channelId?: string;
+  logoUrl?: string;
+  title: string;
+  subtitle?: string;
+  poster?: string;
+  backdrop?: string;
+  currentTime: number;
+  isPlaying: boolean;
+  isLive: boolean;
+  tracks: StreamTrack[];
+  activeTrackIndex: number;
+  subtitles?: SubtitleTrackItem[];
+  tmdbId?: number;
+  seriesMeta?: ActiveSeriesContext;
+  verification?: {
+    signalVerified: boolean;
+    langVerified: boolean;
+    resolvedLang?: string;
+    epgVerified?: boolean;
+    epgMatched?: boolean;
+    epgCurrentProgram?: string | null;
+    epgChannelName?: string | null;
+  };
+  lastUpdated: number;
+  updatedBy?: string;
+  playbackRate?: number;
+  manualTrackSelectedAt?: number;
+}
+
+export const MAX_MULTI_SCREENS = 4;
+
+export interface SecondaryStreamState {
+  id: string;
+  url: string;
+  rawSourceUrl: string;
+  title: string;
+  subtitle?: string;
+  mode: 'hls' | 'direct';
+  layout: 'corner' | 'split';
+  fallbackUrls?: string[];
+  matchId?: string;
+  status?: 'loading' | 'ready' | 'error';
+}
+
+export interface MultiScreenSourceInput {
+  sourceUrl: string;
+  title: string;
+  subtitle?: string;
+  preferredSlotIndex?: number;
+  fallbackUrls?: string[];
+  matchId?: string;
+  forceLayout?: 'split' | 'corner';
+}
+
+export interface SubtitleTrackItem {
+  id: string;
+  label: string;
+  lang: string;
+  url?: string;
+  rawContent?: string;
 }
 
 export interface ChatReplyReference {
@@ -127,14 +211,15 @@ export interface ChatMessage {
   text: string;
   timestamp: number;
   replyTo?: ChatReplyReference;
-  audioStickerId?: string;
   isSystem?: boolean;
   systemUserId?: string;
   systemType?:
     | 'join'
     | 'leave'
     | 'video_change'
-    | 'host_transfer'
+    | 'play'
+    | 'pause'
+    | 'seek'
     | 'host_change'
     | 'poll'
     | 'lock';
@@ -143,776 +228,198 @@ export interface ChatMessage {
 export interface FloatingReaction {
   id: string;
   emoji: string;
-  senderName?: string;
-  senderColor?: string;
-  x?: number;
-  createdAt?: number;
-}
-
-export interface SubtitleTrackItem {
-  id?: string;
-  lang: string;
-  label: string;
-  url: string;
-  format?: 'vtt' | 'srt' | 'ass';
-  isDefault?: boolean;
-}
-
-export interface SubtitleStyleSettings {
-  enabled: boolean;
-  fontSize: number;
-  color: string;
-  backgroundColor: string;
-  backgroundOpacity: number;
-  bottomOffsetPx: number;
-  fontWeight?: 'normal' | 'semibold' | 'bold';
-  edgeStyle?: 'none' | 'shadow' | 'outline';
-  language?: string;
-}
-
-export interface ActiveSeriesContext {
-  tmdbId?: number;
-  seriesId?: string;
-  providerId?: string;
-  title: string;
-  poster?: string;
-  backdrop?: string;
-  season: number;
-  episode: number;
-  episodeTitle?: string;
-  totalSeasons?: number;
-  episodesInSeason?: TvEpisodeItem[];
-  seasons?: number[];
-  lang?: string;
-  isCatala?: boolean;
-  catalaSeries?: CatalaSeriesDetails;
-}
-
-export interface VideoState {
-  mode: PlaybackEngineMode;
-  url: string;
-  rawSourceUrl: string;
-  title: string;
-  subtitle?: string;
-  poster?: string;
-  backdrop?: string;
-  currentTime: number;
-  duration?: number;
-  isPlaying: boolean;
-  isLive: boolean;
-  tracks: StreamTrack[];
-  activeTrackIndex: number;
-  subtitles?: SubtitleTrackItem[];
-  seriesMeta?: ActiveSeriesContext | Record<string, unknown>;
-  tmdbId?: number;
-  mediaType?: 'movie' | 'tv' | 'tdt' | 'sports' | 'youtube' | 'custom' | 'provider';
-  channelId?: string;
-  matchId?: string;
-  lastUpdated: number;
-  updatedBy?: string;
-  playbackRate?: number;
-  manualTrackSelectedAt?: number;
-}
-
-export interface SecondaryStreamState {
-  id: string;
-  slotIndex?: number;
-  title: string;
-  subtitle?: string;
-  url: string;
-  rawSourceUrl?: string;
-  mode: PlaybackEngineMode;
-  poster?: string;
-  logo?: string;
-  isLive?: boolean;
-  tracks?: StreamTrack[];
-  activeTrackIndex?: number;
-  channelId?: string;
-  matchId?: string;
-  muted?: boolean;
-  layout?: 'pip' | 'split' | 'grid';
-}
-
-export interface MultiScreenSourceInput {
-  id?: string;
-  title: string;
-  subtitle?: string;
-  url: string;
-  rawSourceUrl?: string;
-  mode?: PlaybackEngineMode;
-  poster?: string;
-  logo?: string;
-  isLive?: boolean;
-  tracks?: StreamTrack[];
-  activeTrackIndex?: number;
-  channelId?: string;
-  matchId?: string;
+  senderName: string;
+  senderColor: string;
+  xOffset: number;
+  timestamp: number;
 }
 
 export interface CloudBrowserState {
   active: boolean;
-  url?: string;
-  title?: string;
-  status?: 'idle' | 'starting' | 'running' | 'streaming' | 'error';
-  streamUrl?: string;
-  message?: string;
-  width?: number;
-  height?: number;
-  startedBy?: string;
+  url: string;
+  title: string;
+  isLoading: boolean;
+  detectedStreamUrl?: string;
 }
 
-export interface CatalogMovie {
+export interface WatchHistoryItem {
   id: string;
+  mediaType: 'movie' | 'tv';
   tmdbId?: number;
-  imdbId?: string;
   title: string;
-  originalTitle?: string;
-  overview?: string;
+  subtitle?: string;
   poster: string;
   backdrop?: string;
   year?: string;
-  releaseDate?: string;
-  rating?: number | string;
-  voteCount?: number;
-  mediaType: 'movie' | 'tv';
-  seasonNumber?: number;
-  genres?: string[];
-  genreIds?: number[];
-  providers?: StreamingProviderId[];
-  platform?: string;
-  language?: string;
-  languages?: string[];
-  runtime?: number;
-  seasonsCount?: number;
-  badge?: string;
-  popularity?: number;
-  isCatala?: boolean;
-  isAnime?: boolean;
-  providerId?: string;
-  providerStreamId?: string;
-  providerSeriesId?: string;
-  playbackUrl?: string;
-  movidyUrl?: string;
-  vestUrl?: string;
+  season?: number;
+  episode?: number;
+  episodeTitle?: string;
+  preferLang: 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT';
   bingetrixUrl?: string;
-  addedAt?: number;
-  tracks?: StreamTrack[];
-  trailerYoutubeId?: string;
-}
-
-export interface TvEpisodeItem {
-  id?: string;
-  episodeNumber: number;
-  seasonNumber: number;
-  name: string;
-  overview?: string;
-  stillPath?: string;
-  airDate?: string;
-  runtime?: number;
-  voteAverage?: number;
-  playbackUrl?: string;
-  providerId?: string;
-  episodeId?: string;
-  subtitles?: SubtitleTrackItem[];
-}
-
-export interface TvSeriesDetails {
-  tmdbId: number;
-  title: string;
-  originalTitle?: string;
-  overview?: string;
-  poster?: string;
-  backdrop?: string;
-  year?: string;
-  rating?: number | string;
-  genres?: string[];
-  numberOfSeasons: number;
-  seasons: Array<{
-    seasonNumber: number;
-    name: string;
-    episodeCount: number;
-    posterPath?: string;
-    airDate?: string;
-    episodes?: TvEpisodeItem[];
-  }>;
-  episodesBySeason?: Record<number, TvEpisodeItem[]>;
   movidyUrl?: string;
   gnulaUrl?: string;
   vestUrl?: string;
-}
-
-export interface MediaRichDetails {
-  tmdbId: number;
-  mediaType: 'movie' | 'tv';
-  title: string;
-  tagline?: string;
-  overview?: string;
-  poster?: string;
-  backdrop?: string;
-  year?: string;
-  rating?: number | string;
-  runtime?: number;
-  genres?: string[];
-  cast?: Array<{ id?: number; name: string; character?: string; profilePath?: string }>;
-  director?: string;
-  trailerYoutubeId?: string;
-  similar?: CatalogMovie[];
-  watchProviders?: string[];
-  imdbId?: string;
-}
-
-export interface CatalaEpisodeItem {
-  id: string;
-  season: number;
-  episode: number;
-  title: string;
-  description?: string;
-  thumbnail?: string;
+  resumeTimeSec?: number;
   durationSec?: number;
-  url: string;
-  streamUrl?: string;
-  publishedAt?: string;
+  watchedAt: number;
 }
 
-export interface CatalaCatalogItem {
+export interface CloudSavedRoom {
+  roomCode: string;
+  roomName: string;
+  hasPin: boolean;
+  pinCode?: string;
+  hostOnlyControl: boolean;
+  lastActiveTitle?: string;
+  queueItems: RoomQueueItem[];
+  updatedAt: number;
+}
+
+export interface RestoredRoomBlueprint {
+  roomName: string;
+  hostOnlyControl: boolean;
+  pinCode?: string;
+  queueItems: RoomQueueItem[];
+}
+
+export type TvRemoteCommandType =
+  | 'vol_up'
+  | 'vol_down'
+  | 'toggle_mute'
+  | 'toggle_fullscreen'
+  | 'toggle_aspect'
+  | 'toggle_hud'
+  | 'reload_tv'
+  | 'toggle_ambilight'
+  | 'cycle_subtitles'
+  | 'cycle_audio'
+  | 'disconnect_tv'
+  | 'dpad_up'
+  | 'dpad_down'
+  | 'dpad_left'
+  | 'dpad_right'
+  | 'dpad_ok'
+  | 'dpad_back'
+  | 'toggle_play';
+
+export interface LanguageNoticePopup {
   id: string;
-  slug?: string;
-  title: string;
-  description?: string;
-  poster: string;
-  backdrop?: string;
-  category?: string;
-  type: 'movie' | 'series' | 'program' | 'kids' | 'anime';
-  year?: string;
-  url?: string;
-  streamUrl?: string;
-  episodesCount?: number;
-  channel?: string;
-}
-
-export interface CatalaSeriesDetails {
-  id: string;
-  title: string;
-  description?: string;
-  poster?: string;
-  backdrop?: string;
-  seasons: number[];
-  episodes: CatalaEpisodeItem[];
-}
-
-export interface EpgProgramItem {
-  id?: string;
-  title: string;
-  description?: string;
-  start: number;
-  end: number;
-  category?: string;
-  icon?: string;
-  progressPct?: number;
-}
-
-export interface ChannelLiveEpg {
-  channelId: string;
-  channelName?: string;
-  now?: EpgProgramItem | null;
-  next?: EpgProgramItem | null;
-  upcoming?: EpgProgramItem[];
-  updatedAt?: number;
-}
-
-export interface SportsMatch {
-  id: string;
-  title: string;
-  homeTeam?: string;
-  awayTeam?: string;
-  homeLogo?: string;
-  awayLogo?: string;
-  homeScore?: number | string | null;
-  awayScore?: number | string | null;
-  league?: string;
-  competition?: string;
-  leagueLogo?: string;
-  sport?: string;
-  time?: string;
-  kickoffTime?: string;
-  kickoffIso?: string;
-  kickoffTimestamp?: number;
-  status?: 'live' | 'upcoming' | 'finished' | 'halftime' | string;
-  minute?: string | number;
-  isLive?: boolean;
-  channels?: StreamTrack[] | string[];
-  tracks?: StreamTrack[];
-  streamUrl?: string;
-  source?: string;
-  eventId?: string;
-  espnEventId?: string;
-  venue?: string;
-  featured?: boolean;
-  matchMeta?: {
-    homeTeam?: string;
-    awayTeam?: string;
-    homeScore?: number | string | null;
-    awayScore?: number | string | null;
-    statusLabel?: string;
-    statusState?: 'live' | 'pre' | 'post' | string;
-    minute?: string | number;
-    homeLogo?: string;
-    awayLogo?: string;
-  };
-}
-
-export interface LiveScoreMatch {
-  id: string;
-  espnEventId?: string;
-  league: string;
-  leagueId?: string;
-  leagueSlug?: string;
-  leagueLogo?: string;
-  sport?: string;
-  homeTeam: string;
-  awayTeam: string;
-  homeShort?: string;
-  awayShort?: string;
-  homeLogo?: string;
-  awayLogo?: string;
-  homeScore: number | string | null;
-  awayScore: number | string | null;
-  status: 'pre' | 'in' | 'post' | 'live' | 'upcoming' | 'finished' | string;
-  statusText?: string;
-  clock?: string;
-  minute?: string | number;
-  startTimeIso?: string;
-  kickoffTimestamp?: number;
-  venue?: string;
-  broadcasts?: string[];
-  linkedChannelIds?: string[];
-  tracks?: StreamTrack[];
-}
-
-export interface FootballMatchTimelineEvent {
-  id?: string;
-  minute?: string;
-  clock?: string;
-  type:
-    | 'goal'
-    | 'own_goal'
-    | 'penalty'
-    | 'yellow'
-    | 'yellow-card'
-    | 'red'
-    | 'red-card'
-    | 'sub'
-    | 'substitution'
-    | 'var'
-    | 'other'
-    | string;
-  typeLabel?: string;
-  team?: 'home' | 'away' | 'neutral' | string;
-  side?: 'home' | 'away' | 'neutral' | string;
-  player?: string;
-  playerName?: string;
-  assist?: string;
-  assistOrSubName?: string;
-  detail?: string;
-  detailText?: string;
-}
-
-export interface FootballMatchStatItem {
-  key?: string;
-  label: string;
-  home: string | number;
-  away: string | number;
-  homePct?: number;
-  awayPct?: number;
-  group?: string;
-  highlighted?: 'home' | 'away' | 'equal';
-}
-
-export interface FootballMatchLineupPlayer {
-  id?: string;
-  name: string;
-  shortName?: string;
-  number?: string | number;
-  jersey?: string | number;
-  position?: string;
-  starter?: boolean;
-  captain?: boolean;
-  isCaptain?: boolean;
-  age?: number;
-  club?: string;
-  country?: string;
-  height?: string;
-  marketValue?: string;
-  marketValueNum?: number;
-  rating?: string | number;
-  photoUrl?: string;
-  subbedIn?: string;
-  subbedOut?: string;
-  subInMinute?: string;
-  subOutMinute?: string;
-  goals?: number;
-  assists?: number;
-  yellowCards?: number;
-  redCards?: number;
-  yellowCard?: boolean;
-  redCard?: boolean;
-  x?: number;
-  y?: number;
-  layout?: { x: number; y: number } | Record<string, unknown>;
-}
-
-export interface FootballMatchLineupTeam {
-  teamName: string;
-  formation?: string;
-  coach?: string;
-  starters: FootballMatchLineupPlayer[];
-  bench?: FootballMatchLineupPlayer[];
-  substitutes?: FootballMatchLineupPlayer[];
-  unavailable?: Array<{ id?: string; name: string; reason?: string; photoUrl?: string }>;
-  avgRating?: string;
-  totalMarketValue?: string;
-  averageAge?: number;
-}
-
-export interface FootballMatchCommentaryItem {
-  id?: string;
-  minute?: string;
-  clock?: string;
-  text: string;
-  isKey?: boolean;
-  type?: string;
-}
-
-export interface FootballMatchShotItem {
-  id?: string;
-  minute?: string;
-  team?: 'home' | 'away';
-  home?: boolean;
-  player: string;
-  x: number;
-  y: number;
-  xg?: number;
-  xG?: number;
-  onTarget?: boolean;
-  isGoal?: boolean;
-  isBlocked?: boolean;
-  shotType?: string;
-  situation?: string;
-  period?: string;
-  onGoalShot?: { x: number; y: number } | null;
-  outcome?: 'goal' | 'saved' | 'off_target' | 'blocked' | 'post' | string;
-}
-
-export interface FootballMomentumPoint {
-  minute: number;
-  value: number;
-}
-
-export interface FootballMatchDetails {
-  matchId?: string;
-  id?: string;
-  espnEventId?: string;
-  fotmobId?: string;
-  source?: string;
-  league?: string;
-  competition?: string;
-  venue?: string;
-  referee?: string;
-  attendance?: number | string;
-  status?: string;
-  statusState?: 'live' | 'pre' | 'post' | string;
-  statusLabel?: string;
-  clock?: string;
-  homeTeam: string;
-  awayTeam: string;
-  homeShort?: string;
-  awayShort?: string;
-  homeLogo?: string;
-  awayLogo?: string;
-  homeScore?: number | string | null;
-  awayScore?: number | string | null;
-  events: FootballMatchTimelineEvent[];
-  stats: FootballMatchStatItem[];
-  firstHalfStats?: FootballMatchStatItem[];
-  secondHalfStats?: FootballMatchStatItem[];
-  lineups?: {
-    home: FootballMatchLineupTeam;
-    away: FootballMatchLineupTeam;
-  };
-  homeLineup?: FootballMatchLineupTeam;
-  awayLineup?: FootballMatchLineupTeam;
-  commentary?: FootballMatchCommentaryItem[];
-  shots?: FootballMatchShotItem[];
-  momentum?: FootballMomentumPoint[];
-  standings?: FootballStandingsData | null;
-  h2h?: Array<{
-    date: string;
-    home: string;
-    away: string;
-    score: string;
-    league?: string;
-  }>;
-  updatedAt?: number;
-}
-
-export interface FootballMatchboardItem {
-  id: string;
-  league: string;
-  leagueLogo?: string;
-  homeTeam: string;
-  awayTeam: string;
-  homeLogo?: string;
-  awayLogo?: string;
-  homeScore?: number | string | null;
-  awayScore?: number | string | null;
-  status: string;
-  clock?: string;
-  startTimeIso?: string;
-  isLive?: boolean;
-  tracks?: StreamTrack[];
-}
-
-export interface FootballStandingRow {
-  rank: number;
-  team?: string;
-  teamId?: string;
-  teamName?: string;
-  shortName?: string;
-  teamLogo?: string;
-  logo?: string;
-  played: number;
-  won?: number;
-  wins?: number;
-  drawn?: number;
-  draws?: number;
-  lost?: number;
-  losses?: number;
-  goalsFor: number;
-  goalsAgainst: number;
-  goalDiff: number;
-  points?: number;
-  pts?: number;
-  deduction?: number;
-  qualColor?: string;
-  form?: string[];
-  noteColor?: string;
-  noteLabel?: string;
-  isHomeTeam?: boolean;
-  isAwayTeam?: boolean;
-  isPlayingLive?: boolean;
-  liveMatchLabel?: string;
-}
-
-export interface FootballStandingsLegendItem {
-  label?: string;
-  title?: string;
-  color: string;
-}
-
-export interface FootballStandingsGroup {
-  name?: string;
-  groupName?: string;
-  rows?: FootballStandingRow[];
-  all?: FootballStandingRow[];
-  home?: FootballStandingRow[];
-  away?: FootballStandingRow[];
-}
-
-export interface FootballStandingsData {
-  leagueId?: string;
-  leagueName: string;
-  season?: string;
-  groups: FootballStandingsGroup[];
-  legend?: FootballStandingsLegendItem[];
-  hasLiveMatches?: boolean;
-  updatedAt?: number;
-}
-
-export interface YouTubeSearchItem {
-  id: string;
-  videoId: string;
-  title: string;
-  channelTitle: string;
-  thumbnail: string;
-  duration?: string;
-  views?: string;
-  publishedAt?: string;
-  isLive?: boolean;
-  url: string;
-}
-
-export interface RoomQueueItem {
-  id: string;
+  type: 'success' | 'connecting' | 'warning' | 'error';
   title: string;
   subtitle?: string;
-  poster?: string;
-  url: string;
-  mode?: PlaybackEngineMode;
-  mediaType?: 'movie' | 'tv' | 'tdt' | 'sports' | 'youtube' | 'custom' | 'provider';
-  addedBy?: string;
-  addedById?: string;
-  addedAt?: number;
-  votes?: string[];
-  tracks?: StreamTrack[];
-  tmdbId?: number;
-  isLive?: boolean;
-}
-
-export interface PollProposalItem {
-  id: string;
-  label: string;
-  poster?: string;
-  votes: string[];
-  queueItemId?: string;
-}
-
-export interface RoomPollState {
-  id: string;
-  question: string;
-  createdBy: string;
-  createdAt: number;
-  endsAt?: number;
-  closed?: boolean;
-  options: PollProposalItem[];
 }
 
 export interface SavedFriend {
-  id: string;
+  friendId: string;
   name: string;
-  avatar?: string;
-  color?: string;
+  avatar: string;
+  color: string;
   friendCode?: string;
-  photoURL?: string;
-  addedAt?: number;
-  lastSeenAt?: number;
+  addedAt: number;
 }
 
 export interface OnlineAppUser {
-  id: string;
+  userId: string;
   name: string;
-  avatar?: string;
-  color?: string;
-  friendCode?: string;
+  avatar: string;
+  color: string;
+  friendCode: string;
   roomId?: string;
   roomName?: string;
-  watchingTitle?: string;
-  isOnline?: boolean;
-  lastActiveAt?: number;
+  mediaTitle?: string;
+  lastSeen: number;
 }
 
 export interface IncomingRoomInvite {
   id: string;
   fromUserId: string;
   fromUserName: string;
-  fromUserAvatar?: string;
+  fromUserAvatar: string;
+  fromUserColor: string;
+  fromFriendCode?: string;
   roomId: string;
-  roomName?: string;
+  roomName: string;
   mediaTitle?: string;
-  createdAt: number;
+  inviteAuthToken?: string;
+  timestamp: number;
 }
 
 export interface IncomingFriendAddedNotice {
   id: string;
-  friendId: string;
-  friendName: string;
-  friendAvatar?: string;
+  fromUserId: string;
+  fromUserName: string;
+  fromUserAvatar: string;
+  fromUserColor: string;
+  fromFriendCode: string;
+  timestamp: number;
+}
+
+export interface RoomData {
+  id: string;
+  name: string;
+  hostId: string;
+  hasPin?: boolean;
+  hostOnlyControl?: boolean;
+  activePoll?: RoomPollState | null;
+  gameState?: BoardGameState | null;
+  partyGameState?: PartyGameState | null;
+  pinturilloState?: PinturilloGameState | null;
+  poolGameState?: Pool8BallState | null;
+  chapasState?: FutbolChapasState | null;
+  headSoccerState?: HeadSoccerOnlineState | null;
+  pokerGameState?: PokerGameState | null;
+  blackjackState?: BlackjackGameState | null;
+  matchResponses?: import('./shared/protocol').RoomMatchResponsesState | null;
+  videoState: VideoState;
+  queue?: RoomQueueItem[];
+  cloudState?: CloudBrowserState;
+  participants: Participant[];
+  messages: ChatMessage[];
+  pinnedMessage?: ChatMessage | null;
   createdAt: number;
 }
 
-export interface LanguageNoticePopup {
-  title?: string;
-  message: string;
-  detectedLang?: string;
-  preferredLang?: string;
-  canSwitchTrack?: boolean;
-}
-
-export interface WatchHistoryItem {
-  id: string;
-  title: string;
-  subtitle?: string;
-  year?: string;
-  poster?: string;
-  backdrop?: string;
-  mediaType: 'movie' | 'tv' | 'tdt' | 'sports' | 'youtube' | 'provider' | 'custom';
-  tmdbId?: number;
-  season?: number;
-  episode?: number;
-  progressSec: number;
-  durationSec: number;
-  updatedAt: number;
-  url?: string;
-  channelId?: string;
-  providerId?: string;
-}
-
-export interface FavoriteChannelItem {
-  id: string;
-  name: string;
-  logo?: string;
-  category?: string;
-  url?: string;
-  addedAt?: number;
-}
-
-export interface CloudSavedRoom {
-  roomId: string;
-  name: string;
-  hostId?: string;
-  isPermanent?: boolean;
-  hasPin?: boolean;
-  lastVisitedAt: number;
-  lastTitle?: string;
-}
-
-export type NotificationCategory =
-  | 'sports'
-  | 'friends'
-  | 'room'
-  | 'catalog'
-  | 'system'
-  | 'music';
+export type NotificationCategory = 'all' | 'invite' | 'football' | 'series' | 'update' | 'system';
 
 export interface AppNotificationItem {
   id: string;
-  category: NotificationCategory;
+  category: Exclude<NotificationCategory, 'all'>;
   title: string;
   body: string;
   createdAt: number;
   read: boolean;
-  actionUrl?: string;
-  actionWorld?: string;
+  actionLabel?: string;
   roomId?: string;
-  image?: string;
+  eventId?: string;
+  tmdbId?: number;
 }
 
 export interface NotificationPreferences {
-  enabled: boolean;
-  sportsGoals: boolean;
-  sportsKickoff: boolean;
-  friendInvites: boolean;
-  roomMentions: boolean;
-  catalogDrops: boolean;
+  invites: boolean;
+  football: boolean;
+  series: boolean;
+  updates: boolean;
   soundEnabled: boolean;
+  quietHoursEnabled: boolean;
+  quietStart: string;
+  quietEnd: string;
+  osPushEnabled?: boolean;
 }
 
-export type TvRemoteCommandType =
-  | 'play'
-  | 'pause'
-  | 'toggle_play'
-  | 'seek_delta'
-  | 'seek_to'
-  | 'volume_up'
-  | 'volume_down'
-  | 'mute'
-  | 'channel_up'
-  | 'channel_down'
-  | 'back'
-  | 'home'
-  | 'select_track'
-  | 'open_url'
-  | 'dpad_up'
-  | 'dpad_down'
-  | 'dpad_left'
-  | 'dpad_right'
-  | 'dpad_ok';
+export interface SubtitleStyleSettings {
+  fontScale: number;
+  fontColor: string;
+  bgOpacity: number;
+  textOpacity?: number;
+  edgeShadow: 'shadow' | 'outline' | 'none';
+  fontFamily?: 'sans' | 'serif' | 'mono';
+}
+
+export interface ScheduledRoomItem {
+  id: string;
+  roomId: string;
+  roomName: string;
+  title: string;
+  scheduledForIso: string;
+  createdAt: number;
+}

@@ -18,6 +18,8 @@ export interface BoardLegalMove {
   captureAt?: BoardCoord;
 }
 
+export type LegalBoardMove = BoardLegalMove;
+
 export interface BoardPlayerSeat {
   userId: string;
   name: string;

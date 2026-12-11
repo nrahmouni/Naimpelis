@@ -384,6 +384,7 @@ export interface FootballScopeConfig {
   statusTab?: 'all' | 'live' | 'upcoming' | 'finished';
   leagueFilter?: string;
   searchQuery?: string;
+  brandFilter?: string;
   futbolTab: 'matches' | 'channels';
 }
 
@@ -875,11 +876,13 @@ export type ParsedAppRoute =
       cineCastellano?: boolean;
       futbolTab?: 'matches' | 'channels';
       serverId?: string;
-      eleccionesTab?: 'escrutinio' | 'pactometro';
+      eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
       musicTrackParam?: string;
       musicQuery?: string;
       roomId?: string;
     };
+
+export type AppRouteTarget = ParsedAppRoute;
 
 export type CanonicalLinkInput =
   | { kind: 'home' }
@@ -890,7 +893,7 @@ export type CanonicalLinkInput =
       cineCategory?: string;
       futbolTab?: 'matches' | 'channels';
       serverId?: string;
-      eleccionesTab?: 'escrutinio' | 'pactometro';
+      eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
     }
   | { kind: 'movie'; id?: string; tmdbId?: number; title?: string }
   | { kind: 'series'; id?: string; tmdbId?: number; title?: string; season?: number; episode?: number }
@@ -1255,9 +1258,18 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   return { kind: 'home' };
 }
 
+export interface CanonicalRouteOptions {
+  roomId?: string;
+  tSec?: number;
+  channelId?: string;
+  channel?: string;
+  signal?: string;
+  trackIndex?: number;
+}
+
 export function buildCanonicalRoute(
   input: CanonicalLinkInput,
-  opts?: { roomId?: string }
+  opts?: CanonicalRouteOptions
 ): string {
   let basePath = '/';
   switch (input.kind) {
@@ -1401,16 +1413,35 @@ export function buildCanonicalRoute(
   }
 
   const roomAttach = opts?.roomId?.trim().toLowerCase();
+  const extraParams = new URLSearchParams();
   if (roomAttach && /^[a-z0-9-_]{2,32}$/.test(roomAttach)) {
+    extraParams.set('room', roomAttach);
+  }
+  if (typeof opts?.tSec === 'number' && Number.isFinite(opts.tSec) && opts.tSec > 0) {
+    extraParams.set('t', String(Math.floor(opts.tSec)));
+  }
+  if (opts?.channel?.trim()) {
+    extraParams.set('canal', opts.channel.trim());
+  } else if (opts?.channelId?.trim()) {
+    extraParams.set('canal', opts.channelId.trim());
+  }
+  if (opts?.signal?.trim()) {
+    extraParams.set('senal', opts.signal.trim());
+  }
+  if (typeof opts?.trackIndex === 'number' && Number.isFinite(opts.trackIndex) && opts.trackIndex >= 0) {
+    extraParams.set('track', String(Math.floor(opts.trackIndex)));
+  }
+  const extraQs = extraParams.toString();
+  if (extraQs) {
     const sep = basePath.includes('?') ? '&' : '?';
-    return `${basePath}${sep}room=${encodeURIComponent(roomAttach)}`;
+    return `${basePath}${sep}${extraQs}`;
   }
   return basePath;
 }
 
 export function buildCanonicalShareUrl(
   input: CanonicalLinkInput,
-  opts?: { roomId?: string; origin?: string }
+  opts?: CanonicalRouteOptions & { origin?: string }
 ): string {
   const origin = String(opts?.origin || PUBLIC_PRODUCTION_ORIGIN).replace(/\/+$/, '');
   const path = buildCanonicalRoute(input, opts);

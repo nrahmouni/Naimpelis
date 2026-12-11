@@ -30,6 +30,7 @@ export type {
 };
 
 export type PokerSeat = PokerSeatState;
+export type PokerActionType = PokerActionKind;
 
 export {
   choosePokerBotAction,
@@ -217,7 +218,7 @@ export function startNextPokerHand(state: PokerGameState): {
       folded: false,
       allIn: false,
       actedThisRound: false,
-      lastActionLabel: undefined,
+      lastActionLabel: undefined as string | undefined,
       revealedHand: null,
     };
   });

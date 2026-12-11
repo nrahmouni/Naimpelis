@@ -17,6 +17,8 @@ import {
   type SocketEvent,
 } from './socketTypes';
 
+const MAX_PENDING_MESSAGES = 50;
+
 export class SocketTransport {
   protected ws: WebSocket | null = null;
   private listeners: Set<Listener> = new Set();
@@ -100,10 +102,19 @@ export class SocketTransport {
   public getDiagnostics() {
     return {
       connected: Boolean(this.ws && this.ws.readyState === WebSocket.OPEN),
+      state: this.getConnectionState(),
       latencyMs: this.latencyMs,
       queuedCount: this.pendingMessages.length,
       reconnectAttempts: this.reconnectAttempts,
     };
+  }
+
+  public getConnectionState(): 'open' | 'connecting' | 'paused_offline' | 'closed' {
+    if (this.pausedByOfflineMode) return 'paused_offline';
+    if (!this.ws) return 'closed';
+    if (this.ws.readyState === WebSocket.OPEN) return 'open';
+    if (this.ws.readyState === WebSocket.CONNECTING) return 'connecting';
+    return 'closed';
   }
 
   private pauseForForceOffline() {
@@ -441,7 +452,7 @@ export class SocketTransport {
     }
     if (!NON_QUEUEABLE_TYPES.has(type) && !this.intentionalClose) {
       this.pendingMessages.push({ type, payload });
-      if (this.pendingMessages.length > 20) {
+      if (this.pendingMessages.length > MAX_PENDING_MESSAGES) {
         this.pendingMessages.shift();
       }
     }

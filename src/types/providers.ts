@@ -1,6 +1,6 @@
 import type { SpanishTdtChannel } from '../typesMediaAndSports';
 
-export type ProviderMediaTab = 'live' | 'movies' | 'series';
+export type ProviderMediaTab = 'live' | 'movies' | 'series' | 'china_sport';
 
 export type ChinaSportRegionFilter = 'ALL' | 'HK' | 'TW' | 'CN';
 

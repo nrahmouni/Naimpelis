@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { queryClient } from './hooks/useCatalogQueries';
+import { computeErrorCode, sanitizeErrorDiagnostics } from './utils/errorSanitizer';
 import './index.css';
 
 declare global {
@@ -12,16 +13,32 @@ declare global {
   }
 }
 
+interface RootErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+  diagCode: string;
+  copied: boolean;
+}
+
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
-  { hasError: boolean; message: string }
+  RootErrorBoundaryState
 > {
-  state = { hasError: false, message: '' };
+  private copyTimer: number | null = null;
+  state: RootErrorBoundaryState = {
+    hasError: false,
+    message: '',
+    diagCode: 'RTV-000000',
+    copied: false,
+  };
 
-  static getDerivedStateFromError(error: unknown) {
+  static getDerivedStateFromError(error: unknown): RootErrorBoundaryState {
+    const raw = error instanceof Error ? error.message : String(error || 'Error inesperado');
     return {
       hasError: true,
-      message: error instanceof Error ? error.message : String(error || 'Error inesperado'),
+      message: raw,
+      diagCode: computeErrorCode(raw),
+      copied: false,
     };
   }
 
@@ -29,13 +46,36 @@ class RootErrorBoundary extends React.Component<
     console.error('[RiffanTV] Uncaught root render error:', error);
   }
 
+  componentWillUnmount() {
+    if (this.copyTimer !== null) {
+      window.clearTimeout(this.copyTimer);
+      this.copyTimer = null;
+    }
+  }
+
+  private handleCopyDiagnostics = async () => {
+    const { safeDetail } = sanitizeErrorDiagnostics(this.state.message);
+    const payload = `[${this.state.diagCode}] ${safeDetail || 'Root render error'}`;
+    try {
+      await navigator.clipboard.writeText(payload);
+      this.setState({ copied: true });
+      if (this.copyTimer !== null) window.clearTimeout(this.copyTimer);
+      this.copyTimer = window.setTimeout(() => this.setState({ copied: false }), 2500);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
   render() {
     if (this.state.hasError) {
+      const { safeDetail } = sanitizeErrorDiagnostics(this.state.message);
       return (
         <div
+          role="alert"
+          aria-live="assertive"
           style={{
-            minHeight: '100vh',
-            background: '#05060A',
+            minHeight: '100dvh',
+            background: '#000000',
             color: '#F4F5F8',
             display: 'flex',
             flexDirection: 'column',
@@ -46,49 +86,125 @@ class RootErrorBoundary extends React.Component<
             fontFamily: 'system-ui, -apple-system, sans-serif',
           }}
         >
-          <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 10 }}>RiffanTV</div>
-          <div style={{ fontSize: 13, color: 'rgba(244,245,248,0.72)', maxWidth: 360, lineHeight: 1.45 }}>
-            No se pudo iniciar la interfaz. Pulsa reintentar o limpia la caché.
-          </div>
-          <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              background: '#0A0A0F',
+              border: '1px solid rgba(255,255,255,0.09)',
+              borderRadius: 16,
+              padding: '24px 20px',
+              boxShadow: '0 24px 64px rgba(0,0,0,0.95)',
+            }}
+          >
+            <div
               style={{
-                background: '#22D3EE',
-                color: '#05060A',
-                border: 'none',
-                borderRadius: 10,
-                padding: '10px 18px',
-                fontWeight: 700,
-                fontSize: 13,
-                cursor: 'pointer',
+                fontSize: 11,
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                color: 'rgba(167,139,250,0.85)',
+                marginBottom: 8,
               }}
             >
-              Reintentar
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (window.__rtvHardReset) {
-                  void window.__rtvHardReset();
-                } else {
-                  window.location.reload();
+              {this.state.diagCode}
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 8 }}>RiffanTV</div>
+            <div
+              style={{
+                fontSize: 13,
+                color: 'rgba(244,245,248,0.74)',
+                lineHeight: 1.5,
+              }}
+            >
+              No se pudo iniciar la interfaz. Reintenta sin perder sesión o limpia la caché.
+            </div>
+            {safeDetail && (
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  background: '#000000',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  fontSize: 11,
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                  color: 'rgba(244,245,248,0.68)',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {safeDetail}
+              </div>
+            )}
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                marginTop: 18,
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  this.setState({
+                    hasError: false,
+                    message: '',
+                    diagCode: 'RTV-000000',
+                    copied: false,
+                  })
                 }
-              }}
-              style={{
-                background: 'rgba(255,255,255,0.09)',
-                color: '#F4F5F8',
-                border: '1px solid rgba(255,255,255,0.18)',
-                borderRadius: 10,
-                padding: '10px 18px',
-                fontWeight: 600,
-                fontSize: 13,
-                cursor: 'pointer',
-              }}
-            >
-              Limpiar caché
-            </button>
+                style={{
+                  background: '#9146FF',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: 10,
+                  padding: '10px 16px',
+                  fontWeight: 700,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                Reintentar
+              </button>
+              <button
+                type="button"
+                onClick={() => void this.handleCopyDiagnostics()}
+                style={{
+                  background: 'rgba(255,255,255,0.07)',
+                  color: '#F4F5F8',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  borderRadius: 10,
+                  padding: '10px 14px',
+                  fontWeight: 600,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                {this.state.copied ? 'Copiado' : 'Copiar código'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.__rtvHardReset) {
+                    void window.__rtvHardReset();
+                  } else {
+                    window.location.reload();
+                  }
+                }}
+                style={{
+                  background: 'rgba(255,255,255,0.07)',
+                  color: '#F4F5F8',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  borderRadius: 10,
+                  padding: '10px 16px',
+                  fontWeight: 600,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                Limpiar caché
+              </button>
+            </div>
           </div>
         </div>
       );

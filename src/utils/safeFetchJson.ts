@@ -5,6 +5,18 @@ export interface SafeJsonResult<T = unknown> {
   error?: string;
 }
 
+export interface SafeJsonOptions extends RequestInit {
+  /** Per-attempt timeout in milliseconds. Defaults to 15000ms for GET/HEAD when omitted. */
+  timeoutMs?: number;
+  /** Override max attempts (defaults to 3 for GET/HEAD, 1 for mutating methods). */
+  retries?: number;
+}
+
+function withJitter(baseMs: number): number {
+  const jitter = Math.round(baseMs * (0.85 + Math.random() * 0.3));
+  return Math.min(7_500, Math.max(150, jitter));
+}
+
 function delayWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
   if (!signal) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -25,6 +37,44 @@ function delayWithSignal(ms: number, signal?: AbortSignal | null): Promise<void>
   });
 }
 
+function createAttemptSignal(
+  externalSignal?: AbortSignal | null,
+  timeoutMs?: number
+): { signal: AbortSignal | undefined; cleanup: () => void; didTimeout: () => boolean } {
+  if (!timeoutMs || timeoutMs <= 0) {
+    return { signal: externalSignal ?? undefined, cleanup: () => {}, didTimeout: () => false };
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException('Request timeout', 'TimeoutError'));
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    },
+  };
+}
+
 function parseRetryAfterMs(res: Response, fallbackMs: number): number {
   const raw = res.headers?.get?.('retry-after');
   if (!raw) return fallbackMs;
@@ -41,29 +91,43 @@ function parseRetryAfterMs(res: Response, fallbackMs: number): number {
 
 export async function safeFetchJson<T = unknown>(
   input: RequestInfo | URL,
-  init?: RequestInit
+  init?: SafeJsonOptions
 ): Promise<SafeJsonResult<T>> {
-  const method = String(init?.method || 'GET').toUpperCase();
+  const { timeoutMs, retries, ...fetchInit } = init ?? {};
+  const method = String(fetchInit.method || 'GET').toUpperCase();
   const canRetry = method === 'GET' || method === 'HEAD';
-  const maxAttempts = canRetry ? 3 : 1;
+  const maxAttempts = Math.max(1, retries ?? (canRetry ? 3 : 1));
+  const effectiveTimeoutMs = timeoutMs ?? (canRetry ? 15_000 : undefined);
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const attemptControl = createAttemptSignal(fetchInit.signal, effectiveTimeoutMs);
     try {
-      const res = await fetch(input, init);
+      const res = await fetch(input, {
+        ...fetchInit,
+        signal: attemptControl.signal,
+      });
       const contentType = String(res.headers.get('content-type') || '').toLowerCase();
       const rawText = await res.text();
+      attemptControl.cleanup();
       const trimmed = rawText.trim();
 
       if (res.status === 429 && attempt + 1 < maxAttempts) {
-        const waitMs = parseRetryAfterMs(res, Math.min(6_000, 1_100 * 2 ** attempt));
-        await delayWithSignal(waitMs, init?.signal);
+        const waitMs = parseRetryAfterMs(res, withJitter(1_100 * 2 ** attempt));
+        await delayWithSignal(waitMs, fetchInit.signal);
         continue;
       }
 
       if (!trimmed) {
-        if (!res.ok && (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && attempt + 1 < maxAttempts) {
-          const waitMs = res.status === 429 ? parseRetryAfterMs(res, 1_200 * (attempt + 1)) : 250;
-          await delayWithSignal(waitMs, init?.signal);
+        if (
+          !res.ok &&
+          (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) &&
+          attempt + 1 < maxAttempts
+        ) {
+          const waitMs =
+            res.status === 429
+              ? parseRetryAfterMs(res, withJitter(1_200 * (attempt + 1)))
+              : withJitter(280 * (attempt + 1));
+          await delayWithSignal(waitMs, fetchInit.signal);
           continue;
         }
         return {
@@ -84,8 +148,11 @@ export async function safeFetchJson<T = unknown>(
 
       if (looksLikeHtmlOrNonJson) {
         if (attempt + 1 < maxAttempts) {
-          const waitMs = res.status === 429 ? parseRetryAfterMs(res, 1_200 * (attempt + 1)) : 250;
-          await delayWithSignal(waitMs, init?.signal);
+          const waitMs =
+            res.status === 429
+              ? parseRetryAfterMs(res, withJitter(1_200 * (attempt + 1)))
+              : withJitter(280 * (attempt + 1));
+          await delayWithSignal(waitMs, fetchInit.signal);
           continue;
         }
         const status = res.status || 502;
@@ -117,7 +184,7 @@ export async function safeFetchJson<T = unknown>(
         };
       } catch {
         if (attempt + 1 < maxAttempts && (res.status >= 500 || !res.ok)) {
-          await delayWithSignal(350 * (attempt + 1), init?.signal);
+          await delayWithSignal(withJitter(350 * (attempt + 1)), fetchInit.signal);
           continue;
         }
         return {
@@ -128,12 +195,23 @@ export async function safeFetchJson<T = unknown>(
         };
       }
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
+      attemptControl.cleanup();
+      if (fetchInit.signal?.aborted) {
+        throw err instanceof Error
+          ? err
+          : new DOMException('The operation was aborted.', 'AbortError');
       }
       if (attempt + 1 < maxAttempts) {
-        await delayWithSignal(350 * (attempt + 1), init?.signal);
+        await delayWithSignal(withJitter(350 * (attempt + 1)), fetchInit.signal);
         continue;
+      }
+      if (attemptControl.didTimeout()) {
+        return {
+          ok: false,
+          status: 504,
+          data: null,
+          error: 'Tiempo de espera agotado al conectar con el servidor.',
+        };
       }
       return {
         ok: false,

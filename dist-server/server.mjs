@@ -68702,9 +68702,28 @@ function buildCanonicalRoute(input, opts) {
     }
   }
   const roomAttach = opts?.roomId?.trim().toLowerCase();
+  const extraParams = new URLSearchParams();
   if (roomAttach && /^[a-z0-9-_]{2,32}$/.test(roomAttach)) {
+    extraParams.set("room", roomAttach);
+  }
+  if (typeof opts?.tSec === "number" && Number.isFinite(opts.tSec) && opts.tSec > 0) {
+    extraParams.set("t", String(Math.floor(opts.tSec)));
+  }
+  if (opts?.channel?.trim()) {
+    extraParams.set("canal", opts.channel.trim());
+  } else if (opts?.channelId?.trim()) {
+    extraParams.set("canal", opts.channelId.trim());
+  }
+  if (opts?.signal?.trim()) {
+    extraParams.set("senal", opts.signal.trim());
+  }
+  if (typeof opts?.trackIndex === "number" && Number.isFinite(opts.trackIndex) && opts.trackIndex >= 0) {
+    extraParams.set("track", String(Math.floor(opts.trackIndex)));
+  }
+  const extraQs = extraParams.toString();
+  if (extraQs) {
     const sep = basePath.includes("?") ? "&" : "?";
-    return `${basePath}${sep}room=${encodeURIComponent(roomAttach)}`;
+    return `${basePath}${sep}${extraQs}`;
   }
   return basePath;
 }

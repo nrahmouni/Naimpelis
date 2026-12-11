@@ -6,12 +6,14 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   label?: string;
   icon?: React.ReactNode;
   rightElement?: React.ReactNode;
+  error?: string;
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ label, icon, rightElement, id, className = '', ...props }, ref) => {
+  ({ label, icon, rightElement, error, id, className = '', ...props }, ref) => {
     const fallbackId = React.useId();
     const inputId = id || fallbackId;
+    const errorId = `${inputId}-error`;
     return (
       <div className="space-y-1.5 w-full">
         {label && (
@@ -21,17 +23,23 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         )}
         <div className="relative flex items-center w-full group">
           {icon && (
-            <div className="absolute left-3.5 text-zinc-500 group-focus-within:text-white transition-colors pointer-events-none flex items-center justify-center">
+            <div className="absolute left-3.5 text-zinc-500 group-focus-within:text-[#A78BFA] transition-colors pointer-events-none flex items-center justify-center">
               {icon}
             </div>
           )}
           <input
             ref={ref}
             id={inputId}
+            aria-invalid={error ? true : props['aria-invalid']}
+            aria-describedby={error ? errorId : props['aria-describedby']}
             {...props}
             className={`w-full min-h-12 ${icon ? 'pl-10' : 'pl-4'} ${
               rightElement ? 'pr-12' : 'pr-4'
-            } py-2.5 rounded-xl bg-[#0A0A0E] hover:bg-[#111116] focus:bg-[#111116] border border-white/[0.1] focus:border-white/35 text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-all duration-150 ${className}`}
+            } py-2.5 rounded-xl bg-[#050508] hover:bg-[#0B0B10] focus:bg-[#0B0B10] border ${
+              error
+                ? 'border-rose-500/70 focus:border-rose-400 focus:ring-2 focus:ring-rose-500/25'
+                : 'border-white/[0.1] focus:border-[#9146FF] focus:ring-2 focus:ring-[#9146FF]/25'
+            } text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-all duration-150 ${className}`}
           />
           {rightElement && (
             <div className="absolute right-1.5 flex items-center justify-center">
@@ -39,6 +47,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
         </div>
+        {error && (
+          <p id={errorId} role="alert" className="text-[11px] font-medium text-rose-400">
+            {error}
+          </p>
+        )}
       </div>
     );
   }
@@ -53,17 +66,20 @@ export interface SelectOption {
 export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
   options: SelectOption[];
+  error?: string;
 }
 
 export const Select: React.FC<SelectProps> = ({
   label,
   options,
+  error,
   id,
   className = '',
   ...props
 }) => {
   const fallbackId = React.useId();
   const selectId = id || fallbackId;
+  const errorId = `${selectId}-error`;
   return (
     <div className="space-y-1.5 w-full">
       {label && (
@@ -73,15 +89,26 @@ export const Select: React.FC<SelectProps> = ({
       )}
       <select
         id={selectId}
+        aria-invalid={error ? true : props['aria-invalid']}
+        aria-describedby={error ? errorId : props['aria-describedby']}
         {...props}
-        className={`w-full min-h-12 px-3.5 py-2.5 rounded-xl bg-[#0A0A0E] hover:bg-[#111116] focus:bg-[#111116] border border-white/[0.1] focus:border-white/35 text-sm text-white focus:outline-none transition-all ${className}`}
+        className={`w-full min-h-12 px-3.5 py-2.5 rounded-xl bg-[#050508] hover:bg-[#0B0B10] focus:bg-[#0B0B10] border ${
+          error
+            ? 'border-rose-500/70 focus:border-rose-400 focus:ring-2 focus:ring-rose-500/25'
+            : 'border-white/[0.1] focus:border-[#9146FF] focus:ring-2 focus:ring-[#9146FF]/25'
+        } text-sm text-white focus:outline-none transition-all ${className}`}
       >
         {options.map((opt) => (
-          <option key={opt.value} value={opt.value} className="bg-[#0A0A0E] text-white">
+          <option key={opt.value} value={opt.value} className="bg-[#000000] text-white">
             {opt.label}
           </option>
         ))}
       </select>
+      {error && (
+        <p id={errorId} role="alert" className="text-[11px] font-medium text-rose-400">
+          {error}
+        </p>
+      )}
     </div>
   );
 };

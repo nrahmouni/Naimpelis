@@ -78,6 +78,8 @@ export function runWithViewTransition(update: () => void): void {
  */
 export function useSwipeBack(onBack: () => void, enabled = true) {
   const startRef = useRef<{ x: number; y: number } | null>(null);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
 
   const onTouchStart = (e: React.TouchEvent) => {
     if (!enabled || e.touches.length !== 1) return;
@@ -103,11 +105,15 @@ export function useSwipeBack(onBack: () => void, enabled = true) {
       if (getActiveBackInterceptorCount() > 0 && tryConsumeBackInterceptor()) {
         return;
       }
-      onBack();
+      onBackRef.current();
     }
   };
 
-  return { onTouchStart, onTouchEnd };
+  const onTouchCancel = () => {
+    startRef.current = null;
+  };
+
+  return { onTouchStart, onTouchEnd, onTouchCancel };
 }
 
 /**
@@ -120,11 +126,15 @@ export function usePullToRefresh(
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const startYRef = useRef<number | null>(null);
+  const pullDistanceRef = useRef(0);
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const threshold = 64;
 
   useEffect(() => {
     if (!enabled) {
+      pullDistanceRef.current = 0;
       setPullDistance(0);
     }
   }, [enabled]);
@@ -142,29 +152,36 @@ export function usePullToRefresh(
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (!enabled || isRefreshing || startYRef.current === null) return;
     const dy = e.touches[0].clientY - startYRef.current;
-    if (dy > 8) {
-      setPullDistance(Math.min(88, Math.round((dy - 8) * 0.45)));
-    } else {
-      setPullDistance(0);
-    }
+    const nextDist = dy > 8 ? Math.min(88, Math.round((dy - 8) * 0.45)) : 0;
+    pullDistanceRef.current = nextDist;
+    setPullDistance(nextDist);
   };
 
   const handleTouchEnd = async () => {
     if (startYRef.current === null) return;
     startYRef.current = null;
-    if (pullDistance >= threshold && !isRefreshing) {
+    if (pullDistanceRef.current >= threshold && !isRefreshing) {
       triggerHaptic('medium');
       setIsRefreshing(true);
+      pullDistanceRef.current = 48;
       setPullDistance(48);
       try {
-        await onRefresh();
+        await onRefreshRef.current();
       } finally {
         setIsRefreshing(false);
+        pullDistanceRef.current = 0;
         setPullDistance(0);
       }
     } else {
+      pullDistanceRef.current = 0;
       setPullDistance(0);
     }
+  };
+
+  const handleTouchCancel = () => {
+    startYRef.current = null;
+    pullDistanceRef.current = 0;
+    setPullDistance(0);
   };
 
   return {
@@ -175,6 +192,7 @@ export function usePullToRefresh(
       onTouchStart: handleTouchStart,
       onTouchMove: handleTouchMove,
       onTouchEnd: handleTouchEnd,
+      onTouchCancel: handleTouchCancel,
     },
   };
 }

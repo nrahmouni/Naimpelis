@@ -42,25 +42,35 @@ export function useViewportAndShortcuts({
       setIsMobileLandscape((prev) => (prev === nextLandscape ? prev : nextLandscape));
     };
     updateOrientation();
-    window.addEventListener('resize', updateOrientation);
-    window.addEventListener('orientationchange', updateOrientation);
+    window.addEventListener('resize', updateOrientation, { passive: true });
+    window.addEventListener('orientationchange', updateOrientation, { passive: true });
 
     const vv = window.visualViewport;
+    let viewportRafId: number | null = null;
     const handleViewportChange = () => {
-      updateOrientation();
-      if (!vv) return;
-      const fullH = window.innerHeight || document.documentElement.clientHeight || 800;
-      const currentH = Math.round(vv.height);
-      const keyboardLikelyOpen = fullH - currentH > 135 && fullH < 1024;
-      setIsMobileKeyboardOpen((prev) => (prev === keyboardLikelyOpen ? prev : keyboardLikelyOpen));
-      const nextHeight = keyboardLikelyOpen ? currentH : null;
-      setVisualViewportHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      if (viewportRafId !== null) return;
+      viewportRafId = window.requestAnimationFrame(() => {
+        viewportRafId = null;
+        updateOrientation();
+        if (!vv) return;
+        const fullH = window.innerHeight || document.documentElement.clientHeight || 800;
+        const currentH = Math.round(vv.height);
+        const keyboardLikelyOpen = fullH - currentH > 135 && fullH < 1024;
+        setIsMobileKeyboardOpen((prev) =>
+          prev === keyboardLikelyOpen ? prev : keyboardLikelyOpen
+        );
+        const nextHeight = keyboardLikelyOpen ? currentH : null;
+        setVisualViewportHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      });
     };
     if (vv) {
       vv.addEventListener('resize', handleViewportChange);
       vv.addEventListener('scroll', handleViewportChange);
     }
     return () => {
+      if (viewportRafId !== null) {
+        window.cancelAnimationFrame(viewportRafId);
+      }
       window.removeEventListener('resize', updateOrientation);
       window.removeEventListener('orientationchange', updateOrientation);
       if (vv) {
@@ -90,7 +100,9 @@ export function useViewportAndShortcuts({
         !e.ctrlKey &&
         !e.altKey &&
         !(document.activeElement instanceof HTMLInputElement) &&
-        !(document.activeElement instanceof HTMLTextAreaElement)
+        !(document.activeElement instanceof HTMLTextAreaElement) &&
+        !(document.activeElement instanceof HTMLSelectElement) &&
+        !(document.activeElement as HTMLElement | null)?.isContentEditable
       ) {
         e.preventDefault();
         setShowCommandSearch(true);

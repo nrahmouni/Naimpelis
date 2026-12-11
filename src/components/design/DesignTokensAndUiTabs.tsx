@@ -258,7 +258,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
           <div className="space-y-3">
             <Segmented
               value={segValue}
-              onChange={setSegValue}
+              onChange={(v) => setSegValue(v as 'cine' | 'directo' | 'futbol')}
               options={[
                 { id: 'cine', label: 'Cine & Series' },
                 { id: 'directo', label: 'Directo', badge: 278 },
@@ -267,7 +267,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
             />
             <Tabs
               value={tabValue}
-              onChange={setTabValue}
+              onChange={(v) => setTabValue(v as 'all' | 'live' | '4k')}
               items={[
                 { id: 'all', label: 'Todos' },
                 { id: 'live', label: 'En vivo', badge: 12 },
@@ -285,7 +285,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
               <Radio
                 name="demo-audio"
                 value={radioVal}
-                onChange={setRadioVal}
+                onChange={(v) => setRadioVal(v as 'es' | 'vose')}
                 options={[
                   { value: 'es', label: 'Castellano' },
                   { value: 'vose', label: 'VOSE' },

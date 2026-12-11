@@ -22,6 +22,7 @@ export type PoolBallGroup = 'solids' | 'stripes';
 export type PoolAiDifficulty = 'easy' | 'medium' | 'hard';
 export type PoolPhase = 'AIMING' | 'BALL_IN_HAND' | 'SIMULATING' | 'GAME_OVER';
 export type PoolFoulReason = 'SCRATCH' | 'NO_HIT' | 'WRONG_FIRST_HIT' | 'NO_RAIL' | 'BALL_OFF_TABLE';
+export type PoolFoulType = PoolFoulReason;
 
 export interface PoolPocket {
   id: PoolPocketId;
@@ -30,6 +31,8 @@ export interface PoolPocket {
   captureR: number;
   label: string;
 }
+
+export type PoolPocketDef = PoolPocket;
 
 export interface PoolRailSegment {
   axis: 'h' | 'v';
@@ -362,6 +365,12 @@ export function findNearestValidCueBallSpot(
     }
   }
   return { x: POOL_HEAD_STRING_X, y: POOL_FOOT_SPOT_Y };
+}
+
+export function seededGaussian(rng: () => number): number {
+  const u1 = Math.max(1e-7, rng());
+  const u2 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
 }
 
 export function respotBallOnFootSpot(balls: PoolBall[], ballId: number): PoolBall[] {

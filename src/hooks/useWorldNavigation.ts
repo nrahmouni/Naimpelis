@@ -27,6 +27,8 @@ interface UseWorldNavigationParams {
   onUpgradeSoloToParty?: (opts?: { targetWorld?: WorldId }) => void;
 }
 
+const preloadedWorldsCache = new Set<PrimaryWorldId>();
+
 export function useWorldNavigation({
   sessionMode,
   roomId,
@@ -135,7 +137,11 @@ export function useWorldNavigation({
   }, []);
 
   const preloadWorld = useCallback((world: PrimaryWorldId) => {
-    const noop = () => {};
+    if (preloadedWorldsCache.has(world)) return;
+    preloadedWorldsCache.add(world);
+    const noop = () => {
+      preloadedWorldsCache.delete(world);
+    };
     if (world === 'futbol') {
       void import('../components/catalog/FootballWorldView').catch(noop);
       void import('../components/FootballMatchboard').catch(noop);

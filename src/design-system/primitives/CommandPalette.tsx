@@ -42,6 +42,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const query = controlledQuery !== undefined ? controlledQuery : internalQuery;
   const setQuery = (val: string) => {
@@ -72,6 +73,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       .slice(0, 24);
   }, [items, query]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const activeEl = listRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, selectedIndex, filtered.length]);
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -96,7 +103,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.14 }}
-          className="fixed inset-0 z-[255] bg-black/75 flex items-start justify-center pt-[10dvh] px-4"
+          className="fixed inset-0 z-[255] bg-black/85 backdrop-blur-sm flex items-start justify-center pt-[10dvh] px-4"
           onClick={onClose}
         >
           <motion.div
@@ -111,7 +118,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
             onKeyDown={handleKeyDown}
-            className="w-full max-w-xl rounded-[var(--radius-xl)] glass-panel shadow-[var(--shadow-elevation-3)] overflow-hidden outline-none"
+            className="w-full max-w-xl rounded-[var(--radius-xl)] bg-[#000000]/96 border border-white/[0.12] shadow-[var(--shadow-elevation-3)] overflow-hidden outline-none"
           >
             <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[var(--border-subtle)]">
               <Search className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
@@ -136,7 +143,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               </button>
             </div>
 
-            <div className="max-h-[54dvh] overflow-y-auto custom-scrollbar p-2 space-y-1">
+            <div
+              ref={listRef}
+              role="listbox"
+              aria-label="Resultados de comandos"
+              className="max-h-[54dvh] overflow-y-auto custom-scrollbar p-2 space-y-1"
+            >
               {filtered.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[var(--text-muted)]">{emptyLabel}</div>
               ) : (
@@ -146,6 +158,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <button
                       key={item.id}
                       type="button"
+                      role="option"
+                      aria-selected={active}
+                      data-selected={active ? 'true' : undefined}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       onClick={() => {
                         item.onSelect();
@@ -183,6 +198,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   );
                 })
               )}
+            </div>
+            <div className="px-4 py-2 border-t border-white/[0.08] bg-[#050508] flex items-center justify-between text-[11px] text-zinc-400">
+              <span className="tabular-nums">
+                {filtered.length} {filtered.length === 1 ? 'resultado' : 'resultados'}
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-2">
+                <span>↑↓ navegar</span>
+                <span>·</span>
+                <span>↵ abrir</span>
+                <span>·</span>
+                <span>Esc cerrar</span>
+              </span>
             </div>
           </motion.div>
         </motion.div>

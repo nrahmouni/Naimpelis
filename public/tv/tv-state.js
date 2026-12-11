@@ -77,16 +77,62 @@ var activeTvHdrPreset = 'auto';
 var savedTvHdrPreset = 'auto';
 var tvHdrManualOverride = false;
 var tvBelixSessionKey = '';
-try {
-  var savedHdr = localStorage.getItem(TV_HDR_PRESET_KEY);
+
+function safeStorageGet(key) {
+  try {
+    if (!window.localStorage) return null;
+    return window.localStorage.getItem(key);
+  } catch (e) {
+    return null;
+  }
+}
+
+function safeStorageSet(key, value) {
+  try {
+    if (!window.localStorage) return false;
+    window.localStorage.setItem(key, String(value));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function pruneExpiredBadTracks() {
+  try {
+    var raw = safeStorageGet(TV_BAD_TRACKS_KEY);
+    if (!raw) return;
+    var parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+    var now = Date.now();
+    var cleaned = {};
+    var changed = false;
+    var keys = Object.keys(parsed);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var ts = Number(parsed[k] || 0);
+      if (ts > 0 && now - ts < TV_BAD_TRACK_TTL_MS) {
+        cleaned[k] = ts;
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) {
+      safeStorageSet(TV_BAD_TRACKS_KEY, JSON.stringify(cleaned));
+    }
+  } catch (e) {}
+}
+
+(function hydrateTvBootPrefs() {
+  var savedHdr = safeStorageGet(TV_HDR_PRESET_KEY);
   if (savedHdr === 'auto' || savedHdr === 'futbol' || savedHdr === 'cine' || savedHdr === 'sd' || savedHdr === 'off') {
     activeTvHdrPreset = savedHdr;
     savedTvHdrPreset = savedHdr;
     if (savedHdr !== 'auto') tvHdrManualOverride = true;
   }
-  var savedSid = localStorage.getItem(TV_BELIX_SID_KEY);
+  var savedSid = safeStorageGet(TV_BELIX_SID_KEY);
   if (savedSid) tvBelixSessionKey = String(savedSid);
-} catch (e) {}
+  pruneExpiredBadTracks();
+})();
 if (tvBelixSessionKey) {
   setTimeout(function () {
     if (typeof xhrJson === 'function') xhrJson('GET', '/api/belix/status', null, function () {});

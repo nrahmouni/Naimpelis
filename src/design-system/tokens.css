@@ -88,10 +88,10 @@
 }
 
 :root {
-  --bg-obsidian: #08080c;
+  --bg-obsidian: #000000;
   --bg-oled: #000000;
-  --bg-surface: #111118;
-  --bg-elevated: #1a1a24;
+  --bg-surface: #0b0b10;
+  --bg-elevated: #14141d;
 
   --brand-primary: #9146ff;
   --brand-glow: #a78bfa;
@@ -112,7 +112,7 @@
   --world-games: #a855f7;
   --world-kids: #f59e0b;
 
-  --glass-bg: rgba(17, 17, 24, 0.72);
+  --glass-bg: rgba(8, 8, 12, 0.78);
   --glass-blur: blur(20px) saturate(160%);
   --glass-border: 1px solid rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.08);
@@ -122,7 +122,7 @@
   --nc-bg-canvas: var(--bg-obsidian);
   --nc-bg-elevated: var(--bg-surface);
   --nc-bg-surface: var(--bg-elevated);
-  --nc-bg-subtle: #242433;
+  --nc-bg-subtle: #1d1d2a;
   --nc-text-primary: var(--text-primary);
   --nc-text-secondary: var(--text-secondary);
   --nc-accent: var(--brand-primary);

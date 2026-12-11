@@ -41,6 +41,7 @@ export class AppErrorBoundary extends React.Component<
   State
 > {
   private recoveryTimer: number | null = null;
+  private copyResetTimer: number | null = null;
 
   constructor(props: AppErrorBoundaryProps) {
     super(props);
@@ -84,6 +85,10 @@ export class AppErrorBoundary extends React.Component<
       window.clearTimeout(this.recoveryTimer);
       this.recoveryTimer = null;
     }
+    if (this.copyResetTimer) {
+      window.clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = null;
+    }
   }
 
   componentDidCatch(error: unknown) {
@@ -110,7 +115,11 @@ export class AppErrorBoundary extends React.Component<
     try {
       await navigator.clipboard.writeText(payload);
       this.setState({ copied: true });
-      window.setTimeout(() => this.setState({ copied: false }), 2500);
+      if (this.copyResetTimer) window.clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = window.setTimeout(() => {
+        this.copyResetTimer = null;
+        this.setState({ copied: false });
+      }, 2500);
     } catch {
       // ignore clipboard permissions error
     }
@@ -131,9 +140,9 @@ export class AppErrorBoundary extends React.Component<
         <div
           role="status"
           aria-live="polite"
-          className="min-h-full w-full bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex items-center justify-center p-6"
+          className="min-h-full w-full bg-[#000000] text-[var(--text-primary)] flex items-center justify-center p-6"
         >
-          <div className="max-w-sm w-full rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] p-6 text-center space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
+          <div className="max-w-sm w-full rounded-xl bg-[#08080D] border border-white/[0.08] p-6 text-center space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.95)]">
             <Loader2 className="w-7 h-7 text-[#8B5CF6] animate-spin mx-auto" />
             <h2 className="font-display font-bold text-base text-white">
               {pickLang(lang, {
@@ -159,9 +168,9 @@ export class AppErrorBoundary extends React.Component<
       <div
         role="alert"
         aria-live="assertive"
-        className="min-h-full w-full bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex items-center justify-center p-6"
+        className="min-h-full w-full bg-[#000000] text-[var(--text-primary)] flex items-center justify-center p-6"
       >
-        <div className="max-w-md w-full rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] p-6 text-center space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
+        <div className="max-w-md w-full rounded-xl bg-[#08080D] border border-white/[0.08] p-6 text-center space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.95)]">
           <div className="text-[11px] font-mono text-zinc-400">
             {this.state.diagCode}
           </div>

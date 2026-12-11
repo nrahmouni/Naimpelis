@@ -7,11 +7,51 @@ body,
   width: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--bg-obsidian, #08080c);
+  background-color: #000000;
   color: var(--text-primary, #f4f5f8);
   font-family: var(--font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  scrollbar-gutter: stable;
+  color-scheme: dark;
+}
+
+::selection {
+  background-color: rgba(145, 70, 255, 0.38);
+  color: #ffffff;
+}
+
+:is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) #000000;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #000000;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(167, 139, 250, 0.45);
+}
+
+.rtv-oled-surface {
+  background-color: #000000;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .pt-safe {
@@ -52,7 +92,7 @@ body,
 /* Layout & GPU Card Helpers */
 .rtv-app-shell {
   min-height: 100dvh;
-  background-color: var(--bg-obsidian, #08080c);
+  background-color: #000000;
 }
 
 .rtv-app-main {
@@ -67,6 +107,10 @@ body,
 .rtv-gpu-card {
   transform: translateZ(0);
   will-change: transform;
+}
+
+:root[data-lite="true"] .rtv-gpu-card {
+  will-change: auto;
 }
 
 /* Surfaces & Ambient Aura */

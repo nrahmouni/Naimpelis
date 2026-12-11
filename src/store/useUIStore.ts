@@ -43,6 +43,8 @@ export type UIStoreSlice = Pick<
   | 'setShowSurpriseModal'
 >;
 
+export function useUIStore(): UIStoreSlice;
+export function useUIStore<T>(selector: (state: UIStoreSlice) => T): T;
 export function useUIStore<T = UIStoreSlice>(
   selector?: (state: UIStoreSlice) => T
 ): T {

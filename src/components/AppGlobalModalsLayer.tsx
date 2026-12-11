@@ -12,7 +12,7 @@ import { GameMatchInviteModal } from './games/GameMatchInviteModal';
 import { AppDiscoveryModalsGroup } from './app/AppDiscoveryModalsGroup';
 import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { RoomPinPromptModal } from './RoomPinPromptModal';
-import { GlobalA11yHost, SkipToContentLink } from './ui/A11yUtilities';
+import { GlobalA11yHost } from './ui/A11yUtilities';
 import { SharedGoalModal } from './player/SharedGoalModal';
 import { DriveConfirmModal } from './drive/DriveConfirmModal';
 import { MovieRecapStudioModal } from './drive/MovieRecapStudioModal';
@@ -206,7 +206,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
 
   return (
     <>
-      <SkipToContentLink lang={lang} />
       <GlobalA11yHost lang={lang} />
       <GlobalIncomingInviteBanner
         invite={incomingInvite}
