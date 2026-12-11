@@ -1190,20 +1190,20 @@ export function registerSportsRoutes(app: Express): void {
     res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(combined) });
   });
 
-  app.get('/api/sports/scores', async (_req, res) => {
-    if (liveScoresCache && Date.now() - liveScoresCache.ts < 45 * 1000) {
-      return res.json({ success: true, scores: liveScoresCache.matches });
-    }
+  let inFlightScoresRefresh: Promise<unknown[]> | null = null;
+
+  const refreshLiveScores = (): Promise<unknown[]> => {
+    if (inFlightScoresRefresh) return inFlightScoresRefresh;
     const feeds: { url: string; league: string; sport: 'soccer' | 'basketball' }[] = [
       { url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard', league: 'LaLiga', sport: 'soccer' },
       { url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard', league: 'Champions', sport: 'soccer' },
       { url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard', league: 'Premier', sport: 'soccer' },
       { url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard', league: 'NBA', sport: 'basketball' },
     ];
-    try {
+    inFlightScoresRefresh = (async () => {
       const responses = await Promise.all(
         feeds.map((f) =>
-          fetch(f.url, { signal: AbortSignal.timeout(4000) })
+          fetch(f.url, { signal: AbortSignal.timeout(3500) })
             .then((r) => (r.ok ? r.json() : null))
             .then((json) => ({ feed: f, json }))
             .catch(() => ({ feed: f, json: null }))
@@ -1237,14 +1237,36 @@ export function registerSportsRoutes(app: Express): void {
         }
       }
       parsed.sort((a, b) => Number(b.isLive) - Number(a.isLive));
-      liveScoresCache = { matches: parsed.slice(0, 18), ts: Date.now() };
+      const nextMatches = parsed.slice(0, 18);
+      liveScoresCache = { matches: nextMatches, ts: Date.now() };
       livePushHub.broadcastPublic('scores:update', {
         count: liveScoresCache.matches.length,
         ts: liveScoresCache.ts,
       });
-      res.json({ success: true, scores: liveScoresCache.matches });
+      return nextMatches;
+    })().finally(() => {
+      inFlightScoresRefresh = null;
+    });
+    return inFlightScoresRefresh;
+  };
+
+  app.get('/api/sports/scores', async (_req, res) => {
+    const ageMs = liveScoresCache ? Date.now() - liveScoresCache.ts : Number.POSITIVE_INFINITY;
+    if (liveScoresCache && ageMs < 45 * 1000) {
+      res.setHeader('Cache-Control', 'public, max-age=30');
+      return res.json({ success: true, scores: liveScoresCache.matches });
+    }
+    if (liveScoresCache && ageMs < 10 * 60 * 1000) {
+      void refreshLiveScores().catch(() => []);
+      res.setHeader('Cache-Control', 'public, max-age=20');
+      return res.json({ success: true, scores: liveScoresCache.matches });
+    }
+    try {
+      const scores = await refreshLiveScores();
+      res.setHeader('Cache-Control', 'public, max-age=30');
+      res.json({ success: true, scores });
     } catch {
-      res.json({ success: true, scores: [] });
+      res.json({ success: true, scores: liveScoresCache?.matches || [] });
     }
   });
 

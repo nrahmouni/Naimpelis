@@ -1,16 +1,38 @@
-import type {
-  HeadSoccerSeat,
-  HeadSoccerOnlineState,
-  HeadSoccerSkinId,
-} from './headSoccer.ts';
-import { HS_MATCH_DURATION_SEC } from './headSoccerConstants.ts';
+import { HS_MATCH_DURATION_SEC, type HeadSoccerSkinId } from './headSoccerConstants';
 
-export type { HeadSoccerSeat, HeadSoccerOnlineState };
+export interface HeadSoccerPlayerSeat {
+  seatIndex: 0 | 1;
+  userId: string;
+  name: string;
+  avatar: string;
+  color: string;
+  skinId: HeadSoccerSkinId;
+  isBot?: boolean;
+  connected: boolean;
+}
+
+export interface HeadSoccerOnlineState {
+  status: 'waiting' | 'playing' | 'finished';
+  players: [HeadSoccerPlayerSeat | null, HeadSoccerPlayerSeat | null];
+  scores: [number, number];
+  timeLeftSec: number;
+  isGoldenGoal: boolean;
+  winnerSeat: 0 | 1 | null;
+  updatedAt: number;
+  startedAt: number | null;
+}
+
+export interface HeadSoccerUserIdentity {
+  id: string;
+  name: string;
+  avatar?: string;
+  color?: string;
+}
 
 export function createInitialHeadSoccerOnlineState(
-  hostUser?: { id: string; name: string; avatar: string; color: string }
+  hostUser?: HeadSoccerUserIdentity | null
 ): HeadSoccerOnlineState {
-  const players: [HeadSoccerSeat | null, HeadSoccerSeat | null] = [
+  const players: [HeadSoccerPlayerSeat | null, HeadSoccerPlayerSeat | null] = [
     hostUser
       ? {
           seatIndex: 0,
@@ -38,14 +60,13 @@ export function createInitialHeadSoccerOnlineState(
 
 export function joinHeadSoccerSeat(
   state: HeadSoccerOnlineState,
-  user: { id: string; name: string; avatar: string; color: string },
+  user: HeadSoccerUserIdentity,
   requestedSeat?: 0 | 1 | 'spectate'
 ): { ok: boolean; state: HeadSoccerOnlineState } {
-  const nextPlayers: [HeadSoccerSeat | null, HeadSoccerSeat | null] = [
+  const nextPlayers: [HeadSoccerPlayerSeat | null, HeadSoccerPlayerSeat | null] = [
     state.players[0] ? { ...state.players[0] } : null,
     state.players[1] ? { ...state.players[1] } : null,
   ];
-
   const existingIdx = nextPlayers.findIndex((p) => p?.userId === user.id);
 
   if (requestedSeat === 'spectate') {
@@ -61,26 +82,23 @@ export function joinHeadSoccerSeat(
     requestedSeat === 0 || requestedSeat === 1
       ? requestedSeat
       : nextPlayers[0] === null
-      ? 0
-      : nextPlayers[1] === null
-      ? 1
-      : null;
+        ? 0
+        : nextPlayers[1] === null
+          ? 1
+          : null;
 
   if (targetIdx === null) return { ok: false, state };
-  if (
-    nextPlayers[targetIdx] &&
-    nextPlayers[targetIdx]!.userId !== user.id &&
-    !nextPlayers[targetIdx]!.isBot
-  ) {
+  if (nextPlayers[targetIdx] && nextPlayers[targetIdx]!.userId !== user.id && !nextPlayers[targetIdx]!.isBot) {
     return { ok: false, state };
   }
 
-  const prevSkin =
+  const prevSkin: HeadSoccerSkinId =
     existingIdx !== -1 && nextPlayers[existingIdx]
       ? nextPlayers[existingIdx]!.skinId
       : targetIdx === 0
-      ? 'striker'
-      : 'furia';
+        ? 'striker'
+        : 'furia';
+
   if (existingIdx !== -1 && existingIdx !== targetIdx) {
     nextPlayers[existingIdx] = null;
   }
@@ -106,7 +124,7 @@ export function selectHeadSoccerSkin(
   userId: string,
   skinId: HeadSoccerSkinId
 ): HeadSoccerOnlineState {
-  const nextPlayers: [HeadSoccerSeat | null, HeadSoccerSeat | null] = [
+  const nextPlayers: [HeadSoccerPlayerSeat | null, HeadSoccerPlayerSeat | null] = [
     state.players[0] ? { ...state.players[0] } : null,
     state.players[1] ? { ...state.players[1] } : null,
   ];
@@ -122,7 +140,7 @@ export function startHeadSoccerMatch(
   if (!state.players[0]) {
     return { ok: false, error: 'Falta jugador 1 en la portería izquierda.', state };
   }
-  const players: [HeadSoccerSeat | null, HeadSoccerSeat | null] = [
+  const players: [HeadSoccerPlayerSeat, HeadSoccerPlayerSeat] = [
     { ...state.players[0] },
     state.players[1]
       ? { ...state.players[1] }
@@ -137,6 +155,7 @@ export function startHeadSoccerMatch(
           connected: true,
         },
   ];
+
   return {
     ok: true,
     state: {

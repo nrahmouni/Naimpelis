@@ -30,9 +30,45 @@ export interface MovidyPageMetadata {
   html: string;
 }
 
-export const MOVIDY_MIRRORS = ['https://movidy.work', 'https://movidy.pw'];
+export const MOVIDY_MIRRORS = ['https://movidy.work', 'https://movidy.pw', 'https://movidy.tv'];
 export const MOVIDY_ORIGIN = MOVIDY_MIRRORS[0];
 let activeMovidyOrigin = MOVIDY_ORIGIN;
+
+interface MirrorCooldownState {
+  fails: number;
+  until: number;
+}
+
+const MOVIDY_MIRROR_COOLDOWN_MS = 3 * 60 * 1000;
+const MOVIDY_MIRROR_COOLDOWN_MAX = 16;
+const movidyMirrorCooldownMap = new Map<string, MirrorCooldownState>();
+
+function isMovidyMirrorCoolingDown(origin: string): boolean {
+  const st = movidyMirrorCooldownMap.get(origin);
+  if (!st) return false;
+  if (st.until <= Date.now()) {
+    if (st.until > 0) movidyMirrorCooldownMap.delete(origin);
+    return false;
+  }
+  return true;
+}
+
+function recordMovidyMirrorOutcome(origin: string, ok: boolean): void {
+  if (ok) {
+    movidyMirrorCooldownMap.delete(origin);
+    return;
+  }
+  const prev = movidyMirrorCooldownMap.get(origin);
+  const fails = (prev?.fails || 0) + 1;
+  if (movidyMirrorCooldownMap.size >= MOVIDY_MIRROR_COOLDOWN_MAX && !prev) {
+    const oldest = movidyMirrorCooldownMap.keys().next().value;
+    if (oldest) movidyMirrorCooldownMap.delete(oldest);
+  }
+  movidyMirrorCooldownMap.set(origin, {
+    fails,
+    until: fails >= 2 ? Date.now() + MOVIDY_MIRROR_COOLDOWN_MS : 0,
+  });
+}
 
 export function isMovidyVerUrl(rawUrl: string): boolean {
   return /movidy\.(?:work|pw|tv|ws)\/ver\//i.test(String(rawUrl || '').trim());
@@ -45,10 +81,10 @@ export function normalizeMovidyUrl(rawUrl: string): string {
   return s.replace(/^https?:\/\/(?:www\.)?movidy\.(?:pw|tv|ws)\b/i, MOVIDY_ORIGIN);
 }
 
-async function fetchMovidyWithMirrorFailover(
+export async function fetchMovidyWithMirrorFailover(
   relPathOrUrl: string,
   refererPath = '/',
-  timeoutMs = 4500
+  timeoutMs = 5000
 ): Promise<string> {
   let relPath = relPathOrUrl.trim();
   if (/^https?:\/\//i.test(relPath)) {
@@ -62,7 +98,9 @@ async function fetchMovidyWithMirrorFailover(
     relPath = `/${relPath}`;
   }
 
-  const mirrors = Array.from(new Set([activeMovidyOrigin, ...MOVIDY_MIRRORS]));
+  const allMirrors = Array.from(new Set([activeMovidyOrigin, ...MOVIDY_MIRRORS]));
+  const healthyMirrors = allMirrors.filter((origin) => !isMovidyMirrorCoolingDown(origin));
+  const mirrors = healthyMirrors.length > 0 ? healthyMirrors : allMirrors;
   try {
     return await Promise.any(
       mirrors.map(async (origin) => {
@@ -78,11 +116,13 @@ async function fetchMovidyWithMirrorFailover(
           const is404Page = /<title>\s*404|p[áa]gina no encontrada|not found<\/title>/i.test(
             html.slice(0, 1500)
           );
+          recordMovidyMirrorOutcome(origin, true);
           if (!is404Page) {
             activeMovidyOrigin = origin;
           }
           return html;
         }
+        recordMovidyMirrorOutcome(origin, false);
         throw new Error('empty_or_blocked_movidy_mirror');
       })
     );

@@ -1,31 +1,26 @@
-/**
- * Blackjack 21 — Authoritative Casino Engine (Solo vs Dealer OR Online Multi-Seat Table)
- * Features: 6-deck shoe, soft/hard Ace scoring, Hit, Stand, Double Down, Split pairs, 3:2 natural Blackjack, Dealer H17/S17.
- */
+export type BlackjackSuit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
+export type BlackjackRank = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
 
-export type BjSuit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
-export type BjRank = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13; // 1=A, 11=J, 12=Q, 13=K
-
-export interface BjCard {
+export interface BlackjackCard {
   id: string;
-  rank: BjRank;
-  suit: BjSuit;
+  rank: BlackjackRank;
+  suit: BlackjackSuit;
 }
 
-export type BjHandOutcome = 'pending' | 'blackjack' | 'win' | 'lose' | 'push' | 'bust';
+export type BlackjackHandOutcome = 'pending' | 'win' | 'lose' | 'push' | 'bust' | 'blackjack';
 
-export interface BlackjackPlayerHand {
+export interface BlackjackHandState {
   id: string;
-  cards: BjCard[];
+  cards: BlackjackCard[];
   bet: number;
   doubled: boolean;
   stood: boolean;
   isSplitHand: boolean;
-  outcome: BjHandOutcome;
+  outcome: BlackjackHandOutcome;
   payout: number;
 }
 
-export interface BlackjackSeat {
+export interface BlackjackSeatState {
   seatIndex: number;
   userId: string;
   name: string;
@@ -34,13 +29,42 @@ export interface BlackjackSeat {
   bankroll: number;
   pendingBet: number;
   lastBet: number;
-  hands: BlackjackPlayerHand[];
+  hands: BlackjackHandState[];
   activeHandIndex: number;
   readyToDeal: boolean;
   donePlaying: boolean;
 }
 
-export interface BlackjackHandScore {
+export type BlackjackPhase = 'betting' | 'playing' | 'settled';
+
+export interface BlackjackGameState {
+  phase: BlackjackPhase;
+  roundNumber: number;
+  seats: Array<BlackjackSeatState | null>;
+  activeSeatIndex: number;
+  dealerCards: BlackjackCard[];
+  dealerHoleRevealed: boolean;
+  shoe: BlackjackCard[];
+  statusMessage: string;
+  updatedAt: number;
+}
+
+export interface BlackjackHumanIdentity {
+  id: string;
+  name: string;
+  avatar?: string;
+  color?: string;
+}
+
+export type BlackjackBetOp =
+  | { kind: 'rebuy' }
+  | { kind: 'clear' }
+  | { kind: 'rebet' }
+  | { kind: 'add'; amount: number };
+
+export type BlackjackActionKind = 'hit' | 'stand' | 'double' | 'split';
+
+export interface BlackjackHandValue {
   total: number;
   isSoft: boolean;
   isBust: boolean;
@@ -48,29 +72,15 @@ export interface BlackjackHandScore {
   displayLabel: string;
 }
 
-export type BlackjackPhase = 'betting' | 'playing' | 'dealer_turn' | 'settled';
-
-export interface BlackjackGameState {
-  phase: BlackjackPhase;
-  roundNumber: number;
-  seats: Array<BlackjackSeat | null>; // up to 4 seats
-  activeSeatIndex: number;
-  dealerCards: BjCard[];
-  dealerHoleRevealed: boolean;
-  shoe: BjCard[];
-  statusMessage: string;
-  updatedAt: number;
-}
-
-const SUITS: BjSuit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
-const SUIT_CODE: Record<BjSuit, string> = {
+const SUITS: BlackjackSuit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
+const SUIT_CODE: Record<BlackjackSuit, string> = {
   spades: 'S',
   hearts: 'H',
   diamonds: 'D',
   clubs: 'C',
 };
 
-export function formatBjRank(rank: BjRank): string {
+export function formatBjRank(rank: BlackjackRank | number): string {
   if (rank === 1) return 'A';
   if (rank === 11) return 'J';
   if (rank === 12) return 'Q';
@@ -78,18 +88,18 @@ export function formatBjRank(rank: BjRank): string {
   return String(rank);
 }
 
-export function getBjCardNumericValue(rank: BjRank): number {
+export function getBjCardNumericValue(rank: BlackjackRank | number): number {
   if (rank === 1) return 11;
   if (rank >= 10) return 10;
   return rank;
 }
 
-export function createBlackjackShoe(numDecks = 6): BjCard[] {
-  const shoe: BjCard[] = [];
+export function createBlackjackShoe(numDecks = 6): BlackjackCard[] {
+  const shoe: BlackjackCard[] = [];
   for (let d = 0; d < numDecks; d += 1) {
     for (const suit of SUITS) {
       for (let r = 1; r <= 13; r += 1) {
-        const rank = r as BjRank;
+        const rank = r as BlackjackRank;
         shoe.push({
           id: `${d}-${formatBjRank(rank)}${SUIT_CODE[suit]}`,
           rank,
@@ -108,9 +118,9 @@ export function createBlackjackShoe(numDecks = 6): BjCard[] {
 }
 
 export function getBlackjackHandValue(
-  cards: BjCard[],
+  cards: BlackjackCard[],
   opts?: { isSplitHand?: boolean }
-): BlackjackHandScore {
+): BlackjackHandValue {
   let sum = 0;
   let aces = 0;
   for (const c of cards) {
@@ -129,8 +139,7 @@ export function getBlackjackHandValue(
   }
   const isSoft = aces > 0 && sum <= 21;
   const isBust = sum > 21;
-  const isNaturalBlackjack =
-    cards.length === 2 && sum === 21 && !opts?.isSplitHand;
+  const isNaturalBlackjack = cards.length === 2 && sum === 21 && !opts?.isSplitHand;
   const displayLabel = isNaturalBlackjack
     ? 'BJ 21'
     : isBust
@@ -138,7 +147,6 @@ export function getBlackjackHandValue(
     : isSoft && sum < 21
     ? `${sum - 10}/${sum}`
     : `${sum}`;
-
   return {
     total: sum,
     isSoft,
@@ -149,8 +157,8 @@ export function getBlackjackHandValue(
 }
 
 export function canSplitBlackjackHand(
-  hand: BlackjackPlayerHand | undefined,
-  seat: BlackjackSeat | null
+  hand: BlackjackHandState | null | undefined,
+  seat: BlackjackSeatState | null | undefined
 ): boolean {
   if (!hand || !seat) return false;
   if (hand.cards.length !== 2) return false;
@@ -160,17 +168,17 @@ export function canSplitBlackjackHand(
 }
 
 export function canDoubleBlackjackHand(
-  hand: BlackjackPlayerHand | undefined,
-  seat: BlackjackSeat | null
+  hand: BlackjackHandState | null | undefined,
+  seat: BlackjackSeatState | null | undefined
 ): boolean {
   if (!hand || !seat) return false;
   return hand.cards.length === 2 && !hand.doubled && !hand.stood && seat.bankroll >= hand.bet;
 }
 
 export function createInitialBlackjackState(
-  hostUser?: { id: string; name: string; avatar: string; color: string }
+  hostUser?: BlackjackHumanIdentity | null
 ): BlackjackGameState {
-  const seats: Array<BlackjackSeat | null> = [null, null, null, null];
+  const seats: Array<BlackjackSeatState | null> = [null, null, null, null];
   if (hostUser) {
     seats[0] = {
       seatIndex: 0,
@@ -178,7 +186,7 @@ export function createInitialBlackjackState(
       name: hostUser.name,
       avatar: hostUser.avatar || '🎰',
       color: hostUser.color || '#10B981',
-      bankroll: 1000,
+      bankroll: 975,
       pendingBet: 25,
       lastBet: 25,
       hands: [],
@@ -186,9 +194,7 @@ export function createInitialBlackjackState(
       readyToDeal: false,
       donePlaying: false,
     };
-    seats[0].bankroll = 975;
   }
-
   return {
     phase: 'betting',
     roundNumber: 0,
@@ -204,7 +210,7 @@ export function createInitialBlackjackState(
 
 export function joinBlackjackSeat(
   state: BlackjackGameState,
-  user: { id: string; name: string; avatar: string; color: string },
+  user: BlackjackHumanIdentity,
   seatIndex?: number | 'spectate'
 ): { ok: boolean; state: BlackjackGameState } {
   const nextSeats = state.seats.map((s) => (s ? { ...s } : null));
@@ -222,9 +228,10 @@ export function joinBlackjackSeat(
       : nextSeats.findIndex((s) => s === null);
 
   if (target < 0 || target >= 4) return { ok: false, state };
-  if (nextSeats[target] && nextSeats[target]!.userId !== user.id) return { ok: false, state };
+  if (nextSeats[target] && nextSeats[target].userId !== user.id) return { ok: false, state };
 
-  const preservedBankroll = curIdx !== -1 ? nextSeats[curIdx]!.bankroll + nextSeats[curIdx]!.pendingBet : 1000;
+  const curSeat = curIdx !== -1 ? nextSeats[curIdx] : null;
+  const preservedBankroll = curSeat ? curSeat.bankroll + curSeat.pendingBet : 1000;
   if (curIdx !== -1 && curIdx !== target) {
     nextSeats[curIdx] = null;
   }
@@ -247,10 +254,35 @@ export function joinBlackjackSeat(
   return { ok: true, state: { ...state, seats: nextSeats, updatedAt: Date.now() } };
 }
 
+export function prepareNewBlackjackBettingRound(state: BlackjackGameState): BlackjackGameState {
+  const nextSeats = state.seats.map((s) => {
+    if (!s) return null;
+    const autoBankroll = s.bankroll <= 0 && s.pendingBet <= 0 ? 1000 : s.bankroll;
+    return {
+      ...s,
+      bankroll: autoBankroll,
+      hands: [] as BlackjackHandState[],
+      activeHandIndex: 0,
+      readyToDeal: false,
+      donePlaying: false,
+    };
+  });
+  return {
+    ...state,
+    phase: 'betting',
+    activeSeatIndex: -1,
+    dealerCards: [],
+    dealerHoleRevealed: false,
+    seats: nextSeats,
+    statusMessage: 'Coloca tu apuesta y pulsa Repartir.',
+    updatedAt: Date.now(),
+  };
+}
+
 export function placeBlackjackBet(
   state: BlackjackGameState,
   userId: string,
-  op: { kind: 'add'; amount: number } | { kind: 'clear' } | { kind: 'rebet' } | { kind: 'rebuy' }
+  op: BlackjackBetOp
 ): { ok: boolean; state: BlackjackGameState } {
   if (state.phase !== 'betting' && state.phase !== 'settled') {
     return { ok: false, state };
@@ -286,36 +318,15 @@ export function placeBlackjackBet(
   return { ok: true, state: { ...baseState, seats: nextSeats, updatedAt: Date.now() } };
 }
 
-export function prepareNewBlackjackBettingRound(state: BlackjackGameState): BlackjackGameState {
-  const nextSeats = state.seats.map((s) => {
-    if (!s) return null;
-    const autoBankroll = s.bankroll <= 0 && s.pendingBet <= 0 ? 1000 : s.bankroll;
-    return {
-      ...s,
-      bankroll: autoBankroll,
-      hands: [],
-      activeHandIndex: 0,
-      readyToDeal: false,
-      donePlaying: false,
-    };
-  });
-  return {
-    ...state,
-    phase: 'betting',
-    activeSeatIndex: -1,
-    dealerCards: [],
-    dealerHoleRevealed: false,
-    seats: nextSeats,
-    statusMessage: 'Coloca tu apuesta y pulsa Repartir.',
-    updatedAt: Date.now(),
-  };
-}
-
-function drawShoeCard(shoe: BjCard[]): BjCard {
+function drawShoeCard(shoe: BlackjackCard[]): BlackjackCard {
   if (shoe.length === 0) {
     shoe.push(...createBlackjackShoe(6));
   }
-  return shoe.pop()!;
+  const card = shoe.pop();
+  if (!card) {
+    return { id: `fallback-${Date.now()}`, rank: 10, suit: 'spades' };
+  }
+  return card;
 }
 
 function settleDealerAndPayouts(state: BlackjackGameState): BlackjackGameState {
@@ -325,7 +336,6 @@ function settleDealerAndPayouts(state: BlackjackGameState): BlackjackGameState {
     s ? { ...s, hands: s.hands.map((h) => ({ ...h })) } : null
   );
 
-  // Check if at least one player hand is still live (not busted and not already settled as natural BJ loss/push)
   const anyNonBustNonBj = nextSeats.some((s) =>
     s?.hands.some((h) => {
       const val = getBlackjackHandValue(h.cards, { isSplitHand: h.isSplitHand });
@@ -357,7 +367,6 @@ function settleDealerAndPayouts(state: BlackjackGameState): BlackjackGameState {
         seat.bankroll += hand.payout;
       } else if (pScore.isNaturalBlackjack) {
         hand.outcome = 'blackjack';
-        // 3:2 payout -> bet returned + 1.5x bet profit
         hand.payout = Math.floor(hand.bet * 2.5);
         seat.bankroll += hand.payout;
         totalWins += 1;
@@ -421,7 +430,6 @@ function advanceActiveTurn(state: BlackjackGameState): BlackjackGameState {
     }
     seat.donePlaying = true;
   }
-
   return settleDealerAndPayouts(state);
 }
 
@@ -432,8 +440,8 @@ export function dealBlackjackRound(state: BlackjackGameState): {
 } {
   const shoe = state.shoe.length < 52 ? createBlackjackShoe(6) : [...state.shoe];
   const nextSeats = state.seats.map((s) => (s ? { ...s } : null));
-
   let activeCount = 0;
+
   for (const seat of nextSeats) {
     if (!seat) continue;
     let bet = seat.pendingBet;
@@ -471,7 +479,6 @@ export function dealBlackjackRound(state: BlackjackGameState): {
 
   const dealerCards = [drawShoeCard(shoe), drawShoeCard(shoe)];
   const dealerScore = getBlackjackHandValue(dealerCards);
-
   const dealtState: BlackjackGameState = {
     phase: 'playing',
     roundNumber: state.roundNumber + 1,
@@ -484,18 +491,16 @@ export function dealBlackjackRound(state: BlackjackGameState): {
     updatedAt: Date.now(),
   };
 
-  // Immediate natural Blackjack check from dealer
   if (dealerScore.isNaturalBlackjack) {
     return { ok: true, state: settleDealerAndPayouts(dealtState) };
   }
-
   return { ok: true, state: advanceActiveTurn(dealtState) };
 }
 
 export function applyBlackjackAction(
   state: BlackjackGameState,
   userId: string,
-  action: 'hit' | 'stand' | 'double' | 'split'
+  action: BlackjackActionKind
 ): { ok: boolean; error?: string; state: BlackjackGameState } {
   if (state.phase !== 'playing') {
     return { ok: false, error: 'No hay turno de jugador activo.', state };
@@ -509,7 +514,8 @@ export function applyBlackjackAction(
   const nextSeats = state.seats.map((s) =>
     s ? { ...s, hands: s.hands.map((h) => ({ ...h, cards: [...h.cards] })) } : null
   );
-  const actor = nextSeats[state.activeSeatIndex]!;
+  const actor = nextSeats[state.activeSeatIndex];
+  if (!actor) return { ok: false, error: 'Asiento inválido.', state };
   const hand = actor.hands[actor.activeHandIndex];
   if (!hand) return { ok: false, error: 'Mano inválida.', state };
 
@@ -535,11 +541,13 @@ export function applyBlackjackAction(
       return { ok: false, error: 'Solo puedes dividir parejas con saldo suficiente.', state };
     }
     actor.bankroll -= hand.bet;
-    const secondCard = hand.cards.pop()!;
+    const secondCard = hand.cards.pop();
+    if (!secondCard) {
+      return { ok: false, error: 'Mano inválida para dividir.', state };
+    }
     hand.isSplitHand = true;
     hand.cards.push(drawShoeCard(shoe));
-
-    const splitHand: BlackjackPlayerHand = {
+    const splitHand: BlackjackHandState = {
       id: `h-${actor.seatIndex}-${actor.hands.length}-${Date.now()}`,
       cards: [secondCard, drawShoeCard(shoe)],
       bet: hand.bet,
@@ -557,10 +565,13 @@ export function applyBlackjackAction(
     shoe,
     seats: nextSeats,
   });
+
   return { ok: true, state: nextState };
 }
 
-export function redactBlackjackState(state: BlackjackGameState | null): BlackjackGameState | null {
+export function redactBlackjackState(
+  state: BlackjackGameState | null
+): BlackjackGameState | null {
   if (!state) return null;
   return {
     ...state,

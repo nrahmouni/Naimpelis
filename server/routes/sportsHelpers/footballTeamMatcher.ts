@@ -806,19 +806,19 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (allowServerFallback && /\bdazn\s*laliga\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-daznll-ultravip`,
-      label: 'DAZN LaLiga / DAZN 1 FHD · Ultra VIP',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/ultra-vip/646401.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
       id: `${matchId}-es-daznll-sharkpro`,
       label: 'DAZN LaLiga / DAZN 1 FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-daznll-octopus`,
+      label: 'DAZN LaLiga / DAZN 1 FHD · Octopus TV',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
@@ -827,14 +827,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-daznll-sultvo`,
-      label: 'DAZN LaLiga FHD · Sult-Vo',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/sult-vo/397509.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -857,6 +849,14 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
       resolverType: 'tdt_hls',
     });
+    pushTrack({
+      id: `${matchId}-es-mlaliga-octopus`,
+      label: 'M+ LaLiga FHD · Octopus TV',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
+      resolverType: 'tdt_hls',
+    });
     return;
   }
 
@@ -866,15 +866,15 @@ function mapConfirmedSpanishBroadcasterToTracks(
       label: 'Movistar Plus+ FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/743042.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
       resolverType: 'tdt_hls',
     });
     pushTrack({
       id: `${matchId}-es-mplus-bk`,
-      label: 'Movistar Plus+ HD · Shark Pro',
+      label: 'Movistar Plus+ HD · Octopus TV',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/743041.m3u8',
+      sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -916,6 +916,14 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
       resolverType: 'tdt_hls',
     });
+    pushTrack({
+      id: `${matchId}-es-dazn2-oct`,
+      label: 'DAZN 2 FHD · Octopus TV',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/octopus-tv/742788.m3u8',
+      resolverType: 'tdt_hls',
+    });
     return;
   }
   if (allowServerFallback && /\bdazn\s*3\b/.test(b)) {
@@ -927,15 +935,31 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
       resolverType: 'tdt_hls',
     });
+    pushTrack({
+      id: `${matchId}-es-dazn3-vod4k`,
+      label: 'DAZN 3 FHD · VOD 4K',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      resolverType: 'tdt_hls',
+    });
     return;
   }
   if (allowServerFallback && /\bdazn\s*4\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn4`,
-      label: 'DAZN 4 FHD · VOD 4K',
+      label: 'DAZN 4 FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-dazn4-oct`,
+      label: 'DAZN 4 FHD · Octopus TV',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -962,6 +986,14 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
       resolverType: 'tdt_hls',
     });
+    pushTrack({
+      id: `${matchId}-es-mucl-octopus`,
+      label: 'M+ Liga de Campeones FHD · Octopus TV',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8',
+      resolverType: 'tdt_hls',
+    });
     return;
   }
 
@@ -971,7 +1003,15 @@ function mapConfirmedSpanishBroadcasterToTracks(
       label: 'Movistar Vamos FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/743038.m3u8',
+      sourceUrl: '/api/providers/live/shark-pro/742687.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-vamos-oct`,
+      label: 'Movistar Vamos FHD · Octopus TV',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/octopus-tv/742687.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1094,7 +1134,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · CCTV-5+ 体育赛事',
       lang: 'ZH',
       quality: '720p',
-      sourceUrl: 'http://74.91.26.218:82/live/cctv3hd.m3u8',
+      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqbv/cctv5p.m3u8?auth=test20251009',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1106,7 +1146,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · CCTV-5 体育 HD',
       lang: 'ZH',
       quality: '1080p',
-      sourceUrl: 'http://74.91.26.218:82/live/cctv1hd.m3u8',
+      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqbv/cctv5hd.m3u8?auth=test20251009',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1118,7 +1158,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · CCTV-16 HD',
       lang: 'ZH',
       quality: '720p',
-      sourceUrl: 'http://74.91.26.218:82/live/cctv14hd.m3u8',
+      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqbv/cctv16hd.m3u8?auth=test20251009',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1130,7 +1170,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '中文直播 · 风云足球 1080p',
       lang: 'ZH',
       quality: '1080p',
-      sourceUrl: 'http://69.30.245.50/live/cctv6.m3u8',
+      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqpub/fyzq.m3u8?auth=testpub',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1142,7 +1182,7 @@ function mapConfirmedChineseBroadcasterToTracks(
       label: '粤/中文 · 广东体育 HD',
       lang: 'ZH',
       quality: '720p',
-      sourceUrl: 'http://74.91.26.218:82/live/cctv8hd.m3u8',
+      sourceUrl: 'http://38.75.136.137:98/gslb/dsdqpub/gdty.m3u8?auth=testpub',
       resolverType: 'tdt_hls',
     });
   }
@@ -1401,6 +1441,12 @@ export function buildFootballMatchChannels(params: {
       leagueEsKeywords = ['liga de campeones', 'lcampeons', 'm+ plus', 'vamos', 'gol'];
     } else if (slugForFallback === 'ita.1' || slugForFallback === 'ger.1' || slugForFallback === 'fra.1') {
       leagueEsKeywords = ['dazn 1', 'dazn 2', 'vamos', 'm+ plus'];
+    } else if (
+      !/\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|nba|cricket|ufc|boxing|boxeo|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|hockey|mlb|baseball|beisbol|rugby)\b/i.test(
+        `${slugForFallback} ${league.leagueName || ''} ${league.regionName || ''}`
+      )
+    ) {
+      leagueEsKeywords = ['dazn 1', 'dazn 2', 'm+ plus', 'vamos', 'la 1', 'teledeporte', 'gol'];
     }
     if (leagueEsKeywords.length > 0) {
       for (const xt of findWarmSportsChannelTracks(leagueEsKeywords, ['ES'], 10, true)) {
@@ -1412,11 +1458,23 @@ export function buildFootballMatchChannels(params: {
     }
   }
 
-  if (!hasEnIptvYet && (slugForFallback.startsWith('eng.') || slugForFallback.includes('champions') || slugForFallback === 'esp.1')) {
+  const isClubFriendlyOrUkTeam =
+    slugForFallback.includes('friendly') ||
+    /\b(sunderland|arsenal|chelsea|liverpool|manchester|tottenham|newcastle|aston villa|everton|west ham|leeds|leicester|brighton|brentford|fulham|wolves|crystal palace|nottingham|bournemouth|celtic|rangers|england|scotland|wales)\b/i.test(
+      `${homeTeam} ${awayTeam}`
+    );
+
+  if (
+    !hasEnIptvYet &&
+    (slugForFallback.startsWith('eng.') ||
+      slugForFallback.includes('champions') ||
+      slugForFallback === 'esp.1' ||
+      isClubFriendlyOrUkTeam)
+  ) {
     const leagueEnKeywords =
       slugForFallback === 'eng.1'
         ? ['sky sports premier league', 'sky sports football', 'tnt sports 1', 'tnt sports 2', 'sky sports main event']
-        : slugForFallback.startsWith('eng.')
+        : slugForFallback.startsWith('eng.') || isClubFriendlyOrUkTeam
           ? ['tnt sports 1', 'tnt sports 2', 'sky sports football', 'itv 1', 'bbc one']
           : slugForFallback.includes('champions')
             ? ['tnt sports 1', 'tnt sports 2', 'tnt sports 3']

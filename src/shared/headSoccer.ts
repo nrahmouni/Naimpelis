@@ -1,111 +1,16 @@
-/**
- * Head Soccer ("Fútbol Cabezones") — Deterministic 2D Arcade Physics & Room Match State
- */
-
 import {
   HS_ARENA_W,
-  HS_ARENA_H,
-  HS_GROUND_Y,
-  HS_GOAL_W,
-  HS_GOAL_H,
-  HS_CROSSBAR_Y,
-  HS_POST_RADIUS,
-  HS_HEAD_RADIUS,
   HS_BALL_RADIUS,
-  HS_MATCH_DURATION_SEC,
-} from './headSoccerConstants.ts';
-
-export {
-  HS_ARENA_W,
-  HS_ARENA_H,
-  HS_GROUND_Y,
-  HS_GOAL_W,
-  HS_GOAL_H,
   HS_CROSSBAR_Y,
-  HS_POST_RADIUS,
+  HS_GOAL_W,
+  HS_GROUND_Y,
   HS_HEAD_RADIUS,
-  HS_BALL_RADIUS,
   HS_MATCH_DURATION_SEC,
-};
+  HS_POST_RADIUS,
+} from './headSoccerConstants';
 
-export type HeadSoccerSkinId =
-  | 'striker'
-  | 'maestro'
-  | 'furia'
-  | 'astro'
-  | 'titan'
-  | 'ninja';
-
-export interface HeadSoccerSkin {
-  id: HeadSoccerSkinId;
-  name: string;
-  primary: string;
-  secondary: string;
-  hair: string;
-  skinTone: string;
-  boot: string;
-}
-
-export const HS_SKINS: HeadSoccerSkin[] = [
-  {
-    id: 'striker',
-    name: 'El Rayo',
-    primary: '#9146FF',
-    secondary: '#FACC15',
-    hair: '#1E1B4B',
-    skinTone: '#F6C6A5',
-    boot: '#FACC15',
-  },
-  {
-    id: 'maestro',
-    name: 'El Mago',
-    primary: '#06B6D4',
-    secondary: '#FFFFFF',
-    hair: '#27272A',
-    skinTone: '#EDC19E',
-    boot: '#38BDF8',
-  },
-  {
-    id: 'furia',
-    name: 'Furia Roja',
-    primary: '#EF4444',
-    secondary: '#FDE047',
-    hair: '#451A03',
-    skinTone: '#F3B890',
-    boot: '#FB7185',
-  },
-  {
-    id: 'astro',
-    name: 'Astro Verde',
-    primary: '#10B981',
-    secondary: '#ECFDF5',
-    hair: '#064E3B',
-    skinTone: '#C98A63',
-    boot: '#34D399',
-  },
-  {
-    id: 'titan',
-    name: 'Titán Azul',
-    primary: '#2563EB',
-    secondary: '#E2E8F0',
-    hair: '#FACC15',
-    skinTone: '#F9D2B5',
-    boot: '#F8FAFC',
-  },
-  {
-    id: 'ninja',
-    name: 'Sombra Neo',
-    primary: '#EC4899',
-    secondary: '#18181B',
-    hair: '#09090B',
-    skinTone: '#E8B899',
-    boot: '#F472B6',
-  },
-];
-
-export function getHeadSoccerSkin(id?: string): HeadSoccerSkin {
-  return HS_SKINS.find((s) => s.id === id) || HS_SKINS[0];
-}
+export * from './headSoccerConstants';
+export * from './headSoccerOnline';
 
 export interface HeadSoccerInput {
   left: boolean;
@@ -115,199 +20,38 @@ export interface HeadSoccerInput {
   superKick?: boolean;
 }
 
-export interface HeadSoccerSimPlayer {
-  side: 0 | 1;
+export interface HeadSoccerPlayerSim {
   x: number;
   y: number;
   vx: number;
   vy: number;
+  facing: 1 | -1;
   onGround: boolean;
-  facing: -1 | 1;
   kickTimer: number;
   kickCooldown: number;
-  skinId: HeadSoccerSkinId;
 }
 
-export interface HeadSoccerSimBall {
+export interface HeadSoccerBallSim {
   x: number;
   y: number;
   vx: number;
   vy: number;
   angle: number;
-  angularVel: number;
-  lastTouchSide: 0 | 1 | null;
-  superTrail?: number;
+  superTrail: number;
 }
 
 export interface HeadSoccerSimulation {
   phase: 'playing' | 'goal' | 'finished';
-  players: [HeadSoccerSimPlayer, HeadSoccerSimPlayer];
-  ball: HeadSoccerSimBall;
   scores: [number, number];
-  superCharge?: [number, number];
-  netRipple?: number;
+  superCharge: [number, number];
   timeLeftSec: number;
   isGoldenGoal: boolean;
   goalBannerSide: 0 | 1 | null;
-  goalPauseTimer: number;
+  goalResetTimer: number;
   winnerSide: 0 | 1 | null;
-  tick: number;
-}
-
-export interface HeadSoccerSeat {
-  seatIndex: 0 | 1;
-  userId: string;
-  name: string;
-  avatar: string;
-  color: string;
-  skinId: HeadSoccerSkinId;
-  isBot?: boolean;
-  connected?: boolean;
-}
-
-export interface HeadSoccerOnlineState {
-  status: 'waiting' | 'playing' | 'finished';
-  players: [HeadSoccerSeat | null, HeadSoccerSeat | null];
-  scores: [number, number];
-  timeLeftSec: number;
-  isGoldenGoal: boolean;
-  winnerSeat: 0 | 1 | null;
-  updatedAt: number;
-  startedAt: number | null;
-}
-
-export function createHeadSoccerSimulation(
-  leftSkin: HeadSoccerSkinId = 'striker',
-  rightSkin: HeadSoccerSkinId = 'furia'
-): HeadSoccerSimulation {
-  return {
-    phase: 'playing',
-    players: [
-      {
-        side: 0,
-        x: 210,
-        y: HS_GROUND_Y - HS_HEAD_RADIUS,
-        vx: 0,
-        vy: 0,
-        onGround: true,
-        facing: 1,
-        kickTimer: 0,
-        kickCooldown: 0,
-        skinId: leftSkin,
-      },
-      {
-        side: 1,
-        x: HS_ARENA_W - 210,
-        y: HS_GROUND_Y - HS_HEAD_RADIUS,
-        vx: 0,
-        vy: 0,
-        onGround: true,
-        facing: -1,
-        kickTimer: 0,
-        kickCooldown: 0,
-        skinId: rightSkin,
-      },
-    ],
-    ball: {
-      x: HS_ARENA_W / 2,
-      y: 190,
-      vx: 0,
-      vy: 0,
-      angle: 0,
-      angularVel: 0,
-      lastTouchSide: null,
-      superTrail: 0,
-    },
-    scores: [0, 0],
-    superCharge: [30, 30],
-    netRipple: 0,
-    timeLeftSec: HS_MATCH_DURATION_SEC,
-    isGoldenGoal: false,
-    goalBannerSide: null,
-    goalPauseTimer: 0,
-    winnerSide: null,
-    tick: 0,
-  };
-}
-
-function resetPositionsForKickoff(sim: HeadSoccerSimulation) {
-  sim.players[0].x = 225;
-  sim.players[0].y = HS_GROUND_Y - HS_HEAD_RADIUS;
-  sim.players[0].vx = 0;
-  sim.players[0].vy = 0;
-  sim.players[0].onGround = true;
-  sim.players[0].kickTimer = 0;
-
-  sim.players[1].x = HS_ARENA_W - 225;
-  sim.players[1].y = HS_GROUND_Y - HS_HEAD_RADIUS;
-  sim.players[1].vx = 0;
-  sim.players[1].vy = 0;
-  sim.players[1].onGround = true;
-  sim.players[1].kickTimer = 0;
-
-  sim.ball.x = HS_ARENA_W / 2;
-  sim.ball.y = 170;
-  sim.ball.vx = 0;
-  sim.ball.vy = 0;
-  sim.ball.angularVel = 0;
-  sim.ball.superTrail = 0;
-  sim.netRipple = 0;
-}
-
-function collideCircleCircle(
-  ax: number,
-  ay: number,
-  avx: number,
-  avy: number,
-  ar: number,
-  bx: number,
-  by: number,
-  bvx: number,
-  bvy: number,
-  br: number,
-  massRatioA: number,
-  restitution: number
-): { hit: boolean; ax: number; ay: number; avx: number; avy: number; bx: number; by: number; bvx: number; bvy: number } {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const distSq = dx * dx + dy * dy;
-  const minDist = ar + br;
-  if (distSq >= minDist * minDist || distSq < 0.0001) {
-    return { hit: false, ax, ay, avx, avy, bx, by, bvx, bvy };
-  }
-  const dist = Math.sqrt(distSq);
-  const nx = dx / dist;
-  const ny = dy / dist;
-  const overlap = minDist - dist;
-
-  const invMassA = 1 / massRatioA;
-  const invMassB = 1;
-  const totalInv = invMassA + invMassB;
-
-  const nax = ax - nx * overlap * (invMassA / totalInv);
-  const nay = ay - ny * overlap * (invMassA / totalInv);
-  const nbx = bx + nx * overlap * (invMassB / totalInv);
-  const nby = by + ny * overlap * (invMassB / totalInv);
-
-  const rvx = bvx - avx;
-  const rvy = bvy - avy;
-  const velAlongNormal = rvx * nx + rvy * ny;
-  if (velAlongNormal > 0) {
-    return { hit: true, ax: nax, ay: nay, avx, avy, bx: nbx, by: nby, bvx, bvy };
-  }
-
-  const j = (-(1 + restitution) * velAlongNormal) / totalInv;
-  return {
-    hit: true,
-    ax: nax,
-    ay: nay,
-    avx: avx - j * invMassA * nx,
-    avy: avy - j * invMassA * ny,
-    bx: nbx,
-    by: nby,
-    bvx: bvx + j * invMassB * nx,
-    bvy: bvy + j * invMassB * ny,
-  };
+  netRipple: number;
+  players: [HeadSoccerPlayerSim, HeadSoccerPlayerSim];
+  ball: HeadSoccerBallSim;
 }
 
 export interface HeadSoccerStepEvents {
@@ -319,39 +63,128 @@ export interface HeadSoccerStepEvents {
   matchEnded?: boolean;
 }
 
+const GRAVITY = 1520;
+const BALL_GRAVITY = 1180;
+const PLAYER_SPEED = 365;
+const JUMP_VELOCITY = -640;
+
+function resetKickoffPositions(sim: HeadSoccerSimulation, serveToSide?: 0 | 1): void {
+  sim.players[0] = {
+    x: 215,
+    y: HS_GROUND_Y - HS_HEAD_RADIUS,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    onGround: true,
+    kickTimer: 0,
+    kickCooldown: 0,
+  };
+  sim.players[1] = {
+    x: HS_ARENA_W - 215,
+    y: HS_GROUND_Y - HS_HEAD_RADIUS,
+    vx: 0,
+    vy: 0,
+    facing: -1,
+    onGround: true,
+    kickTimer: 0,
+    kickCooldown: 0,
+  };
+  sim.ball = {
+    x: HS_ARENA_W / 2,
+    y: 165,
+    vx: serveToSide === 0 ? -90 : serveToSide === 1 ? 90 : 0,
+    vy: -40,
+    angle: 0,
+    superTrail: 0,
+  };
+}
+
+export function createHeadSoccerSimulation(): HeadSoccerSimulation {
+  const sim: HeadSoccerSimulation = {
+    phase: 'playing',
+    scores: [0, 0],
+    superCharge: [25, 25],
+    timeLeftSec: HS_MATCH_DURATION_SEC,
+    isGoldenGoal: false,
+    goalBannerSide: null,
+    goalResetTimer: 0,
+    winnerSide: null,
+    netRipple: 0,
+    players: [
+      {
+        x: 215,
+        y: HS_GROUND_Y - HS_HEAD_RADIUS,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        onGround: true,
+        kickTimer: 0,
+        kickCooldown: 0,
+      },
+      {
+        x: HS_ARENA_W - 215,
+        y: HS_GROUND_Y - HS_HEAD_RADIUS,
+        vx: 0,
+        vy: 0,
+        facing: -1,
+        onGround: true,
+        kickTimer: 0,
+        kickCooldown: 0,
+      },
+    ],
+    ball: {
+      x: HS_ARENA_W / 2,
+      y: 165,
+      vx: 0,
+      vy: 0,
+      angle: 0,
+      superTrail: 0,
+    },
+  };
+  resetKickoffPositions(sim);
+  return sim;
+}
+
 export function stepHeadSoccerFrame(
   sim: HeadSoccerSimulation,
   inputs: [HeadSoccerInput, HeadSoccerInput],
-  rawDt: number
+  dtRaw: number
 ): HeadSoccerStepEvents {
-  const dt = Math.min(0.033, Math.max(0.001, rawDt));
   const events: HeadSoccerStepEvents = {};
-  if (!sim.superCharge) sim.superCharge = [0, 0];
+  const dt = Math.min(0.05, Math.max(0.001, dtRaw));
+
+  sim.netRipple = Math.max(0, sim.netRipple - dt * 1.4);
+  sim.ball.superTrail = Math.max(0, sim.ball.superTrail - dt * 1.15);
 
   if (sim.phase === 'finished') return events;
 
   if (sim.phase === 'goal') {
-    sim.goalPauseTimer -= dt;
-    sim.netRipple = Math.max(0, (sim.netRipple ?? 0) - dt * 0.75);
-    if (sim.goalPauseTimer <= 0) {
-      if (sim.isGoldenGoal) {
-        sim.phase = 'finished';
-        sim.winnerSide = sim.scores[0] > sim.scores[1] ? 0 : 1;
-        events.matchEnded = true;
-        return events;
-      }
-      resetPositionsForKickoff(sim);
+    sim.goalResetTimer -= dt;
+    // Let ball settle slightly inside net
+    sim.ball.vy += BALL_GRAVITY * dt * 0.6;
+    sim.ball.x += sim.ball.vx * dt;
+    sim.ball.y += sim.ball.vy * dt;
+    sim.ball.vx *= 0.92;
+    if (sim.ball.y > HS_GROUND_Y - HS_BALL_RADIUS) {
+      sim.ball.y = HS_GROUND_Y - HS_BALL_RADIUS;
+      sim.ball.vy *= -0.35;
+    }
+    if (sim.goalResetTimer <= 0) {
+      const scoredBy = sim.goalBannerSide;
       sim.goalBannerSide = null;
-      sim.phase = 'playing';
+      if (sim.isGoldenGoal && scoredBy !== null) {
+        sim.phase = 'finished';
+        sim.winnerSide = scoredBy;
+        events.matchEnded = true;
+      } else {
+        sim.phase = 'playing';
+        resetKickoffPositions(sim, scoredBy === 0 ? 1 : 0);
+      }
     }
     return events;
   }
 
-  sim.tick += 1;
-  if (sim.ball.superTrail && sim.ball.superTrail > 0) {
-    sim.ball.superTrail = Math.max(0, sim.ball.superTrail - dt * 0.85);
-  }
-
+  // Match clock
   if (!sim.isGoldenGoal) {
     sim.timeLeftSec = Math.max(0, sim.timeLeftSec - dt);
     if (sim.timeLeftSec <= 0) {
@@ -366,367 +199,220 @@ export function stepHeadSoccerFrame(
     }
   }
 
-  const subSteps = 2;
-  const subDt = dt / subSteps;
+  // Passive super charge regeneration
+  sim.superCharge[0] = Math.min(100, sim.superCharge[0] + dt * 4.2);
+  sim.superCharge[1] = Math.min(100, sim.superCharge[1] + dt * 4.2);
 
-  const PLAYER_SPEED = 375;
-  const PLAYER_GRAVITY = 1750;
-  const JUMP_VEL = -700;
-  const BALL_GRAVITY = 1280;
-
-  for (let step = 0; step < subSteps; step += 1) {
-    // 1. Update players
-    for (let i = 0; i < 2; i += 1) {
-      const p = sim.players[i];
-      const inp = inputs[i];
-
-      let targetVx = 0;
-      if (inp.left && !inp.right) targetVx = -PLAYER_SPEED;
-      else if (inp.right && !inp.left) targetVx = PLAYER_SPEED;
-
-      p.vx += (targetVx - p.vx) * Math.min(1, subDt * 18);
-
-      if (inp.jump && p.onGround) {
-        p.vy = JUMP_VEL;
-        p.onGround = false;
-      }
-
-      if (p.kickCooldown > 0) p.kickCooldown = Math.max(0, p.kickCooldown - subDt);
-      if (p.kickTimer > 0) p.kickTimer = Math.max(0, p.kickTimer - subDt);
-      if ((inp.kick || inp.superKick) && p.kickCooldown <= 0) {
-        p.kickTimer = 0.22;
-        p.kickCooldown = 0.34;
-      }
-
-      p.vy += PLAYER_GRAVITY * subDt;
-      p.x += p.vx * subDt;
-      p.y += p.vy * subDt;
-
-      // Ground
-      if (p.y >= HS_GROUND_Y - HS_HEAD_RADIUS) {
-        p.y = HS_GROUND_Y - HS_HEAD_RADIUS;
-        p.vy = 0;
-        p.onGround = true;
-      } else {
-        p.onGround = false;
-      }
-
-      // Clamp cleanly outside goal interior so heads never jam inside side nets/posts
-      const minX = HS_GOAL_W + 4;
-      const maxX = HS_ARENA_W - HS_GOAL_W - 4;
-      if (p.x < minX) {
-        p.x = minX;
-        if (p.vx < 0) p.vx = 0;
-      } else if (p.x > maxX) {
-        p.x = maxX;
-        if (p.vx > 0) p.vx = 0;
-      }
+  // Update both players
+  for (let i = 0; i < 2; i += 1) {
+    const p = sim.players[i];
+    const inp = inputs[i];
+    const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+    p.vx = moveDir * PLAYER_SPEED;
+    if (inp.jump && p.onGround) {
+      p.vy = JUMP_VELOCITY;
+      p.onGround = false;
     }
 
-    // 2. Player vs Player bump + anti-head-stacking escape
-    const pvp = collideCircleCircle(
-      sim.players[0].x,
-      sim.players[0].y,
-      sim.players[0].vx,
-      sim.players[0].vy,
-      HS_HEAD_RADIUS,
-      sim.players[1].x,
-      sim.players[1].y,
-      sim.players[1].vx,
-      sim.players[1].vy,
-      HS_HEAD_RADIUS,
-      1,
-      0.38
-    );
-    if (pvp.hit) {
-      sim.players[0].x = pvp.ax;
-      sim.players[0].y = pvp.ay;
-      sim.players[0].vx = pvp.avx;
-      sim.players[0].vy = pvp.avy;
-      sim.players[1].x = pvp.bx;
-      sim.players[1].y = pvp.by;
-      sim.players[1].vx = pvp.bvx;
-      sim.players[1].vy = pvp.bvy;
+    p.kickTimer = Math.max(0, p.kickTimer - dt);
+    p.kickCooldown = Math.max(0, p.kickCooldown - dt);
 
-      // Prevent vertical head-riding stack inside corners or midfield
-      const horizGap = Math.abs(sim.players[1].x - sim.players[0].x);
-      const vertGap = Math.abs(sim.players[1].y - sim.players[0].y);
-      if (horizGap < HS_HEAD_RADIUS * 1.15 && vertGap > 12) {
-        const pushDir = sim.players[0].x <= sim.players[1].x ? -1 : 1;
-        sim.players[0].x += pushDir * 8;
-        sim.players[1].x -= pushDir * 8;
-        sim.players[0].vx += pushDir * 145;
-        sim.players[1].vx -= pushDir * 145;
-        if (sim.players[0].y < sim.players[1].y) {
-          sim.players[0].vy = Math.min(sim.players[0].vy, -190);
+    const wantsSuper = Boolean(inp.superKick) && sim.superCharge[i] >= 100;
+    const wantsKick = Boolean(inp.kick) || wantsSuper;
+
+    if (wantsKick && p.kickCooldown <= 0) {
+      p.kickTimer = 0.22;
+      p.kickCooldown = 0.34;
+      const footX = p.x + p.facing * (HS_HEAD_RADIUS + 14);
+      const footY = p.y + HS_HEAD_RADIUS * 0.65;
+      const distToBall = Math.hypot(sim.ball.x - footX, sim.ball.y - footY);
+      if (distToBall <= HS_BALL_RADIUS + 36) {
+        if (wantsSuper) {
+          sim.superCharge[i] = 0;
+          sim.ball.vx = p.facing * 980;
+          sim.ball.vy = -210;
+          sim.ball.superTrail = 1;
+          events.superShot = true;
         } else {
-          sim.players[1].vy = Math.min(sim.players[1].vy, -190);
+          sim.ball.vx = p.facing * 610 + p.vx * 0.35;
+          sim.ball.vy = -345 - (p.onGround ? 0 : 85);
+          sim.superCharge[i] = Math.min(100, sim.superCharge[i] + 18);
+          events.kicked = true;
         }
       }
-
-      // Enforce goal bounds after PvP separation
-      for (let i = 0; i < 2; i += 1) {
-        const minX = HS_GOAL_W + 4;
-        const maxX = HS_ARENA_W - HS_GOAL_W - 4;
-        sim.players[i].x = Math.max(minX, Math.min(maxX, sim.players[i].x));
-      }
     }
 
-    // 3. Ball physics
-    const b = sim.ball;
-    b.vy += BALL_GRAVITY * subDt;
-    b.vx *= Math.pow(0.992, subDt * 60);
-    b.x += b.vx * subDt;
-    b.y += b.vy * subDt;
-    b.angle += (b.vx / Math.max(10, HS_BALL_RADIUS)) * subDt + b.angularVel * subDt;
-    b.angularVel *= 0.985;
+    p.vy += GRAVITY * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
 
-    // Ground bounce
-    if (b.y + HS_BALL_RADIUS > HS_GROUND_Y) {
-      b.y = HS_GROUND_Y - HS_BALL_RADIUS;
-      if (Math.abs(b.vy) > 45) {
-        b.vy = -b.vy * 0.77;
-      } else {
-        b.vy = 0;
-      }
-      b.vx *= 0.965;
+    if (p.y >= HS_GROUND_Y - HS_HEAD_RADIUS) {
+      p.y = HS_GROUND_Y - HS_HEAD_RADIUS;
+      p.vy = 0;
+      p.onGround = true;
     }
 
-    // Ceiling
-    if (b.y - HS_BALL_RADIUS < 16) {
-      b.y = 16 + HS_BALL_RADIUS;
-      b.vy = Math.abs(b.vy) * 0.78;
-    }
+    const minX = HS_GOAL_W + HS_HEAD_RADIUS;
+    const maxX = HS_ARENA_W - HS_GOAL_W - HS_HEAD_RADIUS;
+    if (p.x < minX) p.x = minX;
+    if (p.x > maxX) p.x = maxX;
+  }
 
-    // Crossbar & goal roof collisions (Left & Right goals)
-    // Top roof of left goal: x in [0, HS_GOAL_W], y = HS_CROSSBAR_Y
-    if (b.x - HS_BALL_RADIUS < HS_GOAL_W && b.y < HS_CROSSBAR_Y + HS_POST_RADIUS) {
-      if (b.y + HS_BALL_RADIUS > HS_CROSSBAR_Y - HS_POST_RADIUS && b.vy > 0 && b.x < HS_GOAL_W - 6) {
-        b.y = HS_CROSSBAR_Y - HS_POST_RADIUS - HS_BALL_RADIUS;
-        b.vy = -Math.abs(b.vy) * 0.75;
-      }
-    }
-    if (b.x + HS_BALL_RADIUS > HS_ARENA_W - HS_GOAL_W && b.y < HS_CROSSBAR_Y + HS_POST_RADIUS) {
-      if (b.y + HS_BALL_RADIUS > HS_CROSSBAR_Y - HS_POST_RADIUS && b.vy > 0 && b.x > HS_ARENA_W - HS_GOAL_W + 6) {
-        b.y = HS_CROSSBAR_Y - HS_POST_RADIUS - HS_BALL_RADIUS;
-        b.vy = -Math.abs(b.vy) * 0.75;
-      }
-    }
+  // Player-player separation
+  const p0 = sim.players[0];
+  const p1 = sim.players[1];
+  const pdx = p1.x - p0.x;
+  const pdy = p1.y - p0.y;
+  const pDist = Math.hypot(pdx, pdy);
+  const minPlayerDist = HS_HEAD_RADIUS * 2;
+  if (pDist > 0.01 && pDist < minPlayerDist) {
+    const overlap = (minPlayerDist - pDist) * 0.5;
+    const nx = pdx / pDist;
+    p0.x -= nx * overlap;
+    p1.x += nx * overlap;
+  }
 
-    // Crossbar edge corners (posts)
-    const posts = [
-      { x: HS_GOAL_W, y: HS_CROSSBAR_Y },
-      { x: HS_ARENA_W - HS_GOAL_W, y: HS_CROSSBAR_Y },
-    ];
-    for (const post of posts) {
-      const hitPost = collideCircleCircle(
-        post.x,
-        post.y,
-        0,
-        0,
-        HS_POST_RADIUS,
-        b.x,
-        b.y,
-        b.vx,
-        b.vy,
-        HS_BALL_RADIUS,
-        1000,
-        0.84
-      );
-      if (hitPost.hit) {
-        b.x = hitPost.bx;
-        b.y = hitPost.by;
-        b.vx = hitPost.bvx;
-        b.vy = hitPost.bvy;
+  // Ball physics
+  const ball = sim.ball;
+  ball.vy += BALL_GRAVITY * dt;
+  ball.x += ball.vx * dt;
+  ball.y += ball.vy * dt;
+  ball.vx *= 0.996;
+  ball.angle += (ball.vx * dt) / Math.max(10, HS_BALL_RADIUS);
+
+  // Ground & ceiling bounds
+  if (ball.y > HS_GROUND_Y - HS_BALL_RADIUS) {
+    ball.y = HS_GROUND_Y - HS_BALL_RADIUS;
+    ball.vy = Math.abs(ball.vy) > 90 ? -ball.vy * 0.72 : 0;
+    ball.vx *= 0.92;
+  }
+  if (ball.y < HS_BALL_RADIUS + 8) {
+    ball.y = HS_BALL_RADIUS + 8;
+    ball.vy = Math.abs(ball.vy) * 0.75;
+  }
+
+  // Goalpost crossbar circles
+  const posts = [
+    { x: HS_GOAL_W, y: HS_CROSSBAR_Y },
+    { x: HS_ARENA_W - HS_GOAL_W, y: HS_CROSSBAR_Y },
+  ];
+  for (const post of posts) {
+    const dx = ball.x - post.x;
+    const dy = ball.y - post.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = HS_BALL_RADIUS + HS_POST_RADIUS;
+    if (dist > 0.001 && dist < minDist) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      ball.x = post.x + nx * minDist;
+      ball.y = post.y + ny * minDist;
+      const dot = ball.vx * nx + ball.vy * ny;
+      if (dot < 0) {
+        ball.vx -= 1.85 * dot * nx;
+        ball.vy -= 1.85 * dot * ny;
         events.postHit = true;
       }
     }
+  }
 
-    // Side walls ABOVE crossbar
-    if (b.y < HS_CROSSBAR_Y) {
-      if (b.x - HS_BALL_RADIUS < 8) {
-        b.x = 8 + HS_BALL_RADIUS;
-        b.vx = Math.abs(b.vx) * 0.82;
-      } else if (b.x + HS_BALL_RADIUS > HS_ARENA_W - 8) {
-        b.x = HS_ARENA_W - 8 - HS_BALL_RADIUS;
-        b.vx = -Math.abs(b.vx) * 0.82;
-      }
-    } else {
-      // Inside goal back-net limit
-      if (b.x - HS_BALL_RADIUS < 8) {
-        b.x = 8 + HS_BALL_RADIUS;
-        b.vx = Math.abs(b.vx) * 0.35;
-      } else if (b.x + HS_BALL_RADIUS > HS_ARENA_W - 8) {
-        b.x = HS_ARENA_W - 8 - HS_BALL_RADIUS;
-        b.vx = -Math.abs(b.vx) * 0.35;
-      }
+  // Side walls above crossbar
+  if (ball.y < HS_CROSSBAR_Y) {
+    if (ball.x < HS_BALL_RADIUS + 8) {
+      ball.x = HS_BALL_RADIUS + 8;
+      ball.vx = Math.abs(ball.vx) * 0.8;
+    } else if (ball.x > HS_ARENA_W - HS_BALL_RADIUS - 8) {
+      ball.x = HS_ARENA_W - HS_BALL_RADIUS - 8;
+      ball.vx = -Math.abs(ball.vx) * 0.8;
     }
+  }
 
-    // 4. Player Head vs Ball + Boot Kick hitbox
-    for (let i = 0; i < 2; i += 1) {
-      const p = sim.players[i];
-      const hitHead = collideCircleCircle(
-        p.x,
-        p.y,
-        p.vx,
-        p.vy,
-        HS_HEAD_RADIUS,
-        b.x,
-        b.y,
-        b.vx,
-        b.vy,
-        HS_BALL_RADIUS,
-        6.5,
-        0.86
-      );
-      if (hitHead.hit) {
-        b.x = hitHead.bx;
-        b.y = hitHead.by;
-        b.vx = hitHead.bvx + p.vx * 0.34;
-        b.vy = hitHead.bvy - (p.vy < -40 ? 95 : 40);
-        b.lastTouchSide = i as 0 | 1;
-        sim.superCharge[i] = Math.min(100, sim.superCharge[i] + 16);
+  // Head-ball collisions
+  for (let i = 0; i < 2; i += 1) {
+    const p = sim.players[i];
+    const dx = ball.x - p.x;
+    const dy = ball.y - p.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = HS_HEAD_RADIUS + HS_BALL_RADIUS;
+    if (dist > 0.001 && dist < minDist) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      ball.x = p.x + nx * (minDist + 1);
+      ball.y = p.y + ny * (minDist + 1);
+      const relVx = ball.vx - p.vx;
+      const relVy = ball.vy - p.vy;
+      const vn = relVx * nx + relVy * ny;
+      if (vn < 0) {
+        const impulse = -1.72 * vn;
+        ball.vx += impulse * nx + p.vx * 0.45;
+        ball.vy += impulse * ny + p.vy * 0.35 - 75;
+        const speed = Math.hypot(ball.vx, ball.vy);
+        if (speed > 920) {
+          ball.vx = (ball.vx / speed) * 920;
+          ball.vy = (ball.vy / speed) * 920;
+        }
+        sim.superCharge[i] = Math.min(100, sim.superCharge[i] + 10);
         events.headed = true;
       }
-
-      // Articulated Boot Kick + Super Tiro ⚡
-      const bootDir = p.facing;
-      const swingProgress = p.kickTimer > 0 ? 1 - p.kickTimer / 0.22 : 0;
-      const bootOffsetX = bootDir * (14 + Math.sin(swingProgress * Math.PI) * 24);
-      const bootOffsetY = HS_HEAD_RADIUS - 2 - Math.sin(swingProgress * Math.PI) * 14;
-      const bootX = p.x + bootOffsetX;
-      const bootY = p.y + bootOffsetY;
-      const bootR = p.kickTimer > 0 ? 22 : 14;
-
-      const dx = b.x - bootX;
-      const dy = b.y - bootY;
-      const minD = bootR + HS_BALL_RADIUS;
-      if (dx * dx + dy * dy < minD * minD) {
-        const dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
-        const nx = dx / dist;
-        const ny = dy / dist;
-        b.x = bootX + nx * (minD + 1);
-        b.y = bootY + ny * (minD + 1);
-        if (p.kickTimer > 0) {
-          const isSuper = Boolean(inputs[i].superKick) && sim.superCharge[i] >= 100;
-          if (isSuper) {
-            sim.superCharge[i] = 0;
-            b.vx = bootDir * 960;
-            b.vy = -210 + Math.min(0, p.vy * 0.15);
-            b.angularVel = bootDir * 28;
-            b.superTrail = 1.0;
-            events.superShot = true;
-          } else {
-            b.vx = bootDir * 695 + p.vx * 0.45;
-            b.vy = -445 + Math.min(0, p.vy * 0.25);
-            b.angularVel = bootDir * 14;
-            sim.superCharge[i] = Math.min(100, sim.superCharge[i] + 26);
-          }
-          p.kickTimer = 0.04;
-          b.lastTouchSide = i as 0 | 1;
-          events.kicked = true;
-        } else {
-          b.vx += p.vx * 0.55 + nx * 120;
-          b.vy = Math.min(b.vy, -120);
-          b.lastTouchSide = i as 0 | 1;
-        }
-      }
     }
+  }
 
-    // Clamp max ball speed for stability
-    const speed = Math.hypot(b.vx, b.vy);
-    if (speed > 1120) {
-      const k = 1120 / speed;
-      b.vx *= k;
-      b.vy *= k;
-    }
-
-    // 5. Goal check (cleanly past goal line under crossbar)
-    if (b.y > HS_CROSSBAR_Y + 2) {
-      if (b.x + HS_BALL_RADIUS * 0.45 < HS_GOAL_W) {
-        sim.scores[1] += 1;
-        sim.phase = 'goal';
-        sim.goalBannerSide = 1;
-        sim.goalPauseTimer = 1.6;
-        sim.netRipple = 1;
-        events.goalScoredBy = 1;
-        return events;
-      }
-      if (b.x - HS_BALL_RADIUS * 0.45 > HS_ARENA_W - HS_GOAL_W) {
-        sim.scores[0] += 1;
-        sim.phase = 'goal';
-        sim.goalBannerSide = 0;
-        sim.goalPauseTimer = 1.6;
-        sim.netRipple = 1;
-        events.goalScoredBy = 0;
-        return events;
-      }
+  // Goal detection
+  if (ball.y > HS_CROSSBAR_Y + HS_BALL_RADIUS * 0.4) {
+    if (ball.x < HS_GOAL_W - HS_BALL_RADIUS * 0.35) {
+      // Right player (1) scored in left goal
+      sim.scores[1] += 1;
+      sim.phase = 'goal';
+      sim.goalBannerSide = 1;
+      sim.goalResetTimer = 1.65;
+      sim.netRipple = 1;
+      sim.superCharge[0] = Math.min(100, sim.superCharge[0] + 25);
+      events.goalScoredBy = 1;
+    } else if (ball.x > HS_ARENA_W - HS_GOAL_W + HS_BALL_RADIUS * 0.35) {
+      // Left player (0) scored in right goal
+      sim.scores[0] += 1;
+      sim.phase = 'goal';
+      sim.goalBannerSide = 0;
+      sim.goalResetTimer = 1.65;
+      sim.netRipple = 1;
+      sim.superCharge[1] = Math.min(100, sim.superCharge[1] + 25);
+      events.goalScoredBy = 0;
     }
   }
 
   return events;
 }
 
-export function chooseHeadSoccerAiInput(
+export function computeHeadSoccerAiInput(
   sim: HeadSoccerSimulation,
   side: 0 | 1 = 1
 ): HeadSoccerInput {
-  const ai = sim.players[side];
-  const opp = sim.players[side === 0 ? 1 : 0];
-  const b = sim.ball;
-  const myGoalX = side === 0 ? HS_GOAL_W : HS_ARENA_W - HS_GOAL_W;
-  const attackDir = side === 0 ? 1 : -1;
+  const me = sim.players[side];
+  const ball = sim.ball;
+  const defendGoalX = side === 1 ? HS_ARENA_W - HS_GOAL_W - 42 : HS_GOAL_W + 42;
+  const desiredOffset = side === 1 ? 30 : -30;
+  const ballApproachingOwnGoal = side === 1 ? ball.x > HS_ARENA_W * 0.42 : ball.x < HS_ARENA_W * 0.58;
+  const targetX = ballApproachingOwnGoal ? ball.x + desiredOffset : (defendGoalX + ball.x) * 0.5;
 
-  // Target point behind the ball from our attacking side
-  const behindOffset = -attackDir * 28;
-  const desiredX =
-    side === 1
-      ? Math.max(HS_GOAL_W + 48, Math.min(HS_ARENA_W - HS_GOAL_W - 22, b.x + behindOffset))
-      : Math.min(HS_ARENA_W - HS_GOAL_W - 48, Math.max(HS_GOAL_W + 22, b.x + behindOffset));
+  const dx = targetX - me.x;
+  const distToBall = Math.hypot(ball.x - me.x, ball.y - me.y);
 
-  // If ball threatens our goal or drops into penalty box, sprint back to defend outside goal mouth
-  const ballThreat =
-    side === 1 ? b.x > HS_ARENA_W - 230 && ai.x < b.x : b.x < 230 && ai.x > b.x;
-
-  let left = false;
-  let right = false;
-  if (ballThreat) {
-    const defX =
-      side === 1
-        ? Math.max(HS_GOAL_W + 24, Math.min(HS_ARENA_W - HS_GOAL_W - 10, b.x + 36))
-        : Math.min(HS_ARENA_W - HS_GOAL_W - 24, Math.max(HS_GOAL_W + 10, b.x - 36));
-    if (ai.x < defX - 10) right = true;
-    else if (ai.x > defX + 10) left = true;
-  } else {
-    if (ai.x < desiredX - 12) right = true;
-    else if (ai.x > desiredX + 12) left = true;
-  }
-
-  const distToBall = Math.hypot(b.x - ai.x, b.y - ai.y);
-  const oppBlocking = Math.abs(opp.x - ai.x) < HS_HEAD_RADIUS * 1.6 && opp.y <= ai.y;
-  const ballAbove = b.y < ai.y - 24 && Math.abs(b.x - ai.x) < 88 && b.y > 155;
-  const jump = ballAbove && !oppBlocking && ai.onGround && Math.abs(myGoalX - ai.x) > 28;
-
-  const ballInKickZone =
-    distToBall < 68 &&
-    (side === 1 ? b.x <= ai.x + 12 : b.x >= ai.x - 12) &&
-    b.y > HS_GROUND_Y - 125;
-
-  const superReady = (sim.superCharge?.[side] ?? 0) >= 100;
-  const goodSuperAngle = side === 1 ? ai.x > 160 && ai.x < HS_ARENA_W - 140 : ai.x < HS_ARENA_W - 160;
+  const left = dx < -18;
+  const right = dx > 18;
+  const jump =
+    me.onGround &&
+    Math.abs(ball.x - me.x) < 92 &&
+    ball.y < me.y - 34 &&
+    ball.y > HS_CROSSBAR_Y - 50;
+  const inKickZone =
+    distToBall < HS_HEAD_RADIUS + HS_BALL_RADIUS + 34 &&
+    (side === 1 ? ball.x <= me.x + 12 : ball.x >= me.x - 12);
+  const superKick = inKickZone && sim.superCharge[side] >= 100 && Math.abs(ball.y - me.y) < 42;
 
   return {
     left,
     right,
     jump,
-    kick: ballInKickZone,
-    superKick: ballInKickZone && superReady && goodSuperAngle,
+    kick: inKickZone,
+    superKick,
   };
 }
-
-export {
-  createInitialHeadSoccerOnlineState,
-  joinHeadSoccerSeat,
-  selectHeadSoccerSkin,
-  startHeadSoccerMatch,
-} from './headSoccerOnline.ts';

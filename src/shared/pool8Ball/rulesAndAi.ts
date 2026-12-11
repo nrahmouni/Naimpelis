@@ -1,44 +1,51 @@
 import {
+  POOL_BALL_R,
+  POOL_FOOT_SPOT_Y,
+  POOL_HEAD_STRING_X,
+  POOL_MIN_SHOT_POWER,
+  POOL_POCKETS,
+  POOL_TURN_TIMEOUT_MS,
   computePoolChecksum,
   createStandardRackBalls,
   findNearestValidCueBallSpot,
   getBallGroup,
   isOnEightBall,
   isValidCueBallPlacement,
-  POOL_FOOT_SPOT_Y,
-  POOL_HEAD_STRING_X,
-  POOL_MIN_SHOT_POWER,
-  POOL_TURN_TIMEOUT_MS,
   respotBallOnFootSpot,
   type Pool8BallState,
+  type PoolAiDifficulty,
   type PoolBallGroup,
-  type PoolDifficulty,
-  type PoolFoulType,
-  type PoolPhysicsEvent,
+  type PoolFoulReason,
   type PoolPlayerSeat,
   type PoolPocketId,
-  type PoolShotInput,
+  type PoolShotCommand,
+  type PoolSimEvent,
   type PoolSimRuntime,
-  type PoolTurnPhase,
-} from './types.ts';
-import { simulatePoolShot } from './physics.ts';
+} from './types';
+import { simulatePoolShot } from './physics';
+
+export interface PoolHumanIdentity {
+  id: string;
+  name: string;
+  avatar?: string;
+  color?: string;
+}
 
 export function createInitialPoolState(
-  humans: Array<{ id: string; name: string; avatar: string; color: string }>,
+  humans: PoolHumanIdentity[],
   opts?: {
-    seed?: number;
-    difficulty?: PoolDifficulty;
-    offlineVsAi?: boolean;
-    waitForHost?: boolean;
     now?: number;
+    seed?: number;
+    difficulty?: PoolAiDifficulty;
+    waitForHost?: boolean;
+    offlineVsAi?: boolean;
   }
 ): Pool8BallState {
   const now = opts?.now ?? Date.now();
-  const seed = opts?.seed ?? ((now ^ 0x5f3759df) >>> 0);
-  const difficulty: PoolDifficulty = opts?.difficulty || 'medium';
+  const seed = opts?.seed ?? ((now ^ 1597463007) >>> 0);
+  const difficulty: PoolAiDifficulty = opts?.difficulty || 'medium';
   const balls = createStandardRackBalls(seed);
   const waitForHost = Boolean(opts?.waitForHost);
-
   const p0Src = humans[0] || {
     id: 'local-p1',
     name: 'Jugador 1',
@@ -55,18 +62,12 @@ export function createInitialPoolState(
     group: null,
     connected: true,
   };
-
   let p1: PoolPlayerSeat | null = null;
   if (opts?.offlineVsAi) {
     p1 = {
       seatIndex: 1,
       userId: 'bot-pool-ai',
-      name:
-        difficulty === 'hard'
-          ? 'Bot Maestro'
-          : difficulty === 'easy'
-          ? 'Bot Novato'
-          : 'Bot Billar',
+      name: difficulty === 'hard' ? 'Bot Maestro' : difficulty === 'easy' ? 'Bot Novato' : 'Bot Billar',
       avatar: '🤖',
       color: '#10B981',
       isBot: true,
@@ -85,17 +86,14 @@ export function createInitialPoolState(
       connected: true,
     };
   }
-
   const isPlaying = !waitForHost && Boolean(p0 && p1);
   const status: Pool8BallState['status'] = isPlaying ? 'playing' : 'waiting';
-  const phase: PoolTurnPhase = 'AIMING';
-
   const base: Pool8BallState = {
     id: `pool-${seed}`,
     gameType: 'pool',
     status,
     awaitingHostStart: waitForHost,
-    phase,
+    phase: 'AIMING',
     players: [p0, p1],
     turnSeat: 0,
     turnNumber: 1,
@@ -110,8 +108,8 @@ export function createInitialPoolState(
     statusMessage: isPlaying
       ? `Saque inicial · Turno de ${p0.name}`
       : waitForHost
-      ? 'Esperando respuesta de los invitados en sala…'
-      : 'Esperando al 2º jugador en la mesa…',
+        ? 'Esperando respuesta de los invitados en sala…'
+        : 'Esperando al 2º jugador en la mesa…',
     turnDeadlineAt: isPlaying ? now + POOL_TURN_TIMEOUT_MS : 0,
     seed,
     checksum: 0,
@@ -122,13 +120,10 @@ export function createInitialPoolState(
   return base;
 }
 
-export function startPoolMatch(
-  state: Pool8BallState,
-  now = Date.now()
-): Pool8BallState {
+export function startPoolMatch(state: Pool8BallState, now = Date.now()): Pool8BallState {
   if (state.status === 'playing') return state;
-  const p0 = state.players[0] || {
-    seatIndex: 0 as const,
+  const p0: PoolPlayerSeat = state.players[0] || {
+    seatIndex: 0,
     userId: 'bot-pool-0',
     name: 'Bot Billar',
     avatar: '🤖',
@@ -137,15 +132,15 @@ export function startPoolMatch(
     group: null,
     connected: true,
   };
-  const p1 = state.players[1] || {
-    seatIndex: 1 as const,
+  const p1: PoolPlayerSeat = state.players[1] || {
+    seatIndex: 1,
     userId: 'bot-pool-ai',
     name:
       state.difficulty === 'hard'
         ? 'Bot Maestro'
         : state.difficulty === 'easy'
-        ? 'Bot Novato'
-        : 'Bot Billar',
+          ? 'Bot Novato'
+          : 'Bot Billar',
     avatar: '🤖',
     color: '#10B981',
     isBot: true,
@@ -167,7 +162,7 @@ export function startPoolMatch(
 
 export function joinPoolSeat(
   state: Pool8BallState,
-  user: { id: string; name: string; avatar: string; color: string },
+  user: PoolHumanIdentity,
   seatIndex: 0 | 1 | 'spectate',
   now = Date.now(),
   opts?: { keepWaiting?: boolean }
@@ -175,12 +170,10 @@ export function joinPoolSeat(
   if (state.status === 'finished') {
     return { ok: false, error: 'La partida ya terminó' };
   }
-
   const nextPlayers: [PoolPlayerSeat | null, PoolPlayerSeat | null] = [
     state.players[0] ? { ...state.players[0] } : null,
     state.players[1] ? { ...state.players[1] } : null,
   ];
-
   if (seatIndex === 'spectate') {
     if (state.status === 'playing') {
       return { ok: false, error: 'No puedes abandonar una mesa en juego desde aquí' };
@@ -207,12 +200,10 @@ export function joinPoolSeat(
       connected: true,
     };
   }
-
   const ready = Boolean(nextPlayers[0] && nextPlayers[1]);
   const keepWaiting = Boolean(opts?.keepWaiting);
   const shouldPlayNow = state.status === 'playing' || (ready && !keepWaiting);
   const nextStatus: Pool8BallState['status'] = shouldPlayNow ? 'playing' : 'waiting';
-
   const next: Pool8BallState = {
     ...state,
     status: nextStatus,
@@ -222,8 +213,8 @@ export function joinPoolSeat(
       nextStatus === 'playing' && state.status === 'waiting'
         ? `Mesa completa · Saque inicial de ${nextPlayers[0]!.name}`
         : ready && keepWaiting
-        ? `${nextPlayers[1]?.name || 'Jugador 2'} se unió a la mesa`
-        : state.statusMessage,
+          ? `${nextPlayers[1]?.name || 'Jugador 2'} se unió a la mesa`
+          : state.statusMessage,
     turnDeadlineAt:
       nextStatus === 'playing' && state.status === 'waiting'
         ? now + POOL_TURN_TIMEOUT_MS
@@ -277,7 +268,6 @@ export function placePoolCueBall(
   if (!isValidCueBallPlacement(state.balls, x, y, behindHead)) {
     return { ok: false, error: 'Posición de bola blanca no válida' };
   }
-
   const nextBalls = state.balls.map((b) =>
     b.id === 0
       ? {
@@ -292,7 +282,6 @@ export function placePoolCueBall(
         }
       : { ...b }
   );
-
   const next: Pool8BallState = {
     ...state,
     balls: nextBalls,
@@ -307,11 +296,11 @@ export function resolvePoolShotOutcome(
   state: Pool8BallState,
   runtime: PoolSimRuntime,
   calledPocketId: PoolPocketId | null,
-  shot: PoolShotInput,
+  shot: PoolShotCommand,
   now = Date.now()
 ): {
   nextState: Pool8BallState;
-  foul: PoolFoulType | null;
+  foul: PoolFoulReason | null;
   assignedGroup: PoolBallGroup | null;
   turnContinued: boolean;
 } {
@@ -319,21 +308,18 @@ export function resolvePoolShotOutcome(
   const oppSeat: 0 | 1 = shooterSeat === 0 ? 1 : 0;
   const shooter = state.players[shooterSeat]!;
   const opp = state.players[oppSeat]!;
-
   const nextPlayers: [PoolPlayerSeat | null, PoolPlayerSeat | null] = [
     state.players[0] ? { ...state.players[0] } : null,
     state.players[1] ? { ...state.players[1] } : null,
   ];
-
   const wasOnEight = isOnEightBall(state.balls, shooter.group);
   const pocketedEntries = runtime.pocketedOrder;
   const pocketedIds = pocketedEntries.map((e) => e.ballId);
-  const cueScratched =
-    pocketedIds.includes(0) || runtime.offTableBallIds.includes(0);
+  const cueScratched = pocketedIds.includes(0) || runtime.offTableBallIds.includes(0);
   const eightPocketedEntry = pocketedEntries.find((e) => e.ballId === 8) || null;
   const eightOffTable = runtime.offTableBallIds.includes(8);
 
-  let foul: PoolFoulType | null = null;
+  let foul: PoolFoulReason | null = null;
   if (runtime.offTableBallIds.length > 0) {
     foul = 'BALL_OFF_TABLE';
   } else if (cueScratched) {
@@ -349,13 +335,10 @@ export function resolvePoolShotOutcome(
         if (getBallGroup(firstId) !== shooter.group) {
           foul = 'WRONG_FIRST_HIT';
         }
-      } else {
-        if (firstId !== 8) {
-          foul = 'WRONG_FIRST_HIT';
-        }
+      } else if (firstId !== 8) {
+        foul = 'WRONG_FIRST_HIT';
       }
     }
-
     if (!foul) {
       const anyObjectPocketed = pocketedIds.some((id) => id !== 0);
       if (!anyObjectPocketed && !runtime.railTouchedAfterHit) {
@@ -405,19 +388,18 @@ export function resolvePoolShotOutcome(
       }
       resolvedBalls = respotBallOnFootSpot(resolvedBalls, 8);
     } else {
-      const wrongPocket =
-        Boolean(calledPocketId) && eightPocketedEntry.pocketId !== calledPocketId;
+      const wrongPocket = Boolean(calledPocketId) && eightPocketedEntry.pocketId !== calledPocketId;
       const missingCall = !calledPocketId;
       if (!wasOnEight || foul !== null || wrongPocket || missingCall) {
         const reasonTxt = !wasOnEight
           ? `${shooter.name} metió la bola 8 antes de tiempo`
           : cueScratched
-          ? `${shooter.name} hizo scratch con la bola 8`
-          : missingCall
-          ? `${shooter.name} metió la bola 8 sin cantar tronera`
-          : wrongPocket
-          ? `${shooter.name} metió la bola 8 en tronera distinta`
-          : `${shooter.name} cometió falta al meter la bola 8`;
+            ? `${shooter.name} hizo scratch con la bola 8`
+            : missingCall
+              ? `${shooter.name} metió la bola 8 sin cantar tronera`
+              : wrongPocket
+                ? `${shooter.name} metió la bola 8 en tronera distinta`
+                : `${shooter.name} cometió falta al meter la bola 8`;
         const next: Pool8BallState = {
           ...state,
           status: 'finished',
@@ -434,7 +416,6 @@ export function resolvePoolShotOutcome(
         next.checksum = computePoolChecksum(next);
         return { nextState: next, foul, assignedGroup: null, turnContinued: false };
       }
-
       const next: Pool8BallState = {
         ...state,
         status: 'finished',
@@ -455,10 +436,24 @@ export function resolvePoolShotOutcome(
   }
 
   if (cueScratched) {
-    const safeSpot = findNearestValidCueBallSpot(resolvedBalls, POOL_HEAD_STRING_X, POOL_FOOT_SPOT_Y, false);
+    const safeSpot = findNearestValidCueBallSpot(
+      resolvedBalls,
+      POOL_HEAD_STRING_X,
+      POOL_FOOT_SPOT_Y,
+      false
+    );
     resolvedBalls = resolvedBalls.map((b) =>
       b.id === 0
-        ? { ...b, x: safeSpot.x, y: safeSpot.y, vx: 0, vy: 0, pocketed: false, pocketId: null, offTable: false }
+        ? {
+            ...b,
+            x: safeSpot.x,
+            y: safeSpot.y,
+            vx: 0,
+            vy: 0,
+            pocketed: false,
+            pocketId: null,
+            offTable: false,
+          }
         : b
     );
   }
@@ -467,7 +462,6 @@ export function resolvePoolShotOutcome(
   const pocketedObjectIds = pocketedIds.filter((id) => id !== 0 && id !== 8);
   const activeShooterSeat = nextPlayers[shooterSeat]!;
   const activeOppSeat = nextPlayers[oppSeat]!;
-
   if (!foul && !state.isBreakShot && activeShooterSeat.group === null && pocketedObjectIds.length > 0) {
     const firstLegalObj = pocketedObjectIds[0];
     const g = getBallGroup(firstLegalObj);
@@ -492,15 +486,14 @@ export function resolvePoolShotOutcome(
   }
 
   const nextTurnSeat: 0 | 1 = !foul && legalOwnPocketed ? shooterSeat : oppSeat;
-  const nextPhase: PoolTurnPhase = foul ? 'BALL_IN_HAND' : 'AIMING';
-  const foulLabelMap: Record<PoolFoulType, string> = {
+  const nextPhase: Pool8BallState['phase'] = foul ? 'BALL_IN_HAND' : 'AIMING';
+  const foulLabelMap: Record<PoolFoulReason, string> = {
     SCRATCH: 'Falta: Bola blanca embocada (Scratch)',
     NO_HIT: 'Falta: No se golpeó ninguna bola',
     WRONG_FIRST_HIT: 'Falta: Se golpeó primero una bola contraria',
     NO_RAIL: 'Falta: Ninguna bola tocó banda tras el impacto',
     BALL_OFF_TABLE: 'Falta: Bola fuera de la mesa',
   };
-
   const nextActivePlayer = nextPlayers[nextTurnSeat]!;
   let statusMessage = '';
   if (foul) {
@@ -553,7 +546,6 @@ export function resolvePoolShotOutcome(
   if (nextState.lastShot) {
     nextState.lastShot.checksum = nextState.checksum;
   }
-
   return {
     nextState,
     foul,
@@ -565,15 +557,15 @@ export function resolvePoolShotOutcome(
 export function applyPoolShot(
   state: Pool8BallState,
   userId: string,
-  shot: PoolShotInput,
+  shot: PoolShotCommand,
   now = Date.now()
 ):
   | {
       ok: true;
       state: Pool8BallState;
-      foul: PoolFoulType | null;
+      foul: PoolFoulReason | null;
       assignedGroup: PoolBallGroup | null;
-      events: PoolPhysicsEvent[];
+      events: PoolSimEvent[];
     }
   | { ok: false; error: string } {
   if (state.status !== 'playing' || state.phase === 'GAME_OVER') {
@@ -589,7 +581,6 @@ export function applyPoolShot(
   if (shot.power < POOL_MIN_SHOT_POWER) {
     return { ok: false, error: 'Potencia insuficiente (tiro cancelado)' };
   }
-
   let workingState = state;
   if (
     typeof shot.cueX === 'number' &&
@@ -606,7 +597,6 @@ export function applyPoolShot(
       };
     }
   }
-
   const effectiveCall = shot.calledPocketId ?? workingState.calledPocketId;
   const sim = simulatePoolShot(workingState.balls, shot);
   const resolved = resolvePoolShotOutcome(workingState, sim.runtime, effectiveCall, shot, now);
@@ -622,7 +612,7 @@ export function applyPoolShot(
 export function forfeitPoolMatch(
   state: Pool8BallState,
   losingUserId: string,
-  reason: 'forfeit' | 'timeout_forfeit' | 'disconnect_forfeit' = 'forfeit',
+  reason = 'forfeit',
   now = Date.now()
 ): Pool8BallState | null {
   if (state.status === 'finished') return null;
@@ -635,9 +625,8 @@ export function forfeitPoolMatch(
     reason === 'timeout_forfeit'
       ? `${loser.name} agotó su tiempo`
       : reason === 'disconnect_forfeit'
-      ? `${loser.name} se desconectó`
-      : `${loser.name} se retiró`;
-
+        ? `${loser.name} se desconectó`
+        : `${loser.name} se retiró`;
   const next: Pool8BallState = {
     ...state,
     status: 'finished',
@@ -652,4 +641,91 @@ export function forfeitPoolMatch(
   return next;
 }
 
-export { getLegalTargetBallIds, choosePoolAiShot } from './poolAiEngine.ts';
+export function choosePoolAiShot(
+  state: Pool8BallState,
+  difficulty: PoolAiDifficulty = state.difficulty || 'medium'
+): PoolShotCommand & { cueX: number; cueY: number } {
+  const cue = state.balls.find((b) => b.id === 0);
+  const activeSeat = state.players[state.turnSeat];
+  let cueX = cue?.x ?? POOL_HEAD_STRING_X;
+  let cueY = cue?.y ?? POOL_FOOT_SPOT_Y;
+
+  if (state.phase === 'BALL_IN_HAND') {
+    const safe = findNearestValidCueBallSpot(
+      state.balls,
+      POOL_HEAD_STRING_X,
+      POOL_FOOT_SPOT_Y,
+      false
+    );
+    cueX = safe.x;
+    cueY = safe.y;
+  }
+
+  if (state.isBreakShot) {
+    return {
+      angle: (Math.random() - 0.5) * 0.04,
+      power: 0.92,
+      spinX: 0,
+      spinY: 0.25,
+      cueX,
+      cueY,
+      calledPocketId: null,
+    };
+  }
+
+  const onEight = isOnEightBall(state.balls, activeSeat?.group ?? null);
+  const targets = state.balls.filter((b) => {
+    if (b.id === 0 || b.pocketed) return false;
+    if (onEight) return b.id === 8;
+    if (!activeSeat?.group) return b.id !== 8;
+    return getBallGroup(b.id) === activeSeat.group;
+  });
+
+  let bestScore = -Infinity;
+  let bestAngle = 0;
+  let bestPower = 0.6;
+  let bestPocketId: PoolPocketId | null = POOL_POCKETS[0].id;
+
+  for (const target of targets) {
+    for (const pocket of POOL_POCKETS) {
+      const pDx = pocket.x - target.x;
+      const pDy = pocket.y - target.y;
+      const pDist = Math.hypot(pDx, pDy) || 1;
+      const ghostX = target.x - (pDx / pDist) * (POOL_BALL_R * 2);
+      const ghostY = target.y - (pDy / pDist) * (POOL_BALL_R * 2);
+      const cDx = ghostX - cueX;
+      const cDy = ghostY - cueY;
+      const cDist = Math.hypot(cDx, cDy) || 1;
+
+      const align = (cDx / cDist) * (pDx / pDist) + (cDy / cDist) * (pDy / pDist);
+      if (align < 0.2) continue;
+      const score = align * 420 - pDist * 0.45 - cDist * 0.35;
+      if (score > bestScore) {
+        bestScore = score;
+        bestAngle = Math.atan2(cDy, cDx);
+        bestPower = Math.max(0.32, Math.min(0.88, (cDist + pDist) / 920));
+        bestPocketId = pocket.id;
+      }
+    }
+  }
+
+  if (bestScore === -Infinity && targets.length > 0) {
+    const fallback = targets[0];
+    bestAngle = Math.atan2(fallback.y - cueY, fallback.x - cueX);
+    bestPower = 0.58;
+  }
+
+  const jitter =
+    difficulty === 'hard' ? 0.008 : difficulty === 'medium' ? 0.025 : 0.055;
+  bestAngle += (Math.random() - 0.5) * jitter;
+
+  return {
+    angle: bestAngle,
+    power: bestPower,
+    spinX: 0,
+    spinY: 0,
+    cueX,
+    cueY,
+    calledPocketId: onEight ? bestPocketId : null,
+  };
+}

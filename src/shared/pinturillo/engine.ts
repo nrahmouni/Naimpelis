@@ -1,7 +1,4 @@
 import {
-  formatMaskedWord,
-  normalizePinturilloGuess,
-  pickRandomWordChoices,
   PINTURILLO_BOT_FILLER_GUESSES,
   PINTURILLO_BOT_PROFILES,
   PINTURILLO_CHOOSE_MS,
@@ -9,18 +6,28 @@ import {
   PINTURILLO_ROUND_END_MS,
   PINTURILLO_ROUND_MS,
   PINTURILLO_WORDS,
+  formatMaskedWord,
+  normalizePinturilloGuess,
+  pickRandomWordChoices,
   pinturilloLevenshtein,
   type PinturilloGameState,
   type PinturilloGuessEntry,
-  type PinturilloPlayer,
+  type PinturilloPlayerSeat,
   type PinturilloStroke,
-} from './typesAndWords.ts';
+} from './typesAndWords';
+
+export interface PinturilloHumanIdentity {
+  id: string;
+  name: string;
+  avatar?: string;
+  color?: string;
+}
 
 export function buildPinturilloSeats(
-  humans: Array<{ id: string; name: string; avatar?: string; color?: string }>,
-  preserved?: PinturilloPlayer[]
-): PinturilloPlayer[] {
-  const cleanHumans: Array<{ id: string; name: string; avatar?: string; color?: string }> = [];
+  humans: PinturilloHumanIdentity[],
+  preserved?: PinturilloPlayerSeat[]
+): PinturilloPlayerSeat[] {
+  const cleanHumans: PinturilloHumanIdentity[] = [];
   const seen = new Set<string>();
   for (const h of humans) {
     if (!h?.id || seen.has(h.id)) continue;
@@ -30,7 +37,7 @@ export function buildPinturilloSeats(
   }
 
   const targetCount = Math.max(4, Math.min(PINTURILLO_MAX_PLAYERS, cleanHumans.length));
-  const seats: PinturilloPlayer[] = [];
+  const seats: PinturilloPlayerSeat[] = [];
   for (let i = 0; i < targetCount; i += 1) {
     const h = cleanHumans[i];
     const prev = Array.isArray(preserved)
@@ -69,8 +76,8 @@ export function buildPinturilloSeats(
 }
 
 export function createInitialPinturilloState(
-  humans: Array<{ id: string; name: string; avatar?: string; color?: string }>,
-  preservedOrOpts?: PinturilloPlayer[] | { waitForHost?: boolean },
+  humans: PinturilloHumanIdentity[],
+  preservedOrOpts?: PinturilloPlayerSeat[] | { waitForHost?: boolean },
   opts?: { waitForHost?: boolean }
 ): PinturilloGameState {
   const preserved = Array.isArray(preservedOrOpts) ? preservedOrOpts : undefined;
@@ -115,7 +122,7 @@ export function createInitialPinturilloState(
 
 export function joinPinturilloPlayer(
   state: PinturilloGameState,
-  user: { id: string; name: string; avatar?: string; color?: string }
+  user: PinturilloHumanIdentity
 ): PinturilloGameState {
   if (state.players.some((p) => !p.isBot && p.userId === user.id)) {
     return state;
@@ -207,13 +214,11 @@ export function selectPinturilloWord(
   if (!drawer || (!drawer.isBot && drawer.userId !== actorUserId)) {
     return { ok: false, error: 'Solo quien dibuja elige la palabra.' };
   }
-
   const chosen =
     (wordId && state.wordChoices.find((w) => w.id === wordId)) ||
     state.wordChoices[0] ||
     PINTURILLO_WORDS[0];
   const now = Date.now();
-
   return {
     ok: true,
     state: {
@@ -244,7 +249,7 @@ export function selectPinturilloWord(
 export function addPinturilloStroke(
   state: PinturilloGameState,
   actorUserId: string,
-  stroke: PinturilloStroke
+  stroke: Partial<PinturilloStroke> & { points?: Array<{ x: number; y: number }> }
 ): { ok: true; state: PinturilloGameState } | { ok: false; error: string } {
   if (state.status !== 'drawing') {
     return { ok: false, error: 'La ronda de dibujo no está activa.' };
@@ -260,7 +265,6 @@ export function addPinturilloStroke(
   if (cleanPoints.length === 0) {
     return { ok: false, error: 'Trazo vacío.' };
   }
-
   const nextStroke: PinturilloStroke = {
     id: stroke.id || `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     color: stroke.color || '#18181B',
@@ -268,7 +272,6 @@ export function addPinturilloStroke(
     isEraser: Boolean(stroke.isEraser),
     points: cleanPoints,
   };
-
   return {
     ok: true,
     state: {
@@ -318,7 +321,10 @@ export function clearPinturilloCanvas(
   };
 }
 
-export function revealPinturilloHintIfDue(state: PinturilloGameState, now = Date.now()): PinturilloGameState {
+export function revealPinturilloHintIfDue(
+  state: PinturilloGameState,
+  now = Date.now()
+): PinturilloGameState {
   if (state.status !== 'drawing' || !state.secretWord) return state;
   const remainingMs = state.phaseDeadlineAt - now;
   const word = state.secretWord.es;
@@ -337,7 +343,6 @@ export function revealPinturilloHintIfDue(state: PinturilloGameState, now = Date
     const pick = candidates[Math.floor((candidates.length - 1) / 2)];
     nextHints.push(pick);
   }
-
   return {
     ...state,
     hintIndices: nextHints,
@@ -346,16 +351,17 @@ export function revealPinturilloHintIfDue(state: PinturilloGameState, now = Date
   };
 }
 
-export function endPinturilloRound(state: PinturilloGameState, now = Date.now()): PinturilloGameState {
+export function endPinturilloRound(
+  state: PinturilloGameState,
+  now = Date.now()
+): PinturilloGameState {
   if (state.status !== 'drawing' && state.status !== 'choosing') return state;
   const wordLabel = state.secretWord
     ? `${state.secretWord.es} (${state.secretWord.en})`
     : '—';
-
   const nextPlayers = state.players.map((pl, idx) =>
     idx !== state.drawerSeat && !pl.hasGuessedThisRound ? { ...pl, streak: 0 } : pl
   );
-
   return {
     ...state,
     status: 'round_end',
@@ -381,12 +387,14 @@ export function submitPinturilloGuess(
   state: PinturilloGameState,
   actorUserId: string,
   rawText: string
-): {
-  ok: true;
-  outcome: 'correct' | 'close' | 'guess';
-  roundCompleted: boolean;
-  state: PinturilloGameState;
-} | { ok: false; error: string } {
+):
+  | {
+      ok: true;
+      outcome: 'correct' | 'close' | 'guess';
+      roundCompleted: boolean;
+      state: PinturilloGameState;
+    }
+  | { ok: false; error: string } {
   if (state.status !== 'drawing' || !state.secretWord) {
     return { ok: false, error: 'Ahora no se puede adivinar.' };
   }
@@ -397,7 +405,6 @@ export function submitPinturilloGuess(
   if (player.hasGuessedThisRound) {
     return { ok: false, error: 'Ya adivinaste esta ronda.' };
   }
-
   const trimmed = rawText.trim().slice(0, 60);
   if (!trimmed) return { ok: false, error: 'Escribe una palabra.' };
 
@@ -405,8 +412,8 @@ export function submitPinturilloGuess(
   const normEs = normalizePinturilloGuess(state.secretWord.es);
   const normEn = normalizePinturilloGuess(state.secretWord.en);
   const now = Date.now();
-
   const isExact = normGuess === normEs || normGuess === normEn;
+
   if (isExact) {
     const remainingRatio = Math.max(
       0,
@@ -466,7 +473,6 @@ export function submitPinturilloGuess(
         state: endPinturilloRound(nextState, now),
       };
     }
-
     return {
       ok: true,
       outcome: 'correct',
@@ -519,7 +525,6 @@ export function advancePinturilloRound(state: PinturilloGameState): PinturilloGa
       updatedAt: now,
     };
   }
-
   const nextRound = state.round + 1;
   const nextDrawerSeat = (state.drawerSeat + 1) % state.players.length;
   const usedIds = state.secretWord ? [state.secretWord.id] : [];
@@ -556,31 +561,28 @@ export function advancePinturilloRound(state: PinturilloGameState): PinturilloGa
   };
 }
 
-export function pickBotPinturilloGuess(state: PinturilloGameState): {
-  botUserId: string;
-  guessText: string;
-} | null {
+export function pickBotPinturilloGuess(
+  state: PinturilloGameState
+): { botUserId: string; guessText: string } | null {
   if (state.status !== 'drawing' || !state.secretWord) return null;
   const eligibleBots = state.players.filter(
     (pl, idx) => pl.isBot && idx !== state.drawerSeat && !pl.hasGuessedThisRound
   );
   if (eligibleBots.length === 0) return null;
   const bot = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
-
   const remainingMs = Math.max(0, state.phaseDeadlineAt - Date.now());
   const elapsedFraction = 1 - remainingMs / PINTURILLO_ROUND_MS;
   const solveChance = state.strokes.length >= 2 ? 0.14 + elapsedFraction * 0.45 : 0.05;
   if (Math.random() < solveChance) {
     return { botUserId: bot.userId, guessText: state.secretWord.es };
   }
-  const wrong = PINTURILLO_BOT_FILLER_GUESSES[Math.floor(Math.random() * PINTURILLO_BOT_FILLER_GUESSES.length)];
+  const wrong =
+    PINTURILLO_BOT_FILLER_GUESSES[
+      Math.floor(Math.random() * PINTURILLO_BOT_FILLER_GUESSES.length)
+    ];
   return { botUserId: bot.userId, guessText: wrong };
 }
 
-/**
- * Redacts the secret word from non-drawer guessers over the wire during active rounds
- * while keeping the masked word and strokes intact.
- */
 export function redactPinturilloForUser(
   state: PinturilloGameState | null,
   viewerUserId: string

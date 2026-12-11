@@ -347,6 +347,22 @@ export async function deleteCineStudioProjectFromPostgres(projectId: string): Pr
   );
 }
 
+function finiteReal(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function finiteInt(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+
+function finiteNullableReal(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 export async function insertServerMetricsSample(
   point: PersistedServerMetricsPoint
 ): Promise<boolean> {
@@ -363,28 +379,28 @@ export async function insertServerMetricsSample(
       $18, $19, $20, $21, $22
     ) ON CONFLICT (ts) DO NOTHING`,
     [
-      point.ts,
-      point.cpuPercent,
-      point.systemCpuPercent,
-      point.load1m,
-      point.load5m,
-      point.load15m,
-      point.rssMb,
-      point.heapUsedMb,
-      point.heapTotalMb,
-      point.systemUsedMb,
-      point.systemTotalMb,
-      point.systemUsedPct,
-      point.eventLoopP95Ms,
-      point.httpAvgMs,
-      point.pgLatencyMs,
-      point.pgPoolActive,
-      point.pgPoolIdle,
-      point.ollamaHealthy,
-      point.ollamaLatencyMs,
-      point.activeStreams,
-      point.cineRendering,
-      point.quarantinesActive,
+      finiteInt(point.ts, Date.now()),
+      finiteReal(point.cpuPercent),
+      finiteReal(point.systemCpuPercent),
+      finiteReal(point.load1m),
+      finiteReal(point.load5m),
+      finiteReal(point.load15m),
+      finiteReal(point.rssMb),
+      finiteReal(point.heapUsedMb),
+      finiteReal(point.heapTotalMb),
+      finiteReal(point.systemUsedMb),
+      finiteReal(point.systemTotalMb),
+      finiteReal(point.systemUsedPct),
+      finiteReal(point.eventLoopP95Ms),
+      finiteReal(point.httpAvgMs),
+      finiteNullableReal(point.pgLatencyMs),
+      Math.max(0, finiteInt(point.pgPoolActive)),
+      Math.max(0, finiteInt(point.pgPoolIdle)),
+      Boolean(point.ollamaHealthy),
+      finiteNullableReal(point.ollamaLatencyMs),
+      Math.max(0, finiteInt(point.activeStreams)),
+      Math.max(0, finiteInt(point.cineRendering)),
+      Math.max(0, finiteInt(point.quarantinesActive)),
     ],
     'server_metrics_insert'
   );

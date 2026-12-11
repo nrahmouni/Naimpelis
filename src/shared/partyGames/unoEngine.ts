@@ -1,19 +1,20 @@
 import {
-  buildFourSeats,
   PARTY_COLORS,
   PARTY_TURN_DECISION_MS,
-  preserveSeatsForRematch,
   type PartyColor,
+  type PartyHumanIdentity,
   type PartySeatPlayer,
   type UnoCard,
   type UnoCardColor,
   type UnoCardValue,
   type UnoGameState,
-} from './typesAndSeats.ts';
+  buildFourSeats,
+  preserveSeatsForRematch,
+} from './typesAndSeats';
 
 export const UNO_TARGET_SCORE = 500;
 
-export function buildUnoDeck(): UnoCard[] {
+function buildUnoDeck(): UnoCard[] {
   const cards: UnoCard[] = [];
   let seq = 1;
   const push = (color: UnoCardColor, value: UnoCardValue) => {
@@ -21,7 +22,20 @@ export function buildUnoDeck(): UnoCard[] {
   };
   for (const c of PARTY_COLORS) {
     push(c, '0');
-    const vals: UnoCardValue[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', 'draw2'];
+    const vals: UnoCardValue[] = [
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+      '8',
+      '9',
+      'skip',
+      'reverse',
+      'draw2',
+    ];
     for (const v of vals) {
       push(c, v);
       push(c, v);
@@ -38,13 +52,13 @@ export function buildUnoDeck(): UnoCard[] {
   return cards;
 }
 
-function getUnoCardPoints(card: UnoCard): number {
+export function getUnoCardPoints(card: UnoCard): number {
   if (card.value === 'wild' || card.value === 'wild4') return 50;
   if (card.value === 'skip' || card.value === 'reverse' || card.value === 'draw2') return 20;
   return Number.parseInt(card.value, 10) || 0;
 }
 
-export function calculateUnoRoundScore(hands: Record<number, UnoCard[]>, winnerSeat: number): number {
+function calculateUnoRoundScore(hands: Record<number, UnoCard[]>, winnerSeat: number): number {
   let total = 0;
   for (const [seatStr, hand] of Object.entries(hands)) {
     if (Number(seatStr) === winnerSeat) continue;
@@ -54,8 +68,12 @@ export function calculateUnoRoundScore(hands: Record<number, UnoCard[]>, winnerS
 }
 
 export function createInitialUnoState(
-  humans: Array<{ id: string; name: string; avatar?: string }>,
-  opts?: { waitForHost?: boolean; existingScores?: number[]; preservedSeats?: PartySeatPlayer[] }
+  humans: PartyHumanIdentity[],
+  opts?: {
+    preservedSeats?: PartySeatPlayer[];
+    existingScores?: Record<number, number>;
+    waitForHost?: boolean;
+  }
 ): UnoGameState {
   const basePlayers = opts?.preservedSeats
     ? preserveSeatsForRematch(opts.preservedSeats, humans)
@@ -70,18 +88,19 @@ export function createInitialUnoState(
   const hands: Record<number, UnoCard[]> = { 0: [], 1: [], 2: [], 3: [] };
   for (let r = 0; r < 7; r += 1) {
     for (let s = 0; s < 4; s += 1) {
-      hands[s].push(deck.pop()!);
+      const card = deck.pop();
+      if (card) hands[s].push(card);
     }
   }
 
-  let topCard = deck.pop()!;
+  let topCard = deck.pop() ?? { id: 'u-fallback', color: 'red' as UnoCardColor, value: '0' as UnoCardValue };
   while (topCard.value === 'wild4') {
     deck.unshift(topCard);
     for (let i = deck.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
       [deck[i], deck[j]] = [deck[j], deck[i]];
     }
-    topCard = deck.pop()!;
+    topCard = deck.pop() ?? topCard;
   }
 
   let initialDirection: 1 | -1 = 1;
@@ -96,15 +115,13 @@ export function createInitialUnoState(
     initialTurnSeat = 1;
     setupLogs.push(`Carta inicial Salto: ${players[0].name} pierde primer turno.`);
   } else if (topCard.value === 'draw2') {
-    const drawn = [deck.pop()!, deck.pop()!].filter(Boolean);
+    const drawn = [deck.pop(), deck.pop()].filter((c): c is UnoCard => Boolean(c));
     hands[1].push(...drawn);
     initialTurnSeat = 2;
     setupLogs.push(`Carta inicial +2: ${players[1].name} roba 2 cartas y pierde turno.`);
   }
 
-  const initialColor: PartyColor =
-    topCard.color === 'wild' ? 'red' : topCard.color;
-
+  const initialColor: PartyColor = topCard.color === 'wild' ? 'red' : topCard.color;
   return {
     id: `uno-${now}`,
     gameType: 'uno',
@@ -155,16 +172,17 @@ function drawFromDeck(
   const drawn: UnoCard[] = [];
   for (let i = 0; i < count; i += 1) {
     if (nextDeck.length === 0 && nextDiscard.length > 1) {
-      const top = nextDiscard.pop()!;
+      const top = nextDiscard.pop();
       for (let k = nextDiscard.length - 1; k > 0; k -= 1) {
         const j = Math.floor(Math.random() * (k + 1));
         [nextDiscard[k], nextDiscard[j]] = [nextDiscard[j], nextDiscard[k]];
       }
       nextDeck.push(...nextDiscard);
-      nextDiscard = [top];
+      nextDiscard = top ? [top] : [];
     }
     if (nextDeck.length > 0) {
-      drawn.push(nextDeck.pop()!);
+      const card = nextDeck.pop();
+      if (card) drawn.push(card);
     }
   }
   return { drawn, deck: nextDeck, discardPile: nextDiscard };
@@ -175,27 +193,34 @@ export function playUnoCard(
   actorUserId: string,
   cardId: string,
   chosenColor?: PartyColor
-): { ok: true; state: UnoGameState; finishedNow: boolean } | { ok: false; error: string } {
+):
+  | { ok: true; finishedNow: boolean; state: UnoGameState }
+  | { ok: false; error: string } {
   if (state.status !== 'playing') {
     return {
       ok: false,
-      error: state.status === 'waiting' ? 'Esperando a que el anfitrión inicie la partida.' : 'Partida finalizada.',
+      error:
+        state.status === 'waiting'
+          ? 'Esperando a que el anfitrión inicie la partida.'
+          : 'Partida finalizada.',
     };
   }
   if (state.pendingWild4Challenge) {
     return { ok: false, error: 'Primero hay que aceptar o desafiar el +4 activo.' };
   }
   const seat = state.players[state.turnSeat];
-  if (!seat.isBot && seat.userId !== actorUserId) {
+  if (!seat || (!seat.isBot && seat.userId !== actorUserId)) {
     return { ok: false, error: 'No es tu turno.' };
   }
-
   const hand = state.hands[state.turnSeat] || [];
   const cardIdx = hand.findIndex((c) => c.id === cardId);
   if (cardIdx === -1) return { ok: false, error: 'Carta no encontrada.' };
   const card = hand[cardIdx];
   if (!isUnoCardPlayable(state, card)) {
-    return { ok: false, error: 'Esa carta no coincide con el color, número o símbolo activo.' };
+    return {
+      ok: false,
+      error: 'Esa carta no coincide con el color, número o símbolo activo.',
+    };
   }
 
   const nextHand = hand.filter((c) => c.id !== cardId);
@@ -203,8 +228,7 @@ export function playUnoCard(
   let nextDeck = state.deck;
   let nextDiscard = [...state.discardPile, card];
   const prevColor = state.activeColor;
-  const nextColor: PartyColor =
-    card.color === 'wild' ? chosenColor || 'red' : card.color;
+  const nextColor: PartyColor = card.color === 'wild' ? chosenColor || 'red' : card.color;
 
   if (nextHand.length === 0) {
     const pts = calculateUnoRoundScore(nextHands, state.turnSeat);
@@ -239,14 +263,15 @@ export function playUnoCard(
 
   const now = Date.now();
   const nextUnoCalled = state.unoCalledSeats.includes(state.turnSeat);
-  const nextVulnerable =
-    nextHand.length === 1 && !nextUnoCalled ? state.turnSeat : null;
+  const nextVulnerable = nextHand.length === 1 && !nextUnoCalled ? state.turnSeat : null;
   const logs = [...state.log.slice(-13)];
 
   if (card.value === 'wild4') {
     const wasIllegal = nextHand.some((c) => c.color === prevColor);
-    const victimSeat = ((state.turnSeat + state.direction) % 4 + 4) % 4;
-    logs.push(`${seat.name} lanzó +4 (${nextColor.toUpperCase()}) · ${state.players[victimSeat].name} decide si acepta o desafía.`);
+    const victimSeat = (((state.turnSeat + state.direction) % 4) + 4) % 4;
+    logs.push(
+      `${seat.name} lanzó +4 (${nextColor.toUpperCase()}) · ${state.players[victimSeat].name} decide si acepta o desafía.`
+    );
     return {
       ok: true,
       finishedNow: false,
@@ -264,7 +289,10 @@ export function playUnoCard(
         },
         drawnPlayableCardId: null,
         vulnerableUnoSeat: nextVulnerable,
-        unoCalledSeats: nextHand.length === 1 ? state.unoCalledSeats : state.unoCalledSeats.filter((s) => s !== state.turnSeat),
+        unoCalledSeats:
+          nextHand.length === 1
+            ? state.unoCalledSeats
+            : state.unoCalledSeats.filter((s) => s !== state.turnSeat),
         log: logs,
         turnDeadlineAt: now + PARTY_TURN_DECISION_MS,
         updatedAt: now,
@@ -272,18 +300,17 @@ export function playUnoCard(
     };
   }
 
-  let nextDir = state.direction;
+  let nextDir: 1 | -1 = state.direction;
   let stepCount = 1;
-
   if (card.value === 'reverse') {
     nextDir = (state.direction * -1) as 1 | -1;
     logs.push(`${seat.name} jugó Cambio de Sentido (${nextColor}).`);
   } else if (card.value === 'skip') {
     stepCount = 2;
-    const skippedSeat = ((state.turnSeat + nextDir) % 4 + 4) % 4;
+    const skippedSeat = (((state.turnSeat + nextDir) % 4) + 4) % 4;
     logs.push(`${seat.name} saltó a ${state.players[skippedSeat].name}.`);
   } else if (card.value === 'draw2') {
-    const victimSeat = ((state.turnSeat + nextDir) % 4 + 4) % 4;
+    const victimSeat = (((state.turnSeat + nextDir) % 4) + 4) % 4;
     const drawRes = drawFromDeck(nextDeck, nextDiscard, 2);
     nextDeck = drawRes.deck;
     nextDiscard = drawRes.discardPile;
@@ -297,7 +324,7 @@ export function playUnoCard(
     logs.push(`${seat.name} jugó ${card.value.toUpperCase()} (${nextColor}).`);
   }
 
-  const nextSeat = ((state.turnSeat + nextDir * stepCount) % 4 + 4) % 4;
+  const nextSeat = (((state.turnSeat + nextDir * stepCount) % 4) + 4) % 4;
   return {
     ok: true,
     finishedNow: false,
@@ -313,7 +340,10 @@ export function playUnoCard(
       pendingWild4Challenge: null,
       drawnPlayableCardId: null,
       vulnerableUnoSeat: nextVulnerable,
-      unoCalledSeats: nextHand.length === 1 ? state.unoCalledSeats : state.unoCalledSeats.filter((s) => s !== state.turnSeat),
+      unoCalledSeats:
+        nextHand.length === 1
+          ? state.unoCalledSeats
+          : state.unoCalledSeats.filter((s) => s !== state.turnSeat),
       log: logs,
       turnDeadlineAt: now + PARTY_TURN_DECISION_MS,
       updatedAt: now,
@@ -331,14 +361,14 @@ export function resolveUnoWild4Challenge(
   }
   const { offenderSeat, victimSeat, wasIllegal } = state.pendingWild4Challenge;
   const victim = state.players[victimSeat];
-  if (!victim.isBot && victim.userId !== actorUserId) {
+  if (!victim || (!victim.isBot && victim.userId !== actorUserId)) {
     return { ok: false, error: 'Solo el jugador afectado puede responder al +4.' };
   }
 
   const now = Date.now();
   let nextDeck = state.deck;
   let nextDiscard = state.discardPile;
-  const nextHands = { ...state.hands };
+  const nextHands: Record<number, UnoCard[]> = { ...state.hands };
   let nextTurnSeat = victimSeat;
   const logs = [...state.log.slice(-13)];
 
@@ -347,7 +377,7 @@ export function resolveUnoWild4Challenge(
     nextDeck = drawRes.deck;
     nextDiscard = drawRes.discardPile;
     nextHands[victimSeat] = [...(nextHands[victimSeat] || []), ...drawRes.drawn];
-    nextTurnSeat = ((victimSeat + state.direction) % 4 + 4) % 4;
+    nextTurnSeat = (((victimSeat + state.direction) % 4) + 4) % 4;
     logs.push(`${victim.name} aceptó el +4, robó 4 cartas y perdió turno.`);
   } else if (wasIllegal) {
     const drawRes = drawFromDeck(nextDeck, nextDiscard, 4);
@@ -363,7 +393,7 @@ export function resolveUnoWild4Challenge(
     nextDeck = drawRes.deck;
     nextDiscard = drawRes.discardPile;
     nextHands[victimSeat] = [...(nextHands[victimSeat] || []), ...drawRes.drawn];
-    nextTurnSeat = ((victimSeat + state.direction) % 4 + 4) % 4;
+    nextTurnSeat = (((victimSeat + state.direction) % 4) + 4) % 4;
     logs.push(`❌ Desafío fallido · ${victim.name} roba 6 cartas (4+2) y pierde turno.`);
   }
 
@@ -391,21 +421,23 @@ export function drawUnoCardsAndAdvance(
   if (state.status !== 'playing') {
     return {
       ok: false,
-      error: state.status === 'waiting' ? 'Esperando a que el anfitrión inicie la partida.' : 'Partida finalizada.',
+      error:
+        state.status === 'waiting'
+          ? 'Esperando a que el anfitrión inicie la partida.'
+          : 'Partida finalizada.',
     };
   }
   if (state.pendingWild4Challenge) {
     return resolveUnoWild4Challenge(state, actorUserId, 'accept');
   }
   const seat = state.players[state.turnSeat];
-  if (!seat.isBot && seat.userId !== actorUserId) {
+  if (!seat || (!seat.isBot && seat.userId !== actorUserId)) {
     return { ok: false, error: 'No es tu turno.' };
   }
 
   const now = Date.now();
-
   if (state.drawnPlayableCardId) {
-    const nextSeat = ((state.turnSeat + state.direction) % 4 + 4) % 4;
+    const nextSeat = (((state.turnSeat + state.direction) % 4) + 4) % 4;
     return {
       ok: true,
       state: {
@@ -422,7 +454,7 @@ export function drawUnoCardsAndAdvance(
 
   const { drawn, deck, discardPile } = drawFromDeck(state.deck, state.discardPile, 1);
   const drawnCard = drawn[0];
-  const nextHands = {
+  const nextHands: Record<number, UnoCard[]> = {
     ...state.hands,
     [state.turnSeat]: [...(state.hands[state.turnSeat] || []), ...drawn],
   };
@@ -445,7 +477,7 @@ export function drawUnoCardsAndAdvance(
     };
   }
 
-  const nextSeat = ((state.turnSeat + state.direction) % 4 + 4) % 4;
+  const nextSeat = (((state.turnSeat + state.direction) % 4) + 4) % 4;
   return {
     ok: true,
     state: {
@@ -473,7 +505,9 @@ export function callUnoAction(
   const seatIdx = state.players.findIndex((p) => !p.isBot && p.userId === actorUserId);
   if (seatIdx === -1) return { ok: false, error: 'No estás sentado en la mesa.' };
   const hand = state.hands[seatIdx] || [];
-  if (hand.length > 2) return { ok: false, error: 'Solo puedes cantar ¡UNO! con 1 o 2 cartas.' };
+  if (hand.length > 2) {
+    return { ok: false, error: 'Solo puedes cantar ¡UNO! con 1 o 2 cartas.' };
+  }
   const seat = state.players[seatIdx];
   return {
     ok: true,
@@ -502,7 +536,7 @@ export function catchUnoFailureAction(
   }
   const catcher = state.players.find((p) => p.userId === catcherUserId)?.name || 'Un jugador';
   const { drawn, deck, discardPile } = drawFromDeck(state.deck, state.discardPile, 2);
-  const nextHands = {
+  const nextHands: Record<number, UnoCard[]> = {
     ...state.hands,
     [targetSeat]: [...(state.hands[targetSeat] || []), ...drawn],
   };
@@ -523,11 +557,11 @@ export function catchUnoFailureAction(
   };
 }
 
-export function chooseBotUnoMove(state: UnoGameState): {
-  action: 'play_card' | 'draw_card' | 'pass_turn' | 'accept_wild4' | 'challenge_wild4';
-  cardId?: string;
-  chosenColor?: PartyColor;
-} {
+export function chooseBotUnoMove(
+  state: UnoGameState
+):
+  | { action: 'challenge_wild4' | 'accept_wild4' | 'pass_turn' | 'draw_card' }
+  | { action: 'play_card'; cardId: string; chosenColor: PartyColor } {
   if (state.pendingWild4Challenge) {
     return { action: Math.random() < 0.3 ? 'challenge_wild4' : 'accept_wild4' };
   }
@@ -539,7 +573,10 @@ export function chooseBotUnoMove(state: UnoGameState): {
       if (card.color === 'wild') {
         const counts: Record<PartyColor, number> = { red: 0, blue: 0, yellow: 0, green: 0 };
         for (const c of hand) if (c.color !== 'wild') counts[c.color] += 1;
-        chosenColor = PARTY_COLORS.reduce((best, col) => (counts[col] > counts[best] ? col : best), 'red' as PartyColor);
+        chosenColor = PARTY_COLORS.reduce<PartyColor>(
+          (best, col) => (counts[col] > counts[best] ? col : best),
+          'red'
+        );
       }
       return { action: 'play_card', cardId: card.id, chosenColor };
     }
@@ -551,6 +588,7 @@ export function chooseBotUnoMove(state: UnoGameState): {
   if (playable.length === 0) {
     return { action: 'draw_card' };
   }
+
   const hasMatchingColor = hand.some((c) => c.color === state.activeColor);
   const sorted = [...playable].sort((a, b) => {
     const score = (c: UnoCard) => {
@@ -568,7 +606,10 @@ export function chooseBotUnoMove(state: UnoGameState): {
     for (const c of hand) {
       if (c.color !== 'wild') counts[c.color] += 1;
     }
-    chosenColor = PARTY_COLORS.reduce((best, col) => (counts[col] > counts[best] ? col : best), 'red' as PartyColor);
+    chosenColor = PARTY_COLORS.reduce<PartyColor>(
+      (best, col) => (counts[col] > counts[best] ? col : best),
+      'red'
+    );
   }
   return { action: 'play_card', cardId: pick.id, chosenColor };
 }

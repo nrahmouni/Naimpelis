@@ -12,12 +12,13 @@ import {
 } from './xtreamSignalSelector.ts';
 import { inferProviderTrackLang } from './xtreamMetadataHelpers.ts';
 
-test('chooseLiveStreamProtocol defaults to m3u8-first except TS-first providers and honors learned fallback', () => {
+test('chooseLiveStreamProtocol defaults to m3u8-first and honors learned fallback', () => {
   assert.equal(chooseLiveStreamProtocol('shark-pro'), 'm3u8');
-  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'ts');
+  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'm3u8');
   assert.equal(chooseLiveStreamProtocol('vod-4k'), 'm3u8');
   assert.equal(chooseLiveStreamProtocol('crystal-pro'), 'm3u8');
   assert.equal(chooseLiveStreamProtocol('shark-pro', 'ts'), 'ts');
+  assert.equal(chooseLiveStreamProtocol('octopus-tv', 'ts'), 'ts');
   assert.equal(chooseLiveStreamProtocol('octopus-tv', 'm3u8'), 'm3u8');
 });
 

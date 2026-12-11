@@ -84,3 +84,34 @@ export const xtreamCatalogCache = pgTable('xtream_catalog_cache', {
   counts: jsonb('counts').$type<Record<string, number>>().notNull().default({}),
   payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
 });
+
+export interface StoredLiveChannelTrackRecord {
+  id: string;
+  label: string;
+  lang: string;
+  quality: string;
+  sourceUrl: string;
+  resolverType: string;
+  referer?: string;
+}
+
+export const liveChannelsRegistry = pgTable('live_channels_registry', {
+  id: text('id').primaryKey(),
+  dial: integer('dial').notNull().default(999),
+  name: text('name').notNull(),
+  shortMark: text('short_mark').notNull().default('TV'),
+  brandTone: text('brand_tone').notNull().default('#8B5CF6'),
+  network: text('network').notNull().default('RiffanTV'),
+  category: text('category').notNull().default('generalistas'),
+  quality: text('quality').notNull().default('1080p HD'),
+  description: text('description').notNull().default(''),
+  logoUrl: text('logo_url'),
+  countryCode: text('country_code'),
+  sourceHub: text('source_hub'),
+  tracks: jsonb('tracks').$type<StoredLiveChannelTrackRecord[]>().notNull().default([]),
+  enabled: boolean('enabled').notNull().default(true),
+  manualOverride: boolean('manual_override').notNull().default(false),
+  seedVersion: integer('seed_version').notNull().default(1),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+});

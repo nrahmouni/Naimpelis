@@ -1,9 +1,6 @@
 export type PartyColor = 'red' | 'blue' | 'yellow' | 'green';
 export type PartyGameType = 'parchis' | 'uno';
 
-export const PARTY_COLORS: PartyColor[] = ['red', 'blue', 'yellow', 'green'];
-export const PARTY_TURN_DECISION_MS = 15_000;
-
 export interface PartySeatPlayer {
   seatIndex: number;
   userId: string;
@@ -14,8 +11,14 @@ export interface PartySeatPlayer {
   score: number;
 }
 
+export interface PartyHumanIdentity {
+  id: string;
+  name: string;
+  avatar?: string;
+}
+
 export interface ParchisPiece {
-  id: number; // 0..3
+  id: number;
   color: PartyColor;
   progress: number;
 }
@@ -29,8 +32,8 @@ export interface ParchisGameState {
   dice: number | null;
   phase: 'roll' | 'move';
   consecutiveSixes: number;
-  lastMovedPieceId?: number | null;
-  bonusSteps: number; // +20 al comer, +10 al llegar a meta
+  lastMovedPieceId: number | null;
+  bonusSteps: number;
   pieces: Record<PartyColor, ParchisPiece[]>;
   winnerSeat: number | null;
   log: string[];
@@ -62,6 +65,13 @@ export interface UnoCard {
   value: UnoCardValue;
 }
 
+export interface UnoWild4Challenge {
+  offenderSeat: number;
+  victimSeat: number;
+  wasIllegal: boolean;
+  chosenColor: PartyColor;
+}
+
 export interface UnoGameState {
   id: string;
   gameType: 'uno';
@@ -74,15 +84,10 @@ export interface UnoGameState {
   turnSeat: number;
   direction: 1 | -1;
   pendingDraw: number;
-  pendingWild4Challenge?: {
-    offenderSeat: number;
-    victimSeat: number;
-    wasIllegal: boolean;
-    chosenColor: PartyColor;
-  } | null;
-  drawnPlayableCardId?: string | null;
-  vulnerableUnoSeat?: number | null;
-  roundPointsWon?: number;
+  pendingWild4Challenge: UnoWild4Challenge | null;
+  drawnPlayableCardId: string | null;
+  vulnerableUnoSeat: number | null;
+  roundPointsWon: number;
   winnerSeat: number | null;
   unoCalledSeats: number[];
   log: string[];
@@ -92,17 +97,18 @@ export interface UnoGameState {
 
 export type PartyGameState = ParchisGameState | UnoGameState;
 
-const BOT_PROFILES: Array<{ name: string; avatar: string }> = [
+export const PARTY_COLORS: PartyColor[] = ['red', 'blue', 'yellow', 'green'];
+export const PARTY_TURN_DECISION_MS = 15_000;
+
+export const BOT_PROFILES = [
   { name: 'Machupichu', avatar: '🦙' },
   { name: 'Pocasoltes', avatar: '🤪' },
   { name: 'Capgròs', avatar: '🗿' },
   { name: 'Tros d’Ase', avatar: '🫏' },
 ];
 
-export function buildFourSeats(
-  humanParticipants: Array<{ id: string; name: string; avatar?: string }>
-): PartySeatPlayer[] {
-  const uniqueHumans: Array<{ id: string; name: string; avatar?: string }> = [];
+export function buildFourSeats(humanParticipants: PartyHumanIdentity[]): PartySeatPlayer[] {
+  const uniqueHumans: PartyHumanIdentity[] = [];
   const seen = new Set<string>();
   for (const h of humanParticipants) {
     if (!h?.id || seen.has(h.id)) continue;
@@ -143,11 +149,11 @@ export function buildFourSeats(
 
 export function preserveSeatsForRematch(
   prevPlayers: PartySeatPlayer[],
-  humans: Array<{ id: string; name: string; avatar?: string }>
+  humans: PartyHumanIdentity[]
 ): PartySeatPlayer[] {
   const humanMap = new Map(humans.filter((h) => h?.id).map((h) => [h.id, h]));
   const alreadySeated = new Set<string>();
-  const seats: PartySeatPlayer[] = prevPlayers.map((pl, idx) => {
+  const seats = prevPlayers.map((pl, idx) => {
     const color = pl.color || PARTY_COLORS[idx % PARTY_COLORS.length];
     if (!pl.isBot && humanMap.has(pl.userId)) {
       const h = humanMap.get(pl.userId)!;
@@ -191,11 +197,11 @@ export function preserveSeatsForRematch(
   return seats;
 }
 
-export function claimPartyBotSeat(
-  state: PartyGameState,
-  human: { id: string; name: string; avatar?: string },
+export function claimPartyBotSeat<T extends PartyGameState>(
+  state: T,
+  human: PartyHumanIdentity,
   preferredSeatIndex?: number
-): { ok: true; state: PartyGameState; claimedSeat: number } | { ok: false; error: string } {
+): { ok: true; state: T; claimedSeat: number } | { ok: false; error: string } {
   const existingIdx = state.players.findIndex((p) => !p.isBot && p.userId === human.id);
   if (existingIdx !== -1) {
     if (
@@ -257,7 +263,6 @@ export function claimPartyBotSeat(
   } else {
     targetIdx = state.players.findIndex((p) => p.isBot);
   }
-
   if (targetIdx === -1) {
     return { ok: false, error: 'La mesa está completa (4/4 jugadores).' };
   }
@@ -273,7 +278,6 @@ export function claimPartyBotSeat(
         }
       : pl
   );
-
   return {
     ok: true,
     claimedSeat: targetIdx,
@@ -289,7 +293,7 @@ export function claimPartyBotSeat(
   };
 }
 
-export function startPartyMatch(state: PartyGameState): PartyGameState {
+export function startPartyMatch<T extends PartyGameState>(state: T): T {
   if (state.status === 'playing') return state;
   const now = Date.now();
   return {
@@ -301,15 +305,14 @@ export function startPartyMatch(state: PartyGameState): PartyGameState {
   };
 }
 
-export function vacatePartySeatToBot(
-  state: PartyGameState,
+export function vacatePartySeatToBot<T extends PartyGameState>(
+  state: T,
   userId: string
-): { state: PartyGameState; changed: boolean } {
+): { state: T; changed: boolean } {
   const idx = state.players.findIndex((p) => !p.isBot && p.userId === userId);
   if (idx === -1) {
     return { state, changed: false };
   }
-
   const prevSeat = state.players[idx];
   const bot = BOT_PROFILES[idx % BOT_PROFILES.length];
   const nextPlayers = state.players.map((pl, i) =>
@@ -323,16 +326,12 @@ export function vacatePartySeatToBot(
         }
       : pl
   );
-
   return {
     changed: true,
     state: {
       ...state,
       players: nextPlayers,
-      log: [
-        ...state.log.slice(-14),
-        `🤖 ${bot.name} tomó el relevo de ${prevSeat.name}.`,
-      ],
+      log: [...state.log.slice(-14), `🤖 ${bot.name} tomó el relevo de ${prevSeat.name}.`],
       updatedAt: Date.now(),
     },
   };

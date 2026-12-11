@@ -1,21 +1,81 @@
-import type {
-  CardRank,
-  CardSuit,
-  EvaluatedPokerHand,
-  PokerActionType,
-  PokerCard,
-  PokerGameState,
-} from './texasHoldem.ts';
+export type PokerSuit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
+export type PokerRank = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
 
-const SUITS: CardSuit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
-const SUIT_CODE: Record<CardSuit, string> = {
+export interface PokerCard {
+  id: string;
+  rank: PokerRank;
+  suit: PokerSuit;
+}
+
+export interface PokerHandEvaluation {
+  category: number;
+  categoryLabelEs: string;
+  categoryLabelEn: string;
+  scoreTuple: number[];
+  best5Ids: string[];
+}
+
+export interface PokerSeatState {
+  seatIndex: number;
+  userId: string;
+  name: string;
+  avatar: string;
+  color: string;
+  chips: number;
+  holeCards: PokerCard[];
+  currentBet: number;
+  totalCommitted: number;
+  folded: boolean;
+  allIn: boolean;
+  actedThisRound: boolean;
+  isBot?: boolean;
+  lastActionLabel?: string;
+  revealedHand?: PokerHandEvaluation | null;
+}
+
+export interface PokerWinnerSummary {
+  seatIndex: number;
+  userId: string;
+  name: string;
+  amount: number;
+  hand: PokerHandEvaluation | null;
+}
+
+export type PokerStreet = 'waiting' | 'preflop' | 'flop' | 'turn' | 'river' | 'showdown';
+
+export interface PokerGameState {
+  status: 'waiting' | 'playing' | 'finished';
+  street: PokerStreet;
+  handNumber: number;
+  smallBlind: number;
+  bigBlind: number;
+  dealerSeat: number;
+  sbSeat: number;
+  bbSeat: number;
+  turnSeat: number;
+  pot: number;
+  currentBet: number;
+  minRaiseIncrement: number;
+  communityCards: PokerCard[];
+  deck: PokerCard[];
+  seats: Array<PokerSeatState | null>;
+  winners: PokerWinnerSummary[];
+  statusMessage: string;
+  updatedAt: number;
+}
+
+export type PokerActionKind = 'fold' | 'check' | 'call' | 'raise' | 'all_in';
+
+export const SUITS: PokerSuit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
+
+const SUIT_CODE: Record<PokerSuit, string> = {
   spades: 'S',
   hearts: 'H',
   diamonds: 'D',
   clubs: 'C',
 };
 
-const RANK_LABELS: Record<number, string> = {
+const RANK_LABELS: Record<PokerRank, string> = {
   2: '2',
   3: '3',
   4: '4',
@@ -31,15 +91,15 @@ const RANK_LABELS: Record<number, string> = {
   14: 'A',
 };
 
-export function formatPokerRank(rank: number): string {
-  return RANK_LABELS[rank] || String(rank);
+export function formatPokerRank(rank: PokerRank | number): string {
+  return RANK_LABELS[rank as PokerRank] || String(rank);
 }
 
 export function createShuffledDeck(): PokerCard[] {
   const deck: PokerCard[] = [];
   for (const suit of SUITS) {
     for (let r = 2; r <= 14; r += 1) {
-      const rank = r as CardRank;
+      const rank = r as PokerRank;
       deck.push({
         id: `${formatPokerRank(rank)}${SUIT_CODE[suit]}`,
         rank,
@@ -56,10 +116,6 @@ export function createShuffledDeck(): PokerCard[] {
   return deck;
 }
 
-// ============================================================================
-// EXACT 5-CARD & 7-CARD POKER HAND EVALUATOR
-// ============================================================================
-
 export function compareHandTuples(a: number[], b: number[]): number {
   const len = Math.max(a.length, b.length);
   for (let i = 0; i < len; i += 1) {
@@ -70,12 +126,10 @@ export function compareHandTuples(a: number[], b: number[]): number {
   return 0;
 }
 
-export function evaluateExact5(cards: PokerCard[]): EvaluatedPokerHand {
+export function evaluateExact5(cards: PokerCard[]): PokerHandEvaluation {
   const sorted = [...cards].sort((a, b) => b.rank - a.rank);
   const ranks = sorted.map((c) => c.rank);
   const isFlush = sorted.every((c) => c.suit === sorted[0].suit);
-
-  // Check Straight (including A-5-4-3-2 wheel)
   const uniqueRanks = Array.from(new Set(ranks));
   let straightHigh = 0;
   if (uniqueRanks.length === 5) {
@@ -91,7 +145,6 @@ export function evaluateExact5(cards: PokerCard[]): EvaluatedPokerHand {
       straightHigh = 5;
     }
   }
-
   const freqMap = new Map<number, number>();
   for (const r of ranks) {
     freqMap.set(r, (freqMap.get(r) || 0) + 1);
@@ -100,7 +153,6 @@ export function evaluateExact5(cards: PokerCard[]): EvaluatedPokerHand {
     if (b[1] !== a[1]) return b[1] - a[1];
     return b[0] - a[0];
   });
-
   const best5Ids = sorted.map((c) => c.id);
 
   if (isFlush && straightHigh === 14) {
@@ -186,7 +238,6 @@ export function evaluateExact5(cards: PokerCard[]): EvaluatedPokerHand {
       best5Ids,
     };
   }
-
   return {
     category: 0,
     categoryLabelEs: 'Carta Alta',
@@ -196,7 +247,7 @@ export function evaluateExact5(cards: PokerCard[]): EvaluatedPokerHand {
   };
 }
 
-export function evaluateBest5Of7(cards: PokerCard[]): EvaluatedPokerHand {
+export function evaluateBest5Of7(cards: PokerCard[]): PokerHandEvaluation {
   if (cards.length < 5) {
     const padded = [...cards];
     while (padded.length < 5) {
@@ -209,8 +260,7 @@ export function evaluateBest5Of7(cards: PokerCard[]): EvaluatedPokerHand {
     };
   }
   if (cards.length === 5) return evaluateExact5(cards);
-
-  let best: EvaluatedPokerHand | null = null;
+  let best: PokerHandEvaluation | null = null;
   const n = cards.length;
   for (let a = 0; a < n - 4; a += 1) {
     for (let b = a + 1; b < n - 3; b += 1) {
@@ -226,39 +276,42 @@ export function evaluateBest5Of7(cards: PokerCard[]): EvaluatedPokerHand {
       }
     }
   }
-  return best!;
+  return best || evaluateExact5(cards.slice(0, 5));
 }
 
 export function choosePokerBotAction(state: PokerGameState): {
-  action: PokerActionType;
+  action: PokerActionKind;
   raiseTo?: number;
 } {
   const actor = state.seats[state.turnSeat];
   if (!actor) return { action: 'check' };
-
   const toCall = Math.max(0, state.currentBet - actor.currentBet);
   const r1 = actor.holeCards[0]?.rank || 7;
   const r2 = actor.holeCards[1]?.rank || 5;
   const suited = actor.holeCards[0]?.suit === actor.holeCards[1]?.suit;
   const paired = r1 === r2;
-
   let strength = 0.25;
   if (state.communityCards.length >= 3) {
     const ev = evaluateBest5Of7([...actor.holeCards, ...state.communityCards]);
     strength = Math.min(1, 0.22 + ev.category * 0.14 + (ev.scoreTuple[1] || 7) * 0.01);
   } else {
-    strength = (Math.max(r1, r2) + Math.min(r1, r2) * 0.5) / 22 + (paired ? 0.28 : 0) + (suited ? 0.07 : 0);
+    strength =
+      (Math.max(r1, r2) + Math.min(r1, r2) * 0.5) / 22 +
+      (paired ? 0.28 : 0) +
+      (suited ? 0.07 : 0);
   }
 
   const roll = Math.random();
   if (toCall === 0) {
     if (strength > 0.72 && actor.chips > state.bigBlind * 2 && roll < 0.65) {
-      const target = Math.min(actor.chips, Math.max(state.bigBlind * 2, Math.round(state.pot * 0.55)));
+      const target = Math.min(
+        actor.chips,
+        Math.max(state.bigBlind * 2, Math.round(state.pot * 0.55))
+      );
       return { action: 'raise', raiseTo: target };
     }
     return { action: 'check' };
   }
-
   if (toCall > actor.chips * 0.45 && strength < 0.52) {
     return { action: 'fold' };
   }

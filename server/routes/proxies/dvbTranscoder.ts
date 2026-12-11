@@ -775,5 +775,8 @@ export const handleDvbLive = async (
     res.status(200).end();
     return;
   }
+  if (!filename.endsWith('.m3u8')) {
+    runtimeMetrics.recordUpstreamTransport(false, fileStat.size);
+  }
   res.sendFile(filePath);
 };

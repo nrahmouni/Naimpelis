@@ -38,6 +38,7 @@ import {
   validateSafeOutboundUrl,
 } from '../utils/ssrfGuard.ts';
 import { FFMPEG_BIN } from './proxies/proxyUtils.ts';
+import { runtimeMetrics } from '../services/runtimeMetricsCollector.ts';
 
 // Per-IP sliding window rate limiter & max-3 concurrent FFmpeg job semaphore
 const downloadRateMap = new Map<string, number[]>();
@@ -57,6 +58,11 @@ function checkDownloadRateLimit(ip: string): boolean {
   if (downloadRateMap.size > 500) {
     for (const [k, v] of downloadRateMap.entries()) {
       if (v.every((t) => now - t >= 60_000)) downloadRateMap.delete(k);
+    }
+    while (downloadRateMap.size > 500) {
+      const oldestKey = downloadRateMap.keys().next().value;
+      if (oldestKey === undefined) break;
+      downloadRateMap.delete(oldestKey);
     }
   }
   return true;
@@ -631,6 +637,7 @@ export function registerMusicRoutes(app: express.Express): void {
             }
           })
           .join('\n');
+        runtimeMetrics.recordMediaRequest('music', Buffer.byteLength(rewritten, 'utf8'));
         res.status(200);
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
         res.setHeader('Cache-Control', 'private, max-age=120');
@@ -638,6 +645,7 @@ export function registerMusicRoutes(app: express.Express): void {
         return;
       }
 
+      runtimeMetrics.recordMediaRequest('music');
       res.status(upstream.status);
       res.setHeader('Content-Type', contentType);
       const acceptRanges = upstream.headers.get('accept-ranges');
@@ -657,11 +665,29 @@ export function registerMusicRoutes(app: express.Express): void {
       const nodeStream = Readable.fromWeb(
         upstream.body as unknown as import('node:stream/web').ReadableStream
       );
+      let streamBytesSent = 0;
+      let streamMetricReleased = false;
+      runtimeMetrics.adjustActiveMediaStreams(1);
+      const releaseStreamMetric = () => {
+        if (streamMetricReleased) return;
+        streamMetricReleased = true;
+        runtimeMetrics.adjustActiveMediaStreams(-1);
+        if (streamBytesSent > 0) {
+          runtimeMetrics.recordUpstreamTransport(false, streamBytesSent);
+        }
+      };
+      nodeStream.on('data', (chunk: Buffer | Uint8Array | string) => {
+        streamBytesSent += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.byteLength;
+      });
+      nodeStream.once('end', releaseStreamMetric);
+      nodeStream.once('close', releaseStreamMetric);
       nodeStream.on('error', () => {
+        releaseStreamMetric();
         if (!res.headersSent) res.status(502);
         if (!res.writableEnded) res.end();
       });
       req.on('close', () => {
+        releaseStreamMetric();
         if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
       });
       nodeStream.pipe(res);
@@ -1005,11 +1031,18 @@ export function registerMusicRoutes(app: express.Express): void {
       ffArgs.push('-f', 'mp3', 'pipe:1');
 
       activeFfmpegJobs++;
+      runtimeMetrics.recordMediaRequest('music');
+      runtimeMetrics.adjustActiveMediaStreams(1);
+      let exportedBytes = 0;
       let slotReleased = false;
       const releaseSlot = () => {
         if (!slotReleased) {
           slotReleased = true;
           activeFfmpegJobs = Math.max(0, activeFfmpegJobs - 1);
+          runtimeMetrics.adjustActiveMediaStreams(-1);
+          if (exportedBytes > 0) {
+            runtimeMetrics.recordUpstreamTransport(false, exportedBytes);
+          }
         }
       };
 
@@ -1106,6 +1139,7 @@ export function registerMusicRoutes(app: express.Express): void {
           res.setHeader('X-Content-Type-Options', 'nosniff');
         }
         if (!res.writableEnded) {
+          exportedBytes += chunk.byteLength;
           res.write(chunk);
         }
       });

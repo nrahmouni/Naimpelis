@@ -1,13 +1,14 @@
 import {
-  buildFourSeats,
   PARTY_COLORS,
   PARTY_TURN_DECISION_MS,
-  preserveSeatsForRematch,
   type ParchisGameState,
   type ParchisPiece,
   type PartyColor,
+  type PartyHumanIdentity,
   type PartySeatPlayer,
-} from './typesAndSeats.ts';
+  buildFourSeats,
+  preserveSeatsForRematch,
+} from './typesAndSeats';
 
 export const PARCHIS_START_OFFSETS: Record<PartyColor, number> = {
   yellow: 4,
@@ -16,7 +17,9 @@ export const PARCHIS_START_OFFSETS: Record<PartyColor, number> = {
   green: 55,
 };
 
-export const PARCHIS_SAFE_SQUARES = new Set([4, 11, 16, 21, 28, 33, 38, 45, 50, 55, 62, 67]);
+export const PARCHIS_SAFE_SQUARES = new Set<number>([
+  4, 11, 16, 21, 28, 33, 38, 45, 50, 55, 62, 67,
+]);
 
 export function parchisGlobalSquare(color: PartyColor, progress: number): number | null {
   if (progress < 0 || progress > 63) return null;
@@ -24,8 +27,8 @@ export function parchisGlobalSquare(color: PartyColor, progress: number): number
 }
 
 export function createInitialParchisState(
-  humans: Array<{ id: string; name: string; avatar?: string }>,
-  opts?: { waitForHost?: boolean; preservedSeats?: PartySeatPlayer[] }
+  humans: PartyHumanIdentity[],
+  opts?: { preservedSeats?: PartySeatPlayer[]; waitForHost?: boolean }
 ): ParchisGameState {
   const players = opts?.preservedSeats
     ? preserveSeatsForRematch(opts.preservedSeats, humans).map((p) => ({ ...p, score: 0 }))
@@ -81,21 +84,19 @@ function hasBridgeAtRingSquare(pieces: Record<PartyColor, ParchisPiece[]>, sq: n
   return occupants.length >= 2 && occupants[0].color === occupants[1].color;
 }
 
-function canPieceAdvanceSteps(
+export function canPieceAdvanceSteps(
   state: ParchisGameState,
   color: PartyColor,
   piece: ParchisPiece,
   steps: number
 ): boolean {
   if (piece.progress === 71 || steps <= 0) return false;
-
   if (piece.progress === -1) {
     if (steps !== 5) return false;
     const startSq = PARCHIS_START_OFFSETS[color];
     const occupants = countPiecesOnRingSquare(state.pieces, startSq);
     if (occupants.length >= 2) {
-      const hasOpponent = occupants.some((o) => o.color !== color);
-      return hasOpponent;
+      return occupants.some((o) => o.color !== color);
     }
     return true;
   }
@@ -131,7 +132,6 @@ export function getLegalParchisPieceIds(state: ParchisGameState, steps: number):
   const seat = state.players[state.turnSeat];
   if (!seat || state.status === 'finished') return [];
   const own = state.pieces[seat.color];
-
   const allCandidates = own.filter((p) => canPieceAdvanceSteps(state, seat.color, p, steps));
   if (allCandidates.length === 0) return [];
 
@@ -147,7 +147,9 @@ export function getLegalParchisPieceIds(state: ParchisGameState, steps: number):
     for (const p of own) {
       const sq = parchisGlobalSquare(seat.color, p.progress);
       if (sq !== null) {
-        const sameColorHere = own.filter((other) => parchisGlobalSquare(seat.color, other.progress) === sq);
+        const sameColorHere = own.filter(
+          (other) => parchisGlobalSquare(seat.color, other.progress) === sq
+        );
         if (sameColorHere.length >= 2) {
           for (const bp of sameColorHere) bridgePieceIds.add(bp.id);
         }
@@ -172,12 +174,17 @@ export function rollParchisDice(
   if (state.status !== 'playing') {
     return {
       ok: false,
-      error: state.status === 'waiting' ? 'Esperando a que el anfitrión inicie la partida.' : 'Partida terminada.',
+      error:
+        state.status === 'waiting'
+          ? 'Esperando a que el anfitrión inicie la partida.'
+          : 'Partida terminada.',
     };
   }
-  if (state.phase !== 'roll') return { ok: false, error: 'Mueve una ficha antes de tirar.' };
+  if (state.phase !== 'roll') {
+    return { ok: false, error: 'Mueve una ficha antes de tirar.' };
+  }
   const activeSeat = state.players[state.turnSeat];
-  if (!activeSeat.isBot && activeSeat.userId !== actorUserId) {
+  if (!activeSeat || (!activeSeat.isBot && activeSeat.userId !== actorUserId)) {
     return { ok: false, error: 'No es tu turno.' };
   }
 
@@ -195,10 +202,11 @@ export function rollParchisDice(
       yellow: state.pieces.yellow.map((p) => ({ ...p })),
       green: state.pieces.green.map((p) => ({ ...p })),
     };
-
     let penaltyText = `${activeSeat.name} sacó tres 6 seguidos · pierde el turno.`;
     if (typeof state.lastMovedPieceId === 'number') {
-      const penalizedPiece = nextPieces[activeSeat.color].find((p) => p.id === state.lastMovedPieceId);
+      const penalizedPiece = nextPieces[activeSeat.color].find(
+        (p) => p.id === state.lastMovedPieceId
+      );
       if (penalizedPiece && penalizedPiece.progress >= 0 && penalizedPiece.progress <= 63) {
         penalizedPiece.progress = -1;
         penaltyText = `${activeSeat.name} sacó tres 6 seguidos · ficha #${penalizedPiece.id + 1} vuelve a casa.`;
@@ -206,7 +214,6 @@ export function rollParchisDice(
         penaltyText = `${activeSeat.name} sacó tres 6 seguidos · ficha #${penalizedPiece.id + 1} a salvo en pasillo.`;
       }
     }
-
     const nextSeat = (state.turnSeat + 1) % 4;
     return {
       ok: true,
@@ -264,19 +271,23 @@ export function moveParchisPiece(
   state: ParchisGameState,
   actorUserId: string,
   pieceId: number
-): { ok: true; state: ParchisGameState; finishedNow: boolean } | { ok: false; error: string } {
+):
+  | { ok: true; finishedNow: boolean; state: ParchisGameState }
+  | { ok: false; error: string } {
   if (state.status !== 'playing') {
     return {
       ok: false,
-      error: state.status === 'waiting' ? 'Esperando a que el anfitrión inicie la partida.' : 'Partida terminada.',
+      error:
+        state.status === 'waiting'
+          ? 'Esperando a que el anfitrión inicie la partida.'
+          : 'Partida terminada.',
     };
   }
   if (state.phase !== 'move') return { ok: false, error: 'Primero tira el dado.' };
   const activeSeat = state.players[state.turnSeat];
-  if (!activeSeat.isBot && activeSeat.userId !== actorUserId) {
+  if (!activeSeat || (!activeSeat.isBot && activeSeat.userId !== actorUserId)) {
     return { ok: false, error: 'No es tu turno.' };
   }
-
   const steps = state.bonusSteps > 0 ? state.bonusSteps : state.dice || 0;
   if (steps <= 0) return { ok: false, error: 'Dado inválido.' };
   const legal = getLegalParchisPieceIds(state, steps);
@@ -290,11 +301,11 @@ export function moveParchisPiece(
     yellow: state.pieces.yellow.map((p) => ({ ...p })),
     green: state.pieces.green.map((p) => ({ ...p })),
   };
+  const targetPiece = nextPieces[activeSeat.color].find((p) => p.id === pieceId);
+  if (!targetPiece) return { ok: false, error: 'Ficha no encontrada.' };
 
-  const targetPiece = nextPieces[activeSeat.color].find((p) => p.id === pieceId)!;
   const wasInBase = targetPiece.progress === -1;
   targetPiece.progress = wasInBase ? 0 : targetPiece.progress + steps;
-
   const logs = [...state.log.slice(-13)];
   let nextBonus = 0;
 
@@ -378,7 +389,6 @@ export function moveParchisPiece(
 
   const extraTurn = state.dice === 6;
   const nextSeat = extraTurn ? state.turnSeat : (state.turnSeat + 1) % 4;
-
   return {
     ok: true,
     finishedNow: false,
@@ -397,10 +407,9 @@ export function moveParchisPiece(
   };
 }
 
-export function chooseBotParchisAction(state: ParchisGameState): {
-  action: 'roll_dice' | 'move_piece';
-  pieceId?: number;
-} {
+export function chooseBotParchisAction(
+  state: ParchisGameState
+): { action: 'roll_dice' } | { action: 'move_piece'; pieceId: number } {
   if (state.phase === 'roll') return { action: 'roll_dice' };
   const steps = state.bonusSteps > 0 ? state.bonusSteps : state.dice || 0;
   const legal = getLegalParchisPieceIds(state, steps);
@@ -408,12 +417,12 @@ export function chooseBotParchisAction(state: ParchisGameState): {
 
   const activeColor = state.players[state.turnSeat].color;
   const own = state.pieces[activeColor];
-
   let bestId = legal[0];
   let bestScore = -999;
 
   for (const id of legal) {
-    const p = own.find((x) => x.id === id)!;
+    const p = own.find((x) => x.id === id);
+    if (!p) continue;
     const nextProg = p.progress === -1 ? 0 : p.progress + steps;
     let score = nextProg;
     if (p.progress === -1) score += 95;
@@ -421,7 +430,9 @@ export function chooseBotParchisAction(state: ParchisGameState): {
     const sq = parchisGlobalSquare(activeColor, nextProg);
     if (sq !== null && !PARCHIS_SAFE_SQUARES.has(sq)) {
       const canCapture = PARTY_COLORS.some(
-        (c) => c !== activeColor && state.pieces[c].some((op) => parchisGlobalSquare(c, op.progress) === sq)
+        (c) =>
+          c !== activeColor &&
+          state.pieces[c].some((op) => parchisGlobalSquare(c, op.progress) === sq)
       );
       if (canCapture) score += 180;
     }

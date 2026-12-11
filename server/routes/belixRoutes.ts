@@ -21,6 +21,7 @@ import {
   probeBelixUrl,
 } from '../services/belixService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import { runtimeMetrics } from '../services/runtimeMetricsCollector.ts';
 
 function readCookieValue(req: Request, name: string): string {
   const raw = String(req.headers.cookie || '');
@@ -147,31 +148,42 @@ export function registerBelixRoutes(
       req.query.probe === '1' ||
       req.headers['x-riffan-probe'] === '1';
     const startedAt = Date.now();
-    const manifest = await resolveBelixManifest(streamId, originPrefix, sessionKey, channelHint, {
-      allowDvbTranscode: !isProbeReq,
-      maxBudgetMs: isProbeReq ? 4_200 : 8_800,
-    });
-    const trackKey = `/api/belix/stream/${encodeURIComponent(streamId)}.m3u8`;
-    if (!manifest) {
+    if (!isProbeReq) {
+      runtimeMetrics.recordMediaRequest('belix');
+      runtimeMetrics.adjustActiveMediaStreams(1);
+    }
+    try {
+      const manifest = await resolveBelixManifest(streamId, originPrefix, sessionKey, channelHint, {
+        allowDvbTranscode: !isProbeReq,
+        maxBudgetMs: isProbeReq ? 4_200 : 8_800,
+      });
+      const trackKey = `/api/belix/stream/${encodeURIComponent(streamId)}.m3u8`;
+      if (!manifest) {
+        if (!isProbeReq) {
+          channelHealthMonitor.recordPlaybackFeedback(trackKey, {
+            failed: true,
+            startupMs: Math.max(1, Date.now() - startedAt),
+          });
+        }
+        return res.status(424).send('Belix live stream unavailable');
+      }
       if (!isProbeReq) {
         channelHealthMonitor.recordPlaybackFeedback(trackKey, {
-          failed: true,
+          failed: false,
           startupMs: Math.max(1, Date.now() - startedAt),
           reason: 'belix_manifest_unavailable',
           statusCode: 424,
         });
+        runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
       }
-      return res.status(424).send('Belix live stream unavailable');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      if (req.method === 'HEAD') return res.status(200).end();
+      return res.send(manifest);
+    } finally {
+      if (!isProbeReq) {
+        runtimeMetrics.adjustActiveMediaStreams(-1);
+      }
     }
-    if (!isProbeReq) {
-      channelHealthMonitor.recordPlaybackFeedback(trackKey, {
-        failed: false,
-        startupMs: Math.max(1, Date.now() - startedAt),
-      });
-    }
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-    if (req.method === 'HEAD') return res.status(200).end();
-    return res.send(manifest);
   });
 
   // Multi-Xtream backup lines (RAM-only, masked credentials)
@@ -218,16 +230,33 @@ export function registerBelixRoutes(
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Cache-Control', 'no-store');
     if (req.method === 'OPTIONS') return res.status(204).end();
-    const seg = await fetchBelixOpaqueSegment(
-      String(req.params.token || ''),
-      typeof req.headers.range === 'string' ? req.headers.range : undefined
-    );
-    if (!seg) return res.status(424).send('Segment unavailable');
-    res.status(seg.status);
-    res.setHeader('Content-Type', seg.contentType);
-    res.setHeader('Content-Length', String(seg.buffer.length));
-    if (req.method === 'HEAD') return res.end();
-    return res.end(seg.buffer);
+    const segAbortCtrl = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        segAbortCtrl.abort();
+      }
+    };
+    req.once('close', onClose);
+    runtimeMetrics.recordMediaRequest('belix');
+    runtimeMetrics.adjustActiveMediaStreams(1);
+    try {
+      const seg = await fetchBelixOpaqueSegment(
+        String(req.params.token || ''),
+        typeof req.headers.range === 'string' ? req.headers.range : undefined,
+        segAbortCtrl.signal
+      );
+      if (segAbortCtrl.signal.aborted || res.writableEnded) return;
+      if (!seg) return res.status(424).send('Segment unavailable');
+      runtimeMetrics.recordUpstreamTransport(false, seg.buffer.length);
+      res.status(seg.status);
+      res.setHeader('Content-Type', seg.contentType);
+      res.setHeader('Content-Length', String(seg.buffer.length));
+      if (req.method === 'HEAD') return res.end();
+      return res.end(seg.buffer);
+    } finally {
+      req.off('close', onClose);
+      runtimeMetrics.adjustActiveMediaStreams(-1);
+    }
   });
 
   // Full parsed inventory from rutas_Belix_TV_6fb3f038.txt

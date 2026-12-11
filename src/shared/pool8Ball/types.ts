@@ -4,7 +4,6 @@ export const POOL_BALL_R = 13;
 export const POOL_HEAD_STRING_X = 250;
 export const POOL_FOOT_SPOT_X = 750;
 export const POOL_FOOT_SPOT_Y = 250;
-
 export const POOL_FIXED_DT = 1 / 120;
 export const POOL_MAX_FRAME_DT = 1 / 15;
 export const POOL_BALL_RESTITUTION = 0.95;
@@ -20,25 +19,11 @@ export const POOL_DISCONNECT_GRACE_MS = 25_000;
 
 export type PoolPocketId = 'TL' | 'TM' | 'TR' | 'BL' | 'BM' | 'BR';
 export type PoolBallGroup = 'solids' | 'stripes';
-export type PoolDifficulty = 'easy' | 'medium' | 'hard';
+export type PoolAiDifficulty = 'easy' | 'medium' | 'hard';
+export type PoolPhase = 'AIMING' | 'BALL_IN_HAND' | 'SIMULATING' | 'GAME_OVER';
+export type PoolFoulReason = 'SCRATCH' | 'NO_HIT' | 'WRONG_FIRST_HIT' | 'NO_RAIL' | 'BALL_OFF_TABLE';
 
-export type PoolTurnPhase =
-  | 'AIMING'
-  | 'SHOOTING'
-  | 'SIMULATING'
-  | 'RESOLVING'
-  | 'NEXT_TURN'
-  | 'BALL_IN_HAND'
-  | 'GAME_OVER';
-
-export type PoolFoulType =
-  | 'SCRATCH'
-  | 'NO_HIT'
-  | 'WRONG_FIRST_HIT'
-  | 'NO_RAIL'
-  | 'BALL_OFF_TABLE';
-
-export interface PoolPocketDef {
+export interface PoolPocket {
   id: PoolPocketId;
   x: number;
   y: number;
@@ -46,31 +31,13 @@ export interface PoolPocketDef {
   label: string;
 }
 
-export const POOL_POCKETS: PoolPocketDef[] = [
-  { id: 'TL', x: 2, y: 2, captureR: 25, label: 'Sup. Izq.' },
-  { id: 'TM', x: 500, y: -6, captureR: 23.5, label: 'Centro Sup.' },
-  { id: 'TR', x: 998, y: 2, captureR: 25, label: 'Sup. Der.' },
-  { id: 'BL', x: 2, y: 498, captureR: 25, label: 'Inf. Izq.' },
-  { id: 'BM', x: 500, y: 506, captureR: 23.5, label: 'Centro Inf.' },
-  { id: 'BR', x: 998, y: 498, captureR: 25, label: 'Inf. Der.' },
-];
-
 export interface PoolRailSegment {
   axis: 'h' | 'v';
   coord: number;
-  normal: number;
+  normal: 1 | -1;
   min: number;
   max: number;
 }
-
-export const POOL_RAIL_SEGMENTS: PoolRailSegment[] = [
-  { axis: 'h', coord: 0, normal: 1, min: 30, max: 474 },
-  { axis: 'h', coord: 0, normal: 1, min: 526, max: 970 },
-  { axis: 'h', coord: 500, normal: -1, min: 30, max: 474 },
-  { axis: 'h', coord: 500, normal: -1, min: 526, max: 970 },
-  { axis: 'v', coord: 0, normal: 1, min: 30, max: 470 },
-  { axis: 'v', coord: 1000, normal: -1, min: 30, max: 470 },
-];
 
 export interface PoolJawKnuckle {
   x: number;
@@ -78,22 +45,7 @@ export interface PoolJawKnuckle {
   r: number;
 }
 
-export const POOL_JAW_KNUCKLES: PoolJawKnuckle[] = [
-  { x: 30, y: -1.5, r: 1.5 },
-  { x: 474, y: -1.5, r: 1.5 },
-  { x: 526, y: -1.5, r: 1.5 },
-  { x: 970, y: -1.5, r: 1.5 },
-  { x: 30, y: 501.5, r: 1.5 },
-  { x: 474, y: 501.5, r: 1.5 },
-  { x: 526, y: 501.5, r: 1.5 },
-  { x: 970, y: 501.5, r: 1.5 },
-  { x: -1.5, y: 30, r: 1.5 },
-  { x: -1.5, y: 470, r: 1.5 },
-  { x: 1001.5, y: 30, r: 1.5 },
-  { x: 1001.5, y: 470, r: 1.5 },
-];
-
-export interface PoolBallState {
+export interface PoolBall {
   id: number;
   x: number;
   y: number;
@@ -112,21 +64,26 @@ export interface PoolPlayerSeat {
   name: string;
   avatar: string;
   color: string;
-  isBot?: boolean;
+  isBot: boolean;
   group: PoolBallGroup | null;
-  connected?: boolean;
+  connected: boolean;
   disconnectedAt?: number | null;
 }
 
-export interface PoolShotInput {
+export type PoolBallState = PoolBall;
+export type PoolDifficulty = PoolAiDifficulty;
+
+export interface PoolShotCommand {
   angle: number;
   power: number;
   spinX: number;
   spinY: number;
-  calledPocketId?: PoolPocketId | null;
   cueX?: number;
   cueY?: number;
+  calledPocketId?: PoolPocketId | null;
 }
+
+export type PoolShotInput = PoolShotCommand;
 
 export interface PoolLastShotRecord {
   shooterSeat: 0 | 1;
@@ -140,7 +97,7 @@ export interface PoolLastShotRecord {
   cueStartX: number;
   cueStartY: number;
   pocketedBallIds: number[];
-  foul: PoolFoulType | null;
+  foul: PoolFoulReason | null;
   checksum: number;
   executedAt: number;
 }
@@ -150,24 +107,18 @@ export interface Pool8BallState {
   gameType: 'pool';
   status: 'waiting' | 'playing' | 'finished';
   awaitingHostStart?: boolean;
-  phase: PoolTurnPhase;
+  phase: PoolPhase;
   players: [PoolPlayerSeat | null, PoolPlayerSeat | null];
   turnSeat: 0 | 1;
   turnNumber: number;
   isBreakShot: boolean;
   breakOnlyBehindHeadString: boolean;
-  balls: PoolBallState[];
+  balls: PoolBall[];
   calledPocketId: PoolPocketId | null;
-  difficulty: PoolDifficulty;
+  difficulty: PoolAiDifficulty;
   winnerSeat: 0 | 1 | null;
-  winReason:
-    | 'eight_ball_pocketed'
-    | 'opponent_eight_ball_foul'
-    | 'forfeit'
-    | 'timeout_forfeit'
-    | 'disconnect_forfeit'
-    | null;
-  lastFoul: PoolFoulType | null;
+  winReason: string | null;
+  lastFoul: PoolFoulReason | null;
   statusMessage: string;
   turnDeadlineAt: number;
   seed: number;
@@ -176,7 +127,7 @@ export interface Pool8BallState {
   updatedAt: number;
 }
 
-export interface PoolPhysicsEvent {
+export interface PoolSimEvent {
   type: 'ball_ball' | 'cushion' | 'pocket_drop';
   time: number;
   ballA: number;
@@ -188,7 +139,7 @@ export interface PoolPhysicsEvent {
 }
 
 export interface PoolSimRuntime {
-  balls: PoolBallState[];
+  balls: PoolBall[];
   cueSpinX: number;
   cueSpinY: number;
   shotDirX: number;
@@ -201,32 +152,47 @@ export interface PoolSimRuntime {
   elapsed: number;
 }
 
-export interface PoolAimPrediction {
-  hitType: 'ball' | 'rail' | 'none';
-  hitBallId: number | null;
-  ghostX: number;
-  ghostY: number;
-  targetEndX: number;
-  targetEndY: number;
-  cueDeflectX: number;
-  cueDeflectY: number;
-  cutAngleRad: number;
-}
+export const POOL_POCKETS: PoolPocket[] = [
+  { id: 'TL', x: 2, y: 2, captureR: 25, label: 'Sup. Izq.' },
+  { id: 'TM', x: 500, y: -6, captureR: 23.5, label: 'Centro Sup.' },
+  { id: 'TR', x: 998, y: 2, captureR: 25, label: 'Sup. Der.' },
+  { id: 'BL', x: 2, y: 498, captureR: 25, label: 'Inf. Izq.' },
+  { id: 'BM', x: 500, y: 506, captureR: 23.5, label: 'Centro Inf.' },
+  { id: 'BR', x: 998, y: 498, captureR: 25, label: 'Inf. Der.' },
+];
+
+export const POOL_RAIL_SEGMENTS: PoolRailSegment[] = [
+  { axis: 'h', coord: 0, normal: 1, min: 30, max: 474 },
+  { axis: 'h', coord: 0, normal: 1, min: 526, max: 970 },
+  { axis: 'h', coord: 500, normal: -1, min: 30, max: 474 },
+  { axis: 'h', coord: 500, normal: -1, min: 526, max: 970 },
+  { axis: 'v', coord: 0, normal: 1, min: 30, max: 470 },
+  { axis: 'v', coord: 1000, normal: -1, min: 30, max: 470 },
+];
+
+export const POOL_JAW_KNUCKLES: PoolJawKnuckle[] = [
+  { x: 30, y: -1.5, r: 1.5 },
+  { x: 474, y: -1.5, r: 1.5 },
+  { x: 526, y: -1.5, r: 1.5 },
+  { x: 970, y: -1.5, r: 1.5 },
+  { x: 30, y: 501.5, r: 1.5 },
+  { x: 474, y: 501.5, r: 1.5 },
+  { x: 526, y: 501.5, r: 1.5 },
+  { x: 970, y: 501.5, r: 1.5 },
+  { x: -1.5, y: 30, r: 1.5 },
+  { x: -1.5, y: 470, r: 1.5 },
+  { x: 1001.5, y: 30, r: 1.5 },
+  { x: 1001.5, y: 470, r: 1.5 },
+];
 
 export function createSeededRng(seed: number): () => number {
-  let state = (seed >>> 0) || 0x9e3779b9;
+  let state = seed >>> 0 || 2654435769;
   return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
+    state = (state + 1831565813) >>> 0;
     let t = Math.imul(state ^ (state >>> 15), 1 | state);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-export function seededGaussian(rng: () => number): number {
-  const u1 = Math.max(1e-7, rng());
-  const u2 = rng();
-  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
 }
 
 export function getBallGroup(ballId: number): PoolBallGroup | null {
@@ -235,10 +201,7 @@ export function getBallGroup(ballId: number): PoolBallGroup | null {
   return null;
 }
 
-export function countRemainingGroupBalls(
-  balls: PoolBallState[],
-  group: PoolBallGroup
-): number {
+export function countRemainingGroupBalls(balls: PoolBall[], group: PoolBallGroup): number {
   let count = 0;
   for (const b of balls) {
     if (!b.pocketed && getBallGroup(b.id) === group) count += 1;
@@ -246,22 +209,12 @@ export function countRemainingGroupBalls(
   return count;
 }
 
-export function isOnEightBall(
-  balls: PoolBallState[],
-  group: PoolBallGroup | null
-): boolean {
+export function isOnEightBall(balls: PoolBall[], group: PoolBallGroup | null): boolean {
   if (!group) return false;
   return countRemainingGroupBalls(balls, group) === 0;
 }
 
-export function computePoolChecksum(state: {
-  balls: PoolBallState[];
-  turnSeat: number;
-  turnNumber: number;
-  phase: PoolTurnPhase;
-  players: [PoolPlayerSeat | null, PoolPlayerSeat | null];
-  winnerSeat: 0 | 1 | null;
-}): number {
+export function computePoolChecksum(state: Pool8BallState): number {
   let hash = 2166136261 >>> 0;
   const mix = (n: number) => {
     hash ^= n >>> 0;
@@ -283,9 +236,9 @@ export function computePoolChecksum(state: {
   return hash >>> 0;
 }
 
-export function createStandardRackBalls(seed = 80801): PoolBallState[] {
+export function createStandardRackBalls(seed = 80801): PoolBall[] {
   const rng = createSeededRng(seed);
-  const balls: PoolBallState[] = [
+  const balls: PoolBall[] = [
     {
       id: 0,
       x: POOL_HEAD_STRING_X,
@@ -298,10 +251,8 @@ export function createStandardRackBalls(seed = 80801): PoolBallState[] {
       rollAngle: 0,
     },
   ];
-
   const solids = [1, 2, 3, 4, 5, 6, 7];
   const stripes = [9, 10, 11, 12, 13, 14, 15];
-
   const shuffle = (arr: number[]) => {
     for (let i = arr.length - 1; i > 0; i -= 1) {
       const j = Math.floor(rng() * (i + 1));
@@ -312,12 +263,10 @@ export function createStandardRackBalls(seed = 80801): PoolBallState[] {
   };
   shuffle(solids);
   shuffle(stripes);
-
   const cornerSolid = solids.pop()!;
   const cornerStripe = stripes.pop()!;
   const pool = [...solids, ...stripes];
   shuffle(pool);
-
   const slotIds = new Array<number>(15);
   slotIds[4] = 8;
   slotIds[10] = cornerSolid;
@@ -332,7 +281,6 @@ export function createStandardRackBalls(seed = 80801): PoolBallState[] {
   const spacing = POOL_BALL_R * 2 + 0.35;
   const dx = spacing * Math.sqrt(3) * 0.5;
   const dy = spacing;
-
   let slot = 0;
   for (let row = 0; row < 5; row += 1) {
     const startY = POOL_FOOT_SPOT_Y - (row * dy) / 2;
@@ -354,13 +302,12 @@ export function createStandardRackBalls(seed = 80801): PoolBallState[] {
       });
     }
   }
-
   balls.sort((a, b) => a.id - b.id);
   return balls;
 }
 
 export function isValidCueBallPlacement(
-  balls: PoolBallState[],
+  balls: PoolBall[],
   x: number,
   y: number,
   behindHeadString = false
@@ -389,12 +336,11 @@ export function isValidCueBallPlacement(
       return false;
     }
   }
-
   return true;
 }
 
 export function findNearestValidCueBallSpot(
-  balls: PoolBallState[],
+  balls: PoolBall[],
   targetX = POOL_HEAD_STRING_X,
   targetY = POOL_FOOT_SPOT_Y,
   behindHeadString = false
@@ -418,11 +364,10 @@ export function findNearestValidCueBallSpot(
   return { x: POOL_HEAD_STRING_X, y: POOL_FOOT_SPOT_Y };
 }
 
-export function respotBallOnFootSpot(balls: PoolBallState[], ballId: number): PoolBallState[] {
+export function respotBallOnFootSpot(balls: PoolBall[], ballId: number): PoolBall[] {
   const next = balls.map((b) => ({ ...b }));
   const target = next.find((b) => b.id === ballId);
   if (!target) return next;
-
   let spotX = POOL_FOOT_SPOT_X;
   const spotY = POOL_FOOT_SPOT_Y;
   const minSepSq = (POOL_BALL_R * 2 + 1) * (POOL_BALL_R * 2 + 1);
@@ -436,7 +381,6 @@ export function respotBallOnFootSpot(balls: PoolBallState[], ballId: number): Po
     if (!blocked) break;
     spotX += POOL_BALL_R * 2 + 2;
   }
-
   target.x = spotX;
   target.y = spotY;
   target.vx = 0;

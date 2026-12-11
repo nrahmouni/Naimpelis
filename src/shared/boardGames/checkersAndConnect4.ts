@@ -3,25 +3,20 @@ import {
   getPieceSide,
   inBounds,
   type BoardCoord,
+  type BoardLegalMove,
   type BoardSide,
-  type LegalBoardMove,
-} from './types.ts';
-
-export type CheckersJumpMove = LegalBoardMove & {
-  captureAt: BoardCoord;
-};
+} from './types';
 
 export function getCheckersJumpsFrom(
-  board: (string | null)[][],
+  board: Array<Array<string | null>>,
   r: number,
   c: number
-): CheckersJumpMove[] {
+): BoardLegalMove[] {
   const piece = board[r]?.[c];
   const side = getPieceSide(piece);
   if (!piece || !side) return [];
-
   const isKing = piece === 'W' || piece === 'B';
-  const jumps: CheckersJumpMove[] = [];
+  const jumps: BoardLegalMove[] = [];
 
   if (!isKing) {
     const rowDirs = side === 'w' ? [-1] : [1];
@@ -48,7 +43,12 @@ export function getCheckersJumpsFrom(
     return jumps;
   }
 
-  for (const [dr, dc] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+  for (const [dr, dc] of [
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ]) {
     let nr = r + dr;
     let nc = c + dc;
     let enemyCoord: BoardCoord | null = null;
@@ -80,16 +80,15 @@ export function getCheckersJumpsFrom(
 }
 
 export function getCheckersSimpleMovesFrom(
-  board: (string | null)[][],
+  board: Array<Array<string | null>>,
   r: number,
   c: number
-): LegalBoardMove[] {
+): BoardLegalMove[] {
   const piece = board[r]?.[c];
   const side = getPieceSide(piece);
   if (!piece || !side) return [];
-
   const isKing = piece === 'W' || piece === 'B';
-  const moves: LegalBoardMove[] = [];
+  const moves: BoardLegalMove[] = [];
 
   if (!isKing) {
     const rowDirs = side === 'w' ? [-1] : [1];
@@ -109,7 +108,12 @@ export function getCheckersSimpleMovesFrom(
     return moves;
   }
 
-  for (const [dr, dc] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+  for (const [dr, dc] of [
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ]) {
     let tr = r + dr;
     let tc = c + dc;
     while (inBounds(tr, tc) && board[tr][tc] === null) {
@@ -122,20 +126,21 @@ export function getCheckersSimpleMovesFrom(
 }
 
 export function maxCheckersCaptureChain(
-  board: (string | null)[][],
+  board: Array<Array<string | null>>,
   r: number,
   c: number,
   side: BoardSide
 ): number {
   const jumps = getCheckersJumpsFrom(board, r, c);
   if (jumps.length === 0) return 0;
-
   let best = 0;
   for (const j of jumps) {
     const sim = cloneBoard(board);
-    const piece = sim[r][c]!;
+    const piece = sim[r][c];
     sim[r][c] = null;
-    sim[j.captureAt.r][j.captureAt.c] = null;
+    if (j.captureAt) {
+      sim[j.captureAt.r][j.captureAt.c] = null;
+    }
     if (j.isPromotion) {
       sim[j.r][j.c] = side === 'w' ? 'W' : 'B';
       best = Math.max(best, 1);
@@ -147,7 +152,10 @@ export function maxCheckersCaptureChain(
   return best;
 }
 
-export function getBestCaptureCountForSide(board: (string | null)[][], side: BoardSide): number {
+export function getBestCaptureCountForSide(
+  board: Array<Array<string | null>>,
+  side: BoardSide
+): number {
   let maxCap = 0;
   for (let r = 0; r < 8; r += 1) {
     for (let c = 0; c < 8; c += 1) {
@@ -160,7 +168,7 @@ export function getBestCaptureCountForSide(board: (string | null)[][], side: Boa
   return maxCap;
 }
 
-export function getConnect4DropRow(board: (string | null)[][], col: number): number {
+export function getConnect4DropRow(board: Array<Array<string | null>>, col: number): number {
   if (col < 0 || col >= 7) return -1;
   for (let r = 5; r >= 0; r -= 1) {
     if (!board[r]?.[col]) return r;
@@ -169,10 +177,10 @@ export function getConnect4DropRow(board: (string | null)[][], col: number): num
 }
 
 export function findConnect4WinningLine(
-  board: (string | null)[][],
+  board: Array<Array<string | null>>,
   side: BoardSide
 ): BoardCoord[] | null {
-  const dirs: Array<[number, number]> = [
+  const dirs = [
     [0, 1],
     [1, 0],
     [1, 1],
@@ -200,7 +208,7 @@ export function findConnect4WinningLine(
 }
 
 export function checkConnect4Win(
-  board: (string | null)[][],
+  board: Array<Array<string | null>>,
   r: number,
   c: number,
   side: BoardSide

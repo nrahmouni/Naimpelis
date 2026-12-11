@@ -4,10 +4,13 @@ import {
   resolveActiveGnulaMirrors,
   scrapeGnulaCatalog,
 } from '../../extractors/gnulaHdExtractor.ts';
+import { fetchMovidyWithMirrorFailover } from '../../extractors/bingetrixHelpers/movidyScraper.ts';
+import { SERIES_METRO_MIRRORS } from '../../extractors/spanishSeriesExtractor.ts';
 import { listVestCatalogEntries } from '../vestMirrorService.ts';
 import {
   type SourceRefreshMetric,
   type TmdbRawRecord,
+  countIndexedEntriesBySource,
   fetchHtmlSafe,
   indexedCatalogCache,
   mapTmdbRawToIndexed,
@@ -93,7 +96,7 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
     const [endpointResults, bingetrixHtml] = await Promise.all([
       Promise.allSettled(
         endpoints.map(async (ep) => {
-          const r = await fetch(ep.url, { signal: AbortSignal.timeout(3_800) });
+          const r = await fetch(ep.url, { signal: AbortSignal.timeout(6_500) });
           if (!r.ok) return { ep, rows: [] as TmdbRawRecord[] };
           const json = (await r.json()) as TmdbListResponse;
           return { ep, rows: Array.isArray(json?.results) ? json.results : [] };
@@ -135,7 +138,7 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
         try {
           const r = await fetch(
             `https://api.themoviedb.org/3/movie/${id}?api_key=${apiKey}&language=en-US`,
-            { signal: AbortSignal.timeout(3_000) }
+            { signal: AbortSignal.timeout(4_500) }
           );
           if (!r.ok) return;
           const raw = (await r.json()) as TmdbRawRecord;
@@ -150,20 +153,23 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
       });
     }
 
+    const warmCount = count > 0 ? count : countIndexedEntriesBySource('bingetrix');
     const metric: SourceRefreshMetric = {
       source: 'bingetrix',
       lastRunAt: started,
-      itemsIndexed: count,
-      ok: count > 0,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
+      ...(count === 0 && warmCount > 0 ? { error: 'served_warm_cache' } : {}),
     };
     sourceMetrics.set('bingetrix', metric);
     return metric;
   } catch (err: unknown) {
+    const warmCount = count > 0 ? count : countIndexedEntriesBySource('bingetrix');
     const metric: SourceRefreshMetric = {
       source: 'bingetrix',
       lastRunAt: started,
-      itemsIndexed: count,
-      ok: false,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
       error: getErrorMessage(err, 'bingetrix_refresh_failed'),
     };
     sourceMetrics.set('bingetrix', metric);
@@ -175,9 +181,9 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
   const started = Date.now();
   let count = 0;
   try {
-    const targets: Array<{ url: string; mediaType: 'movie' | 'tv' }> = [
-      { url: 'https://movidy.work/pelis/', mediaType: 'movie' },
-      { url: 'https://movidy.work/shows/', mediaType: 'tv' },
+    const targets: Array<{ path: string; mediaType: 'movie' | 'tv' }> = [
+      { path: '/pelis/', mediaType: 'movie' },
+      { path: '/shows/', mediaType: 'tv' },
     ];
     const itemRe =
       /<li>\s*<a\s+href="((?:https?:\/\/movidy\.[a-z]+)?\/ver\/[^"]+)"[^>]*>\s*<h3\s+class="item-title">\s*<span>([^<]+)<\/span>\s*<\/h3>\s*<img[^>]+data-src="([^"]+)"/gi;
@@ -185,7 +191,7 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
     const htmlPages = await Promise.all(
       targets.map(async (t) => ({
         target: t,
-        html: await fetchHtmlSafe(t.url, 'https://movidy.work/'),
+        html: await fetchMovidyWithMirrorFailover(t.path, '/', 5_500),
       }))
     );
 
@@ -231,20 +237,23 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
       await yieldToEventLoop();
     }
 
+    const warmCount = count > 0 ? count : countIndexedEntriesBySource('movidy');
     const metric: SourceRefreshMetric = {
       source: 'movidy',
       lastRunAt: started,
-      itemsIndexed: count,
-      ok: count > 0,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
+      ...(count === 0 && warmCount > 0 ? { error: 'served_warm_cache' } : {}),
     };
     sourceMetrics.set('movidy', metric);
     return metric;
   } catch (err: unknown) {
+    const warmCount = count > 0 ? count : countIndexedEntriesBySource('movidy');
     const metric: SourceRefreshMetric = {
       source: 'movidy',
       lastRunAt: started,
-      itemsIndexed: count,
-      ok: false,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
       error: getErrorMessage(err, 'movidy_refresh_failed'),
     };
     sourceMetrics.set('movidy', metric);
@@ -287,20 +296,23 @@ async function refreshGnulaSource(): Promise<SourceRefreshMetric> {
       gCount += 1;
     }
 
+    const warmCount = gCount > 0 ? gCount : countIndexedEntriesBySource('gnula');
     const metric: SourceRefreshMetric = {
       source: 'gnula',
       lastRunAt: gStart,
-      itemsIndexed: gCount,
-      ok: gCount > 0,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
+      ...(gCount === 0 && warmCount > 0 ? { error: 'served_warm_cache' } : {}),
     };
     sourceMetrics.set('gnula', metric);
     return metric;
   } catch (err: unknown) {
+    const warmCount = gCount > 0 ? gCount : countIndexedEntriesBySource('gnula');
     const metric: SourceRefreshMetric = {
       source: 'gnula',
       lastRunAt: gStart,
-      itemsIndexed: gCount,
-      ok: false,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
       error: getErrorMessage(err, 'gnula_refresh_failed'),
     };
     sourceMetrics.set('gnula', metric);
@@ -365,6 +377,97 @@ async function refreshSeriesKaoSource(): Promise<SourceRefreshMetric> {
 
 export async function refreshGnulaAndSeriesKao(): Promise<SourceRefreshMetric[]> {
   return Promise.all([refreshGnulaSource(), refreshSeriesKaoSource()]);
+}
+
+export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
+  const started = Date.now();
+  let count = 0;
+  try {
+    let html = '';
+    let activeOrigin = SERIES_METRO_MIRRORS[0] || 'https://www3.seriesmetro.net';
+    for (const origin of SERIES_METRO_MIRRORS) {
+      const fetched = await fetchHtmlSafe(`${origin}/series/`, `${origin}/`);
+      if (fetched && fetched.length > 500 && /\/serie\/[a-z0-9-]+/i.test(fetched)) {
+        html = fetched;
+        activeOrigin = origin;
+        break;
+      }
+    }
+
+    if (html) {
+      const seenSlugs = new Set<string>();
+      const cardRe =
+        /<a[^>]+href="(https?:\/\/[^"]+\/serie\/([a-z0-9-]+)\/?)"[^>]*>[\s\S]{0,650}?(?:<img[^>]+(?:data-src|src)="([^"]+)"[^>]*>[\s\S]{0,250}?)?(?:<h[23][^>]*>([^<]{2,120})<\/h[23]>|alt="([^"]{2,120})")/gi;
+      let m: RegExpExecArray | null;
+      while ((m = cardRe.exec(html)) !== null && count < 40) {
+        const href = String(m[1] || '').trim();
+        const slug = String(m[2] || '').trim().toLowerCase();
+        const rawPoster = String(m[3] || '').trim();
+        const rawTitle = String(m[4] || m[5] || '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!href || !slug || seenSlugs.has(slug)) continue;
+        seenSlugs.add(slug);
+        const title =
+          rawTitle ||
+          slug
+            .split('-')
+            .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+            .join(' ');
+        const absPoster = rawPoster
+          ? rawPoster.startsWith('//')
+            ? `https:${rawPoster}`
+            : rawPoster.startsWith('http')
+            ? rawPoster
+            : `${activeOrigin}${rawPoster.startsWith('/') ? '' : '/'}${rawPoster}`
+          : '';
+        if (!absPoster) continue;
+
+        upsertIndexedEntry({
+          id: `seriesmetro-${slug}`,
+          mediaType: 'tv',
+          title,
+          originalTitle: title,
+          year: 'HD',
+          rating: '',
+          overview: 'Series en Castellano, Latino y VOSE vía SeriesMetro.',
+          poster: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
+          backdrop: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
+          seriesMetroUrl: href,
+          languages: ['Castellano', 'Latino', 'VOSE'],
+          sources: ['seriesmetro'],
+          popularity: 18,
+          indexedAt: Date.now(),
+        });
+        count += 1;
+        if (count % 20 === 0) {
+          await yieldToEventLoop();
+        }
+      }
+    }
+
+    const warmCount = count > 0 ? count : countIndexedEntriesBySource('seriesmetro');
+    const metric: SourceRefreshMetric = {
+      source: 'seriesmetro',
+      lastRunAt: started,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
+      ...(count === 0 && warmCount > 0 ? { error: 'served_warm_cache' } : {}),
+    };
+    sourceMetrics.set('seriesmetro', metric);
+    return metric;
+  } catch (err: unknown) {
+    const warmCount = count > 0 ? count : countIndexedEntriesBySource('seriesmetro');
+    const metric: SourceRefreshMetric = {
+      source: 'seriesmetro',
+      lastRunAt: started,
+      itemsIndexed: warmCount,
+      ok: warmCount > 0,
+      error: getErrorMessage(err, 'seriesmetro_refresh_failed'),
+    };
+    sourceMetrics.set('seriesmetro', metric);
+    return metric;
+  }
 }
 
 export async function refreshVestMirrors(): Promise<SourceRefreshMetric> {

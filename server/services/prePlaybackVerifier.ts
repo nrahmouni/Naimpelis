@@ -18,7 +18,7 @@ import {
   getCachedEpgStore,
 } from './epgService.ts';
 import { ensureEpgScheduleReady } from './tvScheduleVerifier.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import { getLiveChannelsFromRegistry } from './liveChannelsRepository.ts';
 import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamClient.ts';
 import {
@@ -36,6 +36,7 @@ import { extractLiveSportsHlsDirect, fetchSportsHtmlHop } from '../extractors/sp
 import { verifyM3u8AudioAndVideo } from '../extractors/h264FrameValidator.ts';
 import { probeDvbStreamCodec } from '../routes/proxies/dvbCodecProbe.ts';
 import { channelHealthMonitor } from './channelHealthMonitor.ts';
+import { getDefaultProviderById } from '../config/defaultProviders.ts';
 import { isProviderCircuitOpen } from './providerCircuitBreaker.ts';
 import {
   rankVerifiedSignals,
@@ -132,7 +133,7 @@ export function resolveCanonicalEpgChannelId(opts: {
   const rawId = String(opts.channelId || '').trim().toLowerCase();
   if (rawId && EPG_CHANNEL_MAPPING[rawId]) {
     const def =
-      SPANISH_TDT_CHANNELS.find((c) => c.id === rawId) ||
+      getLiveChannelsFromRegistry().find((c) => c.id === rawId) ||
       CATALA_LIVE_CHANNELS.find((c) => c.id === rawId);
     return {
       epgChannelId: rawId,
@@ -143,7 +144,7 @@ export function resolveCanonicalEpgChannelId(opts: {
   const hay = normStr(`${opts.channelName || ''} ${opts.titleHint || ''}`);
   if (!hay) return { epgChannelId: null, channelName: opts.channelName || null };
 
-  const allDefs = [...SPANISH_TDT_CHANNELS, ...CATALA_LIVE_CHANNELS];
+  const allDefs = [...getLiveChannelsFromRegistry(), ...CATALA_LIVE_CHANNELS];
   for (const ch of allDefs) {
     if (!EPG_CHANNEL_MAPPING[ch.id]) continue;
     const nName = normStr(ch.name);
@@ -1095,7 +1096,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const provTrackMatch = src.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
         if (provTrackMatch?.[1]) {
           const provId = decodeURIComponent(provTrackMatch[1]).toLowerCase();
-          if (isProviderCircuitOpen(provId) || isProviderCircuitOpen(`${provId}:live`)) {
+          const provCfg = getDefaultProviderById(provId);
+          if (!provCfg || provCfg.enabled === false) {
+            p += 5000;
+          } else if (isProviderCircuitOpen(provId) || isProviderCircuitOpen(`${provId}:live`)) {
             p += 3000;
           }
         }

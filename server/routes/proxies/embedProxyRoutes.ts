@@ -12,6 +12,7 @@ import {
   sanitizeEmbedScript,
 } from '../../extractors/httpHelpers.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
+import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 
 export function registerEmbedProxyRoutes(app: express.Express): void {
   app.get('/api/img-proxy', async (req, res) => {
@@ -58,6 +59,7 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
     } catch {
       return res.status(403).send('Forbidden target host');
     }
+    runtimeMetrics.recordMediaRequest('embed');
 
     try {
       const parsedTarget = new URL(targetUrl);
@@ -172,6 +174,7 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
     } catch {
       return res.status(403).send('Forbidden target host');
     }
+    runtimeMetrics.recordMediaRequest('embed');
 
     try {
       const parsedTarget = new URL(targetUrl);
@@ -230,6 +233,7 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
       } catch {
         return res.status(403).send('Forbidden target host');
       }
+      runtimeMetrics.recordMediaRequest('embed');
 
       try {
         const parsedTarget = new URL(targetUrl);

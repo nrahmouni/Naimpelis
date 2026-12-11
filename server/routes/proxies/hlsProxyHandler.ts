@@ -54,6 +54,7 @@ import {
   markHostRateLimitCooldown,
   recordStreamStageEvent,
 } from '../../services/hostTrafficController.ts';
+import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
 
 const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
@@ -70,7 +71,18 @@ type RawManifestFetchResult =
       elapsedMs: number;
     };
 
-const inFlightRawManifestMap = new Map<string, Promise<RawManifestFetchResult>>();
+interface InFlightManifestEntry {
+  promise: Promise<RawManifestFetchResult>;
+  abortCtrl: AbortController;
+  waiters: number;
+}
+
+const inFlightRawManifestMap = new Map<string, InFlightManifestEntry>();
+const hlsUrlFailureCooldown = new LruTtlCache<string, { status: number; reason: string }>(400, 20_000);
+
+export function clearHlsProxyFailureCooldownForTest(): void {
+  hlsUrlFailureCooldown.clear();
+}
 
 async function fetchUpstreamHlsManifestWithFallback(
   targetUrl: string,
@@ -118,9 +130,19 @@ async function fetchUpstreamHlsManifestWithFallback(
 
   try {
     if (shouldBypassNodeFetch(targetUrl)) {
-      let fallback = await curlGetText(targetUrl, cleanHeaders, 9);
+      let fallback = await curlGetText(targetUrl, cleanHeaders, 5, false, true, requestSignal);
+      if (requestSignal?.aborted) {
+        return {
+          ok: false,
+          status: 499,
+          reason: 'Client closed request',
+          diagnosticReason: 'aborted',
+          usedCurl: true,
+          elapsedMs: Date.now() - startedAt,
+        };
+      }
       if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
-        const plainTxt = await curlPlainGetText(targetUrl, 8).catch(() => '');
+        const plainTxt = await curlPlainGetText(targetUrl, 4).catch(() => '');
         if (plainTxt && plainTxt.includes('#EXTM3U')) {
           fallback = { text: plainTxt, effectiveUrl: targetUrl };
         } else {
@@ -198,8 +220,9 @@ async function fetchUpstreamHlsManifestWithFallback(
         if (!upstream.ok) {
           lastDiagnosticReason = classifyStreamErrorReason(null, upstream.status);
           void upstream.body?.cancel?.().catch(() => {});
-          // Only fall back to curl on anti-bot/TLS/rate-limit/5xx blocks, not definitive 404/410 offline responses
-          shouldTryCurlFallback = upstream.status !== 404 && upstream.status !== 410;
+          // Only fall back to curl on anti-bot/TLS/rate-limit/5xx blocks, not definitive 400/404/410 offline responses
+          shouldTryCurlFallback =
+            upstream.status !== 400 && upstream.status !== 404 && upstream.status !== 410;
           if (!shouldTryCurlFallback) {
             return {
               ok: false,
@@ -255,17 +278,27 @@ async function fetchUpstreamHlsManifestWithFallback(
           lastDiagnosticReason === 'timeout' ||
           lastDiagnosticReason === 'network_error'
         ) {
-          if (lastUpstreamStatus !== 404 && lastUpstreamStatus !== 410) {
+          if (lastUpstreamStatus !== 400 && lastUpstreamStatus !== 404 && lastUpstreamStatus !== 410) {
             markHostNeedsCurlFallback(targetUrl);
           }
         }
-        let fallback = await curlGetText(targetUrl, cleanHeaders, 9);
+        let fallback = await curlGetText(targetUrl, cleanHeaders, 5, false, true, requestSignal);
+        if (requestSignal?.aborted) {
+          return {
+            ok: false,
+            status: 499,
+            reason: 'Client closed request',
+            diagnosticReason: 'aborted',
+            usedCurl: true,
+            elapsedMs: Date.now() - startedAt,
+          };
+        }
         if (
           !fallback.text ||
           !fallback.text.includes('#EXTM3U') ||
           /nosignal/i.test(fallback.text)
         ) {
-          const plainTxt = await curlPlainGetText(targetUrl, 8).catch(() => '');
+          const plainTxt = await curlPlainGetText(targetUrl, 4).catch(() => '');
           if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
             fallback = { text: plainTxt, effectiveUrl: targetUrl };
           } else {
@@ -358,12 +391,22 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       return;
     }
 
+    const cooledFailure = hlsUrlFailureCooldown.get(targetUrl);
+    if (cooledFailure && req.query.bypass_cooldown !== '1') {
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('X-Riffan-Failure-Reason', `upstream_cooldown:${cooledFailure.reason}`);
+      res.status(424).send('Upstream HLS source cooling down');
+      return;
+    }
+
     const requestAbortCtrl = new AbortController();
-    req.on('close', () => {
+    const onReqClose = () => {
       if (!res.writableEnded) {
         requestAbortCtrl.abort();
       }
-    });
+    };
+    req.once('close', onReqClose);
+    res.once('finish', () => req.off('close', onReqClose));
 
     runtimeMetrics.recordMediaRequest('hls');
     evaluateDirectPlayEligibility(targetUrl, { referer, forceAac });
@@ -378,10 +421,16 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       !process.env.VITEST
     ) {
       const profile: 'hd' | 'fast' = /profile=fast/i.test(targetUrl) || req.query.profile === 'fast' ? 'fast' : 'hd';
+      let dvbRaceTimer: ReturnType<typeof setTimeout> | null = null;
       const dvbPath = await Promise.race([
         ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 11_500)),
-      ]);
+        new Promise<null>((r) => {
+          dvbRaceTimer = setTimeout(() => r(null), 11_500);
+          dvbRaceTimer.unref?.();
+        }),
+      ]).finally(() => {
+        if (dvbRaceTimer) clearTimeout(dvbRaceTimer);
+      });
       if (requestAbortCtrl.signal.aborted || res.writableEnded) return;
       if (dvbPath) {
         const cleanPlaylist = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
@@ -429,22 +478,77 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         manifestText = warmEntry.text;
       } else {
         const flightKey = `${targetUrl}|${referer}`;
-        let pending = inFlightRawManifestMap.get(flightKey);
-        if (!pending) {
-          pending = fetchUpstreamHlsManifestWithFallback(
+        let flight = inFlightRawManifestMap.get(flightKey);
+        if (!flight) {
+          const sharedAbortCtrl = new AbortController();
+          const sharedTimer = setTimeout(() => sharedAbortCtrl.abort(), 10_000);
+          sharedTimer.unref?.();
+          const promise = fetchUpstreamHlsManifestWithFallback(
             targetUrl,
             headers,
-            requestAbortCtrl.signal
+            sharedAbortCtrl.signal
           ).finally(() => {
+            clearTimeout(sharedTimer);
             inFlightRawManifestMap.delete(flightKey);
           });
-          inFlightRawManifestMap.set(flightKey, pending);
+          flight = { promise, abortCtrl: sharedAbortCtrl, waiters: 0 };
+          inFlightRawManifestMap.set(flightKey, flight);
         }
-        const fetched = await pending;
-        if (requestAbortCtrl.signal.aborted || res.writableEnded) {
+        const activeFlight = flight;
+        activeFlight.waiters += 1;
+        let waiterReleased = false;
+        const releaseWaiter = (wasAborted: boolean) => {
+          if (waiterReleased) return;
+          waiterReleased = true;
+          activeFlight.waiters = Math.max(0, activeFlight.waiters - 1);
+          if (wasAborted && activeFlight.waiters === 0 && !activeFlight.abortCtrl.signal.aborted) {
+            activeFlight.abortCtrl.abort();
+          }
+        };
+        const fetched = await new Promise<RawManifestFetchResult | null>((resolve, reject) => {
+          if (requestAbortCtrl.signal.aborted) {
+            releaseWaiter(true);
+            resolve(null);
+            return;
+          }
+          const onAbort = () => {
+            releaseWaiter(true);
+            resolve(null);
+          };
+          requestAbortCtrl.signal.addEventListener('abort', onAbort, { once: true });
+          activeFlight.promise.then(
+            (val) => {
+              requestAbortCtrl.signal.removeEventListener('abort', onAbort);
+              releaseWaiter(false);
+              resolve(val);
+            },
+            (err) => {
+              requestAbortCtrl.signal.removeEventListener('abort', onAbort);
+              releaseWaiter(false);
+              reject(err);
+            }
+          );
+        });
+        if (!fetched || requestAbortCtrl.signal.aborted || res.writableEnded) {
           return;
         }
         if (!fetched.ok) {
+          const st = fetched.upstreamStatus ?? 0;
+          if (
+            st === 400 ||
+            st === 403 ||
+            st === 404 ||
+            st === 410 ||
+            st === 424 ||
+            st === 503 ||
+            fetched.diagnosticReason === 'timeout' ||
+            fetched.diagnosticReason === 'nosignal_placeholder'
+          ) {
+            hlsUrlFailureCooldown.set(targetUrl, {
+              status: st || fetched.status,
+              reason: fetched.diagnosticReason,
+            });
+          }
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           const hlsKey = `hls:${targetUrl}`;
           const prevHealthy = getStreamStabilitySnapshot(hlsKey);

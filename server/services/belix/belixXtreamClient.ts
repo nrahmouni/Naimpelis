@@ -1252,7 +1252,7 @@ async function resolveBelixManifestInternal(
   const knownChannelName =
     channelNameHint ||
     primaryCreds?.allChannels?.find((c) => c.streamId === streamId)?.name ||
-    (streamId === '743023' || streamId === '743056' || streamId === '742969'
+    (streamId === '743023' || streamId === '743056' || streamId === '742969' || streamId === '531071'
       ? 'antena 3'
       : streamId === '743021' || streamId === '743054' || streamId === '742971'
       ? 'telecinco'
@@ -1268,6 +1268,10 @@ async function resolveBelixManifestInternal(
       ? 'mega'
       : streamId === '743033' || streamId === '742972'
       ? 'atreseries'
+      : streamId === '742765'
+      ? 'liga de campeones'
+      : streamId === '729724'
+      ? 'dazn laliga'
       : streamId === '743037'
       ? 'la 1'
       : streamId === '743036'
@@ -1296,7 +1300,7 @@ async function resolveBelixManifestInternal(
       ...baseIds,
     ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
 
-    let saw404 = false;
+    let sawFailure = false;
     for (let i = 0; i < candidateIds.length; i++) {
       const remainingMs = resolveDeadline - Date.now();
       if (i > 0 && remainingMs < 2_200) break;
@@ -1323,16 +1327,14 @@ async function resolveBelixManifestInternal(
         }
         return primaryRes.manifest;
       }
-      if (primaryRes.status === 404 || primaryRes.status === 410) {
-        saw404 = true;
-      }
+      sawFailure = true;
       if (candidateId === preferredAlias) {
         belixResolvedAliasCache.delete(aliasKey);
       }
     }
 
-    // Re-resolve updated stream_id by channel name from live panel when upstream returns 404
-    if (saw404 && knownChannelName && resolveDeadline - Date.now() >= 2_500) {
+    // Re-resolve updated stream_id by channel name from live panel when upstream rejects or shifts IDs
+    if (sawFailure && knownChannelName && resolveDeadline - Date.now() >= 2_400) {
       belixResolvedAliasCache.delete(aliasKey);
       const freshId = await reResolveBelixStreamIdByName(
         primaryCreds,
@@ -1402,6 +1404,39 @@ async function resolveBelixManifestInternal(
       }
     ).catch(() => ({ manifest: null, status: 0 }));
     if (backupRes.manifest) return backupRes.manifest;
+  }
+
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  if (options?.allowDvbTranscode !== false && !isTestEnv && resolveDeadline - Date.now() >= 2_200) {
+    const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
+    const BELIX_CROSS_PROVIDER_FALLBACK: Record<string, Array<{ providerId: string; streamId: string }>> = {
+      '531071': [{ providerId: 'vod-4k', streamId: '397605' }, { providerId: 'octopus-tv', streamId: '743023' }],
+      '743023': [{ providerId: 'vod-4k', streamId: '397605' }, { providerId: 'octopus-tv', streamId: '743023' }],
+      '743056': [{ providerId: 'vod-4k', streamId: '397605' }, { providerId: 'octopus-tv', streamId: '743056' }],
+      '742765': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'octopus-tv', streamId: '742765' }],
+      '729724': [{ providerId: 'vod-4k', streamId: '397509' }, { providerId: 'octopus-tv', streamId: '729724' }],
+      '743022': [{ providerId: 'vod-4k', streamId: '397607' }, { providerId: 'octopus-tv', streamId: '743022' }],
+      '743021': [{ providerId: 'vod-4k', streamId: '397606' }, { providerId: 'octopus-tv', streamId: '743021' }],
+      '743002': [{ providerId: 'vod-4k', streamId: '397604' }, { providerId: 'octopus-tv', streamId: '743002' }],
+    };
+    const crossTargets = BELIX_CROSS_PROVIDER_FALLBACK[cleanId] || [];
+    if (crossTargets.length > 0) {
+      const { resolveProviderLiveManifest } = await import('../providers/xtreamMultiProviderService.ts');
+      for (const target of crossTargets) {
+        if (resolveDeadline - Date.now() < 2_000) break;
+        const fallbackManifest = await resolveProviderLiveManifest(
+          target.providerId,
+          target.streamId,
+          originPrefix,
+          {
+            allowDvbTranscode: true,
+            skipReplacements: true,
+            maxBudgetMs: Math.max(2_200, Math.min(6_500, resolveDeadline - Date.now())),
+          }
+        ).catch(() => null);
+        if (fallbackManifest) return fallbackManifest;
+      }
+    }
   }
 
   return null;

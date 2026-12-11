@@ -26,7 +26,68 @@ const LQSA_ARCHIVE_SEASON_ITEMS: Record<number, string[]> = {
   11: ['temporada-11-LQSA'],
 };
 
-const SERIES_METRO_MIRRORS = ['https://www3.seriesmetro.net', 'https://magistv24.com'];
+export const SERIES_METRO_MIRRORS = ['https://www3.seriesmetro.net', 'https://magistv24.com'];
+
+interface SeriesMetroMirrorCooldown {
+  fails: number;
+  until: number;
+}
+
+const SERIES_METRO_MIRROR_COOLDOWN_MS = 3 * 60 * 1000;
+const SERIES_METRO_MIRROR_COOLDOWN_MAX = 12;
+const seriesMetroMirrorCooldownMap = new Map<string, SeriesMetroMirrorCooldown>();
+
+function isSeriesMetroMirrorCoolingDown(origin: string): boolean {
+  const st = seriesMetroMirrorCooldownMap.get(origin);
+  if (!st) return false;
+  if (st.until <= Date.now()) {
+    if (st.until > 0) seriesMetroMirrorCooldownMap.delete(origin);
+    return false;
+  }
+  return true;
+}
+
+function recordSeriesMetroMirrorOutcome(origin: string, ok: boolean): void {
+  if (ok) {
+    seriesMetroMirrorCooldownMap.delete(origin);
+    return;
+  }
+  const prev = seriesMetroMirrorCooldownMap.get(origin);
+  const fails = (prev?.fails || 0) + 1;
+  if (seriesMetroMirrorCooldownMap.size >= SERIES_METRO_MIRROR_COOLDOWN_MAX && !prev) {
+    const oldest = seriesMetroMirrorCooldownMap.keys().next().value;
+    if (oldest) seriesMetroMirrorCooldownMap.delete(oldest);
+  }
+  seriesMetroMirrorCooldownMap.set(origin, {
+    fails,
+    until: fails >= 2 ? Date.now() + SERIES_METRO_MIRROR_COOLDOWN_MS : 0,
+  });
+}
+
+const SLUG_STOPWORDS = new Set(['el', 'la', 'los', 'las', 'de', 'del', 'y', 'en', 'the', 'of', 'and', 'a']);
+
+export function doesSeriesMetroSlugMatchHints(slugWords: string, cleanHints: string[]): boolean {
+  if (areTitlesStrictlyEqual(slugWords, cleanHints)) return true;
+  const slugTokens = normalizeTitleForMatch(slugWords)
+    .split(' ')
+    .filter((w) => w.length >= 2 && !SLUG_STOPWORDS.has(w));
+  if (slugTokens.length === 0) return false;
+
+  for (const hint of cleanHints) {
+    const hintTokens = normalizeTitleForMatch(hint)
+      .split(' ')
+      .filter((w) => w.length >= 2 && !SLUG_STOPWORDS.has(w));
+    if (hintTokens.length < 2) continue;
+    const slugSet = new Set(slugTokens);
+    const shared = hintTokens.filter((t) => slugSet.has(t)).length;
+    const minLen = Math.min(slugTokens.length, hintTokens.length);
+    const maxLen = Math.max(slugTokens.length, hintTokens.length);
+    if (shared >= 2 && shared / minLen >= 0.8 && shared / maxLen >= 0.65) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function toKebabSlug(title: string): string {
   return normalizeTitleForMatch(String(title || '').replace(/\s*\([^)]*\)/g, ''))
@@ -234,7 +295,7 @@ async function resolveSeriesMetroEpisodeForMirror(
       const cleanHints = titleHints
         .map((h) => String(h || '').replace(/\s*\([^)]*\)/g, '').trim())
         .filter((h) => h.length >= 2);
-      const matchesHint = areTitlesStrictlyEqual(slugWords, cleanHints);
+      const matchesHint = doesSeriesMetroSlugMatchHints(slugWords, cleanHints);
       if (matchesHint) {
         candidateSlugs.push(s);
       }
@@ -284,7 +345,10 @@ export async function extractSeriesMetroTracks(opts: {
     return 4;
   };
 
-  const mirrorAttempts = SERIES_METRO_MIRRORS.map(async (origin): Promise<TrackRecord[]> => {
+  const healthyMirrors = SERIES_METRO_MIRRORS.filter((origin) => !isSeriesMetroMirrorCoolingDown(origin));
+  const candidateMirrors = healthyMirrors.length > 0 ? healthyMirrors : SERIES_METRO_MIRRORS;
+
+  const mirrorAttempts = candidateMirrors.map(async (origin): Promise<TrackRecord[]> => {
     const epData = await resolveSeriesMetroEpisodeForMirror(
       origin,
       opts.titleHints,
@@ -292,7 +356,11 @@ export async function extractSeriesMetroTracks(opts: {
       episode,
       isLqsa ? 'la-que-se-avecina' : undefined
     );
-    if (!epData) throw new Error('seriesmetro_no_episode');
+    if (!epData) {
+      recordSeriesMetroMirrorOutcome(origin, false);
+      throw new Error('seriesmetro_no_episode');
+    }
+    recordSeriesMetroMirrorOutcome(origin, true);
 
     const options = parseSeriesMetroEpisodeOptions(epData.epHtml);
     if (options.length === 0) throw new Error('seriesmetro_no_options');
@@ -328,12 +396,17 @@ export async function extractSeriesMetroTracks(opts: {
             ? 'Español Latino'
             : 'Subtitulado VOSE';
 
-        // Eagerly unpack the top preferred-language option so SeriesMetro plays instantly while remaining options return immediately as vidhide_hls
-        if (resolverType === 'vidhide_hls' && idx === 0) {
+        // Eagerly unpack top 2 preferred-language options in parallel so failover is instant if host #0 is dead
+        if (resolverType === 'vidhide_hls' && idx < 2) {
+          let unpackTimeout: ReturnType<typeof setTimeout> | null = null;
           const unpacked = await Promise.race([
             unpackVidhideToHls(innerUrl, epData.epUrl).catch(() => null),
-            new Promise<null>((r) => setTimeout(() => r(null), 1800)),
-          ]);
+            new Promise<null>((r) => {
+              unpackTimeout = setTimeout(() => r(null), 2200);
+            }),
+          ]).finally(() => {
+            if (unpackTimeout) clearTimeout(unpackTimeout);
+          });
           if (unpacked?.proxyUrl) {
             return {
               id: `seriesmetro-hls-${epData.slug}-${season}x${episode}-${opt.lang.toLowerCase()}-${idx}`,

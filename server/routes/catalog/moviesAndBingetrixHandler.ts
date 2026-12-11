@@ -53,6 +53,26 @@ interface CachedMoviesPayload {
 }
 
 const inFlightMovieRefreshes = new Map<string, Promise<void>>();
+const inFlightMovieBuilds = new Map<string, Promise<{ movies: any[]; hasMore: boolean }>>();
+
+async function raceWithTimerCleanup<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  fallback: T
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), Math.max(1, timeoutMs));
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export async function handleMoviesCatalogRequest(req: express.Request, res: express.Response) {
   try {
@@ -153,6 +173,13 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       });
     }
 
+    const existingColdBuild = inFlightMovieBuilds.get(mergedCacheKey);
+    if (existingColdBuild) {
+      const coalesced = await existingColdBuild;
+      return res.json({ success: true, movies: coalesced.movies, hasMore: coalesced.hasMore, page });
+    }
+
+    const coldBuildTask = (async (): Promise<{ movies: any[]; hasMore: boolean }> => {
     type GnulaCatalogResult = Awaited<ReturnType<typeof scrapeGnulaCatalog>>;
     type MovidyMovieResult = Awaited<ReturnType<typeof scrapeMovidyCatalog>>;
 
@@ -160,32 +187,30 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       if (STREAMING_PROVIDER_MAP[provider]) {
         return Promise.resolve({ items: [], hasMore: false });
       }
-      return Promise.race([
+      return raceWithTimerCleanup(
         scrapeGnulaCatalog({ category, page, query, mediaType: 'movie' }).catch(
           (): GnulaCatalogResult => ({
             items: [],
             hasMore: false,
           })
         ),
-        new Promise<GnulaCatalogResult>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 800 : 1_150)
-        ),
-      ]);
+        query ? 800 : 1_150,
+        { items: [], hasMore: false }
+      );
     };
 
     const searchQueryForScrapers = query ? correctCommonSearchTypos(query) || query : '';
     const scrapeMovidyMoviesFast = (): Promise<MovidyMovieResult> =>
-      Promise.race([
+      raceWithTimerCleanup(
         scrapeMovidyCatalog({ category, page, query: searchQueryForScrapers }).catch(
           (): MovidyMovieResult => ({
             movies: [],
             hasMore: false,
           })
         ),
-        new Promise<MovidyMovieResult>((resolve) =>
-          setTimeout(() => resolve({ movies: [], hasMore: false }), query ? 800 : 1_150)
-        ),
-      ]);
+        query ? 800 : 1_150,
+        { movies: [], hasMore: false }
+      );
 
     const [movidyData, gnulaData, tmdbData] = await Promise.all([
       scrapeMovidyMoviesFast(),
@@ -285,10 +310,11 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         void liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []);
       }
       const fallbackHits = shouldBlockOnLiveFallback
-        ? await Promise.race([
+        ? await raceWithTimerCleanup(
             liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []),
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1200)),
-          ])
+            1200,
+            []
+          )
         : [];
 
       for (const extra of [...indexedHits, ...fallbackHits]) {
@@ -446,7 +472,16 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {});
     }
 
-    res.json({ success: true, movies: combinedMovies, hasMore, page });
+    return { movies: combinedMovies, hasMore };
+    })().finally(() => {
+      if (inFlightMovieBuilds.get(mergedCacheKey) === coldBuildTask) {
+        inFlightMovieBuilds.delete(mergedCacheKey);
+      }
+    });
+
+    inFlightMovieBuilds.set(mergedCacheKey, coldBuildTask);
+    const built = await coldBuildTask;
+    res.json({ success: true, movies: built.movies, hasMore: built.hasMore, page });
   } catch (err) {
     logger.error({ err }, 'Spanish movies catalog error');
     res.status(500).json({ success: false, movies: [], hasMore: false });
@@ -511,10 +546,11 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
       const topHasMovidy = Boolean(movies[0]?.movidyUrl);
       const fallbackHits =
         topScore < 240 || !topHasMovidy
-          ? await Promise.race([
+          ? await raceWithTimerCleanup(
               liveOnDemandFallbackSearch(cleanBingQuery, 'all').catch(() => []),
-              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3200)),
-            ])
+              3200,
+              []
+            )
           : [];
 
       const seenIds = new Set<string>(

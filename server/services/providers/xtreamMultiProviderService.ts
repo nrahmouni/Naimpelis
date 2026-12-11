@@ -54,7 +54,6 @@ import {
   isProviderCircuitOpen,
   recordProviderOutcome,
 } from '../providerCircuitBreaker.ts';
-import { acquireHostTrafficSlot } from '../hostTrafficController.ts';
 import {
   buildAccountMetaKey,
   chooseLiveStreamProtocol,
@@ -131,6 +130,47 @@ const vodCodecProbeCache = new LruTtlCache<string, ProbedVodCodec>(600, 60 * 60 
 const probeAliveCache = new LruTtlCache<string, boolean>(800, 45_000);
 const brokenLiveStreamCache = new LruTtlCache<string, boolean>(400, 5 * 60 * 1000);
 const DEAD_XTREAM_STREAM_IDS = new Set<string>([
+  'shark-pro:742789',
+  'octopus-tv:742789',
+  'ultra-vip:646806',
+  'ultra-vip:646563',
+  'ultra-vip:720498',
+  'ultra-vip:720496',
+  'ultra-vip:733295',
+  'ultra-vip:733296',
+  'ultra-vip:733297',
+  'ultra-vip:733298',
+  'ultra-vip:733299',
+  'ultra-vip:733300',
+  'ultra-vip:733301',
+  'ultra-vip:733302',
+  'ultra-vip:733303',
+  'ultra-vip:727250',
+  'ultra-vip:646457',
+  'ultra-vip:646663',
+  'ultra-vip:646469',
+  'ultra-vip:646456',
+  'ultra-vip:646481',
+  'ultra-vip:646482',
+  'ultra-vip:646483',
+  'ultra-vip:646484',
+  'ultra-vip:728157',
+  'ultra-vip:728158',
+  'ultra-vip:646465',
+  'ultra-vip:646463',
+  'ultra-vip:676759',
+  'ultra-vip:646475',
+  'ultra-vip:720486',
+  'ultra-vip:720487',
+  'ultra-vip:646434',
+  'ultra-vip:646409',
+  'ultra-vip:646410',
+  'ultra-vip:646452',
+  'ultra-vip:646480',
+  'ultra-vip:646405',
+  'ultra-vip:646407',
+  'ultra-vip:646439',
+  'ultra-vip:646449',
   'vod-4k:423748',
   'vod-4k:423749',
   'vod-4k:423750',
@@ -162,10 +202,42 @@ const DEAD_XTREAM_STREAM_IDS = new Set<string>([
   'vod-4k:397469',
   'vod-4k:397428',
   'vod-4k:397429',
+  'sult-vo:423748',
+  'sult-vo:423749',
+  'sult-vo:423750',
+  'sult-vo:423822',
+  'sult-vo:83152',
+  'sult-vo:83156',
+  'sult-vo:397512',
+  'sult-vo:397500',
+  'sult-vo:397501',
+  'sult-vo:397502',
+  'sult-vo:397503',
+  'sult-vo:397504',
+  'sult-vo:397505',
+  'sult-vo:397506',
+  'sult-vo:397508',
+  'sult-vo:397520',
+  'sult-vo:397521',
+  'sult-vo:397523',
+  'sult-vo:397524',
+  'sult-vo:397475',
+  'sult-vo:397476',
+  'sult-vo:397485',
+  'sult-vo:397467',
+  'sult-vo:397513',
+  'sult-vo:397507',
+  'sult-vo:397494',
+  'sult-vo:397488',
+  'sult-vo:397477',
+  'sult-vo:397469',
+  'sult-vo:397428',
+  'sult-vo:397429',
   'shark-pro:742785',
   'shark-pro:742797',
   'octopus-tv:742785',
   'octopus-tv:742797',
+  'ultra-vip:646564',
   '24tv:182822',
   '24tv:182823',
   '24tv:182824',
@@ -207,10 +279,7 @@ const liveHealthProbeCache = new LruTtlCache<string, LiveHealthProbeResult>(400,
 
 let activeSyncCount = 0;
 const syncWaitQueue: Array<() => void> = [];
-const MAX_CONCURRENT_PROVIDER_SYNCS = 1;
-const MAX_PROVIDER_VOD_ITEMS = 15_000;
-const MAX_PROVIDER_SERIES_ITEMS = 8_000;
-const yieldEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+const MAX_CONCURRENT_PROVIDER_SYNCS = 2;
 
 async function withProviderSyncSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (activeSyncCount >= MAX_CONCURRENT_PROVIDER_SYNCS) {
@@ -255,18 +324,61 @@ interface OpaqueProxyEntry {
   streamId?: string;
 }
 
-const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(2500, 15 * 60 * 1000);
-const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(8000, 8 * 60 * 1000);
+const PROVIDER_SEG_MAX_ENTRIES = 12;
+const PROVIDER_SEG_MAX_SINGLE_BYTES = 4 * 1024 * 1024;
+const PROVIDER_SEG_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
+const PROVIDER_REMUX_MAX_BYTES = 16 * 1024 * 1024;
+
+interface PrefetchedProviderSegmentEntry {
+  status: number;
+  contentType: string;
+  buffer: Buffer;
+}
+
+const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(1200, 10 * 60 * 1000);
+const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(3500, 5 * 60 * 1000);
 const liveManifestResponseCache = new LruTtlCache<string, string>(400, 5_500);
 const inFlightLiveManifestMap = new Map<string, Promise<string | null>>();
 const providerLiveProtoPreference = new Map<string, 'm3u8' | 'ts'>();
-const prefetchedProviderSegmentCache = new LruTtlCache<
-  string,
-  { status: number; contentType: string; buffer: Buffer }
->(18, 25_000);
+const prefetchedProviderSegmentCache = new LruTtlCache<string, PrefetchedProviderSegmentEntry>(
+  PROVIDER_SEG_MAX_ENTRIES,
+  25_000
+);
+const prefetchedSegmentByteOrder: Array<{ key: string; bytes: number }> = [];
+let prefetchedSegmentTotalBytes = 0;
+
+function setBoundedPrefetchedProviderSegment(
+  token: string,
+  entry: PrefetchedProviderSegmentEntry
+): void {
+  const bytes = entry.buffer.length;
+  if (bytes <= 0 || bytes > PROVIDER_SEG_MAX_SINGLE_BYTES) return;
+  const existingIdx = prefetchedSegmentByteOrder.findIndex((item) => item.key === token);
+  if (existingIdx >= 0) {
+    prefetchedSegmentTotalBytes = Math.max(
+      0,
+      prefetchedSegmentTotalBytes - prefetchedSegmentByteOrder[existingIdx].bytes
+    );
+    prefetchedSegmentByteOrder.splice(existingIdx, 1);
+  }
+  while (
+    prefetchedSegmentByteOrder.length >= PROVIDER_SEG_MAX_ENTRIES ||
+    (prefetchedSegmentByteOrder.length > 0 &&
+      prefetchedSegmentTotalBytes + bytes > PROVIDER_SEG_MAX_TOTAL_BYTES)
+  ) {
+    const oldest = prefetchedSegmentByteOrder.shift();
+    if (!oldest) break;
+    prefetchedProviderSegmentCache.delete(oldest.key);
+    prefetchedSegmentTotalBytes = Math.max(0, prefetchedSegmentTotalBytes - oldest.bytes);
+  }
+  prefetchedProviderSegmentCache.set(token, entry);
+  prefetchedSegmentByteOrder.push({ key: token, bytes });
+  prefetchedSegmentTotalBytes += bytes;
+}
+
 const inFlightProviderSegmentPrefetch = new Map<
   string,
-  Promise<{ status: number; contentType: string; buffer: Buffer } | null>
+  Promise<PrefetchedProviderSegmentEntry | null>
 >();
 
 function markAccountCooldown(providerId: string, account: XtreamAccountCredential, durationMs = ACCOUNT_COOLDOWN_MS): void {
@@ -319,6 +431,10 @@ export function clearProviderRuntimeStateForTest(): void {
   vodCodecProbeCache.clear();
   opaqueSubPlaylistCache.clear();
   opaqueSegmentCache.clear();
+  prefetchedProviderSegmentCache.clear();
+  prefetchedSegmentByteOrder.length = 0;
+  prefetchedSegmentTotalBytes = 0;
+  latestProviderStreamSegmentsMap.clear();
 }
 
 const warmCatalogUpdateListeners = new Set<() => void>();
@@ -504,53 +620,14 @@ function extractYearFromRecord(r: Record<string, unknown>): string {
   return m ? m[1] : '';
 }
 
-function selectPriorityRowIndices(
-  raw: unknown[],
-  catMap: Map<string, string>,
-  maxItems: number
-): number[] {
-  if (raw.length <= maxItems) {
-    return raw.map((_, idx) => idx);
-  }
-  const scored: Array<{ idx: number; score: number }> = [];
-  for (let i = 0; i < raw.length; i++) {
-    const row = raw[i];
-    if (!row || typeof row !== 'object') continue;
-    const r = row as Record<string, unknown>;
-    const name = String(r.name ?? r.title ?? '').trim();
-    if (!name) continue;
-    const categoryId = String(r.category_id ?? '').trim();
-    const categoryName = catMap.get(categoryId) || '';
-    const langTag = inferProviderTrackLang(categoryName, name);
-    const qualityMeta = inferProviderQualityMeta(name, categoryName);
-    const langWeight =
-      langTag === 'ES'
-        ? 4_000
-        : langTag === 'CAT' || langTag === 'VOSE'
-        ? 3_200
-        : langTag === 'LAT'
-        ? 2_200
-        : langTag === 'HK' || langTag === 'TW'
-        ? 1_600
-        : langTag === 'EN'
-        ? 1_100
-        : 0;
-    scored.push({ idx: i, score: langWeight + qualityMeta.score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, maxItems).map((entry) => entry.idx);
-}
-
-async function normalizeVodStreams(
+function normalizeVodStreams(
   provider: DefaultProviderConfig,
   raw: unknown,
   catMap: Map<string, string>
-): Promise<ProviderMovieItem[]> {
+): ProviderMovieItem[] {
   if (!Array.isArray(raw)) return [];
-  const selectedIndices = selectPriorityRowIndices(raw, catMap, MAX_PROVIDER_VOD_ITEMS);
   const out: ProviderMovieItem[] = [];
-  for (let k = 0; k < selectedIndices.length; k++) {
-    const row = raw[selectedIndices[k]];
+  for (const row of raw) {
     if (!row || typeof row !== 'object') continue;
     const r = row as Record<string, unknown>;
     const streamId = String(r.stream_id ?? r.id ?? '').trim();
@@ -578,21 +655,18 @@ async function normalizeVodStreams(
       qualityTag: qualityMeta.qualityLabel,
       qualityScore: qualityMeta.score,
     });
-    if ((k & 1023) === 1023) await yieldEventLoop();
   }
   return out;
 }
 
-async function normalizeSeriesList(
+function normalizeSeriesList(
   provider: DefaultProviderConfig,
   raw: unknown,
   catMap: Map<string, string>
-): Promise<ProviderSeriesItem[]> {
+): ProviderSeriesItem[] {
   if (!Array.isArray(raw)) return [];
-  const selectedIndices = selectPriorityRowIndices(raw, catMap, MAX_PROVIDER_SERIES_ITEMS);
   const out: ProviderSeriesItem[] = [];
-  for (let k = 0; k < selectedIndices.length; k++) {
-    const row = raw[selectedIndices[k]];
+  for (const row of raw) {
     if (!row || typeof row !== 'object') continue;
     const r = row as Record<string, unknown>;
     const seriesId = String(r.series_id ?? r.id ?? '').trim();
@@ -618,7 +692,6 @@ async function normalizeSeriesList(
       qualityTag: qualityMeta.qualityLabel,
       qualityScore: qualityMeta.score,
     });
-    if ((k & 1023) === 1023) await yieldEventLoop();
   }
   return out;
 }
@@ -736,11 +809,9 @@ async function fetchFullCatalogForAccount(
   ];
 
   const [vodCatsRes, seriesCatsRes, vodStreamsRes, seriesRes] =
-    await runWithConcurrencyLimit(actions, 1, async (item) => {
-      const res = await fetchXtreamJsonAction(provider.baseUrl, account, item.action, undefined, item.timeoutMs);
-      await yieldEventLoop();
-      return res;
-    });
+    await runWithConcurrencyLimit(actions, 2, (item) =>
+      fetchXtreamJsonAction(provider.baseUrl, account, item.action, undefined, item.timeoutMs)
+    );
 
   const rawVodCats =
     vodCatsRes.status === 'fulfilled' && vodCatsRes.value.ok ? vodCatsRes.value.data : [];
@@ -757,13 +828,12 @@ async function fetchFullCatalogForAccount(
 
   const vodCategories = normalizeCategories(rawVodCats);
   const seriesCategories = normalizeCategories(rawSeriesCats);
-  const vodStreams = await normalizeVodStreams(
+  const vodStreams = normalizeVodStreams(
     provider,
     rawVodStreams,
     buildCategoryLookup(vodCategories)
   );
-  await yieldEventLoop();
-  const seriesList = await normalizeSeriesList(
+  const seriesList = normalizeSeriesList(
     provider,
     rawSeries,
     buildCategoryLookup(seriesCategories)
@@ -1106,10 +1176,10 @@ let prewarmLiveRunningPromise: Promise<void> | null = null;
 export async function prewarmAllLiveProviders(): Promise<void> {
   if (prewarmLiveRunningPromise) return prewarmLiveRunningPromise;
   prewarmLiveRunningPromise = (async () => {
-    const activeProviders = getAllActiveProviders({ includeBelix: false });
+    const activeProviders = getAllActiveProviders({ includeBelix: true });
     await runWithConcurrencyLimit(activeProviders, MAX_CONCURRENT_PROVIDER_SYNCS, async (p) => {
       await syncProviderLiveCatalogOnly(p.id, false).catch(() => null);
-      await yieldEventLoop();
+      await new Promise<void>((resolve) => setImmediate(resolve));
     });
   })().finally(() => {
     prewarmLiveRunningPromise = null;
@@ -1120,7 +1190,7 @@ export async function prewarmAllLiveProviders(): Promise<void> {
 export async function waitForWarmLiveCatalogs(timeoutMs = 2_800): Promise<ProviderCatalogData[]> {
   let catalogs = getAllWarmProviderCatalogs().filter((c) => c.liveStreams.length > 0);
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  const targetMin = Math.min(4, getAllActiveProviders({ includeBelix: false }).length);
+  const targetMin = Math.min(4, getAllActiveProviders({ includeBelix: true }).length);
   if (catalogs.length < targetMin && !isTestEnv) {
     await Promise.race([
       prewarmAllLiveProviders().catch(() => {}),
@@ -1136,10 +1206,10 @@ export async function prewarmAllDefaultProviders(): Promise<void> {
   if (prewarmRunningPromise) return prewarmRunningPromise;
   prewarmRunningPromise = (async () => {
     await prewarmAllLiveProviders();
-    const activeProviders = getAllActiveProviders({ includeBelix: false });
+    const activeProviders = getAllActiveProviders({ includeBelix: true });
     await runWithConcurrencyLimit(activeProviders, MAX_CONCURRENT_PROVIDER_SYNCS, async (p) => {
       await syncProviderCatalog(p.id, false).catch(() => null);
-      await yieldEventLoop();
+      await new Promise<void>((resolve) => setImmediate(resolve));
     });
   })().finally(() => {
     prewarmRunningPromise = null;
@@ -1346,7 +1416,8 @@ function computeLiveBrowserRankScore(opts: {
   }
 
   const freeSlots = getProviderFreeSlotsFast(opts.providerId);
-  const freeSlotsBonus = freeSlots > 0 ? 150 : -250;
+  const isSingleSlotStrict = opts.providerId === 'sult-vo';
+  const freeSlotsBonus = freeSlots > 0 ? (isSingleSlotStrict ? 25 : 150) : -250;
 
   return { effectiveQScore, healthBonus, freeSlotsBonus };
 }
@@ -1997,7 +2068,7 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
           `${item.categoryName} ${item.name}`
         );
       const effectiveQualityScore = isHevcOr4k ? 140 : quality.score;
-      const freeSlotsBonus = getProviderFreeSlotsFast(cat.providerId) > 0 ? 120 : 0;
+      const freeSlotsBonus = getProviderFreeSlotsFast(cat.providerId) > 0 && cat.providerId !== 'sult-vo' ? 120 : 0;
       const probeBonus = probe?.ok ? (probe.mseIncompatible ? -200 : 160) : 0;
       const rank =
         (lang === 'ES' ? 650 : lang === 'HK' || lang === 'TW' || lang === 'ZH' ? 420 : isSportsOrEs ? 300 : 0) +
@@ -2526,7 +2597,7 @@ export async function findBestWarmProviderStreams(opts: {
 
     for (const cat of catalogs) {
       for (const item of cat.vodStreams) {
-        const strict = doesStrictTitleMatch(item.name, item.year, targetHintSet, targetYear);
+        const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
         if (!strict.matched) continue;
         const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
         candidates.push({
@@ -2568,7 +2639,7 @@ export async function findBestWarmProviderStreams(opts: {
 
   for (const cat of catalogs) {
     for (const item of cat.seriesList) {
-      const strict = doesStrictTitleMatch(item.name, item.year, targetHintSet, targetYear);
+      const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
       if (!strict.matched) continue;
       const meta = scoreLangAndQuality(item.name, item.categoryName, 'mp4');
       seriesCandidates.push({
@@ -2691,14 +2762,16 @@ export function injectPriorityXtreamTracksIntoChannels(
           continue;
         }
         const qLabel = item.qualityTag || inferProviderQualityMeta(item.name, item.categoryName).qualityLabel;
-        const isKnownHevc = /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${item.name} ${item.categoryName}`);
+        const isKnownHevc =
+          /\/live\/ultra-vip\/(?:738727|738728|738729|720483)\b/i.test(item.playbackUrl) ||
+          /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${item.name} ${item.categoryName}`);
         let baseScore = scorePriorityLiveTrack({
           name: isKnownHevc && !/\bhevc\b/i.test(item.name) ? `${item.name} HEVC` : item.name,
           categoryName: item.categoryName,
           langTag: lang,
           qualityLabel: qLabel,
           providerScore: getProviderReliabilityScore(cat.providerId),
-          freeSlots,
+          freeSlots: cat.providerId === 'sult-vo' && freeSlots <= 1 ? 0 : freeSlots,
         });
         if (cat.providerId === '24tv') {
           baseScore -= 320;
@@ -3128,10 +3201,10 @@ export function rewriteProviderPlaylist(
   return out.join('\n') + '\n';
 }
 
-const latestProviderStreamSegmentsMap = new Map<
+const latestProviderStreamSegmentsMap = new LruTtlCache<
   string,
   Array<{ token: string; rawUrl: string; referer: string }>
->();
+>(200, 10 * 60 * 1000);
 
 export function getCachedProviderSegmentBufferForVisualProbe(
   providerId: string,
@@ -3284,6 +3357,8 @@ async function remuxMpegTsBufferToAacIfNeeded(rawBuf: Buffer): Promise<Buffer> {
       'pipe:1',
     ]);
     const chunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let overflowed = false;
     const safetyTimer = setTimeout(() => {
       try {
         ff.kill('SIGKILL');
@@ -3292,14 +3367,32 @@ async function remuxMpegTsBufferToAacIfNeeded(rawBuf: Buffer): Promise<Buffer> {
       }
       resolve(rawBuf);
     }, 4_500);
-    ff.stdout.on('data', (c: Buffer) => chunks.push(c));
+    ff.stdout.on('data', (c: Buffer) => {
+      if (overflowed) return;
+      stdoutBytes += c.length;
+      if (stdoutBytes > PROVIDER_REMUX_MAX_BYTES) {
+        overflowed = true;
+        chunks.length = 0;
+        try {
+          ff.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      chunks.push(c);
+    });
     ff.on('error', () => {
       clearTimeout(safetyTimer);
       resolve(rawBuf);
     });
     ff.on('close', (code) => {
       clearTimeout(safetyTimer);
-      const out = Buffer.concat(chunks);
+      if (overflowed) {
+        resolve(rawBuf);
+        return;
+      }
+      const out = Buffer.concat(chunks, stdoutBytes);
       resolve(code === 0 && out.length >= 376 && out[0] === 0x47 ? out : rawBuf);
     });
     ff.stdin.on('error', () => {});
@@ -3330,12 +3423,12 @@ async function prefetchProviderSegmentBuffer(
       }).catch(() => null);
       if (!res || !res.ok) return null;
       const cl = Number(res.headers.get('content-length') || 0);
-      if (cl > 12 * 1024 * 1024) {
+      if (cl > PROVIDER_SEG_MAX_SINGLE_BYTES) {
         void res.body?.cancel().catch(() => {});
         return null;
       }
       const rawBuf = Buffer.from(await res.arrayBuffer());
-      if (rawBuf.length > 0 && rawBuf.length <= 12 * 1024 * 1024) {
+      if (rawBuf.length > 0 && rawBuf.length <= PROVIDER_SEG_MAX_SINGLE_BYTES) {
         const sanitized = sanitizeLiveSegmentPayload(rawBuf);
         if (!sanitized.ok) {
           return null;
@@ -3347,7 +3440,7 @@ async function prefetchProviderSegmentBuffer(
           contentType: res.headers.get('content-type') || 'video/mp2t',
           buffer: cleanBuf,
         };
-        prefetchedProviderSegmentCache.set(token, entry);
+        setBoundedPrefetchedProviderSegment(token, entry);
         return entry;
       }
     } catch {
@@ -3390,13 +3483,7 @@ async function fetchProviderPlaylistText(
     controller.abort(new DOMException(`Playlist fetch timeout (${timeoutMs}ms)`, 'TimeoutError'));
   }, timeoutMs);
 
-  let releaseSlot: (() => void) | null = null;
   try {
-    releaseSlot = await acquireHostTrafficSlot(targetUrl, {
-      priority: 'interactive',
-      signal: controller.signal,
-    }).catch(() => null);
-
     try {
       const res = await streamingFetch(targetUrl, {
         headers,
@@ -3406,12 +3493,14 @@ async function fetchProviderPlaylistText(
       httpResponded = true;
       lastStatus = res.status;
       if (
+        res.status === 400 ||
         res.status === 401 ||
         res.status === 403 ||
         res.status === 407 ||
         res.status === 429 ||
         res.status === 451 ||
         res.status === 458 ||
+        res.status === 503 ||
         res.status === 509 ||
         res.status === 512
       ) {
@@ -3466,6 +3555,18 @@ async function fetchProviderPlaylistText(
       } else if (res.ok) {
         const text = await res.text();
         if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
+          // Detect stale VOD-placeholder loops on live Xtream streams (e.g. #EXT-X-ENDLIST + TARGETDURATION >= 30)
+          const tdMatch = text.match(/#EXT-X-TARGETDURATION:(\d+)/i);
+          const targetDuration = tdMatch ? Number.parseInt(tdMatch[1], 10) : 0;
+          if (/\/live\//i.test(targetUrl) && /#EXT-X-ENDLIST/i.test(text) && targetDuration >= 30) {
+            return {
+              text: '',
+              baseUrl: targetUrl,
+              rejectedAuth: false,
+              status: 424,
+              reason: 'stale_ended_live_manifest',
+            };
+          }
           const finalUrl = res.url || targetUrl;
           await assertSafeProxyUrl(finalUrl);
           return { text, baseUrl: finalUrl, status: res.status };
@@ -3533,7 +3634,6 @@ async function fetchProviderPlaylistText(
       reason: controller.signal.aborted ? 'timeout' : lastReason,
     };
   } finally {
-    releaseSlot?.();
     clearTimeout(abortTimer);
   }
 }
@@ -3545,7 +3645,7 @@ export function markProviderViewerActive(providerId: string, ttlMs = 45_000): vo
   if (!clean) return;
   const expiresAt = Date.now() + ttlMs;
   activeProviderViewerUntilMap.set(clean, expiresAt);
-  // Also protect sibling mirror providers that share the same Xtream edge accounts (e.g. shark-pro <-> octopus-tv)
+  // Also protect sibling mirror providers that share the same Xtream edge accounts (e.g. sult-vo <-> vod-4k, shark-pro <-> octopus-tv)
   const siblings = SIBLING_PROVIDER_MIRRORS[clean] || [];
   for (const sib of siblings) {
     activeProviderViewerUntilMap.set(sib, expiresAt);
@@ -3631,18 +3731,57 @@ interface LiveStreamReplacementTarget {
 }
 
 const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplacementTarget[]> = {
+  // Dead ultra-vip (HTTP 512) -> live-verified Belix (shark-pro) / vod-4k equivalents
+  'ultra-vip:274897': [
+    { providerId: 'vod-4k', streamId: '397605' },
+    { providerId: 'shark-pro', streamId: '743023' },
+    { providerId: 'octopus-tv', streamId: '743023' },
+    { providerId: 'shark-pro', streamId: '743056' },
+  ],
+  'ultra-vip:720072': [
+    { providerId: 'shark-pro', streamId: '743037' },
+    { providerId: 'octopus-tv', streamId: '743037' },
+  ],
+  'ultra-vip:646401': [{ providerId: 'shark-pro', streamId: '742789' }, { providerId: 'vod-4k', streamId: '397509' }],
+  'ultra-vip:646404': [{ providerId: 'shark-pro', streamId: '742788' }, { providerId: 'vod-4k', streamId: '397508' }],
+  'ultra-vip:646406': [{ providerId: 'shark-pro', streamId: '742787' }, { providerId: 'vod-4k', streamId: '397503' }],
+  'ultra-vip:646408': [{ providerId: 'shark-pro', streamId: '742786' }, { providerId: 'vod-4k', streamId: '397502' }],
+  'ultra-vip:646477': [{ providerId: 'shark-pro', streamId: '742674' }, { providerId: 'octopus-tv', streamId: '742674' }],
+  'ultra-vip:646455': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
+  'ultra-vip:646460': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
+  'ultra-vip:692711': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
+  'ultra-vip:646471': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
+  'ultra-vip:646470': [{ providerId: 'shark-pro', streamId: '769033' }, { providerId: 'shark-pro', streamId: '742765' }],
+  'ultra-vip:646472': [{ providerId: 'shark-pro', streamId: '769035' }, { providerId: 'shark-pro', streamId: '769033' }],
+  'ultra-vip:646433': [{ providerId: 'shark-pro', streamId: '742687' }, { providerId: 'shark-pro', streamId: '742686' }],
+  'ultra-vip:646432': [{ providerId: 'shark-pro', streamId: '742687' }, { providerId: 'shark-pro', streamId: '742686' }],
+  'ultra-vip:646435': [{ providerId: 'shark-pro', streamId: '742686' }, { providerId: 'shark-pro', streamId: '742687' }],
+  'ultra-vip:646437': [{ providerId: 'shark-pro', streamId: '742685' }, { providerId: 'shark-pro', streamId: '742687' }],
+  'ultra-vip:646487': [{ providerId: 'shark-pro', streamId: '743042' }, { providerId: 'shark-pro', streamId: '743041' }],
+  'ultra-vip:646486': [{ providerId: 'shark-pro', streamId: '743041' }, { providerId: 'shark-pro', streamId: '743042' }],
+  'ultra-vip:646485': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743042' }],
+  'ultra-vip:346252': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743042' }],
+  'ultra-vip:720484': [{ providerId: 'shark-pro', streamId: '743038' }, { providerId: 'shark-pro', streamId: '743040' }],
+  'ultra-vip:646421': [{ providerId: 'vod-4k', streamId: '397468' }, { providerId: 'shark-pro', streamId: '742723' }],
+  'ultra-vip:646423': [{ providerId: 'shark-pro', streamId: '742723' }, { providerId: 'shark-pro', streamId: '742722' }],
+  'ultra-vip:646445': [{ providerId: 'shark-pro', streamId: '742723' }, { providerId: 'shark-pro', streamId: '742722' }],
+  'ultra-vip:646447': [{ providerId: 'shark-pro', streamId: '742722' }, { providerId: 'shark-pro', streamId: '742723' }],
+  'ultra-vip:646415': [{ providerId: 'shark-pro', streamId: '742667' }, { providerId: 'vod-4k', streamId: '397523' }],
+  'ultra-vip:646416': [{ providerId: 'shark-pro', streamId: '742666' }, { providerId: 'vod-4k', streamId: '397522' }],
+  'ultra-vip:646417': [{ providerId: 'shark-pro', streamId: '742666' }, { providerId: 'vod-4k', streamId: '397522' }],
+  'ultra-vip:646419': [{ providerId: 'shark-pro', streamId: '742667' }, { providerId: 'vod-4k', streamId: '397522' }],
   // Dead 24tv (HTTP 404) Champions League IDs -> Belix / vod-4k
   '24tv:182817': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
   '24tv:182820': [{ providerId: 'shark-pro', streamId: '742765' }, { providerId: 'vod-4k', streamId: '397489' }],
   '24tv:182835': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
   '24tv:182837': [{ providerId: 'shark-pro', streamId: '729724' }, { providerId: 'vod-4k', streamId: '397519' }],
   // UK TNT Sports 1-3 returning 503 on 103.163.132.49 -> live-verified vod-4k TNT Sports HD
-  'octopus-tv:771635': [{ providerId: 'vod-4k', streamId: '397641' }],
-  'shark-pro:771635': [{ providerId: 'vod-4k', streamId: '397641' }],
-  'octopus-tv:771636': [{ providerId: 'vod-4k', streamId: '397639' }],
-  'shark-pro:771636': [{ providerId: 'vod-4k', streamId: '397639' }],
-  'octopus-tv:771637': [{ providerId: 'vod-4k', streamId: '397640' }],
-  'shark-pro:771637': [{ providerId: 'vod-4k', streamId: '397640' }],
+  'octopus-tv:771635': [{ providerId: 'vod-4k', streamId: '397641' }, { providerId: 'shark-pro', streamId: '772143' }],
+  'shark-pro:771635': [{ providerId: 'vod-4k', streamId: '397641' }, { providerId: 'octopus-tv', streamId: '772143' }],
+  'octopus-tv:771636': [{ providerId: 'vod-4k', streamId: '397639' }, { providerId: 'shark-pro', streamId: '772144' }],
+  'shark-pro:771636': [{ providerId: 'vod-4k', streamId: '397639' }, { providerId: 'octopus-tv', streamId: '772144' }],
+  'octopus-tv:771637': [{ providerId: 'vod-4k', streamId: '397640' }, { providerId: 'shark-pro', streamId: '772145' }],
+  'shark-pro:771637': [{ providerId: 'vod-4k', streamId: '397640' }, { providerId: 'octopus-tv', streamId: '772145' }],
 };
 
 const liveStreamRelookupCooldown = new LruTtlCache<string, number>(64, 15_000);
@@ -3722,12 +3861,14 @@ export async function resolveProviderLiveManifest(
     forceTranscode?: boolean;
     maxBudgetMs?: number;
     skipReplacements?: boolean;
+    isBackgroundProbe?: boolean;
   }
 ): Promise<string | null> {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
   const preferAac = Boolean(options?.preferAac);
   const skipReplacements = Boolean(options?.skipReplacements);
+  const isBackgroundProbe = Boolean(options?.isBackgroundProbe);
   const maxBudgetMs =
     typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0
       ? options.maxBudgetMs
@@ -3815,6 +3956,14 @@ export async function resolveProviderLiveManifest(
           startupMs: elapsedMs,
           failed: false,
         });
+        if (allowDvbTranscode) {
+          markStreamHealthy(`prov:${streamKey}`, {
+            component: 'stream',
+            providerId: resolvedProviderId,
+            streamId: cleanId,
+            url: feedbackTrackUrl,
+          });
+        }
       }
       return manifest;
     };
@@ -3844,7 +3993,10 @@ export async function resolveProviderLiveManifest(
 
     const candidates: AttemptCandidate[] = [];
     const rotatedPrimary = getRotatedAccountOrder(provider);
-    const maxPrimaryAccounts = Math.min(8, rotatedPrimary.length);
+    const siblingIds = allowDvbTranscode && !isTestEnv ? SIBLING_PROVIDER_MIRRORS[provider.id] || [] : [];
+    const maxPrimaryAccounts = siblingIds.length > 0
+      ? Math.min(3, rotatedPrimary.length)
+      : Math.min(6, rotatedPrimary.length);
     for (const entry of rotatedPrimary.slice(0, maxPrimaryAccounts)) {
       candidates.push({
         targetProvider: provider,
@@ -3854,10 +4006,10 @@ export async function resolveProviderLiveManifest(
       });
     }
 
-    if (allowDvbTranscode && !isTestEnv) {
-      const siblingIds = SIBLING_PROVIDER_MIRRORS[provider.id] || [];
+    if (siblingIds.length > 0) {
+      let siblingAdded = 0;
       for (const sibId of siblingIds) {
-        if (candidates.length >= 3) break;
+        if (siblingAdded >= 2) break;
         if (isProviderCircuitOpen(sibId) || isProviderCircuitOpen(`${sibId}:live`)) continue;
         const sibProv = getDefaultProviderById(sibId);
         if (!sibProv) continue;
@@ -3874,6 +4026,7 @@ export async function resolveProviderLiveManifest(
               index: entry.index,
               isSiblingMirror: true,
             });
+            siblingAdded += 1;
           }
         }
       }
@@ -3978,10 +4131,10 @@ export async function resolveProviderLiveManifest(
       const baseTimeout = isTestEnv
         ? 1_800
         : !allowDvbTranscode
-        ? 2_800
+        ? 2_200
         : attemptIdx === 0
-        ? 4_800
-        : 3_200;
+        ? 3_200
+        : 2_600;
       const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, remainingMs));
       const loaded = await fetchProviderPlaylistText(m3u8Url, referer, m3u8Timeout).catch(() => null);
       if (loaded) {
@@ -4047,7 +4200,7 @@ export async function resolveProviderLiveManifest(
       if (loaded?.status === 512 || loaded?.status === 451 || loaded?.status === 458) {
         sawGlobalProvider512 = true;
         applyRejectedCooldown(targetProvider, account, loaded.status);
-        if (!isTestEnv && !isSiblingMirror) {
+        if (!isTestEnv && !isSiblingMirror && !isBackgroundProbe) {
           recordProviderOutcome(
             targetProvider.id,
             false,
@@ -4168,11 +4321,59 @@ export async function resolveProviderLiveManifest(
         }
       }
     }
+    // Dynamic cross-provider live mirror fallback by normalized channel name on real viewer playback
+    if (allowDvbTranscode && !isTestEnv && !options?.skipReplacements) {
+      const remainingDynamicBudget = resolveDeadline - Date.now();
+      if (remainingDynamicBudget >= 2_500) {
+        const sourceCatalog = serverCatalogCache.get(provider.id)?.data;
+        const sourceEntry = sourceCatalog?.liveStreams.find((s) => String(s.streamId) === cleanId);
+        const sourceNorm = sourceEntry?.name ? normalizeAsianChannelGroupingKey(sourceEntry.name) : '';
+        if (sourceNorm && sourceNorm.length >= 4) {
+          const dynamicMirrors: Array<{ providerId: string; streamId: string }> = [];
+          const triedMirrorKeys = new Set<string>([streamKey]);
+          for (const [otherProvId, otherEntry] of serverCatalogCache.entries()) {
+            if (otherProvId === provider.id) continue;
+            if (isProviderCircuitOpen(otherProvId) || isProviderCircuitOpen(`${otherProvId}:live`)) continue;
+            const otherCat = otherEntry.data;
+            const hit = otherCat.liveStreams.find((s) => {
+              const sid = String(s.streamId || '').trim();
+              if (!sid) return false;
+              const k = `${otherProvId}:${sid}`;
+              if (triedMirrorKeys.has(k) || brokenLiveStreamCache.get(k)) return false;
+              return normalizeAsianChannelGroupingKey(s.name || '') === sourceNorm;
+            });
+            if (hit) {
+              const sid = String(hit.streamId).trim();
+              triedMirrorKeys.add(`${otherProvId}:${sid}`);
+              dynamicMirrors.push({ providerId: otherProvId, streamId: sid });
+              if (dynamicMirrors.length >= 2) break;
+            }
+          }
+          for (const mirror of dynamicMirrors) {
+            const perMirrorBudget = Math.min(4_500, Math.max(2_200, resolveDeadline - Date.now()));
+            if (perMirrorBudget < 1_800) break;
+            const mirrorManifest = await resolveProviderLiveManifest(
+              mirror.providerId,
+              mirror.streamId,
+              originPrefix,
+              {
+                ...options,
+                skipReplacements: true,
+                maxBudgetMs: perMirrorBudget,
+              }
+            ).catch(() => null);
+            if (mirrorManifest) {
+              return recordSuccess(mirrorManifest, mirror.providerId);
+            }
+          }
+        }
+      }
+    }
     if (!isTestEnv) {
       const elapsedMs = Math.max(1, Date.now() - startedAt);
       // Only live viewer requests or global account-wide 512/451/458 rejects should trip the live provider circuit.
       // Background health probes must not quarantine a provider for active viewers.
-      if (!sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
+      if (!isBackgroundProbe && !sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
         recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
       }
       const target = sanitizeUrlForDiagnosticLog(provider.baseUrl);
@@ -4367,7 +4568,7 @@ export async function streamProviderOpaqueSegment(
   const idleStallMs = 12_000;
   const maxTotalMs = 38_000;
   const HEAD_PROBE_BYTES = 65_536;
-  const MAX_CACHEABLE_BYTES = 16 * 1024 * 1024;
+  const MAX_CACHEABLE_BYTES = PROVIDER_SEG_MAX_SINGLE_BYTES;
 
   const controller = new AbortController();
   let stallReason: string | null = null;
@@ -4582,7 +4783,7 @@ export async function streamProviderOpaqueSegment(
               });
             }
             if (streamDone && cacheChunks && cacheChunks.length > 0 && cacheTotal > 0) {
-              prefetchedProviderSegmentCache.set(token, {
+              setBoundedPrefetchedProviderSegment(token, {
                 status: upstreamRes.status,
                 contentType,
                 buffer: cacheChunks.length === 1 ? cacheChunks[0] : Buffer.concat(cacheChunks, cacheTotal),
@@ -4594,7 +4795,7 @@ export async function streamProviderOpaqueSegment(
           // Remux path (only when PMT genuinely shows H.264 + MP2/AC-3/EAC-3 audio)
           const allChunks: Buffer[] = [cleanHead];
           let totalBytes = cleanHead.length;
-          while (!streamDone && !controller.signal.aborted) {
+          while (!streamDone && !controller.signal.aborted && totalBytes < PROVIDER_REMUX_MAX_BYTES) {
             resetIdleTimer(idleStallMs);
             const { done, value } = await reader.read();
             if (done || !value) {
@@ -4603,6 +4804,9 @@ export async function streamProviderOpaqueSegment(
             }
             const piece = Buffer.from(value);
             if (piece.length > 0) {
+              if (totalBytes + piece.length > PROVIDER_REMUX_MAX_BYTES) {
+                break;
+              }
               allChunks.push(piece);
               totalBytes += piece.length;
               bytesReceived += piece.length;
@@ -4612,7 +4816,7 @@ export async function streamProviderOpaqueSegment(
             const rawBuf = Buffer.concat(allChunks, totalBytes);
             const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(rawBuf);
             if (cleanBuf.length <= MAX_CACHEABLE_BYTES) {
-              prefetchedProviderSegmentCache.set(token, {
+              setBoundedPrefetchedProviderSegment(token, {
                 status: upstreamRes.status,
                 contentType,
                 buffer: cleanBuf,
@@ -4683,8 +4887,27 @@ export async function streamProviderOpaqueSegment(
     return true;
   }
 
-  if (lastHttpStatus === 403 && entry.providerId && entry.streamId) {
-    evictLiveManifestCacheForStream(entry.providerId, entry.streamId);
+  if (entry.providerId && entry.streamId) {
+    const isQuarantineWorthyStatus =
+      lastHttpStatus === 400 ||
+      lastHttpStatus === 403 ||
+      lastHttpStatus === 404 ||
+      lastHttpStatus === 410 ||
+      lastHttpStatus === 424 ||
+      lastHttpStatus === 503 ||
+      bytesReceived === 0;
+    if (isQuarantineWorthyStatus) {
+      evictLiveManifestCacheForStream(entry.providerId, entry.streamId);
+      if (lastHttpStatus === 400 || lastHttpStatus === 404 || lastHttpStatus === 410) {
+        brokenLiveStreamCache.set(`${entry.providerId}:${entry.streamId}`, true);
+      }
+      if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+        channelHealthMonitor.recordPlaybackFeedback(
+          `/api/providers/live/${encodeURIComponent(entry.providerId)}/${encodeURIComponent(entry.streamId)}.m3u8`,
+          { failed: true }
+        );
+      }
+    }
   }
 
   const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
@@ -4695,7 +4918,7 @@ export async function streamProviderOpaqueSegment(
       host: target.host,
       path: target.path,
       httpStatus: lastHttpStatus,
-      reason: lastReason,
+      reason: bytesReceived === 0 && lastHttpStatus === 200 ? 'bytes_zero' : lastReason,
       bytesReceived,
       elapsedMs: Date.now() - startedAt,
     },

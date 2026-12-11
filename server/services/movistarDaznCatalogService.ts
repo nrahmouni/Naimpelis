@@ -6,8 +6,11 @@ import {
   normalizeTitleForMatch,
 } from '../extractors/httpHelpers.ts';
 import { resolveDailymotionVideoToM3u8 } from '../extractors/dailymotionExtractor.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
 import type { SpanishTdtChannelDef } from '../data/tdtTypes.ts';
+import { getLiveChannelsFromRegistry } from './liveChannelsRepository.ts';
+import { applySyncedStreamsToChannels } from './iptvPlaylistService.ts';
+import { injectPriorityXtreamTracksIntoChannels } from './providers/xtreamMultiProviderService.ts';
+import { channelHealthMonitor } from './channelHealthMonitor.ts';
 import { loadSpanishEpgSchedule } from './epgService.ts';
 import { fetchTmdbItemsByIds } from './tmdbCatalogHelpers.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
@@ -686,6 +689,13 @@ async function withSoftTimeout<T>(promise: Promise<T>, ms: number, fallback: T):
   }
 }
 
+let inFlightMovistarDaznHome: Promise<{
+  liveChannels: MovistarDaznLiveChannelItem[];
+  liveMatches: MovistarDaznLiveMatchSummary[];
+  catalog: MovistarDaznCatalogEntry[];
+  updatedAt: number;
+}> | null = null;
+
 export async function getMovistarDaznHome(): Promise<{
   liveChannels: MovistarDaznLiveChannelItem[];
   liveMatches: MovistarDaznLiveMatchSummary[];
@@ -702,10 +712,28 @@ export async function getMovistarDaznHome(): Promise<{
       updatedAt: cached.updatedAt,
     };
   }
+  if (inFlightMovistarDaznHome) {
+    return inFlightMovistarDaznHome;
+  }
 
-  const targetDefs = SPANISH_TDT_CHANNELS.filter(
-    (ch) => ch.category === 'movistar' || ch.category === 'dazn'
-  );
+  const runBuild = async () => {
+    const rawTargets = getLiveChannelsFromRegistry().filter(
+      (ch) => ch.category === 'movistar' || ch.category === 'dazn'
+    );
+    const enrichedWithXtream = injectPriorityXtreamTracksIntoChannels(
+      applySyncedStreamsToChannels(rawTargets)
+    );
+    const targetDefs: SpanishTdtChannelDef[] = enrichedWithXtream.map((ch) => {
+      const normalizedTracks = (ch.channels || []).map((tr) => ({
+        ...tr,
+        resolverType: tr.resolverType || 'tdt_hls',
+      }));
+      const prioritizedTracks = channelHealthMonitor.prioritizeTracks(normalizedTracks);
+      return {
+        ...ch,
+        channels: prioritizedTracks as SpanishTdtChannelDef['channels'],
+      } as SpanishTdtChannelDef;
+    });
 
   const [epgStore, boardRes, tmdbSeries, programThumbs] = await Promise.all([
     withSoftTimeout(
@@ -921,6 +949,12 @@ export async function getMovistarDaznHome(): Promise<{
     catalog,
     updatedAt: now,
   };
+  };
+
+  inFlightMovistarDaznHome = runBuild().finally(() => {
+    inFlightMovistarDaznHome = null;
+  });
+  return inFlightMovistarDaznHome;
 }
 
 export async function getMovistarDaznProgramDetail(

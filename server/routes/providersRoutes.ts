@@ -6,6 +6,7 @@ import { logger } from '../utils/logger.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxies/proxyUtils.ts';
+import { runtimeMetrics } from '../services/runtimeMetricsCollector.ts';
 import {
   browseWarmProviderCatalog,
   buildLiteProviderCatalogSnapshot,
@@ -387,31 +388,42 @@ export function registerProvidersRoutes(
     const forceTranscode = req.query.transcode === '1' || req.query.aac === '1';
     if (!isProbeReq) {
       markProviderViewerActive(providerId);
+      runtimeMetrics.recordMediaRequest('hls');
+      runtimeMetrics.adjustActiveMediaStreams(1);
     }
-    const probeStarted = Date.now();
-    const manifest = await resolveProviderLiveManifest(providerId, streamId, absOrigin, {
-      allowDvbTranscode: !isProbeReq,
-      preferAac,
-      forceTranscode,
-      maxBudgetMs: isProbeReq ? 4_200 : 14_000,
-    });
-    const elapsedMs = Date.now() - probeStarted;
-    recordProviderModeOutcome(providerId, 'live', Boolean(manifest), elapsedMs);
-    if (!manifest) {
-      logger.warn(
-        { reqId, providerId, streamId, isProbeReq, preferAac, forceTranscode, elapsedMs },
-        'provider_live_route_failed'
-      );
-      applyProxyCorsHeaders(res, reqId);
-      res.setHeader('X-Riffan-Failure-Reason', 'provider_live_unavailable');
-      res.status(424).json({ success: false, error: 'Canal no disponible temporalmente' });
-      return;
-    }
+    try {
+      const probeStarted = Date.now();
+      const manifest = await resolveProviderLiveManifest(providerId, streamId, absOrigin, {
+        allowDvbTranscode: !isProbeReq,
+        preferAac,
+        forceTranscode,
+        maxBudgetMs: isProbeReq ? 4_200 : 14_000,
+      });
+      const elapsedMs = Date.now() - probeStarted;
+      recordProviderModeOutcome(providerId, 'live', Boolean(manifest), elapsedMs);
+      if (!manifest) {
+        logger.warn(
+          { reqId, providerId, streamId, isProbeReq, preferAac, forceTranscode, elapsedMs },
+          'provider_live_route_failed'
+        );
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('X-Riffan-Failure-Reason', 'provider_live_unavailable');
+        res.status(424).json({ success: false, error: 'Canal no disponible temporalmente' });
+        return;
+      }
 
-    applyProxyCorsHeaders(res, reqId);
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.status(200).send(manifest);
+      if (!isProbeReq) {
+        runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
+      }
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.status(200).send(manifest);
+    } finally {
+      if (!isProbeReq) {
+        runtimeMetrics.adjustActiveMediaStreams(-1);
+      }
+    }
   });
 
   app.get('/api/providers/health-scores', (_req, res) => {
@@ -432,6 +444,7 @@ export function registerProvidersRoutes(
     const token = String(req.params.token || '').trim();
     const absOrigin = req.query.abs === '1' ? getPublicOrigin(req) : '';
     const startedAt = Date.now();
+    runtimeMetrics.recordMediaRequest('hls');
     const manifest = await resolveProviderSubPlaylist(token, absOrigin);
     if (!manifest) {
       logger.warn(
@@ -443,6 +456,7 @@ export function registerProvidersRoutes(
       res.status(424).end();
       return;
     }
+    runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
@@ -458,15 +472,21 @@ export function registerProvidersRoutes(
     }
     const token = String(req.params.token || '').trim();
     const startedAt = Date.now();
-    const streamed = await streamProviderOpaqueSegment(req, res, token, reqId);
-    if (!streamed && !res.headersSent) {
-      logger.warn(
-        { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
-        'provider_seg_route_failed'
-      );
-      applyProxyCorsHeaders(res, reqId);
-      res.setHeader('X-Riffan-Failure-Reason', 'provider_seg_unavailable');
-      res.status(424).end();
+    runtimeMetrics.recordMediaRequest('ts');
+    runtimeMetrics.adjustActiveMediaStreams(1);
+    try {
+      const streamed = await streamProviderOpaqueSegment(req, res, token, reqId);
+      if (!streamed && !res.headersSent) {
+        logger.warn(
+          { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
+          'provider_seg_route_failed'
+        );
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('X-Riffan-Failure-Reason', 'provider_seg_unavailable');
+        res.status(424).end();
+      }
+    } finally {
+      runtimeMetrics.adjustActiveMediaStreams(-1);
     }
   });
 
@@ -480,7 +500,13 @@ export function registerProvidersRoutes(
     const providerId = String(req.params.providerId || '').trim();
     const streamIdExt = String(req.params.streamIdExt || '').trim();
     const absOrigin = req.query.abs === '1' ? getPublicOrigin(req) : '';
-    await streamProviderVodOrSeries(req, res, 'movie', providerId, streamIdExt, absOrigin);
+    runtimeMetrics.recordMediaRequest('ts');
+    runtimeMetrics.adjustActiveMediaStreams(1);
+    try {
+      await streamProviderVodOrSeries(req, res, 'movie', providerId, streamIdExt, absOrigin);
+    } finally {
+      runtimeMetrics.adjustActiveMediaStreams(-1);
+    }
   });
 
   app.all('/api/providers/series-stream/:providerId/:episodeIdExt', async (req, res) => {
@@ -493,7 +519,13 @@ export function registerProvidersRoutes(
     const providerId = String(req.params.providerId || '').trim();
     const episodeIdExt = String(req.params.episodeIdExt || '').trim();
     const absOrigin = req.query.abs === '1' ? getPublicOrigin(req) : '';
-    await streamProviderVodOrSeries(req, res, 'series', providerId, episodeIdExt, absOrigin);
+    runtimeMetrics.recordMediaRequest('ts');
+    runtimeMetrics.adjustActiveMediaStreams(1);
+    try {
+      await streamProviderVodOrSeries(req, res, 'series', providerId, episodeIdExt, absOrigin);
+    } finally {
+      runtimeMetrics.adjustActiveMediaStreams(-1);
+    }
   });
 
   app.get('/api/providers/artwork', validateQuery(artworkQuerySchema), async (req, res) => {

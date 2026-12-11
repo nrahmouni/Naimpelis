@@ -37,7 +37,15 @@ import {
   markHostRateLimitCooldown,
   recordStreamStageEvent,
 } from '../../services/hostTrafficController.ts';
+import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
+
+const TS_CURL_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+const tsUrlFailureCooldown = new LruTtlCache<string, { status: number; reason: string }>(400, 15_000);
+
+export function clearTsProxyFailureCooldownForTest(): void {
+  tsUrlFailureCooldown.clear();
+}
 
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
   const reqId = getOrCreateRequestId(req);
@@ -52,6 +60,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     await assertSafeProxyUrl(targetUrl);
   } catch {
     res.status(403).end();
+    return;
+  }
+
+  const cooledTs = tsUrlFailureCooldown.get(targetUrl);
+  if (cooledTs && req.query.bypass_cooldown !== '1') {
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('X-Riffan-Failure-Reason', `upstream_cooldown:${cooledTs.reason}`);
+    res.status(424).end();
     return;
   }
 
@@ -97,13 +113,20 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       : isUrlMp4
       ? 'video/mp4'
       : 'video/mp2t';
+    const headAbortCtrl = new AbortController();
+    const onHeadClose = () => {
+      if (!res.writableEnded) headAbortCtrl.abort();
+    };
+    req.once('close', onHeadClose);
     try {
       const upstream = await streamingFetch(targetUrl, {
         method: 'HEAD',
         headers: stripProxyAndInternalHeaders(domainProfile.headers),
         timeoutMs: 5000,
+        signal: headAbortCtrl.signal,
         stageHint: 'segment_http',
       });
+      if (headAbortCtrl.signal.aborted || res.writableEnded) return;
       applyProxyCorsHeaders(res, reqId);
       res.status(upstream.status);
       res.setHeader('Content-Type', defaultHeadCt);
@@ -113,12 +136,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.end();
       return;
     } catch {
+      if (headAbortCtrl.signal.aborted || res.writableEnded) return;
       applyProxyCorsHeaders(res, reqId);
       res.status(200);
       res.setHeader('Content-Type', defaultHeadCt);
       res.setHeader('Accept-Ranges', 'bytes');
       res.end();
       return;
+    } finally {
+      req.off('close', onHeadClose);
     }
   }
 
@@ -191,6 +217,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.setHeader('Content-Type', 'video/mp2t');
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Content-Length', String(outBuf.length));
+      runtimeMetrics.recordUpstreamTransport(false, outBuf.length);
       res.end(outBuf);
       return;
     }
@@ -213,13 +240,16 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
   const hdrTimer = setTimeout(() => hdrCtrl.abort(), 10_000);
+  hdrTimer.unref?.();
   let clientAborted = false;
-  req.on('close', () => {
+  const onHdrClose = () => {
     if (!res.writableEnded) {
       clientAborted = true;
       hdrCtrl.abort();
     }
-  });
+  };
+  req.once('close', onHdrClose);
+  res.once('finish', () => req.off('close', onHdrClose));
 
   const isLiveSportsStreamHost =
     /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
@@ -474,11 +504,13 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
 
     const nodeStream = Readable.fromWeb(upstream.body as never);
     runtimeMetrics.adjustActiveMediaStreams(1);
+    let bytesSent = 0;
     let streamMetricClosed = false;
     const releaseStreamMetric = () => {
       if (streamMetricClosed) return;
       streamMetricClosed = true;
       runtimeMetrics.adjustActiveMediaStreams(-1);
+      runtimeMetrics.recordUpstreamTransport(false, bytesSent);
     };
     res.once('close', releaseStreamMetric);
     res.once('finish', releaseStreamMetric);
@@ -486,7 +518,6 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     let streamIdleTimer: ReturnType<typeof setTimeout> | null = null;
     const expectedCl = cl && Number.isFinite(Number(cl)) && Number(cl) > 0 ? Number(cl) : 0;
     const tsSessionKey = `ts:${targetUrl}`;
-    let bytesSent = 0;
     let streamTimedOut = false;
     let streamErrored = false;
 
@@ -564,14 +595,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       if (!res.headersSent) res.status(424);
       if (!res.writableEnded) res.end();
     });
-    req.on('close', () => {
+    const onStreamClose = () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       releaseStreamMetric();
       if (!res.writableEnded) clientAborted = true;
       if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
-    });
+    };
+    req.once('close', onStreamClose);
+    res.once('finish', () => req.off('close', onStreamClose));
 
-    runtimeMetrics.recordUpstreamTransport(false);
     if (!shouldSniffImageHeader) {
       writeCommonHeaders(0);
       nodeStream.pipe(res);
@@ -628,6 +660,18 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     const upstreamStatusMatch = errMsg.match(/^TS upstream (\d{3})$/);
     const upstreamStatus = upstreamStatusMatch ? Number.parseInt(upstreamStatusMatch[1], 10) : 0;
     const primaryReason = classifyStreamErrorReason(err, upstreamStatus || undefined);
+    if (
+      upstreamStatus === 400 ||
+      upstreamStatus === 403 ||
+      upstreamStatus === 404 ||
+      upstreamStatus === 410 ||
+      upstreamStatus === 503
+    ) {
+      tsUrlFailureCooldown.set(targetUrl, {
+        status: upstreamStatus,
+        reason: primaryReason,
+      });
+    }
     if (!errMsg.startsWith('TS upstream ') && !errMsg.includes('Use fast curl')) {
       markHostNeedsCurlFallback(targetUrl);
     }
@@ -635,9 +679,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.end();
       return;
     }
+    if (upstreamStatus === 400 || upstreamStatus === 404 || upstreamStatus === 410) {
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('X-Riffan-Failure-Reason', primaryReason);
+      res.status(424).end();
+      return;
+    }
     if (!rangeMatch) {
       await new Promise<void>((resolve) => {
-        const args = ['-4', '-sS', '-L', '-k', '--connect-timeout', '5', '--max-time', '24'];
+        const args = ['-4', '-sS', '-L', '-k', '--connect-timeout', '5', '--max-time', '12'];
         const curlProxyUrl = getSpainProxyUrlForTarget(targetUrl);
         if (curlProxyUrl) {
           args.push('--proxy', curlProxyUrl);
@@ -722,7 +772,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         };
 
         let curlBytesSent = 0;
-        req.on('close', () => {
+        const onCurlClose = () => {
           if (!res.writableEnded) {
             clientAborted = true;
             try {
@@ -732,7 +782,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
             }
           }
           resolve();
-        });
+        };
+        req.once('close', onCurlClose);
+        child.once('close', () => req.off('close', onCurlClose));
 
         child.stdout.on('data', (chunk: Buffer) => {
           if (req.destroyed || res.writableEnded) return;
@@ -788,9 +840,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
 
     try {
-      const buf = await curlGetBuffer(targetUrl, headers, 18);
+      const buf = await curlGetBuffer(targetUrl, headers, 10);
       if (req.destroyed || res.writableEnded) return;
-      if (!buf || buf.length === 0) {
+      if (!buf || buf.length === 0 || buf.length > TS_CURL_MAX_BUFFER_BYTES) {
+        const failReason =
+          buf && buf.length > TS_CURL_MAX_BUFFER_BYTES
+            ? 'segment_exceeds_buffer_cap'
+            : primaryReason || 'curl_empty_body';
+        tsUrlFailureCooldown.set(targetUrl, { status: 424, reason: failReason });
         const target = sanitizeUrlForDiagnosticLog(targetUrl);
         logger.warn(
           {
@@ -798,13 +855,13 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
             host: target.host,
             path: target.path,
             upstreamStatus,
-            reason: primaryReason || 'curl_empty_body',
+            reason: failReason,
             elapsedMs: Date.now() - startedAt,
           },
           'ts_proxy_upstream_failed'
         );
         applyProxyCorsHeaders(res, reqId);
-        res.setHeader('X-Riffan-Failure-Reason', primaryReason || 'curl_empty_body');
+        res.setHeader('X-Riffan-Failure-Reason', failReason);
         res.status(424).end();
         return;
       }

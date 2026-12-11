@@ -320,6 +320,9 @@ async function notifyReadyListeners(): Promise<void> {
   }
 }
 
+const MAX_MEMORY_LISTS = 120;
+const MAX_MEMORY_COUNTERS = 1000;
+
 function evictExpiredMemoryEntries(): void {
   const now = Date.now();
   if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
@@ -333,6 +336,26 @@ function evictExpiredMemoryEntries(): void {
       const oldestKey = memoryCache.keys().next().value;
       if (!oldestKey) break;
       memoryCache.delete(oldestKey);
+    }
+  }
+  if (memoryLists.size > MAX_MEMORY_LISTS) {
+    for (const [k, v] of memoryLists.entries()) {
+      if (v.expiresAt <= now) memoryLists.delete(k);
+    }
+    while (memoryLists.size > MAX_MEMORY_LISTS) {
+      const oldestKey = memoryLists.keys().next().value;
+      if (!oldestKey) break;
+      memoryLists.delete(oldestKey);
+    }
+  }
+  if (memoryCounters.size > MAX_MEMORY_COUNTERS) {
+    for (const [k, v] of memoryCounters.entries()) {
+      if (v.expiresAt <= now) memoryCounters.delete(k);
+    }
+    while (memoryCounters.size > MAX_MEMORY_COUNTERS) {
+      const oldestKey = memoryCounters.keys().next().value;
+      if (!oldestKey) break;
+      memoryCounters.delete(oldestKey);
     }
   }
   for (const [k, v] of memoryLocks.entries()) {
@@ -625,6 +648,7 @@ export async function redisRpushTrim(
   items.push(serialized);
   const trimmed = items.length > safeMax ? items.slice(-safeMax) : items;
   memoryLists.set(fullKey, { items: trimmed, expiresAt: now + safeTtlSec * 1000 });
+  evictExpiredMemoryEntries();
   return true;
 }
 
@@ -792,6 +816,7 @@ export async function redisIncrWindow(
   const existing = memoryCounters.get(fullKey);
   if (!existing || existing.expiresAt <= now) {
     memoryCounters.set(fullKey, { count: 1, expiresAt: now + safeWindowMs });
+    evictExpiredMemoryEntries();
     return { count: 1, ttlMs: safeWindowMs, backend: 'memory' };
   }
   existing.count += 1;

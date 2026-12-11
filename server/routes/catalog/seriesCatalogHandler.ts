@@ -76,6 +76,8 @@ export const seriesCatalogStaleCache = new LruTtlCache<string, { series: any[]; 
   24 * 60 * 60 * 1000
 );
 export const movidyTvTmdbCache = new LruTtlCache<string, any | null>(350, 60 * 60 * 1000);
+const inFlightSeriesBuilds = new Map<string, Promise<{ series: any[]; hasMore: boolean }>>();
+const SERIES_STALE_SERVE_MS = 4 * 60 * 60 * 1000;
 
 async function resolveMovidyShowToTmdbSeries(rawItem: {
   title: string;
@@ -197,7 +199,7 @@ async function scrapeMovidySeriesCatalog(opts: {
       verifyShowOnMovidy: boolean;
     }[] = [];
 
-    const maxItems = query ? 6 : 18;
+    const maxItems = query ? 6 : 12;
     let m: RegExpExecArray | null;
     while ((m = itemRe.exec(html)) !== null && rawItems.length < maxItems) {
       const rawHref = String(m[1] || '').trim();
@@ -221,8 +223,18 @@ async function scrapeMovidySeriesCatalog(opts: {
       });
     }
 
-    const resolvedList = await Promise.all(
-      rawItems.map((it) => resolveMovidyShowToTmdbSeries(it))
+    const resolvedList: Array<Awaited<ReturnType<typeof resolveMovidyShowToTmdbSeries>>> = new Array(
+      rawItems.length
+    );
+    let cursor = 0;
+    const workerCount = Math.min(4, rawItems.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < rawItems.length) {
+          const idx = cursor++;
+          resolvedList[idx] = await resolveMovidyShowToTmdbSeries(rawItems[idx]);
+        }
+      })
     );
     const series = resolvedList.filter(Boolean);
     const hasNextPage = html.includes(`/page/${page + 1}`);
@@ -277,6 +289,12 @@ export async function handleSeriesCatalogRequest(
         return res.json({ success: true, series: entry.series, hasMore: entry.hasMore, page });
       }
     }
+
+    const runFreshSeriesBuild = (): Promise<{ series: any[]; hasMore: boolean }> => {
+      const existingFlight = !deps?.fetchTmdbUrlJsonFn ? inFlightSeriesBuilds.get(cacheKey) : undefined;
+      if (existingFlight) return existingFlight;
+
+      const buildTask = (async (): Promise<{ series: any[]; hasMore: boolean }> => {
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const recentSimulcastIso = new Date(Date.now() - 75 * 24 * 60 * 60 * 1000)
@@ -590,11 +608,37 @@ export async function handleSeriesCatalogRequest(
 
     const seenTmdbIds = new Set<number>();
     const combinedSeries: any[] = [];
+    const seriesByTmdbId = new Map<number, any>();
+    const seriesByNormTitle = new Map<string, any>();
+    const seriesByProviderNormTitle = new Map<string, any>();
+    const seenMovidyUrls = new Set<string>();
+
+    const indexSeriesEntry = (entry: any) => {
+      if (entry?.tmdbId) {
+        const numId = Number(entry.tmdbId);
+        if (numId > 0) {
+          seenTmdbIds.add(numId);
+          if (!seriesByTmdbId.has(numId)) seriesByTmdbId.set(numId, entry);
+        }
+      }
+      if (entry?.movidyUrl) seenMovidyUrls.add(entry.movidyUrl);
+      for (const candidateTitle of [entry?.title, entry?.originalTitle, entry?.altTitle]) {
+        if (!candidateTitle) continue;
+        const nKey = normalizeTitleForMatch(String(candidateTitle));
+        if (nKey && !seriesByNormTitle.has(nKey)) seriesByNormTitle.set(nKey, entry);
+        const pKey = normalizeProviderSearchText(String(candidateTitle));
+        if (pKey && !seriesByProviderNormTitle.has(pKey)) seriesByProviderNormTitle.set(pKey, entry);
+      }
+    };
+
+    const pushSeriesEntry = (entry: any) => {
+      combinedSeries.push(entry);
+      indexSeriesEntry(entry);
+    };
 
     for (const cs of curatedLead) {
       if (cs?.tmdbId && !seenTmdbIds.has(cs.tmdbId)) {
-        seenTmdbIds.add(cs.tmdbId);
-        combinedSeries.push(cs);
+        pushSeriesEntry(cs);
       }
     }
 
@@ -606,29 +650,27 @@ export async function handleSeriesCatalogRequest(
 
     for (const ms of filteredMovidySeries) {
       if (!ms?.tmdbId) continue;
-      if (seenTmdbIds.has(ms.tmdbId)) {
-        const existing = combinedSeries.find((s) => Number(s.tmdbId) === Number(ms.tmdbId));
-        if (existing && !existing.movidyUrl && ms.movidyUrl) {
+      const existing = seriesByTmdbId.get(Number(ms.tmdbId));
+      if (existing) {
+        if (!existing.movidyUrl && ms.movidyUrl) {
           existing.movidyUrl = ms.movidyUrl;
+          seenMovidyUrls.add(ms.movidyUrl);
           existing.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
         }
         continue;
       }
-      seenTmdbIds.add(ms.tmdbId);
-      combinedSeries.push(ms);
+      pushSeriesEntry(ms);
     }
 
     for (const orig of originalsLead) {
       if (orig?.tmdbId && !seenTmdbIds.has(orig.tmdbId)) {
-        seenTmdbIds.add(orig.tmdbId);
-        combinedSeries.push(orig);
+        pushSeriesEntry(orig);
       }
     }
 
     for (const ts of tmdbSeries) {
       if (ts?.tmdbId && !seenTmdbIds.has(ts.tmdbId)) {
-        seenTmdbIds.add(ts.tmdbId);
-        combinedSeries.push(ts);
+        pushSeriesEntry(ts);
       }
     }
 
@@ -644,16 +686,14 @@ export async function handleSeriesCatalogRequest(
       const normUrl = gs?.gnulaUrl ? normalizeGnulaUrl(gs.gnulaUrl) : '';
       if (normUrl && seenGnulaSeriesUrls.has(normUrl)) continue;
       if (normUrl) seenGnulaSeriesUrls.add(normUrl);
-      const existing = combinedSeries.find((s) =>
-        areTitlesStrictlyEqual(gs.title, [s.title, s.originalTitle].filter(Boolean))
-      );
-      if (existing) {
+      const existing = seriesByNormTitle.get(normalizeTitleForMatch(gs.title));
+      if (existing && areTitlesStrictlyEqual(gs.title, [existing.title, existing.originalTitle].filter(Boolean))) {
         if (!existing.gnulaUrl && gs.gnulaUrl) {
           existing.gnulaUrl = gs.gnulaUrl;
         }
         continue;
       }
-      combinedSeries.push(gs);
+      pushSeriesEntry(gs);
     }
 
     if (query) {
@@ -678,19 +718,24 @@ export async function handleSeriesCatalogRequest(
 
       for (const extra of [...indexedTv, ...fallbackTv]) {
         if (extra.tmdbId) {
-          const existingById = combinedSeries.find((s) => Number(s.tmdbId) === Number(extra.tmdbId));
+          const existingById = seriesByTmdbId.get(Number(extra.tmdbId));
           if (existingById) {
-            if (!existingById.movidyUrl && extra.movidyUrl) existingById.movidyUrl = extra.movidyUrl;
+            if (!existingById.movidyUrl && extra.movidyUrl) {
+              existingById.movidyUrl = extra.movidyUrl;
+              seenMovidyUrls.add(extra.movidyUrl);
+            }
             if (!existingById.gnulaUrl && extra.gnulaUrl) existingById.gnulaUrl = extra.gnulaUrl;
-            if (!existingById.altTitle && extra.altTitle) existingById.altTitle = extra.altTitle;
+            if (!existingById.altTitle && extra.altTitle) {
+              existingById.altTitle = extra.altTitle;
+              indexSeriesEntry(existingById);
+            }
             continue;
           }
-          seenTmdbIds.add(extra.tmdbId);
         }
-        if (extra.movidyUrl && combinedSeries.some((s) => s.movidyUrl === extra.movidyUrl)) {
+        if (extra.movidyUrl && seenMovidyUrls.has(extra.movidyUrl)) {
           continue;
         }
-        combinedSeries.push(extra);
+        pushSeriesEntry(extra);
       }
 
       combinedSeries.sort((a, b) => {
@@ -718,17 +763,16 @@ export async function handleSeriesCatalogRequest(
       const vestSeries = listVestCatalogEntries({ mediaType: 'tv', query });
       for (const vs of vestSeries) {
         if (vs.tmdbId) {
-          const existing = combinedSeries.find((s) => Number(s.tmdbId) === Number(vs.tmdbId));
+          const existing = seriesByTmdbId.get(Number(vs.tmdbId));
           if (existing) {
             if (!existing.vestUrl) existing.vestUrl = vs.vestUrl;
             continue;
           }
-          seenTmdbIds.add(vs.tmdbId);
         } else {
           const kVs = normalizeTitleForMatch(vs.title);
-          if (combinedSeries.some((s) => normalizeTitleForMatch(s.title) === kVs)) continue;
+          if (kVs && seriesByNormTitle.has(kVs)) continue;
         }
-        combinedSeries.push(vs);
+        pushSeriesEntry(vs);
       }
 
       const warmSeries = query
@@ -756,10 +800,15 @@ export async function handleSeriesCatalogRequest(
         const pQual = inferProviderQualityMeta(ps.name, ps.categoryName);
         const langLabel = langDisplayMap[pLang] || pLang;
 
-        const existingMatch = combinedSeries.find((s) =>
-          areTitlesStrictlyEqual(cleanTitle, [s.title, s.originalTitle, s.altTitle || ''].filter(Boolean))
-        );
-        if (existingMatch) {
+        const normClean = normalizeTitleForMatch(cleanTitle);
+        const existingMatch = normClean ? seriesByNormTitle.get(normClean) : undefined;
+        if (
+          existingMatch &&
+          areTitlesStrictlyEqual(
+            cleanTitle,
+            [existingMatch.title, existingMatch.originalTitle, existingMatch.altTitle || ''].filter(Boolean)
+          )
+        ) {
           if (!existingMatch.xtreamProviderId) {
             existingMatch.xtreamProviderId = ps.providerId;
             existingMatch.xtreamSeriesId = ps.seriesId;
@@ -776,14 +825,11 @@ export async function handleSeriesCatalogRequest(
         }
 
         const kPs = normalizeProviderSearchText(cleanTitle);
-        if (
-          kPs &&
-          combinedSeries.some((s) => normalizeProviderSearchText(s.title) === kPs)
-        ) {
+        if (kPs && seriesByProviderNormTitle.has(kPs)) {
           continue;
         }
 
-        combinedSeries.push({
+        pushSeriesEntry({
           id: `prov-tv-${ps.providerId}-${ps.seriesId}`,
           mediaType: 'tv',
           title: cleanTitle,
@@ -806,11 +852,11 @@ export async function handleSeriesCatalogRequest(
     if (combinedSeries.length === 0) {
       const stale = staleCache.get(cacheKey);
       if (stale && stale.series.length > 0) {
-        return res.json({ success: true, series: stale.series, hasMore: stale.hasMore, page });
+        return { series: stale.series, hasMore: stale.hasMore };
       }
       const indexedFallback = searchIndexedCatalog(query || 'serie', { mediaType: 'tv', limit: 24 });
       if (indexedFallback.length > 0) {
-        return res.json({ success: true, series: indexedFallback, hasMore: false, page });
+        return { series: indexedFallback, hasMore: false };
       }
     }
 
@@ -825,7 +871,28 @@ export async function handleSeriesCatalogRequest(
         void redisSetJson(redisCacheKey, entry, SERIES_REDIS_TTL_SEC).catch(() => {});
       }
     }
-    res.json({ success: true, series: combinedSeries, hasMore, page });
+    return { series: combinedSeries, hasMore };
+      })().finally(() => {
+        if (!deps?.fetchTmdbUrlJsonFn && inFlightSeriesBuilds.get(cacheKey) === buildTask) {
+          inFlightSeriesBuilds.delete(cacheKey);
+        }
+      });
+
+      if (!deps?.fetchTmdbUrlJsonFn) {
+        inFlightSeriesBuilds.set(cacheKey, buildTask);
+      }
+      return buildTask;
+    };
+
+    const staleHit = !deps?.fetchTmdbUrlJsonFn ? staleCache.get(cacheKey) : undefined;
+    if (staleHit && staleHit.series.length > 0 && Date.now() - staleHit.ts < SERIES_STALE_SERVE_MS) {
+      void runFreshSeriesBuild().catch(() => undefined);
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.json({ success: true, series: staleHit.series, hasMore: staleHit.hasMore, page });
+    }
+
+    const built = await runFreshSeriesBuild();
+    res.json({ success: true, series: built.series, hasMore: built.hasMore, page });
   } catch (err) {
     logger.warn({ err }, 'series_catalog_error_degraded');
     const rawQuery = String(req.query.query || '').trim();

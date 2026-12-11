@@ -101,9 +101,9 @@ export interface HealthProbeTrack {
   quality?: string;
   sourceUrl: string;
   referer?: string;
-  resolverType: string;
+  resolverType?: string;
   resolvedStreamUrl?: string;
-  health?: TrackHealthInfo;
+  health?: Omit<TrackHealthInfo, 'status'> & { status: ChannelHealthStatus | 'healthy' };
 }
 
 export interface HealthProbeChannel<T extends HealthProbeTrack = HealthProbeTrack> {
@@ -112,7 +112,10 @@ export interface HealthProbeChannel<T extends HealthProbeTrack = HealthProbeTrac
   title?: string;
   category?: string;
   channels: T[];
-  healthSummary?: ChannelHealthSummary;
+  healthSummary?: Omit<Partial<ChannelHealthSummary>, 'bestStatus'> & {
+    bestStatus?: ChannelHealthStatus | 'healthy';
+    status?: ChannelHealthStatus | 'healthy';
+  };
 }
 
 const DEFAULT_CHROME_UA =
@@ -220,6 +223,25 @@ export type FetchLike = (
   body?: { cancel?: () => Promise<void> } | null;
 }>;
 
+async function raceWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  fallback: T
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), Math.max(1, timeoutMs));
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function probeChannelTrack(
   track: Pick<HealthProbeTrack, 'sourceUrl' | 'resolverType' | 'referer'>,
   options?: {
@@ -227,6 +249,7 @@ export async function probeChannelTrack(
     fetchImpl?: FetchLike;
     previous?: TrackHealthInfo;
     belixConnected?: boolean;
+    signal?: AbortSignal;
   }
 ): Promise<TrackHealthInfo> {
   const cleanUrl = normalizeTrackUrl(track.sourceUrl);
@@ -317,10 +340,11 @@ export async function probeChannelTrack(
     const t0 = Date.now();
     const probeBudget = options?.timeoutMs ?? 3800;
     try {
-      let manifest = await Promise.race([
+      let manifest = await raceWithTimeout(
         resolveFutbolVivoManifest(fvMatch[1]),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), probeBudget)),
-      ]);
+        probeBudget,
+        null
+      );
       if (!manifest || !manifest.includes('#EXTM3U')) {
         return {
           status: 'down',
@@ -449,10 +473,11 @@ export async function probeChannelTrack(
       if (mediaManifest.includes('#EXT-X-STREAM-INF')) {
         const subMatch = mediaManifest.match(/\/api\/providers\/sub\/([a-f0-9]+)\.m3u8/i);
         if (subMatch?.[1]) {
-          const subManifest = await Promise.race([
+          const subManifest = await raceWithTimeout(
             resolveProviderSubPlaylist(subMatch[1]).catch(() => null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.min(2500, segTimeoutMs))),
-          ]);
+            Math.min(2500, segTimeoutMs),
+            null
+          );
           if (subManifest && subManifest.includes('#EXTM3U')) {
             mediaManifest = subManifest;
           } else {
@@ -471,14 +496,15 @@ export async function probeChannelTrack(
       if (!/\/api\/dvb-live\//i.test(mediaManifest)) {
         const segMatch = mediaManifest.match(/\/api\/providers\/seg\/([a-f0-9]+)\.[a-z0-9]+/i);
         if (segMatch?.[1]) {
-          const seg = await Promise.race([
+          const seg = await raceWithTimeout(
             fetchProviderOpaqueSegment(segMatch[1], 'bytes=0-4095', {
               maxBytes: 4096,
               timeoutMs: segTimeoutMs,
               skipCurl: true,
             }).catch(() => null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), segTimeoutMs + 100)),
-          ]);
+            segTimeoutMs + 100,
+            null
+          );
           const validSeg = Boolean(seg && seg.buffer && seg.buffer.length >= 188);
           if (!validSeg) {
             return {
@@ -546,13 +572,15 @@ export async function probeChannelTrack(
       }
       const t0 = Date.now();
       const probeBudget = options?.timeoutMs ?? 3600;
-      const manifest = await Promise.race([
+      const manifest = await raceWithTimeout(
         resolveProviderLiveManifest(targetProviderId, targetStreamId, '', {
           allowDvbTranscode: false,
           maxBudgetMs: probeBudget,
-        }),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), probeBudget + 150)),
-      ]).catch(() => null);
+          isBackgroundProbe: true,
+        }).catch(() => null),
+        probeBudget + 150,
+        null
+      );
       if (manifest && manifest.includes('#EXTM3U')) {
         if (options?.fetchImpl) {
           const latencyMs = Math.max(1, Date.now() - t0);
@@ -620,13 +648,15 @@ export async function probeChannelTrack(
     }
     const t0 = Date.now();
     const probeBudget = options?.timeoutMs ?? 3400;
-    const manifest = await Promise.race([
+    const manifest = await raceWithTimeout(
       resolveProviderLiveManifest(providerId, streamId, '', {
         allowDvbTranscode: false,
         maxBudgetMs: probeBudget,
-      }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), probeBudget + 150)),
-    ]).catch(() => null);
+        isBackgroundProbe: true,
+      }).catch(() => null),
+      probeBudget + 150,
+      null
+    );
     if (manifest && manifest.includes('#EXTM3U')) {
       if (options?.fetchImpl) {
         const latencyMs = Math.max(1, Date.now() - t0);
@@ -725,11 +755,15 @@ export async function probeChannelTrack(
   }
 
   const startedAt = Date.now();
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const combinedSignal = options?.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal;
   try {
     const res = await fetchFn(cleanUrl, {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: combinedSignal,
     });
     const latencyMs = Math.max(1, Date.now() - startedAt);
     if (probeHostBucket) {

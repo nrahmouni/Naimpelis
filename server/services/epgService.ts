@@ -8,6 +8,7 @@ import type { Express } from 'express';
 import { logger } from '../utils/logger.ts';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
 import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
+import { getLiveChannelByIdFromRegistry } from './liveChannelsRepository.ts';
 
 const EPG_REDIS_CACHE_KEY = 'epg:spanish-schedule:v1';
 const EPG_REDIS_TTL_SEC = 20 * 60;
@@ -150,9 +151,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'mplus-laliga3': {
-    label: 'M+ LaLiga 3 FHD · VOD 4K',
+    label: 'M+ LaLiga 3 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
     resolverType: 'tdt_hls',
   },
   'mplus-canal': {
@@ -162,9 +163,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'dazn-laliga': {
-    label: 'DAZN LaLiga FHD · Octopus TV',
+    label: 'DAZN LaLiga FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
     resolverType: 'tdt_hls',
   },
   'dazn-laliga2': {
@@ -192,9 +193,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'dazn-1': {
-    label: 'DAZN 1 FHD · Octopus TV',
+    label: 'DAZN 1 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
     resolverType: 'tdt_hls',
   },
   'dazn-2': {
@@ -206,19 +207,19 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   'dazn-3': {
     label: 'DAZN 3 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742787.m3u8',
     resolverType: 'tdt_hls',
   },
   'dazn-4': {
-    label: 'DAZN 4 FHD · VOD 4K',
+    label: 'DAZN 4 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742786.m3u8',
     resolverType: 'tdt_hls',
   },
   'dazn-f1': {
     label: 'DAZN F1 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742674.m3u8',
     resolverType: 'tdt_hls',
   },
   'tdt-teledeporte': {
@@ -246,9 +247,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'mplus-vamos2': {
-    label: 'Movistar Vamos 2 FHD · Octopus TV',
+    label: 'Movistar Vamos 2 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/octopus-tv/743038.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/743040.m3u8',
     resolverType: 'tdt_hls',
   },
   'mplus-hypermotion': {
@@ -260,7 +261,7 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   'mplus-hypermotion2': {
     label: 'LaLiga Hypermotion 2 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742723.m3u8',
     resolverType: 'tdt_hls',
   },
   'mplus-deportes': {
@@ -276,9 +277,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
   'mplus-deportes3': {
-    label: 'M+ Deportes 3 FHD · Octopus TV',
+    label: 'M+ Deportes 3 FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/octopus-tv/742687.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742685.m3u8',
     resolverType: 'tdt_hls',
   },
   'tdt-cuatro': {
@@ -296,7 +297,7 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   'tdt-gol': {
     label: 'GOL PLAY FHD · Shark Pro',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/shark-pro/743038.m3u8',
+    sourceUrl: '/api/providers/live/shark-pro/742667.m3u8',
     resolverType: 'tdt_hls',
   },
   'tdt-rmtv': {
@@ -324,6 +325,23 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     resolverType: 'tdt_hls',
   },
 };
+
+export function resolveEpgChannelStreamInfo(
+  channelId: string
+): { label: string; lang: 'ES' | 'EN'; sourceUrl: string; resolverType: 'sports_channel' | 'tdt_hls' } | null {
+  const fromDb = getLiveChannelByIdFromRegistry(channelId);
+  const firstTrack = fromDb?.channels?.[0];
+  if (fromDb && firstTrack?.sourceUrl) {
+    const lang: 'ES' | 'EN' = String(firstTrack.lang || '').toUpperCase() === 'EN' ? 'EN' : 'ES';
+    return {
+      label: firstTrack.label || fromDb.name,
+      lang,
+      sourceUrl: firstTrack.sourceUrl,
+      resolverType: firstTrack.resolverType === 'sports_channel' ? 'sports_channel' : 'tdt_hls',
+    };
+  }
+  return EPG_CHANNEL_STREAM_INFO[channelId] ?? null;
+}
 
 const TEAM_EPG_KEYWORD_ALIASES: Record<string, string[]> = {
   vienna: ['vienna', 'austria wien', 'viena', 'fkv'],
@@ -570,7 +588,7 @@ export function findEpgVerifiedBroadcastersForFixture(
 
   const found: EpgVerifiedBroadcast[] = [];
   for (const chId of channelsToCheck) {
-    const streamDef = EPG_CHANNEL_STREAM_INFO[chId];
+    const streamDef = resolveEpgChannelStreamInfo(chId);
     if (!streamDef) continue;
     const events = store.get(chId) || [];
     for (const ev of events) {
@@ -910,6 +928,7 @@ export async function loadSpanishEpgSchedule(): Promise<Map<string, RawEpgEvent[
 
     if (result.size > 0) {
       cachedEpgStore = { byChannel: result, fetchedAt: Date.now() };
+      cachedLiveEpgResponse = null;
       lastEpgFailureAt = 0;
       void redisSetJson(EPG_REDIS_CACHE_KEY, Array.from(result.entries()), EPG_REDIS_TTL_SEC).catch(
         () => false
@@ -925,16 +944,33 @@ export async function loadSpanishEpgSchedule(): Promise<Map<string, RawEpgEvent[
   return inflightEpgPromise;
 }
 
+const LIVE_EPG_RESPONSE_TTL_MS = 30_000;
+let cachedLiveEpgResponse: {
+  builtAt: number;
+  payload: {
+    success: true;
+    serverTimeMs: number;
+    madridTimeLabel: string;
+    channelsCount: number;
+    epg: Record<string, unknown>;
+  };
+} | null = null;
+
 export function registerEpgRoutes(app: Express): void {
   setTimeout(() => {
     loadSpanishEpgSchedule().catch(() => {});
-  }, 800);
+  }, 800).unref?.();
 
   app.get('/api/epg/live', async (_req, res) => {
     try {
-      const store = await loadSpanishEpgSchedule();
       const now = Date.now();
-      const epgMap: Record<string, any> = {};
+      if (cachedLiveEpgResponse && now - cachedLiveEpgResponse.builtAt < LIVE_EPG_RESPONSE_TTL_MS) {
+        res.setHeader('Cache-Control', 'public, max-age=45');
+        return res.json(cachedLiveEpgResponse.payload);
+      }
+
+      const store = await loadSpanishEpgSchedule();
+      const epgMap: Record<string, unknown> = {};
 
       const allKnownChannelIds = Object.keys(EPG_CHANNEL_MAPPING);
       for (const chId of allKnownChannelIds) {
@@ -1014,14 +1050,18 @@ export function registerEpgRoutes(app: Express): void {
         };
       }
 
-      res.setHeader('Cache-Control', 'public, max-age=45');
-      res.json({
-        success: true,
+      const payload = {
+        success: true as const,
         serverTimeMs: now,
         madridTimeLabel: formatMadridHHMM(now),
         channelsCount: Object.keys(epgMap).length,
         epg: epgMap,
-      });
+      };
+      if (payload.channelsCount > 0) {
+        cachedLiveEpgResponse = { builtAt: now, payload };
+      }
+      res.setHeader('Cache-Control', 'public, max-age=45');
+      res.json(payload);
     } catch (err) {
       logger.warn({ err }, '/api/epg/live error');
       res.json({ success: true, serverTimeMs: Date.now(), epg: {} });

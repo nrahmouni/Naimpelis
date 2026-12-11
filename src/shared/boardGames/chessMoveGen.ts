@@ -4,13 +4,12 @@ import {
   inBounds,
   type BoardCoord,
   type BoardGameState,
+  type BoardLegalMove,
   type BoardSide,
-  type ChessPromotionPiece,
-  type LegalBoardMove,
-} from './types.ts';
+} from './types';
 
 export function isSquareAttacked(
-  board: (string | null)[][],
+  board: Array<Array<string | null>>,
   targetR: number,
   targetC: number,
   bySide: BoardSide
@@ -23,10 +22,15 @@ export function isSquareAttacked(
       return true;
     }
   }
-
   const knightOffsets = [
-    [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-    [1, -2], [1, 2], [2, -1], [2, 1],
+    [-2, -1],
+    [-2, 1],
+    [-1, -2],
+    [-1, 2],
+    [1, -2],
+    [1, 2],
+    [2, -1],
+    [2, 1],
   ];
   for (const [dr, dc] of knightOffsets) {
     const nr = targetR + dr;
@@ -35,7 +39,6 @@ export function isSquareAttacked(
       return true;
     }
   }
-
   for (let dr = -1; dr <= 1; dr += 1) {
     for (let dc = -1; dc <= 1; dc += 1) {
       if (dr === 0 && dc === 0) continue;
@@ -46,8 +49,12 @@ export function isSquareAttacked(
       }
     }
   }
-
-  for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+  for (const [dr, dc] of [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ]) {
     let r = targetR + dr;
     let c = targetC + dc;
     while (inBounds(r, c)) {
@@ -60,8 +67,12 @@ export function isSquareAttacked(
       c += dc;
     }
   }
-
-  for (const [dr, dc] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+  for (const [dr, dc] of [
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ]) {
     let r = targetR + dr;
     let c = targetC + dc;
     while (inBounds(r, c)) {
@@ -74,11 +85,13 @@ export function isSquareAttacked(
       c += dc;
     }
   }
-
   return false;
 }
 
-export function isChessKingInCheck(board: (string | null)[][], side: BoardSide): boolean {
+export function isChessKingInCheck(
+  board: Array<Array<string | null>>,
+  side: BoardSide
+): boolean {
   for (let r = 0; r < 8; r += 1) {
     for (let c = 0; c < 8; c += 1) {
       if (board[r][c] === `${side}K`) {
@@ -93,20 +106,18 @@ export function getPseudoChessMoves(
   state: BoardGameState,
   r: number,
   c: number
-): LegalBoardMove[] {
+): BoardLegalMove[] {
   const piece = state.board[r]?.[c];
   const side = getPieceSide(piece);
   if (!piece || !side) return [];
-
   const kind = piece[1];
-  const moves: LegalBoardMove[] = [];
+  const moves: BoardLegalMove[] = [];
   const opp: BoardSide = side === 'w' ? 'b' : 'w';
 
   if (kind === 'P') {
     const dir = side === 'w' ? -1 : 1;
     const startRow = side === 'w' ? 6 : 1;
     const promoRow = side === 'w' ? 0 : 7;
-
     if (inBounds(r + dir, c) && !state.board[r + dir][c]) {
       moves.push({
         r: r + dir,
@@ -117,7 +128,6 @@ export function getPseudoChessMoves(
         moves.push({ r: r + dir * 2, c });
       }
     }
-
     for (const dc of [-1, 1]) {
       const tr = r + dir;
       const tc = c + dc;
@@ -149,8 +159,14 @@ export function getPseudoChessMoves(
 
   if (kind === 'N') {
     const offsets = [
-      [-2, -1], [-2, 1], [-1, -2], [-1, 2],
-      [1, -2], [1, 2], [2, -1], [2, 1],
+      [-2, -1],
+      [-2, 1],
+      [-1, -2],
+      [-1, 2],
+      [1, -2],
+      [1, 2],
+      [2, -1],
+      [2, 1],
     ];
     for (const [dr, dc] of offsets) {
       const tr = r + dr;
@@ -201,12 +217,10 @@ export function getPseudoChessMoves(
         }
       }
     }
-
     const homeRow = side === 'w' ? 7 : 0;
     if (r === homeRow && c === 4 && !isSquareAttacked(state.board, homeRow, 4, opp)) {
       const canK = side === 'w' ? state.castlingRights.wK : state.castlingRights.bK;
       const canQ = side === 'w' ? state.castlingRights.wQ : state.castlingRights.bQ;
-
       if (
         canK &&
         state.board[homeRow][7] === `${side}R` &&
@@ -236,16 +250,15 @@ export function getPseudoChessMoves(
 }
 
 export function simulateChessBoardMove(
-  board: (string | null)[][],
+  board: Array<Array<string | null>>,
   from: BoardCoord,
-  move: LegalBoardMove,
-  promotionPiece: ChessPromotionPiece = 'Q'
-): (string | null)[][] {
+  move: BoardLegalMove,
+  promotionPiece = 'Q'
+): Array<Array<string | null>> {
   const next = cloneBoard(board);
-  const piece = next[from.r][from.c]!;
-  const side = getPieceSide(piece)!;
+  const piece = next[from.r][from.c];
+  const side = getPieceSide(piece);
   next[from.r][from.c] = null;
-
   if (move.isEnPassant) {
     next[from.r][move.c] = null;
   }
@@ -256,7 +269,6 @@ export function simulateChessBoardMove(
     next[from.r][3] = next[from.r][0];
     next[from.r][0] = null;
   }
-
   if (move.isPromotion) {
     next[move.r][move.c] = `${side}${promotionPiece}`;
   } else {

@@ -1,7 +1,7 @@
-import type { PinturilloStroke, PinturilloStrokePoint } from './typesAndWords.ts';
+import type { PinturilloPoint, PinturilloStroke } from './typesAndWords';
 
-function makeCirclePoints(cx: number, cy: number, r: number, steps = 20): PinturilloStrokePoint[] {
-  const pts: PinturilloStrokePoint[] = [];
+function makeCirclePoints(cx: number, cy: number, r: number, steps = 20): PinturilloPoint[] {
+  const pts: PinturilloPoint[] = [];
   for (let i = 0; i <= steps; i += 1) {
     const a = (i / steps) * Math.PI * 2;
     pts.push({
@@ -12,14 +12,8 @@ function makeCirclePoints(cx: number, cy: number, r: number, steps = 20): Pintur
   return pts;
 }
 
-/** Recognizable procedural strokes so AI Bot Drawers actually sketch the secret word step-by-step */
 export function buildBotSketchStrokes(wordId: string): PinturilloStroke[] {
-  const s = (
-    idx: number,
-    color: string,
-    size: number,
-    points: PinturilloStrokePoint[]
-  ): PinturilloStroke => ({
+  const s = (idx: number, color: string, size: number, points: PinturilloPoint[]): PinturilloStroke => ({
     id: `bot-s-${wordId}-${idx}-${Date.now()}`,
     color,
     size,

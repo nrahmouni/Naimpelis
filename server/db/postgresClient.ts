@@ -246,6 +246,59 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_admin_audit_events_event_id ON admin_audit_events (event_id);
     `,
   },
+  {
+    id: '006_ensure_server_metrics_and_audit_columns',
+    sql: `
+      ALTER TABLE IF EXISTS server_metrics_samples
+        ADD COLUMN IF NOT EXISTS system_cpu_percent REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS load_1m REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS load_5m REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS load_15m REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS rss_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS heap_used_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS heap_total_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS system_used_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS system_total_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS system_used_pct REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS event_loop_p95_ms REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS http_avg_ms REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS pg_latency_ms REAL,
+        ADD COLUMN IF NOT EXISTS pg_pool_active INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS pg_pool_idle INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS ollama_healthy BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS ollama_latency_ms REAL,
+        ADD COLUMN IF NOT EXISTS active_streams INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cine_rendering INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS quarantines_active INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    id: '007_live_channels_registry',
+    sql: `
+      CREATE TABLE IF NOT EXISTS live_channels_registry (
+        id TEXT PRIMARY KEY,
+        dial INTEGER NOT NULL DEFAULT 999,
+        name TEXT NOT NULL,
+        short_mark TEXT NOT NULL DEFAULT 'TV',
+        brand_tone TEXT NOT NULL DEFAULT '#8B5CF6',
+        network TEXT NOT NULL DEFAULT 'RiffanTV',
+        category TEXT NOT NULL DEFAULT 'generalistas',
+        quality TEXT NOT NULL DEFAULT '1080p HD',
+        description TEXT NOT NULL DEFAULT '',
+        logo_url TEXT,
+        country_code TEXT,
+        source_hub TEXT,
+        tracks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+        seed_version INTEGER NOT NULL DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_live_channels_registry_active
+        ON live_channels_registry (enabled, category, dial);
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;
@@ -471,6 +524,7 @@ async function notifyReadyListeners(): Promise<void> {
 }
 
 let schemaRepairInFlight: Promise<boolean> | null = null;
+const verifiedSchemaPools = new WeakSet<pg.Pool>();
 
 const REQUIRED_CORE_TABLES = [
   'app_users',
@@ -485,6 +539,7 @@ const REQUIRED_CORE_TABLES = [
   'channel_health_snapshots',
   'catalog_index_entries',
   'admin_audit_events',
+  'live_channels_registry',
 ] as const;
 
 async function hasMissingCoreTable(pool: pg.Pool): Promise<boolean> {
@@ -504,7 +559,8 @@ async function runMigrations(pool: pg.Pool, forceVerifyTables = false): Promise<
   const appliedRes = await pool.query<{ id: string }>('SELECT id FROM riffan_schema_migrations');
   const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
 
-  const missingCore = forceVerifyTables || (await hasMissingCoreTable(pool).catch(() => false));
+  // If to_regclass check fails transiently, assume core tables may be missing so CREATE TABLE IF NOT EXISTS always runs
+  const missingCore = forceVerifyTables || (await hasMissingCoreTable(pool).catch(() => true));
 
   for (const migration of POSTGRES_MIGRATIONS) {
     if (appliedSet.has(migration.id) && !missingCore) continue;
@@ -515,8 +571,16 @@ async function runMigrations(pool: pg.Pool, forceVerifyTables = false): Promise<
     );
     appliedSet.add(migration.id);
   }
+  verifiedSchemaPools.add(pool);
   lastMigrationAt = Date.now();
   return appliedSet.size;
+}
+
+export async function ensureCoreSchemaForActivePool(): Promise<boolean> {
+  const pool = getPostgresPool();
+  if (!pool) return false;
+  if (verifiedSchemaPools.has(pool)) return true;
+  return ensurePostgresSchemaTables();
 }
 
 export async function ensurePostgresSchemaTables(): Promise<boolean> {
@@ -553,11 +617,23 @@ export async function ensurePostgresSchemaTables(): Promise<boolean> {
 }
 
 export function isUndefinedTableError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as { code?: unknown; message?: unknown; cause?: { code?: unknown; message?: unknown } };
-  if (e.code === '42P01' || e.cause?.code === '42P01') return true;
-  const msg = `${typeof e.message === 'string' ? e.message : ''} ${typeof e.cause?.message === 'string' ? e.cause.message : ''}`;
-  return /relation\s+"[^"]+"\s+does\s+not\s+exist/i.test(msg);
+  let cursor: unknown = err;
+  for (let depth = 0; depth < 4 && cursor && typeof cursor === 'object'; depth += 1) {
+    const e = cursor as { code?: unknown; message?: unknown; cause?: unknown };
+    if (e.code === '42P01' || e.code === '42703') {
+      return true;
+    }
+    if (
+      typeof e.message === 'string' &&
+      /relation\s+"[^"]+"\s+does\s+not\s+exist|column\s+"[^"]+"\s+of\s+relation\s+"[^"]+"\s+does\s+not\s+exist/i.test(
+        e.message
+      )
+    ) {
+      return true;
+    }
+    cursor = e.cause;
+  }
+  return false;
 }
 
 export function recordPostgresOperationError(label: string, err: unknown): void {
@@ -610,9 +686,10 @@ export async function initializePostgres(): Promise<boolean> {
     return false;
   }
 
+  const poolConfig = cfg.poolConfig;
   const runInit = async (): Promise<boolean> => {
     const t0 = Date.now();
-    const pool = new pg.Pool(cfg.poolConfig!);
+    const pool = new pg.Pool(poolConfig);
     pool.on('error', (err: Error) => {
       const safeErr = redactSensitiveText(err.message || 'PostgreSQL pool error');
       lastError = safeErr;
@@ -684,6 +761,9 @@ export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
 ): Promise<pg.QueryResult<T> | null> {
   const pool = getPostgresPool();
   if (!pool) return null;
+  if (label !== 'schema_repair' && !verifiedSchemaPools.has(pool)) {
+    await ensurePostgresSchemaTables();
+  }
   const t0 = Date.now();
   totalQueries += 1;
   try {
@@ -693,6 +773,7 @@ export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
     return res;
   } catch (err) {
     if (isUndefinedTableError(err) && label !== 'schema_repair') {
+      verifiedSchemaPools.delete(pool);
       const repaired = await ensurePostgresSchemaTables();
       if (repaired) {
         try {

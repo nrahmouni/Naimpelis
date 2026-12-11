@@ -1,4 +1,8 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { ENV } from '../../config/env.ts';
+import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { CHROME_UA, curlGetText } from '../../extractors/httpHelpers.ts';
 
@@ -8,6 +12,7 @@ export type CatalogSourceTag =
   | 'movidy'
   | 'gnula'
   | 'serieskao'
+  | 'seriesmetro'
   | 'vest';
 
 export interface IndexedCatalogEntry {
@@ -26,6 +31,7 @@ export interface IndexedCatalogEntry {
   movidyUrl?: string;
   gnulaUrl?: string;
   seriesKaoUrl?: string;
+  seriesMetroUrl?: string;
   vestUrl?: string;
   languages: string[];
   sources: CatalogSourceTag[];
@@ -238,6 +244,7 @@ export function upsertIndexedEntry(incoming: IndexedCatalogEntry): void {
       movidyUrl: incoming.movidyUrl || existing.movidyUrl,
       gnulaUrl: incoming.gnulaUrl || existing.gnulaUrl,
       seriesKaoUrl: incoming.seriesKaoUrl || existing.seriesKaoUrl,
+      seriesMetroUrl: incoming.seriesMetroUrl || existing.seriesMetroUrl,
       vestUrl: incoming.vestUrl || existing.vestUrl,
       languages: mergedLangs,
       sources: mergedSources,
@@ -252,6 +259,136 @@ export function upsertIndexedEntry(incoming: IndexedCatalogEntry): void {
 
 export function getIndexedCatalogSize(): number {
   return indexedCatalogCache.size;
+}
+
+export function countIndexedEntriesBySource(source: CatalogSourceTag): number {
+  let count = 0;
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    if (entry.sources.includes(source)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+interface CatalogSnapshotPayload {
+  version: 1;
+  savedAt: number;
+  entries: IndexedCatalogEntry[];
+}
+
+const CATALOG_SNAPSHOT_REDIS_KEY = 'catalog:index:snapshot:v1';
+const CATALOG_SNAPSHOT_TTL_SEC = 6 * 60 * 60;
+const CATALOG_SNAPSHOT_MAX_ENTRIES = 900;
+const CATALOG_SNAPSHOT_MAX_BYTES = 1_200_000;
+
+function resolveCatalogSnapshotDiskPath(customDiskPath?: string): string {
+  if (customDiskPath && customDiskPath.trim()) {
+    return customDiskPath.trim();
+  }
+  const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os.tmpdir();
+  return path.join(baseDir, 'riffan-catalog-index-v1.json');
+}
+
+function collectPersistableEntries(): IndexedCatalogEntry[] {
+  const rows: IndexedCatalogEntry[] = [];
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    rows.push(entry);
+  }
+  rows.sort((a, b) => (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0));
+  return rows.slice(0, CATALOG_SNAPSHOT_MAX_ENTRIES);
+}
+
+export async function persistCatalogIndexSnapshot(customDiskPath?: string): Promise<number> {
+  let entries = collectPersistableEntries();
+  if (entries.length === 0) return 0;
+
+  let payload: CatalogSnapshotPayload = {
+    version: 1,
+    savedAt: Date.now(),
+    entries,
+  };
+  let serialized = JSON.stringify(payload);
+  while (Buffer.byteLength(serialized, 'utf8') > CATALOG_SNAPSHOT_MAX_BYTES && entries.length > 50) {
+    entries = entries.slice(0, Math.floor(entries.length * 0.75));
+    payload = { version: 1, savedAt: Date.now(), entries };
+    serialized = JSON.stringify(payload);
+  }
+
+  if (!customDiskPath) {
+    await redisSetJson(CATALOG_SNAPSHOT_REDIS_KEY, payload, CATALOG_SNAPSHOT_TTL_SEC).catch(() => false);
+  }
+
+  const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+  try {
+    await fs.mkdir(path.dirname(diskPath), { recursive: true });
+    const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmpPath, serialized, 'utf8');
+    await fs.rename(tmpPath, diskPath);
+  } catch {
+    // Non-fatal: Redis or in-memory index remains active
+  }
+  return entries.length;
+}
+
+export async function hydrateCatalogIndexFromPersistence(customDiskPath?: string): Promise<number> {
+  let payload: CatalogSnapshotPayload | null = null;
+  if (!customDiskPath) {
+    payload = await redisGetJson<CatalogSnapshotPayload>(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
+  }
+
+  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
+    const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+    try {
+      const raw = await fs.readFile(diskPath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<CatalogSnapshotPayload>;
+      if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
+        payload = {
+          version: 1,
+          savedAt: Number(parsed.savedAt || 0),
+          entries: parsed.entries,
+        };
+      }
+    } catch {
+      return 0;
+    }
+  }
+
+  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
+    return 0;
+  }
+
+  const maxAgeMs = 24 * 60 * 60 * 1000;
+  if (payload.savedAt > 0 && Date.now() - payload.savedAt > maxAgeMs) {
+    return 0;
+  }
+
+  let hydrated = 0;
+  for (const rawEntry of payload.entries) {
+    if (!rawEntry || typeof rawEntry.title !== 'string' || !rawEntry.title.trim()) continue;
+    if (rawEntry.mediaType !== 'movie' && rawEntry.mediaType !== 'tv') continue;
+    upsertIndexedEntry({
+      ...rawEntry,
+      languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ['Castellano'],
+      sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ['tmdb'],
+      popularity: Number(rawEntry.popularity || 10),
+    });
+    hydrated += 1;
+    if (hydrated % 100 === 0) {
+      await yieldToEventLoop();
+    }
+  }
+  return hydrated;
 }
 
 export function searchIndexedCatalog(

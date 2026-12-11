@@ -1,6 +1,6 @@
 import {
-  appendHistoryEntry,
   BOARD_TURN_DECISION_MS,
+  appendHistoryEntry,
   cloneBoard,
   coordLabel,
   getPieceSide,
@@ -8,10 +8,9 @@ import {
   withClockTick,
   type BoardCoord,
   type BoardGameState,
+  type BoardLegalMove,
   type BoardSide,
-  type ChessPromotionPiece,
-  type LegalBoardMove,
-} from './types.ts';
+} from './types';
 import {
   checkConnect4Win,
   findConnect4WinningLine,
@@ -20,21 +19,17 @@ import {
   getCheckersSimpleMovesFrom,
   getConnect4DropRow,
   maxCheckersCaptureChain,
-  type CheckersJumpMove,
-} from './checkersAndConnect4.ts';
-
+} from './checkersAndConnect4';
 import {
   getPseudoChessMoves,
   isChessKingInCheck,
   simulateChessBoardMove,
-} from './chessMoveGen.ts';
-
-export { isChessKingInCheck };
+} from './chessMoveGen';
 
 export function getLegalMovesForSquare(
   state: BoardGameState,
   from: BoardCoord
-): LegalBoardMove[] {
+): BoardLegalMove[] {
   if (state.status === 'finished' || !inBounds(from.r, from.c)) return [];
   const piece = state.board[from.r][from.c];
   const side = getPieceSide(piece);
@@ -50,13 +45,14 @@ export function getLegalMovesForSquare(
     const maxGlobalCaps = state.mustContinueFrom
       ? maxCheckersCaptureChain(state.board, from.r, from.c, side)
       : getBestCaptureCountForSide(state.board, side);
-
     if (maxGlobalCaps > 0) {
       const jumps = getCheckersJumpsFrom(state.board, from.r, from.c);
       return jumps.filter((j) => {
         const sim = cloneBoard(state.board);
         sim[from.r][from.c] = null;
-        sim[j.captureAt.r][j.captureAt.c] = null;
+        if (j.captureAt) {
+          sim[j.captureAt.r][j.captureAt.c] = null;
+        }
         if (j.isPromotion) {
           return 1 === maxGlobalCaps;
         }
@@ -77,9 +73,9 @@ export function getLegalMovesForSquare(
 export function getAllLegalMovesForSide(
   state: BoardGameState,
   side: BoardSide
-): Array<{ from: BoardCoord; move: LegalBoardMove }> {
+): Array<{ from: BoardCoord; move: BoardLegalMove }> {
   const probeState: BoardGameState = { ...state, turn: side };
-  const all: Array<{ from: BoardCoord; move: LegalBoardMove }> = [];
+  const all: Array<{ from: BoardCoord; move: BoardLegalMove }> = [];
   for (let r = 0; r < 8; r += 1) {
     for (let c = 0; c < 8; c += 1) {
       if (getPieceSide(probeState.board[r][c]) === side) {
@@ -98,7 +94,7 @@ export function applyBoardMove(
   actorUserId: string,
   from: BoardCoord,
   to: BoardCoord,
-  promotionPiece: ChessPromotionPiece = 'Q'
+  promotionPiece = 'Q'
 ):
   | { ok: true; state: BoardGameState; notation: string; finishedNow: boolean }
   | { ok: false; error: string } {
@@ -111,7 +107,6 @@ export function applyBoardMove(
           : 'La partida ya ha finalizado.',
     };
   }
-
   const activeSeat = state.players[state.turn];
   if (!state.soloLocal) {
     if (!activeSeat) {
@@ -184,9 +179,10 @@ export function applyBoardMove(
         turnDeadlineAt: finishedNow ? undefined : now + BOARD_TURN_DECISION_MS,
         lastMove: { from: { r: dropRow, c: to.c }, to: { r: dropRow, c: to.c }, notation },
         moveHistory: [...state.moveHistory.slice(-39), notation],
-        matchHistory: finishedNow && winner
-          ? appendHistoryEntry(state, winner, won ? 'connect4' : 'draw_full', nextPlayers)
-          : state.matchHistory,
+        matchHistory:
+          finishedNow && winner
+            ? appendHistoryEntry(state, winner, won ? 'connect4' : 'draw_full', nextPlayers)
+            : state.matchHistory,
         updatedAt: now,
       },
       notation,
@@ -199,16 +195,14 @@ export function applyBoardMove(
   if (!matched) {
     return { ok: false, error: 'Movimiento no válido.' };
   }
-
   const piece = state.board[from.r][from.c]!;
 
   if (state.gameType === 'checkers') {
     const nextBoard = cloneBoard(state.board);
     nextBoard[from.r][from.c] = null;
     let capturedPiece: string | null = null;
-
     if (matched.isCapture) {
-      const capCoord = (matched as CheckersJumpMove).captureAt;
+      const capCoord = matched.captureAt;
       if (capCoord) {
         capturedPiece = nextBoard[capCoord.r][capCoord.c];
         nextBoard[capCoord.r][capCoord.c] = null;
@@ -219,22 +213,16 @@ export function applyBoardMove(
         nextBoard[mr][mc] = null;
       }
     }
-
     let placedPiece = piece;
-    const promoted =
-      (piece === 'w' && to.r === 0) || (piece === 'b' && to.r === 7);
+    const promoted = (piece === 'w' && to.r === 0) || (piece === 'b' && to.r === 7);
     if (promoted) {
       placedPiece = side === 'w' ? 'W' : 'B';
     }
     nextBoard[to.r][to.c] = placedPiece;
-
     const chainJumps =
-      matched.isCapture && !promoted
-        ? getCheckersJumpsFrom(nextBoard, to.r, to.c)
-        : [];
+      matched.isCapture && !promoted ? getCheckersJumpsFrom(nextBoard, to.r, to.c) : [];
     const continueSameTurn = chainJumps.length > 0;
     const nextTurn: BoardSide = continueSameTurn ? side : opp;
-
     const notation = `${coordLabel(from.r, from.c)}${matched.isCapture ? 'x' : '-'}${coordLabel(
       to.r,
       to.c
@@ -304,11 +292,9 @@ export function applyBoardMove(
     return { ok: true, state: baseNext, notation, finishedNow: false };
   }
 
+  // Chess move
   const nextBoard = simulateChessBoardMove(state.board, from, matched, promotionPiece);
-  const capturedPiece = matched.isEnPassant
-    ? state.board[from.r][to.c]
-    : state.board[to.r][to.c];
-
+  const capturedPiece = matched.isEnPassant ? state.board[from.r][to.c] : state.board[to.r][to.c];
   const nextCastling = { ...state.castlingRights };
   if (piece === 'wK') {
     nextCastling.wK = false;
@@ -332,17 +318,17 @@ export function applyBoardMove(
     piece[1] === 'P' && Math.abs(to.r - from.r) === 2
       ? { r: (from.r + to.r) / 2, c: from.c }
       : null;
-
   const nextHalfmoveClock =
     piece[1] === 'P' || Boolean(capturedPiece) ? 0 : (state.halfmoveClock || 0) + 1;
-
   const boardSig = nextBoard.map((row) => row.map((cell) => cell || '.').join(',')).join('/');
-  const castlingSig = `${nextCastling.wK ? 'K' : ''}${nextCastling.wQ ? 'Q' : ''}${nextCastling.bK ? 'k' : ''}${nextCastling.bQ ? 'q' : ''}`;
+  const castlingSig = `${nextCastling.wK ? 'K' : ''}${nextCastling.wQ ? 'Q' : ''}${
+    nextCastling.bK ? 'k' : ''
+  }${nextCastling.bQ ? 'q' : ''}`;
   const epSig = nextEnPassant ? `${nextEnPassant.r},${nextEnPassant.c}` : '-';
   const posKey = `${boardSig}|${opp}|${castlingSig}|${epSig}`;
   const prevCounts = state.positionCounts || {};
   const nextPosCount = (prevCounts[posKey] || 0) + 1;
-  const nextPositionCounts: Record<string, number> = {
+  const nextPositionCounts = {
     ...prevCounts,
     [posKey]: nextPosCount,
   };
@@ -397,33 +383,28 @@ export function applyBoardMove(
   const isThreefoldDraw = !checkmateWin && nextPosCount >= 3;
   const finishedNow =
     checkmateWin || noMovesDraw || insufficientMaterial || isFiftyMovesDraw || isThreefoldDraw;
-
-  const winner: BoardSide | 'draw' | null = checkmateWin
-    ? side
-    : finishedNow
-    ? 'draw'
-    : null;
-  const winReason: BoardGameState['winReason'] = checkmateWin
+  const winner: BoardSide | 'draw' | null = checkmateWin ? side : finishedNow ? 'draw' : null;
+  const winReason = checkmateWin
     ? 'checkmate'
     : noMovesDraw
-    ? 'stalemate'
-    : isThreefoldDraw
-    ? 'threefold_repetition'
-    : isFiftyMovesDraw
-    ? 'fifty_moves'
-    : insufficientMaterial
-    ? 'insufficient_material'
-    : null;
+      ? 'stalemate'
+      : isThreefoldDraw
+        ? 'threefold_repetition'
+        : isFiftyMovesDraw
+          ? 'fifty_moves'
+          : insufficientMaterial
+            ? 'insufficient_material'
+            : null;
 
   const piecePrefix = piece[1] === 'P' ? '' : piece[1];
-  let notation = matched.isCastle === 'K'
-    ? 'O-O'
-    : matched.isCastle === 'Q'
-    ? 'O-O-O'
-    : `${piecePrefix}${matched.isCapture ? (piece[1] === 'P' ? coordLabel(from.r, from.c)[0] : '') + 'x' : ''}${coordLabel(
-        to.r,
-        to.c
-      )}${matched.isPromotion ? `=${promotionPiece}` : ''}`;
+  let notation =
+    matched.isCastle === 'K'
+      ? 'O-O'
+      : matched.isCastle === 'Q'
+        ? 'O-O-O'
+        : `${piecePrefix}${
+            matched.isCapture ? (piece[1] === 'P' ? coordLabel(from.r, from.c)[0] : '') + 'x' : ''
+          }${coordLabel(to.r, to.c)}${matched.isPromotion ? `=${promotionPiece}` : ''}`;
   if (checkmateWin) notation += '#';
   else if (oppInCheck) notation += '+';
 
@@ -443,19 +424,19 @@ export function applyBoardMove(
       players: nextPlayers,
       lastMove: { from, to, notation, captured: capturedPiece },
       moveHistory: [...state.moveHistory.slice(-39), notation],
-      matchHistory: finishedNow && winner
-        ? appendHistoryEntry(state, winner, winReason, nextPlayers)
-        : state.matchHistory,
+      matchHistory:
+        finishedNow && winner
+          ? appendHistoryEntry(state, winner, winReason, nextPlayers)
+          : state.matchHistory,
     },
     notation,
     finishedNow,
   };
 }
 
-export function chooseAutoBoardMove(state: BoardGameState): {
-  from: BoardCoord;
-  to: BoardCoord;
-} | null {
+export function chooseAutoBoardMove(
+  state: BoardGameState
+): { from: BoardCoord; to: BoardCoord } | null {
   if (state.status !== 'playing') return null;
   if (state.gameType === 'connect4') {
     const validCols = [3, 2, 4, 1, 5, 0, 6].filter((c) => getConnect4DropRow(state.board, c) >= 0);
@@ -472,7 +453,6 @@ export function chooseAutoBoardMove(state: BoardGameState): {
     const row = getConnect4DropRow(state.board, col);
     return { from: { r: 0, c: col }, to: { r: row, c: col } };
   }
-
   const all = getAllLegalMovesForSide(state, state.turn);
   if (all.length === 0) return null;
   const captures = all.filter((m) => m.move.isCapture || m.move.isPromotion);

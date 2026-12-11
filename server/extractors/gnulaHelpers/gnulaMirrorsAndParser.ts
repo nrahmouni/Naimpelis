@@ -19,9 +19,47 @@ export const GNULA_DIRECTORY_URL = 'https://dominiosgnulahd.com/';
 
 export const GNULA_MIRRORS = [
   'https://ww3.gnulahd.nu',
+  'https://ww2.gnulahd.nu',
   'https://gnulahd.click',
   'https://gnulahd.bid',
+  'https://gnula.life',
 ];
+
+interface GnulaMirrorCooldown {
+  fails: number;
+  until: number;
+}
+
+const GNULA_MIRROR_COOLDOWN_MS = 3 * 60 * 1000;
+const GNULA_MIRROR_COOLDOWN_MAX = 24;
+const gnulaMirrorCooldownMap = new Map<string, GnulaMirrorCooldown>();
+
+function isGnulaMirrorCoolingDown(origin: string): boolean {
+  const entry = gnulaMirrorCooldownMap.get(origin);
+  if (!entry) return false;
+  if (entry.until <= Date.now()) {
+    if (entry.until > 0) gnulaMirrorCooldownMap.delete(origin);
+    return false;
+  }
+  return true;
+}
+
+function recordGnulaMirrorOutcome(origin: string, ok: boolean): void {
+  if (ok) {
+    gnulaMirrorCooldownMap.delete(origin);
+    return;
+  }
+  const prev = gnulaMirrorCooldownMap.get(origin);
+  const fails = (prev?.fails || 0) + 1;
+  if (gnulaMirrorCooldownMap.size >= GNULA_MIRROR_COOLDOWN_MAX && !prev) {
+    const oldest = gnulaMirrorCooldownMap.keys().next().value;
+    if (oldest) gnulaMirrorCooldownMap.delete(oldest);
+  }
+  gnulaMirrorCooldownMap.set(origin, {
+    fails,
+    until: fails >= 2 ? Date.now() + GNULA_MIRROR_COOLDOWN_MS : 0,
+  });
+}
 
 let activeGnulaOrigin = GNULA_MIRRORS[0];
 
@@ -81,7 +119,7 @@ export interface GnulaCatalogCardItem {
 }
 
 export function isGnulaHdUrl(rawUrl: string): boolean {
-  return /gnulahd\.(?:nu|click|bid|com)\/(?:ver\/|[a-z0-9-]+-\d+x\d+\/?)/i.test(
+  return /(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu))\/(?:ver\/|[a-z0-9-]+-\d+x\d+\/?)/i.test(
     String(rawUrl || '').trim()
   );
 }
@@ -91,7 +129,7 @@ export function normalizeGnulaUrl(rawUrl: string, targetOrigin = activeGnulaOrig
   if (!s) return '';
   if (s.startsWith('//')) return `https:${s}`;
   if (s.startsWith('/')) return `${targetOrigin}${s}`;
-  return s.replace(/^https?:\/\/(?:ww\d+\.)?gnulahd\.(?:nu|click|bid|com)/i, targetOrigin);
+  return s.replace(/^https?:\/\/(?:ww\d+\.)?(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu))/i, targetOrigin);
 }
 
 /**
@@ -106,10 +144,10 @@ export async function resolveActiveGnulaMirrors(): Promise<string[]> {
     const dirHtml = await fetchTextWithCurlFallback(
       GNULA_DIRECTORY_URL,
       { 'User-Agent': CHROME_UA },
-      3500
+      5000
     );
     if (dirHtml) {
-      const re = /href=["'](https:\/\/[^"'\s<>]*gnulahd\.(?:nu|click|bid)[^"'\s<>]*)["']/gi;
+      const re = /href=["'](https:\/\/[^"'\s<>]*(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu))[^"'\s<>]*)["']/gi;
       let m: RegExpExecArray | null;
       while ((m = re.exec(dirHtml)) !== null) {
         try {
@@ -151,7 +189,9 @@ export async function fetchGnulaPathWithMirrorFailover(
   relativePathOrUrl: string,
   opts?: { referer?: string; acceptJson?: boolean; timeoutMs?: number }
 ): Promise<{ text: string; origin: string; url: string } | null> {
-  const mirrors = await getOrderedGnulaMirrors();
+  const allMirrors = await getOrderedGnulaMirrors();
+  const healthyMirrors = allMirrors.filter((origin) => !isGnulaMirrorCoolingDown(origin));
+  const mirrors = healthyMirrors.length > 0 ? healthyMirrors : allMirrors;
   let relPath = relativePathOrUrl.trim();
   if (/^https?:\/\//i.test(relPath)) {
     try {
@@ -164,7 +204,7 @@ export async function fetchGnulaPathWithMirrorFailover(
     relPath = `/${relPath}`;
   }
 
-  const timeoutMs = opts?.timeoutMs || 3800;
+  const timeoutMs = opts?.timeoutMs || 4800;
   try {
     return await Promise.any(
       mirrors.map(async (origin) => {
@@ -183,9 +223,11 @@ export async function fetchGnulaPathWithMirrorFailover(
           html.length > 20 &&
           !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))
         ) {
+          recordGnulaMirrorOutcome(origin, true);
           activeGnulaOrigin = origin;
           return { text: html, origin, url: fullUrl };
         }
+        recordGnulaMirrorOutcome(origin, false);
         throw new Error('empty_or_blocked_gnula_mirror');
       })
     );

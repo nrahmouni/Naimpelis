@@ -640,7 +640,12 @@ export async function streamingFetch(
   const parsed = new URL(rawUrl);
   const timeoutMs = init.timeoutMs ?? 12_000;
   const connectTimeoutMs = init.connectTimeoutMs ?? Math.min(timeoutMs, 5_500);
-  const signal = init.signal ?? AbortSignal.timeout(timeoutMs);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal
+    ? typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([init.signal, timeoutSignal])
+      : init.signal
+    : timeoutSignal;
   const stageHint: StreamStageName =
     init.stageHint ??
     (/\.m3u8(\?|$)/i.test(parsed.pathname) ? 'manifest_http' : 'segment_http');

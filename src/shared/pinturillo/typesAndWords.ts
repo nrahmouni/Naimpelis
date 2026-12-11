@@ -3,9 +3,15 @@ export const PINTURILLO_CHOOSE_MS = 12_000;
 export const PINTURILLO_ROUND_MS = 60_000;
 export const PINTURILLO_ROUND_END_MS = 4_500;
 
-export interface PinturilloStrokePoint {
-  x: number; // Normalized 0..1
-  y: number; // Normalized 0..1
+export interface PinturilloWord {
+  id: string;
+  es: string;
+  en: string;
+}
+
+export interface PinturilloPoint {
+  x: number;
+  y: number;
 }
 
 export interface PinturilloStroke {
@@ -13,16 +19,10 @@ export interface PinturilloStroke {
   color: string;
   size: number;
   isEraser?: boolean;
-  points: PinturilloStrokePoint[];
+  points: PinturilloPoint[];
 }
 
-export interface PinturilloWordEntry {
-  id: string;
-  es: string;
-  en: string;
-}
-
-export interface PinturilloPlayer {
+export interface PinturilloPlayerSeat {
   seatIndex: number;
   userId: string;
   name: string;
@@ -40,7 +40,7 @@ export interface PinturilloGuessEntry {
   userId: string;
   userName: string;
   text: string;
-  kind: 'guess' | 'close' | 'correct' | 'system';
+  kind: 'system' | 'guess' | 'close' | 'correct';
   pointsAwarded?: number;
   timestamp: number;
 }
@@ -49,12 +49,12 @@ export interface PinturilloGameState {
   id: string;
   gameType: 'pinturillo';
   status: 'waiting' | 'choosing' | 'drawing' | 'round_end' | 'finished';
-  players: PinturilloPlayer[];
+  players: PinturilloPlayerSeat[];
   round: number;
   totalRounds: number;
   drawerSeat: number;
-  wordChoices: PinturilloWordEntry[];
-  secretWord: PinturilloWordEntry | null;
+  wordChoices: PinturilloWord[];
+  secretWord: PinturilloWord | null;
   maskedWord: string;
   wordLength: number;
   hintIndices: number[];
@@ -65,20 +65,7 @@ export interface PinturilloGameState {
   updatedAt: number;
 }
 
-export const PINTURILLO_SWATCHES = [
-  '#18181B',
-  '#FFFFFF',
-  '#EF4444',
-  '#F97316',
-  '#FACC15',
-  '#22C55E',
-  '#06B6D4',
-  '#3B82F6',
-  '#9146FF',
-  '#EC4899',
-];
-
-export const PINTURILLO_WORDS: PinturilloWordEntry[] = [
+export const PINTURILLO_WORDS: PinturilloWord[] = [
   { id: 'sol', es: 'Sol', en: 'Sun' },
   { id: 'casa', es: 'Casa', en: 'House' },
   { id: 'arbol', es: 'Árbol', en: 'Tree' },
@@ -105,7 +92,7 @@ export const PINTURILLO_WORDS: PinturilloWordEntry[] = [
   { id: 'trofeo', es: 'Trofeo', en: 'Trophy' },
 ];
 
-export const PINTURILLO_BOT_PROFILES: Array<{ name: string; avatar: string; color: string }> = [
+export const PINTURILLO_BOT_PROFILES = [
   { name: 'Poca-solta', avatar: '🤪', color: '#F59E0B' },
   { name: 'Machupichu', avatar: '🗿', color: '#EC4899' },
   { name: 'Botifler', avatar: '🥖', color: '#10B981' },
@@ -155,7 +142,7 @@ export function pinturilloLevenshtein(a: string, b: string): number {
   return dp[a.length];
 }
 
-export function pickRandomWordChoices(excludeIds: string[] = []): PinturilloWordEntry[] {
+export function pickRandomWordChoices(excludeIds: string[] = []): PinturilloWord[] {
   const pool = PINTURILLO_WORDS.filter((w) => !excludeIds.includes(w.id));
   const src = pool.length >= 3 ? [...pool] : [...PINTURILLO_WORDS];
   for (let i = src.length - 1; i > 0; i -= 1) {

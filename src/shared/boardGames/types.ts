@@ -1,21 +1,21 @@
-export type BoardGameType = 'checkers' | 'chess' | 'connect4';
+export type BoardGameType = 'chess' | 'checkers' | 'connect4';
 export type BoardSide = 'w' | 'b';
+export type BoardClockMinutes = 0 | 3 | 5 | 10 | 15 | 30;
 export type ChessPromotionPiece = 'Q' | 'R' | 'B' | 'N';
-export type BoardClockMinutes = 0 | 3 | 5 | 10;
-export const BOARD_TURN_DECISION_MS = 15_000;
 
 export interface BoardCoord {
   r: number;
   c: number;
 }
 
-export interface LegalBoardMove {
+export interface BoardLegalMove {
   r: number;
   c: number;
   isCapture?: boolean;
-  isCastle?: 'K' | 'Q';
-  isEnPassant?: boolean;
   isPromotion?: boolean;
+  isEnPassant?: boolean;
+  isCastle?: 'K' | 'Q';
+  captureAt?: BoardCoord;
 }
 
 export interface BoardPlayerSeat {
@@ -27,32 +27,26 @@ export interface BoardPlayerSeat {
   isBot?: boolean;
 }
 
+export interface BoardMatchHistoryEntry {
+  id: string;
+  gameType: BoardGameType;
+  winnerName: string;
+  winnerSide: BoardSide | 'draw';
+  reason: string | null;
+  endedAt: number;
+}
+
 export interface BoardGameState {
   id: string;
   gameType: BoardGameType;
   status: 'waiting' | 'playing' | 'finished';
-  board: (string | null)[][];
+  board: Array<Array<string | null>>;
   turn: BoardSide;
-  players: {
-    w: BoardPlayerSeat | null;
-    b: BoardPlayerSeat | null;
-  };
+  players: { w: BoardPlayerSeat | null; b: BoardPlayerSeat | null };
   winner: BoardSide | 'draw' | null;
-  winReason?:
-    | 'checkmate'
-    | 'stalemate'
-    | 'threefold_repetition'
-    | 'fifty_moves'
-    | 'insufficient_material'
-    | 'no_pieces'
-    | 'no_moves'
-    | 'resign'
-    | 'connect4'
-    | 'draw_full'
-    | 'timeout'
-    | null;
-  inCheck: BoardSide | null;
+  winReason: string | null;
   winningLine?: BoardCoord[] | null;
+  inCheck: BoardSide | null;
   lastMove: {
     from: BoardCoord;
     to: BoardCoord;
@@ -61,41 +55,31 @@ export interface BoardGameState {
     promoted?: boolean;
   } | null;
   moveHistory: string[];
-  castlingRights: {
-    wK: boolean;
-    wQ: boolean;
-    bK: boolean;
-    bQ: boolean;
-  };
+  castlingRights: { wK: boolean; wQ: boolean; bK: boolean; bQ: boolean };
   enPassant: BoardCoord | null;
   mustContinueFrom: BoardCoord | null;
   halfmoveClock?: number;
   positionCounts?: Record<string, number>;
   soloLocal: boolean;
   awaitingHostStart?: boolean;
-  clockMinutes?: BoardClockMinutes;
+  clockMinutes?: number;
   clocksMs?: { w: number; b: number };
   turnStartedAt?: number;
   turnDeadlineAt?: number;
-  matchHistory?: Array<{
-    id: string;
-    gameType: BoardGameType;
-    winnerName: string;
-    winnerSide: BoardSide | 'draw';
-    reason?: string | null;
-    endedAt: number;
-  }>;
+  matchHistory?: BoardMatchHistoryEntry[];
   updatedAt: number;
 }
 
-export interface BoardParticipantInput {
+export interface BoardUserIdentity {
   id: string;
   name: string;
-  avatar: string;
-  color: string;
+  avatar?: string;
+  color?: string;
 }
 
-export function cloneBoard(board: (string | null)[][]): (string | null)[][] {
+export const BOARD_TURN_DECISION_MS = 15_000;
+
+export function cloneBoard(board: Array<Array<string | null>>): Array<Array<string | null>> {
   return board.map((row) => [...row]);
 }
 
@@ -108,17 +92,15 @@ export function coordLabel(r: number, c: number): string {
   return `${files[c] || '?'}${8 - r}`;
 }
 
-export function getPieceSide(piece: string | null): BoardSide | null {
+export function getPieceSide(piece: string | null | undefined): BoardSide | null {
   if (!piece) return null;
   if (piece === 'w' || piece === 'W' || piece.startsWith('w')) return 'w';
   if (piece === 'b' || piece === 'B' || piece.startsWith('b')) return 'b';
   return null;
 }
 
-export function createInitialCheckersBoard(): (string | null)[][] {
-  const board: (string | null)[][] = Array.from({ length: 8 }, () =>
-    Array<string | null>(8).fill(null)
-  );
+export function createInitialCheckersBoard(): Array<Array<string | null>> {
+  const board: Array<Array<string | null>> = Array.from({ length: 8 }, () => Array(8).fill(null));
   for (let r = 0; r < 8; r += 1) {
     for (let c = 0; c < 8; c += 1) {
       if ((r + c) % 2 === 1) {
@@ -130,7 +112,7 @@ export function createInitialCheckersBoard(): (string | null)[][] {
   return board;
 }
 
-export function createInitialChessBoard(): (string | null)[][] {
+export function createInitialChessBoard(): Array<Array<string | null>> {
   return [
     ['bR', 'bN', 'bB', 'bQ', 'bK', 'bB', 'bN', 'bR'],
     ['bP', 'bP', 'bP', 'bP', 'bP', 'bP', 'bP', 'bP'],
@@ -143,14 +125,14 @@ export function createInitialChessBoard(): (string | null)[][] {
   ];
 }
 
-export function createInitialConnect4Board(): (string | null)[][] {
-  return Array.from({ length: 6 }, () => Array<string | null>(7).fill(null));
+export function createInitialConnect4Board(): Array<Array<string | null>> {
+  return Array.from({ length: 6 }, () => Array(7).fill(null));
 }
 
-export function withClockTick(state: BoardGameState, now: number): {
-  clocksMs?: { w: number; b: number };
-  timedOutSide?: BoardSide;
-} {
+export function withClockTick(
+  state: BoardGameState,
+  now: number
+): { clocksMs?: { w: number; b: number }; timedOutSide?: BoardSide } {
   if (!state.clockMinutes || !state.clocksMs || !state.turnStartedAt || state.status !== 'playing') {
     return { clocksMs: state.clocksMs };
   }
@@ -169,9 +151,9 @@ export function withClockTick(state: BoardGameState, now: number): {
 export function appendHistoryEntry(
   state: BoardGameState,
   winner: BoardSide | 'draw',
-  reason: BoardGameState['winReason'],
-  players: BoardGameState['players']
-) {
+  reason: string | null,
+  players: { w: BoardPlayerSeat | null; b: BoardPlayerSeat | null }
+): BoardMatchHistoryEntry[] {
   const winnerName =
     winner === 'draw'
       ? 'Empate'
@@ -191,11 +173,11 @@ export function appendHistoryEntry(
 
 export function createInitialBoardGameState(
   gameType: BoardGameType,
-  starter?: BoardParticipantInput,
+  starter?: BoardUserIdentity | null,
   soloLocal = false,
   existingScores?: { w?: number; b?: number },
-  clockMinutes: BoardClockMinutes = 0,
-  existingMatchHistory: BoardGameState['matchHistory'] = [],
+  clockMinutes = 0,
+  existingMatchHistory: BoardMatchHistoryEntry[] = [],
   waitForHost = false
 ): BoardGameState {
   const starterSeat: BoardPlayerSeat | null = starter
@@ -207,11 +189,9 @@ export function createInitialBoardGameState(
         score: existingScores?.w ?? 0,
       }
     : null;
-
   const now = Date.now();
   const initialClockMs = clockMinutes > 0 ? clockMinutes * 60 * 1000 : 0;
   const startImmediately = soloLocal && !waitForHost;
-
   return {
     id: `game-${now}-${Math.random().toString(36).slice(2, 6)}`,
     gameType,
@@ -252,20 +232,18 @@ export function createInitialBoardGameState(
 
 export function joinGameSeat(
   state: BoardGameState,
-  user: BoardParticipantInput,
-  side: 'w' | 'b' | 'spectate'
+  user: BoardUserIdentity,
+  side: BoardSide | 'spectate'
 ): BoardGameState {
   const nextPlayers = {
     w: state.players.w ? { ...state.players.w } : null,
     b: state.players.b ? { ...state.players.b } : null,
   };
-
   if (side === 'spectate') {
     if (nextPlayers.w?.userId === user.id) nextPlayers.w = null;
     if (nextPlayers.b?.userId === user.id) nextPlayers.b = null;
   } else {
-    const prevScore =
-      (nextPlayers[side]?.userId === user.id ? nextPlayers[side]?.score : 0) || 0;
+    const prevScore = (nextPlayers[side]?.userId === user.id ? nextPlayers[side]?.score : 0) || 0;
     const otherSide: BoardSide = side === 'w' ? 'b' : 'w';
     if (!state.soloLocal && nextPlayers[otherSide]?.userId === user.id) {
       nextPlayers[otherSide] = null;
@@ -278,22 +256,20 @@ export function joinGameSeat(
       score: prevScore,
     };
   }
-
   const bothSeated = Boolean(nextPlayers.w && nextPlayers.b);
   const nextSolo =
     Boolean(nextPlayers.w && nextPlayers.b && nextPlayers.w.userId === nextPlayers.b.userId) ||
-    (state.soloLocal && !(nextPlayers.w && nextPlayers.b && nextPlayers.w.userId !== nextPlayers.b.userId));
-
+    (state.soloLocal &&
+      !(nextPlayers.w && nextPlayers.b && nextPlayers.w.userId !== nextPlayers.b.userId));
   const now = Date.now();
-  const nextStatus =
+  const nextStatus: BoardGameState['status'] =
     state.status === 'finished'
       ? 'finished'
       : state.awaitingHostStart && state.status === 'waiting'
-      ? 'waiting'
-      : bothSeated || nextSolo
-      ? 'playing'
-      : 'waiting';
-
+        ? 'waiting'
+        : bothSeated || nextSolo
+          ? 'playing'
+          : 'waiting';
   return {
     ...state,
     players: nextPlayers,
@@ -301,17 +277,12 @@ export function joinGameSeat(
     status: nextStatus,
     turnStartedAt: nextStatus === 'playing' && state.status !== 'playing' ? now : state.turnStartedAt,
     turnDeadlineAt:
-      nextStatus === 'playing'
-        ? state.turnDeadlineAt || now + BOARD_TURN_DECISION_MS
-        : undefined,
+      nextStatus === 'playing' ? state.turnDeadlineAt || now + BOARD_TURN_DECISION_MS : undefined,
     updatedAt: now,
   };
 }
 
-export function resignBoardGame(
-  state: BoardGameState,
-  userId: string
-): BoardGameState | null {
+export function resignBoardGame(state: BoardGameState, userId: string): BoardGameState | null {
   if (state.status === 'finished') return null;
   let resignSide: BoardSide | null = null;
   if (state.players.w?.userId === userId && state.players.b?.userId !== userId) {
@@ -322,7 +293,6 @@ export function resignBoardGame(
     resignSide = state.turn;
   }
   if (!resignSide) return null;
-
   const winner: BoardSide = resignSide === 'w' ? 'b' : 'w';
   const nextPlayers = { ...state.players };
   if (nextPlayers[winner]) {
@@ -343,8 +313,8 @@ export function resetBoardGame(
   state: BoardGameState,
   opts?: {
     gameType?: BoardGameType;
+    clockMinutes?: number;
     swapColors?: boolean;
-    clockMinutes?: BoardClockMinutes;
     waitForHost?: boolean;
   }
 ): BoardGameState {
@@ -360,17 +330,18 @@ export function resetBoardGame(
   );
   const wSeat = opts?.swapColors ? state.players.b : state.players.w;
   const bSeat = opts?.swapColors ? state.players.w : state.players.b;
-
   const nextPlayers = {
     w: wSeat ? { ...wSeat } : null,
     b: bSeat ? { ...bSeat } : null,
   };
   const bothSeated = Boolean(nextPlayers.w && nextPlayers.b);
   const waitForHost = Boolean(opts?.waitForHost) && !state.soloLocal;
-
   const now = Date.now();
-  const nextStatus = waitForHost ? 'waiting' : bothSeated || state.soloLocal ? 'playing' : 'waiting';
-
+  const nextStatus: BoardGameState['status'] = waitForHost
+    ? 'waiting'
+    : bothSeated || state.soloLocal
+      ? 'playing'
+      : 'waiting';
   return {
     ...fresh,
     players: nextPlayers,

@@ -1,25 +1,20 @@
-/**
- * @module dedicatedRoutes
- * @description Single source of truth for RiffanTV universal semantic links,
- * reserved route segments, slug normalization, route parsing, and canonical URL building.
- * Shared across frontend (React router / share actions) and backend (deepLinkResolver / OG SSR).
- */
+import type { RoomGameInviteType } from './protocol';
 
-const DEFAULT_PUBLIC_ORIGIN = 'https://riffantv.duckdns.org';
+export const DEFAULT_PUBLIC_ORIGIN = 'https://riffantv.duckdns.org';
 
 const CONFIGURED_PUBLIC_BASE_URL =
   typeof import.meta !== 'undefined' &&
-  typeof (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_BASE_URL === 'string'
-    ? String((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_BASE_URL || '')
+  typeof (import.meta as { env?: Record<string, unknown> }).env?.VITE_PUBLIC_BASE_URL === 'string'
+    ? String((import.meta as { env?: Record<string, unknown> }).env?.VITE_PUBLIC_BASE_URL || '')
         .trim()
         .replace(/\/+$/, '')
     : '';
 
 export const PUBLIC_PRODUCTION_ORIGIN = CONFIGURED_PUBLIC_BASE_URL || DEFAULT_PUBLIC_ORIGIN;
+
 export const PUBLIC_PRODUCTION_DOMAIN = PUBLIC_PRODUCTION_ORIGIN
   ? PUBLIC_PRODUCTION_ORIGIN.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
   : 'riffantv.duckdns.org';
-export const PUBLIC_PRODUCTION_ALT_DOMAIN = PUBLIC_PRODUCTION_DOMAIN;
 
 export function slugify(text: string): string {
   return String(text || '')
@@ -39,8 +34,8 @@ export interface TvPackMapping {
   labelEn: string;
   tvRegion: string;
   tdtCategory: string;
-  adrarCountryFilter?: string;
   footballLiveBrand?: string;
+  adrarCountryFilter?: string;
 }
 
 export const TV_PACK_MAPPINGS: Record<string, TvPackMapping> = {
@@ -267,6 +262,35 @@ export function resolveTvPackMapping(slugRaw: string): TvPackMapping | null {
   return null;
 }
 
+export function resolveActiveTvPackSlug(state: {
+  tvRegion?: string;
+  tdtCategory?: string;
+  adrarCountryFilter?: string;
+}): string | null {
+  const region = String(state.tvRegion || '').trim();
+  const category = String(state.tdtCategory || '').trim();
+  const adrarCountry = String(state.adrarCountryFilter || '').trim().toLowerCase();
+
+  if (region === 'adrar_europa') {
+    if (adrarCountry && adrarCountry !== 'all') {
+      return `adrar-${adrarCountry}`;
+    }
+    return 'adrar';
+  }
+
+  for (const mapping of Object.values(TV_PACK_MAPPINGS)) {
+    if (mapping.tvRegion === region && mapping.tdtCategory === category) {
+      return mapping.slug;
+    }
+  }
+  for (const mapping of Object.values(TV_PACK_MAPPINGS)) {
+    if (category && category !== 'all' && mapping.tdtCategory === category) {
+      return mapping.slug;
+    }
+  }
+  return null;
+}
+
 export const TOP_CHANNEL_ALIASES: Record<string, string> = {
   'dazn-laliga': 'dazn-laliga',
   'dazn-la-liga': 'dazn-laliga',
@@ -333,12 +357,11 @@ export interface FootballScopeConfig {
   labelEs: string;
   labelCa: string;
   labelEn: string;
-  dayOffset?: number;
-  statusTab?: 'live' | 'upcoming' | 'all';
+  dayOffset?: -1 | 0 | 1;
+  statusTab?: 'all' | 'live' | 'upcoming' | 'finished';
   leagueFilter?: string;
   searchQuery?: string;
-  futbolTab?: 'matches' | 'channels';
-  brandFilter?: string;
+  futbolTab: 'matches' | 'channels';
 }
 
 export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
@@ -346,7 +369,7 @@ export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
     scope: 'hoy',
     labelEs: 'Fútbol Hoy · Partidos y Horarios',
     labelCa: 'Futbol Avui · Partits i Horaris',
-    labelEn: "Football Today · Fixtures & Live TV",
+    labelEn: 'Football Today · Fixtures & Live TV',
     dayOffset: 0,
     futbolTab: 'matches',
   },
@@ -354,7 +377,7 @@ export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
     scope: 'manana',
     labelEs: 'Fútbol Mañana · Horarios y Canales',
     labelCa: 'Futbol Demà · Horaris i Canals',
-    labelEn: "Football Tomorrow · Schedule",
+    labelEn: 'Football Tomorrow · Schedule',
     dayOffset: 1,
     statusTab: 'all',
     futbolTab: 'matches',
@@ -503,7 +526,7 @@ export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
   },
 };
 
-export const GAME_SLUG_TO_ID: Record<string, string> = {
+export const GAME_SLUG_TO_ID: Record<string, RoomGameInviteType> = {
   billar: 'pool',
   pool: 'pool',
   '8-ball': 'pool',
@@ -586,7 +609,7 @@ export const GAME_SLUG_TO_ID: Record<string, string> = {
   trivia: 'tvtrivia',
 };
 
-export const GAME_ID_TO_SLUG: Record<string, string> = {
+export const GAME_ID_TO_SLUG: Record<RoomGameInviteType, string> = {
   pool: 'billar',
   pinturillo: 'pinturillo',
   poker: 'poker',
@@ -620,7 +643,7 @@ export const GAME_ID_TO_SLUG: Record<string, string> = {
   connect4: 'conecta4',
 };
 
-export const GAME_TITLES: Record<string, { es: string; ca: string; en: string }> = {
+export const GAME_TITLES: Record<RoomGameInviteType, { es: string; ca: string; en: string }> = {
   pool: { es: 'Billar 8-Ball', ca: 'Billar 8-Ball', en: '8-Ball Pool' },
   pinturillo: { es: 'Pinturillo', ca: 'Pinturillo', en: 'Pinturillo' },
   poker: { es: 'Texas Hold’em Poker', ca: 'Texas Hold’em Poker', en: 'Texas Hold’em Poker' },
@@ -654,7 +677,7 @@ export const GAME_TITLES: Record<string, { es: string; ca: string; en: string }>
   connect4: { es: 'Conecta 4', ca: 'Connecta 4', en: 'Connect 4' },
 };
 
-export const DEDICATED_WORLD_ROUTES = new Set([
+export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'cine',
   'series',
   'directo',
@@ -692,7 +715,7 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'barca-city',
 ]);
 
-export const SYSTEM_RESERVED_SLUGS = new Set([
+export const SYSTEM_RESERVED_SLUGS = new Set<string>([
   'api',
   'assets',
   'src',
@@ -749,23 +772,49 @@ export const ALL_RESERVED_SLUGS = new Set<string>([
   'real-madrid',
 ]);
 
-export type AppRouteTarget =
-  | { kind: 'home'; roomId?: string }
-  | { kind: 'system'; systemType: 'tv' | 'ads' | 'auth-bridge' | 'design-system' | 'admin' | 'samsung' | 'webos' | 'controller' | 'cast' | 'motioncam'; roomId?: string; pairCode?: string; castCode?: string; motionCode?: string }
-  | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
+export type DedicatedWorldId =
+  | 'cine'
+  | 'tv'
+  | 'futbol'
+  | 'champions'
+  | 'juegos'
+  | 'youtube'
+  | 'clipbox'
+  | 'rbtv'
+  | 'belix'
+  | 'hktw'
+  | 'china'
+  | 'atresplayer'
+  | 'movistardazn'
+  | 'music'
+  | 'server'
+  | 'mas'
+  | 'drive'
+  | 'cinestudio'
+  | 'elecciones29n'
+  | 'especial';
+
+export type ParsedAppRoute =
+  | { kind: 'home' }
   | {
-      kind: 'world';
-      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n' | 'especial';
-      cineTab?: 'movies' | 'series';
-      cineCastellano?: boolean;
-      cineCategory?: string;
-      futbolTab?: 'matches' | 'channels';
-      eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
-      musicTrackParam?: string;
-      musicQuery?: string;
-      serverId?: string;
+      kind: 'system';
+      systemType:
+        | 'auth-bridge'
+        | 'ads'
+        | 'design-system'
+        | 'admin'
+        | 'samsung'
+        | 'webos'
+        | 'controller'
+        | 'cast'
+        | 'motioncam'
+        | 'tv';
       roomId?: string;
+      pairCode?: string;
+      castCode?: string;
+      motionCode?: string;
     }
+  | { kind: 'room'; roomId: string; gameType?: string; isTvMode: boolean }
   | { kind: 'movie'; idOrSlug: string; tmdbId?: number; roomId?: string }
   | {
       kind: 'series';
@@ -784,7 +833,6 @@ export type AppRouteTarget =
       roomId?: string;
     }
   | { kind: 'pack'; packSlug: string; pack: TvPackMapping; roomId?: string }
-  | { kind: 'footballScope'; scope: string; config: FootballScopeConfig; roomId?: string }
   | {
       kind: 'match';
       matchIdOrSlug: string;
@@ -793,8 +841,43 @@ export type AppRouteTarget =
       trackIndex?: number;
       roomId?: string;
     }
-  | { kind: 'game'; gameSlug: string; gameId: string; roomId?: string }
-  | { kind: 'goalClip'; clipId: string; roomId?: string };
+  | { kind: 'goalClip'; clipId: string; roomId?: string }
+  | { kind: 'footballScope'; scope: string; config: FootballScopeConfig; roomId?: string }
+  | { kind: 'game'; gameSlug: string; gameId: RoomGameInviteType; roomId?: string }
+  | {
+      kind: 'world';
+      world: DedicatedWorldId;
+      cineTab?: 'movies' | 'series';
+      cineCategory?: string;
+      cineCastellano?: boolean;
+      futbolTab?: 'matches' | 'channels';
+      serverId?: string;
+      eleccionesTab?: 'escrutinio' | 'pactometro';
+      musicTrackParam?: string;
+      musicQuery?: string;
+      roomId?: string;
+    };
+
+export type CanonicalLinkInput =
+  | { kind: 'home' }
+  | {
+      kind: 'world';
+      world: DedicatedWorldId;
+      cineTab?: 'movies' | 'series';
+      cineCategory?: string;
+      futbolTab?: 'matches' | 'channels';
+      serverId?: string;
+      eleccionesTab?: 'escrutinio' | 'pactometro';
+    }
+  | { kind: 'movie'; id?: string; tmdbId?: number; title?: string }
+  | { kind: 'series'; id?: string; tmdbId?: number; title?: string; season?: number; episode?: number }
+  | { kind: 'channel'; id: string; name?: string }
+  | { kind: 'pack'; packSlug: string }
+  | { kind: 'footballScope'; scope: string }
+  | { kind: 'match'; id?: string; eventId?: string; slug?: string; homeTeam?: string; awayTeam?: string }
+  | { kind: 'game'; gameId: RoomGameInviteType }
+  | { kind: 'goalClip'; clipId: string }
+  | { kind: 'room'; roomId: string; tvMode?: boolean; gameType?: string };
 
 function parseLeadingTmdbId(idOrSlug: string): number | undefined {
   const clean = decodeURIComponent(String(idOrSlug || '')).trim();
@@ -804,7 +887,7 @@ function parseLeadingTmdbId(idOrSlug: string): number | undefined {
   return Number.isFinite(num) && num > 0 ? num : undefined;
 }
 
-function parseSeasonSegment(raw?: string | null): number | undefined {
+function parseSeasonSegment(raw: string | null | undefined): number | undefined {
   if (!raw) return undefined;
   const clean = decodeURIComponent(raw).trim().toLowerCase();
   const m = clean.match(/^(?:t|s|temporada-?|season-?)?(\d{1,3})$/);
@@ -813,7 +896,7 @@ function parseSeasonSegment(raw?: string | null): number | undefined {
   return Number.isFinite(n) && n >= 1 ? n : undefined;
 }
 
-function parseEpisodeSegment(raw?: string | null): number | undefined {
+function parseEpisodeSegment(raw: string | null | undefined): number | undefined {
   if (!raw) return undefined;
   const clean = decodeURIComponent(raw).trim().toLowerCase();
   const m = clean.match(/^(?:e|c|cap-?|ep-?|episodio-?)?(\d{1,4})$/);
@@ -822,7 +905,7 @@ function parseEpisodeSegment(raw?: string | null): number | undefined {
   return Number.isFinite(n) && n >= 1 ? n : undefined;
 }
 
-export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
+export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   const cleanSearch = search.startsWith('?') ? search.slice(1) : search;
   const params = new URLSearchParams(cleanSearch);
   const rawRoomParam = params.get('room')?.trim().toLowerCase() || '';
@@ -892,10 +975,7 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       castCode: rawCastCode.length === 4 ? rawCastCode : undefined,
     };
   }
-  if (
-    seg0 === 'motioncam' ||
-    params.get('motioncam') === '1'
-  ) {
+  if (seg0 === 'motioncam' || params.get('motioncam') === '1') {
     const rawMotionCode = (params.get('code') || params.get('pair') || '').replace(/\D/g, '').slice(0, 4);
     return {
       kind: 'system',
@@ -908,7 +988,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'system', systemType: 'tv', roomId: queryRoomId };
   }
 
-  // Root /
   if (segments.length === 0) {
     if (musicTrackParam || musicQuery) {
       return {
@@ -925,7 +1004,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'home' };
   }
 
-  // Room prefix /s/:code or /r/:code or /sala/:code
   if (segments.length === 2 && (seg0 === 's' || seg0 === 'r' || seg0 === 'sala')) {
     if (!seg1.includes('.') && /^[a-z0-9-_]{2,32}$/.test(seg1) && !ALL_RESERVED_SLUGS.has(seg1)) {
       return { kind: 'room', roomId: seg1, gameType: queryGameType, isTvMode };
@@ -937,7 +1015,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     }
   }
 
-  // Typed Movie route: /pelicula/:idOrSlug
   if (seg0 === 'pelicula' && segments[1]) {
     const idOrSlug = segments[1];
     return {
@@ -948,7 +1025,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     };
   }
 
-  // Typed Series route: /serie/:idOrSlug(/t:season)?(/e:episode)?
   if (seg0 === 'serie' && segments[1]) {
     const idOrSlug = segments[1];
     const seasonFromPath = parseSeasonSegment(seg2);
@@ -965,7 +1041,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     };
   }
 
-  // Typed Channel route: /canal/:slug
   if (seg0 === 'canal' && segments[1]) {
     const slug = slugify(segments[1]);
     return {
@@ -978,7 +1053,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     };
   }
 
-  // Typed Pack route: /pack/:packSlug
   if (seg0 === 'pack' && segments[1]) {
     const mapped = resolveTvPackMapping(seg1);
     if (mapped) {
@@ -986,7 +1060,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     }
   }
 
-  // Typed Match route: /partido/:idOrSlug
   if (seg0 === 'partido' && segments[1]) {
     return {
       kind: 'match',
@@ -998,7 +1071,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     };
   }
 
-  // Typed Goal Clip route: /gol/:clipId, /goal/:clipId, /clip/:clipId
   if ((seg0 === 'gol' || seg0 === 'goal' || seg0 === 'clip') && segments[1]) {
     return {
       kind: 'goalClip',
@@ -1007,14 +1079,12 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     };
   }
 
-  // Football world & scopes: /futbol or /futbol/:scope
   if (seg0 === 'futbol') {
     if (seg1) {
       const cfg = FOOTBALL_SCOPE_MAP[slugify(seg1)] || FOOTBALL_SCOPE_MAP[seg1];
       if (cfg) {
         return { kind: 'footballScope', scope: cfg.scope, config: cfg, roomId: queryRoomId };
       }
-      // Also allow /futbol/:teamOrLeagueSlug fallback to scope search
       return {
         kind: 'footballScope',
         scope: slugify(seg1),
@@ -1033,7 +1103,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'world', world: 'futbol', futbolTab: 'matches', roomId: queryRoomId };
   }
 
-  // Games world & specific game: /juegos or /juegos/:gameSlug
   if (seg0 === 'juegos') {
     if (seg1) {
       const norm = slugify(seg1);
@@ -1050,7 +1119,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'world', world: 'juegos', roomId: queryRoomId };
   }
 
-  // Cine & Series world routes: /cine, /cine/:filter, /series, /series/:filter
   if (seg0 === 'cine') {
     return {
       kind: 'world',
@@ -1071,8 +1139,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       roomId: queryRoomId,
     };
   }
-
-  // Live TV world routes: /directo, /canales
   if (seg0 === 'directo' || seg0 === 'canales') {
     if (seg1) {
       const pack = resolveTvPackMapping(seg1);
@@ -1082,43 +1148,19 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     }
     return { kind: 'world', world: 'tv', roomId: queryRoomId };
   }
-
-  if (seg0 === 'youtube') {
-    return { kind: 'world', world: 'youtube', roomId: queryRoomId };
-  }
-
-  if (seg0 === 'clipbox') {
-    return { kind: 'world', world: 'cine', cineTab: 'movies', roomId: queryRoomId };
-  }
-
-  if (seg0 === 'rbtv') {
-    return { kind: 'world', world: 'futbol', roomId: queryRoomId };
-  }
-
-  if (seg0 === 'belix') {
-    return { kind: 'world', world: 'belix', roomId: queryRoomId };
-  }
-
-  if (seg0 === 'hktw' || seg0 === 'hk-taiwan') {
-    return { kind: 'world', world: 'hktw', roomId: queryRoomId };
-  }
-
-  if (seg0 === 'china' || seg0 === 'cn') {
-    return { kind: 'world', world: 'china', roomId: queryRoomId };
-  }
-
-  if (seg0 === 'atresplayer') {
-    return { kind: 'world', world: 'atresplayer', roomId: queryRoomId };
-  }
-
+  if (seg0 === 'youtube') return { kind: 'world', world: 'youtube', roomId: queryRoomId };
+  if (seg0 === 'clipbox') return { kind: 'world', world: 'cine', cineTab: 'movies', roomId: queryRoomId };
+  if (seg0 === 'rbtv') return { kind: 'world', world: 'futbol', roomId: queryRoomId };
+  if (seg0 === 'belix') return { kind: 'world', world: 'belix', roomId: queryRoomId };
+  if (seg0 === 'hktw' || seg0 === 'hk-taiwan') return { kind: 'world', world: 'hktw', roomId: queryRoomId };
+  if (seg0 === 'china' || seg0 === 'cn') return { kind: 'world', world: 'china', roomId: queryRoomId };
+  if (seg0 === 'atresplayer') return { kind: 'world', world: 'atresplayer', roomId: queryRoomId };
   if (seg0 === 'movistar-dazn' || seg0 === 'dazn-movistar') {
     return { kind: 'world', world: 'movistardazn', roomId: queryRoomId };
   }
-
   if (seg0 === 'champions' || seg0 === 'multichampions') {
     return { kind: 'world', world: 'champions', roomId: queryRoomId };
   }
-
   if (seg0 === 'musica' || seg0 === 'music') {
     return {
       kind: 'world',
@@ -1128,7 +1170,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       roomId: queryRoomId,
     };
   }
-
   if (seg0 === 'servidor' || seg0 === 'servidores') {
     const serverSlug = seg1 ? slugify(seg1) : 'shark-pro';
     return {
@@ -1138,19 +1179,11 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       roomId: queryRoomId,
     };
   }
-
-  if (seg0 === 'mas') {
-    return { kind: 'world', world: 'mas', roomId: queryRoomId };
-  }
-
-  if (seg0 === 'drive' || seg0 === 'mi-drive') {
-    return { kind: 'world', world: 'drive', roomId: queryRoomId };
-  }
-
+  if (seg0 === 'mas') return { kind: 'world', world: 'mas', roomId: queryRoomId };
+  if (seg0 === 'drive' || seg0 === 'mi-drive') return { kind: 'world', world: 'drive', roomId: queryRoomId };
   if (seg0 === 'cinestudio' || seg0 === 'resumen-pro') {
     return { kind: 'world', world: 'cinestudio', roomId: queryRoomId };
   }
-
   if (seg0 === 'elecciones-29n' || seg0 === 'elecciones' || seg0 === 'especial-29n' || seg0 === 'pactometro') {
     return {
       kind: 'world',
@@ -1159,16 +1192,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       roomId: queryRoomId,
     };
   }
-
   if (seg0 === 'especial-partido' || seg0 === 'especial' || seg0 === 'barca-city') {
-    return {
-      kind: 'world',
-      world: 'especial',
-      roomId: queryRoomId,
-    };
+    return { kind: 'world', world: 'especial', roomId: queryRoomId };
   }
 
-  // Single-segment shortcuts (Packs, Top Channels, Top Games, else Room code!)
   if (segments.length === 1) {
     const norm = slugify(seg0);
     const topPack = resolveTvPackMapping(norm || seg0);
@@ -1194,7 +1221,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
         roomId: queryRoomId,
       };
     }
-
     if (!seg0.includes('.') && !ALL_RESERVED_SLUGS.has(seg0) && /^[a-z0-9-_]{2,32}$/.test(seg0)) {
       return { kind: 'room', roomId: seg0, gameType: queryGameType, isTvMode };
     }
@@ -1206,25 +1232,11 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
   return { kind: 'home' };
 }
 
-export type CanonicalLinkInput =
-  | { kind: 'home' }
-  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n' | 'especial'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales'; serverId?: string }
-  | { kind: 'movie'; tmdbId?: number; id?: string; title?: string }
-  | { kind: 'series'; tmdbId?: number; id?: string; title?: string; season?: number; episode?: number }
-  | { kind: 'channel'; id: string; name?: string }
-  | { kind: 'pack'; packSlug: string }
-  | { kind: 'footballScope'; scope: string }
-  | { kind: 'match'; id?: string; eventId?: string; homeTeam?: string; awayTeam?: string; slug?: string }
-  | { kind: 'game'; gameId: string }
-  | { kind: 'goalClip'; clipId: string }
-  | { kind: 'room'; roomId: string; tvMode?: boolean; gameType?: string };
-
 export function buildCanonicalRoute(
   input: CanonicalLinkInput,
   opts?: { roomId?: string }
 ): string {
   let basePath = '/';
-
   switch (input.kind) {
     case 'home':
       basePath = '/';
@@ -1373,123 +1385,13 @@ export function buildCanonicalRoute(
   return basePath;
 }
 
-export function resolveConfiguredPublicOrigin(): string {
-  if (CONFIGURED_PUBLIC_BASE_URL) {
-    return CONFIGURED_PUBLIC_BASE_URL;
-  }
-  return PUBLIC_PRODUCTION_ORIGIN || DEFAULT_PUBLIC_ORIGIN;
-}
-
-export function parseTimestampParam(search: string): number | null {
-  if (!search) return null;
-  try {
-    const sp = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
-    const raw = sp.get('t')?.trim().toLowerCase();
-    if (!raw) return null;
-
-    if (/[hms]/.test(raw)) {
-      let total = 0;
-      const hMatch = raw.match(/(\d+)\s*h/);
-      const mMatch = raw.match(/(\d+)\s*m/);
-      const sMatch = raw.match(/(\d+)\s*s/);
-      if (hMatch) total += Number.parseInt(hMatch[1], 10) * 3600;
-      if (mMatch) total += Number.parseInt(mMatch[1], 10) * 60;
-      if (sMatch) total += Number.parseInt(sMatch[1], 10);
-      if (total > 0) return total;
-    }
-
-    if (raw.includes(':')) {
-      const parts = raw.split(':').map((p) => Number.parseInt(p, 10));
-      if (parts.every((p) => Number.isFinite(p))) {
-        if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-        if (parts.length === 2) return parts[0] * 60 + parts[1];
-      }
-    }
-
-    const sec = Number.parseInt(raw.replace(/s$/i, '').trim(), 10);
-    return Number.isFinite(sec) && sec > 0 ? sec : null;
-  } catch {
-    return null;
-  }
-}
-
 export function buildCanonicalShareUrl(
   input: CanonicalLinkInput,
-  opts?: {
-    roomId?: string;
-    origin?: string;
-    tSec?: number;
-    channelId?: string;
-    channel?: string;
-    signal?: string;
-    trackIndex?: number;
-  }
+  opts?: { roomId?: string; origin?: string }
 ): string {
-  const origin = (opts?.origin || resolveConfiguredPublicOrigin()).replace(/\/+$/, '');
-  let path = buildCanonicalRoute(input, { roomId: opts?.roomId });
-  const q = new URLSearchParams();
-
-  const tVal = typeof opts?.tSec === 'number' && Number.isFinite(opts.tSec) && opts.tSec >= 5 ? Math.floor(opts.tSec) : 0;
-  if (tVal > 0) {
-    q.set('t', String(tVal));
-  }
-
-  const chParam = (opts?.channelId || opts?.channel || '').trim();
-  const sigParam = (opts?.signal || '').trim();
-  if (chParam) {
-    q.set('channel', chParam);
-  }
-  if (sigParam && sigParam !== chParam) {
-    q.set('signal', sigParam);
-  }
-
-  const trackIdx = opts?.trackIndex;
-  if (typeof trackIdx === 'number' && Number.isFinite(trackIdx) && trackIdx >= 0) {
-    q.set('track', String(trackIdx));
-  }
-
-  const qs = q.toString();
-  if (qs) {
-    const sep = path.includes('?') ? '&' : '?';
-    path = `${path}${sep}${qs}`;
-  }
-  return `${origin}${path}`;
-}
-
-export function resolveActiveTvPackSlug(params: {
-  tvRegion: string;
-  tdtCategory: string;
-  adrarCountryFilter?: string;
-}): string | null {
-  const { tvRegion, tdtCategory, adrarCountryFilter } = params;
-  if (tdtCategory === 'dazn') return 'dazn';
-  if (tdtCategory === 'movistar') return 'movistar';
-  if (tdtCategory === 'tdt_all') return 'tdt';
-  if (tdtCategory === 'generalistas') return 'generalistas';
-  if (tdtCategory === 'bein_arabic') return 'beinsports';
-  if (tdtCategory === 'beinsports') return 'beinsports-global';
-  if (tdtCategory === 'espn') return 'espn';
-  if (tdtCategory === 'dsports') return 'dsports';
-  if (tdtCategory === 'marruecos' || tvRegion === 'ma') return 'marruecos';
-  if (tdtCategory === 'documentales' || tvRegion === 'docs') return 'documentales';
-  if (tdtCategory === 'usa_tv' || tvRegion === 'us') return 'usa';
-  if (tdtCategory === 'famelack_movies') return 'famelack';
-  if (tdtCategory === 'kids_world') return 'kids-tv';
-  if (tdtCategory === 'world_cricket' || tvRegion === 'world_cricket') return 'cricket';
-  if (tdtCategory === 'elahmad_mena' || tvRegion === 'elahmad_mena') return 'elahmad';
-  if (tdtCategory === 'adrar_europa' || tvRegion === 'adrar_europa') {
-    if (adrarCountryFilter && adrarCountryFilter !== 'all') {
-      return `adrar-${adrarCountryFilter.toLowerCase()}`;
-    }
-    return 'adrar';
-  }
-  if (tvRegion === 'eu' || tdtCategory === 'europa_tv') return 'europa';
-  if (tvRegion === 'latam') return 'latam';
-  if (tvRegion === 'uk' || tdtCategory === 'uk_sports') return 'uk';
-  if (tvRegion === 'cn' || tdtCategory === 'china_football') return 'china';
-  if (tvRegion === 'es') return 'espana';
-  if (tvRegion === 'ar') return 'beinsports';
-  return null;
+  const origin = String(opts?.origin || PUBLIC_PRODUCTION_ORIGIN).replace(/\/+$/, '');
+  const path = buildCanonicalRoute(input, opts);
+  return `${origin}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 export function isDedicatedAppPath(pathname: string): boolean {

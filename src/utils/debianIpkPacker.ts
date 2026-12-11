@@ -1,14 +1,3 @@
-/**
- * @module debianIpkPacker
- * @description Pure TypeScript Debian `ar` + USTAR `.tar` + RFC-1952 `.gz` packager for LG webOS `.ipk` files.
- * Works deterministically in Browser (Chrome/Safari/Firefox), Node.js, and JSDOM without native binaries.
- */
-
-export interface IpkInputFile {
-  relPath: string;
-  bytes: Uint8Array;
-}
-
 const AR_GLOBAL_HEADER = '!<arch>\n';
 
 const CRC32_TABLE = (() => {
@@ -16,7 +5,7 @@ const CRC32_TABLE = (() => {
   for (let n = 0; n < 256; n++) {
     let c = n;
     for (let k = 0; k < 8; k++) {
-      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      c = (c & 1) !== 0 ? 3988292384 ^ (c >>> 1) : c >>> 1;
     }
     table[n] = c >>> 0;
   }
@@ -24,14 +13,14 @@ const CRC32_TABLE = (() => {
 })();
 
 function crc32Bytes(data: Uint8Array): number {
-  let crc = 0xffffffff;
+  let crc = 4294967295;
   for (let i = 0; i < data.length; i++) {
-    crc = CRC32_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+    crc = CRC32_TABLE[(crc ^ data[i]) & 255] ^ (crc >>> 8);
   }
-  return (crc ^ 0xffffffff) >>> 0;
+  return (crc ^ 4294967295) >>> 0;
 }
 
-function encodeUtf8(text: string): Uint8Array {
+export function encodeUtf8(text: string): Uint8Array {
   if (typeof TextEncoder !== 'undefined') {
     return new TextEncoder().encode(text);
   }
@@ -63,12 +52,7 @@ function writeOctalField(target: Uint8Array, offset: number, val: number, width:
   writeAsciiFixed(target, offset, `${padded}\0`, width);
 }
 
-/**
- * Compresses bytes into standard RFC-1952 GZIP format.
- * Uses CompressionStream('gzip') when available in Browser/Node, or a valid uncompressed
- * RFC-1952 DEFLATE store stream fallback so it always succeeds in JSDOM/restricted runtimes.
- */
-export async function gzipBytesDeterministic(raw: Uint8Array): Promise<Uint8Array> {
+async function gzipBytesDeterministic(raw: Uint8Array): Promise<Uint8Array> {
   if (typeof CompressionStream === 'function') {
     try {
       const cs = new CompressionStream('gzip');
@@ -79,66 +63,61 @@ export async function gzipBytesDeterministic(raw: Uint8Array): Promise<Uint8Arra
       void writer.close();
       const compressed = await new Response(cs.readable).arrayBuffer();
       const out = new Uint8Array(compressed);
-      if (out.length >= 10 && out[0] === 0x1f && out[1] === 0x8b) {
+      if (out.length >= 10 && out[0] === 31 && out[1] === 139) {
         return out;
       }
     } catch {
-      // fallback cleanly below
+      // Fallback to stored deflate gzip blocks below
     }
   }
 
-  // Fallback: valid RFC-1952 GZIP wrapping uncompressed DEFLATE blocks (max 65535 bytes/block)
   const blocks: Uint8Array[] = [];
-  blocks.push(new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0x03]));
-
+  blocks.push(new Uint8Array([31, 139, 8, 0, 0, 0, 0, 0, 0, 3]));
   if (raw.length === 0) {
-    blocks.push(new Uint8Array([0x01, 0x00, 0x00, 0xff, 0xff]));
+    blocks.push(new Uint8Array([1, 0, 0, 255, 255]));
   } else {
     let pos = 0;
     while (pos < raw.length) {
       const chunkLen = Math.min(65535, raw.length - pos);
       const isFinal = pos + chunkLen >= raw.length ? 1 : 0;
-      const nlen = (~chunkLen) & 0xffff;
+      const nlen = ~chunkLen & 65535;
       const hdr = new Uint8Array(5);
       hdr[0] = isFinal;
-      hdr[1] = chunkLen & 0xff;
-      hdr[2] = (chunkLen >>> 8) & 0xff;
-      hdr[3] = nlen & 0xff;
-      hdr[4] = (nlen >>> 8) & 0xff;
+      hdr[1] = chunkLen & 255;
+      hdr[2] = (chunkLen >>> 8) & 255;
+      hdr[3] = nlen & 255;
+      hdr[4] = (nlen >>> 8) & 255;
       blocks.push(hdr);
       blocks.push(raw.subarray(pos, pos + chunkLen));
       pos += chunkLen;
     }
   }
-
   const trailer = new Uint8Array(8);
   const crc = crc32Bytes(raw);
   const size = raw.length >>> 0;
-  trailer[0] = crc & 0xff;
-  trailer[1] = (crc >>> 8) & 0xff;
-  trailer[2] = (crc >>> 16) & 0xff;
-  trailer[3] = (crc >>> 24) & 0xff;
-  trailer[4] = size & 0xff;
-  trailer[5] = (size >>> 8) & 0xff;
-  trailer[6] = (size >>> 16) & 0xff;
-  trailer[7] = (size >>> 24) & 0xff;
+  trailer[0] = crc & 255;
+  trailer[1] = (crc >>> 8) & 255;
+  trailer[2] = (crc >>> 16) & 255;
+  trailer[3] = (crc >>> 24) & 255;
+  trailer[4] = size & 255;
+  trailer[5] = (size >>> 8) & 255;
+  trailer[6] = (size >>> 16) & 255;
+  trailer[7] = (size >>> 24) & 255;
   blocks.push(trailer);
-
   return concatUint8Arrays(blocks);
 }
 
-interface TarEntry {
+interface TarEntryInput {
   name: string;
   isDir: boolean;
   bytes?: Uint8Array;
   mode?: number;
 }
 
-function buildTarHeader(entry: TarEntry, mtimeSec: number): Uint8Array {
+function buildTarHeader(entry: TarEntryInput, mtimeSec: number): Uint8Array {
   const header = new Uint8Array(512);
   let namePart = entry.name;
   let prefixPart = '';
-
   if (encodeUtf8(entry.name).length > 99) {
     const slashIdx = entry.name.lastIndexOf('/');
     if (slashIdx > 0 && slashIdx <= 154) {
@@ -146,21 +125,19 @@ function buildTarHeader(entry: TarEntry, mtimeSec: number): Uint8Array {
       namePart = entry.name.slice(slashIdx + 1);
     }
   }
-
   writeAsciiFixed(header, 0, namePart.slice(0, 99), 100);
-  writeOctalField(header, 100, entry.mode ?? (entry.isDir ? 0o755 : 0o644), 8);
+  writeOctalField(header, 100, entry.mode ?? (entry.isDir ? 493 : 420), 8);
   writeOctalField(header, 108, 0, 8);
   writeOctalField(header, 116, 0, 8);
-  writeOctalField(header, 124, entry.isDir ? 0 : entry.bytes?.length ?? 0, 12);
+  writeOctalField(header, 124, entry.isDir ? 0 : (entry.bytes?.length ?? 0), 12);
   writeOctalField(header, 136, mtimeSec, 12);
-  for (let i = 148; i < 156; i++) header[i] = 0x20; // checksum spaces
-  header[156] = entry.isDir ? 0x35 : 0x30; // '5' dir or '0' regular file
+  for (let i = 148; i < 156; i++) header[i] = 32;
+  header[156] = entry.isDir ? 53 : 48;
   writeAsciiFixed(header, 257, 'ustar\0', 6);
   writeAsciiFixed(header, 263, '00', 2);
   if (prefixPart) {
     writeAsciiFixed(header, 345, prefixPart.slice(0, 154), 155);
   }
-
   let sum = 0;
   for (let i = 0; i < 512; i++) sum += header[i];
   const sumStr = sum.toString(8).padStart(6, '0').slice(-6);
@@ -168,7 +145,7 @@ function buildTarHeader(entry: TarEntry, mtimeSec: number): Uint8Array {
   return header;
 }
 
-function buildTarArchive(entries: TarEntry[], mtimeSec: number): Uint8Array {
+function buildTarArchive(entries: TarEntryInput[], mtimeSec: number): Uint8Array {
   const blocks: Uint8Array[] = [];
   for (const entry of entries) {
     blocks.push(buildTarHeader(entry, mtimeSec));
@@ -180,49 +157,39 @@ function buildTarArchive(entries: TarEntry[], mtimeSec: number): Uint8Array {
       }
     }
   }
-  // Two 512-byte EOF zero blocks
   blocks.push(new Uint8Array(1024));
   return concatUint8Arrays(blocks);
 }
 
 function buildArMember(name: string, bytes: Uint8Array, mtimeSec: number): Uint8Array {
   const hdr = new Uint8Array(60);
-  hdr.fill(0x20);
+  hdr.fill(32);
   writeAsciiFixed(hdr, 0, name.slice(0, 16).padEnd(16, ' '), 16);
   writeAsciiFixed(hdr, 16, String(mtimeSec).padEnd(12, ' '), 12);
   writeAsciiFixed(hdr, 28, '0     ', 6);
   writeAsciiFixed(hdr, 34, '0     ', 6);
   writeAsciiFixed(hdr, 40, '100644  ', 8);
   writeAsciiFixed(hdr, 48, String(bytes.length).padEnd(10, ' '), 10);
-  hdr[58] = 0x60; // '`'
-  hdr[59] = 0x0a; // '\n'
-
+  hdr[58] = 96;
+  hdr[59] = 10;
   const needsPad = bytes.length % 2 === 1;
   return needsPad
-    ? concatUint8Arrays([hdr, bytes, new Uint8Array([0x0a])])
+    ? concatUint8Arrays([hdr, bytes, new Uint8Array([10])])
     : concatUint8Arrays([hdr, bytes]);
 }
 
 export interface PackWebOsIpkOptions {
   appId: string;
-  appName: string;
   version: string;
-  files: IpkInputFile[];
+  appName?: string;
+  files: Array<{ relPath: string; bytes: Uint8Array }>;
 }
 
-/**
- * Packages an LG webOS `.ipk` binary archive (`!<arch>\n` containing `debian-binary`,
- * `control.tar.gz`, and `data.tar.gz` extracting into `/usr/palm/applications/<appId>/`).
- */
 export async function packWebOsIpkBinary(options: PackWebOsIpkOptions): Promise<Uint8Array> {
   const mtimeSec = Math.floor(Date.now() / 1000);
   const cleanTitle = String(options.appName || 'RiffanTV').replace(/[\r\n]/g, ' ').trim();
   const baseAppPath = `./usr/palm/applications/${options.appId}`;
-
-  // 1. debian-binary
   const debianBinaryBytes = encodeUtf8('2.0\n');
-
-  // 2. control.tar.gz
   const controlText = [
     `Package: ${options.appId}`,
     `Version: ${options.version}`,
@@ -242,15 +209,13 @@ export async function packWebOsIpkBinary(options: PackWebOsIpkOptions): Promise<
   );
   const controlTarGz = await gzipBytesDeterministic(controlTar);
 
-  // 3. data.tar.gz
   const dirSet = new Set<string>([
     './usr/',
     './usr/palm/',
     './usr/palm/applications/',
     `${baseAppPath}/`,
   ]);
-  const tarEntries: TarEntry[] = [];
-
+  const tarEntries: TarEntryInput[] = [];
   for (const f of options.files) {
     const cleanRel = f.relPath.replace(/^\/+/, '').replace(/\\/g, '/');
     const parts = cleanRel.split('/');
@@ -260,7 +225,6 @@ export async function packWebOsIpkBinary(options: PackWebOsIpkOptions): Promise<
       dirSet.add(`${cur}/`);
     }
   }
-
   for (const dirPath of Array.from(dirSet)) {
     tarEntries.push({ name: dirPath, isDir: true });
   }

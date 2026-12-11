@@ -404,6 +404,149 @@ export function decodePngWrappedTs(buf: Buffer): Buffer {
   }
 }
 
+export async function decodePngWrappedTsAsync(buf: Buffer): Promise<Buffer> {
+  if (buf.length === 0 || buf[0] === 0x47) return buf;
+  if (
+    buf.length < 24 ||
+    buf[0] !== 0x89 ||
+    buf[1] !== 0x50 ||
+    buf[2] !== 0x4e ||
+    buf[3] !== 0x47
+  ) {
+    return buf;
+  }
+
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let bpp = 3;
+  const idatChunks: Buffer[] = [];
+
+  while (off + 8 <= buf.length) {
+    const len = buf.readUInt32BE(off);
+    if (off + 12 + len > buf.length) break;
+    const type = buf.subarray(off + 4, off + 8).toString('ascii');
+    if (type === 'IHDR' && len >= 13) {
+      width = buf.readUInt32BE(off + 8);
+      height = buf.readUInt32BE(off + 12);
+      bpp = buf[off + 17] === 6 ? 4 : 3;
+    } else if (type === 'IDAT') {
+      idatChunks.push(buf.subarray(off + 8, off + 8 + len));
+    } else if (type === 'IEND') {
+      break;
+    }
+    off += 12 + len;
+  }
+
+  if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || idatChunks.length === 0) {
+    return buf;
+  }
+
+  try {
+    const raw = await new Promise<Buffer>((resolve, reject) => {
+      zlib.inflate(Buffer.concat(idatChunks), (err, result) => {
+        if (err) reject(err);
+        else resolve(result);
+      });
+    });
+    const stride = width * bpp;
+    if (raw.length < height * (stride + 1)) return buf;
+
+    const pixels = Buffer.allocUnsafe(width * height * bpp);
+    const prev = Buffer.alloc(stride);
+
+    for (let y = 0; y < height; y++) {
+      if (y > 0 && y % 256 === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      const rOff = y * (stride + 1);
+      const filter = raw[rOff];
+      const rs = rOff + 1;
+      const oOff = y * stride;
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? pixels[oOff + x - bpp] : 0;
+        const b = prev[x];
+        const c = x >= bpp ? prev[x - bpp] : 0;
+        const val = raw[rs + x];
+        if (filter === 0) {
+          pixels[oOff + x] = val;
+        } else if (filter === 1) {
+          pixels[oOff + x] = (val + a) & 255;
+        } else if (filter === 2) {
+          pixels[oOff + x] = (val + b) & 255;
+        } else if (filter === 3) {
+          pixels[oOff + x] = (val + ((a + b) >> 1)) & 255;
+        } else {
+          const pp = a + b - c;
+          const pa = Math.abs(pp - a);
+          const pb = Math.abs(pp - b);
+          const pc = Math.abs(pp - c);
+          const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+          pixels[oOff + x] = (val + pr) & 255;
+        }
+      }
+      pixels.copy(prev, 0, oOff, oOff + stride);
+    }
+
+    const tsChunks: Buffer[] = [];
+    let gOff = 22;
+    while (gOff + 5 <= pixels.length) {
+      const bf = pixels[gOff] & 1;
+      const bt = (pixels[gOff] >> 1) & 3;
+      if (bt !== 0) break;
+      const bl = pixels[gOff + 1] | (pixels[gOff + 2] << 8);
+      const nl = pixels[gOff + 3] | (pixels[gOff + 4] << 8);
+      if ((bl ^ nl) !== 0xffff) break;
+      if (gOff + 5 + bl > pixels.length) break;
+      tsChunks.push(pixels.subarray(gOff + 5, gOff + 5 + bl));
+      gOff += 5 + bl;
+      if (bf) break;
+    }
+
+    if (tsChunks.length === 0) return buf;
+    const out = Buffer.concat(tsChunks);
+    return out.length > 0 && out[0] === 0x47 ? out : buf;
+  } catch {
+    return buf;
+  }
+}
+
+interface EdgeCooldownState {
+  fails: number;
+  until: number;
+}
+
+const EDGE_FAILURE_COOLDOWN_MS = 90_000;
+const EDGE_FAILURE_COOLDOWN_MAX = 128;
+const edgeFailureCooldownMap = new Map<string, EdgeCooldownState>();
+
+function isEdgeCoolingDown(edgeHost: string): boolean {
+  const st = edgeFailureCooldownMap.get(edgeHost);
+  if (!st) return false;
+  if (st.until <= Date.now()) {
+    if (st.until > 0) edgeFailureCooldownMap.delete(edgeHost);
+    return false;
+  }
+  return true;
+}
+
+function recordEdgeOutcome(edgeHost: string, ok: boolean): void {
+  if (ok) {
+    edgeFailureCooldownMap.delete(edgeHost);
+    return;
+  }
+  const prev = edgeFailureCooldownMap.get(edgeHost);
+  const fails = (prev?.fails || 0) + 1;
+  if (edgeFailureCooldownMap.size >= EDGE_FAILURE_COOLDOWN_MAX && !prev) {
+    const oldest = edgeFailureCooldownMap.keys().next().value;
+    if (oldest) edgeFailureCooldownMap.delete(oldest);
+  }
+  edgeFailureCooldownMap.set(edgeHost, {
+    fails,
+    until: fails >= 2 ? Date.now() + EDGE_FAILURE_COOLDOWN_MS : 0,
+  });
+}
+
 function makeStableToken(seed: string): string {
   return crypto.createHash('sha256').update(seed).digest('base64url').slice(0, 22);
 }
@@ -1364,12 +1507,15 @@ async function resolveUpstreamPlaylistForTarget(
       )
     );
 
-    const edgesToTry = (target.edges.length > 0 ? target.edges : [...DEFAULT_KORA_EDGES]).slice(0, 3);
+    const allEdges = (target.edges.length > 0 ? target.edges : [...DEFAULT_KORA_EDGES]).slice(0, 3);
+    const healthyEdges = allEdges.filter((e) => !isEdgeCoolingDown(`${e}.${target.edgeDomain}`));
+    const edgesToTry = healthyEdges.length > 0 ? healthyEdges : allEdges;
     let preferredReferer = refererCandidates[0] || 'https://golygoals.com/';
 
     for (let edgeIdx = 0; edgeIdx < edgesToTry.length; edgeIdx++) {
       const edge = edgesToTry[edgeIdx];
-      const baseOrigin = `https://${edge}.${target.edgeDomain}`;
+      const edgeHost = `${edge}.${target.edgeDomain}`;
+      const baseOrigin = `https://${edgeHost}`;
       let pageUrl = '';
       if (target.kind === 'framelatin') {
         pageUrl = `${baseOrigin}/framelatin.php?ch=${encodeURIComponent(target.chId)}`;
@@ -1389,12 +1535,13 @@ async function resolveUpstreamPlaylistForTarget(
           ? [preferredReferer, ...refererCandidates.filter((r) => r !== preferredReferer)]
           : [preferredReferer];
 
+      let edgeSucceeded = false;
       for (const referer of refsForThisEdge) {
         try {
           const res = await fetch(pageCheck.url.href, {
             headers: buildIframeHeaders(referer),
             redirect: 'manual',
-            signal: AbortSignal.timeout(4500),
+            signal: AbortSignal.timeout(3500),
           });
           if (res.status === 301 || res.status === 302 || res.status === 403) {
             void res.body?.cancel().catch(() => {});
@@ -1417,6 +1564,8 @@ async function resolveUpstreamPlaylistForTarget(
           if (!resolvedCheck.safe) break;
 
           preferredReferer = referer;
+          edgeSucceeded = true;
+          recordEdgeOutcome(edgeHost, true);
           const entry: ResolvedUpstreamPlaylist = {
             m3uUrl: resolvedCheck.url.href,
             referer: `${baseOrigin}/`,
@@ -1429,6 +1578,9 @@ async function resolveUpstreamPlaylistForTarget(
         } catch {
           break;
         }
+      }
+      if (!edgeSucceeded) {
+        recordEdgeOutcome(edgeHost, false);
       }
     }
   }
@@ -1675,7 +1827,7 @@ export async function fetchFutbolVivoSegment(
       return null;
     }
 
-    const decodedBuf = decodePngWrappedTs(rawBuf);
+    const decodedBuf = await decodePngWrappedTsAsync(rawBuf);
     const isTs = decodedBuf.length > 0 && decodedBuf[0] === 0x47;
     const contentType = isTs
       ? 'video/mp2t'

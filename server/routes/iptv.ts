@@ -15,13 +15,17 @@ import {
 } from '../extractors/httpHelpers.ts';
 import { extractLiveSportsHlsDirect, sniffStreamWithHeadless, verifyM3u8HasCleanVideoFrame } from '../extractors/sportsExtractor.ts';
 import { isElahmadUrl, resolveElahmadChannelToHls } from '../extractors/elahmadExtractor.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import {
+  getLiveChannelsFromRegistry,
+  onLiveChannelsRegistryChanged,
+} from '../services/liveChannelsRepository.ts';
 import {
   applySyncedStreamsToChannels,
   getIptvSyncMeta,
   refreshLiveIptvRegistry,
 } from '../services/iptvPlaylistService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import { getDefaultProviderById } from '../config/defaultProviders.ts';
 import { isProviderCircuitOpen } from '../services/providerCircuitBreaker.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { loadSpanishEpgSchedule } from '../services/epgService.ts';
@@ -72,7 +76,7 @@ import {
 } from './iptvHelpers/iptvMediaHelpers.ts';
 
 export function getLiveVoiceChannels() {
-  const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
+  const merged = applySyncedStreamsToChannels(getLiveChannelsFromRegistry());
   return channelHealthMonitor.prioritizeChannels(merged).map((ch) => ({
     ...ch,
     logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
@@ -166,12 +170,6 @@ export function isExplicitPriorityChannelTrack(
       /1080|fhd/i.test(`${lbl} ${tr.quality || ''}`);
     return isTopFhd;
   }
-  if (channelId === 'tdt-lasexta') {
-    if (options?.isTvClient) return false;
-    const isActivePortal =
-      /\/api\/providers\/live\/(?:vod-4k|shark-pro|octopus-tv)\//i.test(src);
-    return isActivePortal && /\b(?:4k|uhd|2160)\b/i.test(lbl);
-  }
   return false;
 }
 
@@ -188,7 +186,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       if (src === `/api/iptv/live/${channelId}.m3u8`) return -60_000;
       const cleanQ = String(tr.quality || '').trim();
       const strippedLbl = String(tr.label || '')
-        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|24tv)\b/gi, ' ');
+        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
       const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
       const isBelix = src.startsWith('/api/belix/');
       if (isBelix && !belixActive) return -50_000;
@@ -197,6 +195,12 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       if (healthStatus === 'down') return -20_000;
       const provMatch = src.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
       const providerId = provMatch ? decodeURIComponent(provMatch[1]).toLowerCase() : '';
+      if (providerId) {
+        const providerCfg = getDefaultProviderById(providerId);
+        if (!providerCfg || providerCfg.enabled === false) {
+          return -45_000;
+        }
+      }
       const providerCircuitTripped = Boolean(
         providerId &&
           (isProviderCircuitOpen(providerId) || isProviderCircuitOpen(`${providerId}:live`))
@@ -207,7 +211,9 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         healthStatus === 'up'
           ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10)))
           : 0;
-      const isHevcTrack = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`);
+      const isHevcTrack =
+        /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
+        /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
       if (
         healthStatus !== 'degraded' &&
         !providerCircuitTripped &&
@@ -230,12 +236,21 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         /streamxhd|footunder|rojadirectv|tilinhd/i.test(src);
       const trustBonus = !isScraper && (isProviderFeed || isNativeTdt) ? 5_000 : 0;
       if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + trustBonus + 150 + upBonus + degradedPenalty;
+      const isSultVo =
+        /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || '');
       const is24Tv =
         /\/api\/providers\/live\/24tv\//i.test(src) || /\b24tv\b/i.test(tr.label || '');
+      const isUltraVip = /\/api\/providers\/live\/ultra-vip\//i.test(src);
       const isFastPrimary =
         /\/api\/providers\/live\/(?:octopus-tv|vod-4k|shark-pro)\//i.test(src);
       const providerStabilityBonus = isFastPrimary
         ? 260
+        : isSultVo
+        ? 120
+        : isUltraVip
+        ? healthStatus === 'up'
+          ? 180
+          : -320
         : is24Tv
         ? -240
         : 0;
@@ -259,12 +274,12 @@ export async function prewarmTopTdtLiveChannels(): Promise<void> {
   if (topTdtPrewarmPromise) return topTdtPrewarmPromise;
   const run = async () => {
     try {
-      const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
+      const merged = applySyncedStreamsToChannels(getLiveChannelsFromRegistry());
       const flagshipSet = new Set<string>(TOP_FLAGSHIP_TDT_IDS);
       const targets = merged.filter((ch) => flagshipSet.has(ch.id));
       if (targets.length === 0) return;
 
-      await channelHealthMonitor.prewarmFlagshipSignals(targets, targets.length, { force: true }).catch(() => {});
+      await channelHealthMonitor.prewarmFlagshipSignals(targets, targets.length, { force: false }).catch(() => {});
 
       await Promise.all(
         targets.map(async (ch) => {
@@ -310,7 +325,6 @@ export async function prewarmTopTdtLiveChannels(): Promise<void> {
           }
         })
       );
-      tdtCatalogResponseCache.clear();
     } catch (err) {
       logger.warn({ err }, 'top_tdt_prewarm_failed');
     }
@@ -327,23 +341,45 @@ export function registerIptvAndTdtRoutes(
 ): void {
   const { getPublicOrigin } = deps;
 
-  const tdtLastGoodPayloadByKey = new Map<
+  const tdtLastGoodPayloadByKey = new LruTtlCache<
     string,
     { ts: number; warmCount: number; payload: { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] } }
-  >();
+  >(12, 15 * 60 * 1000);
   const inFlightTdtRebuilds = new Map<
     string,
     Promise<{ success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] }>
   >();
 
+  type TdtCatalogPayload = {
+    success: boolean;
+    iptvMeta: unknown;
+    channels: SpanishTdtChannel[];
+  };
+  let tdtHealthEpoch = 0;
+  const reprioritizedPayloadCache = new LruTtlCache<string, TdtCatalogPayload>(40, 2 * 60 * 1000);
+
   const reprioritizeCachedTdtPayload = (
-    payload: { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] },
+    payload: TdtCatalogPayload,
     isTvClient: boolean,
-    belixActive: boolean
-  ) => ({
-    ...payload,
-    channels: channelHealthMonitor.prioritizeChannels(payload.channels).map((ch) => {
-      let nextChannels = sortTdtTracksForProfile(ch.channels || [], ch.id, {
+    belixActive: boolean,
+    memoKey?: string
+  ): TdtCatalogPayload => {
+    const fullMemoKey = memoKey
+      ? `${tdtHealthEpoch}::${isTvClient ? 'tv' : 'std'}::${belixActive ? 'bx' : 'nb'}::${memoKey}`
+      : '';
+    if (fullMemoKey) {
+      const memoized = reprioritizedPayloadCache.get(fullMemoKey);
+      if (memoized) return memoized;
+    }
+    const prioritized = channelHealthMonitor.prioritizeChannels(payload.channels).map((ch): SpanishTdtChannel => {
+      const activeOnly = (ch.channels || []).filter((tr) => {
+        const pm = String(tr.sourceUrl || '').match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
+        if (!pm?.[1]) return true;
+        const cfg = getDefaultProviderById(decodeURIComponent(pm[1]).toLowerCase());
+        return Boolean(cfg && cfg.enabled !== false);
+      });
+      const candidateTracks = activeOnly.length > 0 ? activeOnly : ch.channels || [];
+      let nextChannels = sortTdtTracksForProfile(candidateTracks, ch.id, {
         isTvClient,
         belixActive,
       });
@@ -363,19 +399,40 @@ export function registerIptvAndTdtRoutes(
       }
       return {
         ...ch,
-        channels: nextChannels,
+        channels: nextChannels as SpanishTdtChannel['channels'],
       };
-    }),
-  });
+    });
+    const out: TdtCatalogPayload = {
+      ...payload,
+      channels: prioritized,
+    };
+    if (fullMemoKey) {
+      reprioritizedPayloadCache.set(fullMemoKey, out);
+    }
+    return out;
+  };
 
   channelHealthMonitor.onHealthChange(() => {
+    tdtHealthEpoch += 1;
+    reprioritizedPayloadCache.clear();
     invalidateIptvChannelCache();
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
 
   onWarmCatalogUpdated(() => {
+    tdtHealthEpoch += 1;
+    reprioritizedPayloadCache.clear();
     invalidateIptvChannelCache();
     tdtCatalogResponseCache.clear();
+    livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
+  });
+
+  onLiveChannelsRegistryChanged(() => {
+    tdtHealthEpoch += 1;
+    reprioritizedPayloadCache.clear();
+    invalidateIptvChannelCache();
+    tdtCatalogResponseCache.clear();
+    tdtLastGoodPayloadByKey.clear();
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
 
@@ -398,7 +455,7 @@ export function registerIptvAndTdtRoutes(
       }
 
       const baseMerged: SpanishTdtChannel[] = [
-        ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, opts.belixActive),
+        ...applySyncedStreamsToChannels(getLiveChannelsFromRegistry(), opts.belixActive),
         ...getBelixLiveChannels({ sessionKey: opts.belixSessionKey }),
         ...getCuratedRbtvChannels(),
       ];
@@ -451,7 +508,12 @@ export function registerIptvAndTdtRoutes(
         return { ...ch, channels: [...ch.channels] };
       });
 
+      let mergeProcessed = 0;
       for (const pCh of unifiedProviderChannels) {
+        mergeProcessed += 1;
+        if (mergeProcessed % 64 === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
         const norm = normalizeAsianChannelGroupingKey(pCh.name);
         const pGrp = getChannelLangGroup(pCh);
         const scopedKey = norm ? `${pGrp}::${norm}` : '';
@@ -473,10 +535,6 @@ export function registerIptvAndTdtRoutes(
           if (extraTracks.length > 0) {
             target.channels.push(...extraTracks);
           }
-          target.channels = sortTdtTracksForProfile(target.channels, target.id, {
-            isTvClient: opts.isTvClient,
-            belixActive: opts.belixActive,
-          });
           if (!opts.isTvClient && /4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
             target.quality = pCh.quality;
           }
@@ -486,19 +544,23 @@ export function registerIptvAndTdtRoutes(
         merged.push(pCh);
       }
 
-      const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
-        .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')))
-        .map((ch) => ({
+      const priorityInjected = injectPriorityXtreamTracksIntoChannels(merged).filter(
+        (ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || ''))
+      );
+      const withPriorityXtream: SpanishTdtChannel[] = [];
+      for (let idx = 0; idx < priorityInjected.length; idx += 1) {
+        if (idx > 0 && idx % 64 === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        const ch = priorityInjected[idx];
+        withPriorityXtream.push({
           ...ch,
-          channels: sortTdtTracksForProfile(ch.channels || [], ch.id, {
-            isTvClient: opts.isTvClient,
-            belixActive: opts.belixActive,
-          }),
           logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
-        }));
+        });
+      }
 
       const warmProviderCount = getAllWarmProviderCatalogs().length;
-      const rawPayload = {
+      const rawPayload: TdtCatalogPayload = {
         success: true,
         iptvMeta: {
           ...getIptvSyncMeta(),
@@ -506,29 +568,21 @@ export function registerIptvAndTdtRoutes(
         },
         channels: withPriorityXtream,
       };
-      const payload = reprioritizeCachedTdtPayload(rawPayload, opts.isTvClient, opts.belixActive);
+      const payload = reprioritizeCachedTdtPayload(rawPayload, opts.isTvClient, opts.belixActive, opts.cacheKey);
       tdtCatalogResponseCache.set(opts.cacheKey, payload);
-      tdtLastGoodPayloadByKey.set(opts.cacheKey, {
-        ts: Date.now(),
-        warmCount: warmProviderCount,
-        payload,
-      });
-      if (!opts.searchQuery && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
-        setImmediate(() => {
-          try {
-            const snapshot = {
-              ts: Date.now(),
-              warmCount: warmProviderCount,
-              payload,
-            };
-            const bytes = Buffer.byteLength(JSON.stringify(snapshot), 'utf8');
-            if (bytes <= 512 * 1024) {
-              void redisSetJson(`catalog:tdt:${opts.cacheKey}`, snapshot, 300).catch(() => {});
-            }
-          } catch {
-            // ignore non-fatal Redis TDT cache error
-          }
+      if (!opts.searchQuery) {
+        tdtLastGoodPayloadByKey.set(opts.cacheKey, {
+          ts: Date.now(),
+          warmCount: warmProviderCount,
+          payload,
         });
+      }
+      if (!opts.searchQuery && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
+        void redisSetJson(`catalog:tdt:${opts.cacheKey}`, {
+          ts: Date.now(),
+          warmCount: warmProviderCount,
+          payload,
+        }, 300).catch(() => {});
       }
       return payload;
     })().finally(() => {
@@ -570,7 +624,7 @@ export function registerIptvAndTdtRoutes(
       );
       if (cachedPayload && cachedWarmCount >= currentWarmLiveCount) {
         res.setHeader('Cache-Control', 'public, max-age=60');
-        return res.json(reprioritizeCachedTdtPayload(cachedPayload, isTvClient, belixActive));
+        return res.json(reprioritizeCachedTdtPayload(cachedPayload, isTvClient, belixActive, cacheKey));
       }
       const lastGood = tdtLastGoodPayloadByKey.get(cacheKey);
       if (lastGood && Date.now() - lastGood.ts < 15 * 60 * 1000) {
@@ -582,7 +636,7 @@ export function registerIptvAndTdtRoutes(
           searchQuery,
         }).catch(() => undefined);
         res.setHeader('Cache-Control', 'public, max-age=30');
-        return res.json(reprioritizeCachedTdtPayload(lastGood.payload, isTvClient, belixActive));
+        return res.json(reprioritizeCachedTdtPayload(lastGood.payload, isTvClient, belixActive, `${cacheKey}:stale`));
       }
       if (!searchQuery && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
         const redisTdt = await redisGetJson<{
@@ -600,7 +654,7 @@ export function registerIptvAndTdtRoutes(
             searchQuery,
           }).catch(() => undefined);
           res.setHeader('Cache-Control', 'public, max-age=30');
-          return res.json(reprioritizeCachedTdtPayload(redisTdt.payload, isTvClient, belixActive));
+          return res.json(reprioritizeCachedTdtPayload(redisTdt.payload, isTvClient, belixActive, `${cacheKey}:redis`));
         }
       }
     }
@@ -1205,6 +1259,49 @@ export function registerIptvAndTdtRoutes(
         }
       } catch {
         // continue to next batch of alternatives
+      }
+    }
+
+    // Last-resort dynamic lookup across warm Xtream catalogs by channel name before returning 424
+    if (!isProbeReq) {
+      const triedUrls = new Set(tracks.map((tr) => String(tr.sourceUrl || '').trim()));
+      const targetNorm = normalizeAsianChannelGroupingKey(channel.name || channel.id);
+      if (targetNorm && targetNorm.length >= 3) {
+        const dynamicCandidates: Array<{ providerId: string; streamId: string; url: string }> = [];
+        for (const cat of getAllWarmProviderCatalogs()) {
+          if (isProviderCircuitOpen(cat.providerId) || isProviderCircuitOpen(`${cat.providerId}:live`)) {
+            continue;
+          }
+          const match = cat.liveStreams.find((s) => {
+            const sid = String(s.streamId || '').trim();
+            if (!sid) return false;
+            const candidateUrl = `/api/providers/live/${encodeURIComponent(cat.providerId)}/${encodeURIComponent(sid)}.m3u8`;
+            if (triedUrls.has(candidateUrl)) return false;
+            return normalizeAsianChannelGroupingKey(s.name || '') === targetNorm;
+          });
+          if (match) {
+            const sid = String(match.streamId).trim();
+            const candidateUrl = `/api/providers/live/${encodeURIComponent(cat.providerId)}/${encodeURIComponent(sid)}.m3u8`;
+            triedUrls.add(candidateUrl);
+            dynamicCandidates.push({ providerId: cat.providerId, streamId: sid, url: candidateUrl });
+            if (dynamicCandidates.length >= 2) break;
+          }
+        }
+        for (const cand of dynamicCandidates) {
+          const manifest = await resolveProviderLiveManifest(
+            cand.providerId,
+            cand.streamId,
+            publicOrigin,
+            {
+              allowDvbTranscode: true,
+              preferAac: isTvLiveReq || forceAacOverride,
+              maxBudgetMs: 4_500,
+            }
+          ).catch(() => null);
+          if (manifest) {
+            return sendIptvM3u8Response(res, manifest);
+          }
+        }
       }
     }
 

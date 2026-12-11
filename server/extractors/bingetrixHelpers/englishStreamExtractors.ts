@@ -68,37 +68,53 @@ function parseStreamTokenText(raw: string): string {
   return trimmed;
 }
 
+function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export async function extractBingetrixEnglishTracks(opts: {
   tmdbId: string | number;
   mediaType?: 'movie' | 'tv';
   season?: number;
   episode?: number;
 }): Promise<TrackRecord[]> {
-  const fallbackPromise = (async (): Promise<TrackRecord[]> => {
-    const [buzzRes, rockRes] = await Promise.allSettled([
-      extractVidsrcBuzzHlsTracks({
-        tmdbId: opts.tmdbId,
-        mediaType: opts.mediaType,
-        season: opts.season,
-        episode: opts.episode,
-      }),
-      extractVidRockHlsTracks({
-        tmdbId: opts.tmdbId,
-        mediaType: opts.mediaType,
-        season: opts.season,
-        episode: opts.episode,
-      }),
-    ]);
-    const combined: TrackRecord[] = [];
-    if (rockRes.status === 'fulfilled' && rockRes.value.length > 0) combined.push(...rockRes.value);
-    if (buzzRes.status === 'fulfilled' && buzzRes.value.length > 0) combined.push(...buzzRes.value);
-    return combined;
-  })();
+  const cleanId = String(opts.tmdbId || '').replace(/\D/g, '');
+  if (!cleanId) return [];
+
+  const fallbackPromise = raceWithTimeout(
+    (async (): Promise<TrackRecord[]> => {
+      const [buzzRes, rockRes] = await Promise.allSettled([
+        extractVidsrcBuzzHlsTracks({
+          tmdbId: cleanId,
+          mediaType: opts.mediaType,
+          season: opts.season,
+          episode: opts.episode,
+        }),
+        extractVidRockHlsTracks({
+          tmdbId: cleanId,
+          mediaType: opts.mediaType,
+          season: opts.season,
+          episode: opts.episode,
+        }),
+      ]);
+      const combined: TrackRecord[] = [];
+      if (rockRes.status === 'fulfilled' && rockRes.value.length > 0) combined.push(...rockRes.value);
+      if (buzzRes.status === 'fulfilled' && buzzRes.value.length > 0) combined.push(...buzzRes.value);
+      return combined;
+    })(),
+    5_000,
+    [] as TrackRecord[]
+  );
 
   try {
-    const cleanId = String(opts.tmdbId).replace(/\D/g, '');
-    if (!cleanId) return [];
-
     const mType = opts.mediaType === 'tv' ? 'tv' : 'movie';
     const vsQuery =
       mType === 'tv' && opts.season && opts.episode

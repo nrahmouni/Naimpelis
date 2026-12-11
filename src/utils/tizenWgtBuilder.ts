@@ -1,20 +1,19 @@
-/**
- * @module tizenWgtBuilder
- * @description In-browser Samsung Smart TV (.wgt) ZIP packager using JSZip.
- * Bundles HTML/CSS/JS assets, valid Tizen TV config.xml, and binary PNG icon.png.
- */
 import { generateTizenConfigXml, normalizeTizenPackageId } from './tizenConfigGenerator';
+
+const PNG_MAGIC = [137, 80, 78, 71, 13, 10, 26, 10];
+const MINIMAL_FALLBACK_PNG_B64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYV2N8//79fwYGBgZGRkZGBhQAF0NWDWQ2VjV4Q0NDBY4U7hSgAwAA3h0M7M7uU2QAAAAASUVORK5CYII=';
 
 export type TizenPackageMode = 'full_bundle' | 'hosted_launcher';
 
 export interface BuildTizenWgtOptions {
-  appName?: string;
   packageId?: string;
+  appName?: string;
   version?: string;
-  targetOrigin?: string;
   packageMode?: TizenPackageMode;
+  targetOrigin?: string;
   initialChannelId?: string;
-  onProgress?: (stepLabel: string, progressPct: number) => void;
+  onProgress?: (label: string, pct: number) => void;
 }
 
 export interface BuildTizenWgtResult {
@@ -28,10 +27,8 @@ export interface BuildTizenWgtResult {
   byteSize: number;
   usedFallbackCanvasIcon: boolean;
   mode: TizenPackageMode;
-  sourceKind: 'dist' | 'hybrid-fallback' | 'hosted-launcher';
+  sourceKind: 'hosted-launcher' | 'dist' | 'hybrid-fallback';
 }
-
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export function hasPngSignature(bytes: Uint8Array): boolean {
   if (bytes.length < 8) return false;
@@ -41,11 +38,7 @@ export function hasPngSignature(bytes: Uint8Array): boolean {
   return true;
 }
 
-/**
- * Generates an ES5-compatible Samsung Tizen runtime shim injected before other scripts
- * so file:// widgets map API requests safely to targetOrigin and register hardware remote keys.
- */
-export function buildTizenRuntimeShimScript(targetOrigin: string): string {
+export function buildTizenRuntimeShimScript(targetOrigin?: string): string {
   const fallbackOrigin = 'https://riffantv.duckdns.org';
   const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
   return [
@@ -66,7 +59,9 @@ export function buildTizenRuntimeShimScript(targetOrigin: string): string {
     '    if (typeof window.XMLHttpRequest === "function" && window.XMLHttpRequest.prototype) {',
     '      var origXhrOpen = window.XMLHttpRequest.prototype.open;',
     '      window.XMLHttpRequest.prototype.open = function(method, url) {',
-    '        var nextUrl = (typeof url === "string" && url.charAt(0) === "/") ? (' + JSON.stringify(safeOrigin) + ' + url) : url;',
+    '        var nextUrl = (typeof url === "string" && url.charAt(0) === "/") ? (' +
+      JSON.stringify(safeOrigin) +
+      ' + url) : url;',
     '        var args = Array.prototype.slice.call(arguments);',
     '        args[1] = nextUrl;',
     '        return origXhrOpen.apply(this, args);',
@@ -86,11 +81,7 @@ export function buildTizenRuntimeShimScript(targetOrigin: string): string {
   ].join('\n');
 }
 
-/**
- * Rewrites root-relative asset URLs (/assets/..., /tv/..., /icon.svg...) to relative (./...)
- * so Tizen TV widgets running from file:// resolve bundled assets locally without 404.
- */
-export function rewriteHtmlForTizenFileProtocol(html: string, targetOrigin: string): string {
+export function rewriteHtmlForTizenFileProtocol(html: string, targetOrigin?: string): string {
   let out = String(html || '');
   out = out
     .replace(/(href|src)=(["'])\/assets\//gi, '$1=$2./assets/')
@@ -100,10 +91,7 @@ export function rewriteHtmlForTizenFileProtocol(html: string, targetOrigin: stri
       /(href|src)=(["'])\/(favicon[^"']*|apple-touch-icon\.png|icon\.svg|pwa-[^"']*|music-[^"']*|logo-[^"']*|manifest\.webmanifest)(["'])/gi,
       '$1=$2./$3$4'
     );
-
-  // Strip PWA Vite module scripts that do not exist under file:// Tizen widgets
   out = out.replace(/<script[^>]*src=["']\.?\/registerSW\.js["'][^>]*><\/script>/gi, '');
-
   const shim = buildTizenRuntimeShimScript(targetOrigin);
   if (out.includes('<head>')) {
     out = out.replace('<head>', `<head>\n${shim}`);
@@ -115,13 +103,9 @@ export function rewriteHtmlForTizenFileProtocol(html: string, targetOrigin: stri
   return out;
 }
 
-/**
- * Generates a lightweight standalone 10-foot Tizen TV HTML launcher (ES5 safe)
- * that redirects cleanly into the live hosted RiffanTV experience with remote control shim.
- */
 export function buildHostedTizenLauncherHtml(
   appName: string,
-  targetOrigin: string,
+  targetOrigin?: string,
   initialChannelId?: string
 ): string {
   const fallbackOrigin = 'https://riffantv.duckdns.org';
@@ -187,22 +171,11 @@ export function buildHostedTizenLauncherHtml(
   ].join('\n');
 }
 
-export interface HostedTizenLauncherAssets {
-  indexHtml: string;
-  appCss: string;
-  mainJs: string;
-}
-
-/**
- * Splits the Samsung Tizen launcher into external `app.css` and `main.js` files
- * because Tizen 4/5 WRT ignores inline <style>/<script> in file:// widgets.
- * Includes automatic Wi-Fi wake-up retries and clean history-free redirect.
- */
 export function buildHostedTizenLauncherAssets(
   appName: string,
-  targetOrigin: string,
+  targetOrigin?: string,
   initialChannelId?: string
-): HostedTizenLauncherAssets {
+): { indexHtml: string; appCss: string; mainJs: string } {
   const fallbackOrigin = 'https://riffantv.duckdns.org';
   const safeOrigin = String(targetOrigin || fallbackOrigin).replace(/\/+$/, '');
   const channelQuery = initialChannelId ? `&channel=${encodeURIComponent(initialChannelId)}` : '';
@@ -416,10 +389,6 @@ export function buildHostedTizenLauncherAssets(
   return { indexHtml, appCss, mainJs };
 }
 
-// Fallback minimal valid 1x1 dark purple PNG (base64 decoded cleanly without Canvas/DOM if running in Node)
-const MINIMAL_FALLBACK_PNG_B64 =
-  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYV2N8//79fwYGBgZGRkZGBhQAF0NWDWQ2VjV4Q0NDBY4U7hSgAwAA3h0M7M7uU2QAAAAASUVORK5CYII=';
-
 function decodeBase64Bytes(b64: string): Uint8Array {
   if (typeof atob === 'function') {
     const bin = atob(b64);
@@ -430,9 +399,6 @@ function decodeBase64Bytes(b64: string): Uint8Array {
   return Uint8Array.from(Buffer.from(b64, 'base64'));
 }
 
-/**
- * Generates a crisp 512x512 PNG icon via HTML Canvas 2D when physical asset isn't fetched.
- */
 export async function createCanvasTizenIconPng(appName = 'RiffanTV'): Promise<Uint8Array> {
   if (typeof document === 'undefined') {
     return decodeBase64Bytes(MINIMAL_FALLBACK_PNG_B64);
@@ -444,17 +410,14 @@ export async function createCanvasTizenIconPng(appName = 'RiffanTV'): Promise<Ui
     const ctx = canvas.getContext('2d');
     if (!ctx) return decodeBase64Bytes(MINIMAL_FALLBACK_PNG_B64);
 
-    // Pure Obsidian Background + subtle purple glow
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, 512, 512);
-
     const grad = ctx.createRadialGradient(256, 210, 24, 256, 256, 260);
     grad.addColorStop(0, 'rgba(124, 58, 237, 0.52)');
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
-    // Inner emblem plate
     ctx.fillStyle = '#12101B';
     ctx.strokeStyle = 'rgba(167, 139, 250, 0.55)';
     ctx.lineWidth = 10;
@@ -467,7 +430,6 @@ export async function createCanvasTizenIconPng(appName = 'RiffanTV'): Promise<Ui
     ctx.fill();
     ctx.stroke();
 
-    // Monogram letter
     const letter = (appName.trim()[0] || 'R').toUpperCase();
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '900 220px system-ui, -apple-system, sans-serif';
@@ -483,15 +445,14 @@ export async function createCanvasTizenIconPng(appName = 'RiffanTV'): Promise<Ui
       if (hasPngSignature(buf)) return buf;
     }
   } catch {
-    // ignore headless/mock canvas failures
+    // Fallback below
   }
   return decodeBase64Bytes(MINIMAL_FALLBACK_PNG_B64);
 }
 
-async function resolveValidIconPng(appName: string): Promise<{
-  bytes: Uint8Array;
-  usedFallbackCanvas: boolean;
-}> {
+async function resolveValidIconPng(
+  appName: string
+): Promise<{ bytes: Uint8Array; usedFallbackCanvas: boolean }> {
   if (typeof fetch === 'function' && typeof window !== 'undefined') {
     for (const candidate of ['/pwa-512x512.png', '/pwa-192x192.png']) {
       try {
@@ -503,7 +464,7 @@ async function resolveValidIconPng(appName: string): Promise<{
           }
         }
       } catch {
-        // try next icon candidate
+        // Ignore candidate failure
       }
     }
   }
@@ -511,9 +472,6 @@ async function resolveValidIconPng(appName: string): Promise<{
   return { bytes: canvasBytes, usedFallbackCanvas: true };
 }
 
-/**
- * Packages the complete Samsung Smart TV `.wgt` archive directly in the browser using JSZip.
- */
 export async function buildTizenWgtArchive(
   options: BuildTizenWgtOptions = {}
 ): Promise<BuildTizenWgtResult> {
@@ -528,8 +486,8 @@ export async function buildTizenWgtArchive(
 
   onProgress?.('Inicializando empaquetador JSZip...', 8);
   const JSZipMod = await import('jszip');
-  const JSZip = JSZipMod.default || JSZipMod;
-  const zip = new JSZip();
+  const JSZipCtor = JSZipMod.default;
+  const zip = new JSZipCtor();
 
   onProgress?.('Generando manifiesto config.xml...', 18);
   const configXml = generateTizenConfigXml({
@@ -547,8 +505,8 @@ export async function buildTizenWgtArchive(
   const { bytes: iconBytes, usedFallbackCanvas } = await resolveValidIconPng(appName);
   zip.file('icon.png', iconBytes);
 
-  let fileCount = 2; // config.xml + icon.png
-  let sourceKind: BuildTizenWgtResult['sourceKind'] = 'hosted-launcher';
+  let fileCount = 2;
+  let sourceKind: 'hosted-launcher' | 'dist' | 'hybrid-fallback' = 'hosted-launcher';
 
   if (mode === 'hosted_launcher') {
     onProgress?.('Generando lanzador estable Tizen (app.css + main.js)...', 65);
@@ -560,7 +518,6 @@ export async function buildTizenWgtArchive(
     sourceKind = 'hosted-launcher';
   } else {
     let bundledFromDist = false;
-
     if (typeof fetch === 'function' && typeof window !== 'undefined') {
       try {
         onProgress?.('Consultando manifiesto de assets compilados...', 42);
@@ -571,12 +528,15 @@ export async function buildTizenWgtArchive(
             mode?: string;
             files?: string[];
           };
-
-          if (manifest.ok && manifest.mode === 'dist' && Array.isArray(manifest.files) && manifest.files.includes('index.html')) {
+          if (
+            manifest.ok &&
+            manifest.mode === 'dist' &&
+            Array.isArray(manifest.files) &&
+            manifest.files.includes('index.html')
+          ) {
             sourceKind = 'dist';
             const total = manifest.files.length;
             let done = 0;
-
             for (const relPath of manifest.files) {
               try {
                 const fileRes = await fetch(`/${relPath}`);
@@ -590,7 +550,7 @@ export async function buildTizenWgtArchive(
                 }
                 fileCount += 1;
               } catch {
-                // skip transient asset failure
+                // Continue with remaining files
               } finally {
                 done += 1;
                 const pct = 45 + Math.round((done / Math.max(1, total)) * 45);
@@ -601,15 +561,13 @@ export async function buildTizenWgtArchive(
           }
         }
       } catch {
-        // fallback cleanly to live DOM / hybrid shell
+        // Fallback below
       }
     }
 
     if (!bundledFromDist) {
       sourceKind = 'hybrid-fallback';
       onProgress?.('Capturando recursos y receptores Tizen locales...', 55);
-
-      // Bundle live stylesheet/module tags if available on page alongside TV receiver scripts
       let capturedHtml = '';
       if (typeof document !== 'undefined' && typeof fetch === 'function') {
         const docClone = document.documentElement.cloneNode(true) as HTMLElement;
@@ -621,7 +579,6 @@ export async function buildTizenWgtArchive(
             assetHrefs.add(val.split('?')[0]);
           }
         });
-
         for (const assetUrl of assetHrefs) {
           try {
             const r = await fetch(assetUrl);
@@ -631,10 +588,9 @@ export async function buildTizenWgtArchive(
               fileCount += 1;
             }
           } catch {
-            // ignore missing dev asset
+            // Ignore failed asset
           }
         }
-
         const rootNode = docClone.querySelector('#root');
         if (rootNode) {
           rootNode.innerHTML = '';
@@ -646,8 +602,6 @@ export async function buildTizenWgtArchive(
           );
         }
       }
-
-      // Also include local offline-ready /tv receiver assets if reachable
       if (typeof fetch === 'function' && typeof window !== 'undefined') {
         const extraAssets = [
           'tv-receiver.html',
@@ -674,11 +628,10 @@ export async function buildTizenWgtArchive(
               fileCount += 1;
             }
           } catch {
-            // optional offline receiver files
+            // Ignore missing extra asset
           }
         }
       }
-
       zip.file(
         'index.html',
         capturedHtml || buildHostedTizenLauncherHtml(appName, targetOrigin, initialChannelId)
@@ -695,7 +648,6 @@ export async function buildTizenWgtArchive(
   });
   const bytes = new Uint8Array(rawBytes);
   const blob = new Blob([bytes], { type: 'application/x-widget' });
-
   const slug = appName.replace(/[^A-Za-z0-9_-]/g, '') || 'RiffanTV';
   const filename = `${slug}-${packageId}.wgt`;
   onProgress?.('Paquete .wgt listo', 100);

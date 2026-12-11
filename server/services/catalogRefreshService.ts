@@ -14,6 +14,7 @@ import {
   mapTmdbRawToIndexed,
   normalizeCompactCatalogQuery,
   onDemandQueryCache,
+  persistCatalogIndexSnapshot,
   scoreTitleRelevance,
   searchIndexedCatalog,
   sourceMetrics,
@@ -24,6 +25,7 @@ import {
   refreshBingetrixAndTmdb,
   refreshGnulaAndSeriesKao,
   refreshMovidySource,
+  refreshSeriesMetroSource,
   refreshVestMirrors,
 } from './catalogRefreshHelpers/catalogSourceScrapers.ts';
 
@@ -497,7 +499,7 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
     };
 
     const cachedOrFallback = (
-      source: 'vest' | 'bingetrix' | 'movidy' | 'gnula' | 'serieskao'
+      source: 'vest' | 'bingetrix' | 'movidy' | 'gnula' | 'serieskao' | 'seriesmetro'
     ) => {
       const prev = sourceMetrics.get(source);
       return {
@@ -509,10 +511,13 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
       };
     };
 
-    const [vestRes, bingetrixRes, movidyRes, gnulaSeriesRes] = await Promise.all([
+    const [vestRes, bingetrixRes, movidyRes, seriesMetroRes, gnulaSeriesRes] = await Promise.all([
       runWithSourceBackoff('vest', refreshVestMirrors, () => cachedOrFallback('vest')),
       runWithSourceBackoff('bingetrix', refreshBingetrixAndTmdb, () => cachedOrFallback('bingetrix')),
       runWithSourceBackoff('movidy', refreshMovidySource, () => cachedOrFallback('movidy')),
+      runWithSourceBackoff('seriesmetro', refreshSeriesMetroSource, () =>
+        cachedOrFallback('seriesmetro')
+      ),
       (async () => {
         const g0 = Date.now();
         const backoffG = sourceBackoffMap.get('gnula');
@@ -573,11 +578,19 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
     const vestMetric = vestRes.metric;
     const bingetrixMetric = bingetrixRes.metric;
     const movidyMetric = movidyRes.metric;
+    const seriesMetroMetric = seriesMetroRes.metric;
     const [gnulaMetric, seriesKaoMetric] = gnulaSeriesRes.metrics;
 
     const finishedAt = Date.now();
     const durationMs = finishedAt - startedAt;
-    const sources = [vestMetric, bingetrixMetric, movidyMetric, gnulaMetric, seriesKaoMetric];
+    const sources = [
+      vestMetric,
+      bingetrixMetric,
+      movidyMetric,
+      seriesMetroMetric,
+      gnulaMetric,
+      seriesKaoMetric,
+    ];
     const summary: RefreshCycleSummary = {
       startedAt,
       finishedAt,
@@ -586,6 +599,9 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
       sources,
     };
     lastCycleSummary = summary;
+    if (summary.totalIndexed > 0) {
+      void persistCatalogIndexSnapshot().catch(() => {});
+    }
     observability.recordLatency('catalog', durationMs, {
       slowThresholdMs: 6_000,
       message: `Ciclo lento de catálogo (${durationMs} ms · ${summary.totalIndexed} ítems)`,
@@ -598,6 +614,7 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
       vest: vestRes.durationMs,
       bingetrix: bingetrixRes.durationMs,
       movidy: movidyRes.durationMs,
+      seriesmetro: seriesMetroRes.durationMs,
       gnula_serieskao: gnulaSeriesRes.durationMs,
     };
     if (failedSources.length > 0) {
@@ -636,7 +653,8 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
 }
 
 export function startCatalogRefreshScheduler(
-  intervalMs = DEFAULT_REFRESH_INTERVAL_MS
+  intervalMs = DEFAULT_REFRESH_INTERVAL_MS,
+  initialDelayMs = 30_000
 ): void {
   if (ENV.nodeEnv === 'test' || process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) {
     return;
@@ -645,7 +663,7 @@ export function startCatalogRefreshScheduler(
 
   initialWarmupTimer = setTimeout(() => {
     void runRefreshCycle();
-  }, 12_000);
+  }, Math.max(1_000, initialDelayMs));
   initialWarmupTimer.unref?.();
 
   schedulerTimer = setInterval(() => {

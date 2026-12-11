@@ -629,6 +629,22 @@ export const TDT_THEMATIC_AND_REGIONAL_CHANNELS: SpanishTdtChannelDef[] = [
           '/api/hls-proxy?url=http%3A%2F%2F90.163.85.113%3A8093%2Fstream%2F19%2Findex.m3u8&aac=1',
         resolverType: 'direct_hls',
       },
+      {
+        id: 'boing-shark-fhd',
+        label: 'Shark Pro · 1080p FHD (Boing)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/shark-pro/742508.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'boing-octopus-fhd',
+        label: 'Octopus TV · 1080p FHD (Boing)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/octopus-tv/742508.m3u8',
+        resolverType: 'tdt_hls',
+      },
     ],
   },
   {

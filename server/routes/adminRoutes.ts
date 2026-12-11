@@ -4,7 +4,12 @@ import { ENV } from '../config/env.ts';
 import { serviceMesh } from '../gateway/serviceMesh.ts';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import {
+  deleteLiveChannelInRegistry,
+  getLiveChannelsFromRegistry,
+  listLiveChannelsForAdmin,
+  upsertLiveChannelInRegistry,
+} from '../services/liveChannelsRepository.ts';
 import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import { getQoeRingBufferSnapshot } from './health.ts';
 import { clearAiModelCooldowns } from './aiStudio/shared.ts';
@@ -54,6 +59,7 @@ import {
 } from '../services/featureFlags.ts';
 import {
   observability,
+  redactSensitiveText,
   type ObservabilityComponent,
   type ObservabilityLevel,
 } from '../services/observabilityService.ts';
@@ -153,8 +159,9 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
   const channelSummary = channelHealthMonitor.getSummary();
   const allTrackStatuses = channelHealthMonitor.getAllTrackStatuses();
   const trackEntries = Object.entries(allTrackStatuses).map(([url, info]) => ({
-    url,
     ...info,
+    url: redactSensitiveText(url),
+    ...(info.failureReason ? { failureReason: redactSensitiveText(info.failureReason) } : {}),
   }));
   const degradedOrDown = trackEntries
     .filter((t) => t.status === 'down' || t.status === 'degraded' || t.audioOnly)
@@ -254,7 +261,7 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
         musicProxyRequests: runtime.media.musicProxyRequests,
       },
       iptvAndChannels: {
-        tdtChannelsCount: SPANISH_TDT_CHANNELS.length,
+        tdtChannelsCount: getLiveChannelsFromRegistry().length,
         catalaChannelsCount: CATALA_LIVE_CHANNELS.length,
         belixChannelsCount: getBelixLiveChannels().length,
         rbtvChannelsCount: getCuratedRbtvChannels().length,
@@ -416,7 +423,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const channels = [
-      ...SPANISH_TDT_CHANNELS,
+      ...getLiveChannelsFromRegistry(),
       ...CATALA_LIVE_CHANNELS,
       ...getPermanent247SportsMatches(),
       ...getCachedSportsMatches(),
@@ -991,6 +998,97 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Error al sincronizar proveedor.';
+      res.status(500).json({ ok: false, error: message });
+    }
+  });
+
+  const adminLiveChannelTrackSchema = z.object({
+    id: z.string().min(1).max(96),
+    label: z.string().min(1).max(120),
+    lang: z.string().max(10).optional(),
+    quality: z.string().max(24).optional(),
+    sourceUrl: z.string().min(1).max(1000),
+    resolverType: z.string().max(32).optional(),
+    referer: z.string().max(500).optional(),
+  });
+
+  const adminLiveChannelUpsertSchema = z.object({
+    id: z.string().min(2).max(96),
+    dial: z.number().int().min(1).max(9999).optional(),
+    name: z.string().min(1).max(140),
+    shortMark: z.string().max(16).optional(),
+    brandTone: z.string().max(16).optional(),
+    network: z.string().max(80).optional(),
+    category: z.string().max(48).optional(),
+    quality: z.string().max(32).optional(),
+    description: z.string().max(360).optional(),
+    logoUrl: z.string().max(500).nullable().optional(),
+    countryCode: z.string().max(8).nullable().optional(),
+    sourceHub: z.string().max(32).nullable().optional(),
+    enabled: z.boolean().optional(),
+    tracks: z.array(adminLiveChannelTrackSchema).min(1).max(16),
+  });
+
+  app.get('/api/admin/live-channels', requireAdminRequest, async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const channels = await listLiveChannelsForAdmin();
+      res.json({ ok: true, count: channels.length, channels });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo cargar el registro de canales.';
+      res.status(500).json({ ok: false, error: message });
+    }
+  });
+
+  app.post('/api/admin/live-channels', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = adminLiveChannelUpsertSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Datos de canal inválidos.' });
+      return;
+    }
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    try {
+      const saved = await upsertLiveChannelInRegistry(parsed.data);
+      await persistAdminAuditEvent({
+        actor,
+        action: 'admin_live_channel_upsert',
+        target: saved.id,
+        severity: 'info',
+        details: {
+          name: saved.name,
+          category: saved.category,
+          enabled: saved.enabled,
+          trackCount: saved.channels.length,
+        },
+      });
+      res.status(201).json({ ok: true, channel: saved });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo guardar el canal.';
+      res.status(400).json({ ok: false, error: message });
+    }
+  });
+
+  app.delete('/api/admin/live-channels/:id', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const channelId = String(req.params.id || '').trim().toLowerCase();
+    if (!channelId) {
+      res.status(400).json({ ok: false, error: 'ID de canal inválido.' });
+      return;
+    }
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    try {
+      const result = await deleteLiveChannelInRegistry(channelId);
+      await persistAdminAuditEvent({
+        actor,
+        action: 'admin_live_channel_disable',
+        target: channelId,
+        severity: 'warn',
+        details: { deleted: result.deleted },
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo deshabilitar el canal.';
       res.status(500).json({ ok: false, error: message });
     }
   });

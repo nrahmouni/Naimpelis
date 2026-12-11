@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { adminAuditEvents, qoeMetrics } from '../../src/db/schema.ts';
 import {
   closePostgres,
+  ensureCoreSchemaForActivePool,
   ensurePostgresSchemaTables,
   getPostgresHealthSnapshot,
   getPostgresPool,
@@ -71,8 +72,10 @@ async function runDrizzleWithTableRepair<T>(
   label: string,
   fn: (db: ReturnType<typeof drizzle>) => Promise<T>
 ): Promise<T | null> {
+  if (!isPostgresReady()) return null;
+  await ensureCoreSchemaForActivePool();
   const db = bindDrizzleToSharedPool();
-  if (!db || !isPostgresReady()) return null;
+  if (!db) return null;
   try {
     return await fn(db);
   } catch (err) {
@@ -120,6 +123,7 @@ export async function initializeTelemetryStore(): Promise<void> {
   ]);
 
   if (pgConnected) {
+    await ensurePostgresSchemaTables().catch(() => false);
     bindDrizzleToSharedPool();
     logger.info('postgres_drizzle_telemetry_store_connected');
   }

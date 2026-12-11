@@ -3,7 +3,7 @@
  * @description Unified IPTV channel registry builder merging Spanish TDT, Català,
  * 24/7 Sports multiplexes, International, Elahmad, Famelack World, Free-TV, and Kids channels.
  */
-import { SPANISH_TDT_CHANNELS } from '../../data/tdtChannels.ts';
+import { getLiveChannelsFromRegistry } from '../../services/liveChannelsRepository.ts';
 import { CATALA_LIVE_CHANNELS } from '../../data/catalaRegistry.ts';
 import { INTERNATIONAL_TV_CHANNELS } from '../../data/internationalChannels.ts';
 import { FAST_THEMATIC_CHANNELS } from '../../services/catalogDiscoveryService.ts';
@@ -41,7 +41,7 @@ export function getAllIptvChannels(): any[] {
   const seen = new Set<string>();
   const combined: any[] = [];
 
-  const mergedTdt = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
+  const mergedTdt = applySyncedStreamsToChannels(getLiveChannelsFromRegistry());
   for (const ch of mergedTdt) {
     if (!ch?.id || seen.has(ch.id)) continue;
     seen.add(ch.id);

@@ -28,7 +28,7 @@ export interface DefaultProviderConfig {
   manualOverride?: boolean;
 }
 
-export const CURRENT_XTREAM_SEED_VERSION = 2;
+export const CURRENT_XTREAM_SEED_VERSION = 3;
 
 export const BELIX_SEED_PROVIDER: DefaultProviderConfig = {
   id: 'belix',
@@ -120,7 +120,7 @@ export const XTREAM_SEED_PROVIDERS: DefaultProviderConfig[] = [
     name: 'Active CDNS',
     baseUrl: 'http://active.cdns.today:80',
     accentColor: '#6366F1',
-    enabled: true,
+    enabled: false,
     seedVersion: CURRENT_XTREAM_SEED_VERSION,
     manualOverride: false,
     accounts: [

@@ -23,7 +23,10 @@ import {
 } from '../services/iptvPlaylistService.ts';
 import { refreshFamelackAndWorldCatalog } from '../services/famelackIptvService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import {
+  ensureSeededLiveChannels,
+  getLiveChannelsFromRegistry,
+} from '../services/liveChannelsRepository.ts';
 import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from '../data/tdtDaznSportsChannels.ts';
 import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import {
@@ -35,7 +38,10 @@ import {
 import { prewarmTopTdtLiveChannels } from '../routes/iptv.ts';
 import { getMovistarDaznHome } from '../services/movistarDaznCatalogService.ts';
 import { fetchFutbolVivoCatalog } from '../services/futbolVivoService.ts';
-import { startCatalogRefreshScheduler } from '../services/catalogRefreshService.ts';
+import {
+  hydrateCatalogIndexFromPersistence,
+  startCatalogRefreshScheduler,
+} from '../services/catalogRefreshService.ts';
 import { startTeamAutoGoalDvrService } from '../services/teamAutoGoalDvrService.ts';
 
 export interface WarmupSchedulerHandle {
@@ -43,134 +49,185 @@ export interface WarmupSchedulerHandle {
 }
 
 export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
+  let stopped = false;
   let topTdtWarmupTimer: ReturnType<typeof setTimeout> | null = null;
-  let topTdtWarmupInterval: ReturnType<typeof setInterval> | null = null;
   let pgPruneInterval: ReturnType<typeof setInterval> | null = null;
+  const bootTimers = new Set<ReturnType<typeof setTimeout>>();
+
+  const scheduleOnce = (delayMs: number, fn: () => void): void => {
+    if (stopped) return;
+    const handle = setTimeout(() => {
+      bootTimers.delete(handle);
+      if (stopped) return;
+      fn();
+    }, delayMs);
+    handle.unref?.();
+    bootTimers.add(handle);
+  };
+
+  const scheduleNextTopTdtWarmup = (baseDelayMs: number, jitterMs: number): void => {
+    if (stopped) return;
+    const offset = jitterMs > 0 ? Math.round((Math.random() * 2 - 1) * jitterMs) : 0;
+    const delayMs = Math.max(10_000, baseDelayMs + offset);
+    topTdtWarmupTimer = setTimeout(() => {
+      topTdtWarmupTimer = null;
+      if (stopped) return;
+      void prewarmTopTdtLiveChannels()
+        .catch((err) => logger.warn({ err }, 'prewarm_top_tdt_interval_failed'))
+        .finally(() => {
+          scheduleNextTopTdtWarmup(8 * 60 * 1000, 45_000);
+        });
+    }, delayMs);
+    topTdtWarmupTimer.unref?.();
+  };
 
   if (ENV.nodeEnv !== 'test') {
-    setTimeout(() => {
+    // Phase 0 (200ms): DB schema, single seed pass, disk/Redis cache hydration, realtime hubs
+    scheduleOnce(200, () => {
       try {
-        void ensureInitialAdminUser().catch((err) => logger.warn({ err }, 'initial_admin_seed_failed'));
+        void ensureInitialAdminUser().catch((err) =>
+          logger.warn({ err }, 'initial_admin_seed_failed')
+        );
+        void hydrateCatalogIndexFromPersistence()
+          .then((hydratedEntries) => {
+            if (hydratedEntries > 0) {
+              logger.info({ hydratedEntries }, 'catalog_index_hydrated_from_persistence');
+            }
+          })
+          .catch((err) => logger.warn({ err }, 'catalog_index_hydrate_failed'));
+
         void initializeTelemetryStore()
           .then(async () => {
             await ensureSeededXtreamProviders().catch((err) =>
               logger.warn({ err }, 'xtream_providers_boot_seed_failed')
             );
+            await ensureSeededLiveChannels().catch((err) =>
+              logger.warn({ err }, 'live_channels_boot_seed_failed')
+            );
+            const hydratedProviders = await hydrateWarmProviderCachesFromDiskAsync().catch((err) => {
+              logger.warn({ err }, 'xtream_disk_cache_hydrate_failed');
+              return 0;
+            });
+            if (hydratedProviders > 0) {
+              logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
+            }
             await pruneOldTelemetryRecords(14).catch(() => {});
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            if (stopped) return;
+            serverMetricsCollector.start();
+            pgPruneInterval = setInterval(() => {
+              void pruneOldTelemetryRecords(14).catch(() => {});
+            }, 6 * 60 * 60 * 1000);
+            pgPruneInterval.unref?.();
+          });
+
         onPostgresReady(() => {
           void ensureSeededXtreamProviders()
+            .then(() => ensureSeededLiveChannels())
             .then(() => initBelixFromEnv())
             .catch((err) => logger.warn({ err }, 'xtream_providers_reconnect_seed_failed'));
         });
-        serverMetricsCollector.start();
-        pgPruneInterval = setInterval(() => {
-          void pruneOldTelemetryRecords(14).catch(() => {});
-        }, 6 * 60 * 60 * 1000);
-        pgPruneInterval.unref?.();
+
         livePushHub.start();
         workerBridge.start();
         roomPubSubBridge.startSyncLoop();
-        void ensureSeededXtreamProviders()
-          .catch((err) => logger.warn({ err }, 'xtream_providers_seed_pre_hydrate_failed'))
-          .then(() => {
-            void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
-            setTimeout(() => {
-              void hydrateWarmProviderCachesFromDiskAsync()
-                .then((hydratedProviders) => {
-                  if (hydratedProviders > 0) {
-                    logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
-                  }
-                })
-                .catch((err) => logger.warn({ err }, 'xtream_disk_cache_hydrate_failed'));
-            }, 800).unref?.();
-          });
 
-        // Stagger cold-start prewarm jobs cleanly to prevent V8 heap spikes and event-loop stalls
-        setTimeout(() => {
-          void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
-        }, 1_200).unref?.();
-        setTimeout(() => {
-          void refreshLiveIptvRegistry(false)
-            .then(() =>
-              channelHealthMonitor.prewarmFlagshipSignals(
-                [
-                  ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
-                  ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
-                ],
-                36
-              )
-            )
-            .catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
-        }, 2_200).unref?.();
-        setTimeout(() => {
-          if (getAllWarmProviderCatalogs().length < 7) {
-            void prewarmAllLiveProviders().catch((err) =>
-              logger.warn({ err }, 'prewarm_xtream_live_failed')
-            );
-          }
-        }, 4_000).unref?.();
-        setTimeout(() => {
-          void waitForWarmLiveCatalogs(2800)
+        // Phase 1 (2.2s): Fast live registries (Belix, IPTV playlists, FutbolVivo)
+        scheduleOnce(2_200, () => {
+          void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
+          void refreshLiveIptvRegistry(false).catch((err) =>
+            logger.warn({ err }, 'prewarm_iptv_failed')
+          );
+          void fetchFutbolVivoCatalog().catch((err) =>
+            logger.warn({ err }, 'prewarm_futbolvivo_failed')
+          );
+        });
+
+        // Phase 2 (5.5s): Sports board, AutoGoal DVR, Movistar/DAZN home
+        scheduleOnce(5_500, () => {
+          void waitForWarmLiveCatalogs(2_400)
             .catch(() => [])
             .finally(() => {
+              if (stopped) return;
               void prewarmTodayFootballBoard().catch((err) =>
                 logger.warn({ err }, 'prewarm_football_failed')
               );
             });
           startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
-        }, 6_500).unref?.();
-        setTimeout(() => {
           void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
-          void fetchFutbolVivoCatalog().catch((err) => logger.warn({ err }, 'prewarm_futbolvivo_failed'));
-          void prewarmTopTdtLiveChannels().catch((err) =>
-            logger.warn({ err }, 'prewarm_top_tdt_failed')
+        });
+
+        // Phase 3 (10s / 16s / 24s): Heavy network catalogs staggered so Event Loop stays responsive
+        scheduleOnce(10_000, () => {
+          if (getAllWarmProviderCatalogs().length < 6) {
+            void prewarmAllLiveProviders().catch((err) =>
+              logger.warn({ err }, 'prewarm_xtream_live_failed')
+            );
+          }
+        });
+        scheduleOnce(16_000, () => {
+          void refreshFamelackAndWorldCatalog(false).catch((err) =>
+            logger.warn({ err }, 'prewarm_world_failed')
           );
-        }, 9_500).unref?.();
-        setTimeout(() => {
-          void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
-        }, 16_000).unref?.();
-        setTimeout(() => {
+        });
+        scheduleOnce(24_000, () => {
           void prewarmAllDefaultProviders().catch((err) =>
             logger.warn({ err }, 'prewarm_xtream_providers_failed')
           );
-        }, 20_000).unref?.();
-        topTdtWarmupTimer = setTimeout(() => {
+        });
+
+        // Phase 4 (30s-48s): VOD mirrors, catalog refresh scheduler, direct-CDN health sweeps
+        scheduleOnce(30_000, () => {
+          void resolveActiveGnulaMirrors().catch((err) =>
+            logger.warn({ err }, 'prewarm_gnula_failed')
+          );
+          startCatalogRefreshScheduler(15 * 60 * 1000, 4_000);
+        });
+
+        scheduleOnce(38_000, () => {
+          void channelHealthMonitor
+            .prewarmFlagshipSignals(
+              [
+                ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
+                ...applySyncedStreamsToChannels(getLiveChannelsFromRegistry()),
+              ],
+              30
+            )
+            .catch((err) => logger.warn({ err }, 'prewarm_flagship_signals_failed'));
+        });
+
+        scheduleNextTopTdtWarmup(42_000, 5_000);
+
+        scheduleOnce(48_000, () => {
           channelHealthMonitor.startScheduler(
             () => [
-              ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
+              ...applySyncedStreamsToChannels(getLiveChannelsFromRegistry()),
               ...CATALA_LIVE_CHANNELS,
               ...getPermanent247SportsMatches(),
               ...getCachedSportsMatches(),
             ],
-            5 * 60 * 1000,
-            22_000
+            6 * 60 * 1000,
+            18_000
           );
-        }, 28_000);
-        topTdtWarmupTimer.unref?.();
-        topTdtWarmupInterval = setInterval(() => {
-          void prewarmTopTdtLiveChannels().catch((err) =>
-            logger.warn({ err }, 'prewarm_top_tdt_interval_failed')
-          );
-        }, 4 * 60 * 1000);
-        topTdtWarmupInterval.unref?.();
-        startCatalogRefreshScheduler(15 * 60 * 1000);
+        });
       } catch (err) {
         logger.error({ err }, 'background_scheduler_init_error');
       }
-    }, 200).unref?.();
+    });
   }
 
   return {
     stop: () => {
+      stopped = true;
+      for (const handle of bootTimers) {
+        clearTimeout(handle);
+      }
+      bootTimers.clear();
       if (topTdtWarmupTimer) {
         clearTimeout(topTdtWarmupTimer);
         topTdtWarmupTimer = null;
-      }
-      if (topTdtWarmupInterval) {
-        clearInterval(topTdtWarmupInterval);
-        topTdtWarmupInterval = null;
       }
       if (pgPruneInterval) {
         clearInterval(pgPruneInterval);

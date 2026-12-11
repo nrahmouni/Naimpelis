@@ -1,10 +1,6 @@
 const TV_LOGOS_BASE = 'https://raw.githubusercontent.com/tv-logo/tv-logos/main/';
 const FAN_LOGOS_BASE = 'https://raw.githubusercontent.com/fanmingming/live/main/';
 
-/**
- * Verified official broadcast channel logos (HTTP 200) sourced from
- * tv-logo/tv-logos, fanmingming/live, BurningC4/tvg-logo and official CDNs.
- */
 export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   // España · Generalistas TDT
   'tdt-la1': `${TV_LOGOS_BASE}countries/spain/tve-1-es.png`,
@@ -13,7 +9,6 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'tdt-cuatro': `${TV_LOGOS_BASE}countries/spain/cuatro-es.png`,
   'tdt-telecinco': `${TV_LOGOS_BASE}countries/spain/telecinco-es.png`,
   'tdt-lasexta': `${TV_LOGOS_BASE}countries/spain/lasexta-es.png`,
-
   // Movistar Plus+
   'mplus-canal': `${TV_LOGOS_BASE}countries/spain/movistar-plus-es.png`,
   'mplus-vamos': `${TV_LOGOS_BASE}countries/spain/vamos-por-movistar-plus-es.png`,
@@ -25,7 +20,6 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'mplus-golf': `${TV_LOGOS_BASE}countries/spain/golf-por-movistar-plus-es.png`,
   'mplus-eurosport1': `${TV_LOGOS_BASE}countries/spain/eurosport-1-es.png`,
   'mplus-eurosport2': `${TV_LOGOS_BASE}countries/spain/eurosport-2-es.png`,
-
   // DAZN España
   'dazn-laliga': `${TV_LOGOS_BASE}countries/spain/dazn-laliga-es.png`,
   'dazn-f1': `${TV_LOGOS_BASE}countries/spain/dazn-f1-es.png`,
@@ -34,7 +28,6 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'dazn-3': `${TV_LOGOS_BASE}countries/spain/dazn-3-es.png`,
   'dazn-4': `${TV_LOGOS_BASE}countries/spain/dazn-4-es.png`,
   'dazn-combat': `${TV_LOGOS_BASE}countries/international/dazn-int.png`,
-
   // TDT Temáticos, Noticias, Deportes, Infantil & Autonómicas
   'tdt-neox': `${TV_LOGOS_BASE}countries/spain/neox-es.png`,
   'tdt-fdf': `${TV_LOGOS_BASE}countries/spain/fdf-es.png`,
@@ -64,7 +57,6 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'cat-tv3-live': `${TV_LOGOS_BASE}countries/spain/tv3-cat-es.png`,
   'cat-esport3-live': `${TV_LOGOS_BASE}countries/spain/esport-3-es.png`,
   'cat-324-live': `${TV_LOGOS_BASE}countries/spain/3-24-es.png`,
-
   // beIN SPORTS
   'bein-es-n': `${TV_LOGOS_BASE}countries/united-states/bein-sports-espanol-us.png`,
   'bein-xtra-hd': `${TV_LOGOS_BASE}countries/united-states/bein-sports-xtra-espanol-us.png`,
@@ -76,7 +68,6 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'bein-5': `${TV_LOGOS_BASE}countries/united-states/bein-sports-5-us.png`,
   'bein-6': `${TV_LOGOS_BASE}countries/united-states/bein-sports-6-us.png`,
   'bein-7': `${TV_LOGOS_BASE}countries/united-states/bein-sports-7-us.png`,
-
   // UK & USA Sports
   'uk-sky-premier': `${TV_LOGOS_BASE}countries/united-kingdom/sky-sports-premier-league-uk.png`,
   'uk-sky-f1': `${TV_LOGOS_BASE}countries/united-kingdom/sky-sports-f1-uk.png`,
@@ -98,8 +89,7 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'uk-floracing': 'https://images.fubo.tv/channel-config-ui/station-logos/on-dark/floracing-white.png',
   'uk-sky-racing': `${TV_LOGOS_BASE}countries/united-kingdom/sky-sports-racing-uk.png`,
   'uk-tsn-ocho': `${TV_LOGOS_BASE}countries/canada/tsn-1-ca.png`,
-
-  // Latam Sports & Entretenimiento (ESPN, DSports, TNT, Space)
+  // Latam Sports & Entretenimiento
   'espn-1': `${TV_LOGOS_BASE}countries/world-latin-america/espn-lam.png`,
   'espn-2': `${TV_LOGOS_BASE}countries/world-latin-america/espn-2-lam.png`,
   'espn-3': `${TV_LOGOS_BASE}countries/world-latin-america/espn-3-lam.png`,
@@ -116,8 +106,7 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'tnt-sports': `${TV_LOGOS_BASE}countries/world-latin-america/tnt-sports-lam.png`,
   'tnt-vivo': `${TV_LOGOS_BASE}countries/united-states/tnt-us.png`,
   'space-vivo': `${TV_LOGOS_BASE}countries/world-latin-america/space-lam.png`,
-
-  // China Football (CCTV & Regional Sports)
+  // China Football
   'cn-cctv5': `${FAN_LOGOS_BASE}tv/CCTV5.png`,
   'cn-cctv5plus': `${FAN_LOGOS_BASE}tv/CCTV5%2B.png`,
   'cn-cctv16': `${FAN_LOGOS_BASE}tv/CCTV16.png`,
@@ -125,7 +114,6 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'cn-tianjin-sports': `${FAN_LOGOS_BASE}tv/tianjin.png`,
   'cn-btv6-sports': 'https://raw.githubusercontent.com/BurningC4/tvg-logo/master/btv1.png',
   'cn-fengyun-football': `${FAN_LOGOS_BASE}tv/CCTV5.png`,
-
   // beIN SPORTS Árabe & Deportes MENA
   'bein-ar-1': `${TV_LOGOS_BASE}countries/world-middle-east/bein-sports/bein-sports-1-mea.png`,
   'bein-ar-2': `${TV_LOGOS_BASE}countries/world-middle-east/bein-sports/bein-sports-2-mea.png`,
@@ -141,8 +129,7 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'ar-bahrain-sports1': 'https://i.imgur.com/fBpLsbC.png',
   'ar-bahrain-sports2': 'https://i.imgur.com/ZkuZmIo.png',
   'ar-oman-sports': 'https://i.imgur.com/1omi7p8.png',
-
-  // Canales Marroquíes (Marruecos)
+  // Canales Marroquíes
   'ma-alaoula': 'https://i.imgur.com/nq53d2N.png',
   'ma-arryadia': 'https://i.imgur.com/XjzK3gZ.png',
   'ma-2m': 'https://i.imgur.com/PJYTfHi.png',
@@ -156,8 +143,7 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'ma-medi1-maghreb': 'https://i.imgur.com/F5OFQsp.jpeg',
   'ma-medi1-afrique': 'https://i.imgur.com/a20DHnj.png',
   'ma-chada': 'https://freebox.cdn.scw.iliad.fr/medium_Logo_chada_tv_2ee1412d38.png',
-
-  // Documentales y Ciencia (Nat Geo, Discovery, History)
+  // Documentales y Ciencia
   'doc-natgeo-us': `${TV_LOGOS_BASE}countries/united-states/hd/national-geographic-hd-us.png`,
   'doc-natgeo-latam': `${TV_LOGOS_BASE}countries/world-latin-america/national-geographic-hd-lam.png`,
   'doc-natgeo-mx': `${TV_LOGOS_BASE}countries/world-latin-america/national-geographic-lam.png`,
@@ -172,8 +158,7 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'doc-history': `${TV_LOGOS_BASE}countries/united-states/history-channel-us.png`,
   'doc-history-hit': `${TV_LOGOS_BASE}misc/vod/pluto-tv-history-vod-us.png`,
   'doc-smithsonian': `${TV_LOGOS_BASE}countries/united-states/hd/smithsonian-channel-hd-us.png`,
-
-  // Estados Unidos (FOX, ABC, CBS, NBC, CNN, Bloomberg)
+  // Estados Unidos
   'us-fox-livenow': `${TV_LOGOS_BASE}countries/united-states/fox-news-us.png`,
   'us-fox-weather': `${TV_LOGOS_BASE}countries/united-states/fox-weather-us.png`,
   'us-fox5-ny': `${TV_LOGOS_BASE}countries/united-states/us-local/fox-5-wnyw-us.png`,
@@ -186,8 +171,7 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'us-cnn-es': `${TV_LOGOS_BASE}countries/world-latin-america/cnn-en-espanol-lam.png`,
   'us-bloomberg': `${TV_LOGOS_BASE}countries/united-states/bloomberg-television-us.png`,
   'us-scripps': `${TV_LOGOS_BASE}countries/united-states/scripps-news-us.png`,
-
-  // Europa (BBC, Euronews, France 24, DW, BFM, TV5, ARD, RAI, RTP)
+  // Europa
   'eu-bbc-news': `${TV_LOGOS_BASE}countries/united-kingdom/bbc-news-uk.png`,
   'eu-euronews-es': `${TV_LOGOS_BASE}misc/vod/euronews-espanol-vod.png`,
   'eu-euronews-en': `${TV_LOGOS_BASE}misc/vod/euronews-espanol-vod.png`,
@@ -205,8 +189,7 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'eu-rainews24': `${TV_LOGOS_BASE}countries/italy/hd/rai-news-24-hd-it.png`,
   'eu-rtp1': `${TV_LOGOS_BASE}countries/portugal/rtp-1-hd-pt.png`,
   'eu-rtp3': `${TV_LOGOS_BASE}countries/portugal/rtp-noticias-pt.png`,
-
-  // Noticias Internacionales (Al Jazeera, Al Arabiya, Sky Arabia, CNBC)
+  // Noticias Internacionales
   'news-aj-en': `${TV_LOGOS_BASE}countries/united-kingdom/aljazeera-uk.png`,
   'news-aj-ar': 'https://dtil.tmsimg.com/assets/s159135_ld_h15_aa.png?lock=720x540',
   'news-aj-mubasher': 'https://i.imgur.com/DfJI4t5.png',
@@ -220,9 +203,10 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
   'news-cnbc-eu': `${TV_LOGOS_BASE}countries/world-europe/cnbc-eu.png`,
 };
 
-export function resolveOfficialChannelLogoUrl(
-  ch: { id: string; logoUrl?: string | null }
-): string | null {
+export function resolveOfficialChannelLogoUrl(ch: {
+  id: string;
+  logoUrl?: string | null;
+}): string | null {
   const official = OFFICIAL_CHANNEL_LOGO_URLS[ch.id] || null;
   if (official) return official;
   const raw = String(ch.logoUrl || '').trim();

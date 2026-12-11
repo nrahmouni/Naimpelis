@@ -13,6 +13,7 @@ import {
 } from '../services/futbolVivoService.ts';
 import { resolveSafePublicOrigin } from '../utils/ssrfGuard.ts';
 import { logger } from '../utils/logger.ts';
+import { runtimeMetrics } from '../services/runtimeMetricsCollector.ts';
 
 const ALLOWED_SPORTS = new Set<FutbolVivoSportKind>([
   'soccer',
@@ -101,11 +102,19 @@ export function registerFutbolVivoRoutes(
       return res.status(400).send('Invalid FutbolVivo stream token');
     }
 
+    const isProbeReq = req.method === 'HEAD' || req.query.probe === '1';
+    if (!isProbeReq) {
+      runtimeMetrics.recordMediaRequest('hls');
+      runtimeMetrics.adjustActiveMediaStreams(1);
+    }
     try {
       const originPrefix = resolveOriginPrefix(req, deps?.getPublicOrigin);
       const manifest = await resolveFutbolVivoManifest(rawToken, originPrefix);
       if (!manifest) {
         return res.status(424).send('FutbolVivo live stream unavailable');
+      }
+      if (!isProbeReq) {
+        runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
       }
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       if (req.method === 'HEAD') return res.status(200).end();
@@ -113,6 +122,10 @@ export function registerFutbolVivoRoutes(
     } catch (err) {
       logger.warn({ err }, 'futbolvivo_manifest_route_failed');
       return res.status(502).send('FutbolVivo live stream error');
+    } finally {
+      if (!isProbeReq) {
+        runtimeMetrics.adjustActiveMediaStreams(-1);
+      }
     }
   });
 
@@ -151,11 +164,14 @@ export function registerFutbolVivoRoutes(
       return res.status(400).send('Invalid FutbolVivo segment token');
     }
 
+    runtimeMetrics.recordMediaRequest('ts');
+    runtimeMetrics.adjustActiveMediaStreams(1);
     try {
       const seg = await fetchFutbolVivoSegment(rawToken);
       if (!seg) {
         return res.status(424).send('FutbolVivo segment unavailable');
       }
+      runtimeMetrics.recordUpstreamTransport(false, seg.buffer.length);
       res.status(seg.status);
       res.setHeader('Content-Type', seg.contentType);
       res.setHeader('Content-Length', String(seg.buffer.length));
@@ -164,6 +180,8 @@ export function registerFutbolVivoRoutes(
     } catch (err) {
       logger.warn({ err }, 'futbolvivo_segment_route_failed');
       return res.status(502).send('FutbolVivo segment error');
+    } finally {
+      runtimeMetrics.adjustActiveMediaStreams(-1);
     }
   });
 }

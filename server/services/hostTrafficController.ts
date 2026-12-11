@@ -100,9 +100,37 @@ function getHostLimit(host: string): number {
   return DEFAULT_HOST_MAX_CONCURRENT;
 }
 
+function pruneIdleHostStates(now = Date.now()): void {
+  if (hostTrafficMap.size <= 300) return;
+  for (const [k, st] of hostTrafficMap.entries()) {
+    if (
+      st.activeInteractive === 0 &&
+      st.activeNonInteractive === 0 &&
+      st.waiters.length === 0 &&
+      st.cooldownUntil < now &&
+      now - st.lastGrantedAt > 60_000
+    ) {
+      hostTrafficMap.delete(k);
+    }
+    if (hostTrafficMap.size <= 240) break;
+  }
+  while (hostTrafficMap.size > 400) {
+    let deleted = false;
+    for (const [k, st] of hostTrafficMap.entries()) {
+      if (st.activeInteractive === 0 && st.activeNonInteractive === 0 && st.waiters.length === 0) {
+        hostTrafficMap.delete(k);
+        deleted = true;
+        break;
+      }
+    }
+    if (!deleted) break;
+  }
+}
+
 function getOrCreateHostState(host: string): HostTrafficState {
   let state = hostTrafficMap.get(host);
   if (!state) {
+    pruneIdleHostStates();
     state = {
       activeInteractive: 0,
       activeNonInteractive: 0,

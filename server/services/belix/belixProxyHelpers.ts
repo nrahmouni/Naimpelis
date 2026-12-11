@@ -38,17 +38,54 @@ interface OpaqueProxyEntry {
   ts: number;
 }
 
-const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(2000, 15 * 60 * 1000);
-const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(6000, 8 * 60 * 1000);
+const BELIX_SEG_MAX_ENTRIES = 12;
+const BELIX_SEG_MAX_SINGLE_BYTES = 4 * 1024 * 1024;
+const BELIX_SEG_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
+
+interface BelixSegmentCacheEntry {
+  status: number;
+  contentType: string;
+  buffer: Buffer;
+}
+
+const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(800, 10 * 60 * 1000);
+const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(2500, 5 * 60 * 1000);
 const belixLiveManifestCache = new LruTtlCache<string, string>(160, 4_500);
-const belixLiveSegmentBufferCache = new LruTtlCache<
-  string,
-  { status: number; contentType: string; buffer: Buffer }
->(24, 20_000);
-const inFlightBelixSegmentMap = new Map<
-  string,
-  Promise<{ status: number; contentType: string; buffer: Buffer } | null>
->();
+const belixFailedStreamCooldown = new LruTtlCache<string, { status: number; reason: string }>(250, 30_000);
+const belixLiveSegmentBufferCache = new LruTtlCache<string, BelixSegmentCacheEntry>(
+  BELIX_SEG_MAX_ENTRIES,
+  20_000
+);
+const belixSegmentBufferOrder: Array<{ key: string; bytes: number }> = [];
+let belixSegmentBufferTotalBytes = 0;
+
+function setBoundedBelixSegmentBuffer(token: string, entry: BelixSegmentCacheEntry): void {
+  const bytes = entry.buffer.length;
+  if (bytes <= 0 || bytes > BELIX_SEG_MAX_SINGLE_BYTES) return;
+  const existingIdx = belixSegmentBufferOrder.findIndex((item) => item.key === token);
+  if (existingIdx >= 0) {
+    belixSegmentBufferTotalBytes = Math.max(
+      0,
+      belixSegmentBufferTotalBytes - belixSegmentBufferOrder[existingIdx].bytes
+    );
+    belixSegmentBufferOrder.splice(existingIdx, 1);
+  }
+  while (
+    belixSegmentBufferOrder.length >= BELIX_SEG_MAX_ENTRIES ||
+    (belixSegmentBufferOrder.length > 0 &&
+      belixSegmentBufferTotalBytes + bytes > BELIX_SEG_MAX_TOTAL_BYTES)
+  ) {
+    const oldest = belixSegmentBufferOrder.shift();
+    if (!oldest) break;
+    belixLiveSegmentBufferCache.delete(oldest.key);
+    belixSegmentBufferTotalBytes = Math.max(0, belixSegmentBufferTotalBytes - oldest.bytes);
+  }
+  belixLiveSegmentBufferCache.set(token, entry);
+  belixSegmentBufferOrder.push({ key: token, bytes });
+  belixSegmentBufferTotalBytes += bytes;
+}
+
+const inFlightBelixSegmentMap = new Map<string, Promise<BelixSegmentCacheEntry | null>>();
 
 function createOpaqueToken(rawUrl: string): string {
   return crypto.createHash('sha1').update(rawUrl).digest('hex').slice(0, 20);
@@ -58,7 +95,10 @@ export function clearBelixOpaqueCaches(): void {
   opaqueSubPlaylistCache.clear();
   opaqueSegmentCache.clear();
   belixLiveManifestCache.clear();
+  belixFailedStreamCooldown.clear();
   belixLiveSegmentBufferCache.clear();
+  belixSegmentBufferOrder.length = 0;
+  belixSegmentBufferTotalBytes = 0;
   inFlightBelixSegmentMap.clear();
 }
 
@@ -229,6 +269,11 @@ export async function resolveBelixManifestDetailedForSession(
   if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return { manifest: null, status: 400 };
   const belixKey = `belix:${cleanId}`;
   if (isPromoTrapStream(belixKey)) return { manifest: null, status: 410 };
+  const cooldownKey = `${session.origin}|${cleanId}`;
+  const cooled = belixFailedStreamCooldown.get(cooldownKey);
+  if (cooled) {
+    return { manifest: null, status: cooled.status };
+  }
 
   const manifestCacheKey = `${session.origin}|${cleanId}|${originPrefix}`;
   const cachedManifest = belixLiveManifestCache.get(manifestCacheKey);
@@ -306,7 +351,22 @@ export async function resolveBelixManifestDetailedForSession(
       return { manifest: readLiveDvbPlaylistForIptv(dvbPath, originPrefix), status: 200 };
     }
   }
-  return { manifest: null, status: loaded.status || 0 };
+  const failedStatus = loaded.status || 0;
+  if (
+    failedStatus === 400 ||
+    failedStatus === 403 ||
+    failedStatus === 404 ||
+    failedStatus === 410 ||
+    failedStatus === 424 ||
+    failedStatus === 503 ||
+    failedStatus === 0
+  ) {
+    belixFailedStreamCooldown.set(cooldownKey, {
+      status: failedStatus || 503,
+      reason: failedStatus ? `http_${failedStatus}` : 'timeout',
+    });
+  }
+  return { manifest: null, status: failedStatus };
 }
 
 export async function resolveBelixManifestForSession(
@@ -336,11 +396,14 @@ export async function resolveBelixSubPlaylist(
 
 export async function fetchBelixOpaqueSegment(
   tokenWithExt: string,
-  rangeHeader?: string
+  rangeHeader?: string,
+  signal?: AbortSignal
 ): Promise<{ status: number; contentType: string; buffer: Buffer } | null> {
+  if (signal?.aborted) return null;
   const token = String(tokenWithExt || '').replace(/\.[a-z0-9]+$/i, '').trim();
   const entry = opaqueSegmentCache.get(token);
   if (!entry) return null;
+  if (belixFailedStreamCooldown.get(`seg:${token}`)) return null;
 
   if (!rangeHeader) {
     const cachedBuf = belixLiveSegmentBufferCache.get(token);
@@ -351,8 +414,9 @@ export async function fetchBelixOpaqueSegment(
   const inFlight = inFlightBelixSegmentMap.get(flightKey);
   if (inFlight) return inFlight;
 
-  const task = (async (): Promise<{ status: number; contentType: string; buffer: Buffer } | null> => {
+  const task = (async (): Promise<BelixSegmentCacheEntry | null> => {
     await assertSafeProxyUrl(entry.rawUrl);
+    if (signal?.aborted) return null;
     const isRawIpHost = (() => {
       try {
         return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(new URL(entry.rawUrl).hostname);
@@ -368,9 +432,10 @@ export async function fetchBelixOpaqueSegment(
       Range: rangeHeader || undefined,
     });
 
+    let definitiveFailureStatus = 0;
     try {
-      let res = await streamingFetch(entry.rawUrl, { headers: primaryHeaders, timeoutMs: 8000 });
-      if (res.status === 403 || res.status === 401 || res.status === 416) {
+      let res = await streamingFetch(entry.rawUrl, { headers: primaryHeaders, timeoutMs: 7_000, signal });
+      if ((res.status === 403 || res.status === 401 || res.status === 416) && !signal?.aborted) {
         void res.body?.cancel().catch(() => {});
         const altHeaders: Record<string, string> = {
           'User-Agent': 'IPTVSmartersPlayer',
@@ -379,37 +444,61 @@ export async function fetchBelixOpaqueSegment(
         if (isRawIpHost && entry.referer) {
           altHeaders['Referer'] = entry.referer;
         }
-        res = await streamingFetch(entry.rawUrl, { headers: altHeaders, timeoutMs: 5500 });
+        res = await streamingFetch(entry.rawUrl, { headers: altHeaders, timeoutMs: 4_800, signal });
       }
-      if (res.status === 403 || res.status === 401) {
+      if ((res.status === 403 || res.status === 401) && !signal?.aborted) {
         void res.body?.cancel().catch(() => {});
         res = await streamingFetch(entry.rawUrl, {
           headers: { 'User-Agent': 'Lavf/60.16.100', Accept: '*/*' },
-          timeoutMs: 5000,
+          timeoutMs: 4_500,
+          signal,
         });
       }
       if (res.ok || res.status === 206) {
         const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length === 0) {
+          belixFailedStreamCooldown.set(`seg:${token}`, { status: 424, reason: 'bytes_zero' });
+          return null;
+        }
         const sanitized = sanitizeLiveSegmentPayload(buf, { isRangeRequest: Boolean(rangeHeader) });
         if (sanitized.ok) {
           const cleanBuf = sanitized.offset > 0 ? buf.subarray(sanitized.offset) : buf;
-          const result = {
+          const result: BelixSegmentCacheEntry = {
             status: res.status,
             contentType: res.headers.get('content-type') || 'video/mp2t',
             buffer: cleanBuf,
           };
-          if (!rangeHeader && cleanBuf.length <= 12 * 1024 * 1024) {
-            belixLiveSegmentBufferCache.set(token, result);
+          if (!rangeHeader && cleanBuf.length <= BELIX_SEG_MAX_SINGLE_BYTES) {
+            setBoundedBelixSegmentBuffer(token, result);
           }
           return result;
         }
         return null;
       }
+      void res.body?.cancel().catch(() => {});
+      definitiveFailureStatus = res.status;
+      if (
+        res.status === 400 ||
+        res.status === 403 ||
+        res.status === 404 ||
+        res.status === 410 ||
+        res.status === 424 ||
+        res.status === 503
+      ) {
+        belixFailedStreamCooldown.set(`seg:${token}`, {
+          status: res.status,
+          reason: `http_${res.status}`,
+        });
+        if (res.status === 400 || res.status === 404 || res.status === 410) {
+          return null;
+        }
+      }
     } catch {
-      // fallback to curl
+      if (signal?.aborted) return null;
     }
 
-    const curlRes = await curlGetBufferWithStatus(entry.rawUrl, primaryHeaders, 8).catch(() => ({
+    if (signal?.aborted) return null;
+    const curlRes = await curlGetBufferWithStatus(entry.rawUrl, primaryHeaders, 6).catch(() => ({
       buf: Buffer.alloc(0),
       status: 502,
     }));
@@ -419,16 +508,20 @@ export async function fetchBelixOpaqueSegment(
         return null;
       }
       const cleanBuf = sanitized.offset > 0 ? curlRes.buf.subarray(sanitized.offset) : curlRes.buf;
-      const result = {
+      const result: BelixSegmentCacheEntry = {
         status: curlRes.status,
         contentType: 'video/mp2t',
         buffer: cleanBuf,
       };
-      if (!rangeHeader && cleanBuf.length <= 12 * 1024 * 1024) {
-        belixLiveSegmentBufferCache.set(token, result);
+      if (!rangeHeader && cleanBuf.length <= BELIX_SEG_MAX_SINGLE_BYTES) {
+        setBoundedBelixSegmentBuffer(token, result);
       }
       return result;
     }
+    belixFailedStreamCooldown.set(`seg:${token}`, {
+      status: definitiveFailureStatus || curlRes.status || 424,
+      reason: curlRes.buf.length === 0 ? 'bytes_zero' : `http_${curlRes.status}`,
+    });
     return null;
   })().finally(() => {
     if (inFlightBelixSegmentMap.get(flightKey) === task) {
