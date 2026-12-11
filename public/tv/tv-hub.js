@@ -479,6 +479,7 @@ function renderLiveChannelGridInto(containerEl) {
     moreWrap.appendChild(moreBtn);
     containerEl.appendChild(moreWrap);
   }
+  if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
 }
 
 function renderSearchInstantChannels(stripEl, queryStr) {
@@ -595,6 +596,7 @@ function renderHubContent(focusFirstResult) {
       ld.style.cssText = 'padding:34px;text-align:center;color:#c8c8d8;font-size:18px;font-weight:700;';
       ld.textContent = tvT('searching');
       hubDynamicContent.appendChild(ld);
+      if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
       return;
     }
 
@@ -620,6 +622,7 @@ function renderHubContent(focusFirstResult) {
     } else if (catalogData.searchQuery) {
       renderSearchInstantChannels(instantLiveStrip, catalogData.searchQuery);
     }
+    if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
     return;
   }
 
@@ -813,6 +816,7 @@ function renderHubContent(focusFirstResult) {
       window.renderTvAirCastInto(hubDynamicContent);
     }
   }
+  if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
 }
 
 function renderSpanishKidsHubInto(container) {
@@ -939,10 +943,21 @@ try {
 } catch (e) {}
 
 var tvCatalogRetryCount = 0;
+var tvCatalogWave2Timer = null;
+var tvCatalogLoadSeq = 0;
+
 function loadTvCatalog() {
+  tvCatalogLoadSeq += 1;
+  var loadSeq = tvCatalogLoadSeq;
+  if (tvCatalogWave2Timer) {
+    clearTimeout(tvCatalogWave2Timer);
+    tvCatalogWave2Timer = null;
+  }
+
   var pending = 8;
   var anySuccess = false;
   function onPartialReady() {
+    if (loadSeq !== tvCatalogLoadSeq) return;
     var hasAny =
       catalogData.tdt.length > 0 ||
       catalogData.cinemaReleases.length > 0 ||
@@ -957,6 +972,7 @@ function loadTvCatalog() {
     }
   }
   function checkDone() {
+    if (loadSeq !== tvCatalogLoadSeq) return;
     pending--;
     onPartialReady();
     if (pending <= 0) {
@@ -979,10 +995,12 @@ function loadTvCatalog() {
     }
   }
 
+  // Wave 1 (immediate): critical live TV, latest releases & EPG
   var tdtPlatform = (typeof isTizenDevice !== 'undefined' && isTizenDevice)
     ? 'tizen'
     : ((typeof isWebOsDevice !== 'undefined' && isWebOsDevice) ? 'webos' : 'tv');
   xhrJson('GET', '/api/catalog/tdt?device=tv&platform=' + encodeURIComponent(tdtPlatform), null, function (err, d) {
+    if (loadSeq !== tvCatalogLoadSeq) return;
     if (!err && d && Array.isArray(d.channels)) {
       anySuccess = true;
       catalogData.tdtBase = d.channels;
@@ -1019,6 +1037,7 @@ function loadTvCatalog() {
     checkDone();
   });
   xhrJson('GET', '/api/catalog/latest-releases?lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
+    if (loadSeq !== tvCatalogLoadSeq) return;
     if (!err && d) {
       anySuccess = true;
       if (Array.isArray(d.cinemaReleases)) catalogData.cinemaReleases = d.cinemaReleases;
@@ -1026,56 +1045,68 @@ function loadTvCatalog() {
     }
     checkDone();
   });
-  xhrJson('GET', '/api/catalog/movies?category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
-    if (!err && d && Array.isArray(d.movies)) {
-      anySuccess = true;
-      catalogData.movies = d.movies;
-    }
-    checkDone();
-  });
-  xhrJson('GET', '/api/catalog/series?category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
-    if (!err && d && Array.isArray(d.series)) {
-      anySuccess = true;
-      catalogData.series = d.series;
-    }
-    checkDone();
-  });
-  xhrJson('GET', '/api/catalog/series?provider=crunchyroll&category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
-    if (!err && d && Array.isArray(d.series)) {
-      anySuccess = true;
-      catalogData.anime = d.series;
-    }
-    checkDone();
-  });
-  xhrJson('GET', '/api/catalog/world-tv', null, function (err, d) {
-    if (!err && d && Array.isArray(d.channels)) {
-      anySuccess = true;
-      catalogData.worldTv = d.channels;
-    }
-    mergeTvLiveCatalog();
-    checkDone();
-  });
-  xhrJson('GET', '/api/catalog/movies?category=kids&page=1&lang=es', null, function (err, d) {
-    if (!err && d && Array.isArray(d.movies)) {
-      anySuccess = true;
-      for (var km = 0; km < d.movies.length; km++) {
-        if (d.movies[km]) d.movies[km]._forceEs = true;
-      }
-      catalogData.kidsMovies = d.movies;
-    }
-    checkDone();
-  });
-  xhrJson('GET', '/api/catalog/series?category=kids&page=1&lang=es', null, function (err, d) {
-    if (!err && d && Array.isArray(d.series)) {
-      anySuccess = true;
-      for (var ks = 0; ks < d.series.length; ks++) {
-        if (d.series[ks]) d.series[ks]._forceEs = true;
-      }
-      catalogData.kidsSeries = d.series;
-    }
-    checkDone();
-  });
   loadLiveEpg();
+
+  // Wave 2 (deferred ~600ms): secondary catalogs to keep Smart TV boot fast & responsive
+  tvCatalogWave2Timer = setTimeout(function () {
+    tvCatalogWave2Timer = null;
+    if (loadSeq !== tvCatalogLoadSeq) return;
+    xhrJson('GET', '/api/catalog/movies?category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
+      if (loadSeq !== tvCatalogLoadSeq) return;
+      if (!err && d && Array.isArray(d.movies)) {
+        anySuccess = true;
+        catalogData.movies = d.movies;
+      }
+      checkDone();
+    });
+    xhrJson('GET', '/api/catalog/series?category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
+      if (loadSeq !== tvCatalogLoadSeq) return;
+      if (!err && d && Array.isArray(d.series)) {
+        anySuccess = true;
+        catalogData.series = d.series;
+      }
+      checkDone();
+    });
+    xhrJson('GET', '/api/catalog/series?provider=crunchyroll&category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
+      if (loadSeq !== tvCatalogLoadSeq) return;
+      if (!err && d && Array.isArray(d.series)) {
+        anySuccess = true;
+        catalogData.anime = d.series;
+      }
+      checkDone();
+    });
+    xhrJson('GET', '/api/catalog/world-tv', null, function (err, d) {
+      if (loadSeq !== tvCatalogLoadSeq) return;
+      if (!err && d && Array.isArray(d.channels)) {
+        anySuccess = true;
+        catalogData.worldTv = d.channels;
+      }
+      mergeTvLiveCatalog();
+      checkDone();
+    });
+    xhrJson('GET', '/api/catalog/movies?category=kids&page=1&lang=es', null, function (err, d) {
+      if (loadSeq !== tvCatalogLoadSeq) return;
+      if (!err && d && Array.isArray(d.movies)) {
+        anySuccess = true;
+        for (var km = 0; km < d.movies.length; km++) {
+          if (d.movies[km]) d.movies[km]._forceEs = true;
+        }
+        catalogData.kidsMovies = d.movies;
+      }
+      checkDone();
+    });
+    xhrJson('GET', '/api/catalog/series?category=kids&page=1&lang=es', null, function (err, d) {
+      if (loadSeq !== tvCatalogLoadSeq) return;
+      if (!err && d && Array.isArray(d.series)) {
+        anySuccess = true;
+        for (var ks = 0; ks < d.series.length; ks++) {
+          if (d.series[ks]) d.series[ks]._forceEs = true;
+        }
+        catalogData.kidsSeries = d.series;
+      }
+      checkDone();
+    });
+  }, 600);
 }
 setInterval(loadLiveEpg, 3 * 60 * 1000);
 if (window.addEventListener) {
@@ -1145,12 +1176,26 @@ function showTvGoalToast(clip) {
   var btn = document.getElementById('tv-goal-toast-btn');
   if (btn) {
     btn.onclick = function () {
-      if (typeof playMediaUrl === 'function') {
-        playMediaUrl(
-          clip.clipUrl,
-          '⚽ ¡GOL! ' + (clip.goalScorer || clip.team) + ' (' + clip.matchMinute + '\')',
-          clip.matchTeams
-        );
+      if (clip && clip.clipUrl) {
+        var goalTitle = '⚽ ¡GOL! ' + (clip.goalScorer || clip.team || '') + (clip.matchMinute ? ' (' + clip.matchMinute + '\')' : '');
+        var goalSub = clip.matchTeams || '';
+        if (typeof unlockAudio === 'function') unlockAudio();
+        if (typeof applyVideoState === 'function') {
+          isLocalPlayback = true;
+          isPaired = false;
+          activeLiveChannel = null;
+          if (typeof switchTvScreen === 'function') switchTvScreen('player');
+          var clipMode = /\.m3u8(\?|$)/i.test(clip.clipUrl) ? 'hls' : 'direct';
+          applyVideoState({
+            mode: clipMode,
+            url: clip.clipUrl,
+            title: goalTitle,
+            subtitle: goalSub,
+            isPlaying: true,
+            isLive: false,
+            currentTime: 0
+          }, true);
+        }
       }
       if (toast.parentNode) toast.parentNode.removeChild(toast);
     };

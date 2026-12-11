@@ -567,6 +567,7 @@ export function createProPostComposer(
   let speedPass: ShaderPass | null = null;
   let bokehPass: BokehPass | null = null;
   let smaaPass: SMAAPass | null = null;
+  let outputPass: OutputPass | null = null;
 
   try {
     const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
@@ -636,8 +637,39 @@ export function createProPostComposer(
       }
     }
 
-    composer.addPass(new OutputPass());
+    outputPass = new OutputPass();
+    composer.addPass(outputPass);
   } catch {
+    try {
+      bloomPass?.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      ssaoPass?.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      speedPass?.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      bokehPass?.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      smaaPass?.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      outputPass?.dispose();
+    } catch {
+      // ignore
+    }
     composer.dispose();
     renderTarget?.dispose();
     return null;
@@ -687,12 +719,22 @@ export function createProPostComposer(
         // ignore
       }
       try {
+        speedPass?.dispose();
+      } catch {
+        // ignore
+      }
+      try {
         bokehPass?.dispose();
       } catch {
         // ignore
       }
       try {
         smaaPass?.dispose();
+      } catch {
+        // ignore
+      }
+      try {
+        outputPass?.dispose();
       } catch {
         // ignore
       }

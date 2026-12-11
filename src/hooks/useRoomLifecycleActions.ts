@@ -10,7 +10,8 @@ import type {
   SecondaryStreamState,
   VideoState,
 } from '../types';
-import type { StoredProfile } from '../utils/storage';
+import { saveStoredProfile, type StoredProfile } from '../utils/storage';
+import { updateCloudUserProfile } from '../services/userCloudSync';
 import type { CatalogSection } from '../components/MediaCatalogHub';
 import type { MobileNavTab } from '../utils/appSessionHelpers';
 import type { SessionMode, WorldId } from '../store/useAppStore';
@@ -111,13 +112,9 @@ export function useRoomLifecycleActions(p: UseRoomLifecycleActionsParams) {
     p.manualLobbyStayRef.current = false;
     const isCustom = nextProfile.isCustomized !== false;
     const finalProfile: StoredProfile = { ...nextProfile, isCustomized: isCustom };
-    import('../utils/storage').then(({ saveStoredProfile }) =>
-      saveStoredProfile(finalProfile, isCustom)
-    );
+    saveStoredProfile(finalProfile, isCustom);
     p.setProfile(finalProfile);
-    import('../services/userCloudSync').then(({ updateCloudUserProfile }) =>
-      updateCloudUserProfile(finalProfile).catch(() => {})
-    );
+    updateCloudUserProfile(finalProfile).catch(() => {});
     p.setShowGuestPopup(false);
     p.setIsPlayerMinimized(false);
     p.setIsPlayerClosedLocally(false);
@@ -181,13 +178,9 @@ export function useRoomLifecycleActions(p: UseRoomLifecycleActionsParams) {
     if (nextProfile) {
       const isCustom = nextProfile.isCustomized !== false;
       const finalProfile: StoredProfile = { ...nextProfile, isCustomized: isCustom };
-      import('../utils/storage').then(({ saveStoredProfile }) =>
-        saveStoredProfile(finalProfile, isCustom)
-      );
+      saveStoredProfile(finalProfile, isCustom);
       cur.setProfile(finalProfile);
-      import('../services/userCloudSync').then(({ updateCloudUserProfile }) =>
-        updateCloudUserProfile(finalProfile).catch(() => {})
-      );
+      updateCloudUserProfile(finalProfile).catch(() => {});
     }
     socketService.disconnect();
     cur.setShowGuestPopup(false);

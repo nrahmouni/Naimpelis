@@ -426,7 +426,9 @@ async function startOrReuseLiveDvbCleanHlsSession(
     }
   }
 
-  const proc = spawn(FFMPEG_BIN, ffArgs);
+  const proc = spawn(FFMPEG_BIN, ffArgs, {
+    stdio: [mpegTsPipe ? 'pipe' : 'ignore', 'ignore', 'pipe'],
+  });
   try {
     if (proc.pid) os.setPriority(proc.pid, 10);
   } catch {
@@ -543,13 +545,28 @@ async function startOrReuseLiveDvbCleanHlsSession(
       }
     }
     session.dead = true;
+    videoTranscodeGuard.releaseSlot(`dvb:${sessionKey}`);
+    if (liveDvbSessions.get(sessionKey) === session) {
+      liveDvbSessions.delete(sessionKey);
+    }
+    void fs.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
   });
   proc.on('error', (err) => {
     logger.error(
       { component: 'ffmpeg', key: sessionKey, elapsedMs: Date.now() - session.startedAt, err: err?.message },
       'dvb_ffmpeg_spawn_error'
     );
+    try {
+      session.abortController?.abort();
+    } catch {
+      // ignore
+    }
     session.dead = true;
+    videoTranscodeGuard.releaseSlot(`dvb:${sessionKey}`);
+    if (liveDvbSessions.get(sessionKey) === session) {
+      liveDvbSessions.delete(sessionKey);
+    }
+    void fs.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
   });
 
   session.readyPromise = new Promise<boolean>((resolve) => {
@@ -603,6 +620,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
         inTick = false;
       }
     }, 35);
+    poll.unref?.();
   });
 
   liveDvbSessions.set(sessionKey, session);
@@ -778,5 +796,12 @@ export const handleDvbLive = async (
   if (!filename.endsWith('.m3u8')) {
     runtimeMetrics.recordUpstreamTransport(false, fileStat.size);
   }
-  res.sendFile(filePath);
+  res.sendFile(filePath, (err) => {
+    if (err && !res.headersSent) {
+      const code = (err as NodeJS.ErrnoException).code;
+      res.status(code === 'ENOENT' ? 404 : 500).send(
+        code === 'ENOENT' ? 'Segment rotated' : 'Segment send error'
+      );
+    }
+  });
 };

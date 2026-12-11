@@ -24,6 +24,11 @@ import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { observability } from '../../services/observabilityService.ts';
 import { getWarmPrefetchedSegment } from './liveManifestWarmCache.ts';
 import {
+  getCachedLiveTsSegment,
+  MAX_LIVE_TS_SEGMENT_BYTES,
+  setCachedLiveTsSegment,
+} from './liveSegmentCache.ts';
+import {
   markStreamHealthy,
   reportStreamInterruption,
 } from '../../services/streamStabilityTracker.ts';
@@ -207,26 +212,63 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
   }
 
-  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4 && !req.headers.range) {
+  const rawRange = String(req.headers.range || '');
+  const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
+
+  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4) {
+    const serveCachedTsBuffer = (rawBuf: Buffer, contentType = 'video/mp2t'): boolean => {
+      if (!rawBuf || rawBuf.length === 0) return false;
+      const stripOffset = findDisguisedTsOffset(rawBuf);
+      const cleanBuf = stripOffset > 0 ? rawBuf.subarray(stripOffset) : rawBuf;
+      if (cleanBuf.length === 0) return false;
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('Content-Type', contentType || 'video/mp2t');
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (rangeMatch) {
+        const start = parseInt(rangeMatch[1], 10);
+        const rawEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : cleanBuf.length - 1;
+        if (start >= 0 && start < cleanBuf.length) {
+          const end = Math.min(cleanBuf.length - 1, Math.max(start, rawEnd));
+          const slice = cleanBuf.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${cleanBuf.length}`);
+          res.setHeader('Content-Length', String(slice.length));
+          runtimeMetrics.recordUpstreamTransport(false, slice.length);
+          res.end(slice);
+          return true;
+        }
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${cleanBuf.length}`);
+        res.end();
+        return true;
+      }
+      res.status(200);
+      res.setHeader('Content-Length', String(cleanBuf.length));
+      runtimeMetrics.recordUpstreamTransport(false, cleanBuf.length);
+      res.end(cleanBuf);
+      return true;
+    };
+
+    const cachedLiveSeg = getCachedLiveTsSegment(targetUrl);
+    if (cachedLiveSeg && serveCachedTsBuffer(cachedLiveSeg.buf, cachedLiveSeg.contentType)) {
+      return;
+    }
+
     const warmSeg = getWarmPrefetchedSegment(targetUrl);
     if (warmSeg && warmSeg.buffer.length > 0) {
       const stripOffset = findDisguisedTsOffset(warmSeg.buffer);
-      const outBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
-      applyProxyCorsHeaders(res, reqId);
-      res.status(200);
-      res.setHeader('Content-Type', 'video/mp2t');
-      res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('Content-Length', String(outBuf.length));
-      runtimeMetrics.recordUpstreamTransport(false, outBuf.length);
-      res.end(outBuf);
-      return;
+      const cleanWarm = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      if (cleanWarm.length > 0 && cleanWarm.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
+        setCachedLiveTsSegment(targetUrl, cleanWarm, 'video/mp2t');
+      }
+      if (serveCachedTsBuffer(cleanWarm, 'video/mp2t')) {
+        return;
+      }
     }
   }
 
   let headers: Record<string, string> = { ...domainProfile.headers };
 
-  const rawRange = String(req.headers.range || '');
-  const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
   // For iOS Safari & LG webOS initial Range: bytes=0-... probes on non-fMP4 TS segments,
   // defer truncating upstream bytes until we strip any disguised PNG/GIF/JPEG header bytes!
   const isInitialByteZeroRangeProbe =
@@ -334,7 +376,22 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         markHostRateLimitCooldown(targetUrl, 3_000);
       }
       void upstream.body?.cancel?.().catch(() => {});
-      await new Promise((r) => setTimeout(r, 180));
+      await new Promise<void>((resolve) => {
+        if (hdrCtrl.signal.aborted) {
+          resolve();
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(retryDelayTimer);
+          resolve();
+        };
+        const retryDelayTimer = setTimeout(() => {
+          hdrCtrl.signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, 180);
+        retryDelayTimer.unref?.();
+        hdrCtrl.signal.addEventListener('abort', onAbort, { once: true });
+      });
       if (!hdrCtrl.signal.aborted) {
         const retryResp = await streamingFetch(targetUrl, {
           headers,
@@ -535,6 +592,57 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       }
     };
 
+    const canCacheLiveTs =
+      !effectiveForceAac &&
+      !isUrlSubtitle &&
+      !isUrlMp4 &&
+      !isSubtitleContent &&
+      !req.headers.range &&
+      upstream.status === 200 &&
+      (expectedCl === 0 || expectedCl <= MAX_LIVE_TS_SEGMENT_BYTES);
+    let captureLiveCache = canCacheLiveTs;
+    const liveCacheChunks: Buffer[] = [];
+    let liveCacheBytes = 0;
+    const pushLiveCacheChunk = (buf: Buffer) => {
+      if (!captureLiveCache || buf.length === 0) return;
+      if (liveCacheBytes + buf.length > MAX_LIVE_TS_SEGMENT_BYTES) {
+        captureLiveCache = false;
+        liveCacheChunks.length = 0;
+        liveCacheBytes = 0;
+        return;
+      }
+      liveCacheChunks.push(buf);
+      liveCacheBytes += buf.length;
+    };
+    const commitLiveCacheIfClean = () => {
+      if (
+        !captureLiveCache ||
+        liveCacheBytes <= 0 ||
+        clientAborted ||
+        streamTimedOut ||
+        streamErrored ||
+        (expectedCl > 0 && bytesSent < expectedCl)
+      ) {
+        liveCacheChunks.length = 0;
+        return;
+      }
+      const fullBuf = Buffer.concat(liveCacheChunks, liveCacheBytes);
+      liveCacheChunks.length = 0;
+      const offset = shouldSniffImageHeader ? 0 : findDisguisedTsOffset(fullBuf);
+      const cleanBuf = offset > 0 ? fullBuf.subarray(offset) : fullBuf;
+      if (cleanBuf.length > 0 && cleanBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
+        setCachedLiveTsSegment(targetUrl, cleanBuf, 'video/mp2t');
+      }
+    };
+
+    let onDrainResume: (() => void) | null = null;
+    const clearDrainListener = () => {
+      if (onDrainResume) {
+        res.off('drain', onDrainResume);
+        onDrainResume = null;
+      }
+    };
+
     const armIdleTimer = () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       streamIdleTimer = setTimeout(() => {
@@ -556,10 +664,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     armIdleTimer();
     nodeStream.on('data', (chunk: Buffer) => {
       armIdleTimer();
-      noteBytes(Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk || '')));
+      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk || ''));
+      noteBytes(b.length);
+      if (!shouldSniffImageHeader) {
+        pushLiveCacheChunk(b);
+      }
     });
     nodeStream.once('end', () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       if (
         !clientAborted &&
         !streamTimedOut &&
@@ -577,14 +690,20 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           extraContext: { expectedBytes: expectedCl },
         });
       }
+      if (!shouldSniffImageHeader) {
+        commitLiveCacheIfClean();
+      }
     });
     nodeStream.once('close', () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       releaseStreamMetric();
     });
     nodeStream.on('error', (streamErr) => {
       streamErrored = true;
+      liveCacheChunks.length = 0;
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       releaseStreamMetric();
       if (!clientAborted) {
         reportStreamInterruption(tsSessionKey, {
@@ -601,12 +720,17 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     });
     const onStreamClose = () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       releaseStreamMetric();
       if (!res.writableEnded) clientAborted = true;
       if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
     };
     req.once('close', onStreamClose);
-    res.once('finish', () => req.off('close', onStreamClose));
+    res.once('close', clearDrainListener);
+    res.once('finish', () => {
+      clearDrainListener();
+      req.off('close', onStreamClose);
+    });
 
     if (!shouldSniffImageHeader) {
       writeCommonHeaders(0);
@@ -624,13 +748,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const headBuf = Buffer.concat(probeChunks);
       const offset = findDisguisedTsOffset(headBuf);
       writeCommonHeaders(offset);
-      if (offset > 0) {
-        res.write(headBuf.subarray(offset));
-      } else if (headBuf.length > 0) {
-        res.write(headBuf);
+      const initialOut = offset > 0 ? headBuf.subarray(offset) : headBuf;
+      if (initialOut.length > 0) {
+        pushLiveCacheChunk(initialOut);
+        res.write(initialOut);
       }
       probeChunks.length = 0;
       if (ended) {
+        commitLiveCacheIfClean();
         res.end();
       }
     };
@@ -644,17 +769,30 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           flushInitial(false);
         }
       } else if (!res.writableEnded) {
-        if (!res.write(chunk)) {
+        const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        pushLiveCacheChunk(b);
+        if (!res.write(b)) {
           nodeStream.pause();
-          res.once('drain', () => nodeStream.resume());
+          if (!onDrainResume) {
+            onDrainResume = () => {
+              onDrainResume = null;
+              if (!nodeStream.destroyed && !res.writableEnded) {
+                nodeStream.resume();
+              }
+            };
+            res.once('drain', onDrainResume);
+          }
         }
       }
     });
     nodeStream.once('end', () => {
       if (!headerChecked) {
         flushInitial(true);
-      } else if (!res.writableEnded) {
-        res.end();
+      } else {
+        commitLiveCacheIfClean();
+        if (!res.writableEnded) {
+          res.end();
+        }
       }
     });
   } catch (err) {
@@ -690,6 +828,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       return;
     }
     if (!rangeMatch) {
+      if (clientAborted || req.destroyed || res.writableEnded) return;
       await new Promise<void>((resolve) => {
         const args = [
           '-4',
@@ -716,15 +855,60 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         }
         args.push('--', targetUrl);
         const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let curlSettled = false;
         let headerFlushed = false;
+        let isCurlFmp4 = false;
+        let captureCurlCache = !effectiveForceAac && !isUrlSubtitle && !isUrlMp4;
+        const curlCacheChunks: Buffer[] = [];
+        let curlCacheBytes = 0;
         const headChunks: Buffer[] = [];
         let headLen = 0;
         let curlStderr = '';
+        let onCurlDrainResume: (() => void) | null = null;
+        let curlHardTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const clearCurlDrainListener = () => {
+          if (onCurlDrainResume) {
+            res.off('drain', onCurlDrainResume);
+            onCurlDrainResume = null;
+          }
+        };
+
+        const cleanupCurl = () => {
+          if (curlHardTimer) {
+            clearTimeout(curlHardTimer);
+            curlHardTimer = null;
+          }
+          clearCurlDrainListener();
+          req.off('close', onCurlClose);
+          res.off('close', clearCurlDrainListener);
+        };
+
+        const settleCurl = () => {
+          if (curlSettled) return;
+          curlSettled = true;
+          cleanupCurl();
+          resolve();
+        };
+
+        const pushCurlCacheChunk = (b: Buffer) => {
+          if (!captureCurlCache || isCurlFmp4 || b.length === 0) return;
+          if (curlCacheBytes + b.length > MAX_LIVE_TS_SEGMENT_BYTES) {
+            captureCurlCache = false;
+            curlCacheChunks.length = 0;
+            curlCacheBytes = 0;
+            return;
+          }
+          curlCacheChunks.push(b);
+          curlCacheBytes += b.length;
+        };
+
         child.stderr.on('data', (chunk: Buffer) => {
           curlStderr = (curlStderr + chunk.toString('utf8')).slice(-240);
         });
 
         const finishEarly = (statusCode: number, failReason: string) => {
+          curlCacheChunks.length = 0;
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           logger.warn(
             {
@@ -750,8 +934,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           } catch {
             // ignore
           }
-          resolve();
+          settleCurl();
         };
+
+        curlHardTimer = setTimeout(() => {
+          curlHardTimer = null;
+          finishEarly(424, 'curl_hard_timeout');
+        }, 14_000);
+        curlHardTimer.unref?.();
 
         const flushHead = (ended: boolean) => {
           if (headerFlushed) return;
@@ -766,27 +956,41 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
             return finishEarly(424, 'invalid_segment_html');
           }
           const boxType = headBuf.length >= 8 ? headBuf.subarray(4, 8).toString('ascii') : '';
-          const isFmp4 =
+          isCurlFmp4 =
             isUrlMp4 ||
             boxType === 'ftyp' ||
             boxType === 'styp' ||
             boxType === 'moof' ||
             boxType === 'sidx';
           let cleanHead = headBuf;
-          if (!isFmp4) {
+          if (!isCurlFmp4) {
             const tsOff = findDisguisedTsOffset(headBuf);
             if (tsOff > 0) cleanHead = headBuf.subarray(tsOff);
+          } else {
+            captureCurlCache = false;
+            curlCacheChunks.length = 0;
           }
           res.status(200);
           applyProxyCorsHeaders(res, reqId);
-          res.setHeader('Content-Type', isFmp4 ? 'video/mp4' : 'video/mp2t');
+          res.setHeader('Content-Type', isCurlFmp4 ? 'video/mp4' : 'video/mp2t');
           if (cleanHead.length > 0) {
+            pushCurlCacheChunk(cleanHead);
             res.write(cleanHead);
             runtimeMetrics.recordUpstreamTransport(true, cleanHead.length);
           }
-          if (ended && !res.writableEnded) {
-            res.end();
-            resolve();
+          if (ended) {
+            if (captureCurlCache && !clientAborted && curlCacheBytes > 0) {
+              setCachedLiveTsSegment(
+                targetUrl,
+                Buffer.concat(curlCacheChunks, curlCacheBytes),
+                'video/mp2t'
+              );
+            }
+            curlCacheChunks.length = 0;
+            if (!res.writableEnded) {
+              res.end();
+            }
+            settleCurl();
           }
         };
 
@@ -800,10 +1004,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
               // ignore
             }
           }
-          resolve();
+          settleCurl();
         };
         req.once('close', onCurlClose);
-        child.once('close', () => req.off('close', onCurlClose));
+        res.once('close', clearCurlDrainListener);
 
         child.stdout.on('data', (chunk: Buffer) => {
           if (req.destroyed || res.writableEnded) return;
@@ -814,6 +1018,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
             headLen += b.length;
             if (headLen >= 512) flushHead(false);
           } else {
+            pushCurlCacheChunk(b);
             runtimeMetrics.recordUpstreamTransport(true, b.length);
             if (curlBytesSent >= 65_536) {
               markStreamHealthy(`ts:${targetUrl}`, {
@@ -824,7 +1029,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
             }
             if (!res.write(b)) {
               child.stdout.pause();
-              res.once('drain', () => child.stdout.resume());
+              if (!onCurlDrainResume) {
+                onCurlDrainResume = () => {
+                  onCurlDrainResume = null;
+                  if (!child.stdout.destroyed && !res.writableEnded) {
+                    child.stdout.resume();
+                  }
+                };
+                res.once('drain', onCurlDrainResume);
+              }
             }
           }
         });
@@ -833,6 +1046,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           if (!headerFlushed) {
             flushHead(true);
           } else {
+            if (code === 0 && !clientAborted && captureCurlCache && curlCacheBytes > 0) {
+              setCachedLiveTsSegment(
+                targetUrl,
+                Buffer.concat(curlCacheChunks, curlCacheBytes),
+                'video/mp2t'
+              );
+            }
+            curlCacheChunks.length = 0;
             if (code !== 0 && !clientAborted) {
               reportStreamInterruption(`ts:${targetUrl}`, {
                 cutReason: 'ts_curl_midstream_abort',
@@ -848,7 +1069,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
               res.end();
             }
           }
-          resolve();
+          settleCurl();
         });
 
         child.on('error', () => {
@@ -859,8 +1080,33 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
 
     try {
-      const buf = await curlGetBuffer(targetUrl, headers, 10);
-      if (req.destroyed || res.writableEnded) return;
+      if (clientAborted || req.destroyed || res.writableEnded) return;
+      const buf = await new Promise<Buffer>((resolve, reject) => {
+        let settled = false;
+        let hardTimer: ReturnType<typeof setTimeout> | null = null;
+        const done = (fn: () => void) => {
+          if (settled) return;
+          settled = true;
+          if (hardTimer) clearTimeout(hardTimer);
+          req.off('close', onBufAbort);
+          fn();
+        };
+        const onBufAbort = () => {
+          if (!res.writableEnded) {
+            clientAborted = true;
+            done(() => resolve(Buffer.alloc(0)));
+          }
+        };
+        req.once('close', onBufAbort);
+        hardTimer = setTimeout(() => {
+          done(() => reject(new Error('curl_buffer_hard_timeout')));
+        }, 12_000);
+        hardTimer.unref?.();
+        curlGetBuffer(targetUrl, headers, 10)
+          .then((result) => done(() => resolve(result)))
+          .catch((curlErr) => done(() => reject(curlErr)));
+      });
+      if (clientAborted || req.destroyed || res.writableEnded) return;
       if (!buf || buf.length === 0 || buf.length > TS_CURL_MAX_BUFFER_BYTES) {
         const failReason =
           buf && buf.length > TS_CURL_MAX_BUFFER_BYTES
@@ -915,6 +1161,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       if (!isFmp4Buffer) {
         const tsOff = findDisguisedTsOffset(buf);
         if (tsOff > 0) cleanFullBuf = buf.subarray(tsOff);
+        if (
+          !isUrlSubtitle &&
+          !headers['Range'] &&
+          cleanFullBuf.length > 0 &&
+          cleanFullBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES
+        ) {
+          setCachedLiveTsSegment(targetUrl, cleanFullBuf, 'video/mp2t');
+        }
       }
 
       let outBuf = cleanFullBuf;

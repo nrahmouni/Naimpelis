@@ -761,20 +761,23 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     ws.on('pong', () => {
       socketAliveMap.set(ws, true);
     });
+    ws.on('error', (err) => {
+      logger.debug({ err: err?.message || String(err) }, 'ws_client_socket_error');
+    });
 
     ws.on('message', async (raw) => {
       socketAliveMap.set(ws, true);
       try {
         const rawText = raw.toString();
         if (Buffer.byteLength(rawText, 'utf8') > MAX_WS_PAYLOAD_BYTES) {
-          ws.send(JSON.stringify({ type: 'WS_ERROR', payload: { error: 'Payload too large' } }));
+          safeSendWs(ws, JSON.stringify({ type: 'WS_ERROR', payload: { error: 'Payload too large' } }));
           return;
         }
 
         const parsedRaw = JSON.parse(rawText);
         const env = wsEnvelopeSchema.safeParse(parsedRaw);
         if (!env.success) {
-          ws.send(JSON.stringify({ type: 'WS_ERROR', payload: { error: 'Invalid envelope' } }));
+          safeSendWs(ws, JSON.stringify({ type: 'WS_ERROR', payload: { error: 'Invalid envelope' } }));
           return;
         }
 
@@ -782,7 +785,7 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
         const payload = env.data.payload;
 
         if (!rateLimiter.allow(ws, type)) {
-          ws.send(JSON.stringify({ type: 'WS_RATE_LIMITED', payload: { type } }));
+          safeSendWs(ws, JSON.stringify({ type: 'WS_RATE_LIMITED', payload: { type } }));
           return;
         }
 

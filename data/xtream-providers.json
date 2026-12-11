@@ -1,0 +1,158 @@
+[
+  {
+    "id": "belix",
+    "kind": "belix",
+    "name": "Belix TV",
+    "baseUrl": "http://1.sharkpro.ink:80",
+    "accentColor": "#06B6D4",
+    "enabled": true,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "8996754342",
+        "password": "4228202130",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "shark-pro",
+    "kind": "xtream",
+    "name": "Shark Pro",
+    "baseUrl": "http://1.sharkpro.ink:80",
+    "accentColor": "#F43F5E",
+    "enabled": true,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "17518770",
+        "password": "98488775",
+        "active": true
+      },
+      {
+        "username": "2C6B3523",
+        "password": "2377241482",
+        "active": true
+      },
+      {
+        "username": "8996754342",
+        "password": "4228202130",
+        "active": true
+      },
+      {
+        "username": "7561512170",
+        "password": "5952254616",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "vod-4k",
+    "kind": "xtream",
+    "name": "VOD 4K",
+    "baseUrl": "http://vod4k.cc:80",
+    "accentColor": "#8B5CF6",
+    "enabled": true,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "3143047387607546",
+        "password": "7791912648",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "24tv",
+    "kind": "xtream",
+    "name": "24TV",
+    "baseUrl": "http://a1.24tv.tn:2052",
+    "accentColor": "#38BDF8",
+    "enabled": true,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "2456431909037474",
+        "password": "8742359848318788",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "2m2h",
+    "kind": "xtream",
+    "name": "2M2H",
+    "baseUrl": "http://2kzbmq.2m2h.im:80",
+    "accentColor": "#10B981",
+    "enabled": true,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "rA591kp61 W",
+        "password": "R50oaYrEk C",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "dana-4k-pro",
+    "kind": "xtream",
+    "name": "Dana 4K Pro",
+    "baseUrl": "http://dana4kpro.com:8080",
+    "accentColor": "#F59E0B",
+    "enabled": true,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "heshamxyo ussefx1",
+        "password": "da945184f",
+        "active": true
+      },
+      {
+        "username": "imane2026",
+        "password": "3b06216cc",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "active-cdns",
+    "kind": "xtream",
+    "name": "Active CDNS",
+    "baseUrl": "http://active.cdns.today:80",
+    "accentColor": "#6366F1",
+    "enabled": false,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "abdoali2024",
+        "password": "abdoali2024",
+        "active": true
+      }
+    ]
+  },
+  {
+    "id": "octopus-tv",
+    "kind": "xtream",
+    "name": "Octopus TV",
+    "baseUrl": "http://octopustv.xyz:80",
+    "accentColor": "#EC4899",
+    "enabled": true,
+    "seedVersion": 3,
+    "manualOverride": false,
+    "accounts": [
+      {
+        "username": "C974BC33",
+        "password": "CD7AC7C2",
+        "active": true
+      }
+    ]
+  }
+]

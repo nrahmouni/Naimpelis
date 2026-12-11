@@ -11,6 +11,47 @@ import type { TvPairingSession } from './roomHubHelpers.ts';
 import type { RoomHubContext } from './handlers/types.ts';
 
 const tvClaimAttemptsByIp = new LruTtlCache<string, { count: number; resetAt: number }>(500, 120_000);
+const ROOM_ID_RE = /^[a-z0-9_-]{2,48}$/;
+const MAX_ACTIVE_ROOMS = 500;
+const MAX_TV_PARTICIPANTS_PER_ROOM = 12;
+const TV_HEARTBEAT_STALE_MS = 12_000;
+const MAX_TV_REMOTE_COMMAND_LENGTH = 2048;
+
+const ALLOWED_TV_REMOTE_COMMANDS = new Set([
+  'vol_up',
+  'vol_down',
+  'toggle_mute',
+  'toggle_fullscreen',
+  'toggle_aspect',
+  'toggle_hud',
+  'reload_tv',
+  'toggle_ambilight',
+  'cycle_subtitles',
+  'cycle_audio',
+  'disconnect_tv',
+  'dpad_up',
+  'dpad_down',
+  'dpad_left',
+  'dpad_right',
+  'dpad_ok',
+  'dpad_back',
+  'toggle_play',
+  'cycle_hdr',
+]);
+
+function isValidTvRemoteCommand(command: string): boolean {
+  if (!command || command.length > MAX_TV_REMOTE_COMMAND_LENGTH || /[\r\n\0]/.test(command)) {
+    return false;
+  }
+  if (ALLOWED_TV_REMOTE_COMMANDS.has(command)) {
+    return true;
+  }
+  if (command.startsWith('play_url:')) {
+    const rawUrl = command.slice('play_url:'.length).split('|')[0]?.trim() || '';
+    return /^(?:https?:\/\/|\/)/i.test(rawUrl) && rawUrl.length <= 1800;
+  }
+  return false;
+}
 
 export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext): void {
   const {
@@ -175,8 +216,15 @@ export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext
       .slice(0, 32);
     const userId = String(req.body?.userId || '').trim();
 
+    if (!ROOM_ID_RE.test(roomId)) {
+      return res.status(400).json({ success: false, error: 'ID de sala inválido' });
+    }
+    if (!isValidTvRemoteCommand(command)) {
+      return res.status(400).json({ success: false, error: 'Comando remoto inválido' });
+    }
+
     const room = rooms.get(roomId);
-    if (!room || !command) {
+    if (!room) {
       return res.status(404).json({ success: false, error: 'Sala no encontrada' });
     }
     if (
@@ -214,8 +262,16 @@ export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext
   });
 
   app.get('/api/rooms/:roomId', async (req, res) => {
-    const roomId = String(req.params.roomId || '').toLowerCase();
+    const roomId = String(req.params.roomId || '')
+      .trim()
+      .toLowerCase();
+    if (!ROOM_ID_RE.test(roomId)) {
+      return res.status(400).json({ error: 'Invalid room ID' });
+    }
     await hydrateRoomFromDistributedIfMissing(roomId);
+    if (!rooms.has(roomId) && rooms.size >= MAX_ACTIVE_ROOMS) {
+      return res.status(503).json({ error: 'Room capacity reached' });
+    }
     const { room } = getOrCreateRoom(roomId);
 
     if (room.pinCode) {
@@ -247,6 +303,32 @@ export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext
       }
     }
 
+    const now = Date.now();
+    let participantsChanged = false;
+    const prefix = `${roomId}:`;
+    const activeHttpTvIds = new Set<string>();
+    for (const [key, lastSeen] of tvHttpHeartbeats.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      const pId = key.slice(prefix.length);
+      if (now - lastSeen > TV_HEARTBEAT_STALE_MS) {
+        tvHttpHeartbeats.delete(key);
+        if (pId) {
+          const before = room.participants.length;
+          room.participants = room.participants.filter((p) => p.id !== pId);
+          if (room.participants.length !== before) participantsChanged = true;
+        }
+      } else if (pId) {
+        activeHttpTvIds.add(pId);
+      }
+    }
+    const beforeOrphanPrune = room.participants.length;
+    room.participants = room.participants.filter(
+      (p) => !p.id.startsWith('tv-http-') || activeHttpTvIds.has(p.id)
+    );
+    if (room.participants.length !== beforeOrphanPrune) {
+      participantsChanged = true;
+    }
+
     if (req.query.tv === '1') {
       const ua = String(req.headers['user-agent'] || '');
       const defaultTvName = /Web0S|WebOS|LG/i.test(ua)
@@ -263,44 +345,29 @@ export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext
           ? req.query.tvName.trim().slice(0, 28)
           : defaultTvName;
       const tvDisplayName = tvNameRaw.includes('(TV)') ? tvNameRaw : `${tvNameRaw} (TV)`;
-      tvHttpHeartbeats.set(`${roomId}:${tvId}`, Date.now());
 
       const exists = room.participants.some((p) => p.id === tvId);
-      if (!exists) {
+      const currentTvCount = room.participants.filter(
+        (p) => p.avatar === '📺' || activeHttpTvIds.has(p.id)
+      ).length;
+
+      if (exists) {
+        tvHttpHeartbeats.set(`${roomId}:${tvId}`, now);
+      } else if (currentTvCount < MAX_TV_PARTICIPANTS_PER_ROOM) {
+        tvHttpHeartbeats.set(`${roomId}:${tvId}`, now);
         room.participants.push({
           id: tvId,
           name: tvDisplayName,
           avatar: '📺',
           color: '#E11D48',
           isHost: false,
-          joinedAt: Date.now(),
+          joinedAt: now,
         });
-        broadcastToRoom(roomId, {
-          type: 'PARTICIPANTS_UPDATED',
-          payload: {
-            participants: room.participants,
-            hostId: room.hostId,
-          },
-        });
+        participantsChanged = true;
       }
     }
 
-    const now = Date.now();
-    let pruned = false;
-    const prefix = `${roomId}:`;
-    for (const [key, lastSeen] of tvHttpHeartbeats.entries()) {
-      if (!key.startsWith(prefix)) continue;
-      if (now - lastSeen > 12_000) {
-        tvHttpHeartbeats.delete(key);
-        const pId = key.slice(prefix.length);
-        if (pId) {
-          const before = room.participants.length;
-          room.participants = room.participants.filter((p) => p.id !== pId);
-          if (room.participants.length !== before) pruned = true;
-        }
-      }
-    }
-    if (pruned) {
+    if (participantsChanged) {
       broadcastToRoom(roomId, {
         type: 'PARTICIPANTS_UPDATED',
         payload: {

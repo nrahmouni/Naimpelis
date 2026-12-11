@@ -12,17 +12,37 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useMusicStore } from '../../store/useMusicStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { triggerHaptic } from '../../utils/haptics';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { MusicAudioEngine } from './MusicAudioEngine';
 import { SpotifyPlayerBar } from './SpotifyPlayerBar';
-import { EqAndTimerModal, FullScreenNowPlayingModal } from './FullScreenNowPlayingModal';
-import { MusicDownloadDrawer } from './MusicDownloadDrawer';
-import { DriveModeOverlay } from './DriveModeOverlay';
 import { MUSIC_I18N } from './musicI18n';
 import { CoverArt } from './CoverArt';
+
+const FullScreenNowPlayingModal = lazyWithRetry(() =>
+  import('./FullScreenNowPlayingModal').then((m) => ({
+    default: m.FullScreenNowPlayingModal,
+  }))
+);
+const EqAndTimerModal = lazyWithRetry(() =>
+  import('./SpatialAudioPresetModal').then((m) => ({
+    default: m.SpatialAudioPresetModal,
+  }))
+);
+const MusicDownloadDrawer = lazyWithRetry(() =>
+  import('./MusicDownloadDrawer').then((m) => ({
+    default: m.MusicDownloadDrawer,
+  }))
+);
+const DriveModeOverlay = lazyWithRetry(() =>
+  import('./DriveModeOverlay').then((m) => ({
+    default: m.DriveModeOverlay,
+  }))
+);
 
 interface GlobalMusicLayerProps {
   isFullscreenVideoActive: boolean;
@@ -36,36 +56,79 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
   onOpenMusicWorld,
 }) => {
   const activeWorld = useAppStore((s) => s.activeWorld);
-  const currentTrack = useMusicStore((s) => s.currentTrack);
-  const activeRadio = useMusicStore((s) => s.activeRadio);
-  const queue = useMusicStore((s) => s.queue);
-  const queueIndex = useMusicStore((s) => s.queueIndex);
-  const userPlaylists = useMusicStore((s) => s.userPlaylists);
-  const showQueueDrawer = useMusicStore((s) => s.showQueueDrawer);
-  const setShowQueueDrawer = useMusicStore((s) => s.setShowQueueDrawer);
-  const playlistPickerTrack = useMusicStore((s) => s.playlistPickerTrack);
-  const setPlaylistPickerTrack = useMusicStore((s) => s.setPlaylistPickerTrack);
-  const showCreatePlaylistModal = useMusicStore((s) => s.showCreatePlaylistModal);
-  const setShowCreatePlaylistModal = useMusicStore((s) => s.setShowCreatePlaylistModal);
-  const autoplaySimilar = useMusicStore((s) => s.autoplaySimilar);
-  const setAutoplaySimilar = useMusicStore((s) => s.setAutoplaySimilar);
-  const autoDjEnabled = useMusicStore((s) => s.autoDjEnabled);
-  const toggleAutoDj = useMusicStore((s) => s.toggleAutoDj);
-  const jamSession = useMusicStore((s) => s.jamSession);
-  const toggleJamSession = useMusicStore((s) => s.toggleJamSession);
-  const seedGenre = useMusicStore((s) => s.seedGenre);
-  const isFetchingRelated = useMusicStore((s) => s.isFetchingRelated);
-  const musicToast = useMusicStore((s) => s.musicToast);
-  const showMusicToast = useMusicStore((s) => s.showMusicToast);
-  const musicLang = useMusicStore((s) => s.musicLang);
-  const playTrack = useMusicStore((s) => s.playTrack);
-  const removeFromQueue = useMusicStore((s) => s.removeFromQueue);
-  const moveQueueItem = useMusicStore((s) => s.moveQueueItem);
-  const clearQueue = useMusicStore((s) => s.clearQueue);
-  const saveQueueAsPlaylist = useMusicStore((s) => s.saveQueueAsPlaylist);
-  const createUserPlaylist = useMusicStore((s) => s.createUserPlaylist);
-  const addTrackToUserPlaylist = useMusicStore((s) => s.addTrackToUserPlaylist);
-  const pushMusicDetail = useMusicStore((s) => s.pushMusicDetail);
+  const {
+    currentTrack,
+    activeRadio,
+    queue,
+    queueIndex,
+    userPlaylists,
+    showQueueDrawer,
+    setShowQueueDrawer,
+    playlistPickerTrack,
+    setPlaylistPickerTrack,
+    showCreatePlaylistModal,
+    setShowCreatePlaylistModal,
+    showNowPlayingModal,
+    showEqModal,
+    showDownloadDrawer,
+    driveModeOpen,
+    autoplaySimilar,
+    setAutoplaySimilar,
+    autoDjEnabled,
+    toggleAutoDj,
+    jamSession,
+    toggleJamSession,
+    seedGenre,
+    isFetchingRelated,
+    musicToast,
+    showMusicToast,
+    musicLang,
+    playTrack,
+    removeFromQueue,
+    moveQueueItem,
+    clearQueue,
+    saveQueueAsPlaylist,
+    createUserPlaylist,
+    addTrackToUserPlaylist,
+    pushMusicDetail,
+  } = useMusicStore(
+    useShallow((s) => ({
+      currentTrack: s.currentTrack,
+      activeRadio: s.activeRadio,
+      queue: s.queue,
+      queueIndex: s.queueIndex,
+      userPlaylists: s.userPlaylists,
+      showQueueDrawer: s.showQueueDrawer,
+      setShowQueueDrawer: s.setShowQueueDrawer,
+      playlistPickerTrack: s.playlistPickerTrack,
+      setPlaylistPickerTrack: s.setPlaylistPickerTrack,
+      showCreatePlaylistModal: s.showCreatePlaylistModal,
+      setShowCreatePlaylistModal: s.setShowCreatePlaylistModal,
+      showNowPlayingModal: s.showNowPlayingModal,
+      showEqModal: s.showEqModal,
+      showDownloadDrawer: s.showDownloadDrawer,
+      driveModeOpen: s.driveModeOpen,
+      autoplaySimilar: s.autoplaySimilar,
+      setAutoplaySimilar: s.setAutoplaySimilar,
+      autoDjEnabled: s.autoDjEnabled,
+      toggleAutoDj: s.toggleAutoDj,
+      jamSession: s.jamSession,
+      toggleJamSession: s.toggleJamSession,
+      seedGenre: s.seedGenre,
+      isFetchingRelated: s.isFetchingRelated,
+      musicToast: s.musicToast,
+      showMusicToast: s.showMusicToast,
+      musicLang: s.musicLang,
+      playTrack: s.playTrack,
+      removeFromQueue: s.removeFromQueue,
+      moveQueueItem: s.moveQueueItem,
+      clearQueue: s.clearQueue,
+      saveQueueAsPlaylist: s.saveQueueAsPlaylist,
+      createUserPlaylist: s.createUserPlaylist,
+      addTrackToUserPlaylist: s.addTrackToUserPlaylist,
+      pushMusicDetail: s.pushMusicDetail,
+    }))
+  );
 
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const m = MUSIC_I18N[musicLang];
@@ -154,15 +217,19 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
         />
       )}
 
-      <FullScreenNowPlayingModal
-        onOpenPlaylistPicker={() => {
-          const t = useMusicStore.getState().currentTrack;
-          if (t) setPlaylistPickerTrack(t);
-        }}
-      />
-      <EqAndTimerModal />
-      <MusicDownloadDrawer />
-      <DriveModeOverlay />
+      <React.Suspense fallback={null}>
+        {showNowPlayingModal && (
+          <FullScreenNowPlayingModal
+            onOpenPlaylistPicker={() => {
+              const t = useMusicStore.getState().currentTrack;
+              if (t) setPlaylistPickerTrack(t);
+            }}
+          />
+        )}
+        {showEqModal && <EqAndTimerModal />}
+        {showDownloadDrawer && <MusicDownloadDrawer />}
+        {driveModeOpen && <DriveModeOverlay />}
+      </React.Suspense>
 
       {/* Global Queue Drawer */}
       {showQueueDrawer && (

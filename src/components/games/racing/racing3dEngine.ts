@@ -105,11 +105,10 @@ export function createRacing3dEngine(
   }
   const renderer = maybeRenderer;
   const dpr = isSoftwareGl || tvConstrained ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  let viewportW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+  let viewportH = Math.max(1, container.clientHeight || window.innerHeight || 720);
   renderer.setPixelRatio(dpr);
-  renderer.setSize(
-    Math.max(1, container.clientWidth || window.innerWidth || 1280),
-    Math.max(1, container.clientHeight || window.innerHeight || 720)
-  );
+  renderer.setSize(viewportW, viewportH);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.94;
@@ -135,8 +134,8 @@ export function createRacing3dEngine(
   scene.background = skyDomeTex;
   scene.fog = new THREE.FogExp2(activeTrackSpec.fogHex, activeTrackSpec.fogDensity);
 
-  let pmrem: THREE.PMREMGenerator | null = null;
   let envTarget: THREE.WebGLRenderTarget | null = null;
+  let pmrem: THREE.PMREMGenerator | null = null;
   try {
     pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new RoomEnvironment();
@@ -146,8 +145,9 @@ export function createRacing3dEngine(
   } catch {
     // Older WebGL1 Smart TV GPUs can fail compiling PMREM shaders; directional/hemi lights still illuminate cleanly
     envTarget?.dispose();
-    pmrem?.dispose();
     envTarget = null;
+  } finally {
+    pmrem?.dispose();
     pmrem = null;
   }
 
@@ -159,18 +159,8 @@ export function createRacing3dEngine(
     { setBackground: false, envIntensity: 0.42 }
   );
 
-  const camera = new THREE.PerspectiveCamera(
-    60,
-    Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-    0.25,
-    800
-  );
-  const cameraP2 = new THREE.PerspectiveCamera(
-    60,
-    Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-    0.25,
-    800
-  );
+  const camera = new THREE.PerspectiveCamera(60, viewportW / viewportH, 0.25, 800);
+  const cameraP2 = new THREE.PerspectiveCamera(60, viewportW / viewportH, 0.25, 800);
 
   // Lighting rig tailored per circuit theme
   const hemiLight = new THREE.HemisphereLight(
@@ -202,11 +192,9 @@ export function createRacing3dEngine(
   const audio = new RacingSoundEngine();
 
   // GPU Post-Processing (skipped cleanly on constrained Smart TVs via createProPostComposer) + DRS
-  const w0 = Math.max(1, container.clientWidth || window.innerWidth || 1280);
-  const h0 = Math.max(1, container.clientHeight || window.innerHeight || 720);
   const composer: ProPostComposerHandle | null = createProPostComposer(renderer, scene, camera, {
-    width: w0,
-    height: h0,
+    width: viewportW,
+    height: viewportH,
     isSoftwareGl,
     bloom: { strength: 0.14, radius: 0.22, threshold: 1.28 },
     speedRadial: true,
@@ -218,9 +206,7 @@ export function createRacing3dEngine(
     maxRatio: dpr,
     isSoftwareGl: isSoftwareGl || tvConstrained,
     onScaleChange: () => {
-      const cw = Math.max(1, container.clientWidth || window.innerWidth || 1280);
-      const ch = Math.max(1, container.clientHeight || window.innerHeight || 720);
-      composer?.setSize(cw, ch);
+      composer?.setSize(viewportW, viewportH);
     },
   });
 
@@ -266,6 +252,13 @@ export function createRacing3dEngine(
     depthWrite: false,
   });
   const particleMesh = new THREE.InstancedMesh(particleGeo, particleMat, PARTICLE_COUNT);
+  _vMatDummy.position.set(0, -100, 0);
+  _vMatDummy.scale.setScalar(0.001);
+  _vMatDummy.updateMatrix();
+  for (let i = 0; i < PARTICLE_COUNT; i += 1) {
+    particleMesh.setMatrixAt(i, _vMatDummy.matrix);
+  }
+  particleMesh.instanceMatrix.needsUpdate = true;
   scene.add(particleMesh);
   const particles: ParticleSlot[] = Array.from({ length: PARTICLE_COUNT }, () => ({
     active: false,
@@ -929,19 +922,19 @@ export function createRacing3dEngine(
       }
     }
 
-    // 8. Update Instanced Particle Pool
+    // 8. Update Instanced Particle Pool (only upload instanceMatrix when particles are active or just expired)
+    let particlesDirty = false;
     for (let i = 0; i < PARTICLE_COUNT; i += 1) {
       const slot = particles[i];
-      if (!slot.active) {
+      if (!slot.active) continue;
+      particlesDirty = true;
+      slot.life += dt;
+      if (slot.life >= slot.maxLife) {
+        slot.active = false;
         _vMatDummy.position.set(0, -100, 0);
         _vMatDummy.scale.setScalar(0.001);
         _vMatDummy.updateMatrix();
         particleMesh.setMatrixAt(i, _vMatDummy.matrix);
-        continue;
-      }
-      slot.life += dt;
-      if (slot.life >= slot.maxLife) {
-        slot.active = false;
         continue;
       }
       slot.x += slot.vx * dt;
@@ -954,7 +947,9 @@ export function createRacing3dEngine(
       _vMatDummy.updateMatrix();
       particleMesh.setMatrixAt(i, _vMatDummy.matrix);
     }
-    particleMesh.instanceMatrix.needsUpdate = true;
+    if (particlesDirty) {
+      particleMesh.instanceMatrix.needsUpdate = true;
+    }
 
     // 9. Smooth Damped Chase / Hood / Far Camera + Speed FOV Surge
     if (cameraMode === 'hood') {
@@ -1062,8 +1057,8 @@ export function createRacing3dEngine(
     composer?.setSpeedFx(speedNorm, boostingVisual ? 1 : 0, collisionFlash, raceElapsedMs / 1000);
     composer?.setDofActive(raceState === 'finished', 10.5);
 
-    const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
-    const h = Math.max(1, container.clientHeight || window.innerHeight || 720);
+    const w = viewportW;
+    const h = viewportH;
 
     if (splitScreenActive) {
       const halfW = Math.floor(w / 2);
@@ -1104,20 +1099,19 @@ export function createRacing3dEngine(
 
   framePacer.schedule(animate);
 
-  const handleResize = () => {
+  const handleResize = (nextW?: number, nextH?: number) => {
     if (destroyed) return;
-    const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
-    const h = Math.max(1, container.clientHeight || window.innerHeight || 720);
-    camera.aspect = w / h;
+    viewportW = Math.max(1, nextW || container.clientWidth || window.innerWidth || 1280);
+    viewportH = Math.max(1, nextH || container.clientHeight || window.innerHeight || 720);
+    camera.aspect = viewportW / viewportH;
     camera.updateProjectionMatrix();
-    cameraP2.aspect = splitScreenActive ? Math.max(1, Math.floor(w / 2)) / h : w / h;
+    cameraP2.aspect = splitScreenActive
+      ? Math.max(1, Math.floor(viewportW / 2)) / viewportH
+      : viewportW / viewportH;
     cameraP2.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    composer?.setSize(w, h);
+    renderer.setSize(viewportW, viewportH);
+    composer?.setSize(viewportW, viewportH);
   };
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => handleResize());
-  }
   const cleanupResizeObserver = observeHostResize(container, handleResize);
 
   let contextLostTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1319,7 +1313,6 @@ export function createRacing3dEngine(
       hdriHandle.dispose();
       composer?.dispose();
       envTarget?.dispose();
-      pmrem?.dispose();
       audio.destroy();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

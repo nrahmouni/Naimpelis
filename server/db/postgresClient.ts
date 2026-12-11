@@ -303,16 +303,34 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
         ON live_channels_registry (enabled, category, dial);
     `,
   },
+  {
+    id: '008_performance_indexes',
+    sql: `
+      CREATE INDEX IF NOT EXISTS idx_app_users_updated_at
+        ON app_users (updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_live_channels_registry_dial_id
+        ON live_channels_registry (dial ASC, id ASC);
+      CREATE INDEX IF NOT EXISTS idx_xtream_providers_created_at
+        ON xtream_providers (created_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_app_kv_expires_not_null
+        ON app_kv_state (expires_at) WHERE expires_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_provider_created
+        ON stream_interruptions (provider_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_catalog_index_tmdb_id
+        ON catalog_index_entries (tmdb_id) WHERE tmdb_id IS NOT NULL;
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;
 
 const RECONNECT_BASE_MS = 5_000;
 const RECONNECT_MAX_MS = 30_000;
-const MAX_RECONNECT_ATTEMPTS = 3;
+const PG_CLOSE_TIMEOUT_MS = 4_000;
 
 let sharedPool: pg.Pool | null = null;
 let initInFlight: Promise<boolean> | null = null;
+let closeInFlight: Promise<void> | null = null;
 let ready = false;
 let closing = false;
 let migrationsApplied = 0;
@@ -407,7 +425,8 @@ export function resolvePostgresConfig(
   const idleTimeoutMs = clampInt(envSource.PG_IDLE_TIMEOUT_MS, 30_000, 5_000, 120_000);
   const connectionTimeoutMs = clampInt(envSource.PG_CONNECT_TIMEOUT_MS, 8_000, 1_500, 20_000);
   const statementTimeoutMs = clampInt(envSource.PG_STATEMENT_TIMEOUT_MS, 10_000, 2_000, 45_000);
-  const queryTimeoutMs = clampInt(envSource.PG_QUERY_TIMEOUT_MS, 12_000, 2_000, 45_000);
+  const rawQueryTimeout = clampInt(envSource.PG_QUERY_TIMEOUT_MS, 12_000, 2_000, 45_000);
+  const queryTimeoutMs = Math.max(rawQueryTimeout, statementTimeoutMs + 1_000);
   const { sslMode, ssl } = resolveSslOption(envSource.PGSSLMODE);
 
   const directUrl = String(envSource.DATABASE_URL || '').trim();
@@ -441,10 +460,12 @@ export function resolvePostgresConfig(
       poolConfig: {
         connectionString: directUrl,
         max: poolMax,
+        maxUses: 7500,
         idleTimeoutMillis: idleTimeoutMs,
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        idle_in_transaction_session_timeout: 15_000,
         keepAlive: true,
         keepAliveInitialDelayMillis: 10_000,
         ssl,
@@ -482,10 +503,12 @@ export function resolvePostgresConfig(
         user: pgUser,
         password: pgPass || undefined,
         max: poolMax,
+        maxUses: 7500,
         idleTimeoutMillis: idleTimeoutMs,
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        idle_in_transaction_session_timeout: 15_000,
         keepAlive: true,
         keepAliveInitialDelayMillis: 10_000,
         ssl,
@@ -523,10 +546,12 @@ export function resolvePostgresConfig(
         user: sqlUser,
         password: sqlPass || undefined,
         max: poolMax,
+        maxUses: 7500,
         idleTimeoutMillis: idleTimeoutMs,
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        idle_in_transaction_session_timeout: 15_000,
         keepAlive: true,
         keepAliveInitialDelayMillis: 10_000,
         ssl,
@@ -611,30 +636,42 @@ async function hasMissingCoreTable(pool: pg.Pool): Promise<boolean> {
 }
 
 async function runMigrations(pool: pg.Pool, forceVerifyTables = false): Promise<number> {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
-      id TEXT PRIMARY KEY,
-      applied_at BIGINT NOT NULL
-    )
-  `);
-  const appliedRes = await pool.query<{ id: string }>('SELECT id FROM riffan_schema_migrations');
-  const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
+  const client = await pool.connect();
+  let lockAcquired = false;
+  try {
+    await client.query('SELECT pg_advisory_lock(884210771)');
+    lockAcquired = true;
 
-  // If to_regclass check fails transiently, assume core tables may be missing so CREATE TABLE IF NOT EXISTS always runs
-  const missingCore = forceVerifyTables || (await hasMissingCoreTable(pool).catch(() => true));
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at BIGINT NOT NULL
+      )
+    `);
+    const appliedRes = await client.query<{ id: string }>('SELECT id FROM riffan_schema_migrations');
+    const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
 
-  for (const migration of POSTGRES_MIGRATIONS) {
-    if (appliedSet.has(migration.id) && !missingCore) continue;
-    await pool.query(migration.sql);
-    await pool.query(
-      'INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
-      [migration.id, Date.now()]
-    );
-    appliedSet.add(migration.id);
+    // If to_regclass check fails transiently, assume core tables may be missing so CREATE TABLE IF NOT EXISTS always runs
+    const missingCore = forceVerifyTables || (await hasMissingCoreTable(pool).catch(() => true));
+
+    for (const migration of POSTGRES_MIGRATIONS) {
+      if (appliedSet.has(migration.id) && !missingCore) continue;
+      await client.query(migration.sql);
+      await client.query(
+        'INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+        [migration.id, Date.now()]
+      );
+      appliedSet.add(migration.id);
+    }
+    verifiedSchemaPools.add(pool);
+    lastMigrationAt = Date.now();
+    return appliedSet.size;
+  } finally {
+    if (lockAcquired) {
+      await client.query('SELECT pg_advisory_unlock(884210771)').catch(() => {});
+    }
+    client.release();
   }
-  verifiedSchemaPools.add(pool);
-  lastMigrationAt = Date.now();
-  return appliedSet.size;
 }
 
 export async function ensureCoreSchemaForActivePool(): Promise<boolean> {
@@ -732,18 +769,20 @@ function scheduleReconnect(): void {
   if (
     closing ||
     reconnectTimer ||
-    reconnectAttempts >= MAX_RECONNECT_ATTEMPTS ||
     process.env.VITEST ||
     process.env.NODE_ENV === 'test'
   ) {
     return;
   }
   reconnectAttempts += 1;
-  const delayMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, reconnectAttempts - 1));
+  const exp = Math.min(reconnectAttempts - 1, 6);
+  const baseDelayMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, exp));
+  const jitterFactor = 0.8 + Math.random() * 0.4; // ±20% jitter
+  const delayMs = Math.max(1_000, Math.round(baseDelayMs * jitterFactor));
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     void initializePostgres();
-  }, Math.round(delayMs));
+  }, delayMs);
   reconnectTimer.unref?.();
 }
 
@@ -808,7 +847,15 @@ export async function initializePostgres(): Promise<boolean> {
 
     try {
       await pool.query('SELECT 1');
+      if (closing) {
+        await pool.end().catch(() => {});
+        return false;
+      }
       migrationsApplied = await runMigrations(pool);
+      if (closing) {
+        await pool.end().catch(() => {});
+        return false;
+      }
       const oldPool = sharedPool;
       sharedPool = pool;
       if (oldPool && oldPool !== pool) {
@@ -859,7 +906,7 @@ export async function initializePostgres(): Promise<boolean> {
           },
         });
       }
-      if (!permanent) {
+      if (!permanent && !closing) {
         scheduleReconnect();
       }
       return false;
@@ -967,18 +1014,39 @@ export async function closePostgres(): Promise<void> {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
-  const pool = sharedPool;
-  sharedPool = null;
-  ready = false;
-  if (pool) {
-    await pool.end().catch(() => {});
-  }
+  if (closeInFlight) return closeInFlight;
+
+  const runClose = async (): Promise<void> => {
+    const pool = sharedPool;
+    sharedPool = null;
+    ready = false;
+    if (pool) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          pool.end().catch(() => {}),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, PG_CLOSE_TIMEOUT_MS);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+  };
+
+  closeInFlight = runClose().finally(() => {
+    closeInFlight = null;
+  });
+  return closeInFlight;
 }
 
 export async function resetPostgresForTest(): Promise<void> {
   await closePostgres();
   closing = false;
   initInFlight = null;
+  closeInFlight = null;
   migrationsApplied = 0;
   lastMigrationAt = null;
   lastConnectedAt = null;

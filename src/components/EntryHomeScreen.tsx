@@ -65,6 +65,44 @@ interface EntryHomeScreenProps {
   sessionMode?: 'solo' | 'party';
 }
 
+const BarcaMadridDirectBannerWithClock: React.FC<{
+  lang: AppLanguage;
+  liveMatches: SportsMatch[];
+  loadingItemId?: string | null;
+  onPlayMatch: (match: SportsMatch, channelIndex?: number) => void;
+}> = React.memo(({ lang, liveMatches, loadingItemId, onPlayMatch }) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const hasPendingFeaturedMatch = useMemo(
+    () => hasPendingBarcaMadridMatchToday(liveMatches, nowMs),
+    [liveMatches, nowMs]
+  );
+
+  useEffect(() => {
+    if (!hasPendingFeaturedMatch) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [hasPendingFeaturedMatch]);
+
+  const directBarcaMadridMatches = useMemo(
+    () => getBarcaMadridHomeMatches(liveMatches, nowMs),
+    [liveMatches, nowMs]
+  );
+
+  return (
+    <BarcaMadridDirectBanner
+      lang={lang}
+      matches={directBarcaMadridMatches}
+      nowMs={nowMs}
+      loadingItemId={loadingItemId}
+      onPlayMatch={onPlayMatch}
+    />
+  );
+});
+
 export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   lang,
   watchHistory,
@@ -89,26 +127,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 }) => {
   const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
   const [vodSectionTab, setVodSectionTab] = useState<'movies' | 'series'>('movies');
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const hasPendingFeaturedMatch = useMemo(
-    () => hasPendingBarcaMadridMatchToday(liveMatches, nowMs),
-    [liveMatches, nowMs]
-  );
-
-  useEffect(() => {
-    if (!hasPendingFeaturedMatch) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 10_000);
-    return () => window.clearInterval(id);
-  }, [hasPendingFeaturedMatch]);
-
-  const directBarcaMadridMatches = useMemo(
-    () => getBarcaMadridHomeMatches(liveMatches, nowMs),
-    [liveMatches, nowMs]
-  );
 
   const recommendedTdtChannels = useMemo(() => {
     if (lang !== 'zh' || tdtChannels.length === 0) return tdtChannels;
@@ -182,7 +200,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             movies={movies}
             series={series}
             liveMatches={liveMatches}
-            nowMs={nowMs}
             onPlayMovie={(m) => onOpenMovieDetails(m)}
             onOpenSeries={(s) => onOpenSeriesPage(s)}
             onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
@@ -190,10 +207,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           />
         )}
 
-        <BarcaMadridDirectBanner
+        <BarcaMadridDirectBannerWithClock
           lang={lang}
-          matches={directBarcaMadridMatches}
-          nowMs={nowMs}
+          liveMatches={liveMatches}
           loadingItemId={loadingItemId}
           onPlayMatch={onPlayMatch}
         />

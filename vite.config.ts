@@ -26,7 +26,7 @@ export default defineConfig({
       resolveDependencies: (_filename, deps) =>
         deps.filter(
           (dep) =>
-            !/(?:three-vendor|pixi-vendor|vision-vendor|hls-vendor|zip-vendor|firebase-vendor)/.test(
+            !/(?:three-vendor|pixi-vendor|vision-vendor|hls-vendor|zip-vendor|firebase-vendor|qr-vendor)/.test(
               dep
             )
         ),

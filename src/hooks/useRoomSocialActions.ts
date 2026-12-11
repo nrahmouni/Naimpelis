@@ -19,6 +19,7 @@ import {
   dismissGuestPopupForRoom,
   removeLocalFriend,
   removeWatchHistoryItem,
+  saveStoredProfile,
   StoredProfile,
   toggleFavoriteChannel,
   toggleWatchlistItem,
@@ -455,9 +456,7 @@ export function useRoomSocialActions({
       color: nextColor || profile.color || '#9146FF',
       isCustomized: true,
     };
-    import('../utils/storage').then(({ saveStoredProfile }) =>
-      saveStoredProfile(updated, true)
-    );
+    saveStoredProfile(updated, true);
     setProfile(updated);
     setShowGuestPopup(false);
     socketService.updateProfile(profile.id, updated.name, updated.avatar, updated.color);

@@ -9,6 +9,8 @@ import {
   type AppRouteTarget,
 } from '../shared/dedicatedRoutes';
 import { useAppStore, type SessionMode, type WorldId } from '../store/useAppStore';
+import { useMusicStore } from '../store/useMusicStore';
+import { decodeMusicTrackShare } from '../utils/musicDedupe';
 import { normalizeDeepLinkGameType } from '../utils/appSessionHelpers';
 import { showAppShareToast } from '../utils/shareDedicatedLink';
 import { getLastBackPopHandledAt } from '../lib/backInterceptor';
@@ -172,52 +174,47 @@ export function useDeepLinkRouter({
         }
         enterWorldRef.current(target.world);
         if (target.world === 'music' && (target.musicTrackParam || target.musicQuery)) {
-          void Promise.all([
-            import('../store/useMusicStore'),
-            import('../utils/musicDedupe'),
-          ])
-            .then(async ([{ useMusicStore }, { decodeMusicTrackShare }]) => {
-              const musicState = useMusicStore.getState();
-              if (target.musicTrackParam) {
-                const decoded = decodeMusicTrackShare(target.musicTrackParam);
-                if (decoded) {
-                  musicState.playTrack(decoded);
-                  musicState.setShowNowPlayingModal(true);
-                  return;
-                }
-                const res = await fetch(
-                  `/api/music/search?q=${encodeURIComponent(target.musicTrackParam)}`
-                )
-                  .then((r) => (r.ok ? r.json() : null))
-                  .catch(() => null);
-                const firstTrack = Array.isArray(res?.tracks) ? res.tracks[0] : null;
-                if (firstTrack) {
-                  musicState.playTrack(firstTrack, res.tracks);
-                  musicState.setShowNowPlayingModal(true);
-                }
+          void (async () => {
+            const musicState = useMusicStore.getState();
+            if (target.musicTrackParam) {
+              const decoded = decodeMusicTrackShare(target.musicTrackParam);
+              if (decoded) {
+                musicState.playTrack(decoded);
+                musicState.setShowNowPlayingModal(true);
                 return;
               }
-              if (target.musicQuery) {
-                musicState.clearMusicDetailStack();
-                musicState.setMusicNavTab('search');
-                musicState.setMusicSearchQuery(target.musicQuery);
-                const res = await fetch(
-                  `/api/music/search?q=${encodeURIComponent(target.musicQuery)}`
-                )
-                  .then((r) => (r.ok ? r.json() : null))
-                  .catch(() => null);
-                if (res && Array.isArray(res.tracks)) {
-                  musicState.setMusicSearchResults({
-                    tracks: res.tracks || [],
-                    albums: res.albums || [],
-                    artists: res.artists || [],
-                    playlists: res.playlists || [],
-                    radios: res.radios || [],
-                  });
-                }
+              const res = await fetch(
+                `/api/music/search?q=${encodeURIComponent(target.musicTrackParam)}`
+              )
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null);
+              const firstTrack = Array.isArray(res?.tracks) ? res.tracks[0] : null;
+              if (firstTrack) {
+                musicState.playTrack(firstTrack, res.tracks);
+                musicState.setShowNowPlayingModal(true);
               }
-            })
-            .catch(() => undefined);
+              return;
+            }
+            if (target.musicQuery) {
+              musicState.clearMusicDetailStack();
+              musicState.setMusicNavTab('search');
+              musicState.setMusicSearchQuery(target.musicQuery);
+              const res = await fetch(
+                `/api/music/search?q=${encodeURIComponent(target.musicQuery)}`
+              )
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null);
+              if (res && Array.isArray(res.tracks)) {
+                musicState.setMusicSearchResults({
+                  tracks: res.tracks || [],
+                  albums: res.albums || [],
+                  artists: res.artists || [],
+                  playlists: res.playlists || [],
+                  radios: res.radios || [],
+                });
+              }
+            }
+          })().catch(() => undefined);
         }
         return;
       }

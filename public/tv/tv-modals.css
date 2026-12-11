@@ -97,6 +97,7 @@ html.is-smart-tv .tv-card:hover {
 /* =================================================================== */
 .tv-card.channel-card {
   width: 336px;
+  contain-intrinsic-size: 336px 268px;
   border-radius: 16px;
   background: #0D0D12;
   border: 1px solid rgba(255, 255, 255, 0.1);

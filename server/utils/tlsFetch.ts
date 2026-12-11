@@ -7,7 +7,7 @@ import zlib from 'zlib';
 import { fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from './lruCache.ts';
-import { assertSafeProxyUrl } from './ssrfGuard.ts';
+import { assertSafeProxyUrl, isPrivateIpAddress } from './ssrfGuard.ts';
 import {
   getFallbackEgressProxyDispatcher,
   getSpainProxyDispatcherForTarget,
@@ -29,6 +29,15 @@ import {
 
 const DNS_TTL_MS = 60_000;
 const dnsLookupCache = new LruTtlCache<string, LookupAddress[]>(300, DNS_TTL_MS);
+
+function createPrivateIpDnsError(hostname: string): NodeJS.ErrnoException {
+  const err = new Error(
+    `DNS lookup for ${hostname} resolved exclusively to private or disallowed IP addresses`
+  ) as NodeJS.ErrnoException & { statusCode?: number };
+  err.code = 'ERR_SSRF_PRIVATE_IP';
+  err.statusCode = 403;
+  return err;
+}
 
 export function cachedDnsLookup(
   hostname: string,
@@ -55,16 +64,40 @@ export function cachedDnsLookup(
 
   dns.lookup(hostname, { ...opts, all: true, family: reqFamily }, (err, addresses) => {
     if (!err && Array.isArray(addresses) && addresses.length > 0) {
-      dnsLookupCache.set(cacheKey, addresses);
+      const publicAddresses = addresses.filter((addr) => !isPrivateIpAddress(addr.address));
+      if (publicAddresses.length === 0) {
+        cb(createPrivateIpDnsError(hostname), wantAll ? [] : '', reqFamily);
+        return;
+      }
+      dnsLookupCache.set(cacheKey, publicAddresses);
       if (wantAll) {
-        cb(null, addresses);
+        cb(null, publicAddresses);
       } else {
-        cb(null, addresses[0].address, addresses[0].family);
+        cb(null, publicAddresses[0].address, publicAddresses[0].family);
       }
       return;
     }
-    // Fallback to OS default lookup if family-specific lookup failed
-    dns.lookup(hostname, opts as LookupOneOptions, cb as never);
+    // Fallback to OS default lookup if family-specific lookup failed, still enforcing private IP block
+    dns.lookup(hostname, { ...opts, all: true }, (fallbackErr, fallbackAddresses) => {
+      if (fallbackErr || !Array.isArray(fallbackAddresses) || fallbackAddresses.length === 0) {
+        cb(
+          fallbackErr || new Error(`DNS lookup failed for ${hostname}`),
+          wantAll ? [] : '',
+          reqFamily
+        );
+        return;
+      }
+      const safeFallback = fallbackAddresses.filter((addr) => !isPrivateIpAddress(addr.address));
+      if (safeFallback.length === 0) {
+        cb(createPrivateIpDnsError(hostname), wantAll ? [] : '', reqFamily);
+        return;
+      }
+      if (wantAll) {
+        cb(null, safeFallback);
+      } else {
+        cb(null, safeFallback[0].address, safeFallback[0].family);
+      }
+    });
   });
 }
 
@@ -473,6 +506,7 @@ function relaxedHttpsRequest(
         reject(err);
       }
     }, hopRemainingMs);
+    wallTimer.unref?.();
 
     const agentOption = options.forceFreshSocket
       ? false
@@ -498,6 +532,7 @@ function relaxedHttpsRequest(
         reject(err);
       }
     }, effectiveConnectMs);
+    connectTimer.unref?.();
 
     req = mod.request(
       targetUrl,
@@ -525,7 +560,15 @@ function relaxedHttpsRequest(
           res.resume();
           cleanupSignal();
           settled = true;
-          const nextUrl = new URL(res.headers.location, targetUrl);
+          let nextUrl: URL;
+          try {
+            nextUrl = new URL(res.headers.location, targetUrl);
+          } catch {
+            const urlErr = new Error('Invalid redirect Location URL') as Error & { statusCode?: number };
+            urlErr.statusCode = 502;
+            reject(urlErr);
+            return;
+          }
           assertSafeProxyUrl(nextUrl.toString())
             .then((safeNextUrl) =>
               relaxedHttpsRequest(safeNextUrl, {
@@ -551,11 +594,12 @@ function relaxedHttpsRequest(
         }
 
         settled = true;
-        const bodyStream =
-          options.method === 'HEAD'
-            ? null
-            : createDecompressedWebStream(res, enc, cleanupSignal, options.signal);
-        if (options.method === 'HEAD') {
+        const isNullBodyStatus = status === 204 || status === 205 || status === 304;
+        const isHeadOrNullBody = options.method === 'HEAD' || isNullBodyStatus;
+        const bodyStream = isHeadOrNullBody
+          ? null
+          : createDecompressedWebStream(res, enc, cleanupSignal, options.signal);
+        if (isHeadOrNullBody) {
           res.resume();
           cleanupSignal();
         }
@@ -619,6 +663,93 @@ function relaxedHttpsRequest(
     if (options.body) req.write(options.body);
     req.end();
   });
+}
+
+function combineAbortSignalWithTimeout(
+  externalSignal: AbortSignal | null | undefined,
+  ms: number
+): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(ms);
+  if (!externalSignal) return timeoutSignal;
+  return typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([externalSignal, timeoutSignal])
+    : externalSignal;
+}
+
+function isSsrfRejectionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { statusCode?: number; code?: string };
+  return e.statusCode === 403 || e.code === 'ERR_SSRF_PRIVATE_IP';
+}
+
+async function fetchFollowingSafeRedirects(
+  initialUrl: string,
+  options: {
+    rawInit: StreamingFetchOptions;
+    headers: Record<string, string>;
+    signal: AbortSignal;
+    dispatcher?: unknown;
+    maxRedirects?: number;
+  }
+): Promise<Response> {
+  const maxRedirects = options.maxRedirects ?? 5;
+  let currentUrl = new URL(initialUrl);
+  let currentMethod = (options.rawInit.method || 'GET').toUpperCase();
+  let currentHeaders: Record<string, string> = { ...options.headers };
+  let currentBody = options.rawInit.body;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const res = options.dispatcher
+      ? ((await undiciFetch(currentUrl.toString(), {
+          ...(options.rawInit as unknown as UndiciRequestInit),
+          method: currentMethod,
+          headers: currentHeaders,
+          body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : (currentBody as never),
+          dispatcher: options.dispatcher as never,
+          redirect: 'manual',
+          signal: options.signal,
+        })) as unknown as Response)
+      : await fetch(currentUrl.toString(), {
+          ...options.rawInit,
+          method: currentMethod,
+          headers: currentHeaders,
+          body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
+          redirect: 'manual',
+          signal: options.signal,
+        });
+
+    if (
+      [301, 302, 303, 307, 308].includes(res.status) &&
+      hop < maxRedirects
+    ) {
+      const location = res.headers.get('location');
+      if (location) {
+        void res.body?.cancel?.().catch(() => {});
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          const urlErr = new Error('Invalid redirect Location URL') as Error & { statusCode?: number };
+          urlErr.statusCode = 502;
+          throw urlErr;
+        }
+        const safeNextUrl = await assertSafeProxyUrl(nextUrl.toString());
+        currentHeaders = sanitizeRedirectHeaders(currentHeaders, currentUrl, safeNextUrl) || {};
+        if (res.status === 303 && currentMethod !== 'HEAD') {
+          currentMethod = 'GET';
+          currentBody = undefined;
+        }
+        currentUrl = safeNextUrl;
+        continue;
+      }
+    }
+
+    return res;
+  }
+
+  const err = new Error('Too many redirects') as Error & { statusCode?: number };
+  err.statusCode = 502;
+  throw err;
 }
 
 export interface StreamingFetchOptions extends RequestInit {
@@ -691,12 +822,12 @@ export async function streamingFetch(
     if (!fallbackDispatcher) return null;
     try {
       const remainingMs = Math.max(2_500, timeoutMs - (Date.now() - startedAt));
-      const proxyRes = (await undiciFetch(parsed.toString(), {
-        ...(init as unknown as UndiciRequestInit),
+      const proxyRes = await fetchFollowingSafeRedirects(parsed.toString(), {
+        rawInit: init,
         headers: cleanHeaders,
         dispatcher: fallbackDispatcher,
-        signal: init.signal ?? AbortSignal.timeout(remainingMs),
-      })) as unknown as Response;
+        signal: combineAbortSignalWithTimeout(init.signal, remainingMs),
+      });
       if (proxyRes.ok) {
         markHostNeedsProxyFallback(parsed.toString());
         if (currentRes) {
@@ -710,7 +841,10 @@ export async function streamingFetch(
       }
       void proxyRes.body?.cancel?.().catch(() => {});
       return null;
-    } catch {
+    } catch (proxyErr) {
+      if (isSsrfRejectionError(proxyErr)) {
+        throw proxyErr;
+      }
       return null;
     }
   };
@@ -718,13 +852,14 @@ export async function streamingFetch(
   const tryStealthEscalate = async (currentRes?: Response): Promise<Response | null> => {
     if (!allowStealthFallback) return null;
     try {
+      const remainingMs = Math.max(2_500, timeoutMs - (Date.now() - startedAt));
       const stealthRes = await stealthHttpFetch(parsed.toString(), {
         method: init.method || 'GET',
         headers: cleanHeaders,
         body: bodyPayload,
-        timeoutMs: Math.max(2_500, timeoutMs - (Date.now() - startedAt)),
+        timeoutMs: remainingMs,
         connectTimeoutMs,
-        signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+        signal: combineAbortSignalWithTimeout(init.signal, remainingMs),
         rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
         stageHint,
       });
@@ -736,19 +871,22 @@ export async function streamingFetch(
       }
       void stealthRes.body?.cancel?.().catch(() => {});
       return null;
-    } catch {
+    } catch (stealthErr) {
+      if (isSsrfRejectionError(stealthErr)) {
+        throw stealthErr;
+      }
       return null;
     }
   };
 
   if (spainDispatcher) {
     try {
-      const proxiedRes = (await undiciFetch(parsed.toString(), {
-        ...(init as unknown as UndiciRequestInit),
+      const proxiedRes = await fetchFollowingSafeRedirects(parsed.toString(), {
+        rawInit: init,
         headers: cleanHeaders,
         dispatcher: spainDispatcher,
         signal,
-      })) as unknown as Response;
+      });
       if ((proxiedRes.status === 403 || proxiedRes.status === 406) && allowStealthFallback) {
         const escalated = await tryStealthEscalate(proxiedRes);
         if (escalated) return escalated;
@@ -794,7 +932,10 @@ export async function streamingFetch(
         return stealthFirst;
       }
       void stealthFirst.body?.cancel?.().catch(() => {});
-    } catch {
+    } catch (stealthFirstErr) {
+      if (isSsrfRejectionError(stealthFirstErr)) {
+        throw stealthFirstErr;
+      }
       // fall through cleanly to direct/relaxed socket transport
     }
   }
@@ -829,8 +970,11 @@ export async function streamingFetch(
       });
       return res;
     } catch (err) {
+      if (isSsrfRejectionError(err)) {
+        throw err;
+      }
       if (!init.signal?.aborted && !init.forceFreshSocket && isZombieKeepAliveError(err)) {
-        const retrySignal = init.signal ?? AbortSignal.timeout(timeoutMs);
+        const retrySignal = combineAbortSignalWithTimeout(init.signal, timeoutMs);
         try {
           const freshRes = await relaxedHttpsRequest(parsed, {
             method: init.method || 'GET',
@@ -860,6 +1004,9 @@ export async function streamingFetch(
           });
           return freshRes;
         } catch (retryErr) {
+          if (isSsrfRejectionError(retryErr)) {
+            throw retryErr;
+          }
           const proxied = await tryEgressProxyFallback();
           if (proxied) return proxied;
           recordStreamStageEvent({
@@ -893,7 +1040,11 @@ export async function streamingFetch(
   }
 
   try {
-    const res = await fetch(parsed.toString(), { ...init, headers: cleanHeaders, signal });
+    const res = await fetchFollowingSafeRedirects(parsed.toString(), {
+      rawInit: init,
+      headers: cleanHeaders,
+      signal,
+    });
     if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
       const escalated = await tryStealthEscalate(res);
       if (escalated) return escalated;
@@ -912,7 +1063,7 @@ export async function streamingFetch(
     });
     return res;
   } catch (err) {
-    if (init.signal?.aborted) {
+    if (init.signal?.aborted || isSsrfRejectionError(err)) {
       recordStreamStageEvent({
         stage: classifyTransportStageFromError(stageHint, err),
         ok: false,

@@ -143,6 +143,20 @@ export function createThreeFramePacer(
   let cancelled = false;
   let pendingTick: (() => void) | null = null;
   let visListenerAttached = false;
+  let pendingSync: WebGLSync | null = null;
+  let pendingSyncGl: WebGL2RenderingContext | null = null;
+
+  const clearPendingSync = () => {
+    if (pendingSync && pendingSyncGl) {
+      try {
+        pendingSyncGl.deleteSync(pendingSync);
+      } catch {
+        // ignore if context was already lost/disposed
+      }
+    }
+    pendingSync = null;
+    pendingSyncGl = null;
+  };
 
   const onVisibilityChange = () => {
     if (cancelled || !pendingTick) return;
@@ -168,6 +182,7 @@ export function createThreeFramePacer(
     cancelled = true;
     pendingTick = null;
     detachVisListener();
+    clearPendingSync();
     if (rafId) {
       cancelAnimationFrame(rafId);
       rafId = 0;
@@ -179,22 +194,38 @@ export function createThreeFramePacer(
   };
 
   const afterDraw = (cb: () => void) => {
+    if (cancelled) return;
     try {
       const gl = renderer.getContext() as WebGL2RenderingContext;
       if (gl && typeof gl.fenceSync === 'function') {
+        clearPendingSync();
         const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (sync) {
+          pendingSync = sync;
+          pendingSyncGl = gl;
+        }
         gl.flush();
         const poll = () => {
           if (cancelled) {
-            if (sync) gl.deleteSync(sync);
+            clearPendingSync();
             return;
           }
           const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
           if (state === gl.UNSIGNALED) {
             timeoutId = window.setTimeout(poll, 5);
           } else {
-            if (sync) gl.deleteSync(sync);
-            timeoutId = window.setTimeout(cb, 80);
+            if (pendingSync === sync) {
+              clearPendingSync();
+            } else if (sync) {
+              try {
+                gl.deleteSync(sync);
+              } catch {
+                // ignore
+              }
+            }
+            if (!cancelled) {
+              timeoutId = window.setTimeout(cb, 80);
+            }
           }
         };
         timeoutId = window.setTimeout(poll, 5);
@@ -203,11 +234,13 @@ export function createThreeFramePacer(
     } catch {
       // Fallback if WebGL1 context
     }
-    timeoutId = window.setTimeout(cb, 80);
+    if (!cancelled) {
+      timeoutId = window.setTimeout(cb, 80);
+    }
   };
 
   const schedule = (tick: () => void) => {
-    cancelled = false;
+    if (cancelled) return;
     if (typeof document !== 'undefined' && document.hidden) {
       pendingTick = tick;
       attachVisListener();
@@ -525,6 +558,31 @@ export function spawnRigged3dActor(
   let loadedModel: THREE.Group | null = null;
   const pendingAttachments: Array<{ patterns: string[]; obj: THREE.Object3D }> = [];
   const boneFollowers: Array<{ bone: THREE.Object3D; obj: THREE.Object3D }> = [];
+  const ownedClonedMaterials = new Set<THREE.Material>();
+
+  const disposeProxyGroup = () => {
+    if (!proxyGroup) return;
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    proxyGroup.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach((mat) => {
+          if (mat) materials.add(mat);
+        });
+      } else if (mesh.material) {
+        materials.add(mesh.material);
+      }
+    });
+    if (proxyGroup.parent) {
+      proxyGroup.parent.remove(proxyGroup);
+    }
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((mat) => mat.dispose());
+    proxyGroup = null;
+  };
 
   const resolveClip = (wanted: string[]): THREE.AnimationClip | undefined => {
     for (const n of wanted) {
@@ -599,27 +657,34 @@ export function spawnRigged3dActor(
     const pri = new THREE.Color(primaryHex);
     const sec = new THREE.Color(secondaryHex || primaryHex);
     let idx = 0;
+    const cloneAndTint = (mat: THREE.Material): THREE.Material => {
+      if (mat && 'color' in mat && mat.color instanceof THREE.Color) {
+        const clone = mat.clone();
+        (clone as THREE.MeshStandardMaterial).color.lerp(idx % 2 === 0 ? pri : sec, 0.55);
+        idx += 1;
+        if (ownedClonedMaterials.has(mat)) {
+          ownedClonedMaterials.delete(mat);
+          mat.dispose();
+        }
+        ownedClonedMaterials.add(clone);
+        return clone;
+      }
+      return mat;
+    };
     loadedModel.traverse((node) => {
       const m = node as THREE.Mesh;
-      if (!m.isMesh) return;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      mats.forEach((mat) => {
-        if (mat && 'color' in mat && mat.color instanceof THREE.Color) {
-          const clone = mat.clone();
-          (clone as THREE.MeshStandardMaterial).color.lerp(idx % 2 === 0 ? pri : sec, 0.55);
-          m.material = clone;
-          idx += 1;
-        }
-      });
+      if (!m.isMesh || !m.material) return;
+      if (Array.isArray(m.material)) {
+        m.material = m.material.map((mat) => cloneAndTint(mat));
+      } else {
+        m.material = cloneAndTint(m.material);
+      }
     });
   };
 
   void loadCachedGltf(glbRelPath).then((gltf) => {
     if (!gltf?.scene || disposed) return;
-    if (proxyGroup && proxyGroup.parent === container) {
-      container.remove(proxyGroup);
-      proxyGroup = null;
-    }
+    disposeProxyGroup();
     const cloned = cloneSkinned(gltf.scene) as THREE.Group;
     const measured = computeAccurateSkinnedSize(cloned);
     const saneHeight = measured.height >= 0.65 && measured.height <= 260 ? measured.height : desiredH;
@@ -693,6 +758,9 @@ export function spawnRigged3dActor(
     dispose: () => {
       disposed = true;
       boneFollowers.length = 0;
+      disposeProxyGroup();
+      ownedClonedMaterials.forEach((mat) => mat.dispose());
+      ownedClonedMaterials.clear();
       if (mixer) {
         mixer.stopAllAction();
         mixer = null;

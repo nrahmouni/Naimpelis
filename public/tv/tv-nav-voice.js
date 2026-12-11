@@ -44,7 +44,7 @@ function getVisibleFocusables() {
   var out = [];
   for (var i = 0; i < all.length; i++) {
     var el = all[i];
-    if (el.disabled) continue;
+    if (el.disabled || el.offsetParent === null) continue;
     var rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
     out.push({ el: el, rect: rect });
@@ -55,26 +55,34 @@ function getVisibleFocusables() {
   return out;
 }
 
-function ensureFocusVisibleInContainer(el) {
+function ensureFocusVisibleInContainer(el, chosenRect) {
   if (!el) return;
   try {
-    var eRect = el.getBoundingClientRect();
+    // Batch all geometry reads before any scroll writes to prevent layout thrashing
+    var eRect = chosenRect || el.getBoundingClientRect();
+    var railParent = null;
+    var pRect = null;
     var parent = el.parentNode;
-    var didScroll = false;
     while (parent && parent !== document.body) {
       var cls = typeof parent.className === 'string' ? parent.className : '';
       if (cls && cls.indexOf('tv-rail') !== -1) {
-        var pRect = parent.getBoundingClientRect();
-        if (eRect.right > pRect.right - 28 || eRect.left < pRect.left + 28) {
-          parent.scrollLeft += (eRect.left + eRect.width / 2) - (pRect.left + pRect.width / 2);
-          didScroll = true;
-        }
+        railParent = parent;
+        pRect = parent.getBoundingClientRect();
         break;
       }
       parent = parent.parentNode;
     }
-    if (hubScrollBody && hubDynamicContent && hubDynamicContent.contains(el)) {
-      var sRect = hubScrollBody.getBoundingClientRect();
+    var inHubDynamic = Boolean(hubScrollBody && hubDynamicContent && hubDynamicContent.contains(el));
+    var sRect = inHubDynamic ? hubScrollBody.getBoundingClientRect() : null;
+
+    var didScroll = false;
+    if (railParent && pRect) {
+      if (eRect.right > pRect.right - 28 || eRect.left < pRect.left + 28) {
+        railParent.scrollLeft += (eRect.left + eRect.width / 2) - (pRect.left + pRect.width / 2);
+        didScroll = true;
+      }
+    }
+    if (inHubDynamic && sRect) {
       if (eRect.bottom > sRect.bottom - 28) {
         hubScrollBody.scrollTop += (eRect.bottom - sRect.bottom) + 44;
         didScroll = true;
@@ -103,7 +111,7 @@ function moveFocusDirection(dir) {
   }
   if (!activeRect) {
     list[0].el.focus();
-    ensureFocusVisibleInContainer(list[0].el);
+    ensureFocusVisibleInContainer(list[0].el, list[0].rect);
     return;
   }
 
@@ -150,34 +158,20 @@ function moveFocusDirection(dir) {
     if (isHorizontal && Math.abs(dy) < Math.max(activeRect.height, r.height) * 0.75) {
       if (score < bestSameBandScore) {
         bestSameBandScore = score;
-        bestSameBand = cand.el;
+        bestSameBand = cand;
       }
     }
     if (score < bestAnyScore) {
       bestAnyScore = score;
-      bestAny = cand.el;
+      bestAny = cand;
     }
   }
 
   var chosen = bestSameBand || bestAny;
   if (chosen) {
-    chosen.focus();
-    ensureFocusVisibleInContainer(chosen);
+    chosen.el.focus();
+    ensureFocusVisibleInContainer(chosen.el, chosen.rect);
   }
-}
-
-// Expand/Collapse left sidebar rail cleanly on D-pad focus
-if (tvSideRail && tvSideRail.addEventListener) {
-  tvSideRail.addEventListener('focusin', function () {
-    tvSideRail.className = 'tv-side-rail expanded';
-  });
-  tvSideRail.addEventListener('focusout', function (ev) {
-    setTimeout(function () {
-      if (!tvSideRail.contains(document.activeElement)) {
-        tvSideRail.className = 'tv-side-rail';
-      }
-    }, 30);
-  });
 }
 
 // ===================================================================
@@ -575,8 +569,13 @@ document.getElementById('direct-room-form').onsubmit = function (e) {
 
 document.addEventListener('fullscreenchange', syncFullscreenButtons);
 document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+var lastTvMouseMoveAt = 0;
 document.addEventListener('mousemove', function () {
-  if (activeScreen === 'player' && !isMiniGuideOpen) revealHud();
+  if (activeScreen !== 'player' || isMiniGuideOpen) return;
+  var nowMs = Date.now();
+  if (nowMs - lastTvMouseMoveAt < 250) return;
+  lastTvMouseMoveAt = nowMs;
+  revealHud();
 });
 document.addEventListener('click', function () {
   if (activeScreen === 'player' && !isMiniGuideOpen) revealHud();

@@ -229,12 +229,24 @@ app.use('/api', (req, res, next) => {
   if (rawOrigin) {
     try {
       const originHost = new URL(rawOrigin).host.toLowerCase();
-      const forwardedHost = String(req.headers['x-forwarded-host'] || '')
-        .split(',')[0]
+      const configuredBaseHost = ENV.publicBaseUrl
+        ? new URL(ENV.publicBaseUrl).host.toLowerCase()
+        : '';
+      const configuredDomainHost = String(ENV.publicDomain || '')
         .trim()
-        .toLowerCase();
-      const requestHost = forwardedHost || String(req.get('host') || '').trim().toLowerCase();
-      const configuredHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : '';
+        .toLowerCase()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '');
+      const hasConfiguredPublicHost = Boolean(configuredBaseHost || configuredDomainHost);
+      const reqHostHeader = String(req.get('host') || '').trim().toLowerCase();
+      const forwardedHost =
+        ENV.isProd && hasConfiguredPublicHost
+          ? ''
+          : String(req.headers['x-forwarded-host'] || '')
+              .split(',')[0]
+              .trim()
+              .toLowerCase();
+      const requestHost = forwardedHost || reqHostHeader;
       const isLocalOrigin =
         originHost.startsWith('localhost:') ||
         originHost === 'localhost' ||
@@ -242,7 +254,8 @@ app.use('/api', (req, res, next) => {
         originHost === '127.0.0.1';
       isTrustedOrigin = Boolean(
         (requestHost && originHost === requestHost) ||
-        (configuredHost && originHost === configuredHost) ||
+        (configuredBaseHost && originHost === configuredBaseHost) ||
+        (configuredDomainHost && originHost === configuredDomainHost) ||
         (!ENV.isProd && isLocalOrigin)
       );
     } catch {

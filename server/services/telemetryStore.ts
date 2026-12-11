@@ -49,10 +49,76 @@ export interface StoredAuditEvent {
 }
 
 const AUDIT_DISK_REL_PATH = 'admin-audit.json';
+const QOE_BATCH_MAX_QUEUE = 200;
+const QOE_BATCH_FLUSH_SIZE = 25;
+const QOE_BATCH_FLUSH_INTERVAL_MS = 2_000;
+const QOE_SHUTDOWN_FLUSH_TIMEOUT_MS = 1_500;
+
+interface QueuedQoeInsertRow {
+  sampleId: string;
+  platform: string;
+  vertical: string;
+  startupMs: number;
+  rebufferCount: number;
+  rebufferMs: number;
+  resolution: string | null;
+  stallFailoverUsed: boolean;
+  failed: boolean;
+  sourceUrl: string | null;
+}
 
 let drizzleDb: ReturnType<typeof drizzle> | null = null;
 let drizzlePoolRef: ReturnType<typeof getPostgresPool> = null;
 const memoryAuditLog: StoredAuditEvent[] = [];
+const qoeWriteQueue: QueuedQoeInsertRow[] = [];
+let qoeFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let qoeFlushInFlight: Promise<boolean> | null = null;
+
+async function flushQoeWriteQueue(): Promise<boolean> {
+  if (qoeFlushTimer) {
+    clearTimeout(qoeFlushTimer);
+    qoeFlushTimer = null;
+  }
+  if (qoeFlushInFlight) return qoeFlushInFlight;
+  if (qoeWriteQueue.length === 0) return true;
+
+  const runFlush = async (): Promise<boolean> => {
+    let allOk = true;
+    while (qoeWriteQueue.length > 0) {
+      if (!isPostgresReady()) {
+        qoeWriteQueue.length = 0;
+        return false;
+      }
+      const batch = qoeWriteQueue.splice(0, QOE_BATCH_FLUSH_SIZE);
+      if (batch.length === 0) break;
+      try {
+        const inserted = await runDrizzleWithTableRepair('qoe_insert', async (db) => {
+          await db.insert(qoeMetrics).values(batch);
+          return true;
+        });
+        if (!inserted) allOk = false;
+      } catch (err) {
+        allOk = false;
+        logger.warn({ err, batchSize: batch.length }, 'qoe_postgres_insert_fallback');
+      }
+    }
+    return allOk;
+  };
+
+  qoeFlushInFlight = runFlush().finally(() => {
+    qoeFlushInFlight = null;
+  });
+  return qoeFlushInFlight;
+}
+
+function scheduleQoeFlush(): void {
+  if (qoeFlushTimer) return;
+  qoeFlushTimer = setTimeout(() => {
+    qoeFlushTimer = null;
+    void flushQoeWriteQueue();
+  }, QOE_BATCH_FLUSH_INTERVAL_MS);
+  qoeFlushTimer.unref?.();
+}
 
 function bindDrizzleToSharedPool(): ReturnType<typeof drizzle> | null {
   const pool = getPostgresPool();
@@ -123,15 +189,35 @@ export async function initializeTelemetryStore(): Promise<void> {
   ]);
 
   if (pgConnected) {
-    await ensurePostgresSchemaTables().catch(() => false);
+    await ensureCoreSchemaForActivePool().catch(() => false);
     bindDrizzleToSharedPool();
     logger.info('postgres_drizzle_telemetry_store_connected');
   }
 }
 
 export async function closeTelemetryStore(): Promise<void> {
+  if (qoeFlushTimer) {
+    clearTimeout(qoeFlushTimer);
+    qoeFlushTimer = null;
+  }
+  if (qoeWriteQueue.length > 0 || qoeFlushInFlight) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        flushQoeWriteQueue().catch(() => false),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, QOE_SHUTDOWN_FLUSH_TIMEOUT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  qoeWriteQueue.length = 0;
   drizzleDb = null;
-  await Promise.all([closePostgres(), closeRedis()]);
+  drizzlePoolRef = null;
+  await Promise.allSettled([closePostgres(), closeRedis()]);
 }
 
 export function getTelemetryStorageStatus(): {
@@ -176,25 +262,28 @@ export async function persistQoeSample(
   sample: QoeSample & { vertical?: string }
 ): Promise<void> {
   if (isPostgresReady()) {
-    try {
-      const inserted = await runDrizzleWithTableRepair('qoe_insert', async (db) => {
-        await db.insert(qoeMetrics).values({
-          sampleId: sample.id,
-          platform: sample.platform,
-          vertical: sample.vertical || 'tv',
-          startupMs: sample.startupMs,
-          rebufferCount: sample.rebufferCount,
-          rebufferMs: sample.rebufferMs,
-          resolution: sample.resolution || null,
-          stallFailoverUsed: Boolean(sample.stallFailoverUsed),
-          failed: Boolean(sample.failed),
-          sourceUrl: sample.sourceUrl || null,
-        });
-        return true;
-      });
-      if (inserted) return;
-    } catch (err) {
-      logger.warn({ err }, 'qoe_postgres_insert_fallback');
+    while (qoeWriteQueue.length >= QOE_BATCH_MAX_QUEUE) {
+      qoeWriteQueue.shift();
+    }
+    qoeWriteQueue.push({
+      sampleId: sample.id,
+      platform: sample.platform,
+      vertical: sample.vertical || 'tv',
+      startupMs: sample.startupMs,
+      rebufferCount: sample.rebufferCount,
+      rebufferMs: sample.rebufferMs,
+      resolution: sample.resolution || null,
+      stallFailoverUsed: Boolean(sample.stallFailoverUsed),
+      failed: Boolean(sample.failed),
+      sourceUrl: sample.sourceUrl || null,
+    });
+
+    if (process.env.VITEST || qoeWriteQueue.length >= QOE_BATCH_FLUSH_SIZE) {
+      const ok = await flushQoeWriteQueue();
+      if (ok) return;
+    } else {
+      scheduleQoeFlush();
+      return;
     }
   }
 
@@ -243,6 +332,7 @@ export async function persistAdminAuditEvent(
 }
 
 export async function loadRecentAdminAuditEvents(limit = 60): Promise<StoredAuditEvent[]> {
+  const safeLimit = Math.max(1, Math.min(200, Number.isFinite(limit) ? Math.round(limit) : 60));
   if (isPostgresReady()) {
     try {
       const rows = await runDrizzleWithTableRepair('admin_audit_load', (db) =>
@@ -250,7 +340,7 @@ export async function loadRecentAdminAuditEvents(limit = 60): Promise<StoredAudi
           .select()
           .from(adminAuditEvents)
           .orderBy(desc(adminAuditEvents.createdAt))
-          .limit(limit)
+          .limit(safeLimit)
       );
       if (rows) {
         return rows.map((r) => ({
@@ -275,7 +365,7 @@ export async function loadRecentAdminAuditEvents(limit = 60): Promise<StoredAudi
     }
   }
 
-  return memoryAuditLog.slice(0, limit);
+  return memoryAuditLog.slice(0, safeLimit);
 }
 
 export async function pruneOldTelemetryRecords(
@@ -299,13 +389,11 @@ export async function pruneOldTelemetryRecords(
   if (isPostgresReady()) {
     const cutoffDate = new Date(cutoffMs);
     try {
-      await runDrizzleWithTableRepair('telemetry_ttl_prune', (db) =>
-        Promise.all([
-          db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
-          db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
-          prunePostgresTelemetryRows(safeDays),
-        ])
-      );
+      await runDrizzleWithTableRepair('telemetry_ttl_prune', async (db) => {
+        await db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate));
+        await db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate));
+        await prunePostgresTelemetryRows(safeDays);
+      });
     } catch (err) {
       logger.warn({ err }, 'telemetry_ttl_prune_error');
     }

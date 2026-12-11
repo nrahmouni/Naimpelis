@@ -89,8 +89,22 @@ else
 end
 `;
 
+const LUA_INCR_WINDOW = `
+local count = redis.call("INCR", KEYS[1])
+local pttl = redis.call("PTTL", KEYS[1])
+if count == 1 or pttl < 0 then
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+  pttl = tonumber(ARGV[1])
+end
+return {count, pttl}
+`;
+
+const REDIS_CLOSE_TIMEOUT_MS = 2_000;
+
 let sharedClient: Redis | null = null;
 let initInFlight: Promise<boolean> | null = null;
+let closeInFlight: Promise<void> | null = null;
+let pingInFlight: Promise<number | null> | null = null;
 let ready = false;
 let closing = false;
 let lastConnectedAt: number | null = null;
@@ -173,7 +187,9 @@ export function resolveRedisConfig(
     retryStrategy(times: number): number | null {
       if (closing || process.env.VITEST || process.env.NODE_ENV === 'test') return null;
       reconnectAttempts = times;
-      return Math.min(30_000, Math.round(1_500 * Math.pow(1.6, Math.min(times - 1, 7))));
+      const baseDelay = Math.min(30_000, Math.round(1_500 * Math.pow(1.6, Math.min(times - 1, 7))));
+      const jitterFactor = 0.8 + Math.random() * 0.4; // ±20% jitter
+      return Math.max(250, Math.round(baseDelay * jitterFactor));
     },
   });
 
@@ -370,29 +386,54 @@ export async function pingRedisAndRefreshInfo(force = false): Promise<number | n
   if (!force && now - lastInfoRefreshAt < INFO_REFRESH_MIN_MS && lastLatencyMs !== null) {
     return lastLatencyMs;
   }
-  lastInfoRefreshAt = now;
-  const t0 = Date.now();
-  totalCommands += 1;
-  try {
-    await client.ping();
-    lastLatencyMs = Date.now() - t0;
-    lastError = null;
-    const infoRaw = await client.info('memory').catch(() => '');
-    const memMatch = infoRaw.match(/used_memory:(\d+)/);
-    if (memMatch) {
-      usedMemoryMb = Number((Number(memMatch[1]) / (1024 * 1024)).toFixed(2));
+  if (pingInFlight) return pingInFlight;
+
+  pingInFlight = (async (): Promise<number | null> => {
+    lastInfoRefreshAt = Date.now();
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const pipe = client.pipeline();
+      pipe.ping();
+      pipe.info('memory');
+      pipe.info('clients');
+      const results = await pipe.exec();
+      if (!results || results.length < 1) {
+        throw new Error('Redis health pipeline returned empty');
+      }
+      const [pingErr] = results[0] || [];
+      if (pingErr) {
+        throw pingErr;
+      }
+      lastLatencyMs = Date.now() - t0;
+      lastError = null;
+
+      const [memErr, memRes] = results[1] || [];
+      if (!memErr && typeof memRes === 'string') {
+        const memMatch = memRes.match(/used_memory:(\d+)/);
+        if (memMatch) {
+          usedMemoryMb = Number((Number(memMatch[1]) / (1024 * 1024)).toFixed(2));
+        }
+      }
+
+      const [clientsErr, clientsRes] = results[2] || [];
+      if (!clientsErr && typeof clientsRes === 'string') {
+        const clientsMatch = clientsRes.match(/connected_clients:(\d+)/);
+        if (clientsMatch) {
+          connectedClients = Number.parseInt(clientsMatch[1], 10);
+        }
+      }
+      return lastLatencyMs;
+    } catch (err) {
+      failedCommands += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      pingInFlight = null;
     }
-    const clientsRaw = await client.info('clients').catch(() => '');
-    const clientsMatch = clientsRaw.match(/connected_clients:(\d+)/);
-    if (clientsMatch) {
-      connectedClients = Number.parseInt(clientsMatch[1], 10);
-    }
-    return lastLatencyMs;
-  } catch (err) {
-    failedCommands += 1;
-    lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
-    return null;
-  }
+  })();
+
+  return pingInFlight;
 }
 
 export async function initializeRedis(): Promise<boolean> {
@@ -425,6 +466,14 @@ export async function initializeRedis(): Promise<boolean> {
     const client = new Redis(cfg.connectionOptions!);
 
     client.on('ready', () => {
+      if (closing) {
+        try {
+          client.disconnect(false);
+        } catch {
+          // ignore
+        }
+        return;
+      }
       ready = true;
       lastError = null;
       reconnectAttempts = 0;
@@ -473,7 +522,27 @@ export async function initializeRedis(): Promise<boolean> {
 
     try {
       await client.connect();
+      if (closing) {
+        if (sharedClient === client) sharedClient = null;
+        ready = false;
+        try {
+          client.disconnect(false);
+        } catch {
+          // ignore
+        }
+        return false;
+      }
       const pingMs = await pingRedisAndRefreshInfo(true);
+      if (closing) {
+        if (sharedClient === client) sharedClient = null;
+        ready = false;
+        try {
+          client.disconnect(false);
+        } catch {
+          // ignore
+        }
+        return false;
+      }
       ready = client.status === 'ready';
       if (ready) {
         lastConnectedAt = Date.now();
@@ -514,18 +583,25 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
   if (client) {
     const t0 = Date.now();
     totalCommands += 1;
+    let raw: string | null = null;
+    let redisOk = false;
     try {
-      const raw = await client.get(fullKey);
+      raw = await client.get(fullKey);
       lastLatencyMs = Date.now() - t0;
       lastError = null;
-      if (raw !== null) {
-        return JSON.parse(raw) as T;
-      }
-      return null;
+      redisOk = true;
     } catch (err) {
       failedCommands += 1;
       fallbackHits += 1;
       lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+    if (redisOk) {
+      if (raw === null) return null;
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return null;
+      }
     }
   } else {
     fallbackHits += 1;
@@ -537,6 +613,9 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
     memoryCache.delete(fullKey);
     return null;
   }
+  // Refresh LRU recency order
+  memoryCache.delete(fullKey);
+  memoryCache.set(fullKey, entry);
   try {
     return JSON.parse(entry.raw) as T;
   } catch {
@@ -580,6 +659,8 @@ export async function redisSetJson(
     fallbackHits += 1;
   }
 
+  // Refresh LRU recency order
+  memoryCache.delete(fullKey);
   memoryCache.set(fullKey, {
     raw,
     expiresAt: Date.now() + safeTtlSec * 1000,
@@ -629,7 +710,15 @@ export async function redisRpushTrim(
       pipe.rpush(fullKey, serialized);
       pipe.ltrim(fullKey, -safeMax, -1);
       pipe.expire(fullKey, safeTtlSec);
-      await pipe.exec();
+      const results = await pipe.exec();
+      if (!results) {
+        throw new Error('Redis pipeline returned null');
+      }
+      for (const [cmdErr] of results) {
+        if (cmdErr) {
+          throw cmdErr;
+        }
+      }
       lastLatencyMs = Date.now() - t0;
       lastError = null;
       return true;
@@ -728,6 +817,9 @@ export async function redisAcquireLock(
   }
 
   const now = Date.now();
+  for (const [k, v] of memoryLocks.entries()) {
+    if (v.expiresAt <= now) memoryLocks.delete(k);
+  }
   const existing = memoryLocks.get(fullKey);
   if (existing && existing.expiresAt > now) {
     return { key: fullKey, token, acquired: false, backend: 'memory' };
@@ -790,17 +882,22 @@ export async function redisIncrWindow(
   const safeWindowMs = Math.max(1_000, Math.round(windowMs));
   const client = getRedisClient();
   if (client) {
+    const t0 = Date.now();
     totalCommands += 1;
     try {
-      const count = await client.incr(fullKey);
-      if (count === 1) {
-        await client.pexpire(fullKey, safeWindowMs);
-      }
-      const pttl = await client.pttl(fullKey);
+      const raw = (await client.eval(
+        LUA_INCR_WINDOW,
+        1,
+        fullKey,
+        String(safeWindowMs)
+      )) as [number | string, number | string];
+      const count = Number(raw?.[0]) || 1;
+      const pttl = Number(raw?.[1]);
+      lastLatencyMs = Date.now() - t0;
       lastError = null;
       return {
         count,
-        ttlMs: pttl > 0 ? pttl : safeWindowMs,
+        ttlMs: Number.isFinite(pttl) && pttl > 0 ? pttl : safeWindowMs,
         backend: 'redis',
       };
     } catch (err) {
@@ -824,6 +921,10 @@ export async function redisIncrWindow(
 }
 
 export function getRedisHealthSnapshot(): RedisHealthSnapshot {
+  const now = Date.now();
+  for (const [k, v] of memoryLocks.entries()) {
+    if (v.expiresAt <= now) memoryLocks.delete(k);
+  }
   const cfg = resolvedMeta || resolveRedisConfig();
   const isReadyNow = isRedisReady();
   return {
@@ -851,26 +952,65 @@ export function getRedisHealthSnapshot(): RedisHealthSnapshot {
 
 export async function closeRedis(): Promise<void> {
   closing = true;
-  const client = sharedClient;
-  sharedClient = null;
-  ready = false;
-  if (client) {
-    try {
-      await client.quit();
-    } catch {
+  if (closeInFlight) return closeInFlight;
+
+  const runClose = async (): Promise<void> => {
+    const client = sharedClient;
+    sharedClient = null;
+    ready = false;
+    if (!client) return;
+
+    if (client.status === 'ready') {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let timedOut = false;
+      try {
+        await Promise.race([
+          client.quit().catch(() => {
+            try {
+              client.disconnect(false);
+            } catch {
+              // ignore
+            }
+          }),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, REDIS_CLOSE_TIMEOUT_MS);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (timedOut) {
+        try {
+          client.disconnect(false);
+        } catch {
+          // ignore
+        }
+      }
+    } else {
       try {
         client.disconnect(false);
       } catch {
         // ignore
       }
     }
-  }
+  };
+
+  closeInFlight = runClose().finally(() => {
+    closeInFlight = null;
+  });
+  return closeInFlight;
 }
 
 export async function resetRedisForTest(): Promise<void> {
   await closeRedis();
   closing = false;
   initInFlight = null;
+  closeInFlight = null;
+  pingInFlight = null;
   lastConnectedAt = null;
   lastError = null;
   reconnectAttempts = 0;

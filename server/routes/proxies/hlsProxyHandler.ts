@@ -84,6 +84,31 @@ export function clearHlsProxyFailureCooldownForTest(): void {
   hlsUrlFailureCooldown.clear();
 }
 
+async function curlPlainGetTextAbortable(
+  targetUrl: string,
+  maxTimeSec: number,
+  signal?: AbortSignal
+): Promise<string> {
+  if (signal?.aborted) return '';
+  if (!signal) {
+    return curlPlainGetText(targetUrl, maxTimeSec).catch(() => '');
+  }
+  return await new Promise<string>((resolve) => {
+    let settled = false;
+    const done = (val: string) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      resolve(val);
+    };
+    const onAbort = () => done('');
+    signal.addEventListener('abort', onAbort, { once: true });
+    curlPlainGetText(targetUrl, maxTimeSec)
+      .then((txt) => done(signal.aborted ? '' : txt))
+      .catch(() => done(''));
+  });
+}
+
 async function fetchUpstreamHlsManifestWithFallback(
   targetUrl: string,
   headers: Record<string, string>,
@@ -142,7 +167,17 @@ async function fetchUpstreamHlsManifestWithFallback(
         };
       }
       if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
-        const plainTxt = await curlPlainGetText(targetUrl, 4).catch(() => '');
+        const plainTxt = await curlPlainGetTextAbortable(targetUrl, 4, requestSignal);
+        if (requestSignal?.aborted) {
+          return {
+            ok: false,
+            status: 499,
+            reason: 'Client closed request',
+            diagnosticReason: 'aborted',
+            usedCurl: true,
+            elapsedMs: Date.now() - startedAt,
+          };
+        }
         if (plainTxt && plainTxt.includes('#EXTM3U')) {
           fallback = { text: plainTxt, effectiveUrl: targetUrl };
         } else {
@@ -175,6 +210,7 @@ async function fetchUpstreamHlsManifestWithFallback(
     } else {
       const hdrCtrl = new AbortController();
       const hdrTimer = setTimeout(() => hdrCtrl.abort(), 7500);
+      hdrTimer.unref?.();
       const onExternalAbort = () => hdrCtrl.abort();
       requestSignal?.addEventListener('abort', onExternalAbort, { once: true });
       let shouldTryCurlFallback = false;
@@ -298,7 +334,17 @@ async function fetchUpstreamHlsManifestWithFallback(
           !fallback.text.includes('#EXTM3U') ||
           /nosignal/i.test(fallback.text)
         ) {
-          const plainTxt = await curlPlainGetText(targetUrl, 4).catch(() => '');
+          const plainTxt = await curlPlainGetTextAbortable(targetUrl, 4, requestSignal);
+          if (requestSignal?.aborted) {
+            return {
+              ok: false,
+              status: 499,
+              reason: 'Client closed request',
+              diagnosticReason: 'aborted',
+              usedCurl: true,
+              elapsedMs: Date.now() - startedAt,
+            };
+          }
           if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
             fallback = { text: plainTxt, effectiveUrl: targetUrl };
           } else {
@@ -754,11 +800,20 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
           bytes: Buffer.byteLength(finalManifest),
         });
         if (!forceAac && discoveredTsUrls.length > 0 && !requestAbortCtrl.signal.aborted) {
-          const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
-          if (latestSeg) {
-            prefetchSegmentToWarmCache(latestSeg, effectiveReferer, {
-              signal: requestAbortCtrl.signal,
-            }).catch(() => {});
+          const targetIdx =
+            discoveredTsUrls.length >= 3
+              ? Math.max(0, discoveredTsUrls.length - 3)
+              : discoveredTsUrls.length - 1;
+          const prefetchSeg = discoveredTsUrls[targetIdx];
+          if (prefetchSeg) {
+            const prefetchAc = new AbortController();
+            const prefetchTimer = setTimeout(() => prefetchAc.abort(), 3_500);
+            prefetchTimer.unref?.();
+            prefetchSegmentToWarmCache(prefetchSeg, effectiveReferer, {
+              signal: prefetchAc.signal,
+            })
+              .catch(() => {})
+              .finally(() => clearTimeout(prefetchTimer));
           }
         }
       }

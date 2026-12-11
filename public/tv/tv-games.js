@@ -1,8 +1,4 @@
-var TV_GAME_OPEN_TOKEN += 1;
-if (TV_GAME_CTX_AUDIO && TV_GAME_CTX_AUDIO.state === 'running' && TV_GAME_CTX_AUDIO.suspend) {
-try { TV_GAME_CTX_AUDIO.suspend(); } catch (e) {}
-}
-TV_GAME_ACTIVE = '';
+var TV_GAME_ACTIVE = '';
 var TV_GAME_RAF = null;
 var TV_GAME_CTX_AUDIO = null;
 var TV_PENALTY_BEST_KEY = 'naim_tv_penalty_best_v1';

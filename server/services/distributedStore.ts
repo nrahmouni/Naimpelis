@@ -85,8 +85,45 @@ const EPHEMERAL_REDIS_ONLY_PREFIXES = [
   'sports:',
 ] as const;
 
+interface PendingPgKvUpsert {
+  value: unknown;
+  ttlSeconds: number;
+}
+
 const MAX_PG_KV_BYTES = 160_000;
-const inFlightPgKvUpserts = new Map<string, Promise<boolean>>();
+const inFlightPgKvUpserts = new Map<string, Promise<void>>();
+const pendingPgKvUpserts = new Map<string, PendingPgKvUpsert>();
+
+function schedulePgKvUpsert(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+  const existing = inFlightPgKvUpserts.get(key);
+  if (existing) {
+    pendingPgKvUpserts.set(key, { value, ttlSeconds });
+    return existing;
+  }
+
+  const drainLoop = (async () => {
+    let currentValue = value;
+    let currentTtl = ttlSeconds;
+    for (;;) {
+      await upsertAppKvInPostgres(key, currentValue, currentTtl).catch(() => false);
+      const next = pendingPgKvUpserts.get(key);
+      if (!next) break;
+      pendingPgKvUpserts.delete(key);
+      currentValue = next.value;
+      currentTtl = next.ttlSeconds;
+    }
+  })().finally(() => {
+    inFlightPgKvUpserts.delete(key);
+    const latePending = pendingPgKvUpserts.get(key);
+    if (latePending) {
+      pendingPgKvUpserts.delete(key);
+      void schedulePgKvUpsert(key, latePending.value, latePending.ttlSeconds);
+    }
+  });
+
+  inFlightPgKvUpserts.set(key, drainLoop);
+  return drainLoop;
+}
 
 function isEphemeralCacheKey(key: string): boolean {
   return EPHEMERAL_REDIS_ONLY_PREFIXES.some((prefix) => key.startsWith(prefix));
@@ -108,21 +145,14 @@ export async function saveDistributedKey(
   const redisReady = isRedisReady();
   await redisSetJson(`kv:${key}`, value, ttlSeconds).catch(() => {});
 
+  const isEphemeral = isEphemeralCacheKey(key);
   const shouldPersistInPostgres =
     isPostgresReady() &&
-    !(redisReady && isEphemeralCacheKey(key)) &&
+    !(redisReady && isEphemeral) &&
     estimateSerializedBytes(value) <= MAX_PG_KV_BYTES;
 
   if (shouldPersistInPostgres) {
-    if (!inFlightPgKvUpserts.has(key)) {
-      const writePromise = upsertAppKvInPostgres(key, value, ttlSeconds)
-        .catch(() => false)
-        .finally(() => {
-          inFlightPgKvUpserts.delete(key);
-        });
-      inFlightPgKvUpserts.set(key, writePromise);
-      await writePromise;
-    }
+    await schedulePgKvUpsert(key, value, ttlSeconds);
   }
 
   if (isUpstashRestEnabled()) {
@@ -130,6 +160,7 @@ export async function saveDistributedKey(
   }
 
   if (process.env.VITEST) return;
+  if (redisReady && isEphemeral) return;
   const expiresAt =
     Number.isFinite(ttlSeconds) && ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : null;
   const envelope: LocalKvEnvelope<unknown> = { value, expiresAt };

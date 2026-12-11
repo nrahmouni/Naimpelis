@@ -143,13 +143,15 @@ export function useWorldNavigation({
       preloadedWorldsCache.delete(world);
     };
     if (world === 'futbol') {
+      void import('../components/MediaCatalogHub').catch(noop);
       void import('../components/catalog/FootballWorldView').catch(noop);
-      void import('../components/FootballMatchboard').catch(noop);
     } else if (world === 'tv') {
+      void import('../components/MediaCatalogHub').catch(noop);
       void import('../components/catalog/LiveTvWorldView').catch(noop);
     } else if (world === 'juegos') {
       void import('../components/GamesHubSection').catch(noop);
     } else if (world === 'cine') {
+      void import('../components/MediaCatalogHub').catch(noop);
       void import('../components/ExpandedDiscoverySection').catch(noop);
     } else if (world === 'belix') {
       void import('../components/belix/BelixWorldView').catch(noop);

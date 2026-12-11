@@ -212,9 +212,11 @@ export async function prefetchSegmentToWarmCache(
 
       const prefetchCtrl = new AbortController();
       const timeoutTimer = setTimeout(() => prefetchCtrl.abort(), 3_500);
+      timeoutTimer.unref?.();
       const onParentAbort = () => prefetchCtrl.abort();
       options?.signal?.addEventListener('abort', onParentAbort, { once: true });
 
+      let exceededSizeCap = false;
       try {
         const res = await streamingFetch(targetUrl, {
           headers,
@@ -226,19 +228,48 @@ export async function prefetchSegmentToWarmCache(
         if (res && res.ok) {
           const cl = Number(res.headers.get('content-length') || 0);
           if (cl > MAX_PREFETCH_SEGMENT_BYTES) {
+            exceededSizeCap = true;
             void res.body?.cancel().catch(() => {});
             return;
           }
-          const buf = Buffer.from(await res.arrayBuffer());
+          if (!res.body) {
+            return;
+          }
+          const reader = res.body.getReader();
+          const chunks: Buffer[] = [];
+          let totalBytes = 0;
+          try {
+            while (true) {
+              if (options?.signal?.aborted || prefetchCtrl.signal.aborted) {
+                await reader.cancel().catch(() => {});
+                return;
+              }
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (!value || value.byteLength === 0) continue;
+              totalBytes += value.byteLength;
+              if (totalBytes > MAX_PREFETCH_SEGMENT_BYTES) {
+                exceededSizeCap = true;
+                await reader.cancel().catch(() => {});
+                return;
+              }
+              chunks.push(Buffer.from(value));
+            }
+          } catch {
+            await reader.cancel().catch(() => {});
+            chunks.length = 0;
+            totalBytes = 0;
+          }
           if (
             !options?.signal?.aborted &&
-            buf.byteLength > 0 &&
-            buf.byteLength <= MAX_PREFETCH_SEGMENT_BYTES
+            !prefetchCtrl.signal.aborted &&
+            totalBytes > 0 &&
+            totalBytes <= MAX_PREFETCH_SEGMENT_BYTES
           ) {
             storeWarmSegmentEntry(targetUrl, {
               status: res.status,
               contentType: res.headers.get('content-type') || 'video/mp2t',
-              buffer: buf,
+              buffer: Buffer.concat(chunks, totalBytes),
             });
             return;
           }
@@ -250,7 +281,7 @@ export async function prefetchSegmentToWarmCache(
         options?.signal?.removeEventListener('abort', onParentAbort);
       }
 
-      if (options?.signal?.aborted) return;
+      if (exceededSizeCap || options?.signal?.aborted || prefetchCtrl.signal.aborted) return;
 
       const curlRes = await curlGetBufferWithStatus(targetUrl, headers, 4).catch(() => ({
         buf: Buffer.alloc(0),

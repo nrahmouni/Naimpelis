@@ -949,8 +949,39 @@ async function assertSafeProxyUrl(rawUrl) {
   }
   return check.url;
 }
+function normalizeHeadersToRecord(headers) {
+  const out = {};
+  if (!headers) return out;
+  if (headers instanceof Headers) {
+    headers.forEach((v, k) => {
+      out[k] = v;
+    });
+  } else if (Array.isArray(headers)) {
+    for (const [k, v] of headers) {
+      out[k] = v;
+    }
+  } else {
+    Object.assign(out, headers);
+  }
+  return out;
+}
+function stripCrossOriginSensitiveHeaders(headers, prevUrl, nextUrl) {
+  if (prevUrl.origin === nextUrl.origin) return headers;
+  const out = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (lower === "authorization" || lower === "cookie" || lower === "origin" || lower === "host") {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
 async function safeFetchFollowingRedirects(initialUrl, init = {}, maxRedirects = 5) {
   let currentUrl = initialUrl;
+  let currentMethod = (init.method || "GET").toUpperCase();
+  let currentHeaders = init.headers ? normalizeHeadersToRecord(init.headers) : void 0;
+  let currentBody = init.body;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const check = await validateSafeOutboundUrl(currentUrl);
     if (!check.safe) {
@@ -960,6 +991,9 @@ async function safeFetchFollowingRedirects(initialUrl, init = {}, maxRedirects =
     }
     const res = await fetch(check.url.toString(), {
       ...init,
+      method: currentMethod,
+      ...currentHeaders ? { headers: currentHeaders } : {},
+      body: currentMethod === "GET" || currentMethod === "HEAD" ? void 0 : currentBody,
       redirect: "manual"
     });
     if (res.status >= 300 && res.status < 400) {
@@ -969,7 +1003,22 @@ async function safeFetchFollowingRedirects(initialUrl, init = {}, maxRedirects =
       if (!location) {
         return { response: res, finalUrl: check.url.toString() };
       }
-      currentUrl = new URL(location, check.url).toString();
+      let nextUrl;
+      try {
+        nextUrl = new URL(location, check.url);
+      } catch {
+        const err2 = new Error("Invalid redirect Location URL");
+        err2.statusCode = 502;
+        throw err2;
+      }
+      if (currentHeaders) {
+        currentHeaders = stripCrossOriginSensitiveHeaders(currentHeaders, check.url, nextUrl);
+      }
+      if (res.status === 303 && currentMethod !== "HEAD") {
+        currentMethod = "GET";
+        currentBody = void 0;
+      }
+      currentUrl = nextUrl.toString();
       continue;
     }
     return { response: res, finalUrl: check.url.toString() };
@@ -1227,7 +1276,8 @@ function resolvePostgresConfig(envSource = process.env) {
   const idleTimeoutMs = clampInt(envSource.PG_IDLE_TIMEOUT_MS, 3e4, 5e3, 12e4);
   const connectionTimeoutMs = clampInt(envSource.PG_CONNECT_TIMEOUT_MS, 8e3, 1500, 2e4);
   const statementTimeoutMs = clampInt(envSource.PG_STATEMENT_TIMEOUT_MS, 1e4, 2e3, 45e3);
-  const queryTimeoutMs = clampInt(envSource.PG_QUERY_TIMEOUT_MS, 12e3, 2e3, 45e3);
+  const rawQueryTimeout = clampInt(envSource.PG_QUERY_TIMEOUT_MS, 12e3, 2e3, 45e3);
+  const queryTimeoutMs = Math.max(rawQueryTimeout, statementTimeoutMs + 1e3);
   const { sslMode, ssl } = resolveSslOption(envSource.PGSSLMODE);
   const directUrl = String(envSource.DATABASE_URL || "").trim();
   if (directUrl) {
@@ -1259,10 +1309,12 @@ function resolvePostgresConfig(envSource = process.env) {
       poolConfig: {
         connectionString: directUrl,
         max: poolMax,
+        maxUses: 7500,
         idleTimeoutMillis: idleTimeoutMs,
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        idle_in_transaction_session_timeout: 15e3,
         keepAlive: true,
         keepAliveInitialDelayMillis: 1e4,
         ssl,
@@ -1299,10 +1351,12 @@ function resolvePostgresConfig(envSource = process.env) {
         user: pgUser,
         password: pgPass || void 0,
         max: poolMax,
+        maxUses: 7500,
         idleTimeoutMillis: idleTimeoutMs,
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        idle_in_transaction_session_timeout: 15e3,
         keepAlive: true,
         keepAliveInitialDelayMillis: 1e4,
         ssl,
@@ -1339,10 +1393,12 @@ function resolvePostgresConfig(envSource = process.env) {
         user: sqlUser,
         password: sqlPass || void 0,
         max: poolMax,
+        maxUses: 7500,
         idleTimeoutMillis: idleTimeoutMs,
         connectionTimeoutMillis: connectionTimeoutMs,
         statement_timeout: statementTimeoutMs,
         query_timeout: queryTimeoutMs,
+        idle_in_transaction_session_timeout: 15e3,
         keepAlive: true,
         keepAliveInitialDelayMillis: 1e4,
         ssl,
@@ -1400,27 +1456,39 @@ async function hasMissingCoreTable(pool) {
   return REQUIRED_CORE_TABLES.some((tableName) => !row[tableName]);
 }
 async function runMigrations(pool, forceVerifyTables = false) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
-      id TEXT PRIMARY KEY,
-      applied_at BIGINT NOT NULL
-    )
-  `);
-  const appliedRes = await pool.query("SELECT id FROM riffan_schema_migrations");
-  const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
-  const missingCore = forceVerifyTables || await hasMissingCoreTable(pool).catch(() => true);
-  for (const migration of POSTGRES_MIGRATIONS) {
-    if (appliedSet.has(migration.id) && !missingCore) continue;
-    await pool.query(migration.sql);
-    await pool.query(
-      "INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
-      [migration.id, Date.now()]
-    );
-    appliedSet.add(migration.id);
+  const client = await pool.connect();
+  let lockAcquired = false;
+  try {
+    await client.query("SELECT pg_advisory_lock(884210771)");
+    lockAcquired = true;
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at BIGINT NOT NULL
+      )
+    `);
+    const appliedRes = await client.query("SELECT id FROM riffan_schema_migrations");
+    const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
+    const missingCore = forceVerifyTables || await hasMissingCoreTable(pool).catch(() => true);
+    for (const migration of POSTGRES_MIGRATIONS) {
+      if (appliedSet.has(migration.id) && !missingCore) continue;
+      await client.query(migration.sql);
+      await client.query(
+        "INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [migration.id, Date.now()]
+      );
+      appliedSet.add(migration.id);
+    }
+    verifiedSchemaPools.add(pool);
+    lastMigrationAt = Date.now();
+    return appliedSet.size;
+  } finally {
+    if (lockAcquired) {
+      await client.query("SELECT pg_advisory_unlock(884210771)").catch(() => {
+      });
+    }
+    client.release();
   }
-  verifiedSchemaPools.add(pool);
-  lastMigrationAt = Date.now();
-  return appliedSet.size;
 }
 async function ensureCoreSchemaForActivePool() {
   const pool = getPostgresPool();
@@ -1500,15 +1568,18 @@ function isNonRetryablePostgresInitError(err, cfg) {
   return false;
 }
 function scheduleReconnect() {
-  if (closing || reconnectTimer || reconnectAttempts >= MAX_RECONNECT_ATTEMPTS || process.env.VITEST || process.env.NODE_ENV === "test") {
+  if (closing || reconnectTimer || process.env.VITEST || process.env.NODE_ENV === "test") {
     return;
   }
   reconnectAttempts += 1;
-  const delayMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, reconnectAttempts - 1));
+  const exp = Math.min(reconnectAttempts - 1, 6);
+  const baseDelayMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, exp));
+  const jitterFactor = 0.8 + Math.random() * 0.4;
+  const delayMs = Math.max(1e3, Math.round(baseDelayMs * jitterFactor));
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     void initializePostgres();
-  }, Math.round(delayMs));
+  }, delayMs);
   reconnectTimer.unref?.();
 }
 async function initializePostgres() {
@@ -1567,7 +1638,17 @@ async function initializePostgres() {
     });
     try {
       await pool.query("SELECT 1");
+      if (closing) {
+        await pool.end().catch(() => {
+        });
+        return false;
+      }
       migrationsApplied = await runMigrations(pool);
+      if (closing) {
+        await pool.end().catch(() => {
+        });
+        return false;
+      }
       const oldPool = sharedPool;
       sharedPool = pool;
       if (oldPool && oldPool !== pool) {
@@ -1619,7 +1700,7 @@ async function initializePostgres() {
           }
         });
       }
-      if (!permanent) {
+      if (!permanent && !closing) {
         scheduleReconnect();
       }
       return false;
@@ -1714,15 +1795,33 @@ async function closePostgres() {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
-  const pool = sharedPool;
-  sharedPool = null;
-  ready = false;
-  if (pool) {
-    await pool.end().catch(() => {
-    });
-  }
+  if (closeInFlight) return closeInFlight;
+  const runClose = async () => {
+    const pool = sharedPool;
+    sharedPool = null;
+    ready = false;
+    if (pool) {
+      let timer = null;
+      try {
+        await Promise.race([
+          pool.end().catch(() => {
+          }),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, PG_CLOSE_TIMEOUT_MS);
+            timer.unref?.();
+          })
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+  };
+  closeInFlight = runClose().finally(() => {
+    closeInFlight = null;
+  });
+  return closeInFlight;
 }
-var POSTGRES_MIGRATIONS, RECONNECT_BASE_MS, RECONNECT_MAX_MS, MAX_RECONNECT_ATTEMPTS, sharedPool, initInFlight, ready, closing, migrationsApplied, lastMigrationAt, lastConnectedAt, lastError, reconnectAttempts, reconnectTimer, fallbackNoticeLogged, totalQueries, failedQueries, lastQueryLatencyMs, resolvedMeta, readyListeners, schemaRepairInFlight, verifiedSchemaPools, REQUIRED_CORE_TABLES;
+var POSTGRES_MIGRATIONS, RECONNECT_BASE_MS, RECONNECT_MAX_MS, PG_CLOSE_TIMEOUT_MS, sharedPool, initInFlight, closeInFlight, ready, closing, migrationsApplied, lastMigrationAt, lastConnectedAt, lastError, reconnectAttempts, reconnectTimer, fallbackNoticeLogged, totalQueries, failedQueries, lastQueryLatencyMs, resolvedMeta, readyListeners, schemaRepairInFlight, verifiedSchemaPools, REQUIRED_CORE_TABLES;
 var init_postgresClient = __esm({
   "server/db/postgresClient.ts"() {
     init_env();
@@ -1976,13 +2075,31 @@ var init_postgresClient = __esm({
       CREATE INDEX IF NOT EXISTS idx_live_channels_registry_active
         ON live_channels_registry (enabled, category, dial);
     `
+      },
+      {
+        id: "008_performance_indexes",
+        sql: `
+      CREATE INDEX IF NOT EXISTS idx_app_users_updated_at
+        ON app_users (updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_live_channels_registry_dial_id
+        ON live_channels_registry (dial ASC, id ASC);
+      CREATE INDEX IF NOT EXISTS idx_xtream_providers_created_at
+        ON xtream_providers (created_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_app_kv_expires_not_null
+        ON app_kv_state (expires_at) WHERE expires_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_provider_created
+        ON stream_interruptions (provider_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_catalog_index_tmdb_id
+        ON catalog_index_entries (tmdb_id) WHERE tmdb_id IS NOT NULL;
+    `
       }
     ];
     RECONNECT_BASE_MS = 5e3;
     RECONNECT_MAX_MS = 3e4;
-    MAX_RECONNECT_ATTEMPTS = 3;
+    PG_CLOSE_TIMEOUT_MS = 4e3;
     sharedPool = null;
     initInFlight = null;
+    closeInFlight = null;
     ready = false;
     closing = false;
     migrationsApplied = 0;
@@ -2066,7 +2183,9 @@ function resolveRedisConfig(envSource = process.env) {
     retryStrategy(times) {
       if (closing2 || process.env.VITEST || process.env.NODE_ENV === "test") return null;
       reconnectAttempts2 = times;
-      return Math.min(3e4, Math.round(1500 * Math.pow(1.6, Math.min(times - 1, 7))));
+      const baseDelay = Math.min(3e4, Math.round(1500 * Math.pow(1.6, Math.min(times - 1, 7))));
+      const jitterFactor = 0.8 + Math.random() * 0.4;
+      return Math.max(250, Math.round(baseDelay * jitterFactor));
     }
   });
   const directUrl = String(envSource.REDIS_URL || "").trim();
@@ -2237,29 +2356,50 @@ async function pingRedisAndRefreshInfo(force = false) {
   if (!force && now - lastInfoRefreshAt < INFO_REFRESH_MIN_MS && lastLatencyMs !== null) {
     return lastLatencyMs;
   }
-  lastInfoRefreshAt = now;
-  const t0 = Date.now();
-  totalCommands += 1;
-  try {
-    await client.ping();
-    lastLatencyMs = Date.now() - t0;
-    lastError2 = null;
-    const infoRaw = await client.info("memory").catch(() => "");
-    const memMatch = infoRaw.match(/used_memory:(\d+)/);
-    if (memMatch) {
-      usedMemoryMb = Number((Number(memMatch[1]) / (1024 * 1024)).toFixed(2));
+  if (pingInFlight) return pingInFlight;
+  pingInFlight = (async () => {
+    lastInfoRefreshAt = Date.now();
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const pipe = client.pipeline();
+      pipe.ping();
+      pipe.info("memory");
+      pipe.info("clients");
+      const results = await pipe.exec();
+      if (!results || results.length < 1) {
+        throw new Error("Redis health pipeline returned empty");
+      }
+      const [pingErr] = results[0] || [];
+      if (pingErr) {
+        throw pingErr;
+      }
+      lastLatencyMs = Date.now() - t0;
+      lastError2 = null;
+      const [memErr, memRes] = results[1] || [];
+      if (!memErr && typeof memRes === "string") {
+        const memMatch = memRes.match(/used_memory:(\d+)/);
+        if (memMatch) {
+          usedMemoryMb = Number((Number(memMatch[1]) / (1024 * 1024)).toFixed(2));
+        }
+      }
+      const [clientsErr, clientsRes] = results[2] || [];
+      if (!clientsErr && typeof clientsRes === "string") {
+        const clientsMatch = clientsRes.match(/connected_clients:(\d+)/);
+        if (clientsMatch) {
+          connectedClients = Number.parseInt(clientsMatch[1], 10);
+        }
+      }
+      return lastLatencyMs;
+    } catch (err) {
+      failedCommands += 1;
+      lastError2 = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      pingInFlight = null;
     }
-    const clientsRaw = await client.info("clients").catch(() => "");
-    const clientsMatch = clientsRaw.match(/connected_clients:(\d+)/);
-    if (clientsMatch) {
-      connectedClients = Number.parseInt(clientsMatch[1], 10);
-    }
-    return lastLatencyMs;
-  } catch (err) {
-    failedCommands += 1;
-    lastError2 = redactSensitiveText(err instanceof Error ? err.message : String(err));
-    return null;
-  }
+  })();
+  return pingInFlight;
 }
 async function initializeRedis() {
   if (closing2) return false;
@@ -2287,6 +2427,13 @@ async function initializeRedis() {
     const t0 = Date.now();
     const client = new Redis(cfg.connectionOptions);
     client.on("ready", () => {
+      if (closing2) {
+        try {
+          client.disconnect(false);
+        } catch {
+        }
+        return;
+      }
       ready2 = true;
       lastError2 = null;
       reconnectAttempts2 = 0;
@@ -2329,7 +2476,25 @@ async function initializeRedis() {
     }
     try {
       await client.connect();
+      if (closing2) {
+        if (sharedClient === client) sharedClient = null;
+        ready2 = false;
+        try {
+          client.disconnect(false);
+        } catch {
+        }
+        return false;
+      }
       const pingMs = await pingRedisAndRefreshInfo(true);
+      if (closing2) {
+        if (sharedClient === client) sharedClient = null;
+        ready2 = false;
+        try {
+          client.disconnect(false);
+        } catch {
+        }
+        return false;
+      }
       ready2 = client.status === "ready";
       if (ready2) {
         lastConnectedAt2 = Date.now();
@@ -2368,18 +2533,25 @@ async function redisGetJson(key) {
   if (client) {
     const t0 = Date.now();
     totalCommands += 1;
+    let raw = null;
+    let redisOk = false;
     try {
-      const raw = await client.get(fullKey);
+      raw = await client.get(fullKey);
       lastLatencyMs = Date.now() - t0;
       lastError2 = null;
-      if (raw !== null) {
-        return JSON.parse(raw);
-      }
-      return null;
+      redisOk = true;
     } catch (err) {
       failedCommands += 1;
       fallbackHits += 1;
       lastError2 = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+    if (redisOk) {
+      if (raw === null) return null;
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
     }
   } else {
     fallbackHits += 1;
@@ -2390,6 +2562,8 @@ async function redisGetJson(key) {
     memoryCache.delete(fullKey);
     return null;
   }
+  memoryCache.delete(fullKey);
+  memoryCache.set(fullKey, entry);
   try {
     return JSON.parse(entry.raw);
   } catch {
@@ -2426,6 +2600,7 @@ async function redisSetJson(key, value, ttlSeconds = 300) {
   } else {
     fallbackHits += 1;
   }
+  memoryCache.delete(fullKey);
   memoryCache.set(fullKey, {
     raw,
     expiresAt: Date.now() + safeTtlSec * 1e3
@@ -2467,7 +2642,15 @@ async function redisRpushTrim(key, value, maxItems = 120, ttlSeconds = 600) {
       pipe.rpush(fullKey, serialized);
       pipe.ltrim(fullKey, -safeMax, -1);
       pipe.expire(fullKey, safeTtlSec);
-      await pipe.exec();
+      const results = await pipe.exec();
+      if (!results) {
+        throw new Error("Redis pipeline returned null");
+      }
+      for (const [cmdErr] of results) {
+        if (cmdErr) {
+          throw cmdErr;
+        }
+      }
       lastLatencyMs = Date.now() - t0;
       lastError2 = null;
       return true;
@@ -2555,6 +2738,9 @@ async function redisAcquireLock(lockKey, ttlMs) {
     fallbackHits += 1;
   }
   const now = Date.now();
+  for (const [k, v] of memoryLocks.entries()) {
+    if (v.expiresAt <= now) memoryLocks.delete(k);
+  }
   const existing = memoryLocks.get(fullKey);
   if (existing && existing.expiresAt > now) {
     return { key: fullKey, token, acquired: false, backend: "memory" };
@@ -2604,6 +2790,10 @@ async function redisReleaseLock(handle) {
   return true;
 }
 function getRedisHealthSnapshot() {
+  const now = Date.now();
+  for (const [k, v] of memoryLocks.entries()) {
+    if (v.expiresAt <= now) memoryLocks.delete(k);
+  }
   const cfg = resolvedMeta2 || resolveRedisConfig();
   const isReadyNow = isRedisReady();
   return {
@@ -2630,21 +2820,53 @@ function getRedisHealthSnapshot() {
 }
 async function closeRedis() {
   closing2 = true;
-  const client = sharedClient;
-  sharedClient = null;
-  ready2 = false;
-  if (client) {
-    try {
-      await client.quit();
-    } catch {
+  if (closeInFlight2) return closeInFlight2;
+  const runClose = async () => {
+    const client = sharedClient;
+    sharedClient = null;
+    ready2 = false;
+    if (!client) return;
+    if (client.status === "ready") {
+      let timer = null;
+      let timedOut = false;
+      try {
+        await Promise.race([
+          client.quit().catch(() => {
+            try {
+              client.disconnect(false);
+            } catch {
+            }
+          }),
+          new Promise((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, REDIS_CLOSE_TIMEOUT_MS);
+            timer.unref?.();
+          })
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (timedOut) {
+        try {
+          client.disconnect(false);
+        } catch {
+        }
+      }
+    } else {
       try {
         client.disconnect(false);
       } catch {
       }
     }
-  }
+  };
+  closeInFlight2 = runClose().finally(() => {
+    closeInFlight2 = null;
+  });
+  return closeInFlight2;
 }
-var MAX_MEMORY_CACHE_ENTRIES, MAX_REDIS_JSON_BYTES, INFO_REFRESH_MIN_MS, LUA_RELEASE_LOCK, LUA_EXTEND_LOCK, sharedClient, initInFlight2, ready2, closing2, lastConnectedAt2, lastError2, reconnectAttempts2, lastLatencyMs, usedMemoryMb, connectedClients, lastInfoRefreshAt, totalCommands, failedCommands, fallbackHits, resolvedMeta2, readyListeners2, memoryCache, memoryLists, memoryLocks, memoryCounters, MAX_MEMORY_LISTS, MAX_MEMORY_COUNTERS;
+var MAX_MEMORY_CACHE_ENTRIES, MAX_REDIS_JSON_BYTES, INFO_REFRESH_MIN_MS, LUA_RELEASE_LOCK, LUA_EXTEND_LOCK, REDIS_CLOSE_TIMEOUT_MS, sharedClient, initInFlight2, closeInFlight2, pingInFlight, ready2, closing2, lastConnectedAt2, lastError2, reconnectAttempts2, lastLatencyMs, usedMemoryMb, connectedClients, lastInfoRefreshAt, totalCommands, failedCommands, fallbackHits, resolvedMeta2, readyListeners2, memoryCache, memoryLists, memoryLocks, memoryCounters, MAX_MEMORY_LISTS, MAX_MEMORY_COUNTERS;
 var init_redisClient = __esm({
   "server/db/redisClient.ts"() {
     init_env();
@@ -2667,8 +2889,11 @@ else
   return 0
 end
 `;
+    REDIS_CLOSE_TIMEOUT_MS = 2e3;
     sharedClient = null;
     initInFlight2 = null;
+    closeInFlight2 = null;
+    pingInFlight = null;
     ready2 = false;
     closing2 = false;
     lastConnectedAt2 = null;
@@ -2748,7 +2973,13 @@ async function upsertUserInPostgres(user) {
 }
 async function loadAllUsersFromPostgres(limit = 500) {
   const res = await pgQuery(
-    "SELECT * FROM app_users ORDER BY updated_at DESC LIMIT $1",
+    `SELECT
+       uid, email, display_name, avatar, avatar_url, color, role,
+       auth_provider, google_sub, email_verified, password_salt, password_hash,
+       preferences, created_at, updated_at, last_login_at
+     FROM app_users
+     ORDER BY updated_at DESC
+     LIMIT $1`,
     [Math.max(1, Math.min(2e3, limit))],
     "users_load_all"
   );
@@ -2834,15 +3065,22 @@ async function upsertAppKvInPostgres(key, value, ttlSeconds) {
   );
 }
 async function loadAppKvFromPostgres(key) {
+  const safeKey = key.slice(0, 180);
+  const now = Date.now();
   const res = await pgQuery(
-    "SELECT value, expires_at FROM app_kv_state WHERE key = $1 LIMIT 1",
-    [key.slice(0, 180)],
+    `SELECT
+       CASE WHEN expires_at IS NOT NULL AND expires_at <= $2 THEN NULL ELSE value END AS value,
+       expires_at
+     FROM app_kv_state
+     WHERE key = $1
+     LIMIT 1`,
+    [safeKey, now],
     "kv_load"
   );
   if (!res || !res.rows[0]) return null;
   const row = res.rows[0];
-  if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
-    void pgExec("DELETE FROM app_kv_state WHERE key = $1", [key.slice(0, 180)], "kv_expire");
+  if (row.expires_at !== null && Number(row.expires_at) <= now) {
+    void pgExec("DELETE FROM app_kv_state WHERE key = $1", [safeKey], "kv_expire");
     return null;
   }
   return row.value;
@@ -2966,7 +3204,12 @@ async function insertServerMetricsSample(point) {
 async function loadRecentServerMetricsSamples(windowMinutes = 60, limit = 240) {
   const cutoffTs = Date.now() - Math.max(5, Math.min(1440, windowMinutes)) * 6e4;
   const res = await pgQuery(
-    `SELECT * FROM server_metrics_samples
+    `SELECT
+       ts, cpu_percent, system_cpu_percent, load_1m, load_5m, load_15m,
+       rss_mb, heap_used_mb, heap_total_mb, system_used_mb, system_total_mb, system_used_pct,
+       event_loop_p95_ms, http_avg_ms, pg_latency_ms, pg_pool_active, pg_pool_idle,
+       ollama_healthy, ollama_latency_ms, active_streams, cine_rendering, quarantines_active
+     FROM server_metrics_samples
      WHERE ts >= $1
      ORDER BY ts DESC
      LIMIT $2`,
@@ -3001,7 +3244,12 @@ async function loadRecentServerMetricsSamples(windowMinutes = 60, limit = 240) {
 }
 async function loadRecentStreamInterruptions(limit = 40) {
   const res = await pgQuery(
-    "SELECT * FROM stream_interruptions ORDER BY created_at DESC LIMIT $1",
+    `SELECT
+       id, session_key, channel_id, channel_name, stream_id, provider_id,
+       cut_reason, was_healthy, stable_duration_ms, http_status, created_at
+     FROM stream_interruptions
+     ORDER BY created_at DESC
+     LIMIT $1`,
     [Math.max(1, Math.min(100, limit))],
     "stream_interruptions_load"
   );
@@ -3021,12 +3269,41 @@ async function loadRecentStreamInterruptions(limit = 40) {
   }));
 }
 async function prunePostgresTelemetryRows(maxAgeDays = 14) {
-  const cutoffMs = Date.now() - Math.max(1, Math.min(90, maxAgeDays)) * 864e5;
-  await Promise.all([
-    pgExec("DELETE FROM server_metrics_samples WHERE ts < $1", [cutoffMs], "metrics_prune"),
-    pgExec("DELETE FROM stream_interruptions WHERE created_at < $1", [cutoffMs], "cuts_prune"),
-    pgExec("DELETE FROM app_kv_state WHERE expires_at IS NOT NULL AND expires_at < $1", [Date.now()], "kv_prune")
-  ]);
+  const now = Date.now();
+  const cutoffMs = now - Math.max(1, Math.min(90, maxAgeDays)) * 864e5;
+  const catalogExpiryCutoffMs = now - 864e5;
+  await pgExec(
+    `DELETE FROM server_metrics_samples
+     WHERE ctid IN (
+       SELECT ctid FROM server_metrics_samples WHERE ts < $1 LIMIT 5000
+     )`,
+    [cutoffMs],
+    "metrics_prune"
+  );
+  await pgExec(
+    `DELETE FROM stream_interruptions
+     WHERE ctid IN (
+       SELECT ctid FROM stream_interruptions WHERE created_at < $1 LIMIT 5000
+     )`,
+    [cutoffMs],
+    "cuts_prune"
+  );
+  await pgExec(
+    `DELETE FROM app_kv_state
+     WHERE ctid IN (
+       SELECT ctid FROM app_kv_state WHERE expires_at IS NOT NULL AND expires_at < $1 LIMIT 5000
+     )`,
+    [now],
+    "kv_prune"
+  );
+  await pgExec(
+    `DELETE FROM xtream_catalog_cache
+     WHERE ctid IN (
+       SELECT ctid FROM xtream_catalog_cache WHERE expires_at < $1 LIMIT 5000
+     )`,
+    [catalogExpiryCutoffMs],
+    "xtream_catalog_prune"
+  );
 }
 var USERS_STATS_REDIS_KEY, USERS_STATS_REDIS_TTL_SEC, USERS_STATS_MEM_TTL_MS, cachedUsersStats, inFlightUsersStats;
 var init_repositories = __esm({
@@ -3188,6 +3465,34 @@ async function redisRestCommand(args) {
 function kvRelPath(key) {
   return `kv/${safeFileKey(key)}.json`;
 }
+function schedulePgKvUpsert(key, value, ttlSeconds) {
+  const existing = inFlightPgKvUpserts.get(key);
+  if (existing) {
+    pendingPgKvUpserts.set(key, { value, ttlSeconds });
+    return existing;
+  }
+  const drainLoop = (async () => {
+    let currentValue = value;
+    let currentTtl = ttlSeconds;
+    for (; ; ) {
+      await upsertAppKvInPostgres(key, currentValue, currentTtl).catch(() => false);
+      const next = pendingPgKvUpserts.get(key);
+      if (!next) break;
+      pendingPgKvUpserts.delete(key);
+      currentValue = next.value;
+      currentTtl = next.ttlSeconds;
+    }
+  })().finally(() => {
+    inFlightPgKvUpserts.delete(key);
+    const latePending = pendingPgKvUpserts.get(key);
+    if (latePending) {
+      pendingPgKvUpserts.delete(key);
+      void schedulePgKvUpsert(key, latePending.value, latePending.ttlSeconds);
+    }
+  });
+  inFlightPgKvUpserts.set(key, drainLoop);
+  return drainLoop;
+}
 function isEphemeralCacheKey(key) {
   return EPHEMERAL_REDIS_ONLY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
@@ -3202,20 +3507,16 @@ async function saveDistributedKey(key, value, ttlSeconds = 86400) {
   const redisReady = isRedisReady();
   await redisSetJson(`kv:${key}`, value, ttlSeconds).catch(() => {
   });
-  const shouldPersistInPostgres = isPostgresReady() && !(redisReady && isEphemeralCacheKey(key)) && estimateSerializedBytes(value) <= MAX_PG_KV_BYTES;
+  const isEphemeral = isEphemeralCacheKey(key);
+  const shouldPersistInPostgres = isPostgresReady() && !(redisReady && isEphemeral) && estimateSerializedBytes(value) <= MAX_PG_KV_BYTES;
   if (shouldPersistInPostgres) {
-    if (!inFlightPgKvUpserts.has(key)) {
-      const writePromise = upsertAppKvInPostgres(key, value, ttlSeconds).catch(() => false).finally(() => {
-        inFlightPgKvUpserts.delete(key);
-      });
-      inFlightPgKvUpserts.set(key, writePromise);
-      await writePromise;
-    }
+    await schedulePgKvUpsert(key, value, ttlSeconds);
   }
   if (isUpstashRestEnabled()) {
     await redisRestCommand(["SET", `naimcine:${key}`, JSON.stringify(value), "EX", ttlSeconds]);
   }
   if (process.env.VITEST) return;
+  if (redisReady && isEphemeral) return;
   const expiresAt = Number.isFinite(ttlSeconds) && ttlSeconds > 0 ? Date.now() + ttlSeconds * 1e3 : null;
   const envelope = { value, expiresAt };
   await writeJsonFileAtomic(kvRelPath(key), envelope, { mode: 384 }).catch((err) => {
@@ -3308,7 +3609,7 @@ function writeRoomsSnapshotToDisk(serializable) {
   void writeJsonFileAtomic(ROOMS_SNAPSHOT_REL_PATH, serializable, { mode: 384 }).catch(() => {
   });
 }
-var UPSTASH_URL, UPSTASH_TOKEN, ROOMS_SNAPSHOT_REL_PATH, EPHEMERAL_REDIS_ONLY_PREFIXES, MAX_PG_KV_BYTES, inFlightPgKvUpserts;
+var UPSTASH_URL, UPSTASH_TOKEN, ROOMS_SNAPSHOT_REL_PATH, EPHEMERAL_REDIS_ONLY_PREFIXES, MAX_PG_KV_BYTES, inFlightPgKvUpserts, pendingPgKvUpserts;
 var init_distributedStore = __esm({
   "server/services/distributedStore.ts"() {
     init_postgresClient();
@@ -3334,6 +3635,7 @@ var init_distributedStore = __esm({
     ];
     MAX_PG_KV_BYTES = 16e4;
     inFlightPgKvUpserts = /* @__PURE__ */ new Map();
+    pendingPgKvUpserts = /* @__PURE__ */ new Map();
   }
 });
 
@@ -5736,55 +6038,116 @@ async function defaultGotClient(options) {
     url: res.url
   };
 }
+function sanitizeStealthRedirectHeaders(headers, prevUrl, nextUrl) {
+  const isSameOrigin = prevUrl.origin === nextUrl.origin;
+  const isRawIpNext = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(nextUrl.hostname);
+  const out = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (!isSameOrigin && (lower === "host" || lower === "authorization" || lower === "cookie" || lower === "origin")) {
+      continue;
+    }
+    if (!isSameOrigin && lower === "referer" && isRawIpNext) {
+      continue;
+    }
+    out[k] = v;
+  }
+  return stripProxyAndInternalHeaders(out);
+}
 async function stealthHttpFetch(rawUrl, options = {}) {
   const startedAt = Date.now();
   const parsed = new URL(rawUrl);
-  if (options.gotClient) {
-    if (!isSafePublicHttpUrl(parsed.toString())) {
-      throw new Error("Forbidden private or invalid target URL");
+  const validateHopUrl = async (target) => {
+    if (options.gotClient) {
+      if (!isSafePublicHttpUrl(target)) {
+        const err = new Error("Forbidden private or invalid target URL");
+        err.statusCode = 403;
+        throw err;
+      }
+      return new URL(target);
     }
-  } else {
-    await assertSafeProxyUrl(parsed.toString());
-  }
+    return await assertSafeProxyUrl(target);
+  };
+  let currentUrl = await validateHopUrl(parsed.toString());
   const stageHint = options.stageHint ?? (/\.m3u8(\?|$)/i.test(parsed.pathname) ? "manifest_http" : "segment_http");
   const rawHeaders = coerceHeadersRecord(options.headers);
   const profile = resolveDomainHeaderProfile(parsed.toString(), rawHeaders);
-  const cleanHeaders = stripProxyAndInternalHeaders(profile.headers);
+  let currentHeaders = stripProxyAndInternalHeaders(profile.headers);
   const totalTimeoutMs = Math.max(1200, options.timeoutMs ?? 12e3);
   const connectTimeoutMs = Math.max(
     800,
     Math.min(totalTimeoutMs, options.connectTimeoutMs ?? 5500)
   );
   const readTimeoutMs = Math.max(1e3, options.readTimeoutMs ?? totalTimeoutMs);
-  const resolvedProxy = options.proxyUrl !== void 0 ? normalizeProxyUrlForGot(options.proxyUrl) : normalizeProxyUrlForGot(getSpainProxyUrlForTarget(parsed.toString()));
+  const deadlineAt = startedAt + totalTimeoutMs;
   const client = options.gotClient ?? defaultGotClient;
-  const method = (options.method || "GET").toUpperCase();
+  let currentMethod = (options.method || "GET").toUpperCase();
+  let currentBody = options.body;
+  const MAX_REDIRECTS = 5;
   try {
-    const gotRes = await client({
-      url: parsed.toString(),
-      method,
-      headers: cleanHeaders,
-      body: options.body,
-      http2: options.http2 ?? parsed.protocol === "https:",
-      ...resolvedProxy ? { proxyUrl: resolvedProxy } : {},
-      useHeaderGenerator: options.useHeaderGenerator ?? false,
-      retry: { limit: 0 },
-      throwHttpErrors: false,
-      responseType: "buffer",
-      followRedirect: true,
-      maxRedirects: 5,
-      https: {
-        rejectUnauthorized: options.rejectUnauthorized ?? true
-      },
-      timeout: {
-        lookup: Math.min(3500, connectTimeoutMs),
-        connect: connectTimeoutMs,
-        secureConnect: connectTimeoutMs,
-        response: readTimeoutMs,
-        request: totalTimeoutMs
-      },
-      ...options.signal ? { signal: options.signal } : {}
-    });
+    let gotRes = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const remainingMs = Math.max(800, deadlineAt - Date.now());
+      const resolvedProxy = options.proxyUrl !== void 0 ? normalizeProxyUrlForGot(options.proxyUrl) : normalizeProxyUrlForGot(getSpainProxyUrlForTarget(currentUrl.toString()));
+      const hopRes = await client({
+        url: currentUrl.toString(),
+        method: currentMethod,
+        headers: currentHeaders,
+        body: currentMethod === "GET" || currentMethod === "HEAD" ? void 0 : currentBody,
+        http2: options.http2 ?? currentUrl.protocol === "https:",
+        ...resolvedProxy ? { proxyUrl: resolvedProxy } : {},
+        useHeaderGenerator: options.useHeaderGenerator ?? false,
+        retry: { limit: 0 },
+        throwHttpErrors: false,
+        responseType: "buffer",
+        followRedirect: false,
+        maxRedirects: 0,
+        https: {
+          rejectUnauthorized: options.rejectUnauthorized ?? true
+        },
+        timeout: {
+          lookup: Math.min(3500, connectTimeoutMs),
+          connect: Math.min(connectTimeoutMs, remainingMs),
+          secureConnect: Math.min(connectTimeoutMs, remainingMs),
+          response: Math.min(readTimeoutMs, remainingMs),
+          request: remainingMs
+        },
+        ...options.signal ? { signal: options.signal } : {}
+      });
+      const hopStatus = Number(hopRes.statusCode || 502);
+      const rawLocation = hopRes.headers?.location ?? hopRes.headers?.Location;
+      const locationStr = Array.isArray(rawLocation) ? String(rawLocation[0] || "").trim() : typeof rawLocation === "string" ? rawLocation.trim() : "";
+      if ([301, 302, 303, 307, 308].includes(hopStatus) && locationStr) {
+        if (hop >= MAX_REDIRECTS) {
+          const err = new Error("Too many redirects");
+          err.statusCode = 502;
+          throw err;
+        }
+        let nextUrl;
+        try {
+          nextUrl = new URL(locationStr, currentUrl);
+        } catch {
+          const err = new Error("Invalid redirect Location URL");
+          err.statusCode = 502;
+          throw err;
+        }
+        const safeNextUrl = await validateHopUrl(nextUrl.toString());
+        currentHeaders = sanitizeStealthRedirectHeaders(currentHeaders, currentUrl, safeNextUrl);
+        if (hopStatus === 303 && currentMethod !== "HEAD") {
+          currentMethod = "GET";
+          currentBody = void 0;
+        }
+        currentUrl = safeNextUrl;
+        continue;
+      }
+      gotRes = hopRes;
+      break;
+    }
+    if (!gotRes) {
+      const err = new Error("Too many redirects");
+      err.statusCode = 502;
+      throw err;
+    }
     const elapsedMs = Date.now() - startedAt;
     const status = Number(gotRes.statusCode || 502);
     const respHeaders = new Headers();
@@ -5803,24 +6166,25 @@ async function stealthHttpFetch(rawUrl, options = {}) {
     recordStreamStageEvent({
       stage: stageHint,
       ok: status >= 200 && status < 400,
-      targetOrHost: parsed.host,
+      targetOrHost: currentUrl.host,
       statusCode: status,
       error: status >= 400 ? `HTTP ${status}` : void 0,
       latencyMs: elapsedMs
     });
+    const isNullBodyStatus = status === 204 || status === 205 || status === 304;
     const response = new Response(
-      method === "HEAD" || bodyBuffer.length === 0 ? null : new Uint8Array(bodyBuffer),
+      currentMethod === "HEAD" || isNullBodyStatus || bodyBuffer.length === 0 ? null : new Uint8Array(bodyBuffer),
       {
         status,
         statusText: gotRes.statusMessage || "",
         headers: respHeaders
       }
     );
+    const effectiveUrl = gotRes.url || currentUrl.toString();
+    if (effectiveUrl !== currentUrl.toString()) {
+      await validateHopUrl(effectiveUrl);
+    }
     try {
-      const effectiveUrl = gotRes.url || parsed.toString();
-      if (!options.gotClient && effectiveUrl !== parsed.toString()) {
-        await assertSafeProxyUrl(effectiveUrl);
-      }
       Object.defineProperty(response, "url", { value: effectiveUrl });
     } catch {
     }
@@ -5832,12 +6196,12 @@ async function stealthHttpFetch(rawUrl, options = {}) {
     recordStreamStageEvent({
       stage: failedStage,
       ok: false,
-      targetOrHost: parsed.host,
+      targetOrHost: currentUrl.host,
       error: errMsg,
       latencyMs: elapsedMs
     });
     logger.debug(
-      { host: parsed.host, stage: failedStage, elapsedMs, err: errMsg },
+      { host: currentUrl.host, stage: failedStage, elapsedMs, err: errMsg },
       "stealth_http_fetch_failed"
     );
     throw err;
@@ -5892,6 +6256,14 @@ import http from "http";
 import https from "https";
 import zlib from "zlib";
 import { fetch as undiciFetch2 } from "undici";
+function createPrivateIpDnsError(hostname) {
+  const err = new Error(
+    `DNS lookup for ${hostname} resolved exclusively to private or disallowed IP addresses`
+  );
+  err.code = "ERR_SSRF_PRIVATE_IP";
+  err.statusCode = 403;
+  return err;
+}
 function cachedDnsLookup(hostname, options, callback) {
   const cb = typeof options === "function" ? options : callback;
   if (!cb) return;
@@ -5912,15 +6284,39 @@ function cachedDnsLookup(hostname, options, callback) {
   }
   dns3.lookup(hostname, { ...opts, all: true, family: reqFamily }, (err, addresses) => {
     if (!err && Array.isArray(addresses) && addresses.length > 0) {
-      dnsLookupCache.set(cacheKey, addresses);
+      const publicAddresses = addresses.filter((addr) => !isPrivateIpAddress(addr.address));
+      if (publicAddresses.length === 0) {
+        cb(createPrivateIpDnsError(hostname), wantAll ? [] : "", reqFamily);
+        return;
+      }
+      dnsLookupCache.set(cacheKey, publicAddresses);
       if (wantAll) {
-        cb(null, addresses);
+        cb(null, publicAddresses);
       } else {
-        cb(null, addresses[0].address, addresses[0].family);
+        cb(null, publicAddresses[0].address, publicAddresses[0].family);
       }
       return;
     }
-    dns3.lookup(hostname, opts, cb);
+    dns3.lookup(hostname, { ...opts, all: true }, (fallbackErr, fallbackAddresses) => {
+      if (fallbackErr || !Array.isArray(fallbackAddresses) || fallbackAddresses.length === 0) {
+        cb(
+          fallbackErr || new Error(`DNS lookup failed for ${hostname}`),
+          wantAll ? [] : "",
+          reqFamily
+        );
+        return;
+      }
+      const safeFallback = fallbackAddresses.filter((addr) => !isPrivateIpAddress(addr.address));
+      if (safeFallback.length === 0) {
+        cb(createPrivateIpDnsError(hostname), wantAll ? [] : "", reqFamily);
+        return;
+      }
+      if (wantAll) {
+        cb(null, safeFallback);
+      } else {
+        cb(null, safeFallback[0].address, safeFallback[0].family);
+      }
+    });
   });
 }
 function shouldRelaxStreamingTls(hostname) {
@@ -6186,6 +6582,7 @@ function relaxedHttpsRequest(targetUrl, options) {
         reject(err);
       }
     }, hopRemainingMs);
+    wallTimer.unref?.();
     const agentOption = options.forceFreshSocket ? false : isHttps ? options.rejectUnauthorized === false ? tlsRelaxedAgent : standardTlsAgent : plainHttpAgent;
     const effectiveConnectMs = Math.min(connectTimeoutMs, hopRemainingMs);
     connectTimer = setTimeout(() => {
@@ -6203,6 +6600,7 @@ function relaxedHttpsRequest(targetUrl, options) {
         reject(err);
       }
     }, effectiveConnectMs);
+    connectTimer.unref?.();
     req = mod.request(
       targetUrl,
       {
@@ -6225,7 +6623,15 @@ function relaxedHttpsRequest(targetUrl, options) {
           res.resume();
           cleanupSignal();
           settled = true;
-          const nextUrl = new URL(res.headers.location, targetUrl);
+          let nextUrl;
+          try {
+            nextUrl = new URL(res.headers.location, targetUrl);
+          } catch {
+            const urlErr = new Error("Invalid redirect Location URL");
+            urlErr.statusCode = 502;
+            reject(urlErr);
+            return;
+          }
           assertSafeProxyUrl(nextUrl.toString()).then(
             (safeNextUrl) => relaxedHttpsRequest(safeNextUrl, {
               ...options,
@@ -6246,8 +6652,10 @@ function relaxedHttpsRequest(targetUrl, options) {
           else if (typeof v === "string") respHeaders.set(k, v);
         }
         settled = true;
-        const bodyStream = options.method === "HEAD" ? null : createDecompressedWebStream(res, enc, cleanupSignal, options.signal);
-        if (options.method === "HEAD") {
+        const isNullBodyStatus = status === 204 || status === 205 || status === 304;
+        const isHeadOrNullBody = options.method === "HEAD" || isNullBodyStatus;
+        const bodyStream = isHeadOrNullBody ? null : createDecompressedWebStream(res, enc, cleanupSignal, options.signal);
+        if (isHeadOrNullBody) {
           res.resume();
           cleanupSignal();
         }
@@ -6308,6 +6716,68 @@ function relaxedHttpsRequest(targetUrl, options) {
     req.end();
   });
 }
+function combineAbortSignalWithTimeout(externalSignal, ms) {
+  const timeoutSignal = AbortSignal.timeout(ms);
+  if (!externalSignal) return timeoutSignal;
+  return typeof AbortSignal.any === "function" ? AbortSignal.any([externalSignal, timeoutSignal]) : externalSignal;
+}
+function isSsrfRejectionError(err) {
+  if (!err || typeof err !== "object") return false;
+  const e = err;
+  return e.statusCode === 403 || e.code === "ERR_SSRF_PRIVATE_IP";
+}
+async function fetchFollowingSafeRedirects(initialUrl, options) {
+  const maxRedirects = options.maxRedirects ?? 5;
+  let currentUrl = new URL(initialUrl);
+  let currentMethod = (options.rawInit.method || "GET").toUpperCase();
+  let currentHeaders = { ...options.headers };
+  let currentBody = options.rawInit.body;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const res = options.dispatcher ? await undiciFetch2(currentUrl.toString(), {
+      ...options.rawInit,
+      method: currentMethod,
+      headers: currentHeaders,
+      body: currentMethod === "GET" || currentMethod === "HEAD" ? void 0 : currentBody,
+      dispatcher: options.dispatcher,
+      redirect: "manual",
+      signal: options.signal
+    }) : await fetch(currentUrl.toString(), {
+      ...options.rawInit,
+      method: currentMethod,
+      headers: currentHeaders,
+      body: currentMethod === "GET" || currentMethod === "HEAD" ? void 0 : currentBody,
+      redirect: "manual",
+      signal: options.signal
+    });
+    if ([301, 302, 303, 307, 308].includes(res.status) && hop < maxRedirects) {
+      const location = res.headers.get("location");
+      if (location) {
+        void res.body?.cancel?.().catch(() => {
+        });
+        let nextUrl;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          const urlErr = new Error("Invalid redirect Location URL");
+          urlErr.statusCode = 502;
+          throw urlErr;
+        }
+        const safeNextUrl = await assertSafeProxyUrl(nextUrl.toString());
+        currentHeaders = sanitizeRedirectHeaders(currentHeaders, currentUrl, safeNextUrl) || {};
+        if (res.status === 303 && currentMethod !== "HEAD") {
+          currentMethod = "GET";
+          currentBody = void 0;
+        }
+        currentUrl = safeNextUrl;
+        continue;
+      }
+    }
+    return res;
+  }
+  const err = new Error("Too many redirects");
+  err.statusCode = 502;
+  throw err;
+}
 async function streamingFetch(rawUrl, init = {}) {
   const startedAt = Date.now();
   const parsed = new URL(rawUrl);
@@ -6341,11 +6811,11 @@ async function streamingFetch(rawUrl, init = {}) {
     if (!fallbackDispatcher) return null;
     try {
       const remainingMs = Math.max(2500, timeoutMs - (Date.now() - startedAt));
-      const proxyRes = await undiciFetch2(parsed.toString(), {
-        ...init,
+      const proxyRes = await fetchFollowingSafeRedirects(parsed.toString(), {
+        rawInit: init,
         headers: cleanHeaders,
         dispatcher: fallbackDispatcher,
-        signal: init.signal ?? AbortSignal.timeout(remainingMs)
+        signal: combineAbortSignalWithTimeout(init.signal, remainingMs)
       });
       if (proxyRes.ok) {
         markHostNeedsProxyFallback(parsed.toString());
@@ -6362,20 +6832,24 @@ async function streamingFetch(rawUrl, init = {}) {
       void proxyRes.body?.cancel?.().catch(() => {
       });
       return null;
-    } catch {
+    } catch (proxyErr) {
+      if (isSsrfRejectionError(proxyErr)) {
+        throw proxyErr;
+      }
       return null;
     }
   };
   const tryStealthEscalate = async (currentRes) => {
     if (!allowStealthFallback) return null;
     try {
+      const remainingMs = Math.max(2500, timeoutMs - (Date.now() - startedAt));
       const stealthRes = await stealthHttpFetch(parsed.toString(), {
         method: init.method || "GET",
         headers: cleanHeaders,
         body: bodyPayload,
-        timeoutMs: Math.max(2500, timeoutMs - (Date.now() - startedAt)),
+        timeoutMs: remainingMs,
         connectTimeoutMs,
-        signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+        signal: combineAbortSignalWithTimeout(init.signal, remainingMs),
         rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
         stageHint
       });
@@ -6389,14 +6863,17 @@ async function streamingFetch(rawUrl, init = {}) {
       void stealthRes.body?.cancel?.().catch(() => {
       });
       return null;
-    } catch {
+    } catch (stealthErr) {
+      if (isSsrfRejectionError(stealthErr)) {
+        throw stealthErr;
+      }
       return null;
     }
   };
   if (spainDispatcher) {
     try {
-      const proxiedRes = await undiciFetch2(parsed.toString(), {
-        ...init,
+      const proxiedRes = await fetchFollowingSafeRedirects(parsed.toString(), {
+        rawInit: init,
         headers: cleanHeaders,
         dispatcher: spainDispatcher,
         signal
@@ -6443,7 +6920,10 @@ async function streamingFetch(rawUrl, init = {}) {
       }
       void stealthFirst.body?.cancel?.().catch(() => {
       });
-    } catch {
+    } catch (stealthFirstErr) {
+      if (isSsrfRejectionError(stealthFirstErr)) {
+        throw stealthFirstErr;
+      }
     }
   }
   const invokeDirectIpv4WithFreshRetry = async (rejectUnauthorized) => {
@@ -6476,8 +6956,11 @@ async function streamingFetch(rawUrl, init = {}) {
       });
       return res;
     } catch (err) {
+      if (isSsrfRejectionError(err)) {
+        throw err;
+      }
       if (!init.signal?.aborted && !init.forceFreshSocket && isZombieKeepAliveError(err)) {
-        const retrySignal = init.signal ?? AbortSignal.timeout(timeoutMs);
+        const retrySignal = combineAbortSignalWithTimeout(init.signal, timeoutMs);
         try {
           const freshRes = await relaxedHttpsRequest(parsed, {
             method: init.method || "GET",
@@ -6507,6 +6990,9 @@ async function streamingFetch(rawUrl, init = {}) {
           });
           return freshRes;
         } catch (retryErr) {
+          if (isSsrfRejectionError(retryErr)) {
+            throw retryErr;
+          }
           const proxied2 = await tryEgressProxyFallback();
           if (proxied2) return proxied2;
           recordStreamStageEvent({
@@ -6537,7 +7023,11 @@ async function streamingFetch(rawUrl, init = {}) {
     );
   }
   try {
-    const res = await fetch(parsed.toString(), { ...init, headers: cleanHeaders, signal });
+    const res = await fetchFollowingSafeRedirects(parsed.toString(), {
+      rawInit: init,
+      headers: cleanHeaders,
+      signal
+    });
     if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
       const escalated = await tryStealthEscalate(res);
       if (escalated) return escalated;
@@ -6556,7 +7046,7 @@ async function streamingFetch(rawUrl, init = {}) {
     });
     return res;
   } catch (err) {
-    if (init.signal?.aborted) {
+    if (init.signal?.aborted || isSsrfRejectionError(err)) {
       recordStreamStageEvent({
         stage: classifyTransportStageFromError(stageHint, err),
         ok: false,
@@ -8041,20 +8531,25 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
   return await new Promise((resolve) => {
     let settled = false;
     const stdoutChunks = [];
-    const proc = spawn2(FFPROBE_BIN, [
-      "-v",
-      "error",
-      "-f",
-      "mpegts",
-      "-analyzeduration",
-      "1200000",
-      "-probesize",
-      String(preamble.length),
-      "-show_streams",
-      "-of",
-      "json",
-      "pipe:0"
-    ]);
+    let stdoutBytes = 0;
+    const proc = spawn2(
+      FFPROBE_BIN,
+      [
+        "-v",
+        "error",
+        "-f",
+        "mpegts",
+        "-analyzeduration",
+        "1200000",
+        "-probesize",
+        String(preamble.length),
+        "-show_streams",
+        "-of",
+        "json",
+        "pipe:0"
+      ],
+      { stdio: ["pipe", "pipe", "ignore"] }
+    );
     try {
       if (proc.pid) os.setPriority(proc.pid, 15);
     } catch {
@@ -8072,7 +8567,12 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       }
       finish(null);
     }, 1600);
-    proc.stdout?.on("data", (chunk) => stdoutChunks.push(chunk));
+    timer.unref?.();
+    proc.stdout?.on("data", (chunk) => {
+      if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
+      stdoutBytes += chunk.length;
+      stdoutChunks.push(chunk);
+    });
     proc.on("error", () => finish(null));
     proc.on("close", () => {
       const info = parseFfprobeStreamJson(Buffer.concat(stdoutChunks).toString("utf8"));
@@ -8132,8 +8632,9 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
   return await new Promise((resolve) => {
     let settled = false;
     const stdoutChunks = [];
+    let stdoutBytes = 0;
     let stderrStr = "";
-    const proc = spawn2(FFPROBE_BIN, probeArgs);
+    const proc = spawn2(FFPROBE_BIN, probeArgs, { stdio: ["ignore", "pipe", "pipe"] });
     try {
       if (proc.pid) os.setPriority(proc.pid, 15);
     } catch {
@@ -8151,7 +8652,12 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
       }
       finish(null);
     }, 1900);
-    proc.stdout?.on("data", (chunk) => stdoutChunks.push(chunk));
+    timer.unref?.();
+    proc.stdout?.on("data", (chunk) => {
+      if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
+      stdoutBytes += chunk.length;
+      stdoutChunks.push(chunk);
+    });
     proc.stderr?.on("data", (chunk) => {
       stderrStr = (stderrStr + chunk.toString("utf8")).slice(-300);
     });
@@ -8345,6 +8851,7 @@ async function openSingleSocketMpegTsStream(options) {
     } catch {
     }
   }, boundedConnectMs);
+  connectTimer.unref?.();
   try {
     const dispatcher = isXtreamLive ? void 0 : getSpainProxyDispatcherForTarget(cleanUpstream);
     let resp = null;
@@ -8416,13 +8923,23 @@ async function openSingleSocketMpegTsStream(options) {
     const readUntil = async (byteGoal) => {
       while (totalBytes < byteGoal && Date.now() < preambleDeadline) {
         let readTimer = null;
+        let readTimedOut = false;
         const remainingMs = Math.max(250, preambleDeadline - Date.now());
         const readTimeout = new Promise((resolve) => {
-          readTimer = setTimeout(() => resolve({ done: true, value: void 0 }), Math.min(2500, remainingMs));
+          readTimer = setTimeout(() => {
+            readTimedOut = true;
+            resolve({ done: true, value: void 0 });
+          }, Math.min(2500, remainingMs));
+          readTimer.unref?.();
         });
         const { done, value } = await Promise.race([reader.read(), readTimeout]).finally(() => {
           if (readTimer) clearTimeout(readTimer);
         });
+        if (readTimedOut) {
+          await reader.cancel().catch(() => {
+          });
+          break;
+        }
         if (done) break;
         if (value && value.byteLength > 0) {
           chunks.push(Buffer.from(value));
@@ -8432,6 +8949,8 @@ async function openSingleSocketMpegTsStream(options) {
     };
     await readUntil(targetPreamble);
     if (totalBytes < 188) {
+      await reader.cancel().catch(() => {
+      });
       ac.abort();
       onError?.("Empty DVB stream");
       return null;
@@ -8484,16 +9003,31 @@ function pumpMpegTsPipeToFfmpeg(options) {
   stdin.on("error", () => {
   });
   const waitStdinReady = () => new Promise((resDrain) => {
-    const onDrain = () => {
-      stdin.off("close", onClose);
-      resDrain(true);
-    };
-    const onClose = () => {
-      stdin.off("drain", onDrain);
+    const writableState = stdin;
+    if (isDead() || !stdin.writable || writableState.destroyed || writableState.writableEnded) {
       resDrain(false);
+      return;
+    }
+    let settled = false;
+    let drainTimer = null;
+    const cleanupAndResolve = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (drainTimer) clearTimeout(drainTimer);
+      stdin.off("drain", onDrain);
+      stdin.off("close", onAbort);
+      stdin.off("error", onAbort);
+      stdin.off("finish", onAbort);
+      resDrain(ok);
     };
+    const onDrain = () => cleanupAndResolve(!isDead());
+    const onAbort = () => cleanupAndResolve(false);
+    drainTimer = setTimeout(() => cleanupAndResolve(false), Math.max(4e3, readIdleTimeoutMs));
+    drainTimer.unref?.();
     stdin.once("drain", onDrain);
-    stdin.once("close", onClose);
+    stdin.once("close", onAbort);
+    stdin.once("error", onAbort);
+    stdin.once("finish", onAbort);
   });
   const readChunkWithTimeout = async (activePipe) => {
     let stallTimer = null;
@@ -8508,6 +9042,7 @@ function pumpMpegTsPipeToFfmpeg(options) {
             }
             reject(new Error("MPEG-TS upstream read stall timeout"));
           }, readIdleTimeoutMs);
+          stallTimer.unref?.();
         })
       ]);
     } finally {
@@ -8559,11 +9094,21 @@ function pumpMpegTsPipeToFfmpeg(options) {
             }
             const sinceLastMs = Date.now() - lastReconnectAt;
             const backoffMs = bytesSinceConnect >= 256 * 1024 && sinceLastMs >= 800 ? 120 : 350 * consecutiveFailedReconnects;
-            await new Promise((r) => setTimeout(r, backoffMs));
+            await new Promise((r) => {
+              const t = setTimeout(r, backoffMs);
+              t.unref?.();
+            });
             if (isDead()) break;
             lastReconnectAt = Date.now();
             const nextPipe = await reconnectFactory().catch(() => null);
-            if (nextPipe && !isDead()) {
+            if (nextPipe) {
+              if (isDead()) {
+                try {
+                  nextPipe.abortController.abort();
+                } catch {
+                }
+                break;
+              }
               activePipe = nextPipe;
               bytesSinceConnect = nextPipe.preamble.length;
               totalBytesDelivered += nextPipe.preamble.length;
@@ -8603,7 +9148,14 @@ function pumpMpegTsPipeToFfmpeg(options) {
                 } catch {
                 }
                 const nextPipe = await reconnectFactory().catch(() => null);
-                if (nextPipe && !isDead()) {
+                if (nextPipe) {
+                  if (isDead()) {
+                    try {
+                      nextPipe.abortController.abort();
+                    } catch {
+                    }
+                    break;
+                  }
                   activePipe = nextPipe;
                   bytesSinceConnect = nextPipe.preamble.length;
                   totalBytesDelivered += nextPipe.preamble.length;
@@ -8649,7 +9201,7 @@ function pumpMpegTsPipeToFfmpeg(options) {
     }
   })();
 }
-var probedStreamCache;
+var MAX_FFPROBE_STDOUT_BYTES, probedStreamCache;
 var init_dvbCodecProbe = __esm({
   "server/routes/proxies/dvbCodecProbe.ts"() {
     init_httpHelpers();
@@ -8658,6 +9210,7 @@ var init_dvbCodecProbe = __esm({
     init_tlsFetch();
     init_proxyUtils();
     init_spainVpnGatewayService();
+    MAX_FFPROBE_STDOUT_BYTES = 512 * 1024;
     probedStreamCache = new LruTtlCache(
       160,
       15 * 60 * 1e3
@@ -9074,6 +9627,31 @@ function scheduleDvbTranscode(fn, highPriority) {
     }
   });
 }
+async function readBoundedResponseBuffer(resp, maxBytes) {
+  if (!resp.body) return Buffer.alloc(0);
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {
+        });
+        throw new Error(`DVB upstream segment exceeds raw byte limit (>${maxBytes} bytes)`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {
+    });
+    throw err;
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
 function remuxDvbTsToAacWithHealth(options) {
   const { segmentUrl, referer, highPriority = false, isCoolingDown, markDown } = options;
   if (isCoolingDown(segmentUrl)) {
@@ -9105,9 +9683,15 @@ function remuxDvbTsToAacWithHealth(options) {
           });
           throw new Error(`DVB upstream segment exceeds raw byte limit (${cl} bytes)`);
         }
-        rawBuf = Buffer.from(await resp.arrayBuffer());
+        rawBuf = await readBoundedResponseBuffer(resp, MAX_DVB_RAW_INPUT_BYTES);
+      } else {
+        void resp.body?.cancel().catch(() => {
+        });
       }
-    } catch {
+    } catch (fetchErr) {
+      if (fetchErr instanceof Error && fetchErr.message.includes("exceeds raw byte limit")) {
+        throw fetchErr;
+      }
     }
     if (!rawBuf || rawBuf.length === 0) {
       rawBuf = await curlGetBuffer(segmentUrl, segHeaders, 5);
@@ -9135,51 +9719,58 @@ function remuxDvbTsToAacWithHealth(options) {
     const audioMapArg = `0:a:${Math.max(0, selectedAudioIdx)}?`;
     return await scheduleDvbTranscode(
       () => new Promise((resolve, reject) => {
-        const ff = spawn3(FFMPEG_BIN, [
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-threads",
-          "1",
-          "-fflags",
-          "+genpts+discardcorrupt",
-          "-f",
-          "mpegts",
-          "-i",
-          "pipe:0",
-          "-map",
-          "0:v:0",
-          "-map",
-          audioMapArg,
-          "-c:v",
-          "copy",
-          "-bsf:v",
-          "dump_extra",
-          "-c:a",
-          "aac",
-          "-ac",
-          "2",
-          "-ar",
-          "48000",
-          "-b:a",
-          "160k",
-          "-sn",
-          "-dn",
-          "-copyts",
-          "-mpegts_copyts",
-          "1",
-          "-muxdelay",
-          "0",
-          "-muxpreload",
-          "0",
-          "-f",
-          "mpegts",
-          "pipe:1"
-        ]);
+        const ff = spawn3(
+          FFMPEG_BIN,
+          [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-threads",
+            "1",
+            "-fflags",
+            "+genpts+discardcorrupt",
+            "-f",
+            "mpegts",
+            "-i",
+            "pipe:0",
+            "-map",
+            "0:v:0",
+            "-map",
+            audioMapArg,
+            "-c:v",
+            "copy",
+            "-bsf:v",
+            "dump_extra",
+            "-c:a",
+            "aac",
+            "-ac",
+            "2",
+            "-ar",
+            "48000",
+            "-b:a",
+            "160k",
+            "-sn",
+            "-dn",
+            "-copyts",
+            "-mpegts_copyts",
+            "1",
+            "-muxdelay",
+            "0",
+            "-muxpreload",
+            "0",
+            "-f",
+            "mpegts",
+            "pipe:1"
+          ],
+          { stdio: ["pipe", "pipe", "ignore"] }
+        );
         try {
           if (ff.pid) os3.setPriority(ff.pid, 10);
         } catch {
         }
+        let settled = false;
+        let outBytes = 0;
+        let exceededOutputCap = false;
         const outChunks = [];
         const safetyTimer = setTimeout(() => {
           try {
@@ -9187,14 +9778,38 @@ function remuxDvbTsToAacWithHealth(options) {
           } catch {
           }
         }, 12e3);
-        ff.stdout.on("data", (chunk) => outChunks.push(chunk));
+        safetyTimer.unref?.();
+        ff.stdout.on("data", (chunk) => {
+          if (exceededOutputCap) return;
+          outBytes += chunk.length;
+          if (outBytes > MAX_DVB_SEGMENT_BYTES) {
+            exceededOutputCap = true;
+            outChunks.length = 0;
+            try {
+              ff.kill("SIGKILL");
+            } catch {
+            }
+            return;
+          }
+          outChunks.push(chunk);
+        });
         ff.on("error", (err) => {
           clearTimeout(safetyTimer);
+          if (settled) return;
+          settled = true;
+          runtimeMetrics.recordDvbTranscodeResult(false);
           reject(err);
         });
         ff.on("close", (code) => {
           clearTimeout(safetyTimer);
-          const remuxed = Buffer.concat(outChunks);
+          if (settled) return;
+          settled = true;
+          if (exceededOutputCap) {
+            runtimeMetrics.recordDvbTranscodeResult(false);
+            reject(new Error(`DVB remuxed segment exceeds byte limit (${MAX_DVB_SEGMENT_BYTES})`));
+            return;
+          }
+          const remuxed = Buffer.concat(outChunks, outBytes);
           if (code === 0 && remuxed.length >= 564 && remuxed[0] === 71) {
             runtimeMetrics.recordDvbTranscodeResult(true);
             resolve(remuxed);
@@ -10002,7 +10617,9 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
   }
-  const proc = spawn4(FFMPEG_BIN, ffArgs);
+  const proc = spawn4(FFMPEG_BIN, ffArgs, {
+    stdio: [mpegTsPipe ? "pipe" : "ignore", "ignore", "pipe"]
+  });
   try {
     if (proc.pid) os4.setPriority(proc.pid, 10);
   } catch {
@@ -10111,13 +10728,29 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       }
     }
     session.dead = true;
+    videoTranscodeGuard.releaseSlot(`dvb:${sessionKey}`);
+    if (liveDvbSessions.get(sessionKey) === session) {
+      liveDvbSessions.delete(sessionKey);
+    }
+    void fs9.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
+    });
   });
   proc.on("error", (err) => {
     logger.error(
       { component: "ffmpeg", key: sessionKey, elapsedMs: Date.now() - session.startedAt, err: err?.message },
       "dvb_ffmpeg_spawn_error"
     );
+    try {
+      session.abortController?.abort();
+    } catch {
+    }
     session.dead = true;
+    videoTranscodeGuard.releaseSlot(`dvb:${sessionKey}`);
+    if (liveDvbSessions.get(sessionKey) === session) {
+      liveDvbSessions.delete(sessionKey);
+    }
+    void fs9.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
+    });
   });
   session.readyPromise = new Promise((resolve) => {
     const spentBeforeFfmpegMs = Date.now() - totalBudgetStartedAt;
@@ -10169,6 +10802,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
         inTick = false;
       }
     }, 35);
+    poll.unref?.();
   });
   liveDvbSessions.set(sessionKey, session);
   const ready3 = await session.readyPromise;
@@ -10368,7 +11002,14 @@ var init_dvbTranscoder = __esm({
       if (!filename.endsWith(".m3u8")) {
         runtimeMetrics.recordUpstreamTransport(false, fileStat.size);
       }
-      res.sendFile(filePath);
+      res.sendFile(filePath, (err) => {
+        if (err && !res.headersSent) {
+          const code = err.code;
+          res.status(code === "ENOENT" ? 404 : 500).send(
+            code === "ENOENT" ? "Segment rotated" : "Segment send error"
+          );
+        }
+      });
     };
   }
 });
@@ -25773,9 +26414,58 @@ init_localDataStore();
 import { desc, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 var AUDIT_DISK_REL_PATH = "admin-audit.json";
+var QOE_BATCH_MAX_QUEUE = 200;
+var QOE_BATCH_FLUSH_SIZE = 25;
+var QOE_BATCH_FLUSH_INTERVAL_MS = 2e3;
+var QOE_SHUTDOWN_FLUSH_TIMEOUT_MS = 1500;
 var drizzleDb = null;
 var drizzlePoolRef = null;
 var memoryAuditLog = [];
+var qoeWriteQueue = [];
+var qoeFlushTimer = null;
+var qoeFlushInFlight = null;
+async function flushQoeWriteQueue() {
+  if (qoeFlushTimer) {
+    clearTimeout(qoeFlushTimer);
+    qoeFlushTimer = null;
+  }
+  if (qoeFlushInFlight) return qoeFlushInFlight;
+  if (qoeWriteQueue.length === 0) return true;
+  const runFlush = async () => {
+    let allOk = true;
+    while (qoeWriteQueue.length > 0) {
+      if (!isPostgresReady()) {
+        qoeWriteQueue.length = 0;
+        return false;
+      }
+      const batch = qoeWriteQueue.splice(0, QOE_BATCH_FLUSH_SIZE);
+      if (batch.length === 0) break;
+      try {
+        const inserted = await runDrizzleWithTableRepair("qoe_insert", async (db) => {
+          await db.insert(qoeMetrics).values(batch);
+          return true;
+        });
+        if (!inserted) allOk = false;
+      } catch (err) {
+        allOk = false;
+        logger.warn({ err, batchSize: batch.length }, "qoe_postgres_insert_fallback");
+      }
+    }
+    return allOk;
+  };
+  qoeFlushInFlight = runFlush().finally(() => {
+    qoeFlushInFlight = null;
+  });
+  return qoeFlushInFlight;
+}
+function scheduleQoeFlush() {
+  if (qoeFlushTimer) return;
+  qoeFlushTimer = setTimeout(() => {
+    qoeFlushTimer = null;
+    void flushQoeWriteQueue();
+  }, QOE_BATCH_FLUSH_INTERVAL_MS);
+  qoeFlushTimer.unref?.();
+}
 function bindDrizzleToSharedPool() {
   const pool = getPostgresPool();
   if (!pool) {
@@ -25833,14 +26523,34 @@ async function initializeTelemetryStore() {
     initializeRedis().catch(() => false)
   ]);
   if (pgConnected) {
-    await ensurePostgresSchemaTables().catch(() => false);
+    await ensureCoreSchemaForActivePool().catch(() => false);
     bindDrizzleToSharedPool();
     logger.info("postgres_drizzle_telemetry_store_connected");
   }
 }
 async function closeTelemetryStore() {
+  if (qoeFlushTimer) {
+    clearTimeout(qoeFlushTimer);
+    qoeFlushTimer = null;
+  }
+  if (qoeWriteQueue.length > 0 || qoeFlushInFlight) {
+    let timer = null;
+    try {
+      await Promise.race([
+        flushQoeWriteQueue().catch(() => false),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, QOE_SHUTDOWN_FLUSH_TIMEOUT_MS);
+          timer.unref?.();
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  qoeWriteQueue.length = 0;
   drizzleDb = null;
-  await Promise.all([closePostgres(), closeRedis()]);
+  drizzlePoolRef = null;
+  await Promise.allSettled([closePostgres(), closeRedis()]);
 }
 function getTelemetryStorageStatus() {
   const pgSnapshot = getPostgresHealthSnapshot();
@@ -25862,25 +26572,27 @@ function getTelemetryStorageStatus() {
 }
 async function persistQoeSample(sample) {
   if (isPostgresReady()) {
-    try {
-      const inserted = await runDrizzleWithTableRepair("qoe_insert", async (db) => {
-        await db.insert(qoeMetrics).values({
-          sampleId: sample.id,
-          platform: sample.platform,
-          vertical: sample.vertical || "tv",
-          startupMs: sample.startupMs,
-          rebufferCount: sample.rebufferCount,
-          rebufferMs: sample.rebufferMs,
-          resolution: sample.resolution || null,
-          stallFailoverUsed: Boolean(sample.stallFailoverUsed),
-          failed: Boolean(sample.failed),
-          sourceUrl: sample.sourceUrl || null
-        });
-        return true;
-      });
-      if (inserted) return;
-    } catch (err) {
-      logger.warn({ err }, "qoe_postgres_insert_fallback");
+    while (qoeWriteQueue.length >= QOE_BATCH_MAX_QUEUE) {
+      qoeWriteQueue.shift();
+    }
+    qoeWriteQueue.push({
+      sampleId: sample.id,
+      platform: sample.platform,
+      vertical: sample.vertical || "tv",
+      startupMs: sample.startupMs,
+      rebufferCount: sample.rebufferCount,
+      rebufferMs: sample.rebufferMs,
+      resolution: sample.resolution || null,
+      stallFailoverUsed: Boolean(sample.stallFailoverUsed),
+      failed: Boolean(sample.failed),
+      sourceUrl: sample.sourceUrl || null
+    });
+    if (process.env.VITEST || qoeWriteQueue.length >= QOE_BATCH_FLUSH_SIZE) {
+      const ok = await flushQoeWriteQueue();
+      if (ok) return;
+    } else {
+      scheduleQoeFlush();
+      return;
     }
   }
   if (isDistributedStoreEnabled()) {
@@ -25923,11 +26635,12 @@ async function persistAdminAuditEvent(evt) {
   return full;
 }
 async function loadRecentAdminAuditEvents(limit = 60) {
+  const safeLimit = Math.max(1, Math.min(200, Number.isFinite(limit) ? Math.round(limit) : 60));
   if (isPostgresReady()) {
     try {
       const rows = await runDrizzleWithTableRepair(
         "admin_audit_load",
-        (db) => db.select().from(adminAuditEvents).orderBy(desc(adminAuditEvents.createdAt)).limit(limit)
+        (db) => db.select().from(adminAuditEvents).orderBy(desc(adminAuditEvents.createdAt)).limit(safeLimit)
       );
       if (rows) {
         return rows.map((r) => ({
@@ -25950,7 +26663,7 @@ async function loadRecentAdminAuditEvents(limit = 60) {
       memoryAuditLog.push(...remote);
     }
   }
-  return memoryAuditLog.slice(0, limit);
+  return memoryAuditLog.slice(0, safeLimit);
 }
 async function pruneOldTelemetryRecords(maxAgeDays = 14) {
   const safeDays = Math.max(1, Math.min(90, Math.round(maxAgeDays)));
@@ -25969,14 +26682,11 @@ async function pruneOldTelemetryRecords(maxAgeDays = 14) {
   if (isPostgresReady()) {
     const cutoffDate = new Date(cutoffMs);
     try {
-      await runDrizzleWithTableRepair(
-        "telemetry_ttl_prune",
-        (db) => Promise.all([
-          db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate)),
-          db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate)),
-          prunePostgresTelemetryRows(safeDays)
-        ])
-      );
+      await runDrizzleWithTableRepair("telemetry_ttl_prune", async (db) => {
+        await db.delete(qoeMetrics).where(lt(qoeMetrics.createdAt, cutoffDate));
+        await db.delete(adminAuditEvents).where(lt(adminAuditEvents.createdAt, cutoffDate));
+        await prunePostgresTelemetryRows(safeDays);
+      });
     } catch (err) {
       logger.warn({ err }, "telemetry_ttl_prune_error");
     }
@@ -38652,7 +39362,7 @@ var SAFE_IMAGE_CONTENT_TYPES = /* @__PURE__ */ new Set([
 var MAX_EMBED_HTML_BYTES = 2 * 1024 * 1024;
 var MAX_EMBED_SCRIPT_BYTES = 2 * 1024 * 1024;
 var MAX_EMBED_FETCH_BYTES = 4 * 1024 * 1024;
-async function readBoundedResponseBuffer(response, maxBytes) {
+async function readBoundedResponseBuffer2(response, maxBytes) {
   const contentLength = Number(response.headers.get("content-length") || 0);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     void response.body?.cancel?.().catch(() => {
@@ -38794,7 +39504,7 @@ function registerEmbedProxyRoutes(app2) {
             } catch {
             }
           } else {
-            const rawBuf = await readBoundedResponseBuffer(up, MAX_EMBED_HTML_BYTES);
+            const rawBuf = await readBoundedResponseBuffer2(up, MAX_EMBED_HTML_BYTES);
             if (!rawBuf || isBinaryBuffer(rawBuf)) {
               rejectedAsBinary = true;
             } else {
@@ -38858,7 +39568,7 @@ function registerEmbedProxyRoutes(app2) {
         const up = await streamingFetch(targetUrl, { headers, timeoutMs: 6500 });
         if (up.ok) {
           effectiveUrl = up.url || targetUrl;
-          const scriptBuf = await readBoundedResponseBuffer(up, MAX_EMBED_SCRIPT_BYTES);
+          const scriptBuf = await readBoundedResponseBuffer2(up, MAX_EMBED_SCRIPT_BYTES);
           jsCode = scriptBuf ? scriptBuf.toString("utf8") : "";
         } else {
           void up.body?.cancel?.().catch(() => {
@@ -38981,7 +39691,7 @@ function registerEmbedProxyRoutes(app2) {
           effectiveUrl = up.url || targetUrl;
           upstreamCt = up.headers.get("content-type") || "";
           if (up.ok && req.method !== "HEAD") {
-            const bounded = await readBoundedResponseBuffer(up, MAX_EMBED_FETCH_BYTES);
+            const bounded = await readBoundedResponseBuffer2(up, MAX_EMBED_FETCH_BYTES);
             if (bounded) bodyBuf = bounded;
           } else {
             void up.body?.cancel?.().catch(() => {
@@ -40072,8 +40782,10 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
       );
       const prefetchCtrl = new AbortController();
       const timeoutTimer = setTimeout(() => prefetchCtrl.abort(), 3500);
+      timeoutTimer.unref?.();
       const onParentAbort = () => prefetchCtrl.abort();
       options?.signal?.addEventListener("abort", onParentAbort, { once: true });
+      let exceededSizeCap = false;
       try {
         const res = await streamingFetch(targetUrl, {
           headers,
@@ -40084,16 +40796,47 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
         if (res && res.ok) {
           const cl = Number(res.headers.get("content-length") || 0);
           if (cl > MAX_PREFETCH_SEGMENT_BYTES) {
+            exceededSizeCap = true;
             void res.body?.cancel().catch(() => {
             });
             return;
           }
-          const buf = Buffer.from(await res.arrayBuffer());
-          if (!options?.signal?.aborted && buf.byteLength > 0 && buf.byteLength <= MAX_PREFETCH_SEGMENT_BYTES) {
+          if (!res.body) {
+            return;
+          }
+          const reader = res.body.getReader();
+          const chunks = [];
+          let totalBytes = 0;
+          try {
+            while (true) {
+              if (options?.signal?.aborted || prefetchCtrl.signal.aborted) {
+                await reader.cancel().catch(() => {
+                });
+                return;
+              }
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (!value || value.byteLength === 0) continue;
+              totalBytes += value.byteLength;
+              if (totalBytes > MAX_PREFETCH_SEGMENT_BYTES) {
+                exceededSizeCap = true;
+                await reader.cancel().catch(() => {
+                });
+                return;
+              }
+              chunks.push(Buffer.from(value));
+            }
+          } catch {
+            await reader.cancel().catch(() => {
+            });
+            chunks.length = 0;
+            totalBytes = 0;
+          }
+          if (!options?.signal?.aborted && !prefetchCtrl.signal.aborted && totalBytes > 0 && totalBytes <= MAX_PREFETCH_SEGMENT_BYTES) {
             storeWarmSegmentEntry(targetUrl, {
               status: res.status,
               contentType: res.headers.get("content-type") || "video/mp2t",
-              buffer: buf
+              buffer: Buffer.concat(chunks, totalBytes)
             });
             return;
           }
@@ -40105,7 +40848,7 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
         clearTimeout(timeoutTimer);
         options?.signal?.removeEventListener("abort", onParentAbort);
       }
-      if (options?.signal?.aborted) return;
+      if (exceededSizeCap || options?.signal?.aborted || prefetchCtrl.signal.aborted) return;
       const curlRes = await curlGetBufferWithStatus(targetUrl, headers, 4).catch(() => ({
         buf: Buffer.alloc(0),
         status: 502
@@ -40136,6 +40879,24 @@ init_spainVpnGatewayService();
 var PROMO_TRAP_MANIFEST_RE2 = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
 var inFlightRawManifestMap = /* @__PURE__ */ new Map();
 var hlsUrlFailureCooldown = new LruTtlCache(400, 2e4);
+async function curlPlainGetTextAbortable(targetUrl, maxTimeSec, signal) {
+  if (signal?.aborted) return "";
+  if (!signal) {
+    return curlPlainGetText(targetUrl, maxTimeSec).catch(() => "");
+  }
+  return await new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      resolve(val);
+    };
+    const onAbort = () => done("");
+    signal.addEventListener("abort", onAbort, { once: true });
+    curlPlainGetText(targetUrl, maxTimeSec).then((txt) => done(signal.aborted ? "" : txt)).catch(() => done(""));
+  });
+}
 async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestSignal) {
   const startedAt = Date.now();
   let baseUrl = targetUrl;
@@ -40187,7 +40948,17 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
         };
       }
       if (!fallback.text || !fallback.text.includes("#EXTM3U")) {
-        const plainTxt = await curlPlainGetText(targetUrl, 4).catch(() => "");
+        const plainTxt = await curlPlainGetTextAbortable(targetUrl, 4, requestSignal);
+        if (requestSignal?.aborted) {
+          return {
+            ok: false,
+            status: 499,
+            reason: "Client closed request",
+            diagnosticReason: "aborted",
+            usedCurl: true,
+            elapsedMs: Date.now() - startedAt
+          };
+        }
         if (plainTxt && plainTxt.includes("#EXTM3U")) {
           fallback = { text: plainTxt, effectiveUrl: targetUrl };
         } else {
@@ -40215,6 +40986,7 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
     } else {
       const hdrCtrl = new AbortController();
       const hdrTimer = setTimeout(() => hdrCtrl.abort(), 7500);
+      hdrTimer.unref?.();
       const onExternalAbort = () => hdrCtrl.abort();
       requestSignal?.addEventListener("abort", onExternalAbort, { once: true });
       let shouldTryCurlFallback = false;
@@ -40325,7 +41097,17 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
           };
         }
         if (!fallback.text || !fallback.text.includes("#EXTM3U") || /nosignal/i.test(fallback.text)) {
-          const plainTxt = await curlPlainGetText(targetUrl, 4).catch(() => "");
+          const plainTxt = await curlPlainGetTextAbortable(targetUrl, 4, requestSignal);
+          if (requestSignal?.aborted) {
+            return {
+              ok: false,
+              status: 499,
+              reason: "Client closed request",
+              diagnosticReason: "aborted",
+              usedCurl: true,
+              elapsedMs: Date.now() - startedAt
+            };
+          }
           if (plainTxt && plainTxt.includes("#EXTM3U") && !/nosignal/i.test(plainTxt)) {
             fallback = { text: plainTxt, effectiveUrl: targetUrl };
           } else {
@@ -40727,12 +41509,16 @@ function createHlsProxyHandler(getPublicOrigin2) {
           bytes: Buffer.byteLength(finalManifest)
         });
         if (!forceAac && discoveredTsUrls.length > 0 && !requestAbortCtrl.signal.aborted) {
-          const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
-          if (latestSeg) {
-            prefetchSegmentToWarmCache(latestSeg, effectiveReferer, {
-              signal: requestAbortCtrl.signal
+          const targetIdx = discoveredTsUrls.length >= 3 ? Math.max(0, discoveredTsUrls.length - 3) : discoveredTsUrls.length - 1;
+          const prefetchSeg = discoveredTsUrls[targetIdx];
+          if (prefetchSeg) {
+            const prefetchAc = new AbortController();
+            const prefetchTimer = setTimeout(() => prefetchAc.abort(), 3500);
+            prefetchTimer.unref?.();
+            prefetchSegmentToWarmCache(prefetchSeg, effectiveReferer, {
+              signal: prefetchAc.signal
             }).catch(() => {
-            });
+            }).finally(() => clearTimeout(prefetchTimer));
           }
         }
       }
@@ -40784,6 +41570,82 @@ init_runtimeMetricsCollector();
 init_observabilityService();
 import { spawn as spawn7 } from "child_process";
 import { Readable as Readable3 } from "stream";
+
+// server/routes/proxies/liveSegmentCache.ts
+init_lruCache2();
+var MAX_LIVE_TS_SEGMENT_BYTES = 3 * 1024 * 1024;
+var MAX_LIVE_TS_CACHE_TOTAL_BYTES = 48 * 1024 * 1024;
+var MAX_LIVE_TS_CACHE_ENTRIES = 32;
+var LIVE_TS_CACHE_TTL_MS = 2e4;
+var liveManifestCache = new LruTtlCache(400, 1e4);
+var liveTsEntries = /* @__PURE__ */ new Map();
+var liveTsTotalBytes = 0;
+var liveTsHits = 0;
+var liveTsMisses = 0;
+function deleteLiveTsEntry(key) {
+  const existing = liveTsEntries.get(key);
+  if (!existing) return false;
+  liveTsEntries.delete(key);
+  liveTsTotalBytes = Math.max(0, liveTsTotalBytes - existing.bytes);
+  return true;
+}
+function pruneExpiredLiveTsEntries(now) {
+  for (const [key, record] of liveTsEntries.entries()) {
+    if (now >= record.expiresAt) {
+      liveTsEntries.delete(key);
+      liveTsTotalBytes = Math.max(0, liveTsTotalBytes - record.bytes);
+    }
+  }
+}
+function evictLiveTsForIncoming(incomingBytes) {
+  while (liveTsEntries.size > 0 && (liveTsEntries.size >= MAX_LIVE_TS_CACHE_ENTRIES || liveTsTotalBytes + incomingBytes > MAX_LIVE_TS_CACHE_TOTAL_BYTES)) {
+    const oldestKey = liveTsEntries.keys().next().value;
+    if (oldestKey === void 0) break;
+    deleteLiveTsEntry(oldestKey);
+  }
+}
+function getCachedLiveTsSegment(url) {
+  if (!url) return null;
+  const record = liveTsEntries.get(url);
+  if (!record) {
+    liveTsMisses += 1;
+    return null;
+  }
+  const now = Date.now();
+  if (now >= record.expiresAt) {
+    deleteLiveTsEntry(url);
+    liveTsMisses += 1;
+    return null;
+  }
+  liveTsHits += 1;
+  liveTsEntries.delete(url);
+  liveTsEntries.set(url, record);
+  return record.entry;
+}
+function setCachedLiveTsSegment(url, buf, contentType = "video/mp2t") {
+  if (!url || !buf) return;
+  const bytes = buf.byteLength;
+  if (bytes <= 0 || bytes > MAX_LIVE_TS_SEGMENT_BYTES) return;
+  const now = Date.now();
+  pruneExpiredLiveTsEntries(now);
+  deleteLiveTsEntry(url);
+  evictLiveTsForIncoming(bytes);
+  if (liveTsTotalBytes + bytes > MAX_LIVE_TS_CACHE_TOTAL_BYTES) {
+    return;
+  }
+  liveTsEntries.set(url, {
+    entry: {
+      buf,
+      contentType,
+      ts: now
+    },
+    bytes,
+    expiresAt: now + LIVE_TS_CACHE_TTL_MS
+  });
+  liveTsTotalBytes += bytes;
+}
+
+// server/routes/proxies/tsProxyHandler.ts
 init_streamStabilityTracker();
 init_domainHeaderProfiles();
 init_hostTrafficController();
@@ -40935,24 +41797,58 @@ async function handleTsProxy(req, res) {
       return;
     }
   }
-  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4 && !req.headers.range) {
+  const rawRange = String(req.headers.range || "");
+  const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
+  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4) {
+    const serveCachedTsBuffer = (rawBuf, contentType = "video/mp2t") => {
+      if (!rawBuf || rawBuf.length === 0) return false;
+      const stripOffset = findDisguisedTsOffset(rawBuf);
+      const cleanBuf = stripOffset > 0 ? rawBuf.subarray(stripOffset) : rawBuf;
+      if (cleanBuf.length === 0) return false;
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader("Content-Type", contentType || "video/mp2t");
+      res.setHeader("Accept-Ranges", "bytes");
+      if (rangeMatch) {
+        const start = parseInt(rangeMatch[1], 10);
+        const rawEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : cleanBuf.length - 1;
+        if (start >= 0 && start < cleanBuf.length) {
+          const end = Math.min(cleanBuf.length - 1, Math.max(start, rawEnd));
+          const slice = cleanBuf.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${cleanBuf.length}`);
+          res.setHeader("Content-Length", String(slice.length));
+          runtimeMetrics.recordUpstreamTransport(false, slice.length);
+          res.end(slice);
+          return true;
+        }
+        res.status(416);
+        res.setHeader("Content-Range", `bytes */${cleanBuf.length}`);
+        res.end();
+        return true;
+      }
+      res.status(200);
+      res.setHeader("Content-Length", String(cleanBuf.length));
+      runtimeMetrics.recordUpstreamTransport(false, cleanBuf.length);
+      res.end(cleanBuf);
+      return true;
+    };
+    const cachedLiveSeg = getCachedLiveTsSegment(targetUrl);
+    if (cachedLiveSeg && serveCachedTsBuffer(cachedLiveSeg.buf, cachedLiveSeg.contentType)) {
+      return;
+    }
     const warmSeg = getWarmPrefetchedSegment(targetUrl);
     if (warmSeg && warmSeg.buffer.length > 0) {
       const stripOffset = findDisguisedTsOffset(warmSeg.buffer);
-      const outBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
-      applyProxyCorsHeaders(res, reqId);
-      res.status(200);
-      res.setHeader("Content-Type", "video/mp2t");
-      res.setHeader("Accept-Ranges", "bytes");
-      res.setHeader("Content-Length", String(outBuf.length));
-      runtimeMetrics.recordUpstreamTransport(false, outBuf.length);
-      res.end(outBuf);
-      return;
+      const cleanWarm = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      if (cleanWarm.length > 0 && cleanWarm.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
+        setCachedLiveTsSegment(targetUrl, cleanWarm, "video/mp2t");
+      }
+      if (serveCachedTsBuffer(cleanWarm, "video/mp2t")) {
+        return;
+      }
     }
   }
   let headers = { ...domainProfile.headers };
-  const rawRange = String(req.headers.range || "");
-  const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
   const isInitialByteZeroRangeProbe = Boolean(rangeMatch && parseInt(rangeMatch[1], 10) === 0 && !isUrlMp4);
   if (req.headers.range && !isInitialByteZeroRangeProbe) {
     headers["Range"] = req.headers.range;
@@ -41048,7 +41944,22 @@ async function handleTsProxy(req, res) {
       }
       void upstream.body?.cancel?.().catch(() => {
       });
-      await new Promise((r) => setTimeout(r, 180));
+      await new Promise((resolve) => {
+        if (hdrCtrl.signal.aborted) {
+          resolve();
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(retryDelayTimer);
+          resolve();
+        };
+        const retryDelayTimer = setTimeout(() => {
+          hdrCtrl.signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, 180);
+        retryDelayTimer.unref?.();
+        hdrCtrl.signal.addEventListener("abort", onAbort, { once: true });
+      });
       if (!hdrCtrl.signal.aborted) {
         const retryResp = await streamingFetch(targetUrl, {
           headers,
@@ -41201,6 +42112,41 @@ async function handleTsProxy(req, res) {
         });
       }
     };
+    const canCacheLiveTs = !effectiveForceAac && !isUrlSubtitle && !isUrlMp4 && !isSubtitleContent && !req.headers.range && upstream.status === 200 && (expectedCl === 0 || expectedCl <= MAX_LIVE_TS_SEGMENT_BYTES);
+    let captureLiveCache = canCacheLiveTs;
+    const liveCacheChunks = [];
+    let liveCacheBytes = 0;
+    const pushLiveCacheChunk = (buf) => {
+      if (!captureLiveCache || buf.length === 0) return;
+      if (liveCacheBytes + buf.length > MAX_LIVE_TS_SEGMENT_BYTES) {
+        captureLiveCache = false;
+        liveCacheChunks.length = 0;
+        liveCacheBytes = 0;
+        return;
+      }
+      liveCacheChunks.push(buf);
+      liveCacheBytes += buf.length;
+    };
+    const commitLiveCacheIfClean = () => {
+      if (!captureLiveCache || liveCacheBytes <= 0 || clientAborted || streamTimedOut || streamErrored || expectedCl > 0 && bytesSent < expectedCl) {
+        liveCacheChunks.length = 0;
+        return;
+      }
+      const fullBuf = Buffer.concat(liveCacheChunks, liveCacheBytes);
+      liveCacheChunks.length = 0;
+      const offset = shouldSniffImageHeader ? 0 : findDisguisedTsOffset(fullBuf);
+      const cleanBuf = offset > 0 ? fullBuf.subarray(offset) : fullBuf;
+      if (cleanBuf.length > 0 && cleanBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
+        setCachedLiveTsSegment(targetUrl, cleanBuf, "video/mp2t");
+      }
+    };
+    let onDrainResume = null;
+    const clearDrainListener = () => {
+      if (onDrainResume) {
+        res.off("drain", onDrainResume);
+        onDrainResume = null;
+      }
+    };
     const armIdleTimer = () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       streamIdleTimer = setTimeout(() => {
@@ -41222,10 +42168,15 @@ async function handleTsProxy(req, res) {
     armIdleTimer();
     nodeStream.on("data", (chunk) => {
       armIdleTimer();
-      noteBytes(Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk || "")));
+      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk || ""));
+      noteBytes(b.length);
+      if (!shouldSniffImageHeader) {
+        pushLiveCacheChunk(b);
+      }
     });
     nodeStream.once("end", () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       if (!clientAborted && !streamTimedOut && !streamErrored && expectedCl > 0 && bytesSent < expectedCl) {
         reportStreamInterruption(tsSessionKey, {
           cutReason: "ts_truncated_body",
@@ -41237,14 +42188,20 @@ async function handleTsProxy(req, res) {
           extraContext: { expectedBytes: expectedCl }
         });
       }
+      if (!shouldSniffImageHeader) {
+        commitLiveCacheIfClean();
+      }
     });
     nodeStream.once("close", () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       releaseStreamMetric();
     });
     nodeStream.on("error", (streamErr) => {
       streamErrored = true;
+      liveCacheChunks.length = 0;
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       releaseStreamMetric();
       if (!clientAborted) {
         reportStreamInterruption(tsSessionKey, {
@@ -41261,12 +42218,17 @@ async function handleTsProxy(req, res) {
     });
     const onStreamClose = () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      clearDrainListener();
       releaseStreamMetric();
       if (!res.writableEnded) clientAborted = true;
       if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
     };
     req.once("close", onStreamClose);
-    res.once("finish", () => req.off("close", onStreamClose));
+    res.once("close", clearDrainListener);
+    res.once("finish", () => {
+      clearDrainListener();
+      req.off("close", onStreamClose);
+    });
     if (!shouldSniffImageHeader) {
       writeCommonHeaders(0);
       nodeStream.pipe(res);
@@ -41281,13 +42243,14 @@ async function handleTsProxy(req, res) {
       const headBuf = Buffer.concat(probeChunks);
       const offset = findDisguisedTsOffset(headBuf);
       writeCommonHeaders(offset);
-      if (offset > 0) {
-        res.write(headBuf.subarray(offset));
-      } else if (headBuf.length > 0) {
-        res.write(headBuf);
+      const initialOut = offset > 0 ? headBuf.subarray(offset) : headBuf;
+      if (initialOut.length > 0) {
+        pushLiveCacheChunk(initialOut);
+        res.write(initialOut);
       }
       probeChunks.length = 0;
       if (ended) {
+        commitLiveCacheIfClean();
         res.end();
       }
     };
@@ -41300,17 +42263,30 @@ async function handleTsProxy(req, res) {
           flushInitial(false);
         }
       } else if (!res.writableEnded) {
-        if (!res.write(chunk)) {
+        const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        pushLiveCacheChunk(b);
+        if (!res.write(b)) {
           nodeStream.pause();
-          res.once("drain", () => nodeStream.resume());
+          if (!onDrainResume) {
+            onDrainResume = () => {
+              onDrainResume = null;
+              if (!nodeStream.destroyed && !res.writableEnded) {
+                nodeStream.resume();
+              }
+            };
+            res.once("drain", onDrainResume);
+          }
         }
       }
     });
     nodeStream.once("end", () => {
       if (!headerChecked) {
         flushInitial(true);
-      } else if (!res.writableEnded) {
-        res.end();
+      } else {
+        commitLiveCacheIfClean();
+        if (!res.writableEnded) {
+          res.end();
+        }
       }
     });
   } catch (err) {
@@ -41340,6 +42316,7 @@ async function handleTsProxy(req, res) {
       return;
     }
     if (!rangeMatch) {
+      if (clientAborted || req.destroyed || res.writableEnded) return;
       await new Promise((resolve) => {
         const args = [
           "-4",
@@ -41366,14 +42343,54 @@ async function handleTsProxy(req, res) {
         }
         args.push("--", targetUrl);
         const child = spawn7("curl", args, { stdio: ["ignore", "pipe", "pipe"] });
+        let curlSettled = false;
         let headerFlushed = false;
+        let isCurlFmp4 = false;
+        let captureCurlCache = !effectiveForceAac && !isUrlSubtitle && !isUrlMp4;
+        const curlCacheChunks = [];
+        let curlCacheBytes = 0;
         const headChunks = [];
         let headLen = 0;
         let curlStderr = "";
+        let onCurlDrainResume = null;
+        let curlHardTimer = null;
+        const clearCurlDrainListener = () => {
+          if (onCurlDrainResume) {
+            res.off("drain", onCurlDrainResume);
+            onCurlDrainResume = null;
+          }
+        };
+        const cleanupCurl = () => {
+          if (curlHardTimer) {
+            clearTimeout(curlHardTimer);
+            curlHardTimer = null;
+          }
+          clearCurlDrainListener();
+          req.off("close", onCurlClose);
+          res.off("close", clearCurlDrainListener);
+        };
+        const settleCurl = () => {
+          if (curlSettled) return;
+          curlSettled = true;
+          cleanupCurl();
+          resolve();
+        };
+        const pushCurlCacheChunk = (b) => {
+          if (!captureCurlCache || isCurlFmp4 || b.length === 0) return;
+          if (curlCacheBytes + b.length > MAX_LIVE_TS_SEGMENT_BYTES) {
+            captureCurlCache = false;
+            curlCacheChunks.length = 0;
+            curlCacheBytes = 0;
+            return;
+          }
+          curlCacheChunks.push(b);
+          curlCacheBytes += b.length;
+        };
         child.stderr.on("data", (chunk) => {
           curlStderr = (curlStderr + chunk.toString("utf8")).slice(-240);
         });
         const finishEarly = (statusCode, failReason) => {
+          curlCacheChunks.length = 0;
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           logger.warn(
             {
@@ -41398,8 +42415,13 @@ async function handleTsProxy(req, res) {
             child.kill("SIGKILL");
           } catch {
           }
-          resolve();
+          settleCurl();
         };
+        curlHardTimer = setTimeout(() => {
+          curlHardTimer = null;
+          finishEarly(424, "curl_hard_timeout");
+        }, 14e3);
+        curlHardTimer.unref?.();
         const flushHead = (ended) => {
           if (headerFlushed) return;
           headerFlushed = true;
@@ -41413,22 +42435,36 @@ async function handleTsProxy(req, res) {
             return finishEarly(424, "invalid_segment_html");
           }
           const boxType = headBuf.length >= 8 ? headBuf.subarray(4, 8).toString("ascii") : "";
-          const isFmp4 = isUrlMp4 || boxType === "ftyp" || boxType === "styp" || boxType === "moof" || boxType === "sidx";
+          isCurlFmp4 = isUrlMp4 || boxType === "ftyp" || boxType === "styp" || boxType === "moof" || boxType === "sidx";
           let cleanHead = headBuf;
-          if (!isFmp4) {
+          if (!isCurlFmp4) {
             const tsOff = findDisguisedTsOffset(headBuf);
             if (tsOff > 0) cleanHead = headBuf.subarray(tsOff);
+          } else {
+            captureCurlCache = false;
+            curlCacheChunks.length = 0;
           }
           res.status(200);
           applyProxyCorsHeaders(res, reqId);
-          res.setHeader("Content-Type", isFmp4 ? "video/mp4" : "video/mp2t");
+          res.setHeader("Content-Type", isCurlFmp4 ? "video/mp4" : "video/mp2t");
           if (cleanHead.length > 0) {
+            pushCurlCacheChunk(cleanHead);
             res.write(cleanHead);
             runtimeMetrics.recordUpstreamTransport(true, cleanHead.length);
           }
-          if (ended && !res.writableEnded) {
-            res.end();
-            resolve();
+          if (ended) {
+            if (captureCurlCache && !clientAborted && curlCacheBytes > 0) {
+              setCachedLiveTsSegment(
+                targetUrl,
+                Buffer.concat(curlCacheChunks, curlCacheBytes),
+                "video/mp2t"
+              );
+            }
+            curlCacheChunks.length = 0;
+            if (!res.writableEnded) {
+              res.end();
+            }
+            settleCurl();
           }
         };
         let curlBytesSent = 0;
@@ -41440,10 +42476,10 @@ async function handleTsProxy(req, res) {
             } catch {
             }
           }
-          resolve();
+          settleCurl();
         };
         req.once("close", onCurlClose);
-        child.once("close", () => req.off("close", onCurlClose));
+        res.once("close", clearCurlDrainListener);
         child.stdout.on("data", (chunk) => {
           if (req.destroyed || res.writableEnded) return;
           const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -41453,6 +42489,7 @@ async function handleTsProxy(req, res) {
             headLen += b.length;
             if (headLen >= 512) flushHead(false);
           } else {
+            pushCurlCacheChunk(b);
             runtimeMetrics.recordUpstreamTransport(true, b.length);
             if (curlBytesSent >= 65536) {
               markStreamHealthy(`ts:${targetUrl}`, {
@@ -41463,7 +42500,15 @@ async function handleTsProxy(req, res) {
             }
             if (!res.write(b)) {
               child.stdout.pause();
-              res.once("drain", () => child.stdout.resume());
+              if (!onCurlDrainResume) {
+                onCurlDrainResume = () => {
+                  onCurlDrainResume = null;
+                  if (!child.stdout.destroyed && !res.writableEnded) {
+                    child.stdout.resume();
+                  }
+                };
+                res.once("drain", onCurlDrainResume);
+              }
             }
           }
         });
@@ -41471,6 +42516,14 @@ async function handleTsProxy(req, res) {
           if (!headerFlushed) {
             flushHead(true);
           } else {
+            if (code === 0 && !clientAborted && captureCurlCache && curlCacheBytes > 0) {
+              setCachedLiveTsSegment(
+                targetUrl,
+                Buffer.concat(curlCacheChunks, curlCacheBytes),
+                "video/mp2t"
+              );
+            }
+            curlCacheChunks.length = 0;
             if (code !== 0 && !clientAborted) {
               reportStreamInterruption(`ts:${targetUrl}`, {
                 cutReason: "ts_curl_midstream_abort",
@@ -41486,7 +42539,7 @@ async function handleTsProxy(req, res) {
               res.end();
             }
           }
-          resolve();
+          settleCurl();
         });
         child.on("error", () => {
           finishEarly(424, "curl_spawn_error");
@@ -41495,8 +42548,31 @@ async function handleTsProxy(req, res) {
       return;
     }
     try {
-      const buf = await curlGetBuffer(targetUrl, headers, 10);
-      if (req.destroyed || res.writableEnded) return;
+      if (clientAborted || req.destroyed || res.writableEnded) return;
+      const buf = await new Promise((resolve, reject) => {
+        let settled = false;
+        let hardTimer = null;
+        const done = (fn) => {
+          if (settled) return;
+          settled = true;
+          if (hardTimer) clearTimeout(hardTimer);
+          req.off("close", onBufAbort);
+          fn();
+        };
+        const onBufAbort = () => {
+          if (!res.writableEnded) {
+            clientAborted = true;
+            done(() => resolve(Buffer.alloc(0)));
+          }
+        };
+        req.once("close", onBufAbort);
+        hardTimer = setTimeout(() => {
+          done(() => reject(new Error("curl_buffer_hard_timeout")));
+        }, 12e3);
+        hardTimer.unref?.();
+        curlGetBuffer(targetUrl, headers, 10).then((result) => done(() => resolve(result))).catch((curlErr) => done(() => reject(curlErr)));
+      });
+      if (clientAborted || req.destroyed || res.writableEnded) return;
       if (!buf || buf.length === 0 || buf.length > TS_CURL_MAX_BUFFER_BYTES) {
         const failReason = buf && buf.length > TS_CURL_MAX_BUFFER_BYTES ? "segment_exceeds_buffer_cap" : primaryReason || "curl_empty_body";
         tsUrlFailureCooldown.set(targetUrl, { status: 424, reason: failReason });
@@ -41542,6 +42618,9 @@ async function handleTsProxy(req, res) {
       if (!isFmp4Buffer) {
         const tsOff = findDisguisedTsOffset(buf);
         if (tsOff > 0) cleanFullBuf = buf.subarray(tsOff);
+        if (!isUrlSubtitle && !headers["Range"] && cleanFullBuf.length > 0 && cleanFullBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
+          setCachedLiveTsSegment(targetUrl, cleanFullBuf, "video/mp2t");
+        }
       }
       let outBuf = cleanFullBuf;
       let statusCode = 200;
@@ -70025,43 +71104,6 @@ function renderIptvChannelPng(shortMark, hexColor) {
 // server/routes/iptvHelpers/iptvMediaHelpers.ts
 init_tlsFetch();
 init_httpHelpers();
-
-// server/routes/proxies/liveSegmentCache.ts
-init_lruCache2();
-var MAX_LIVE_TS_SEGMENT_BYTES = 3 * 1024 * 1024;
-var MAX_LIVE_TS_CACHE_TOTAL_BYTES = 48 * 1024 * 1024;
-var liveManifestCache = new LruTtlCache(400, 1e4);
-var liveTsEntries = /* @__PURE__ */ new Map();
-var liveTsTotalBytes = 0;
-var liveTsHits = 0;
-var liveTsMisses = 0;
-function deleteLiveTsEntry(key) {
-  const existing = liveTsEntries.get(key);
-  if (!existing) return false;
-  liveTsEntries.delete(key);
-  liveTsTotalBytes = Math.max(0, liveTsTotalBytes - existing.bytes);
-  return true;
-}
-function getCachedLiveTsSegment(url) {
-  if (!url) return null;
-  const record = liveTsEntries.get(url);
-  if (!record) {
-    liveTsMisses += 1;
-    return null;
-  }
-  const now = Date.now();
-  if (now >= record.expiresAt) {
-    deleteLiveTsEntry(url);
-    liveTsMisses += 1;
-    return null;
-  }
-  liveTsHits += 1;
-  liveTsEntries.delete(url);
-  liveTsEntries.set(url, record);
-  return record.entry;
-}
-
-// server/routes/iptvHelpers/iptvMediaHelpers.ts
 var IPTV_GROUP_TITLES = {
   generalistas: "Espa\xF1a \xB7 TDT Generalistas",
   infantil_autonomicas: "Espa\xF1a \xB7 Infantil y Auton\xF3micas",
@@ -104874,6 +105916,45 @@ init_distributedStore();
 init_lruCache2();
 init_belixXtreamClient();
 var tvClaimAttemptsByIp = new LruTtlCache(500, 12e4);
+var ROOM_ID_RE = /^[a-z0-9_-]{2,48}$/;
+var MAX_ACTIVE_ROOMS = 500;
+var MAX_TV_PARTICIPANTS_PER_ROOM = 12;
+var TV_HEARTBEAT_STALE_MS = 12e3;
+var MAX_TV_REMOTE_COMMAND_LENGTH = 2048;
+var ALLOWED_TV_REMOTE_COMMANDS = /* @__PURE__ */ new Set([
+  "vol_up",
+  "vol_down",
+  "toggle_mute",
+  "toggle_fullscreen",
+  "toggle_aspect",
+  "toggle_hud",
+  "reload_tv",
+  "toggle_ambilight",
+  "cycle_subtitles",
+  "cycle_audio",
+  "disconnect_tv",
+  "dpad_up",
+  "dpad_down",
+  "dpad_left",
+  "dpad_right",
+  "dpad_ok",
+  "dpad_back",
+  "toggle_play",
+  "cycle_hdr"
+]);
+function isValidTvRemoteCommand(command) {
+  if (!command || command.length > MAX_TV_REMOTE_COMMAND_LENGTH || /[\r\n\0]/.test(command)) {
+    return false;
+  }
+  if (ALLOWED_TV_REMOTE_COMMANDS.has(command)) {
+    return true;
+  }
+  if (command.startsWith("play_url:")) {
+    const rawUrl = command.slice("play_url:".length).split("|")[0]?.trim() || "";
+    return /^(?:https?:\/\/|\/)/i.test(rawUrl) && rawUrl.length <= 1800;
+  }
+  return false;
+}
 function registerRoomHttpRoutes(app2, ctx) {
   const {
     rooms,
@@ -105002,8 +106083,14 @@ function registerRoomHttpRoutes(app2, ctx) {
     const command = String(req.body?.command || "").trim();
     const senderName = String(req.body?.senderName || "Mando m\xF3vil").trim().slice(0, 32);
     const userId = String(req.body?.userId || "").trim();
+    if (!ROOM_ID_RE.test(roomId)) {
+      return res.status(400).json({ success: false, error: "ID de sala inv\xE1lido" });
+    }
+    if (!isValidTvRemoteCommand(command)) {
+      return res.status(400).json({ success: false, error: "Comando remoto inv\xE1lido" });
+    }
     const room = rooms.get(roomId);
-    if (!room || !command) {
+    if (!room) {
       return res.status(404).json({ success: false, error: "Sala no encontrada" });
     }
     if (!canUserControlRoom({
@@ -105035,8 +106122,14 @@ function registerRoomHttpRoutes(app2, ctx) {
     return res.json({ success: true, seq: room.lastTvRemoteCommand.seq });
   });
   app2.get("/api/rooms/:roomId", async (req, res) => {
-    const roomId = String(req.params.roomId || "").toLowerCase();
+    const roomId = String(req.params.roomId || "").trim().toLowerCase();
+    if (!ROOM_ID_RE.test(roomId)) {
+      return res.status(400).json({ error: "Invalid room ID" });
+    }
     await hydrateRoomFromDistributedIfMissing(roomId);
+    if (!rooms.has(roomId) && rooms.size >= MAX_ACTIVE_ROOMS) {
+      return res.status(503).json({ error: "Room capacity reached" });
+    }
     const { room } = getOrCreateRoom(roomId);
     if (room.pinCode) {
       const incomingPin = typeof req.query.pin === "string" ? req.query.pin.trim() : "";
@@ -105065,48 +106158,57 @@ function registerRoomHttpRoutes(app2, ctx) {
         });
       }
     }
+    const now = Date.now();
+    let participantsChanged = false;
+    const prefix = `${roomId}:`;
+    const activeHttpTvIds = /* @__PURE__ */ new Set();
+    for (const [key, lastSeen] of tvHttpHeartbeats.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      const pId = key.slice(prefix.length);
+      if (now - lastSeen > TV_HEARTBEAT_STALE_MS) {
+        tvHttpHeartbeats.delete(key);
+        if (pId) {
+          const before = room.participants.length;
+          room.participants = room.participants.filter((p) => p.id !== pId);
+          if (room.participants.length !== before) participantsChanged = true;
+        }
+      } else if (pId) {
+        activeHttpTvIds.add(pId);
+      }
+    }
+    const beforeOrphanPrune = room.participants.length;
+    room.participants = room.participants.filter(
+      (p) => !p.id.startsWith("tv-http-") || activeHttpTvIds.has(p.id)
+    );
+    if (room.participants.length !== beforeOrphanPrune) {
+      participantsChanged = true;
+    }
     if (req.query.tv === "1") {
       const ua = String(req.headers["user-agent"] || "");
       const defaultTvName = /Web0S|WebOS|LG/i.test(ua) ? "LG webOS Smart TV" : /Tizen|Samsung/i.test(ua) ? "Samsung Smart TV" : "Smart TV";
       const tvId = typeof req.query.tvId === "string" && req.query.tvId.trim() ? req.query.tvId.trim().slice(0, 40) : `tv-http-${roomId}`;
       const tvNameRaw = typeof req.query.tvName === "string" && req.query.tvName.trim() ? req.query.tvName.trim().slice(0, 28) : defaultTvName;
       const tvDisplayName = tvNameRaw.includes("(TV)") ? tvNameRaw : `${tvNameRaw} (TV)`;
-      tvHttpHeartbeats.set(`${roomId}:${tvId}`, Date.now());
       const exists = room.participants.some((p) => p.id === tvId);
-      if (!exists) {
+      const currentTvCount = room.participants.filter(
+        (p) => p.avatar === "\u{1F4FA}" || activeHttpTvIds.has(p.id)
+      ).length;
+      if (exists) {
+        tvHttpHeartbeats.set(`${roomId}:${tvId}`, now);
+      } else if (currentTvCount < MAX_TV_PARTICIPANTS_PER_ROOM) {
+        tvHttpHeartbeats.set(`${roomId}:${tvId}`, now);
         room.participants.push({
           id: tvId,
           name: tvDisplayName,
           avatar: "\u{1F4FA}",
           color: "#E11D48",
           isHost: false,
-          joinedAt: Date.now()
+          joinedAt: now
         });
-        broadcastToRoom(roomId, {
-          type: "PARTICIPANTS_UPDATED",
-          payload: {
-            participants: room.participants,
-            hostId: room.hostId
-          }
-        });
+        participantsChanged = true;
       }
     }
-    const now = Date.now();
-    let pruned = false;
-    const prefix = `${roomId}:`;
-    for (const [key, lastSeen] of tvHttpHeartbeats.entries()) {
-      if (!key.startsWith(prefix)) continue;
-      if (now - lastSeen > 12e3) {
-        tvHttpHeartbeats.delete(key);
-        const pId = key.slice(prefix.length);
-        if (pId) {
-          const before = room.participants.length;
-          room.participants = room.participants.filter((p) => p.id !== pId);
-          if (room.participants.length !== before) pruned = true;
-        }
-      }
-    }
-    if (pruned) {
+    if (participantsChanged) {
       broadcastToRoom(roomId, {
         type: "PARTICIPANTS_UPDATED",
         payload: {
@@ -110455,24 +111557,27 @@ function createRoomHub(app2, wss2) {
     ws.on("pong", () => {
       socketAliveMap.set(ws, true);
     });
+    ws.on("error", (err) => {
+      logger.debug({ err: err?.message || String(err) }, "ws_client_socket_error");
+    });
     ws.on("message", async (raw) => {
       socketAliveMap.set(ws, true);
       try {
         const rawText = raw.toString();
         if (Buffer.byteLength(rawText, "utf8") > MAX_WS_PAYLOAD_BYTES) {
-          ws.send(JSON.stringify({ type: "WS_ERROR", payload: { error: "Payload too large" } }));
+          safeSendWs(ws, JSON.stringify({ type: "WS_ERROR", payload: { error: "Payload too large" } }));
           return;
         }
         const parsedRaw = JSON.parse(rawText);
         const env = wsEnvelopeSchema.safeParse(parsedRaw);
         if (!env.success) {
-          ws.send(JSON.stringify({ type: "WS_ERROR", payload: { error: "Invalid envelope" } }));
+          safeSendWs(ws, JSON.stringify({ type: "WS_ERROR", payload: { error: "Invalid envelope" } }));
           return;
         }
         const type = env.data.type;
         const payload = env.data.payload;
         if (!rateLimiter.allow(ws, type)) {
-          ws.send(JSON.stringify({ type: "WS_RATE_LIMITED", payload: { type } }));
+          safeSendWs(ws, JSON.stringify({ type: "WS_RATE_LIMITED", payload: { type } }));
           return;
         }
         for (const handler of MESSAGE_HANDLERS) {
@@ -111463,17 +112568,49 @@ function mountSpaFrontend(app2, deps) {
 
 // server/utils/gracefulShutdown.ts
 init_logger();
+function withTimeout(promise, ms) {
+  const safeMs = Math.max(1, Math.floor(ms));
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(false);
+      }
+    }, safeMs);
+    timer.unref?.();
+    promise.then(() => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      }
+    }).catch(() => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      }
+    });
+  });
+}
 function createGracefulShutdownHandler(deps) {
   let shuttingDown = false;
-  const timeoutMs = deps.timeoutMs ?? 2500;
+  let exited = false;
+  const timeoutMs = deps.timeoutMs ?? 8e3;
   const exitFn = deps.exitFn ?? ((code) => process.exit(code));
+  const safeExit = (code) => {
+    if (exited) return;
+    exited = true;
+    exitFn(code);
+  };
   return async function handleShutdown(signal) {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info({ signal }, "graceful_shutdown_started");
     const forceTimer = setTimeout(() => {
       logger.warn({ signal, timeoutMs }, "graceful_shutdown_forced_exit");
-      exitFn(0);
+      safeExit(0);
     }, timeoutMs);
     forceTimer.unref?.();
     for (const stop of deps.stopTimers || []) {
@@ -111483,11 +112620,27 @@ function createGracefulShutdownHandler(deps) {
         logger.warn({ err }, "graceful_shutdown_timer_stop_error");
       }
     }
-    for (const cleanup of deps.cleanupSessions || []) {
+    const httpServerWithExtras = deps.httpServer;
+    let httpClosed = false;
+    const httpClosePromise = new Promise((resolve) => {
       try {
-        await cleanup();
+        deps.httpServer.close((err) => {
+          httpClosed = true;
+          if (err) {
+            logger.warn({ err }, "graceful_shutdown_http_close_warning");
+          }
+          resolve();
+        });
       } catch (err) {
-        logger.warn({ err }, "graceful_shutdown_session_cleanup_error");
+        httpClosed = true;
+        logger.warn({ err }, "graceful_shutdown_http_close_warning");
+        resolve();
+      }
+    });
+    if (typeof httpServerWithExtras.closeIdleConnections === "function") {
+      try {
+        httpServerWithExtras.closeIdleConnections();
+      } catch {
       }
     }
     if (deps.wss) {
@@ -111500,36 +112653,44 @@ function createGracefulShutdownHandler(deps) {
           } catch {
           }
         }
-        await new Promise((resolve) => {
-          deps.wss?.close(() => resolve());
-        });
+        const wssClosed = await withTimeout(
+          new Promise((resolve) => {
+            deps.wss?.close(() => resolve());
+          }),
+          1500
+        );
+        if (!wssClosed) {
+          logger.warn({ signal }, "graceful_shutdown_wss_close_timeout");
+        }
       } catch (err) {
         logger.warn({ err }, "graceful_shutdown_wss_close_error");
       }
     }
-    if (typeof deps.httpServer.closeIdleConnections === "function") {
-      try {
-        deps.httpServer.closeIdleConnections();
-      } catch {
-      }
-    }
-    if (typeof deps.httpServer.closeAllConnections === "function") {
-      try {
-        deps.httpServer.closeAllConnections();
-      } catch {
-      }
-    }
-    await new Promise((resolve) => {
-      deps.httpServer.close((err) => {
-        if (err) {
-          logger.warn({ err }, "graceful_shutdown_http_close_warning");
+    const httpDrainTimeoutMs = Math.max(100, Math.min(4e3, Math.floor(timeoutMs * 0.5)));
+    const drained = await withTimeout(httpClosePromise, httpDrainTimeoutMs);
+    if (!drained && !httpClosed) {
+      logger.warn({ signal, httpDrainTimeoutMs }, "graceful_shutdown_http_drain_timeout");
+      if (typeof httpServerWithExtras.closeAllConnections === "function") {
+        try {
+          httpServerWithExtras.closeAllConnections();
+        } catch {
         }
-        resolve();
-      });
-    });
+      }
+    }
+    for (const cleanup of deps.cleanupSessions || []) {
+      const completed = await withTimeout(
+        Promise.resolve().then(() => cleanup()).catch((err) => {
+          logger.warn({ err }, "graceful_shutdown_session_cleanup_error");
+        }),
+        2500
+      );
+      if (!completed) {
+        logger.warn({ signal }, "graceful_shutdown_session_cleanup_timeout");
+      }
+    }
     clearTimeout(forceTimer);
     logger.info({ signal }, "graceful_shutdown_complete");
-    exitFn(0);
+    safeExit(0);
   };
 }
 
@@ -115493,12 +116654,15 @@ app.use("/api", (req, res, next) => {
   if (rawOrigin) {
     try {
       const originHost = new URL(rawOrigin).host.toLowerCase();
-      const forwardedHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim().toLowerCase();
-      const requestHost = forwardedHost || String(req.get("host") || "").trim().toLowerCase();
-      const configuredHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : "";
+      const configuredBaseHost = ENV.publicBaseUrl ? new URL(ENV.publicBaseUrl).host.toLowerCase() : "";
+      const configuredDomainHost = String(ENV.publicDomain || "").trim().toLowerCase().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+      const hasConfiguredPublicHost = Boolean(configuredBaseHost || configuredDomainHost);
+      const reqHostHeader = String(req.get("host") || "").trim().toLowerCase();
+      const forwardedHost = ENV.isProd && hasConfiguredPublicHost ? "" : String(req.headers["x-forwarded-host"] || "").split(",")[0].trim().toLowerCase();
+      const requestHost = forwardedHost || reqHostHeader;
       const isLocalOrigin = originHost.startsWith("localhost:") || originHost === "localhost" || originHost.startsWith("127.0.0.1:") || originHost === "127.0.0.1";
       isTrustedOrigin = Boolean(
-        requestHost && originHost === requestHost || configuredHost && originHost === configuredHost || !ENV.isProd && isLocalOrigin
+        requestHost && originHost === requestHost || configuredBaseHost && originHost === configuredBaseHost || configuredDomainHost && originHost === configuredDomainHost || !ENV.isProd && isLocalOrigin
       );
     } catch {
       isTrustedOrigin = false;

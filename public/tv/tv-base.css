@@ -1,6 +1,6 @@
 :root {
   --tv-bg-oled: #000000;
-  --tv-bg-surface: #0b0b10;
+  --tv-bg-surface: #08080C;
   --tv-bg-elevated: #14141d;
   --tv-brand-primary: #9146ff;
   --tv-brand-glow: #a78bfa;
@@ -886,7 +886,8 @@ html.is-smart-tv button:focus,
 html.is-smart-tv input:focus,
 html.is-smart-tv .tv-card:focus,
 html.is-smart-tv .ep-tile-btn:focus,
-html.is-smart-tv .mg-ch-row:focus {
+html.is-smart-tv .mg-ch-row:focus,
+html.is-smart-tv .tv-game-card:focus {
   outline: 3px solid #FFFFFF !important;
   outline-offset: 2px;
   box-shadow: none !important;

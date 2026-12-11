@@ -6,17 +6,16 @@ import {
 import { NaimcineIntro } from './NaimcineIntro';
 import { WorldPortalTransition } from './home/WorldPortalTransition';
 import { AvatarMenuSheet } from './AvatarMenuSheet';
-import { SettingsBottomSheet } from './SettingsBottomSheet';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
 import { GameMatchInviteModal } from './games/GameMatchInviteModal';
 import { AppDiscoveryModalsGroup } from './app/AppDiscoveryModalsGroup';
 import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { RoomPinPromptModal } from './RoomPinPromptModal';
 import { GlobalA11yHost } from './ui/A11yUtilities';
-import { SharedGoalModal } from './player/SharedGoalModal';
 import { DriveConfirmModal } from './drive/DriveConfirmModal';
-import { MovieRecapStudioModal } from './drive/MovieRecapStudioModal';
 import { useAppStore } from '../store/useAppStore';
+import { useMusicStore } from '../store/useMusicStore';
+import { useDriveStore } from '../store/useDriveStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
 import type { SpanishTdtChannel } from '../types';
@@ -31,11 +30,20 @@ const GuestWelcomePopup = lazyWithRetry(() =>
 const SmartTvQuickModal = lazyWithRetry(() =>
   import('./SmartTvQuickModal').then((m) => ({ default: m.SmartTvQuickModal }))
 );
+const SettingsBottomSheet = lazyWithRetry(() =>
+  import('./SettingsBottomSheet').then((m) => ({ default: m.SettingsBottomSheet }))
+);
 const SpotifyYtmImportModal = lazyWithRetry(() =>
   import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
 );
 const SpainVpnGatewayModal = lazyWithRetry(() =>
   import('./settings/SpainVpnGatewayModal').then((m) => ({ default: m.SpainVpnGatewayModal }))
+);
+const SharedGoalModal = lazyWithRetry(() =>
+  import('./player/SharedGoalModal').then((m) => ({ default: m.SharedGoalModal }))
+);
+const MovieRecapStudioModal = lazyWithRetry(() =>
+  import('./drive/MovieRecapStudioModal').then((m) => ({ default: m.MovieRecapStudioModal }))
 );
 
 export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => {
@@ -43,6 +51,8 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
   const [vpnGatewayOpen, setVpnGatewayOpen] = React.useState(false);
   const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
   const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);
+  const showMusicImportModal = useMusicStore((s) => s.showImportModal);
+  const movieRecapModalOpen = useDriveStore((s) => s.movieRecapModalOpen);
 
   const playTdtChannelById = React.useCallback(
     async (channelId: 'tdt-antena3' | 'tdt-lasexta') => {
@@ -320,81 +330,84 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
       )}
 
       <React.Suspense fallback={null}>
-
-        <SmartTvQuickModal
-          isOpen={smartTvModalOpen}
-          onClose={() => setSmartTvModalOpen(false)}
-          lang={lang}
-          roomId={roomId}
-          hasConnectedSmartTv={hasConnectedSmartTv}
-          onClaimTvCode={onClaimTvCode}
-          tvClaimStatus={tvClaimStatus}
-          isRoomPlaying={videoState.mode !== 'idle' && videoState.isPlaying}
-          onRemoteTogglePlay={onRemoteTogglePlay}
-          onRemoteSeekDelta={onRemoteSeekDelta}
-          onSendTvRemoteCommand={onSendTvRemoteCommand}
-          onSwitchThisDeviceToTvLobby={onSwitchThisDeviceToTvLobby}
-          onTriggerAirPlayPicker={() => {
-            const v = document.querySelector('video') as
-              | (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void })
-              | null;
-            if (v?.webkitShowPlaybackTargetPicker) {
-              try {
-                v.webkitShowPlaybackTargetPicker();
-                return true;
-              } catch {
-                return false;
+        {smartTvModalOpen && (
+          <SmartTvQuickModal
+            isOpen={smartTvModalOpen}
+            onClose={() => setSmartTvModalOpen(false)}
+            lang={lang}
+            roomId={roomId}
+            hasConnectedSmartTv={hasConnectedSmartTv}
+            onClaimTvCode={onClaimTvCode}
+            tvClaimStatus={tvClaimStatus}
+            isRoomPlaying={videoState.mode !== 'idle' && videoState.isPlaying}
+            onRemoteTogglePlay={onRemoteTogglePlay}
+            onRemoteSeekDelta={onRemoteSeekDelta}
+            onSendTvRemoteCommand={onSendTvRemoteCommand}
+            onSwitchThisDeviceToTvLobby={onSwitchThisDeviceToTvLobby}
+            onTriggerAirPlayPicker={() => {
+              const v = document.querySelector('video') as
+                | (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void })
+                | null;
+              if (v?.webkitShowPlaybackTargetPicker) {
+                try {
+                  v.webkitShowPlaybackTargetPicker();
+                  return true;
+                } catch {
+                  return false;
+                }
               }
-            }
-            return false;
-          }}
-        />
+              return false;
+            }}
+          />
+        )}
 
-        <UserProfileHubModal
-          isOpen={profileHubOpen}
-          initialTab={profileHubTab}
-          onClose={() => setProfileHubOpen(false)}
-          lang={lang}
-          onChangeLang={onChangeLang}
-          onOpenLegalModal={() => {
-            setProfileHubOpen(false);
-            setShowLegalModal(true);
-          }}
-          onOpenDesignSystem={() => {
-            setProfileHubOpen(false);
-            setShowDesignSystem(true);
-          }}
-          authUser={authUser}
-          authLoading={authLoading}
-          displayName={profile.name}
-          roomId={roomId}
-          roomName={roomName}
-          recentRooms={recentRooms}
-          watchHistory={watchHistory}
-          watchlist={watchlist}
-          favoriteChannels={favoriteChannels}
-          effectiveView={effectiveView}
-          onToggleViewMode={onToggleViewMode}
-          onSignIn={onSignIn}
-          onSignOut={onSignOut}
-          onUpdateDisplayName={(newName) =>
-            onUpdateProfile(newName, profile.avatar, profile.color)
-          }
-          onReplayHistoryItem={onReplayHistoryItem}
-          onRemoveHistoryItem={onRemoveHistoryItem}
-          onClearHistory={onClearHistory}
-          onPlayCatalogItem={onPlayFromProfileCatalog}
-          onToggleCatalogFavorite={onToggleCatalogFavorite}
-          onPlayFavoriteChannel={onPlayFavoriteChannel}
-          onRemoveFavoriteChannel={(ch) => onToggleChannelFavorite(ch)}
-          onCreateNewRoom={onCreateNewRoom}
-          onSwitchRoom={onSwitchRoom}
-          savedRooms={savedRooms}
-          isCurrentRoomPermanent={isCurrentRoomPermanent}
-          onToggleCurrentRoomPermanent={onTogglePermanentRoom}
-          onDeleteSavedRoom={onDeleteSavedRoom}
-          onLeaveRoom={onLeaveRoom}
-        />
+        {profileHubOpen && (
+          <UserProfileHubModal
+            isOpen={profileHubOpen}
+            initialTab={profileHubTab}
+            onClose={() => setProfileHubOpen(false)}
+            lang={lang}
+            onChangeLang={onChangeLang}
+            onOpenLegalModal={() => {
+              setProfileHubOpen(false);
+              setShowLegalModal(true);
+            }}
+            onOpenDesignSystem={() => {
+              setProfileHubOpen(false);
+              setShowDesignSystem(true);
+            }}
+            authUser={authUser}
+            authLoading={authLoading}
+            displayName={profile.name}
+            roomId={roomId}
+            roomName={roomName}
+            recentRooms={recentRooms}
+            watchHistory={watchHistory}
+            watchlist={watchlist}
+            favoriteChannels={favoriteChannels}
+            effectiveView={effectiveView}
+            onToggleViewMode={onToggleViewMode}
+            onSignIn={onSignIn}
+            onSignOut={onSignOut}
+            onUpdateDisplayName={(newName) =>
+              onUpdateProfile(newName, profile.avatar, profile.color)
+            }
+            onReplayHistoryItem={onReplayHistoryItem}
+            onRemoveHistoryItem={onRemoveHistoryItem}
+            onClearHistory={onClearHistory}
+            onPlayCatalogItem={onPlayFromProfileCatalog}
+            onToggleCatalogFavorite={onToggleCatalogFavorite}
+            onPlayFavoriteChannel={onPlayFavoriteChannel}
+            onRemoveFavoriteChannel={(ch) => onToggleChannelFavorite(ch)}
+            onCreateNewRoom={onCreateNewRoom}
+            onSwitchRoom={onSwitchRoom}
+            savedRooms={savedRooms}
+            isCurrentRoomPermanent={isCurrentRoomPermanent}
+            onToggleCurrentRoomPermanent={onTogglePermanentRoom}
+            onDeleteSavedRoom={onDeleteSavedRoom}
+            onLeaveRoom={onLeaveRoom}
+          />
+        )}
 
         <AvatarMenuSheet
           isOpen={avatarMenuOpen}
@@ -440,26 +453,28 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           lang={lang}
         />
 
-        <SettingsBottomSheet
-          isOpen={settingsSheetOpen}
-          onClose={() => setSettingsSheetOpen(false)}
-          lang={lang}
-          onChangeLang={onChangeLang}
-          effectiveView={effectiveView}
-          onToggleViewMode={onToggleViewMode}
-          authUser={authUser}
-          authLoading={authLoading}
-          onSignIn={onSignIn}
-          onSignOut={onSignOut}
-          hasConnectedSmartTv={hasConnectedSmartTv}
-          onOpenSmartTv={() => setSmartTvModalOpen(true)}
-          onOpenTvPairLobby={onSwitchThisDeviceToTvLobby}
-          roomId={roomId}
-          onClaimTvCode={onClaimTvCode}
-          onLeaveRoom={onLeaveRoom}
-          onOpenNotifications={() => setShowNotificationCenter(true)}
-          onPlayChannelById={playTdtChannelById}
-        />
+        {settingsSheetOpen && (
+          <SettingsBottomSheet
+            isOpen={settingsSheetOpen}
+            onClose={() => setSettingsSheetOpen(false)}
+            lang={lang}
+            onChangeLang={onChangeLang}
+            effectiveView={effectiveView}
+            onToggleViewMode={onToggleViewMode}
+            authUser={authUser}
+            authLoading={authLoading}
+            onSignIn={onSignIn}
+            onSignOut={onSignOut}
+            hasConnectedSmartTv={hasConnectedSmartTv}
+            onOpenSmartTv={() => setSmartTvModalOpen(true)}
+            onOpenTvPairLobby={onSwitchThisDeviceToTvLobby}
+            roomId={roomId}
+            onClaimTvCode={onClaimTvCode}
+            onLeaveRoom={onLeaveRoom}
+            onOpenNotifications={() => setShowNotificationCenter(true)}
+            onPlayChannelById={playTdtChannelById}
+          />
+        )}
 
         {vpnGatewayOpen && (
           <SpainVpnGatewayModal
@@ -482,7 +497,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           />
         )}
 
-        <SpotifyYtmImportModal />
+        {showMusicImportModal && <SpotifyYtmImportModal />}
       </React.Suspense>
 
       <AppDiscoveryModalsGroup
@@ -559,17 +574,23 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         onAddToQueue={onAddToQueue}
       />
 
-      <SharedGoalModal
-        clipId={requestedSharedGoalId}
-        lang={lang}
-        onClose={() => setRequestedSharedGoalId(null)}
-      />
+      <React.Suspense fallback={null}>
+        {requestedSharedGoalId && (
+          <SharedGoalModal
+            clipId={requestedSharedGoalId}
+            lang={lang}
+            onClose={() => setRequestedSharedGoalId(null)}
+          />
+        )}
 
-      <MovieRecapStudioModal
-        roomId={roomId}
-        hasConnectedSmartTv={hasConnectedSmartTv}
-        onPlayVideo={p.onPlayCustomUrl}
-      />
+        {movieRecapModalOpen && (
+          <MovieRecapStudioModal
+            roomId={roomId}
+            hasConnectedSmartTv={hasConnectedSmartTv}
+            onPlayVideo={p.onPlayCustomUrl}
+          />
+        )}
+      </React.Suspense>
 
       <DriveConfirmModal />
     </>

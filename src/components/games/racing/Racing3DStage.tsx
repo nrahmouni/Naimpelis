@@ -85,6 +85,8 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
   const [selectedTrackId, setSelectedTrackId] = useState<RacingTrackId>(() => readSavedTrackId());
   const [showGarage, setShowGarage] = useState(false);
   const [showTracks, setShowTracks] = useState(false);
+  const showTracksRef = useRef(showTracks);
+  showTracksRef.current = showTracks;
   const [autoGas, setAutoGas] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -377,7 +379,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
       }
       if (e.code.startsWith('Digit')) {
         const idx = Number(e.code.replace('Digit', '')) - 1;
-        if (showTracks && idx >= 0 && idx < RACING_TRACK_CATALOG.length) {
+        if (showTracksRef.current && idx >= 0 && idx < RACING_TRACK_CATALOG.length) {
           handleSelectTrack(RACING_TRACK_CATALOG[idx].id);
           return;
         }
@@ -405,7 +407,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handleSelectCar, handleSelectTrack, handleToggleAutoGas, showTracks, syncKeysToEngine]);
+  }, [handleSelectCar, handleSelectTrack, handleToggleAutoGas, syncKeysToEngine]);
 
   return (
     <div

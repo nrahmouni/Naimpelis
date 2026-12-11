@@ -69,9 +69,28 @@ function loadYouTubeVideo(videoId, startSec, shouldPlay) {
 }
 
 var tvNativeHlsAttemptActive = false;
+var tvNativeHlsTimer = null;
+var tvFailoverTimer = null;
+var tvPairedBackupXhr = null;
+
+function clearTvFailoverTimer() {
+  if (tvFailoverTimer) {
+    clearTimeout(tvFailoverTimer);
+    tvFailoverTimer = null;
+  }
+}
 
 function destroyHls() {
   tvNativeHlsAttemptActive = false;
+  if (tvNativeHlsTimer) {
+    clearTimeout(tvNativeHlsTimer);
+    tvNativeHlsTimer = null;
+  }
+  if (videoEl) {
+    videoEl.onloadedmetadata = null;
+    videoEl.onloadeddata = null;
+    videoEl.onerror = null;
+  }
   if (hlsInstance) {
     try { hlsInstance.destroy(); } catch (e) {}
     hlsInstance = null;
@@ -242,7 +261,10 @@ function stopLiveVisualWatchdog() {
     tvVisualWatchdogTimer = null;
   }
   if (tvVisualWatchdogXhr) {
-    try { tvVisualWatchdogXhr.abort(); } catch (e) {}
+    try {
+      tvVisualWatchdogXhr._aborted = true;
+      tvVisualWatchdogXhr.abort();
+    } catch (e) {}
     tvVisualWatchdogXhr = null;
   }
   tvVisualSlateCount = 0;
@@ -613,11 +635,19 @@ function playPairedBackupTrack(ch, nextTrackIdx, reasonText) {
     return;
   }
 
+  if (tvPairedBackupXhr) {
+    try {
+      tvPairedBackupXhr._aborted = true;
+      tvPairedBackupXhr.abort();
+    } catch (eAb) {}
+    tvPairedBackupXhr = null;
+  }
   var q =
     'resolverType=' + encodeURIComponent(rType) +
     '&url=' + encodeURIComponent(candUrl) +
     '&title=' + encodeURIComponent(ch.name || 'Live TV');
-  xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+  tvPairedBackupXhr = xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+    tvPairedBackupXhr = null;
     if (activeLiveChannel !== ch) return;
     if (!err && data && data.success && data.streamUrl) {
       nextTr.resolvedStreamUrl = data.streamUrl;
@@ -648,6 +678,7 @@ function triggerPlaybackFailover(reasonText) {
   if (autoFailoverLock) return;
   autoFailoverLock = true;
   clearVideoWatchdog();
+  clearTvFailoverTimer();
 
   if (!isLocalPlayback && !activeLiveChannel && currentUrl && currentUrl.indexOf('/api/hls-proxy') !== -1 && currentUrl.indexOf('abs=1') === -1) {
     var upgraded = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
@@ -690,7 +721,9 @@ function triggerPlaybackFailover(reasonText) {
         var qHost = extractTvTrackHostKey(queuedUrl);
         if (queuedUrl && queuedUrl !== currentUrl && (!qHost || !activeLiveFailedHostKeys[qHost])) {
           showToast(tvT('switchingBackup'));
-          setTimeout(function () {
+          clearTvFailoverTimer();
+          tvFailoverTimer = setTimeout(function () {
+            tvFailoverTimer = null;
             autoFailoverLock = false;
             applyVideoState(
               {
@@ -720,7 +753,9 @@ function triggerPlaybackFailover(reasonText) {
       var backupUrl = ch._activeBackupUrl;
       ch._activeBackupUrl = '';
       showToast(tvT('switchingBackup'));
-      setTimeout(function () {
+      clearTvFailoverTimer();
+      tvFailoverTimer = setTimeout(function () {
+        tvFailoverTimer = null;
         autoFailoverLock = false;
         applyVideoState(
           {
@@ -767,7 +802,9 @@ function triggerPlaybackFailover(reasonText) {
 
     if (nextTrackIdx !== -1) {
       showToast(tvT('switchingBackup') + ' (' + (nextTrackIdx + 1) + '/' + totalChTracks + ')');
-      setTimeout(function () {
+      clearTvFailoverTimer();
+      tvFailoverTimer = setTimeout(function () {
+        tvFailoverTimer = null;
         autoFailoverLock = false;
         if (isLocalPlayback) {
           playTdtChannelOnTv(ch, nextTrackIdx, true);
@@ -779,7 +816,9 @@ function triggerPlaybackFailover(reasonText) {
     }
     if (ch.id && ch.id.indexOf('paired-') !== 0 && currentUrl.indexOf('/api/iptv/live/') === -1) {
       showToast(tvT('connectingIptv'));
-      setTimeout(function () {
+      clearTvFailoverTimer();
+      tvFailoverTimer = setTimeout(function () {
+        tvFailoverTimer = null;
         autoFailoverLock = false;
         applyVideoState(
           {
@@ -805,7 +844,9 @@ function triggerPlaybackFailover(reasonText) {
   // VOD Movie / Series multi-track failover
   if (localTracks && localTrackIdx + 1 < localTracks.length) {
     showToast(tvT('switchingServer'));
-    setTimeout(function () {
+    clearTvFailoverTimer();
+    tvFailoverTimer = setTimeout(function () {
+      tvFailoverTimer = null;
       autoFailoverLock = false;
       switchToLocalTrack(localTrackIdx + 1, !currentIsLive ? (videoEl.currentTime || 0) : 0);
     }, 200);
@@ -819,6 +860,7 @@ function showStandbyError(titleStr, msgStr) {
   currentMode = 'idle';
   currentUrl = '';
   clearVideoWatchdog();
+  clearTvFailoverTimer();
   stopLiveStallMonitor();
   stopLiveVisualWatchdog();
   destroyHls();
@@ -908,6 +950,7 @@ function applyVideoState(vs, forceReload) {
     currentMode = 'idle';
     currentUrl = '';
     clearVideoWatchdog();
+    clearTvFailoverTimer();
     stopLiveStallMonitor();
     stopLiveVisualWatchdog();
     destroyHls();
@@ -954,6 +997,7 @@ function applyVideoState(vs, forceReload) {
   autoFailoverLock = false;
   resetStablePlaybackTracker();
   clearVideoWatchdog();
+  clearTvFailoverTimer();
   if (!isLive) {
     revealHud();
   }
@@ -1267,11 +1311,19 @@ function applyVideoState(vs, forceReload) {
       if (videoEl.videoWidth > 0) {
         nativeConfirmed = true;
         tvNativeHlsAttemptActive = false;
-        clearTimeout(nativeTimer);
+        if (tvNativeHlsTimer) {
+          clearTimeout(tvNativeHlsTimer);
+          tvNativeHlsTimer = null;
+        }
       }
       playVideoSafely(targetSec, shouldPlay);
     };
-    var nativeTimer = setTimeout(function () {
+    if (tvNativeHlsTimer) {
+      clearTimeout(tvNativeHlsTimer);
+      tvNativeHlsTimer = null;
+    }
+    tvNativeHlsTimer = setTimeout(function () {
+      tvNativeHlsTimer = null;
       if (nativeFallbackDone || nativeConfirmed || currentMode !== nextMode || currentUrl !== nextUrl) return;
       if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
         nativeConfirmed = true;
@@ -1297,7 +1349,10 @@ function applyVideoState(vs, forceReload) {
       if (nativeFallbackDone || currentMode !== nextMode || currentUrl !== nextUrl) return;
       nativeFallbackDone = true;
       tvNativeHlsAttemptActive = false;
-      clearTimeout(nativeTimer);
+      if (tvNativeHlsTimer) {
+        clearTimeout(tvNativeHlsTimer);
+        tvNativeHlsTimer = null;
+      }
       videoEl.onloadedmetadata = null;
       videoEl.onloadeddata = null;
       videoEl.onerror = null;

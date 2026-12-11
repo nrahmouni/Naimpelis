@@ -20,7 +20,8 @@
     generation: 0,
     audioSlot: 0,
     slotStates: [],
-    slotHlsInstances: []
+    slotHlsInstances: [],
+    slotXhrs: []
   };
 
   function champLang() {
@@ -395,6 +396,24 @@
     }
   }
 
+  function abortSlotXhr(slotIdx) {
+    var req = tvChampState.slotXhrs[slotIdx];
+    if (req) {
+      try {
+        req._aborted = true;
+        req.abort();
+      } catch (e) {}
+      tvChampState.slotXhrs[slotIdx] = null;
+    }
+  }
+
+  function abortAllSlotXhrs() {
+    for (var i = 0; i < tvChampState.slotXhrs.length; i++) {
+      abortSlotXhr(i);
+    }
+    tvChampState.slotXhrs = [];
+  }
+
   function clearMultiDomMedia() {
     var grid = document.getElementById('tv-multi-grid');
     var bar = document.getElementById('tv-multi-bar');
@@ -421,6 +440,7 @@
     tvChampState.generation += 1;
     tvChampState.multiActive = false;
     tvChampState.slotStates = [];
+    abortAllSlotXhrs();
     clearMultiDomMedia();
     var wrap = document.getElementById('tv-multi-wrap');
     if (wrap) wrap.style.display = 'none';
@@ -592,6 +612,7 @@
 
   function resolveMultiSlotAtIndex(slotIdx, tryIdx, myGen) {
     if (!tvChampState.multiActive || myGen !== tvChampState.generation) return;
+    abortSlotXhr(slotIdx);
     var slotObj = tvChampState.slotStates[slotIdx];
     if (!slotObj) return;
     var candidates = slotObj.candidates;
@@ -639,7 +660,8 @@
       '&url=' + encodeURIComponent(rawUrl) +
       '&title=' + encodeURIComponent(slotObj.source.title || ('P' + (slotIdx + 1)));
 
-    xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+    tvChampState.slotXhrs[slotIdx] = xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+      tvChampState.slotXhrs[slotIdx] = null;
       if (!tvChampState.multiActive || myGen !== tvChampState.generation) return;
       if (!err && data && data.success && data.streamUrl) {
         if (typeof setCachedLiveExtract === 'function') {
@@ -759,7 +781,7 @@
     };
     bar.appendChild(retryAllBtn);
 
-    if (typeof toggleFullscreen === 'function') {
+    if (typeof requestTvFullscreen === 'function') {
       var fsBtn = document.createElement('button');
       fsBtn.type = 'button';
       fsBtn.className = 'tv-btn-fullscreen';
@@ -767,7 +789,7 @@
       fsBtn.setAttribute('data-tv-bar-key', 'fs');
       fsBtn.textContent = typeof tvT === 'function' ? tvT('fsBtn') : 'Pantalla';
       fsBtn.onclick = function () {
-        toggleFullscreen();
+        requestTvFullscreen(false);
       };
       bar.appendChild(fsBtn);
     }

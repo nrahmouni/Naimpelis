@@ -42,3 +42,16 @@ lighthouserc.json
 firebase-applet-config.json
 firebase-blueprint.json
 firestore.rules
+server/__tests__
+**/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+*.tsbuildinfo
+.DS_Store
+.vscode
+.idea
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore

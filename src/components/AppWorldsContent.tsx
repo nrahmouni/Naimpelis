@@ -16,10 +16,13 @@ import { useAppStore } from '../store/useAppStore';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
 import { MusicLanguageDropdown } from './music/MusicLanguageDropdown';
-import { MediaCatalogHub } from './MediaCatalogHub';
 import type { useAppController } from '../hooks/useAppController';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
+
+const MediaCatalogHub = lazyWithRetry(() =>
+  import('./MediaCatalogHub').then((m) => ({ default: m.MediaCatalogHub }))
+);
 
 const GamesHubSection = lazyWithRetry(() =>
   import('./GamesHubSection').then((m) => ({ default: m.GamesHubSection }))

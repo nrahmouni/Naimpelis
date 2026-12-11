@@ -160,12 +160,50 @@ export async function assertSafeProxyUrl(rawUrl: string): Promise<URL> {
   return check.url;
 }
 
+function normalizeHeadersToRecord(headers?: HeadersInit): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!headers) return out;
+  if (headers instanceof Headers) {
+    headers.forEach((v, k) => {
+      out[k] = v;
+    });
+  } else if (Array.isArray(headers)) {
+    for (const [k, v] of headers) {
+      out[k] = v;
+    }
+  } else {
+    Object.assign(out, headers);
+  }
+  return out;
+}
+
+function stripCrossOriginSensitiveHeaders(
+  headers: Record<string, string>,
+  prevUrl: URL,
+  nextUrl: URL
+): Record<string, string> {
+  if (prevUrl.origin === nextUrl.origin) return headers;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (lower === 'authorization' || lower === 'cookie' || lower === 'origin' || lower === 'host') {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 export async function safeFetchFollowingRedirects(
   initialUrl: string,
   init: RequestInit = {},
   maxRedirects = 5
 ): Promise<{ response: Response; finalUrl: string }> {
   let currentUrl = initialUrl;
+  let currentMethod = (init.method || 'GET').toUpperCase();
+  let currentHeaders = init.headers ? normalizeHeadersToRecord(init.headers) : undefined;
+  let currentBody = init.body;
+
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const check = await validateSafeOutboundUrl(currentUrl);
     if (!check.safe) {
@@ -176,6 +214,9 @@ export async function safeFetchFollowingRedirects(
 
     const res = await fetch(check.url.toString(), {
       ...init,
+      method: currentMethod,
+      ...(currentHeaders ? { headers: currentHeaders } : {}),
+      body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
       redirect: 'manual',
     });
 
@@ -185,7 +226,22 @@ export async function safeFetchFollowingRedirects(
       if (!location) {
         return { response: res, finalUrl: check.url.toString() };
       }
-      currentUrl = new URL(location, check.url).toString();
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(location, check.url);
+      } catch {
+        const err = new Error('Invalid redirect Location URL') as Error & { statusCode?: number };
+        err.statusCode = 502;
+        throw err;
+      }
+      if (currentHeaders) {
+        currentHeaders = stripCrossOriginSensitiveHeaders(currentHeaders, check.url, nextUrl);
+      }
+      if (res.status === 303 && currentMethod !== 'HEAD') {
+        currentMethod = 'GET';
+        currentBody = undefined;
+      }
+      currentUrl = nextUrl.toString();
       continue;
     }
 

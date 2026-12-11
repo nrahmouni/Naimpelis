@@ -235,6 +235,30 @@ export function scheduleDvbTranscode<T>(fn: () => Promise<T>, highPriority: bool
   });
 }
 
+async function readBoundedResponseBuffer(resp: Response, maxBytes: number): Promise<Buffer> {
+  if (!resp.body) return Buffer.alloc(0);
+  const reader = resp.body.getReader();
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`DVB upstream segment exceeds raw byte limit (>${maxBytes} bytes)`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
+
 export function remuxDvbTsToAacWithHealth(options: {
   segmentUrl: string;
   referer: string;
@@ -273,9 +297,14 @@ export function remuxDvbTsToAacWithHealth(options: {
           void resp.body?.cancel().catch(() => {});
           throw new Error(`DVB upstream segment exceeds raw byte limit (${cl} bytes)`);
         }
-        rawBuf = Buffer.from(await resp.arrayBuffer());
+        rawBuf = await readBoundedResponseBuffer(resp, MAX_DVB_RAW_INPUT_BYTES);
+      } else {
+        void resp.body?.cancel().catch(() => {});
       }
-    } catch {
+    } catch (fetchErr) {
+      if (fetchErr instanceof Error && fetchErr.message.includes('exceeds raw byte limit')) {
+        throw fetchErr;
+      }
       // fallback to curl
     }
 
@@ -308,53 +337,60 @@ export function remuxDvbTsToAacWithHealth(options: {
     return await scheduleDvbTranscode(
       () =>
         new Promise<Buffer>((resolve, reject) => {
-          const ff = spawn(FFMPEG_BIN, [
-            '-hide_banner',
-            '-loglevel',
-            'error',
-            '-threads',
-            '1',
-            '-fflags',
-            '+genpts+discardcorrupt',
-            '-f',
-            'mpegts',
-            '-i',
-            'pipe:0',
-            '-map',
-            '0:v:0',
-            '-map',
-            audioMapArg,
-            '-c:v',
-            'copy',
-            '-bsf:v',
-            'dump_extra',
-            '-c:a',
-            'aac',
-            '-ac',
-            '2',
-            '-ar',
-            '48000',
-            '-b:a',
-            '160k',
-            '-sn',
-            '-dn',
-            '-copyts',
-            '-mpegts_copyts',
-            '1',
-            '-muxdelay',
-            '0',
-            '-muxpreload',
-            '0',
-            '-f',
-            'mpegts',
-            'pipe:1',
-          ]);
+          const ff = spawn(
+            FFMPEG_BIN,
+            [
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-threads',
+              '1',
+              '-fflags',
+              '+genpts+discardcorrupt',
+              '-f',
+              'mpegts',
+              '-i',
+              'pipe:0',
+              '-map',
+              '0:v:0',
+              '-map',
+              audioMapArg,
+              '-c:v',
+              'copy',
+              '-bsf:v',
+              'dump_extra',
+              '-c:a',
+              'aac',
+              '-ac',
+              '2',
+              '-ar',
+              '48000',
+              '-b:a',
+              '160k',
+              '-sn',
+              '-dn',
+              '-copyts',
+              '-mpegts_copyts',
+              '1',
+              '-muxdelay',
+              '0',
+              '-muxpreload',
+              '0',
+              '-f',
+              'mpegts',
+              'pipe:1',
+            ],
+            { stdio: ['pipe', 'pipe', 'ignore'] }
+          );
           try {
             if (ff.pid) os.setPriority(ff.pid, 10);
           } catch {
             // ignore
           }
 
+          let settled = false;
+          let outBytes = 0;
+          let exceededOutputCap = false;
           const outChunks: Buffer[] = [];
           const safetyTimer = setTimeout(() => {
             try {
@@ -363,15 +399,40 @@ export function remuxDvbTsToAacWithHealth(options: {
               // ignore
             }
           }, 12_000);
+          safetyTimer.unref?.();
 
-          ff.stdout.on('data', (chunk: Buffer) => outChunks.push(chunk));
+          ff.stdout.on('data', (chunk: Buffer) => {
+            if (exceededOutputCap) return;
+            outBytes += chunk.length;
+            if (outBytes > MAX_DVB_SEGMENT_BYTES) {
+              exceededOutputCap = true;
+              outChunks.length = 0;
+              try {
+                ff.kill('SIGKILL');
+              } catch {
+                // ignore
+              }
+              return;
+            }
+            outChunks.push(chunk);
+          });
           ff.on('error', (err) => {
             clearTimeout(safetyTimer);
+            if (settled) return;
+            settled = true;
+            runtimeMetrics.recordDvbTranscodeResult(false);
             reject(err);
           });
           ff.on('close', (code) => {
             clearTimeout(safetyTimer);
-            const remuxed = Buffer.concat(outChunks);
+            if (settled) return;
+            settled = true;
+            if (exceededOutputCap) {
+              runtimeMetrics.recordDvbTranscodeResult(false);
+              reject(new Error(`DVB remuxed segment exceeds byte limit (${MAX_DVB_SEGMENT_BYTES})`));
+              return;
+            }
+            const remuxed = Buffer.concat(outChunks, outBytes);
             if (code === 0 && remuxed.length >= 564 && remuxed[0] === 0x47) {
               runtimeMetrics.recordDvbTranscodeResult(true);
               resolve(remuxed);

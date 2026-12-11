@@ -194,9 +194,10 @@ export function useAppController() {
   const applySwUpdateNow = useAppStore((s) => s.applySwUpdateNow);
   const deferredAppUpdateVersion = useAppStore((s) => s.deferredAppUpdateVersion);
 
-  const notifications = useNotificationStore((s) => s.notifications);
+  const unreadNotificationsCount = useNotificationStore((s) =>
+    s.notifications.reduce((acc, n) => (n.read ? acc : acc + 1), 0)
+  );
   const pushNotification = useNotificationStore((s) => s.pushNotification);
-  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   const isGoogleTvApp = isGoogleTvEnvironment();
   const { effectiveInitialRoom, initialRoomName } = resolveInitialRoomSetup(

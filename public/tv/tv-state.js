@@ -97,29 +97,43 @@ function safeStorageSet(key, value) {
   }
 }
 
+var tvBadTrackMapCache = null;
+
 function pruneExpiredBadTracks() {
   try {
     var raw = safeStorageGet(TV_BAD_TRACKS_KEY);
-    if (!raw) return;
+    if (!raw) {
+      tvBadTrackMapCache = {};
+      return;
+    }
     var parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return;
+    if (!parsed || typeof parsed !== 'object') {
+      tvBadTrackMapCache = {};
+      return;
+    }
     var now = Date.now();
     var cleaned = {};
     var changed = false;
     var keys = Object.keys(parsed);
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
-      var ts = Number(parsed[k] || 0);
-      if (ts > 0 && now - ts < TV_BAD_TRACK_TTL_MS) {
-        cleaned[k] = ts;
+      var entry = parsed[k];
+      if (entry && typeof entry === 'object' && typeof entry.expiresAt === 'number' && entry.expiresAt > now) {
+        cleaned[k] = {
+          expiresAt: entry.expiresAt,
+          reason: String(entry.reason || 'tv_failover').slice(0, 60)
+        };
       } else {
         changed = true;
       }
     }
+    tvBadTrackMapCache = cleaned;
     if (changed) {
       safeStorageSet(TV_BAD_TRACKS_KEY, JSON.stringify(cleaned));
     }
-  } catch (e) {}
+  } catch (e) {
+    tvBadTrackMapCache = {};
+  }
 }
 
 (function hydrateTvBootPrefs() {
@@ -501,8 +515,15 @@ function renderPairingQrSvg(code) {
 }
 
 function xhrJson(method, url, bodyObj, cb) {
+  var settled = false;
+  function finish(err, data, xhrRef) {
+    if (settled || (xhrRef && xhrRef._aborted)) return;
+    settled = true;
+    cb(err, data);
+  }
   try {
     var xhr = new XMLHttpRequest();
+    xhr._aborted = false;
     xhr.open(method, url, true);
     xhr.setRequestHeader('Accept', 'application/json');
     if (tvBelixSessionKey && String(url || '').indexOf('/api/') === 0) {
@@ -514,27 +535,33 @@ function xhrJson(method, url, bodyObj, cb) {
     xhr.timeout = 18000;
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
+      if (xhr._aborted) return;
+      if (xhr.status === 0) {
+        finish(new Error('Network error'), null, xhr);
+        return;
+      }
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
-          cb(null, JSON.parse(xhr.responseText));
+          finish(null, JSON.parse(xhr.responseText), xhr);
         } catch (err) {
-          cb(err, null);
+          finish(err, null, xhr);
         }
       } else {
         var errObj = new Error('HTTP ' + xhr.status);
         try {
-          cb(errObj, JSON.parse(xhr.responseText));
+          finish(errObj, JSON.parse(xhr.responseText), xhr);
         } catch (e2) {
-          cb(errObj, null);
+          finish(errObj, null, xhr);
         }
       }
     };
-    xhr.ontimeout = function () { cb(new Error('Timeout'), null); };
-    xhr.onerror = function () { cb(new Error('Network error'), null); };
+    xhr.ontimeout = function () { finish(new Error('Timeout'), null, xhr); };
+    xhr.onerror = function () { finish(new Error('Network error'), null, xhr); };
+    xhr.onabort = function () { xhr._aborted = true; settled = true; };
     xhr.send(bodyObj ? JSON.stringify(bodyObj) : null);
     return xhr;
   } catch (err) {
-    cb(err, null);
+    finish(err, null, null);
     return null;
   }
 }
@@ -771,27 +798,31 @@ function getTvTrackHostKeySafe(rawUrl) {
 function readTvBadTrackMap(nowMs) {
   var t = typeof nowMs === 'number' ? nowMs : Date.now();
   try {
-    var raw = localStorage.getItem(TV_BAD_TRACKS_KEY);
-    if (!raw) return {};
-    var parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
-    var active = {};
+    if (!tvBadTrackMapCache) {
+      var raw = safeStorageGet(TV_BAD_TRACKS_KEY);
+      if (!raw) {
+        tvBadTrackMapCache = {};
+        return tvBadTrackMapCache;
+      }
+      var parsed = JSON.parse(raw);
+      tvBadTrackMapCache = parsed && typeof parsed === 'object' ? parsed : {};
+    }
     var changed = false;
     var k;
-    for (k in parsed) {
-      if (Object.prototype.hasOwnProperty.call(parsed, k)) {
-        var entry = parsed[k];
-        if (entry && typeof entry.expiresAt === 'number' && entry.expiresAt > t) {
-          active[k] = entry;
-        } else {
+    for (k in tvBadTrackMapCache) {
+      if (Object.prototype.hasOwnProperty.call(tvBadTrackMapCache, k)) {
+        var entry = tvBadTrackMapCache[k];
+        if (!entry || typeof entry.expiresAt !== 'number' || entry.expiresAt <= t) {
+          delete tvBadTrackMapCache[k];
           changed = true;
         }
       }
     }
-    if (changed) localStorage.setItem(TV_BAD_TRACKS_KEY, JSON.stringify(active));
-    return active;
+    if (changed) safeStorageSet(TV_BAD_TRACKS_KEY, JSON.stringify(tvBadTrackMapCache));
+    return tvBadTrackMapCache;
   } catch (e) {
-    return {};
+    tvBadTrackMapCache = {};
+    return tvBadTrackMapCache;
   }
 }
 
@@ -799,9 +830,10 @@ function isTvTrackBlacklisted(channelId, sourceUrl) {
   var ch = String(channelId || '').toLowerCase();
   var hk = getTvTrackHostKeySafe(sourceUrl);
   if (!ch || !hk) return false;
-  var map = readTvBadTrackMap(Date.now());
+  var nowMs = Date.now();
+  var map = readTvBadTrackMap(nowMs);
   var entry = map[ch + '|' + hk];
-  return Boolean(entry && entry.expiresAt > Date.now());
+  return Boolean(entry && entry.expiresAt > nowMs);
 }
 
 function recordTvTrackFailure(channelId, sourceUrl, reason) {
@@ -815,7 +847,7 @@ function recordTvTrackFailure(channelId, sourceUrl, reason) {
       expiresAt: nowMs + TV_BAD_TRACK_TTL_MS,
       reason: String(reason || 'tv_failover').slice(0, 60)
     };
-    localStorage.setItem(TV_BAD_TRACKS_KEY, JSON.stringify(map));
+    safeStorageSet(TV_BAD_TRACKS_KEY, JSON.stringify(map));
   } catch (e) {}
 }
 
@@ -832,7 +864,7 @@ function clearTvChannelBadTracks(channelId) {
         changed = true;
       }
     }
-    if (changed) localStorage.setItem(TV_BAD_TRACKS_KEY, JSON.stringify(map));
+    if (changed) safeStorageSet(TV_BAD_TRACKS_KEY, JSON.stringify(map));
   } catch (e) {}
 }
 
@@ -922,6 +954,7 @@ function switchTvScreen(mode) {
   hubScreen.style.display = mode === 'hub' ? 'flex' : 'none';
   pairingScreen.style.display = mode === 'pairing' ? 'flex' : 'none';
   playerScreen.style.display = mode === 'player' ? 'block' : 'none';
+  if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
   if (mode === 'hub') {
     setTimeout(function () {
       if (lastHubFocusedEl && document.body.contains(lastHubFocusedEl) && lastHubFocusedEl.focus) {
@@ -979,20 +1012,32 @@ function setServerReady(ready) {
 }
 
 function unlockAudio() {
-  try {
-    var AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (AudioCtx) {
-      var ctx = new AudioCtx();
-      if (ctx.resume) ctx.resume();
-      var osc = ctx.createOscillator();
-      var gain = ctx.createGain();
-      gain.gain.value = 0.001;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(0);
-      osc.stop(ctx.currentTime + 0.04);
-    }
-  } catch (e) {}
+  if (!audioUnlocked) {
+    try {
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        var ctx = new AudioCtx();
+        if (ctx.resume) ctx.resume();
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        var closed = false;
+        var cleanupCtx = function () {
+          if (closed) return;
+          closed = true;
+          try { osc.disconnect(); } catch (e1) {}
+          try { gain.disconnect(); } catch (e2) {}
+          try { if (ctx.close) ctx.close(); } catch (e3) {}
+        };
+        gain.gain.value = 0.001;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.onended = cleanupCtx;
+        osc.start(0);
+        osc.stop(ctx.currentTime + 0.04);
+        setTimeout(cleanupCtx, 120);
+      }
+    } catch (e) {}
+  }
   try {
     if (videoEl) {
       videoEl.muted = false;
@@ -1004,7 +1049,7 @@ function unlockAudio() {
     }
   } catch (e) {}
   audioUnlocked = true;
-  unmuteBanner.style.display = 'none';
+  if (unmuteBanner) unmuteBanner.style.display = 'none';
   var btnAudio = document.getElementById('btn-unlock-audio');
   if (btnAudio) {
     btnAudio.className = 'tv-btn-primary unlocked';
@@ -1234,7 +1279,9 @@ function forceHardTvAppUpdate() {
 window.forceHardTvAppUpdate = forceHardTvAppUpdate;
 
 updateOtaStatusLabels(currentTvBuildSig);
-runTvVersionCheck(false);
+setTimeout(function () {
+  runTvVersionCheck(false);
+}, 4000);
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible') runTvVersionCheck(false);
 });
@@ -1316,27 +1363,46 @@ function connectPairingWs() {
   } catch (e) {}
 }
 
-setInterval(function () {
-  if (isPaired) return;
+var tvPairingPollTimer = null;
+function scheduleTvPairingPoll() {
+  if (tvPairingPollTimer) clearTimeout(tvPairingPollTimer);
+  var delayMs = activeScreen === 'player' ? 10000 : 2500;
+  tvPairingPollTimer = setTimeout(runTvPairingPoll, delayMs);
+}
+
+function runTvPairingPoll() {
+  tvPairingPollTimer = null;
+  if (isPaired) {
+    scheduleTvPairingPoll();
+    return;
+  }
+  if (pairingWs && pairingWs.readyState === 1 && pairingCode) {
+    scheduleTvPairingPoll();
+    return;
+  }
   if (!pairingCode) {
     requestPairingCode(false);
+    scheduleTvPairingPoll();
     return;
   }
   xhrJson('GET', '/api/tv/poll/' + encodeURIComponent(pairingCode), null, function (err, data) {
-    if (err || !data || isPaired) return;
-    if (data.paired && data.roomId) {
-      if (data.belixSessionKey) syncTvBelixSessionKey(data.belixSessionKey);
-      if (data.hdrPreset) applyTvHdrEnhancerPreset(data.hdrPreset, true);
-      enterRoomReceiver(
-        String(data.roomId),
-        String(data.roomName || ''),
-        String(data.tvAuthToken || ''),
-        String(data.claimedBy || tvT('yourPhone'))
-      );
-    } else if (data.expired) {
-      requestPairingCode(true);
-    } else if (data.success) {
-      setServerReady(true);
+    if (!err && data && !isPaired) {
+      if (data.paired && data.roomId) {
+        if (data.belixSessionKey) syncTvBelixSessionKey(data.belixSessionKey);
+        if (data.hdrPreset) applyTvHdrEnhancerPreset(data.hdrPreset, true);
+        enterRoomReceiver(
+          String(data.roomId),
+          String(data.roomName || ''),
+          String(data.tvAuthToken || ''),
+          String(data.claimedBy || tvT('yourPhone'))
+        );
+      } else if (data.expired) {
+        requestPairingCode(true);
+      } else if (data.success) {
+        setServerReady(true);
+      }
     }
+    scheduleTvPairingPoll();
   });
-}, 2000);
+}
+scheduleTvPairingPoll();

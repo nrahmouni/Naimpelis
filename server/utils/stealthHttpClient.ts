@@ -165,6 +165,30 @@ async function defaultGotClient(options: StealthGotRequestOptions): Promise<Stea
   };
 }
 
+function sanitizeStealthRedirectHeaders(
+  headers: Record<string, string>,
+  prevUrl: URL,
+  nextUrl: URL
+): Record<string, string> {
+  const isSameOrigin = prevUrl.origin === nextUrl.origin;
+  const isRawIpNext = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(nextUrl.hostname);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (
+      !isSameOrigin &&
+      (lower === 'host' || lower === 'authorization' || lower === 'cookie' || lower === 'origin')
+    ) {
+      continue;
+    }
+    if (!isSameOrigin && lower === 'referer' && isRawIpNext) {
+      continue;
+    }
+    out[k] = v;
+  }
+  return stripProxyAndInternalHeaders(out);
+}
+
 export async function stealthHttpFetch(
   rawUrl: string,
   options: StealthFetchOptions = {}
@@ -172,13 +196,21 @@ export async function stealthHttpFetch(
   const startedAt = Date.now();
   const parsed = new URL(rawUrl);
 
-  if (options.gotClient) {
-    if (!isSafePublicHttpUrl(parsed.toString())) {
-      throw new Error('Forbidden private or invalid target URL');
+  const validateHopUrl = async (target: string): Promise<URL> => {
+    if (options.gotClient) {
+      if (!isSafePublicHttpUrl(target)) {
+        const err = new Error('Forbidden private or invalid target URL') as Error & {
+          statusCode?: number;
+        };
+        err.statusCode = 403;
+        throw err;
+      }
+      return new URL(target);
     }
-  } else {
-    await assertSafeProxyUrl(parsed.toString());
-  }
+    return await assertSafeProxyUrl(target);
+  };
+
+  let currentUrl = await validateHopUrl(parsed.toString());
 
   const stageHint: StreamStageName =
     options.stageHint ??
@@ -186,7 +218,7 @@ export async function stealthHttpFetch(
 
   const rawHeaders = coerceHeadersRecord(options.headers);
   const profile = resolveDomainHeaderProfile(parsed.toString(), rawHeaders);
-  const cleanHeaders = stripProxyAndInternalHeaders(profile.headers);
+  let currentHeaders = stripProxyAndInternalHeaders(profile.headers);
 
   const totalTimeoutMs = Math.max(1_200, options.timeoutMs ?? 12_000);
   const connectTimeoutMs = Math.max(
@@ -194,41 +226,89 @@ export async function stealthHttpFetch(
     Math.min(totalTimeoutMs, options.connectTimeoutMs ?? 5_500)
   );
   const readTimeoutMs = Math.max(1_000, options.readTimeoutMs ?? totalTimeoutMs);
-
-  const resolvedProxy =
-    options.proxyUrl !== undefined
-      ? normalizeProxyUrlForGot(options.proxyUrl)
-      : normalizeProxyUrlForGot(getSpainProxyUrlForTarget(parsed.toString()));
+  const deadlineAt = startedAt + totalTimeoutMs;
 
   const client = options.gotClient ?? defaultGotClient;
-  const method = (options.method || 'GET').toUpperCase();
+  let currentMethod = (options.method || 'GET').toUpperCase();
+  let currentBody = options.body;
+  const MAX_REDIRECTS = 5;
 
   try {
-    const gotRes = await client({
-      url: parsed.toString(),
-      method,
-      headers: cleanHeaders,
-      body: options.body,
-      http2: options.http2 ?? parsed.protocol === 'https:',
-      ...(resolvedProxy ? { proxyUrl: resolvedProxy } : {}),
-      useHeaderGenerator: options.useHeaderGenerator ?? false,
-      retry: { limit: 0 },
-      throwHttpErrors: false,
-      responseType: 'buffer',
-      followRedirect: true,
-      maxRedirects: 5,
-      https: {
-        rejectUnauthorized: options.rejectUnauthorized ?? true,
-      },
-      timeout: {
-        lookup: Math.min(3_500, connectTimeoutMs),
-        connect: connectTimeoutMs,
-        secureConnect: connectTimeoutMs,
-        response: readTimeoutMs,
-        request: totalTimeoutMs,
-      },
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
+    let gotRes: StealthGotResponseLike | null = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const remainingMs = Math.max(800, deadlineAt - Date.now());
+      const resolvedProxy =
+        options.proxyUrl !== undefined
+          ? normalizeProxyUrlForGot(options.proxyUrl)
+          : normalizeProxyUrlForGot(getSpainProxyUrlForTarget(currentUrl.toString()));
+
+      const hopRes = await client({
+        url: currentUrl.toString(),
+        method: currentMethod,
+        headers: currentHeaders,
+        body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
+        http2: options.http2 ?? currentUrl.protocol === 'https:',
+        ...(resolvedProxy ? { proxyUrl: resolvedProxy } : {}),
+        useHeaderGenerator: options.useHeaderGenerator ?? false,
+        retry: { limit: 0 },
+        throwHttpErrors: false,
+        responseType: 'buffer',
+        followRedirect: false,
+        maxRedirects: 0,
+        https: {
+          rejectUnauthorized: options.rejectUnauthorized ?? true,
+        },
+        timeout: {
+          lookup: Math.min(3_500, connectTimeoutMs),
+          connect: Math.min(connectTimeoutMs, remainingMs),
+          secureConnect: Math.min(connectTimeoutMs, remainingMs),
+          response: Math.min(readTimeoutMs, remainingMs),
+          request: remainingMs,
+        },
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+
+      const hopStatus = Number(hopRes.statusCode || 502);
+      const rawLocation = hopRes.headers?.location ?? hopRes.headers?.Location;
+      const locationStr = Array.isArray(rawLocation)
+        ? String(rawLocation[0] || '').trim()
+        : typeof rawLocation === 'string'
+          ? rawLocation.trim()
+          : '';
+
+      if ([301, 302, 303, 307, 308].includes(hopStatus) && locationStr) {
+        if (hop >= MAX_REDIRECTS) {
+          const err = new Error('Too many redirects') as Error & { statusCode?: number };
+          err.statusCode = 502;
+          throw err;
+        }
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(locationStr, currentUrl);
+        } catch {
+          const err = new Error('Invalid redirect Location URL') as Error & { statusCode?: number };
+          err.statusCode = 502;
+          throw err;
+        }
+        const safeNextUrl = await validateHopUrl(nextUrl.toString());
+        currentHeaders = sanitizeStealthRedirectHeaders(currentHeaders, currentUrl, safeNextUrl);
+        if (hopStatus === 303 && currentMethod !== 'HEAD') {
+          currentMethod = 'GET';
+          currentBody = undefined;
+        }
+        currentUrl = safeNextUrl;
+        continue;
+      }
+
+      gotRes = hopRes;
+      break;
+    }
+
+    if (!gotRes) {
+      const err = new Error('Too many redirects') as Error & { statusCode?: number };
+      err.statusCode = 502;
+      throw err;
+    }
 
     const elapsedMs = Date.now() - startedAt;
     const status = Number(gotRes.statusCode || 502);
@@ -256,14 +336,17 @@ export async function stealthHttpFetch(
     recordStreamStageEvent({
       stage: stageHint,
       ok: status >= 200 && status < 400,
-      targetOrHost: parsed.host,
+      targetOrHost: currentUrl.host,
       statusCode: status,
       error: status >= 400 ? `HTTP ${status}` : undefined,
       latencyMs: elapsedMs,
     });
 
+    const isNullBodyStatus = status === 204 || status === 205 || status === 304;
     const response = new Response(
-      method === 'HEAD' || bodyBuffer.length === 0 ? null : new Uint8Array(bodyBuffer),
+      currentMethod === 'HEAD' || isNullBodyStatus || bodyBuffer.length === 0
+        ? null
+        : new Uint8Array(bodyBuffer),
       {
         status,
         statusText: gotRes.statusMessage || '',
@@ -271,14 +354,14 @@ export async function stealthHttpFetch(
       }
     );
 
+    const effectiveUrl = gotRes.url || currentUrl.toString();
+    if (effectiveUrl !== currentUrl.toString()) {
+      await validateHopUrl(effectiveUrl);
+    }
     try {
-      const effectiveUrl = gotRes.url || parsed.toString();
-      if (!options.gotClient && effectiveUrl !== parsed.toString()) {
-        await assertSafeProxyUrl(effectiveUrl);
-      }
       Object.defineProperty(response, 'url', { value: effectiveUrl });
     } catch {
-      // ignore readonly property or redirect mismatch
+      // ignore readonly property
     }
 
     return response;
@@ -289,12 +372,12 @@ export async function stealthHttpFetch(
     recordStreamStageEvent({
       stage: failedStage,
       ok: false,
-      targetOrHost: parsed.host,
+      targetOrHost: currentUrl.host,
       error: errMsg,
       latencyMs: elapsedMs,
     });
     logger.debug(
-      { host: parsed.host, stage: failedStage, elapsedMs, err: errMsg },
+      { host: currentUrl.host, stage: failedStage, elapsedMs, err: errMsg },
       'stealth_http_fetch_failed'
     );
     throw err;

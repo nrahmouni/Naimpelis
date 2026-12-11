@@ -37,6 +37,8 @@ export interface ProbedStreamCodecInfo {
   audioStreamIndex?: number;
 }
 
+const MAX_FFPROBE_STDOUT_BYTES = 512 * 1024;
+
 export const probedStreamCache = new LruTtlCache<string, ProbedStreamCodecInfo>(
   160,
   15 * 60 * 1000
@@ -231,20 +233,25 @@ export async function probeDvbStreamFromBuffer(
   return await new Promise<ProbedStreamCodecInfo | null>((resolve) => {
     let settled = false;
     const stdoutChunks: Buffer[] = [];
-    const proc = spawn(FFPROBE_BIN, [
-      '-v',
-      'error',
-      '-f',
-      'mpegts',
-      '-analyzeduration',
-      '1200000',
-      '-probesize',
-      String(preamble.length),
-      '-show_streams',
-      '-of',
-      'json',
-      'pipe:0',
-    ]);
+    let stdoutBytes = 0;
+    const proc = spawn(
+      FFPROBE_BIN,
+      [
+        '-v',
+        'error',
+        '-f',
+        'mpegts',
+        '-analyzeduration',
+        '1200000',
+        '-probesize',
+        String(preamble.length),
+        '-show_streams',
+        '-of',
+        'json',
+        'pipe:0',
+      ],
+      { stdio: ['pipe', 'pipe', 'ignore'] }
+    );
     try {
       if (proc.pid) os.setPriority(proc.pid, 15);
     } catch {
@@ -266,8 +273,13 @@ export async function probeDvbStreamFromBuffer(
       }
       finish(null);
     }, 1600);
+    timer.unref?.();
 
-    proc.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
+      stdoutBytes += chunk.length;
+      stdoutChunks.push(chunk);
+    });
     proc.on('error', () => finish(null));
     proc.on('close', () => {
       const info = parseFfprobeStreamJson(Buffer.concat(stdoutChunks).toString('utf8'));
@@ -335,8 +347,9 @@ export async function probeDvbStreamCodec(
   return await new Promise<ProbedStreamCodecInfo | null>((resolve) => {
     let settled = false;
     const stdoutChunks: Buffer[] = [];
+    let stdoutBytes = 0;
     let stderrStr = '';
-    const proc = spawn(FFPROBE_BIN, probeArgs);
+    const proc = spawn(FFPROBE_BIN, probeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
     try {
       if (proc.pid) os.setPriority(proc.pid, 15);
     } catch {
@@ -358,8 +371,13 @@ export async function probeDvbStreamCodec(
       }
       finish(null);
     }, 1900);
+    timer.unref?.();
 
-    proc.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
+      stdoutBytes += chunk.length;
+      stdoutChunks.push(chunk);
+    });
     proc.stderr?.on('data', (chunk: Buffer) => {
       stderrStr = (stderrStr + chunk.toString('utf8')).slice(-300);
     });
@@ -632,6 +650,7 @@ export async function openSingleSocketMpegTsStream(options: {
       // ignore
     }
   }, boundedConnectMs);
+  connectTimer.unref?.();
 
   try {
     const dispatcher = isXtreamLive ? undefined : getSpainProxyDispatcherForTarget(cleanUpstream);
@@ -706,13 +725,22 @@ export async function openSingleSocketMpegTsStream(options: {
     const readUntil = async (byteGoal: number) => {
       while (totalBytes < byteGoal && Date.now() < preambleDeadline) {
         let readTimer: ReturnType<typeof setTimeout> | null = null;
+        let readTimedOut = false;
         const remainingMs = Math.max(250, preambleDeadline - Date.now());
         const readTimeout = new Promise<{ done: true; value: undefined }>((resolve) => {
-          readTimer = setTimeout(() => resolve({ done: true, value: undefined }), Math.min(2_500, remainingMs));
+          readTimer = setTimeout(() => {
+            readTimedOut = true;
+            resolve({ done: true, value: undefined });
+          }, Math.min(2_500, remainingMs));
+          readTimer.unref?.();
         });
         const { done, value } = await Promise.race([reader.read(), readTimeout]).finally(() => {
           if (readTimer) clearTimeout(readTimer);
         });
+        if (readTimedOut) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
         if (done) break;
         if (value && value.byteLength > 0) {
           chunks.push(Buffer.from(value));
@@ -724,6 +752,7 @@ export async function openSingleSocketMpegTsStream(options: {
     await readUntil(targetPreamble);
 
     if (totalBytes < 188) {
+      await reader.cancel().catch(() => {});
       ac.abort();
       onError?.('Empty DVB stream');
       return null;
@@ -799,16 +828,34 @@ export function pumpMpegTsPipeToFfmpeg(options: {
   stdin.on('error', () => {});
   const waitStdinReady = () =>
     new Promise<boolean>((resDrain) => {
-      const onDrain = () => {
-        stdin.off('close', onClose);
-        resDrain(true);
+      const writableState = stdin as NodeJS.WritableStream & {
+        destroyed?: boolean;
+        writableEnded?: boolean;
       };
-      const onClose = () => {
-        stdin.off('drain', onDrain);
+      if (isDead() || !stdin.writable || writableState.destroyed || writableState.writableEnded) {
         resDrain(false);
+        return;
+      }
+      let settled = false;
+      let drainTimer: ReturnType<typeof setTimeout> | null = null;
+      const cleanupAndResolve = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (drainTimer) clearTimeout(drainTimer);
+        stdin.off('drain', onDrain);
+        stdin.off('close', onAbort);
+        stdin.off('error', onAbort);
+        stdin.off('finish', onAbort);
+        resDrain(ok);
       };
+      const onDrain = () => cleanupAndResolve(!isDead());
+      const onAbort = () => cleanupAndResolve(false);
+      drainTimer = setTimeout(() => cleanupAndResolve(false), Math.max(4_000, readIdleTimeoutMs));
+      drainTimer.unref?.();
       stdin.once('drain', onDrain);
-      stdin.once('close', onClose);
+      stdin.once('close', onAbort);
+      stdin.once('error', onAbort);
+      stdin.once('finish', onAbort);
     });
 
   const readChunkWithTimeout = async (activePipe: OpenedMpegTsPipe) => {
@@ -825,6 +872,7 @@ export function pumpMpegTsPipeToFfmpeg(options: {
             }
             reject(new Error('MPEG-TS upstream read stall timeout'));
           }, readIdleTimeoutMs);
+          stallTimer.unref?.();
         }),
       ]);
     } finally {
@@ -884,11 +932,22 @@ export function pumpMpegTsPipeToFfmpeg(options: {
               bytesSinceConnect >= 256 * 1024 && sinceLastMs >= 800
                 ? 120
                 : 350 * consecutiveFailedReconnects;
-            await new Promise((r) => setTimeout(r, backoffMs));
+            await new Promise<void>((r) => {
+              const t = setTimeout(r, backoffMs);
+              t.unref?.();
+            });
             if (isDead()) break;
             lastReconnectAt = Date.now();
             const nextPipe = await reconnectFactory().catch(() => null);
-            if (nextPipe && !isDead()) {
+            if (nextPipe) {
+              if (isDead()) {
+                try {
+                  nextPipe.abortController.abort();
+                } catch {
+                  // ignore
+                }
+                break;
+              }
               activePipe = nextPipe;
               bytesSinceConnect = nextPipe.preamble.length;
               totalBytesDelivered += nextPipe.preamble.length;
@@ -930,7 +989,15 @@ export function pumpMpegTsPipeToFfmpeg(options: {
                   // ignore
                 }
                 const nextPipe = await reconnectFactory().catch(() => null);
-                if (nextPipe && !isDead()) {
+                if (nextPipe) {
+                  if (isDead()) {
+                    try {
+                      nextPipe.abortController.abort();
+                    } catch {
+                      // ignore
+                    }
+                    break;
+                  }
                   activePipe = nextPipe;
                   bytesSinceConnect = nextPipe.preamble.length;
                   totalBytesDelivered += nextPipe.preamble.length;

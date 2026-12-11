@@ -11,6 +11,7 @@ import type { CatalogSection } from '../components/MediaCatalogHub';
 import { useAppStore, type SessionMode } from '../store/useAppStore';
 import { isDedicatedAppPath } from '../shared/dedicatedRoutes';
 import {
+  buildCloudMusicPayload,
   checkGoogleRedirectSignInResult,
   deleteCloudWatchHistoryItem,
   ensureCloudUserProfile,
@@ -20,6 +21,7 @@ import {
   subscribeCloudMusicLibrary,
   subscribeUserCloudCollections,
 } from '../services/userCloudSync';
+import { registerMusicCloudSyncHook, useMusicStore } from '../store/useMusicStore';
 import {
   deduplicateWatchlist,
   getFavoriteChannels,
@@ -125,11 +127,7 @@ export function useCloudSyncSubscriptions(params: {
         clearTimeout(migrationTimer);
         migrationTimer = null;
       }
-      void import('../store/useMusicStore')
-        .then(({ registerMusicCloudSyncHook }) => {
-          registerMusicCloudSyncHook(null);
-        })
-        .catch(() => undefined);
+      registerMusicCloudSyncHook(null);
 
       if (!active) return;
 
@@ -268,37 +266,31 @@ export function useCloudSyncSubscriptions(params: {
           },
         });
         // Also wire bidirectional Riffan Music library/taste sync to /musicLibraries/{uid}
-        void Promise.all([
-          import('../store/useMusicStore'),
-          import('../services/cloudSync/cloudMusicSync'),
-        ])
-          .then(([{ registerMusicCloudSyncHook, useMusicStore }, { buildCloudMusicPayload }]) => {
-            if (!active || auth.currentUser?.uid !== verifiedFbUser.uid) return;
-            detachMusicCloudListener = subscribeCloudMusicLibrary(
-              verifiedFbUser.uid,
-              (payload) => {
-                useMusicStore.getState().hydrateFromCloud(payload);
-              },
-              () => {
-                const snap = useMusicStore.getState().getPersistedSnapshot();
-                const hasLocalData =
-                  snap.likedTracks.length > 0 ||
-                  snap.userPlaylists.length > 0 ||
-                  snap.tasteProfile.favoriteArtists.length > 0 ||
-                  snap.listeningStats.totalPlays > 0;
-                if (hasLocalData) {
-                  void pushCloudMusicLibrary(buildCloudMusicPayload(snap));
-                }
+        if (active && auth.currentUser?.uid === verifiedFbUser.uid) {
+          detachMusicCloudListener = subscribeCloudMusicLibrary(
+            verifiedFbUser.uid,
+            (payload) => {
+              useMusicStore.getState().hydrateFromCloud(payload);
+            },
+            () => {
+              const snap = useMusicStore.getState().getPersistedSnapshot();
+              const hasLocalData =
+                snap.likedTracks.length > 0 ||
+                snap.userPlaylists.length > 0 ||
+                snap.tasteProfile.favoriteArtists.length > 0 ||
+                snap.listeningStats.totalPlays > 0;
+              if (hasLocalData) {
+                void pushCloudMusicLibrary(buildCloudMusicPayload(snap));
               }
-            );
-            registerMusicCloudSyncHook((lib) => {
-              if (musicSyncTimer) clearTimeout(musicSyncTimer);
-              musicSyncTimer = setTimeout(() => {
-                void pushCloudMusicLibrary(buildCloudMusicPayload(lib));
-              }, 1400);
-            });
-          })
-          .catch(() => undefined);
+            }
+          );
+          registerMusicCloudSyncHook((lib) => {
+            if (musicSyncTimer) clearTimeout(musicSyncTimer);
+            musicSyncTimer = setTimeout(() => {
+              void pushCloudMusicLibrary(buildCloudMusicPayload(lib));
+            }, 1400);
+          });
+        }
       }
 
       // 3. Merge guest local history / favorites / channels / friends into Cloud (both SQL & Firestore)

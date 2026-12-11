@@ -65,7 +65,9 @@ describe('Cross-Platform Version Control & Google TV 10-Foot UI', () => {
     const htmlPath = path.join(publicDir, 'tv-receiver.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
 
-    const scriptMatches = Array.from(html.matchAll(/<script\s+src="(\/tv\/[^"]+\.js)"\s*><\/script>/gi));
+    const scriptMatches = Array.from(
+      html.matchAll(/<script\s+(?:defer\s+)?src="(\/tv\/[^"?]+\.js)(?:\?[^"]*)?"(?:\s+defer)?\s*><\/script>/gi)
+    );
     expect(scriptMatches.length).toBeGreaterThanOrEqual(5);
 
     const jsSources = scriptMatches.map((m) => {

@@ -147,7 +147,13 @@ export async function upsertUserInPostgres(user: UpsertPgUserInput): Promise<boo
 
 export async function loadAllUsersFromPostgres(limit = 500): Promise<PgUserRow[] | null> {
   const res = await pgQuery<PgUserRow>(
-    'SELECT * FROM app_users ORDER BY updated_at DESC LIMIT $1',
+    `SELECT
+       uid, email, display_name, avatar, avatar_url, color, role,
+       auth_provider, google_sub, email_verified, password_salt, password_hash,
+       preferences, created_at, updated_at, last_login_at
+     FROM app_users
+     ORDER BY updated_at DESC
+     LIMIT $1`,
     [Math.max(1, Math.min(2000, limit))],
     'users_load_all'
   );
@@ -260,15 +266,22 @@ export async function upsertAppKvInPostgres(
 }
 
 export async function loadAppKvFromPostgres<T>(key: string): Promise<T | null> {
-  const res = await pgQuery<{ value: T; expires_at: string | number | null }>(
-    'SELECT value, expires_at FROM app_kv_state WHERE key = $1 LIMIT 1',
-    [key.slice(0, 180)],
+  const safeKey = key.slice(0, 180);
+  const now = Date.now();
+  const res = await pgQuery<{ value: T | null; expires_at: string | number | null }>(
+    `SELECT
+       CASE WHEN expires_at IS NOT NULL AND expires_at <= $2 THEN NULL ELSE value END AS value,
+       expires_at
+     FROM app_kv_state
+     WHERE key = $1
+     LIMIT 1`,
+    [safeKey, now],
     'kv_load'
   );
   if (!res || !res.rows[0]) return null;
   const row = res.rows[0];
-  if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
-    void pgExec('DELETE FROM app_kv_state WHERE key = $1', [key.slice(0, 180)], 'kv_expire');
+  if (row.expires_at !== null && Number(row.expires_at) <= now) {
+    void pgExec('DELETE FROM app_kv_state WHERE key = $1', [safeKey], 'kv_expire');
     return null;
   }
   return row.value;
@@ -435,7 +448,12 @@ export async function loadRecentServerMetricsSamples(
     cine_rendering: number;
     quarantines_active: number;
   }>(
-    `SELECT * FROM server_metrics_samples
+    `SELECT
+       ts, cpu_percent, system_cpu_percent, load_1m, load_5m, load_15m,
+       rss_mb, heap_used_mb, heap_total_mb, system_used_mb, system_total_mb, system_used_pct,
+       event_loop_p95_ms, http_avg_ms, pg_latency_ms, pg_pool_active, pg_pool_idle,
+       ollama_healthy, ollama_latency_ms, active_streams, cine_rendering, quarantines_active
+     FROM server_metrics_samples
      WHERE ts >= $1
      ORDER BY ts DESC
      LIMIT $2`,
@@ -487,7 +505,12 @@ export async function loadRecentStreamInterruptions(
     http_status: number | null;
     created_at: string | number;
   }>(
-    'SELECT * FROM stream_interruptions ORDER BY created_at DESC LIMIT $1',
+    `SELECT
+       id, session_key, channel_id, channel_name, stream_id, provider_id,
+       cut_reason, was_healthy, stable_duration_ms, http_status, created_at
+     FROM stream_interruptions
+     ORDER BY created_at DESC
+     LIMIT $1`,
     [Math.max(1, Math.min(100, limit))],
     'stream_interruptions_load'
   );
@@ -508,10 +531,40 @@ export async function loadRecentStreamInterruptions(
 }
 
 export async function prunePostgresTelemetryRows(maxAgeDays = 14): Promise<void> {
-  const cutoffMs = Date.now() - Math.max(1, Math.min(90, maxAgeDays)) * 86_400_000;
-  await Promise.all([
-    pgExec('DELETE FROM server_metrics_samples WHERE ts < $1', [cutoffMs], 'metrics_prune'),
-    pgExec('DELETE FROM stream_interruptions WHERE created_at < $1', [cutoffMs], 'cuts_prune'),
-    pgExec('DELETE FROM app_kv_state WHERE expires_at IS NOT NULL AND expires_at < $1', [Date.now()], 'kv_prune'),
-  ]);
+  const now = Date.now();
+  const cutoffMs = now - Math.max(1, Math.min(90, maxAgeDays)) * 86_400_000;
+  const catalogExpiryCutoffMs = now - 86_400_000;
+
+  await pgExec(
+    `DELETE FROM server_metrics_samples
+     WHERE ctid IN (
+       SELECT ctid FROM server_metrics_samples WHERE ts < $1 LIMIT 5000
+     )`,
+    [cutoffMs],
+    'metrics_prune'
+  );
+  await pgExec(
+    `DELETE FROM stream_interruptions
+     WHERE ctid IN (
+       SELECT ctid FROM stream_interruptions WHERE created_at < $1 LIMIT 5000
+     )`,
+    [cutoffMs],
+    'cuts_prune'
+  );
+  await pgExec(
+    `DELETE FROM app_kv_state
+     WHERE ctid IN (
+       SELECT ctid FROM app_kv_state WHERE expires_at IS NOT NULL AND expires_at < $1 LIMIT 5000
+     )`,
+    [now],
+    'kv_prune'
+  );
+  await pgExec(
+    `DELETE FROM xtream_catalog_cache
+     WHERE ctid IN (
+       SELECT ctid FROM xtream_catalog_cache WHERE expires_at < $1 LIMIT 5000
+     )`,
+    [catalogExpiryCutoffMs],
+    'xtream_catalog_prune'
+  );
 }
