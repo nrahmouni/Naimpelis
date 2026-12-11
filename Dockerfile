@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.7
-
 FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
@@ -8,8 +6,7 @@ ENV NODE_OPTIONS="--max-old-space-size=1536"
 ENV CI=true
 
 COPY package*.json ./
-RUN --mount=type=cache,target=/root/.npm \
-  npm ci --no-audit --no-fund
+RUN npm ci --no-audit --no-fund && npm cache clean --force
 
 COPY . .
 RUN npm run build
@@ -21,8 +18,7 @@ WORKDIR /app
 ENV CI=true
 
 COPY package*.json ./
-RUN --mount=type=cache,target=/root/.npm \
-  npm ci --omit=dev --no-audit --no-fund
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 FROM node:22-bookworm-slim AS runner
 
