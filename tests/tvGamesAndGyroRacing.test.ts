@@ -330,7 +330,7 @@ describe('Smart TV Games, Mobile Gyro 3D Racing & Spanish Kids Hub', () => {
     expect(html).toContain('id="tv-games-screen"');
     expect(html).toContain('id="btn-tv-force-update"');
     expect(html).toContain('id="btn-hub-force-update"');
-    expect(html).toContain('/vendor/riffan-racing-3d.iife.js');
+    expect(html).not.toContain('<script src="/vendor/riffan-racing-3d.iife.js');
     expect(html).toContain('/tv/tv-games-gyroplus.js');
 
     const tvState = fs.readFileSync(path.join(ROOT, 'public/tv/tv-state.js'), 'utf8');

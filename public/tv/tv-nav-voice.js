@@ -85,6 +85,17 @@ function moveFocusDirection(dir) {
     return;
   }
 
+  // Moving down from the horizontal category bar enters the visible catalog.
+  if (dir === 'down' && active.classList.contains('hub-tab-btn') && hubDynamicContent) {
+    for (var k = 0; k < list.length; k++) {
+      if (hubDynamicContent.contains(list[k].el)) {
+        list[k].el.focus();
+        ensureFocusVisibleInContainer(list[k].el);
+        return;
+      }
+    }
+  }
+
   var cx = activeRect.left + activeRect.width / 2;
   var cy = activeRect.top + activeRect.height / 2;
   var isHorizontal = dir === 'left' || dir === 'right';

@@ -37360,6 +37360,18 @@ function registerOperationalRoutes(app2, deps) {
       ts: Date.now()
     });
   });
+  app2.get("/api/ready", (_req, res) => {
+    const storage = getTelemetryStorageStatus();
+    const unavailable = [
+      ...storage.postgresConfigured && !storage.postgresReady ? ["postgres"] : [],
+      ...storage.redisConfigured && !storage.redisReady ? ["redis"] : []
+    ];
+    res.setHeader("Cache-Control", "no-store");
+    res.status(unavailable.length ? 503 : 200).json({
+      ready: unavailable.length === 0,
+      unavailable
+    });
+  });
   app2.get("/api/channels/health", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({
@@ -114828,7 +114840,8 @@ function registerSystemMiscRoutes(app2, deps) {
     res.sendFile(asset.fullPath);
   });
   app2.get("/vendor/hls.min.js", (_req, res) => {
-    const hlsPath = path35.resolve(rootDir, "node_modules", "hls.js", "dist", "hls.min.js");
+    const bundledPath = path35.resolve(rootDir, "public/vendor/hls.min.js");
+    const hlsPath = fs39.existsSync(bundledPath) ? bundledPath : path35.resolve(rootDir, "node_modules/hls.js/dist/hls.min.js");
     if (fs39.existsSync(hlsPath)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       applyPublicCacheHeaders(res, 86400, 86400);
