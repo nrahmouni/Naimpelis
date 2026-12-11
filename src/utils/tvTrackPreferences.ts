@@ -59,7 +59,41 @@ export function extractTvTrackHostKey(rawUrl: string): string {
   }
 }
 
-export function isHevcOr4kTrackCandidate(track: Pick<TvRankableTrack, 'label' | 'quality' | 'sourceUrl'>): boolean {
+export function isTargetMovistarLaLigaChannel(
+  channelIdOrName?: string,
+  dial?: number
+): boolean {
+  if (dial === 54) return true;
+  const raw = String(channelIdOrName || '').trim().toLowerCase();
+  if (!raw) return false;
+  if (raw === 'mplus-laliga') return true;
+  return (
+    /(?:movistar\s*laliga|m\+\s*laliga|dial\s*54)/i.test(raw) &&
+    !/(?:movistar\s*laliga|m\+\s*laliga)\s*(?:[2-9]|1\d)\b/i.test(raw)
+  );
+}
+
+export function isPriorityMovistarLaLigaVod4kTrack(
+  channelIdOrName: string | undefined,
+  track: Pick<TvRankableTrack, 'id' | 'label' | 'sourceUrl'>,
+  dial?: number
+): boolean {
+  const src = String(track.sourceUrl || '').trim();
+  const id = String(track.id || '').trim().toLowerCase();
+  const label = String(track.label || '').trim();
+  const isExactVod4kTrack =
+    /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src) ||
+    id === 'mlaliga-vod4k' ||
+    id.endsWith('-mlaliga-vod4k') ||
+    /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(label);
+  if (!isExactVod4kTrack) return false;
+  return isTargetMovistarLaLigaChannel(channelIdOrName, dial) || /M\+\s*LaLiga/i.test(label) || id.includes('mlaliga');
+}
+
+export function isHevcOr4kTrackCandidate(track: Pick<TvRankableTrack, 'id' | 'label' | 'quality' | 'sourceUrl'>): boolean {
+  if (isPriorityMovistarLaLigaVod4kTrack('mplus-laliga', track)) {
+    return false;
+  }
   const text = `${track.label || ''} ${track.quality || ''}`;
   return /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(text);
 }
@@ -207,6 +241,9 @@ export function rankTdtTracksForTv<T extends TvRankableTrack>(
 
         if (typeof preferredIdx === 'number' && preferredIdx > 0 && entry.origIdx === preferredIdx) {
           return 50_000;
+        }
+        if (isPriorityMovistarLaLigaVod4kTrack(channelId, entry.tr)) {
+          return 25_000 + (tracks.length - entry.origIdx);
         }
         const heavy = isHevcOr4kTrackCandidate(entry.tr);
         if (heavy) return -2_000 + (tracks.length - entry.origIdx);

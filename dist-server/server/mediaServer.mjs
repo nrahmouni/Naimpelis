@@ -14160,8 +14160,8 @@ var init_xtreamMultiProviderService = __esm({
       "ultra-vip:646406": [{ providerId: "shark-pro", streamId: "742787" }, { providerId: "vod-4k", streamId: "397503" }],
       "ultra-vip:646408": [{ providerId: "shark-pro", streamId: "742786" }, { providerId: "vod-4k", streamId: "397502" }],
       "ultra-vip:646477": [{ providerId: "shark-pro", streamId: "742674" }, { providerId: "octopus-tv", streamId: "742674" }],
-      "ultra-vip:646455": [{ providerId: "24tv", streamId: "182848" }, { providerId: "vod-4k", streamId: "397519" }],
-      "ultra-vip:646460": [{ providerId: "24tv", streamId: "182848" }, { providerId: "vod-4k", streamId: "397519" }],
+      "ultra-vip:646455": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "24tv", streamId: "182848" }],
+      "ultra-vip:646460": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "24tv", streamId: "182848" }],
       "ultra-vip:692711": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
       "ultra-vip:646471": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
       "ultra-vip:646470": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
@@ -30416,19 +30416,19 @@ function getPermanent247SportsMatches() {
           resolverType: "tdt_hls"
         },
         {
-          id: "ch-mlaliga-24tv",
-          label: "M+ LaLiga FHD \xB7 24TV",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/24tv/182848.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
           id: "ch-mlaliga-vod4k",
           label: "M+ LaLiga FHD \xB7 VOD 4K",
           lang: "ES",
           quality: "1080p",
           sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
+          resolverType: "tdt_hls"
+        },
+        {
+          id: "ch-mlaliga-24tv",
+          label: "M+ LaLiga FHD \xB7 24TV",
+          lang: "ES",
+          quality: "1080p",
+          sourceUrl: "/api/providers/live/24tv/182848.m3u8",
           resolverType: "tdt_hls"
         },
         {
@@ -31734,19 +31734,19 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "LaLiga EA Sports en directo, previas, postpartidos y res\xFAmenes oficiales 24/7",
     channels: [
       {
-        id: "mlaliga-24tv",
-        label: "Se\xF1al Principal M+ LaLiga FHD \xB7 24TV",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/24tv/182848.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "mlaliga-vod4k",
-        label: "Se\xF1al 2 M+ LaLiga FHD \xB7 VOD 4K",
+        label: "Se\xF1al Principal M+ LaLiga FHD \xB7 VOD 4K",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mlaliga-24tv",
+        label: "Se\xF1al 2 M+ LaLiga FHD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182848.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -36364,6 +36364,15 @@ function sanitizeChannelTracks(tracks, channelId) {
       ...tr.referer ? { referer: String(tr.referer).trim() } : {}
     });
   }
+  if (channelId === "mplus-laliga" && clean.length > 1) {
+    const primaryIdx = clean.findIndex(
+      (tr) => /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(tr.sourceUrl) || tr.id === "mlaliga-vod4k" || /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(tr.label)
+    );
+    if (primaryIdx > 0) {
+      const [primary] = clean.splice(primaryIdx, 1);
+      clean.unshift(primary);
+    }
+  }
   return clean;
 }
 function buildSanitizedSeedChannels() {
@@ -36501,9 +36510,9 @@ var EPG_CHANNEL_MAPPING = {
 };
 var EPG_CHANNEL_STREAM_INFO = {
   "mplus-laliga": {
-    label: "M+ LaLiga FHD \xB7 24TV",
+    label: "M+ LaLiga FHD \xB7 VOD 4K",
     lang: "ES",
-    sourceUrl: "/api/providers/live/24tv/182848.m3u8",
+    sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
     resolverType: "tdt_hls"
   },
   "mplus-laliga2": {
@@ -37951,6 +37960,7 @@ function sortTracksWithDaznPriority(tracks, leagueSlug, preferredLang = "ES") {
       }
     }
     const sourceTrustRank = isRbtvBackup ? 4 : isOfficialTdt || isWarmProviderServer ? 0 : isDirectNative && !isScraperHost ? 1 : isEpgVerifiedTrack || isScraperHost ? isScrapedUnverified ? 3 : 2 : isScrapedUnverified ? 3 : 1;
+    const isPrimaryMovistarLaLigaVod4k = /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(srcLow) || idLow.includes("mlaliga-vod4k") || /m\+\s*laliga\s*fhd\s*·\s*vod\s*4k/i.test(lbl);
     return {
       tr,
       langBucket,
@@ -37958,12 +37968,13 @@ function sortTracksWithDaznPriority(tracks, leagueSlug, preferredLang = "ES") {
       sourceTrustRank,
       mseRiskPenalty,
       rbtvPenalty: isRbtvBackup ? 1 : 0,
+      mplusLaLigaVod4kRank: isPrimaryMovistarLaLigaVod4k ? 0 : 1,
       directBonus: isDirectNative ? 0 : 1,
       qualityScore,
       idx
     };
   }).sort(
-    (a, b) => a.rbtvPenalty - b.rbtvPenalty || a.langBucket - b.langBucket || a.sourceTrustRank - b.sourceTrustRank || a.mseRiskPenalty - b.mseRiskPenalty || a.tier - b.tier || a.directBonus - b.directBonus || b.qualityScore - a.qualityScore || a.idx - b.idx
+    (a, b) => a.rbtvPenalty - b.rbtvPenalty || a.langBucket - b.langBucket || a.sourceTrustRank - b.sourceTrustRank || a.mseRiskPenalty - b.mseRiskPenalty || a.tier - b.tier || a.mplusLaLigaVod4kRank - b.mplusLaLigaVod4kRank || a.directBonus - b.directBonus || b.qualityScore - a.qualityScore || a.idx - b.idx
   );
   const interleaved = [];
   let cursor = 0;

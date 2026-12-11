@@ -139,9 +139,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   { label: string; lang: 'ES' | 'EN'; sourceUrl: string; resolverType: 'sports_channel' | 'tdt_hls' }
 > = {
   'mplus-laliga': {
-    label: 'M+ LaLiga FHD · 24TV',
+    label: 'M+ LaLiga FHD · VOD 4K',
     lang: 'ES',
-    sourceUrl: '/api/providers/live/24tv/182848.m3u8',
+    sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
     resolverType: 'tdt_hls',
   },
   'mplus-laliga2': {

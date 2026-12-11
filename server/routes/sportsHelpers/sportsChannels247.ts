@@ -29,19 +29,19 @@ export function getPermanent247SportsMatches() {
           resolverType: 'tdt_hls',
         },
         {
-          id: 'ch-mlaliga-24tv',
-          label: 'M+ LaLiga FHD · 24TV',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/24tv/182848.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
           id: 'ch-mlaliga-vod4k',
           label: 'M+ LaLiga FHD · VOD 4K',
           lang: 'ES',
           quality: '1080p',
           sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
+          resolverType: 'tdt_hls',
+        },
+        {
+          id: 'ch-mlaliga-24tv',
+          label: 'M+ LaLiga FHD · 24TV',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: '/api/providers/live/24tv/182848.m3u8',
           resolverType: 'tdt_hls',
         },
         {

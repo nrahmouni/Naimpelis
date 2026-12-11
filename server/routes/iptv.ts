@@ -193,6 +193,21 @@ export function isExplicitPriorityChannelTrack(
   return false;
 }
 
+function isPrimaryMovistarLaLigaVod4kTrack(
+  channelId: string,
+  tr: { id?: string; label?: string; sourceUrl?: string }
+): boolean {
+  if (channelId !== 'mplus-laliga') return false;
+  const src = String(tr.sourceUrl || '');
+  const id = String(tr.id || '');
+  const label = String(tr.label || '');
+  return (
+    /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src) ||
+    id === 'mlaliga-vod4k' ||
+    /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(label)
+  );
+}
+
 function isRemovedMovistarLaligaSignal(
   channelId: string,
   tr: { id?: string; label?: string; sourceUrl?: string }
@@ -262,7 +277,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
         /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
       if (
-        healthStatus !== 'degraded' &&
+        (healthStatus !== 'degraded' || isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) &&
         !providerCircuitTripped &&
         isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })
       ) {
@@ -279,9 +294,9 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
                     ? 900
                     : channelId === 'dazn-laliga' && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src)
                       ? 500
-                      : channelId === 'mplus-laliga' && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src)
-                        ? 900
-                        : channelId === 'mplus-laliga' && /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src)
+                      : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)
+                        ? 1_500
+                        : channelId === 'mplus-laliga' && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src)
                           ? 500
                           : channelId === 'dazn-1' && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src)
                             ? 800
@@ -480,13 +495,31 @@ export function registerIptvAndTdtRoutes(
         ch.id === 'dazn-laliga' ||
         ch.id === 'dazn-1'
       ) {
-        const prefIdx = nextChannels.findIndex(
-          (tr) =>
-            tr.health?.status !== 'down' &&
-            !isPromoTrapStream(String(tr.sourceUrl || '')) &&
-            (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
-            isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
-        );
+        const prefIdx =
+          ch.id === 'mplus-laliga'
+            ? (() => {
+                const vod4kIdx = nextChannels.findIndex(
+                  (tr) =>
+                    tr.health?.status !== 'down' &&
+                    !isPromoTrapStream(String(tr.sourceUrl || '')) &&
+                    isPrimaryMovistarLaLigaVod4kTrack(ch.id, tr)
+                );
+                if (vod4kIdx >= 0) return vod4kIdx;
+                return nextChannels.findIndex(
+                  (tr) =>
+                    tr.health?.status !== 'down' &&
+                    !isPromoTrapStream(String(tr.sourceUrl || '')) &&
+                    (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
+                    isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
+                );
+              })()
+            : nextChannels.findIndex(
+                (tr) =>
+                  tr.health?.status !== 'down' &&
+                  !isPromoTrapStream(String(tr.sourceUrl || '')) &&
+                  (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
+                  isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
+              );
         if (prefIdx > 0) {
           const copy = [...nextChannels];
           const [picked] = copy.splice(prefIdx, 1);

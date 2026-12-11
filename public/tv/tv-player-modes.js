@@ -51,8 +51,33 @@ function setCachedTvPreplay(chId, idx, data) {
   };
 }
 
+function isTargetMovistarLaLigaChannelObj(ch) {
+  if (!ch) return false;
+  if (Number(ch.dial) === 54) return true;
+  var id = String(ch.id || '').toLowerCase();
+  if (id === 'mplus-laliga') return true;
+  var name = String(ch.name || ch.title || '').toLowerCase();
+  return /(?:movistar\s*laliga|m\+\s*laliga|dial\s*54)/i.test(name) &&
+    !/(?:movistar\s*laliga|m\+\s*laliga)\s*(?:[2-9]|1\d)\b/i.test(name);
+}
+
+function isPriorityMovistarLaLigaVod4kTrackObj(ch, tr) {
+  if (!tr) return false;
+  var src = String(tr.resolvedStreamUrl || tr.sourceUrl || tr.url || '');
+  var tid = String(tr.id || '').toLowerCase();
+  var lbl = String(tr.label || '');
+  var isVod4kTarget =
+    /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src) ||
+    tid === 'mlaliga-vod4k' ||
+    tid.indexOf('mlaliga-vod4k') !== -1 ||
+    /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(lbl);
+  if (!isVod4kTarget) return false;
+  return isTargetMovistarLaLigaChannelObj(ch) || /M\+\s*LaLiga/i.test(lbl) || tid.indexOf('mlaliga') !== -1;
+}
+
 function isTvHevcOr4kTrackObj(tr) {
   if (!tr) return false;
+  if (isPriorityMovistarLaLigaVod4kTrackObj({ id: 'mplus-laliga' }, tr)) return false;
   var txt = String(tr.label || '') + ' ' + String(tr.quality || '');
   var src = String(tr.sourceUrl || tr.url || '');
   return /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(txt) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
@@ -115,10 +140,14 @@ function pickBestInitialTvTrackIdx(ch, requestedIdx) {
     var u = tr.resolvedStreamUrl || tr.sourceUrl || tr.url || '';
     if (!u) continue;
     var s = 1000 + (ch.channels.length - i);
-    if (typeof isTvTrackBlacklisted === 'function' && isTvTrackBlacklisted(ch.id, u)) {
-      s -= 20000;
+    var isTargetLaLigaVod4k = isPriorityMovistarLaLigaVod4kTrackObj(ch, tr);
+    if (isTargetLaLigaVod4k) {
+      s += 25000;
     }
-    if (isTvHevcOr4kTrackObj(tr)) {
+    if (typeof isTvTrackBlacklisted === 'function' && isTvTrackBlacklisted(ch.id, u)) {
+      s -= 40000;
+    }
+    if (!isTargetLaLigaVod4k && isTvHevcOr4kTrackObj(tr)) {
       s -= 3000;
     }
     if (isTvAudioCodecUnsupported(tr)) {
@@ -159,10 +188,12 @@ function buildOrderedTvPreplayTracks(ch, startIdx, skipFailedMaps) {
       continue;
     }
     var s = 1000 + (len - i);
+    var isTargetLaLigaVod4k = isPriorityMovistarLaLigaVod4kTrackObj(ch, tr);
     if (i === idx && idx > 0) s += 50000;
+    else if (isTargetLaLigaVod4k) s += 25000;
     else if (i === idx) s += 500;
     if (savedGood === i) s += 4000;
-    if (isTvHevcOr4kTrackObj(tr)) s -= 3000;
+    if (!isTargetLaLigaVod4k && isTvHevcOr4kTrackObj(tr)) s -= 3000;
     if (isTvAudioCodecUnsupported(tr)) s -= 4000;
     if (u.indexOf('/api/belix/') === 0 && (typeof tvBelixSessionKey === 'undefined' || !tvBelixSessionKey)) {
       s -= 5000;
@@ -699,6 +730,19 @@ var activeTvTuneSeq = 0;
 
 function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   if (!ch || !ch.channels || !ch.channels.length) return;
+  if (!isFailoverAttempt && (!trackIndex || trackIndex === 0) && isTargetMovistarLaLigaChannelObj(ch) && ch.channels.length > 1) {
+    var prioIdx = -1;
+    for (var pi = 0; pi < ch.channels.length; pi++) {
+      if (isPriorityMovistarLaLigaVod4kTrackObj(ch, ch.channels[pi])) {
+        prioIdx = pi;
+        break;
+      }
+    }
+    if (prioIdx > 0) {
+      var moved = ch.channels.splice(prioIdx, 1)[0];
+      ch.channels.unshift(moved);
+    }
+  }
   activeTvTuneSeq += 1;
   var tuneSeq = activeTvTuneSeq;
   if (typeof stopTvMultiPlayback === 'function') stopTvMultiPlayback(true);

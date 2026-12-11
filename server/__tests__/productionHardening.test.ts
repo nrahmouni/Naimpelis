@@ -495,6 +495,7 @@ describe('Dokploy & Live TV production hardening', () => {
         (tr) => tr.id === 'mlaliga-sharkpro' || tr.sourceUrl.includes('/shark-pro/729724')
       )
     ).toBe(false);
+    expect(mplusLaLiga?.channels[0]?.sourceUrl).toBe('/api/providers/live/vod-4k/397519.m3u8');
     expect(
       (mplusLaLiga?.channels || []).some((tr) => tr.sourceUrl.includes('/24tv/182848'))
     ).toBe(true);
@@ -504,6 +505,17 @@ describe('Dokploy & Live TV production hardening', () => {
     expect(
       (mplusLaLiga?.channels || []).some((tr) => tr.sourceUrl.includes('/octopus-tv/729724'))
     ).toBe(true);
+
+    const mplusLaLigaTracks = [
+      { id: 'mlaliga-24tv', label: 'Señal 2 M+ LaLiga FHD · 24TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182848.m3u8', resolverType: 'tdt_hls' },
+      { id: 'mlaliga-octopus', label: 'Señal 3 M+ LaLiga FHD · Octopus TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8', resolverType: 'tdt_hls' },
+      { id: 'mlaliga-vod4k', label: 'Señal Principal M+ LaLiga FHD · VOD 4K', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397519.m3u8', resolverType: 'tdt_hls' },
+    ];
+    for (const isTvClient of [false, true]) {
+      const sortedLaLiga = sortTdtTracksForProfile(mplusLaLigaTracks, 'mplus-laliga', { isTvClient });
+      expect(sortedLaLiga[0].sourceUrl).toBe('/api/providers/live/vod-4k/397519.m3u8');
+      expect(sortedLaLiga[1].sourceUrl).toBe('/api/providers/live/24tv/182848.m3u8');
+    }
 
     const providersRouteSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'server/routes/providersRoutes.ts'),

@@ -506,19 +506,19 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'LaLiga EA Sports en directo, previas, postpartidos y resúmenes oficiales 24/7',
     channels: [
       {
-        id: 'mlaliga-24tv',
-        label: 'Señal Principal M+ LaLiga FHD · 24TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/24tv/182848.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'mlaliga-vod4k',
-        label: 'Señal 2 M+ LaLiga FHD · VOD 4K',
+        label: 'Señal Principal M+ LaLiga FHD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'mlaliga-24tv',
+        label: 'Señal 2 M+ LaLiga FHD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182848.m3u8',
         resolverType: 'tdt_hls',
       },
       {

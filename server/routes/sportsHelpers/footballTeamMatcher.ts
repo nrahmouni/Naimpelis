@@ -569,6 +569,11 @@ export function sortTracksWithDaznPriority<
                 ? 3
                 : 1;
 
+      const isPrimaryMovistarLaLigaVod4k =
+        /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(srcLow) ||
+        idLow.includes('mlaliga-vod4k') ||
+        /m\+\s*laliga\s*fhd\s*·\s*vod\s*4k/i.test(lbl);
+
       return {
         tr,
         langBucket,
@@ -576,6 +581,7 @@ export function sortTracksWithDaznPriority<
         sourceTrustRank,
         mseRiskPenalty,
         rbtvPenalty: isRbtvBackup ? 1 : 0,
+        mplusLaLigaVod4kRank: isPrimaryMovistarLaLigaVod4k ? 0 : 1,
         directBonus: isDirectNative ? 0 : 1,
         qualityScore,
         idx,
@@ -588,6 +594,7 @@ export function sortTracksWithDaznPriority<
         a.sourceTrustRank - b.sourceTrustRank ||
         a.mseRiskPenalty - b.mseRiskPenalty ||
         a.tier - b.tier ||
+        a.mplusLaLigaVod4kRank - b.mplusLaLigaVod4kRank ||
         a.directBonus - b.directBonus ||
         b.qualityScore - a.qualityScore ||
         a.idx - b.idx

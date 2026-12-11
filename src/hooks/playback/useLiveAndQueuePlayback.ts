@@ -16,7 +16,11 @@ import { createTrackAndQueuePlaybackHandlers } from './useTrackAndQueuePlayback'
 import { extractTrackHostKey, mergeCustomTdtTracks } from '../../utils/customTdtSources';
 import { isGoogleTvEnvironment, isTizenTvRuntime } from '../../utils/tvSpatialNav';
 import { isWebOsTvRuntime } from '../../utils/webosRuntime';
-import { rankTdtTracksForTv } from '../../utils/tvTrackPreferences';
+import {
+  isPriorityMovistarLaLigaVod4kTrack,
+  isTargetMovistarLaLigaChannel,
+  rankTdtTracksForTv,
+} from '../../utils/tvTrackPreferences';
 import { toHttpsSafeLiveStreamUrl } from '../../utils/videoPlaybackStateMachine';
 
 interface LiveQueueExtras {
@@ -506,7 +510,26 @@ export function useLiveAndQueuePlayback(
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
       return;
     }
-    const effectiveTdtCh = failedSignals.size === 0 ? mergeCustomTdtTracks(tdtCh) : tdtCh;
+    const mergedTdtCh = failedSignals.size === 0 ? mergeCustomTdtTracks(tdtCh) : tdtCh;
+    const effectiveTdtCh = (() => {
+      if (
+        signalIndex !== 0 ||
+        failedSignals.size > 0 ||
+        (!isTargetMovistarLaLigaChannel(mergedTdtCh.id, mergedTdtCh.dial) &&
+          !isTargetMovistarLaLigaChannel(mergedTdtCh.name, mergedTdtCh.dial))
+      ) {
+        return mergedTdtCh;
+      }
+      const list = mergedTdtCh.channels || [];
+      const prioIdx = list.findIndex((tr) =>
+        isPriorityMovistarLaLigaVod4kTrack(mergedTdtCh.id || mergedTdtCh.name, tr, mergedTdtCh.dial)
+      );
+      if (prioIdx <= 0) return mergedTdtCh;
+      const reordered = [...list];
+      const [picked] = reordered.splice(prioIdx, 1);
+      reordered.unshift(picked);
+      return { ...mergedTdtCh, channels: reordered };
+    })();
     const chosenSignal = effectiveTdtCh.channels[signalIndex] || effectiveTdtCh.channels[0];
     if (!chosenSignal) return;
 

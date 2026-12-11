@@ -155,6 +155,18 @@ function sanitizeChannelTracks(
       ...(tr.referer ? { referer: String(tr.referer).trim() } : {}),
     });
   }
+  if (channelId === 'mplus-laliga' && clean.length > 1) {
+    const primaryIdx = clean.findIndex(
+      (tr) =>
+        /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(tr.sourceUrl) ||
+        tr.id === 'mlaliga-vod4k' ||
+        /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(tr.label)
+    );
+    if (primaryIdx > 0) {
+      const [primary] = clean.splice(primaryIdx, 1);
+      clean.unshift(primary);
+    }
+  }
   return clean;
 }
 

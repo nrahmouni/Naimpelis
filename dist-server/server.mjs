@@ -17198,8 +17198,8 @@ var init_xtreamMultiProviderService = __esm({
       "ultra-vip:646406": [{ providerId: "shark-pro", streamId: "742787" }, { providerId: "vod-4k", streamId: "397503" }],
       "ultra-vip:646408": [{ providerId: "shark-pro", streamId: "742786" }, { providerId: "vod-4k", streamId: "397502" }],
       "ultra-vip:646477": [{ providerId: "shark-pro", streamId: "742674" }, { providerId: "octopus-tv", streamId: "742674" }],
-      "ultra-vip:646455": [{ providerId: "24tv", streamId: "182848" }, { providerId: "vod-4k", streamId: "397519" }],
-      "ultra-vip:646460": [{ providerId: "24tv", streamId: "182848" }, { providerId: "vod-4k", streamId: "397519" }],
+      "ultra-vip:646455": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "24tv", streamId: "182848" }],
+      "ultra-vip:646460": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "24tv", streamId: "182848" }],
       "ultra-vip:692711": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
       "ultra-vip:646471": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
       "ultra-vip:646470": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
@@ -49239,19 +49239,19 @@ function getPermanent247SportsMatches() {
           resolverType: "tdt_hls"
         },
         {
-          id: "ch-mlaliga-24tv",
-          label: "M+ LaLiga FHD \xB7 24TV",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/24tv/182848.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
           id: "ch-mlaliga-vod4k",
           label: "M+ LaLiga FHD \xB7 VOD 4K",
           lang: "ES",
           quality: "1080p",
           sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
+          resolverType: "tdt_hls"
+        },
+        {
+          id: "ch-mlaliga-24tv",
+          label: "M+ LaLiga FHD \xB7 24TV",
+          lang: "ES",
+          quality: "1080p",
+          sourceUrl: "/api/providers/live/24tv/182848.m3u8",
           resolverType: "tdt_hls"
         },
         {
@@ -50557,19 +50557,19 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "LaLiga EA Sports en directo, previas, postpartidos y res\xFAmenes oficiales 24/7",
     channels: [
       {
-        id: "mlaliga-24tv",
-        label: "Se\xF1al Principal M+ LaLiga FHD \xB7 24TV",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/24tv/182848.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "mlaliga-vod4k",
-        label: "Se\xF1al 2 M+ LaLiga FHD \xB7 VOD 4K",
+        label: "Se\xF1al Principal M+ LaLiga FHD \xB7 VOD 4K",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mlaliga-24tv",
+        label: "Se\xF1al 2 M+ LaLiga FHD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182848.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -55496,6 +55496,15 @@ function sanitizeChannelTracks(tracks, channelId) {
       ...tr.referer ? { referer: String(tr.referer).trim() } : {}
     });
   }
+  if (channelId === "mplus-laliga" && clean.length > 1) {
+    const primaryIdx = clean.findIndex(
+      (tr) => /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(tr.sourceUrl) || tr.id === "mlaliga-vod4k" || /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(tr.label)
+    );
+    if (primaryIdx > 0) {
+      const [primary] = clean.splice(primaryIdx, 1);
+      clean.unshift(primary);
+    }
+  }
   return clean;
 }
 function normalizeCategory(raw) {
@@ -56017,9 +56026,9 @@ var EPG_CHANNEL_MAPPING = {
 };
 var EPG_CHANNEL_STREAM_INFO = {
   "mplus-laliga": {
-    label: "M+ LaLiga FHD \xB7 24TV",
+    label: "M+ LaLiga FHD \xB7 VOD 4K",
     lang: "ES",
-    sourceUrl: "/api/providers/live/24tv/182848.m3u8",
+    sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
     resolverType: "tdt_hls"
   },
   "mplus-laliga2": {
@@ -58148,6 +58157,7 @@ function sortTracksWithDaznPriority(tracks, leagueSlug, preferredLang = "ES") {
       }
     }
     const sourceTrustRank = isRbtvBackup ? 4 : isOfficialTdt || isWarmProviderServer ? 0 : isDirectNative && !isScraperHost ? 1 : isEpgVerifiedTrack || isScraperHost ? isScrapedUnverified ? 3 : 2 : isScrapedUnverified ? 3 : 1;
+    const isPrimaryMovistarLaLigaVod4k = /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(srcLow) || idLow.includes("mlaliga-vod4k") || /m\+\s*laliga\s*fhd\s*·\s*vod\s*4k/i.test(lbl);
     return {
       tr,
       langBucket,
@@ -58155,12 +58165,13 @@ function sortTracksWithDaznPriority(tracks, leagueSlug, preferredLang = "ES") {
       sourceTrustRank,
       mseRiskPenalty,
       rbtvPenalty: isRbtvBackup ? 1 : 0,
+      mplusLaLigaVod4kRank: isPrimaryMovistarLaLigaVod4k ? 0 : 1,
       directBonus: isDirectNative ? 0 : 1,
       qualityScore,
       idx
     };
   }).sort(
-    (a, b) => a.rbtvPenalty - b.rbtvPenalty || a.langBucket - b.langBucket || a.sourceTrustRank - b.sourceTrustRank || a.mseRiskPenalty - b.mseRiskPenalty || a.tier - b.tier || a.directBonus - b.directBonus || b.qualityScore - a.qualityScore || a.idx - b.idx
+    (a, b) => a.rbtvPenalty - b.rbtvPenalty || a.langBucket - b.langBucket || a.sourceTrustRank - b.sourceTrustRank || a.mseRiskPenalty - b.mseRiskPenalty || a.tier - b.tier || a.mplusLaLigaVod4kRank - b.mplusLaLigaVod4kRank || a.directBonus - b.directBonus || b.qualityScore - a.qualityScore || a.idx - b.idx
   );
   const interleaved = [];
   let cursor = 0;
@@ -70476,6 +70487,13 @@ function isExplicitPriorityChannelTrack(channelId, tr, options) {
   }
   return false;
 }
+function isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) {
+  if (channelId !== "mplus-laliga") return false;
+  const src = String(tr.sourceUrl || "");
+  const id = String(tr.id || "");
+  const label = String(tr.label || "");
+  return /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src) || id === "mlaliga-vod4k" || /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(label);
+}
 function isRemovedMovistarLaligaSignal(channelId, tr) {
   if (channelId !== "mplus-laliga") return false;
   const src = String(tr.sourceUrl || "");
@@ -70522,8 +70540,8 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       const degradedPenalty = healthStatus === "degraded" ? -800 : 0;
       const upBonus = healthStatus === "up" ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10))) : 0;
       const isHevcTrack = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
-      if (healthStatus !== "degraded" && !providerCircuitTripped && isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) {
-        const channelSpecificTieBreak = channelId === "tdt-antena3" && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src) ? 500 : channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397604/i.test(src) ? 500 : channelId === "mplus-champions" && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-champions" && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-laliga" && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "dazn-laliga" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "mplus-laliga" && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-laliga" && /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-1" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 800 : channelId === "dazn-1" && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src) ? 500 : 0;
+      if ((healthStatus !== "degraded" || isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) && !providerCircuitTripped && isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) {
+        const channelSpecificTieBreak = channelId === "tdt-antena3" && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src) ? 500 : channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397604/i.test(src) ? 500 : channelId === "mplus-champions" && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-champions" && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-laliga" && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "dazn-laliga" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 500 : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) ? 1500 : channelId === "mplus-laliga" && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-1" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 800 : channelId === "dazn-1" && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src) ? 500 : 0;
         return 1e5 + channelSpecificTieBreak + upBonus;
       }
       const isEs = String(tr.lang || "").toUpperCase() === "ES" ? 1e4 : 0;
@@ -70639,7 +70657,15 @@ function registerIptvAndTdtRoutes(app2, deps) {
         belixActive
       });
       if (ch.id === "tdt-antena3" || ch.id === "tdt-lasexta" || ch.id === "tdt-la1" || ch.id === "mplus-champions" || ch.id === "mplus-laliga" || ch.id === "dazn-laliga" || ch.id === "dazn-1") {
-        const prefIdx = nextChannels.findIndex(
+        const prefIdx = ch.id === "mplus-laliga" ? (() => {
+          const vod4kIdx = nextChannels.findIndex(
+            (tr) => tr.health?.status !== "down" && !isPromoTrapStream(String(tr.sourceUrl || "")) && isPrimaryMovistarLaLigaVod4kTrack(ch.id, tr)
+          );
+          if (vod4kIdx >= 0) return vod4kIdx;
+          return nextChannels.findIndex(
+            (tr) => tr.health?.status !== "down" && !isPromoTrapStream(String(tr.sourceUrl || "")) && (belixActive || !String(tr.sourceUrl || "").startsWith("/api/belix/")) && isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
+          );
+        })() : nextChannels.findIndex(
           (tr) => tr.health?.status !== "down" && !isPromoTrapStream(String(tr.sourceUrl || "")) && (belixActive || !String(tr.sourceUrl || "").startsWith("/api/belix/")) && isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
         );
         if (prefIdx > 0) {
