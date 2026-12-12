@@ -34,6 +34,7 @@ import {
 } from './games/GameEffects';
 import { VoiceWaveBars } from './games/GameVoiceBar';
 import { GamesHubLobby } from './games/GamesHubLobby';
+import { RiffanOriginalsCollection } from './games/RiffanOriginalsCollection';
 import { GamesHubSecondaryStages } from './games/GamesHubSecondaryStages';
 import type { GamesHubSectionProps } from './games/gamesHubTypes';
 import {
@@ -707,6 +708,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
   }
 
   return (
+    <div className="space-y-6"><RiffanOriginalsCollection />
     <GamesHubLobby
       lang={lang}
       roomId={roomId}
@@ -717,6 +719,6 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
       onOpenGame={openGameCard}
       onInviteGame={handleInviteGame}
       inviteCopied={inviteCopied}
-    />
+    /></div>
   );
 };

@@ -8,6 +8,11 @@ var TV_GAME_LOADED_SCRIPTS = {};
 var TV_GAME_LOADING_SCRIPTS = {};
 var TV_GAME_OPEN_TOKEN = 0;
 var TV_GAME_SCRIPT_DEPS = {
+velocityrush: ['/tv/riffan-originals.js'],
+orbitdefender: ['/tv/riffan-originals.js'],
+crystalheist: ['/tv/riffan-originals.js'],
+precisiongolf: ['/tv/riffan-originals.js'],
+neonrally: ['/tv/riffan-originals.js'],
 motiontv: ['/tv/tv-game-sprites.js', '/tv/tv-games-motion.js'],
 racing3d: ['/tv/tv-game-sprites.js', '/tv/tv-games-racing.js'],
 pingpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-pingpong.js'],
@@ -182,6 +187,7 @@ return false;
 }
 window.handleTvGameKeyUp = handleTvGameKeyUp;
 function closeTvGame() {
+if (window.riffanOriginalHandle) { window.riffanOriginalHandle.destroy(); window.riffanOriginalHandle = null; }
 if (TV_GAME_RAF) {
 cancelAnimationFrame(TV_GAME_RAF);
 TV_GAME_RAF = null;
@@ -239,6 +245,8 @@ if (firstCard && firstCard.focus) firstCard.focus();
 }
 window.closeTvGame = closeTvGame;
 function getTvCardSvg(gameId) {
+var originalArt = {"velocityrush":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M60 10h40l15 42H45z M80 10v42\" stroke=\"#38bdf8\" stroke-width=\"3\" fill=\"none\"/></svg>","orbitdefender":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M80 5l30 45-30-10-30 10z\" stroke=\"#c084fc\" stroke-width=\"3\" fill=\"none\"/></svg>","crystalheist":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M80 5l25 25-25 25-25-25z\" stroke=\"#2dd4bf\" stroke-width=\"3\" fill=\"none\"/></svg>","precisiongolf":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M110 8v44M110 8h30v15h-30M35 44h40\" stroke=\"#a3e635\" stroke-width=\"3\" fill=\"none\"/></svg>","neonrally":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M20 12v36M140 12v36M80 0v60\" stroke=\"#fb7185\" stroke-width=\"3\" fill=\"none\"/></svg>"};
+if (originalArt[gameId]) return originalArt[gameId];
 if (gameId === 'motiontv') {
 return '<svg viewBox="0 0 240 92" aria-hidden="true"><defs><linearGradient id="tvMaBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#041526"/><stop offset="100%" stop-color="#1E0B2B"/></linearGradient><linearGradient id="tvMaArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#22D3EE"/><stop offset="50%" stop-color="#EC4899"/><stop offset="100%" stop-color="#FACC15"/></linearGradient></defs>' +
 '<rect x="10" y="6" width="220" height="80" rx="14" fill="url(#tvMaBg)" stroke="rgba(34,211,238,0.45)" stroke-width="1.5"/><path d="M24,22 L24,14 L34,14 M216,22 L216,14 L206,14 M24,70 L24,78 L34,78 M216,70 L216,78 L206,78" fill="none" stroke="#22D3EE" stroke-width="2" stroke-linecap="round"/>' +
@@ -415,6 +423,11 @@ function renderTvGamesCatalogInto(container) {
 if (!container) return;
 container.innerHTML = '';
 var games = [
+{"id":"velocityrush","cls":"racing","badge":"Riffan Originals · 1P","title":"Velocity Rush","desc":"Esquiva tráfico y recoge energía","cta":"Jugar"},
+{"id":"orbitdefender","cls":"space","badge":"Riffan Originals · 1P","title":"Orbit Defender","desc":"Defiende la estación de oleadas alienígenas","cta":"Jugar"},
+{"id":"crystalheist","cls":"puzzle","badge":"Riffan Originals · 1P","title":"Crystal Heist","desc":"Recupera cristales y evita centinelas","cta":"Jugar"},
+{"id":"precisiongolf","cls":"golf","badge":"Riffan Originals · 1P","title":"Precision Golf","desc":"Apunta y supera seis circuitos","cta":"Jugar"},
+{"id":"neonrally","cls":"pingpong","badge":"Riffan Originals · 1P","title":"Neon Rally Court","desc":"Duelo de precisión contra la IA","cta":"Jugar"},
 {
 id: 'motiontv', cls: 'motion',
 badge: 'Cámara HD Móvil · 5 Juegos AR',
@@ -591,6 +604,11 @@ loadTvGameScriptOnce('/tv/tv-game-sprites.js', function () {});
 }
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
 function launchLoadedTvGame(gameId, scr) {
+if (window.RiffanOriginals && window.RiffanOriginals.catalog.some(function(g){return g.id===gameId;})) {
+var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css';document.head.appendChild(css);}
+window.riffanOriginalHandle=window.RiffanOriginals.mount(scr,gameId,closeTvGame,true);
+tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);};tvGameKeyUpHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,false);};return;}
+
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
 window.startTvMotionArenaGame(scr); return;
 }
