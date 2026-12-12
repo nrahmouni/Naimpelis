@@ -2,8 +2,10 @@
 // ROW-AWARE SPATIAL 10-FOOT D-PAD, MINI-GUIDE & TIZEN REMOTE (ES5)
 // ===================================================================
 function getFocusableRoot() {
+  var help = document.querySelector('.tv-remote-help-modal');
+  if (help && help.style.display === 'flex') return help;
   var details = document.getElementById('tv-game-details');
-  if (details) return details;
+  if (details && details.getBoundingClientRect().width > 0) return details;
   if (typeof window.isTvAirCastActive === 'function' && window.isTvAirCastActive()) {
     var acOverlay = document.getElementById('tv-aircast-overlay');
     if (acOverlay) return acOverlay;
@@ -38,6 +40,7 @@ window.invalidateTvFocusCache = invalidateTvFocusCache;
 
 function getVisibleFocusables() {
   var root = getFocusableRoot();
+  if (!root) return [];
   var now = Date.now();
   if (tvFocusCacheList && tvFocusCacheRoot === root && now - tvFocusCacheTs < 65) {
     return tvFocusCacheList;
@@ -46,7 +49,9 @@ function getVisibleFocusables() {
   var out = [];
   for (var i = 0; i < all.length; i++) {
     var el = all[i];
-    if (el.disabled || el.offsetParent === null) continue;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.getAttribute('aria-hidden') === 'true' || el.tabIndex < 0 || el.offsetParent === null) continue;
+    var style = window.getComputedStyle(el);
+    if (style.visibility === 'hidden' || style.display === 'none') continue;
     var rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
     out.push({ el: el, rect: rect });
@@ -93,7 +98,7 @@ function ensureFocusVisibleInContainer(el, chosenRect) {
         didScroll = true;
       }
     } else if (el.scrollIntoView) {
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (scrollError) { el.scrollIntoView(false); }
       didScroll = true;
     }
     if (didScroll) invalidateTvFocusCache();
