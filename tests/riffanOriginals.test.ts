@@ -32,3 +32,38 @@ describe('Riffan Originals lifecycle', () => {
     expect(host.innerHTML).toBe('');
   });
 });
+
+describe('Originals progression',()=>{
+  it('has six distinct golf courses and scores each hole independently',()=>{
+    const m=api.create('precisiongolf',42);
+    const layouts=new Set<string>();
+    for(let i=0;i<6;i++){
+      layouts.add(JSON.stringify(m.state.walls));
+      m.state.player.x=m.state.hole.x;m.state.player.y=m.state.hole.y;
+      m.state.holeStrokes=1;m.state.strokes=i+1;
+      m.step(1/60,{});
+    }
+    expect(layouts.size).toBe(6);
+    expect(m.state.score).toBe(6*560);
+    expect(m.state.won).toBe(true);
+  });
+  it('increases maze complexity while keeping crystals outside walls',()=>{
+    const m=api.create('crystalheist',42);
+    for(let i=0;i<5;i++){
+      expect(m.state.walls.length).toBe(i+3);
+      expect(m.state.items.length).toBe(i+4);
+      for(const gem of m.state.items){
+        expect(m.state.walls.some((w:any)=>gem.x>=w.x&&gem.x<=w.x+w.w&&gem.y>=w.y&&gem.y<=w.y+w.h)).toBe(false);
+      }
+      m.state.items=[];m.step(1/60,{});
+    }
+    expect(m.state.won).toBe(true);
+  });
+  it('prevents a single racing collision cluster from removing multiple lives',()=>{
+    const m=api.create('velocityrush',42);
+    m.state.items=[{x:480,y:420,kind:'car'},{x:480,y:420,kind:'car'}];
+    m.step(1/60,{});
+    expect(m.state.lives).toBe(2);
+    expect(m.state.invulnerable).toBeGreaterThan(0);
+  });
+});
