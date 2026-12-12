@@ -29,12 +29,13 @@ export const RiffanOriginalsCollection:React.FC=()=>{
   const [status,setStatus]=useState<'loading'|'ready'|'error'>('loading');
   const [attempt,setAttempt]=useState(0);
   const host=useRef<HTMLDivElement>(null);
-  const opener=useRef<HTMLButtonElement|null>(null);
+  const lastGame=useRef<string|null>(null);
+  const cardRefs=useRef<Record<string,HTMLButtonElement|null>>({});
   const errorRetry=useRef<HTMLButtonElement>(null);
   const close=()=>setActive(null);
   useBackInterceptor(Boolean(active),'riffan-originals',close,{priority:35});
   useEffect(()=>{
-    if(!active) { opener.current?.focus(); return; }
+    if(!active) { if(lastGame.current) cardRefs.current[lastGame.current]?.focus(); return; }
     let cancelled=false,handle:Handle|undefined;
     setStatus('loading');
     void loadRuntime().then(api=>{
@@ -44,7 +45,7 @@ export const RiffanOriginalsCollection:React.FC=()=>{
     }).catch(()=>{if(!cancelled)setStatus('error');});
     return ()=>{cancelled=true;handle?.destroy();};
   },[active,attempt]);
-  useEffect(()=>{ if(status==='error') errorRetry.current?.focus(); },[status]);
+  useEffect(()=>{ if(status==='error') errorRetry.current?.focus(); if(status==='ready') host.current?.querySelector<HTMLButtonElement>('[data-ro="start"]')?.focus(); },[status]);
   const game=games.find(g=>g.id===active);
   const best=(id:string)=>{try{return Math.max(0,Number(localStorage.getItem('riffan-original-'+id))||0);}catch{return 0;}};
   return <section className="space-y-4 min-w-0">
@@ -57,7 +58,7 @@ export const RiffanOriginalsCollection:React.FC=()=>{
       </div>}
     </div>:<>
       <div className="flex items-center justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold text-white">Riffan Originals</h2><p className="text-sm text-zinc-400 mt-1">Cinco juegos exclusivos · Juego local</p></div><Gamepad2 className="text-zinc-400 shrink-0" size={28}/></div>
-      <div className="ro-collection">{games.map((g,i)=><button type="button" className="ro-card group" key={g.id} onClick={e=>{opener.current=e.currentTarget;setStatus('loading');setActive(g.id);}}>
+      <div className="ro-collection">{games.map((g,i)=><button type="button" className="ro-card group" key={g.id} ref={el=>{cardRefs.current[g.id]=el;}} onClick={()=>{lastGame.current=g.id;setStatus('loading');setActive(g.id);}}>
         <svg viewBox="0 0 160 90" width="100%" aria-hidden="true"><rect width="160" height="90" rx="8" fill="#080b12"/><g transform="translate(0 15)"><path d={art[i]} stroke={g.color} strokeWidth="3" fill="none"/><circle cx={i===3?35:80} cy="30" r="6" fill={g.color}/></g></svg>
         <strong>{g.title}</strong><small>{g.desc}</small>
         <span className="flex items-center justify-between gap-2 mt-3 text-xs text-zinc-300"><span className="flex items-center gap-1"><Trophy size={14}/> {best(g.id)}</span><Play size={16} aria-hidden="true"/></span>
