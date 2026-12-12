@@ -7,15 +7,49 @@ function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function dist(a,b){var x=a.x-b.x,y=a.y-b.y;return Math.sqrt(x*x+y*y);}
 function rng(seed){return function(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};}
 function create(id,seed){
- var random=rng(seed||12345), s={id:id,score:0,level:1,lives:3,time:0,over:false,won:false,player:{x:480,y:420},items:[],shots:[],cool:0,spawn:0,energy:100,opponent:0,angle:0,power:0,strokes:0};
- function golfHole(){s.holeStrokes=0;s.player={x:100,y:270,vx:0,vy:0};s.hole={x:850,y:100+(s.level*113)%340};s.walls=[{x:310,y:70,w:28,h:190},{x:590,y:280,w:28,h:190}];s.angle=Math.atan2(s.hole.y-270,750);s.power=0;}
- function mazeLevel(){s.player={x:60,y:60};s.walls=[];s.items=[];for(var i=0;i<5;i++){s.walls.push({x:180+i*140,y:i%2?0:170,w:24,h:370});s.items.push({x:115+i*160,y:i%2?435:95,kind:'gem'});}s.items.push({x:900,y:465,kind:'gem'});s.guards=[{x:100,y:270,base:100},{x:450,y:270,base:450},{x:800,y:270,base:800}];}
+ var random=rng(seed||12345), s={id:id,score:0,level:1,lives:3,time:0,over:false,won:false,player:{x:480,y:420},items:[],shots:[],cool:0,spawn:0,energy:100,opponent:0,angle:0,power:0,strokes:0,invulnerable:0};
+ // Six hand-authored layouts. Walls never overlap the tee or the cup.
+ var golfCourses=[
+  {tee:[100,270],cup:[850,270],walls:[]},
+  {tee:[100,120],cup:[850,420],walls:[[315,0,30,340],[610,200,30,340]]},
+  {tee:[100,420],cup:[850,120],walls:[[300,190,30,350],[600,0,30,345]]},
+  {tee:[100,270],cup:[850,270],walls:[[290,0,30,190],[290,350,30,190],[590,185,30,170]]},
+  {tee:[100,110],cup:[850,430],walls:[[260,0,30,350],[480,195,30,345],[700,0,30,350]]},
+  {tee:[100,430],cup:[850,110],walls:[[250,180,30,360],[480,0,30,350],[710,180,30,360]]}
+ ];
+ function golfHole(){
+  var course=golfCourses[s.level-1];
+  s.holeStrokes=0;
+  s.player={x:course.tee[0],y:course.tee[1],vx:0,vy:0};
+  s.hole={x:course.cup[0],y:course.cup[1]};
+  s.walls=course.walls.map(function(w){return {x:w[0],y:w[1],w:w[2],h:w[3]};});
+  s.angle=Math.atan2(s.hole.y-s.player.y,s.hole.x-s.player.x);s.power=0;
+ }
+ function sinkGolfBall(){
+  s.score+=Math.max(100,600-s.holeStrokes*40);s.level++;
+  if(s.level>golfCourses.length){s.won=true;s.over=true;}else golfHole();
+ }
+ function mazeLevel(){
+  s.player={x:60,y:60};s.walls=[];s.items=[];s.guards=[];
+  var wallCount=s.level+2,spacing=820/(wallCount+1);
+  for(var i=0;i<wallCount;i++){
+   var wallX=90+(i+1)*spacing,gap=145-(s.level-1)*12;
+   var top=(i+s.level)%2===0;
+   s.walls.push({x:wallX,y:top?gap:0,w:22,h:H-gap});
+  }
+  for(var lane=0;lane<=wallCount;lane++){
+   var lo=lane===0?0:s.walls[lane-1].x+22,hi=lane===wallCount?W:s.walls[lane].x;
+   var center=(lo+hi)/2,gemY=(lane+s.level)%2===0?86:454;
+   s.items.push({x:center,y:gemY,kind:'gem'});
+   if(lane>0&&lane<wallCount&&(lane+s.level)%2===0)s.guards.push({x:center,y:270,base:center});
+  }
+ }
  function serve(){s.ball={x:480,y:270,vx:random()>.5?310:-310,vy:130};s.player={x:45,y:270};s.ai=270;}
  if(id==='precisiongolf')golfHole();if(id==='crystalheist')mazeLevel();if(id==='neonrally')serve();
- function hit(){s.lives--;s.player.x=480;s.player.y=420;if(s.lives<=0)s.over=true;}
+ function hit(missed){if(!missed&&s.invulnerable>0)return;s.lives=Math.max(0,s.lives-1);if(!missed){s.invulnerable=1.2;s.player.x=480;s.player.y=420;}if(s.lives===0)s.over=true;}
  function boxHit(p,w,r){return p.x+r>w.x&&p.x-r<w.x+w.w&&p.y+r>w.y&&p.y-r<w.y+w.h;}
  function step(dt,k){
-  if(s.over)return;dt=clamp(dt,0,.05);s.time+=dt;s.cool=Math.max(0,s.cool-dt);var dx=(k.right?1:0)-(k.left?1:0),dy=(k.down?1:0)-(k.up?1:0),i,o,p=s.player;
+  if(s.over)return;dt=clamp(dt,0,.05);s.time+=dt;s.cool=Math.max(0,s.cool-dt);s.invulnerable=Math.max(0,s.invulnerable-dt);var dx=(k.right?1:0)-(k.left?1:0),dy=(k.down?1:0)-(k.up?1:0),i,o,p=s.player;
   if(id==='velocityrush'){
    var speed=260+s.level*35+(k.action&&s.energy>0?170:0);s.energy=clamp(s.energy+(k.action?-35:16)*dt,0,100);p.x=clamp(p.x+dx*370*dt,240,720);s.score+=dt*speed/20;s.level=1+Math.floor(s.score/180);s.spawn-=dt;
    if(s.spawn<=0){s.spawn=Math.max(.42,1.1-s.level*.065);s.items.push({x:270+Math.floor(random()*4)*140,y:-50,kind:random()<.18?'energy':'car'});}
@@ -25,18 +59,19 @@ function create(id,seed){
    if(s.spawn<=0){s.spawn=Math.max(.25,1.15-s.level*.09);s.items.push({x:35+random()*890,y:-25,v:75+s.level*20,kind:'enemy',hp:s.level>4?2:1});}
    if(k.action&&s.cool===0){s.shots.push({x:p.x,y:p.y-20});s.cool=Math.max(.11,.24-s.level*.01);}
    for(i=s.shots.length-1;i>=0;i--){var shot=s.shots[i];shot.y-=650*dt;var consumed=false;for(var j=s.items.length-1;j>=0;j--){o=s.items[j];if(dist(shot,o)<25){o.hp--;if(o.hp===0){s.items.splice(j,1);s.score+=25;}consumed=true;break;}}if(consumed||shot.y<0)s.shots.splice(i,1);}
-   for(i=s.items.length-1;i>=0;i--){o=s.items[i];o.y+=o.v*dt;if(dist(o,p)<37||o.y>535){s.items.splice(i,1);hit();}}
+   for(i=s.items.length-1;i>=0;i--){o=s.items[i];o.y+=o.v*dt;if(dist(o,p)<37||o.y>535){s.items.splice(i,1);hit(o.y>535);}}
   }else if(id==='crystalheist'){
-   var rate=k.action&&s.energy>0?240:155;s.energy=clamp(s.energy+(k.action?-40:20)*dt,0,100);
+   var rate=k.action&&s.energy>0?240:155;if(dx&&dy)rate*=Math.SQRT1_2;s.energy=clamp(s.energy+(k.action?-40:20)*dt,0,100);
    var old=p.x;p.x=clamp(p.x+dx*rate*dt,14,946);for(i=0;i<s.walls.length;i++)if(boxHit(p,s.walls[i],13))p.x=old;
    old=p.y;p.y=clamp(p.y+dy*rate*dt,14,526);for(i=0;i<s.walls.length;i++)if(boxHit(p,s.walls[i],13))p.y=old;
    for(i=s.items.length-1;i>=0;i--)if(dist(p,s.items[i])<30){s.items.splice(i,1);s.score+=100;}
-   for(i=0;i<s.guards.length;i++){o=s.guards[i];o.y=270+Math.sin(s.time*(.8+s.level*.15)+i*2)*195;if(dist(p,o)<32){s.lives--;p.x=60;p.y=60;if(s.lives<=0)s.over=true;break;}}
+   for(i=0;i<s.guards.length;i++){o=s.guards[i];o.y=270+Math.sin(s.time*(.8+s.level*.15)+i*2)*195;if(dist(p,o)<32&&s.invulnerable===0){s.lives=Math.max(0,s.lives-1);s.invulnerable=1.2;p.x=60;p.y=60;if(s.lives===0)s.over=true;break;}}
    if(!s.items.length&&!s.over){s.level++;if(s.level>5){s.won=true;s.over=true;}else mazeLevel();}
   }else if(id==='precisiongolf'){
    var moving=Math.abs(p.vx)+Math.abs(p.vy)>9;
+   if(!moving&&s.holeStrokes>0&&dist(p,s.hole)<19){sinkGolfBall();return;}
    if(!moving){p.vx=0;p.vy=0;s.angle+=dx*dt*1.9;if(k.action)s.power=clamp(s.power+dt*.85,0,1);else if(s.power>0){p.vx=Math.cos(s.angle)*(150+s.power*650);p.vy=Math.sin(s.angle)*(150+s.power*650);s.power=0;s.strokes++;s.holeStrokes++;}}
-   else{var ox=p.x,oy=p.y;p.x+=p.vx*dt;p.y+=p.vy*dt;for(i=0;i<s.walls.length;i++){if(boxHit(p,s.walls[i],10)){p.x=ox;p.y=oy;if(ox<s.walls[i].x||ox>s.walls[i].x+s.walls[i].w)p.vx*=-.75;else p.vy*=-.75;}}if(p.x<12||p.x>948){p.x=clamp(p.x,12,948);p.vx*=-.8;}if(p.y<12||p.y>528){p.y=clamp(p.y,12,528);p.vy*=-.8;}p.vx*=Math.pow(.21,dt);p.vy*=Math.pow(.21,dt);if(dist(p,s.hole)<19&&Math.abs(p.vx)+Math.abs(p.vy)<260){s.score+=Math.max(100,600-s.holeStrokes*40);s.level++;if(s.level>6){s.won=true;s.over=true;}else golfHole();}}
+   else{var ox=p.x,oy=p.y;p.x+=p.vx*dt;p.y+=p.vy*dt;for(i=0;i<s.walls.length;i++){if(boxHit(p,s.walls[i],10)){p.x=ox;p.y=oy;if(ox<s.walls[i].x||ox>s.walls[i].x+s.walls[i].w)p.vx*=-.75;else p.vy*=-.75;}}if(p.x<12||p.x>948){p.x=clamp(p.x,12,948);p.vx*=-.8;}if(p.y<12||p.y>528){p.y=clamp(p.y,12,528);p.vy*=-.8;}p.vx*=Math.pow(.21,dt);p.vy*=Math.pow(.21,dt);if(dist(p,s.hole)<19&&Math.abs(p.vx)+Math.abs(p.vy)<260){sinkGolfBall();}}
   }else if(id==='neonrally'){
    p.y=clamp(p.y+dy*420*dt,62,478);var b=s.ball;s.ai=clamp(s.ai+clamp(b.y-s.ai,-(180+s.level*15)*dt,(180+s.level*15)*dt),62,478);b.x+=b.vx*dt;b.y+=b.vy*dt;if(b.y<12||b.y>528){b.y=clamp(b.y,12,528);b.vy*=-1;}
    if(b.vx<0&&b.x<65&&b.x>25&&Math.abs(b.y-p.y)<67){b.x=65;b.vx=Math.min(740,Math.abs(b.vx)+35+(k.action?80:0));b.vy=(b.y-p.y)*5;}
