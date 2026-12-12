@@ -1,5 +1,7 @@
-import React from 'react';
-import { Shuffle, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Search, Shuffle, X } from 'lucide-react';
+import { useFocusTrap } from '../../utils/useFocusTrap';
+import { GameLogoArtwork } from './GameLogos';
 import type { AppLanguage } from '../../types';
 import type { UnifiedGameId } from './GameLogos';
 import { pickLang } from '../../utils/i18n';
@@ -128,9 +130,15 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
   switcherOptions,
   onClose,
   onSelectGame,
-}) => (
+}) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  useFocusTrap(true, onClose, dialogRef);
+  const visible = switcherOptions.filter(opt => (opt.label + ' ' + opt.subtitle).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  return (
   <div
     role="dialog"
+    data-tv-modal="true"
     aria-modal="true"
     aria-label={pickLang(lang, {
       es: 'Cambiar de juego sin salir',
@@ -141,7 +149,8 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
     onClick={onClose}
   >
     <div
-      className="w-full max-w-lg rounded-xl bg-[#10121E]/95 border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col max-h-[84dvh]"
+      ref={dialogRef}
+      className="rtv-game-switcher w-full max-w-3xl rounded-xl bg-[#10121E]/95 border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col max-h-[84dvh]"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
@@ -167,8 +176,9 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
         <button
           type="button"
           onClick={onClose}
+          data-tv-close="true"
           aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-          className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer shrink-0"
+          className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -195,20 +205,24 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
         </div>
       )}
 
-      <div className="p-3 overflow-y-auto custom-scrollbar grid grid-cols-2 sm:grid-cols-3 gap-2">
-        {switcherOptions.map((opt) => {
+      <div className="px-4 pt-3 relative"><Search className="absolute left-7 top-6 w-4 h-4 text-zinc-400"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={pickLang(lang,{es:"Buscar juegos",ca:"Cercar jocs",en:"Search games"})} placeholder={pickLang(lang,{es:"Buscar juegos",ca:"Cercar jocs",en:"Search games"})} className="w-full min-h-11 pl-10 pr-3 rounded-xl bg-black/30 border border-white/15 text-sm text-white"/></div>
+      <div className="p-3 overflow-y-auto custom-scrollbar grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {!visible.length && <p role="status" className="col-span-full p-5 text-zinc-300 text-sm">{pickLang(lang,{es:"No hay resultados",ca:"No hi ha resultats",en:"No results"})}</p>}
+        {visible.map((opt) => {
           const isCurrent = opt.id === selectedGame;
           return (
             <button
               key={opt.id}
               type="button"
+              aria-current={isCurrent ? "true" : undefined}
               onClick={() => onSelectGame(opt.id)}
-              className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 cursor-pointer active:scale-[0.97] transition-all ${
+              className={`p-2 rounded-xl border text-left flex flex-col gap-1 cursor-pointer active:scale-[0.97] transition-all ${
                 isCurrent
                   ? 'bg-[var(--brand-primary)]/20 border-[var(--brand-primary)] shadow-[0_0_16px_rgba(145,70,255,0.28)]'
                   : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.09] hover:border-white/25'
               }`}
             >
+              <div className="aspect-video rounded-lg overflow-hidden bg-black/30"><GameLogoArtwork gameId={opt.id}/></div>
               <div className="flex items-center justify-between gap-1.5">
                 <span
                   className="w-2 h-2 rounded-full shrink-0"
@@ -220,10 +234,10 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
                   </span>
                 )}
               </div>
-              <span className="text-xs font-extrabold text-white truncate">
+              <span className="text-sm font-semibold text-white truncate">
                 {opt.label}
               </span>
-              <span className="text-[10px] text-zinc-400 truncate">
+              <span className="text-xs text-zinc-400 truncate">
                 {opt.subtitle}
               </span>
             </button>
@@ -233,3 +247,4 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
     </div>
   </div>
 );
+};
