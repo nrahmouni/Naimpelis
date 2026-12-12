@@ -20,3 +20,11 @@ Native TV JavaScript parsed; actual native geometry exercised with mock schedule
 - Complete contrast checks across all themes and remove remaining legacy per-component styles.
 - Complete individual game UI/engine redesigns and visual QA of secondary admin, creator and social routes.
 - Verify native Samsung/LG packaging and older browser support, runtime performance, Docker and deployment.
+
+## Continued reconstruction
+- Separate desktop rail and native TV home destination grid, including direct EPG access.
+- Reusable music library rows and independently navigable artist controls; game details, searchable switcher, adaptive game toolbar.
+- Rebuilt shared Originals runtime with stopped rendering during pause, record persistence, retry, responsive HUD, six golf courses, five progressive maze layouts, collision grace period.
+- Categorized settings, accessible player controls, nested dialog focus management, explicit room navigation and chat unread/scroll-follow behavior.
+- Native TV YouTube API timeout and stale-request protection; delayed callbacks no longer hide unrelated playback overlays.
+- CI includes timeline, native lifecycle, chat scroll and playback transition regression tests. Visual and physical device acceptance, all-game end-to-end testing and deployed environment verification remain open.
