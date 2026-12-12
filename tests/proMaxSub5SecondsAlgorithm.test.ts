@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createLivePlaybackHealthMonitor } from '../src/components/player/hlsHealthWatchdog.ts';
-import { resolveProviderLiveManifest } from '../server/services/providers/xtreamProvidersService.ts';
+import { resolveProviderLiveManifest } from '../server/services/providers/xtreamMultiProviderService.ts';
 
 describe('Pro Max Sub-5-Seconds Algorithm & Live Stream Speed Guarantees', () => {
   describe('Live Health Watchdog — Zero False Positives & Stable Live Playback', () => {
