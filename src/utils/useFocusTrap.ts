@@ -9,9 +9,12 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
+const trapStack: symbol[] = [];
+const isTopTrap = (token: symbol) => trapStack[trapStack.length - 1] === token;
+
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null || el.getClientRects().length > 0
+    (el) => el.tabIndex >= 0 && !el.closest('[hidden], [inert], [aria-hidden="true"]') && !el.matches(':disabled') && getComputedStyle(el).visibility !== 'hidden' && (el.offsetParent !== null || el.getClientRects().length > 0)
   );
 }
 
@@ -27,18 +30,21 @@ export function useFocusTrap(
   options?: { restoreFocus?: boolean; autoFocusSelector?: string }
 ): void {
   const previousActiveRef = useRef<HTMLElement | null>(null);
+  const trapToken = useRef(Symbol('dialog-focus'));
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
 
+    const token = trapToken.current;
+    trapStack.push(token);
     previousActiveRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const rafId = window.requestAnimationFrame(() => {
       const container = containerRef.current;
-      if (!container) return;
+      if (!container || !isTopTrap(token)) return;
 
       if (options?.autoFocusSelector) {
         const preferred = container.querySelector<HTMLElement>(options.autoFocusSelector);
@@ -68,7 +74,9 @@ export function useFocusTrap(
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isTopTrap(token) || e.defaultPrevented) return;
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();
         return;
@@ -103,13 +111,17 @@ export function useFocusTrap(
     window.addEventListener('keydown', handleKeyDown, true);
 
     return () => {
+      const wasTop = isTopTrap(token);
+      const idx = trapStack.lastIndexOf(token);
+      if (idx >= 0) trapStack.splice(idx, 1);
+      const nextTop = trapStack[trapStack.length - 1];
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', handleKeyDown, true);
-      if (options?.restoreFocus !== false) {
+      if (wasTop && options?.restoreFocus !== false) {
         const prev = previousActiveRef.current;
         if (prev && prev.isConnected) {
           window.requestAnimationFrame(() => {
-            prev.focus({ preventScroll: true });
+            if (trapStack[trapStack.length - 1] === nextTop && prev.isConnected && !prev.closest('[hidden], [inert], [aria-hidden="true"]')) prev.focus({ preventScroll: true });
           });
         }
       }
