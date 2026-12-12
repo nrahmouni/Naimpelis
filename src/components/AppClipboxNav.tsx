@@ -98,12 +98,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   onOpenSearch,
   onOpenProfile,
 }) => {
-  const showBackArrow =
-    activeWorld !== 'entry' &&
-    activeWorld !== 'cine' &&
-    activeWorld !== 'tv' &&
-    activeWorld !== 'futbol' &&
-    activeWorld !== 'server';
+  const showBackArrow = activeWorld !== 'entry';
 
   const desktopTabs = useMemo<Array<{ id: ClipboxTabKey; label: string }>>(
     () => [
@@ -131,7 +126,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
         });
 
   return (
-    <header className="rtv-premium-header shrink-0 z-30 h-13 sm:h-14 bg-black/95 backdrop-blur-xl border-b border-white/[0.07]">
+    <header className="rtv-premium-header shrink-0 z-30 h-16 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)]">
       <div className="max-w-[1600px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
         {/* Zone 1: Menu + Brand (+ contextual back) */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
@@ -145,7 +140,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               onOpenDrawer();
             }}
             aria-label={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
-            className="w-9 h-9 rounded-lg bg-transparent hover:bg-white/[0.07] flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
+            className="w-11 h-11 rounded-lg bg-transparent hover:bg-white/[0.07] flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
           >
             <Menu className="w-4 h-4" />
           </button>
@@ -159,7 +154,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                 onBackStep();
               }}
               aria-label={pickLang(lang, { es: 'Volver atrás', ca: 'Tornar enrere', en: 'Go back' })}
-              className="w-9 h-9 rounded-lg bg-transparent hover:bg-white/[0.07] flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
+              className="w-11 h-11 rounded-lg bg-transparent hover:bg-white/[0.07] flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -173,7 +168,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               onLogoClick();
             }}
             aria-label="RiffanTV"
-            className="h-9 px-1 flex items-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            className="h-11 px-1 flex items-center cursor-pointer active:scale-95 transition-transform shrink-0"
           >
             <NaimBrandLogo variant="full" size={22} />
           </button>
@@ -230,7 +225,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                 triggerHaptic('light');
                 onOpenSala();
               }}
-              className="hidden xl:inline-flex h-9 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] items-center gap-1.5 text-xs font-medium text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="hidden xl:inline-flex h-11 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] items-center gap-1.5 text-xs font-medium text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <Users className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <span className="tabular-nums">
@@ -253,7 +248,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               ca: 'Cercar a RiffanTV',
               en: 'Search RiffanTV',
             })}
-            className="h-9 min-w-9 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex items-center gap-2 text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+            className="h-11 min-w-11 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex items-center gap-2 text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
             <span className="hidden lg:inline text-xs font-medium">
@@ -272,7 +267,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               onOpenProfile();
             }}
             aria-label={profileAriaLabel}
-            className="w-9 h-9 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            className="w-11 h-11 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
           >
             <span
               className="relative w-8 h-8 rounded-full bg-[#14141B] border border-white/[0.16] hover:border-white/30 flex items-center justify-center text-[11px] font-semibold text-zinc-100 tracking-tight transition-colors"
@@ -382,9 +377,9 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
         ref={drawerRef}
         role="dialog"
         aria-modal="true"
-        aria-label="RiffanTV Navegación"
+        aria-label={pickLang(lang, { es: "Navegación RiffanTV", ca: "Navegació RiffanTV", en: "RiffanTV navigation" })}
         tabIndex={-1}
-        className="relative z-10 w-[320px] max-w-[90vw] h-full bg-[#0A0A0D] border-r border-white/[0.08] flex flex-col justify-between overflow-y-auto custom-scrollbar pt-safe pb-safe outline-none"
+        className="relative z-10 w-[320px] max-w-[90vw] h-full bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] rtv-nav-drawer flex flex-col justify-between overflow-y-auto custom-scrollbar pt-safe pb-safe outline-none"
       >
         <div>
           <div className="h-14 px-4 border-b border-white/[0.08] flex items-center justify-between gap-2">
@@ -392,6 +387,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
+              data-tv-close="true"
               aria-label={pickLang(lang, { es: 'Cerrar menú', ca: 'Tancar menú', en: 'Close menu' })}
               className="min-w-11 min-h-11 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
             >
@@ -401,7 +397,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
 
           <nav className="p-3 space-y-1">
             {primaryItems.map(({ id, label, Icon }) => {
-              const isActive = activeTab === id || (id === 'peliculas' && (activeTab === 'series' || activeTab === 'mi_lista'));
+              const isActive = activeTab === id || (id === 'peliculas' && activeTab === 'series');
               return (
                 <button
                   key={id}
@@ -471,7 +467,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                   triggerHaptic('light');
                   onChangeLang(code);
                 }}
-                className={`min-h-9 rounded-lg text-[11px] font-bold uppercase cursor-pointer transition-colors ${
+                className={`min-h-11 rounded-lg text-xs font-bold uppercase cursor-pointer transition-colors ${
                   lang === code ? 'bg-[#9146FF] text-white' : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -517,9 +513,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   >(
     () => [
       { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: HomeMark },
+      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: CinemaMark },
       { id: 'tv', label: 'TV', Icon: TvMark },
       { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: FootballMark },
-      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: CinemaMark },
       { id: 'music', label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: MusicMark },
       { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: GamesMark },
     ],
@@ -529,9 +525,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   return (
     <nav
       aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-      className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-black/95 backdrop-blur-xl border-t border-white/[0.08]"
+      className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[var(--bg-obsidian)] border-t border-[var(--border-subtle)]"
     >
-      <div className="max-w-lg mx-auto h-[56px] grid grid-cols-6 items-center px-1">
+      <div className="max-w-lg mx-auto min-h-[64px] grid grid-cols-6 items-center px-1">
         {items.map(({ id, label, Icon }) => {
           const isActive = activeTab === id || (id === 'peliculas' && (activeTab === 'series' || activeTab === 'mi_lista'));
           return (
@@ -545,7 +541,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               }}
               aria-current={isActive ? 'page' : undefined}
               className={`relative min-w-0 min-h-[44px] h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
-                isActive ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
+                isActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {isActive && (
@@ -556,8 +552,8 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               )}
               <Icon aria-hidden="true" className={`w-[19px] h-[19px] ${isActive ? 'stroke-[2.2] text-white' : 'stroke-[1.7]'}`} />
               <span
-                className={`text-[10px] tracking-tight leading-tight text-center max-w-full px-0.5 ${
-                  isActive ? 'font-semibold text-white' : 'font-medium text-zinc-500'
+                className={`text-[11px] leading-tight text-center max-w-full px-0.5 ${
+                  isActive ? 'font-semibold text-white' : 'font-medium text-[var(--text-secondary)]'
                 }`}
               >
                 {label}
