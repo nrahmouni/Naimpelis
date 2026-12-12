@@ -1161,3 +1161,45 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-chat-unread { display:flex; justify-content:center; flex-shrink:0; padding:6px 12px; background:var(--bg-surface); border-top:1px solid var(--border-subtle); }
 .rtv-party-workspace [role="log"] { overscroll-behavior:contain; min-height:0; }
 .rtv-party-workspace [role="log"] p { overflow-wrap:anywhere; }
+
+/* Studio workspace: project management, three workflow steps and a stable preview column. */
+:root { --rtv-mobile-nav-height:68px; }
+.rtv-studio-header { display:flex; flex-direction:column; gap:20px; padding:20px; border:1px solid var(--border-subtle); border-radius:20px; background:var(--bg-surface); color:var(--text-primary); }
+.rtv-studio-title,.rtv-studio-project { display:flex; align-items:center; gap:12px; }
+.rtv-studio-brand { display:grid; place-items:center; width:52px; height:52px; flex-shrink:0; border-radius:14px; background:#812846; color:white; }
+.rtv-studio-tool { display:flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; border-radius:12px; background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); }
+.rtv-studio-project > .rtv-studio-tool { align-self:flex-end; min-height:48px; }
+.rtv-studio-confirm { display:flex; align-items:flex-start; gap:12px; padding:16px; border:1px solid #e11d48; border-radius:12px; background:#3c1620; color:white; }
+.rtv-studio-workflow { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.rtv-studio-workflow button { display:flex; align-items:center; gap:10px; min-height:68px; min-width:0; text-align:left; padding:12px; border-radius:12px; border:1px solid var(--border-subtle); color:var(--text-secondary); background:var(--bg-elevated); }
+.rtv-studio-workflow button strong,.rtv-studio-workflow button small { display:block; }
+.rtv-studio-workflow button strong { font-size:14px; }
+.rtv-studio-workflow button small { font-size:12px; margin-top:4px; }
+.rtv-studio-workflow button[aria-current="step"] { border-color:#fb7185; color:var(--text-primary); box-shadow:inset 0 -3px #fb7185; }
+.rtv-studio-workflow button:disabled { opacity:.45; }
+.rtv-studio-step-icon { display:grid; place-items:center; width:36px; height:36px; flex-shrink:0; border-radius:10px; background:var(--bg-surface); }
+.rtv-studio-review { border:1px solid var(--border-subtle); border-radius:16px; background:var(--bg-surface); color:var(--text-primary); }
+.rtv-studio-review summary { display:flex; align-items:center; gap:12px; min-height:64px; padding:14px 18px; cursor:pointer; list-style:none; }
+.rtv-studio-review summary::-webkit-details-marker { display:none; }
+.rtv-studio-review[open] summary { border-bottom:1px solid var(--border-subtle); }
+.rtv-studio-review-body { display:flex; flex-direction:column; gap:16px; padding:18px; }
+.rtv-studio-checks,.rtv-studio-beats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+.rtv-studio-checks article,.rtv-studio-beats article { display:flex; flex-direction:column; gap:6px; padding:12px; border:1px solid var(--border-subtle); border-radius:12px; background:var(--bg-elevated); }
+.rtv-studio-checks article { border-left:3px solid #f59e0b; }
+.rtv-studio-checks article[data-status="pass"] { border-left-color:#10b981; }
+.rtv-studio-checks article[data-status="fail"] { border-left-color:#f43f5e; }
+.rtv-studio-checks article strong,.rtv-studio-beats article strong { font-size:13px; }
+.rtv-studio-checks article span,.rtv-studio-beats article span { font-size:12px; line-height:1.45; color:var(--text-secondary); }
+.rtv-studio-portrait { height:min(440px,65vh); max-width:100%; }
+@media(min-width:1024px) { .rtv-studio-preview { position:sticky; top:12px; } }
+@media(max-width:480px) { .rtv-studio-header { padding:14px; gap:14px; } .rtv-studio-workflow button { flex-direction:column; text-align:center; gap:5px; padding:8px 4px; } .rtv-studio-workflow button small { display:none; } .rtv-studio-portrait { height:min(360px,62vh); } }
+.rtv-music-transport-button { display:grid; place-items:center; flex-shrink:0; width:44px; height:44px; border-radius:50%; color:#f4f5f8; }
+.rtv-music-play-button { background:#fff; color:#101118; }
+.rtv-music-tools { overflow-x:auto; min-width:0; scrollbar-width:thin; }
+.rtv-music-tools > button { flex-shrink:0; }
+.rtv-music-action-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; }
+.rtv-music-action-grid button { display:flex; gap:9px; align-items:center; min-height:54px; text-align:left; padding:12px; border:1px solid var(--border-subtle); border-radius:12px; background:var(--bg-elevated); color:var(--text-primary); font-size:14px; }
+.rtv-music-action-grid button svg { flex-shrink:0; }
+.rtv-music-action-grid button[aria-pressed="true"] { border-color:var(--brand-glow); }
+.rtv-music-action-grid button:disabled { opacity:.45; }
+@media(max-width:359px) { .rtv-music-mobile-transport { gap:0; } .rtv-music-mobile-transport button { width:42px; } }
