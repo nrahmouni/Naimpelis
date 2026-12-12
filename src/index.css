@@ -1116,3 +1116,24 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-rail-group button:focus-visible { outline:2px solid var(--brand-glow); outline-offset:-2px; }
 }
 @media(min-width:1600px) { [data-desktop-rail="true"] .rtv-desktop-rail { flex-basis:248px; padding:28px 16px; } }
+
+/* Console workspace: preserve canvas area and keep every control reachable. */
+.rtv-game-toolbar { background:#11131d; }
+.rtv-game-toolbar button { min-height:44px; }
+.rtv-game-title { overflow:hidden; }
+.rtv-game-tools { min-width:0; }
+.rtv-game-playfield { overscroll-behavior:contain; }
+.rtv-game-switcher { max-height:84vh; max-height:84dvh; }
+.rtv-game-stage button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+@media(max-width:767px) and (orientation:portrait) {
+ .rtv-game-toolbar { flex-wrap:wrap; }
+ .rtv-game-title { flex:1 1 60%; }
+ .rtv-game-tools { flex:1 1 100%; flex-wrap:wrap; justify-content:space-between; }
+ .rtv-game-tools > button { padding-inline:8px; }
+}
+@media(max-height:500px) and (orientation:landscape) {
+ .rtv-game-toolbar { padding-block:4px; }
+ .rtv-game-tools { overflow-x:auto; max-width:65%; scrollbar-width:thin; }
+ .rtv-game-toolbar button { min-height:36px; }
+}
+@media(prefers-reduced-motion:reduce) { .rtv-game-toolbar *, .rtv-game-switcher * { transition:none; } }
