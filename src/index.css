@@ -1071,3 +1071,32 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-timeline-missing { display:block; padding:24px 12px; color:var(--text-secondary); font-size:13px; }
 .rtv-timeline-now { position:absolute; top:0; bottom:0; width:2px; background:#ef4444; pointer-events:none; z-index:1; }
 @media (max-width:639px) { .rtv-timeline-channel,.rtv-timeline-channel-label { flex-basis:144px; width:144px; padding:8px; } .rtv-timeline-channel svg { display:none; } .rtv-timeline-row { min-height:70px; } }
+
+/* RiffanOS component system: adaptive library, sheet, creator and game detail */
+.rtv-system-sheet { max-height:88vh; max-height:88dvh; color:var(--text-primary); }
+.rtv-segmented { scrollbar-width:thin; scrollbar-color:var(--border-strong) transparent; }
+.rtv-segmented > button { flex-shrink:0; }
+.rtv-track-row { min-height:68px; border-bottom:1px solid var(--border-subtle); }
+.rtv-track-identity button:focus-visible { outline:2px solid var(--brand-glow); outline-offset:2px; }
+.rtv-game-detail { display:grid; grid-template-columns:1fr; gap:20px; }
+.rtv-game-detail-art { aspect-ratio:16/9; overflow:hidden; background:#0b0b10; border-radius:16px; }
+.rtv-game-detail-art svg { width:100%; height:100%; }
+.rtv-game-detail-copy { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.rtv-game-detail-category { color:var(--text-secondary); font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.08em; }
+.rtv-game-detail-facts { display:grid; gap:8px; }
+.rtv-game-detail-facts > div { display:grid; grid-template-columns:24px 1fr; gap:4px 10px; align-items:center; background:var(--bg-elevated); border:1px solid var(--border-subtle); padding:12px; border-radius:12px; }
+.rtv-game-detail-facts > div svg { grid-row:span 2; color:var(--brand-glow); }
+.rtv-game-detail-facts > div span { font-size:12px; color:var(--text-secondary); }
+.rtv-game-detail-facts > div strong { font-size:15px; color:var(--text-primary); }
+.rtv-game-detail-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.rtv-game-detail-actions > button:first-child { flex:1 1 144px; }
+.rtv-media-details { max-height:94vh; max-height:94dvh; }
+.rtv-media-body { overscroll-behavior:contain; scrollbar-width:thin; }
+.rtv-media-advanced { border:1px solid var(--border-subtle); border-radius:12px; background:var(--bg-elevated); }
+.rtv-media-advanced summary { cursor:pointer; padding:14px; font-size:15px; font-weight:600; }
+.rtv-media-advanced summary:focus-visible { outline:2px solid var(--brand-glow); }
+.rtv-creator-header { background:var(--bg-surface); }
+.rtv-creator-steps button { min-width:0; }
+@media(min-width:640px) { .rtv-game-detail { grid-template-columns:1.15fr 1fr; align-items:start; } .rtv-media-details { max-height:90vh; max-height:90dvh; } }
+@media(max-width:480px) { .rtv-track-row { padding-inline:4px; gap:5px; } .rtv-track-identity { gap:8px; } .rtv-track-row > div:last-child { gap:0; } .rtv-track-row > div:last-child > button { width:44px; height:44px; } }
+@media(prefers-reduced-motion:reduce) { .rtv-system-sheet,.rtv-track-row,.rtv-game-detail * { transition:none; } }
