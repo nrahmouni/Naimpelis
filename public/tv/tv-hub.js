@@ -1192,6 +1192,8 @@ function renderProgressiveIfSafe(immediate) {
 
 function updateTdtEpgCardsInPlace() {
   if (!hubDynamicContent || !catalogData.epg) return;
+  var hours = hubDynamicContent.querySelectorAll('.tv-timeline-hours span');
+  for (var hi = 0; hi < hours.length; hi++) hours[hi].textContent = tvTimelineTime(tvTimelineStart() + hi * tvTimelineHalfHour);
   var cards = hubDynamicContent.querySelectorAll('.tv-card[data-tdt-id], .tv-epg-row[data-epg-channel-id]');
   for (var i = 0; i < cards.length; i++) {
     var card = cards[i];
