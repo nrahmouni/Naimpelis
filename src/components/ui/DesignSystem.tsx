@@ -1,6 +1,6 @@
 import React, { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { AppLanguage } from '../../types';
 export { HapticTvRemote, type HapticTvRemoteProps } from './HapticTvRemote';
 import { pickLang } from '../../utils/i18n';
@@ -39,8 +39,8 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
     size === 'lg'
       ? 'min-h-12 px-6 py-3 text-sm rounded-xl'
       : size === 'sm'
-      ? 'min-h-9 px-3 py-1.5 text-xs rounded-lg'
-      : 'min-h-11 px-4 py-2.5 text-xs rounded-xl';
+      ? 'min-h-11 px-3 py-1.5 text-sm rounded-lg'
+      : 'min-h-11 px-4 py-2.5 text-sm rounded-xl';
   const variantClass =
     variant === 'glass'
       ? 'bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.16] text-white'
@@ -49,12 +49,13 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
       : variant === 'ghost'
       ? 'bg-transparent hover:bg-white/[0.08] text-zinc-300 hover:text-white'
       : variant === 'secondary'
-      ? 'bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
+      ? 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
       : 'rtv-cta-primary';
   return (
     <button
       {...props}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={`group relative overflow-hidden inline-flex items-center justify-center gap-2 font-display font-bold tracking-tight ${variantClass} active:scale-[0.98] transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer ${
         fullWidth ? 'w-full' : ''
       } ${sizeClass} ${className}`}
@@ -86,7 +87,7 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
   const sizeClass =
     size === 'lg'
       ? 'min-h-12 px-6 py-3 text-sm rounded-xl'
-      : 'min-h-11 px-4 py-2.5 text-xs rounded-xl';
+      : 'min-h-11 px-4 py-2.5 text-sm rounded-xl';
   return (
     <button
       {...props}
@@ -94,7 +95,7 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
       className={`inline-flex items-center justify-center gap-2 font-semibold active:scale-[0.98] transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer border ${
         active
           ? 'bg-white/[0.12] border-white/30 text-white'
-          : 'bg-[#0A0A0E] hover:bg-[#14141C] border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
+          : 'bg-[var(--bg-surface)] hover:bg-[#14141C] border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
       } ${fullWidth ? 'w-full' : ''} ${sizeClass} ${className}`}
     >
       {loading ? <RiffanSpinner size={16} className="shrink-0" /> : null}
@@ -125,7 +126,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
         : 'bg-transparent hover:bg-white/[0.08] text-zinc-400 hover:text-white'
       : active
       ? 'bg-white/[0.14] border border-white/25 text-white'
-      : 'bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] text-zinc-300 hover:text-white';
+      : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]';
 
   return (
     <button
@@ -156,7 +157,7 @@ export const StandardInput = React.forwardRef<HTMLInputElement, StandardInputPro
           {...props}
           className={`w-full min-h-12 ${icon ? 'pl-10' : 'pl-4'} ${
             rightElement ? 'pr-12' : 'pr-4'
-          } py-2.5 rounded-xl bg-[#0A0A0E] hover:bg-[#111116] focus:bg-[#111116] border border-white/[0.1] focus:border-white/35 text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-all duration-150 ${className}`}
+          } py-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-base text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)] transition-all duration-150 ${className}`}
         />
         {rightElement && (
           <div className="absolute right-1.5 flex items-center justify-center">
@@ -196,6 +197,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   maxWidth = 'sm:max-w-lg',
   lang = 'es',
 }) => {
+  const reduceMotion = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
   useFocusTrap(isOpen, onClose, sheetRef);
@@ -213,7 +215,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
-          className="fixed inset-0 z-[235] bg-black/85 backdrop-blur-xl flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
+          className="fixed inset-0 z-[235] bg-black/75 flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
           onClick={onClose}
         >
           <motion.div
@@ -222,7 +224,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            drag="y"
+            drag={false}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.45 }}
             onDragEnd={(_, info) => {
@@ -230,11 +232,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 onClose();
               }
             }}
-            initial={{ opacity: 0, y: 24 }}
+            initial={{ opacity: 0, y: reduceMotion ? 0 : 24 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`w-full min-w-0 max-w-full ${maxWidth} rounded-t-2xl sm:rounded-2xl bg-[#0A0A0E] border-t sm:border border-white/[0.1] shadow-[0_-24px_80px_rgba(0,0,0,0.94)] overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
+            exit={{ opacity: 0, y: reduceMotion ? 0 : 16 }}
+            transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className={`rtv-system-sheet w-full min-w-0 max-w-full ${maxWidth} rounded-t-2xl sm:rounded-2xl bg-[var(--bg-surface)] border-t sm:border border-white/[0.1] shadow-xl overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drag handle for mobile swipe-to-dismiss feel */}
@@ -243,7 +245,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             </div>
 
             {/* Sticky Header */}
-            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-white/[0.09] flex items-center justify-between gap-3 min-w-0 bg-[#0A0A0E]">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-white/[0.09] flex items-center justify-between gap-3 min-w-0 bg-[var(--bg-surface)]">
               <div className="flex items-center gap-3 min-w-0">
                 {icon && (
                   <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.12] flex items-center justify-center text-white shrink-0">
@@ -262,6 +264,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               <IconButton
                 onClick={onClose}
                 variant="ghost"
+                data-tv-close="true"
                 aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
               >
                 <RiffanCloseIcon size={20} animate="hover" />
@@ -279,7 +282,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
             {/* Optional Sticky Bottom Footer */}
             {footer && (
-              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/[0.09] bg-[#0A0A0E] pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/[0.09] bg-[var(--bg-surface)] pb-[max(0.875rem,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}
@@ -323,16 +326,18 @@ export function SegmentedControl<T extends string>({
   layoutId,
   compact = false,
 }: SegmentedControlProps<T>) {
+  const reduceMotion = useReducedMotion();
   const autoId = useId();
   const pillId = layoutId || `seg-pill-${autoId}`;
 
   return (
     <div
-      className={`${
+      role="group"
+      className={`rtv-segmented ${
         compact
           ? 'w-auto inline-flex p-0.5 rounded-xl gap-0.5'
           : 'w-full min-w-0 p-1 rounded-xl flex items-center gap-1'
-      } bg-[#0B0B10] border border-white/[0.08] items-center overflow-hidden ${className}`}
+      } bg-[var(--bg-surface)] border border-[var(--border-subtle)] items-center overflow-x-auto ${className}`}
     >
       {options.map((option) => {
         const isActive = option.id === value;
@@ -340,17 +345,18 @@ export function SegmentedControl<T extends string>({
           <button
             key={option.id}
             type="button"
+            aria-pressed={isActive}
             onClick={() => onChange(option.id)}
             className={`relative flex items-center justify-center select-none cursor-pointer active:scale-[0.98] transition-colors duration-150 ${
               compact
-                ? 'flex-none min-h-9 px-3.5 py-1 rounded-[10px] text-xs font-semibold gap-1.5'
-                : 'flex-1 min-w-0 min-h-10 px-3 sm:px-4 py-1.5 rounded-[10px] text-xs font-semibold gap-1.5'
+                ? 'flex-none min-h-11 px-3.5 py-1 rounded-[10px] text-sm font-semibold gap-1.5'
+                : 'flex-1 min-w-max min-h-11 px-3 sm:px-4 py-1.5 rounded-[10px] text-sm font-semibold gap-1.5'
             } ${isActive ? 'text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'}`}
           >
             {isActive && (
               <motion.span
-                layoutId={pillId}
-                transition={{ duration: 0.16, ease: 'easeOut' }}
+                layoutId={reduceMotion ? undefined : pillId}
+                transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
                 className="absolute inset-0 rounded-[10px] bg-white shadow-sm"
                 aria-hidden="true"
               />
@@ -469,7 +475,7 @@ export const Chip: React.FC<ChipProps> = ({
     className={`min-h-11 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none ${
       active
         ? 'rtv-cta-primary'
-        : 'bg-[#0A0A0E] hover:bg-[#14141C] border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
+        : 'bg-[var(--bg-surface)] hover:bg-[#14141C] border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
     } ${className}`}
   >
     {children}
@@ -490,7 +496,7 @@ export const Card: React.FC<CardProps> = ({
   <div
     {...props}
     className={`rounded-2xl border border-white/[0.09] ${
-      elevated ? 'bg-[#111116] shadow-[0_14px_36px_rgba(0,0,0,0.75)]' : 'bg-[#0A0A0E]'
+      elevated ? 'bg-[#111116] shadow-[0_14px_36px_rgba(0,0,0,0.75)]' : 'bg-[var(--bg-surface)]'
     } ${className}`}
   >
     {children}
@@ -517,7 +523,7 @@ export const Poster: React.FC<PosterProps> = ({
   className = '',
 }) => (
   <div
-    className={`group relative overflow-hidden rounded-xl bg-[#0A0A0E] border border-white/[0.09] hover:border-white/30 transition-colors ${
+    className={`group relative overflow-hidden rounded-xl bg-[var(--bg-surface)] border border-white/[0.09] hover:border-white/30 transition-colors ${
       aspect === 'poster' ? 'aspect-[2/3]' : 'aspect-video'
     } ${className}`}
   >
