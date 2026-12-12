@@ -93,6 +93,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
   const reduceMotion = useReducedMotion();
   const touchStartXRef = useRef<number | null>(null);
@@ -361,13 +362,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   }, [hasSpecialSlideFirst]);
 
   useEffect(() => {
-    if (slides.length <= 1 || paused || focusWithin || reduceMotion) return;
+    if (!autoRotate || slides.length <= 1 || paused || focusWithin || reduceMotion) return;
     const intervalMs = hasSpecialSlideFirst && slideIndex === 0 ? 15000 : 9000;
     const timer = window.setInterval(() => {
       setSlideIndex((prev) => (prev + 1) % slides.length);
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [slides.length, paused, focusWithin, reduceMotion, hasSpecialSlideFirst, slideIndex]);
+  }, [slides.length, paused, focusWithin, reduceMotion, hasSpecialSlideFirst, slideIndex, autoRotate]);
 
   if (slides.length === 0) return null;
 
@@ -414,7 +415,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
-      className="group relative w-full min-h-[340px] sm:min-h-[430px] lg:min-h-[490px] rounded-2xl sm:rounded-3xl overflow-hidden bg-[#060609] border border-white/[0.08] flex items-stretch"
+      className="rtv-home-hero group relative w-full min-h-[340px] sm:min-h-[430px] lg:min-h-[490px] rounded-2xl sm:rounded-3xl overflow-hidden bg-[#060609] border border-white/[0.08] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -580,7 +581,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           )}
 
           {/* Concise synopsis */}
-          <p className="text-xs sm:text-sm text-zinc-300 line-clamp-2 max-w-xl leading-relaxed">
+          <p className="text-sm sm:text-base text-zinc-300 line-clamp-3 max-w-xl leading-relaxed">
             {activeSlide.synopsis}
           </p>
 
@@ -590,7 +591,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               <button
                 type="button"
                 onClick={handlePrimaryAction}
-                className="min-h-10 sm:min-h-11 px-4 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
+                className="min-h-12 px-4 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
               >
                 {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch ? (
                   <Trophy className="w-4 h-4 shrink-0" />
@@ -620,7 +621,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     onPlayMovie(activeSlide.item);
                   }
                 }}
-                className="min-h-10 sm:min-h-11 px-3.5 sm:px-4 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all backdrop-blur-md whitespace-nowrap"
+                className="min-h-12 px-3.5 sm:px-4 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all backdrop-blur-md whitespace-nowrap"
               >
                 {activeSlide.kind === 'match' ? (
                   <>
@@ -644,44 +645,31 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
             {slides.length > 1 && (
               <div className="flex items-center gap-2 shrink-0">
-                <div className="hidden sm:flex items-center gap-1">
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    aria-label="Anterior"
+                    aria-label={pickLang(lang, { es: "Anterior", ca: "Anterior", en: "Previous" })}
                     onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-                    className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                    className="w-11 h-11 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
                   >
                     <RiffanChevronLeftIcon size={15} tone="current" animate="none" />
                   </button>
                   <button
                     type="button"
-                    aria-label="Siguiente"
+                    aria-label={pickLang(lang, { es: "Siguiente", ca: "Següent", en: "Next" })}
                     onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-                    className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                    className="w-11 h-11 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
                   >
                     <RiffanChevronRightIcon size={15} tone="current" animate="none" />
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1.5 pl-1">
-                  {slides.map((s, idx) => {
-                    const active = idx === activeIdx;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => setSlideIndex(idx)}
-                        aria-label={`Destacado ${idx + 1}`}
-                        aria-current={active ? 'true' : undefined}
-                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          active
-                            ? 'w-6 bg-white'
-                            : 'w-1.5 bg-white/30 hover:bg-white/60'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
+                <span className="text-sm text-zinc-300 tabular-nums" aria-live="polite">{activeIdx + 1} / {slides.length}</span>
+                {!reduceMotion && (
+                  <button type="button" aria-pressed={autoRotate} onClick={() => setAutoRotate((value) => !value)} className="min-h-11 px-3 rounded-lg bg-white/10 text-xs font-semibold text-white">
+                    {autoRotate ? pickLang(lang, { es: 'Pausar', ca: 'Pausar', en: 'Pause' }) : pickLang(lang, { es: 'Automático', ca: 'Automàtic', en: 'Auto' })}
+                  </button>
+                )}
               </div>
             )}
           </div>
