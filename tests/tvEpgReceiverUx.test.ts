@@ -19,7 +19,7 @@ function receiver() {
   const ctx = {
     document: { documentElement: { lang: 'es' }, getElementById: () => status },
     catalogData: { epg: {}, loaded: true },
-    hubDynamicContent: { querySelectorAll: () => [row] },
+    hubDynamicContent: { querySelectorAll: (selector: string) => selector.includes('timeline-hours') ? [] : [row] },
     activeHubTab: 'tdt',
     xhrJson: (_method: string, url: string, _payload: unknown, done: (error: Error | null, data?: unknown) => void) => requests.push({ url, done }),
   };
