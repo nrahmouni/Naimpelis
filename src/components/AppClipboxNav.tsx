@@ -182,7 +182,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               ca: 'Seccions principals',
               en: 'Primary sections',
             })}
-            className="hidden md:flex items-center h-full gap-1 lg:gap-2 min-w-0 overflow-x-auto rtv-nav-scroll"
+            className="rtv-desktop-tabs hidden md:flex items-center h-full gap-1 lg:gap-2 min-w-0 overflow-x-auto rtv-nav-scroll"
           >
             {desktopTabs.map(({ id, label }) => {
               const isActive = activeTab === id || (id === 'peliculas' && (activeTab === 'series' || activeTab === 'mi_lista'));
@@ -196,7 +196,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                     triggerHaptic('light');
                     onSelectTab(id);
                   }}
-                  className={`relative h-full px-3 text-[13px] tracking-[-0.01em] whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center ${
+                  className={`relative h-full px-3 text-sm tracking-[-0.01em] whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center ${
                     isActive
                       ? 'text-white font-semibold'
                       : 'text-zinc-400 font-medium hover:text-zinc-100'
@@ -424,7 +424,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
           <div className="mx-4 my-2 border-t border-white/[0.08]" />
 
           <div className="px-3 pb-3 space-y-1">
-            <p className="px-3 py-1 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+            <p className="px-3 py-1 text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
               {pickLang(lang, { es: 'Más espacios', ca: 'Més espais', en: 'More spaces' })}
             </p>
             {secondaryWorlds.map(({ world, label, Icon }) => {
@@ -527,7 +527,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
       aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
       className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[var(--bg-obsidian)] border-t border-[var(--border-subtle)]"
     >
-      <div className="max-w-lg mx-auto min-h-[64px] grid grid-cols-6 items-center px-1">
+      <div className="max-w-lg mx-auto min-h-[68px] grid grid-cols-6 items-center px-1">
         {items.map(({ id, label, Icon }) => {
           const isActive = activeTab === id || (id === 'peliculas' && (activeTab === 'series' || activeTab === 'mi_lista'));
           return (
@@ -550,9 +550,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                   className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2px] rounded-full bg-white"
                 />
               )}
-              <Icon aria-hidden="true" className={`w-[19px] h-[19px] ${isActive ? 'stroke-[2.2] text-white' : 'stroke-[1.7]'}`} />
+              <Icon aria-hidden="true" className={`w-[22px] h-[22px] ${isActive ? 'stroke-[2.2] text-white' : 'stroke-[1.7]'}`} />
               <span
-                className={`text-[11px] leading-tight text-center max-w-full px-0.5 ${
+                className={`text-xs leading-tight text-center max-w-full px-0.5 ${
                   isActive ? 'font-semibold text-white' : 'font-medium text-[var(--text-secondary)]'
                 }`}
               >
