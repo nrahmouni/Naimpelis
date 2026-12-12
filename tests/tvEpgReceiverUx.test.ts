@@ -13,7 +13,7 @@ function receiver() {
   const fill = { parentNode: { style: { display: '' } }, style: { width: '' } };
   const row = {
     getAttribute: (name: string) => name === 'data-epg-channel-id' ? 'ch1' : null,
-    querySelector: (selector: string) => selector.includes('fill') ? fill : selector.includes('next') ? next : now,
+    querySelector: (selector: string) => selector.includes('timeline-track') ? null : selector.includes('fill') ? fill : selector.includes('next') ? next : now,
   };
   const requests: { url: string; done: (error: Error | null, data?: unknown) => void }[] = [];
   const ctx = {
