@@ -454,6 +454,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
+      data-tv-modal="true"
       aria-label={title}
       onClick={onClose}
       className="fixed inset-0 z-[65] bg-black/85 flex items-end sm:items-center justify-center sm:p-4"
@@ -463,7 +464,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ ['--ambient-poster-glow' as string]: ambientGlow }}
-        className="rtv-media-details w-full sm:max-w-[1040px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#08080B] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden ambient-poster-aura animate-sheet-up outline-none"
+        className="rtv-media-details w-full sm:max-w-[1040px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[var(--bg-surface)] border-t sm:border border-[var(--border-subtle)] shadow-xl flex flex-col overflow-hidden  outline-none"
       >
         <MediaDetailsHero
           lang={lang}
@@ -486,9 +487,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         />
 
         {/* Scrollable Details Body */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-9 py-5 sm:py-7 space-y-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="rtv-media-body flex-1 overflow-y-auto px-5 sm:px-9 py-5 sm:py-7 space-y-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
               <span className="font-semibold uppercase tracking-wider text-[#A78BFA]">
                 {isSeries
                   ? pickLang(lang, { es: 'Serie TV', ca: 'Sèrie TV', en: 'TV Series' })
@@ -750,6 +751,52 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   </button>
                 )}
 
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onToggleBookmark(item);
+                }}
+                aria-pressed={isBookmarked}
+                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Heart
+                  className={`w-4 h-4 ${
+                    isBookmarked ? 'fill-current text-[#9146FF]' : 'text-zinc-300'
+                  }`}
+                />
+                <span>
+                  {isBookmarked
+                    ? pickLang(lang, { es: 'En Mi Lista', ca: 'A La Meva Llista', en: 'Saved' })
+                    : pickLang(lang, { es: 'Mi Lista', ca: 'La Meva Llista', en: 'My List' })}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  void shareDedicatedLink({
+                    target: isSeries
+                      ? { kind: 'series', tmdbId: item.tmdbId || details?.tmdbId, title }
+                      : { kind: 'movie', tmdbId: item.tmdbId || details?.tmdbId, title },
+                    roomId: shareRoomId,
+                    title,
+                  });
+                }}
+                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              >
+                <Share2 className="w-4 h-4 text-[#A78BFA]" />
+                <span>
+                  {pickLang(lang, { es: 'Compartir', ca: 'Compartir', en: 'Share' })}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {!isSeries && (
+            <details className="rtv-media-advanced">
+              <summary>{pickLang(lang, { es: 'Herramientas de creación', ca: 'Eines de creació', en: 'Creator tools' })}</summary>
+              <div className="flex flex-wrap gap-2 p-3">
               {!isSeries && (
                 <button
                   type="button"
@@ -811,54 +858,18 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onToggleBookmark(item);
-                }}
-                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Heart
-                  className={`w-4 h-4 ${
-                    isBookmarked ? 'fill-current text-[#9146FF]' : 'text-zinc-300'
-                  }`}
-                />
-                <span>
-                  {isBookmarked
-                    ? pickLang(lang, { es: 'En Mi Lista', ca: 'A La Meva Llista', en: 'Saved' })
-                    : pickLang(lang, { es: 'Mi Lista', ca: 'La Meva Llista', en: 'My List' })}
-                </span>
-              </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  void shareDedicatedLink({
-                    target: isSeries
-                      ? { kind: 'series', tmdbId: item.tmdbId || details?.tmdbId, title }
-                      : { kind: 'movie', tmdbId: item.tmdbId || details?.tmdbId, title },
-                    roomId: shareRoomId,
-                    title,
-                  });
-                }}
-                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-              >
-                <Share2 className="w-4 h-4 text-[#A78BFA]" />
-                <span>
-                  {pickLang(lang, { es: 'Compartir', ca: 'Compartir', en: 'Share' })}
-                </span>
-              </button>
-            </div>
-          </div>
+              </div>
+            </details>
+          )}
 
           {/* Synopsis */}
-          <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+          <p className="text-base text-[var(--text-primary)] leading-relaxed">
             {overview ||
               pickLang(lang, {
-                es: 'Proyección sincronizada en alta definición disponible para toda tu sala.',
-                ca: 'Projecció sincronitzada en alta definició disponible per a tota la sala.',
-                en: 'Synchronized HD screening ready for your watch party.',
+                es: 'No hay sinopsis disponible.',
+                ca: 'No hi ha sinopsi disponible.',
+                en: 'No synopsis available.',
               })}
           </p>
 
