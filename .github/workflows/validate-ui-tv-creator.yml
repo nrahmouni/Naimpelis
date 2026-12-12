@@ -21,7 +21,7 @@ jobs:
         run: npm run lint
       - name: Focused UI, TV and editorial regression tests
         if: always()
-        run: npx vitest run tests/cineStudioEditorialPlan.test.ts tests/tvGamesAndGyroRacing.test.ts src/components/games/gameLibrary.test.ts
+        run: npx vitest run tests/cineStudioEditorialPlan.test.ts tests/tvGamesAndGyroRacing.test.ts src/components/games/gameLibrary.test.ts tests/resumeEpisodeRetry.test.ts
       - name: Build production bundle
         if: always()
         env:

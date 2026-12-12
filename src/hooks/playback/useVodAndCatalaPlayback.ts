@@ -8,6 +8,7 @@ import {
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
 import { safeFetchJson } from '../../utils/safeFetchJson';
+import { resolveHistoryEpisodeOnceWithRetry } from './resumeEpisodeRetry';
 import {
   normalizeAndValidateVideoSource,
   resolvePlaybackModeFromTrack,
@@ -564,19 +565,24 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           preferLang: item.preferLang || 'ES',
           title: item.title,
           episodeTitle: item.episodeTitle || '',
+          ...(item.year && /^(?:19|20)\d{2}$/.test(String(item.year)) ? { year: String(item.year) } : {}),
           ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         });
-        const { ok: resOk, data, error: jsonErr } = await safeFetchJson<{
+        const { ok: resOk, data, error: jsonErr } = await resolveHistoryEpisodeOnceWithRetry<{
           success?: boolean;
           streamUrl?: string;
           error?: string;
+          unreleased?: boolean;
           mode?: VideoState['mode'];
           tracks?: StreamTrack[];
           subtitles?: VideoState['subtitles'];
-        }>(`/api/extract/stream?${params.toString()}`, { signal });
+        }>(`/api/extract/stream?${params.toString()}`, signal, () => {
+          if (reqSeq === extractionReqSeqRef.current) setExtractionLabel('Comprobando disponibilidad del episodio…');
+        });
         if (reqSeq !== extractionReqSeqRef.current) return;
         if (!resOk || !data?.success || !data?.streamUrl) {
-          setExtractionError(data?.error || jsonErr || 'Este episodio no está disponible en este momento.');
+          setExtractionError(data?.unreleased ? (data.error || 'Este episodio aún no se ha estrenado.') : (data?.error || jsonErr || 'No se pudo cargar el episodio. Tu progreso sigue guardado.'));
+          
           return;
         }
         if (data.mode === 'cloud') {
@@ -615,6 +621,9 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           resolvedUrl = primaryCheck.normalizedUrl;
         }
 
+        setActiveSportsMatch(null);
+        setActiveMatchDetails(null);
+        setActiveMovieContext(null);
         activeHistoryIdRef.current = epLoadId;
 
         const nextState: VideoState = {
