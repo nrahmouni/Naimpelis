@@ -902,7 +902,7 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
           </span>
           <button
             type="button"
-            aria-pressed={crtEnabled} aria-label="CRT effect"
+            aria-pressed={crtEnabled}
             onClick={() => setCrtEnabled((v) => !v)}
             aria-label="CRT"
             title="Filtro CRT retro"
@@ -917,7 +917,7 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
           </button>
           <button
             type="button"
-            aria-pressed={localMuted} aria-label="Mute"
+            aria-pressed={localMuted}
             onClick={() => setLocalMuted((m) => !m)}
             aria-label={pickLang(lang, { es: 'Silenciar sonido', ca: 'Silenciar so', en: 'Mute sound' })}
             className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
@@ -926,7 +926,6 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
           </button>
           <button
             type="button"
-            aria-label="Restart game"
             onClick={() => { triggerHaptic('light'); actionsRef.current.reset(); }}
             aria-label={pickLang(lang, { es: 'Reiniciar partida', ca: 'Reiniciar partida', en: 'Restart game' })}
             className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
@@ -976,7 +975,6 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
         <button
           type="button"
           onContextMenu={(e) => e.preventDefault()}
-          aria-label="Move left"
           onClick={(e) => { if (e.detail === 0) actionsRef.current.left(); }}
           onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.left(); }}
           className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
@@ -988,7 +986,6 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
           <button
             type="button"
             onContextMenu={(e) => e.preventDefault()}
-            aria-label="Move up or rotate"
           onClick={(e) => { if (e.detail === 0) actionsRef.current.up(); }}
           onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.up(); }}
             className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
@@ -1000,7 +997,6 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
         <button
           type="button"
           onContextMenu={(e) => e.preventDefault()}
-          aria-label="Move down"
           onClick={(e) => { if (e.detail === 0) actionsRef.current.down(); }}
           onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.down(); }}
           className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
@@ -1011,7 +1007,6 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
         <button
           type="button"
           onContextMenu={(e) => e.preventDefault()}
-          aria-label="Move right"
           onClick={(e) => { if (e.detail === 0) actionsRef.current.right(); }}
           onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.right(); }}
           className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
