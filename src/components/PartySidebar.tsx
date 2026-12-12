@@ -386,7 +386,8 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
 
   return (
     <aside
-      className={`w-full h-full flex flex-col select-none overflow-hidden relative ${
+      aria-label={roomName}
+      className={`rtv-party-workspace w-full h-full flex flex-col overflow-hidden relative ${
         worldSalaMode ? 'bg-[var(--bg-obsidian)] lg:bg-[var(--bg-surface)] border-l border-white/[0.08]' : 'bg-transparent'
       }`}
     >
