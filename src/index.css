@@ -940,3 +940,40 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-creator-monitor { background:radial-gradient(ellipse at 50% 20%,#20172d,#08080c 68%); border:1px solid rgba(255,255,255,.07); }
 .rtv-creator-monitor video { max-height:min(65vh,560px); }
 .rtv-creator button:disabled { opacity:.5; cursor:not-allowed; }
+
+/* Home movie/series rails: explicit geometry, independent of utility generation. */
+.rtv-home-poster-rail {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 4px 12px;
+  box-sizing: border-box;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.rtv-home-poster-rail::-webkit-scrollbar { display: none; }
+.rtv-home-poster-rail > .rtv-home-poster-card {
+  flex: 0 0 128px;
+  width: 128px;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+@media (min-width: 640px) {
+  .rtv-home-poster-rail { gap: 16px; }
+  .rtv-home-poster-rail > .rtv-home-poster-card { flex-basis: 152px; width: 152px; }
+}
+@media (min-width: 1280px) {
+  .rtv-home-poster-rail > .rtv-home-poster-card { flex-basis: 176px; width: 176px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtv-home-poster-rail { scroll-behavior: auto; }
+}

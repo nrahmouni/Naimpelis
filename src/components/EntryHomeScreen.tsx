@@ -448,9 +448,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
         {/* 3. EN DIRECTO: TV & FÚTBOL */}
         {(recommendedTdtChannels.length > 0 || featuredFootballMatches.length > 0) && (
-          <section className="space-y-3">
+          <section className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
                   {pickLang(lang, {
                     es: 'En Directo',
@@ -645,7 +645,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
 
             {vodSectionTab === 'movies' ? (
-              <div className="streamvid-rail no-scrollbar">
+              <div className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto no-scrollbar">
                 {movies.slice(0, 14).map((mov, idx) => (
                   <CinePosterCard
                     key={`home-mov-${mov.id}`}
@@ -653,12 +653,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     forcedKind="movie"
                     priority={idx < 7}
                     onSelect={onOpenMovieDetails}
-                    className="scroll-snap-item w-[128px] sm:w-[152px] shrink-0"
+                    className="rtv-home-poster-card scroll-snap-item shrink-0"
                   />
                 ))}
               </div>
             ) : (
-              <div className="streamvid-rail no-scrollbar">
+              <div className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto no-scrollbar">
                 {series.slice(0, 14).map((ser, idx) => (
                   <CinePosterCard
                     key={`home-ser-${ser.id}`}
@@ -666,7 +666,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     forcedKind="tv"
                     priority={idx < 7}
                     onSelect={onOpenSeriesPage}
-                    className="scroll-snap-item w-[128px] sm:w-[152px] shrink-0"
+                    className="rtv-home-poster-card scroll-snap-item shrink-0"
                   />
                 ))}
               </div>
