@@ -8,6 +8,7 @@ import {
   Heart,
   ListMusic,
   Maximize2,
+  MoreHorizontal,
   Mic2,
   Pause,
   Play,
@@ -26,6 +27,7 @@ import { useMusicStore } from '../../store/useMusicStore';
 import { triggerHaptic } from '../../utils/haptics';
 import { startDownloadMp3Job } from './MusicAudioEngine';
 import { CoverArt } from './CoverArt';
+import { BottomSheet } from '../ui/DesignSystem';
 import { MUSIC_I18N } from './musicI18n';
 import { getSpatialPresetConfig } from './spatialPresets';
 
@@ -76,6 +78,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   const m = MUSIC_I18N[musicLang];
   const activeSpatialPreset = getSpatialPresetConfig(spatial8dMode);
 
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
   useEffect(() => {
     if (!sleepTimerEndsAt) {
@@ -318,7 +321,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
             {isPlaying?<Pause size={23} fill="currentColor"/>:<Play size={23} fill="currentColor"/>}
           </button>
           {!activeRadio && <button type="button" onClick={playNext} aria-label="Next track" className="rtv-music-transport-button"><SkipForward size={20} fill="currentColor"/></button>}
-          <button type="button" onClick={()=>setShowNowPlayingModal(true)} aria-label={m.playingNow} className="rtv-music-transport-button"><Maximize2 size={19}/></button>
+          <button type="button" onClick={()=>setMobileToolsOpen(true)} aria-label={m.studioTitle} aria-haspopup="dialog" className="rtv-music-transport-button"><MoreHorizontal size={22}/></button>
         </div>
 
         {/* Right: 8D Audio, Drive Mode, Lyrics, Download, Downloads Drawer, EQ, Queue, Volume, Expand */}
@@ -496,6 +499,21 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
           </button>
         </div>
       </div>
+      <BottomSheet isOpen={mobileToolsOpen} onClose={()=>setMobileToolsOpen(false)} lang={musicLang==='es'?'es':musicLang==='ca'?'ca':'en'} title={m.playingNow}>
+        <div className="rtv-music-action-grid">
+          <button type="button" onClick={()=>{setMobileToolsOpen(false);setShowNowPlayingModal(true);}}><Maximize2 size={20}/>{m.playingNow}</button>
+          <button type="button" aria-pressed={spatial8dEnabled} onClick={()=>{setMobileToolsOpen(false);setShowEqModal(true);}}><Headphones size={20}/>{m.spatial8dBtn}</button>
+          <button type="button" onClick={()=>{setMobileToolsOpen(false);setShowEqModal(true);}}><Sliders size={20}/>{m.studioTitle}</button>
+          {currentTrack&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setNowPlayingTab('lyrics');setShowNowPlayingModal(true);}}><Mic2 size={20}/>{m.lyricsBtn}</button>}
+          {currentTrack&&<button type="button" onClick={()=>void startDownloadMp3Job(currentTrack)}><Download size={20}/>{m.downloadMp3Btn}</button>}
+          <button type="button" onClick={()=>{setMobileToolsOpen(false);setShowDownloadDrawer(true);}}><FolderDown size={20}/>{m.downloadsTitle}</button>
+          <button type="button" onClick={()=>{setMobileToolsOpen(false);setShowQueueDrawer(true);}}><ListMusic size={20}/>{m.queueTitle}</button>
+          <button type="button" aria-pressed={shuffle} disabled={Boolean(activeRadio)} onClick={toggleShuffle}><Shuffle size={20}/>{m.shuffle}</button>
+          <button type="button" aria-pressed={repeatMode!=='off'} disabled={Boolean(activeRadio)} onClick={cycleRepeat}><Repeat size={20}/>Repeat: {repeatMode}</button>
+          <button type="button" onClick={()=>{setMobileToolsOpen(false);setDriveModeOpen(true);}}><Car size={20}/>{m.driveModeBtn}</button>
+          {onOpenMusicWorld&&<button type="button" onClick={()=>{setMobileToolsOpen(false);onOpenMusicWorld();}}><Radio size={20}/>Riffan Music</button>}
+        </div>
+      </BottomSheet>
     </div>
   );
 };
