@@ -32,9 +32,9 @@ export function Segmented<T extends string>({
     <div
       className={`${
         compact
-          ? 'w-auto inline-flex p-0.5 rounded-full gap-0.5'
-          : 'w-full min-w-0 p-1 rounded-full flex items-center gap-1'
-      } bg-white/[0.05] border border-[var(--border-subtle)] items-center overflow-hidden ${className}`}
+          ? 'w-auto inline-flex p-0.5 rounded-xl gap-0.5'
+          : 'w-full min-w-0 p-1 rounded-xl flex items-center gap-1'
+      } bg-[#0B0B10] border border-[var(--border-subtle)] items-center overflow-hidden ${className}`}
     >
       {options.map((option) => {
         const isActive = option.id === value;
@@ -45,15 +45,15 @@ export function Segmented<T extends string>({
             onClick={() => onChange(option.id)}
             className={`relative flex items-center justify-center select-none cursor-pointer active:scale-[0.98] transition-colors duration-150 ${
               compact
-                ? 'flex-none min-h-9 px-3.5 py-1 rounded-full text-xs font-semibold gap-1.5'
-                : 'flex-1 min-w-0 min-h-10 px-2.5 sm:px-4 py-1.5 rounded-full text-xs font-bold gap-1.5'
-            } ${isActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-white'}`}
+                ? 'flex-none min-h-9 px-3.5 py-1 rounded-[10px] text-xs font-semibold gap-1.5'
+                : 'flex-1 min-w-0 min-h-10 px-2.5 sm:px-4 py-1.5 rounded-[10px] text-xs font-semibold gap-1.5'
+            } ${isActive ? 'text-zinc-950' : 'text-[var(--text-secondary)] hover:text-white'}`}
           >
             {isActive && (
               <motion.span
                 layoutId={pillId}
                 transition={{ duration: 0.16, ease: 'easeOut' }}
-                className="absolute inset-0 rounded-full bg-[var(--brand-primary)] border border-[var(--brand-glow)]/40"
+                className="absolute inset-0 rounded-[10px] bg-white shadow-sm"
                 aria-hidden="true"
               />
             )}
@@ -63,7 +63,7 @@ export function Segmented<T extends string>({
               {option.badge !== undefined && option.badge !== 0 && option.badge !== '0' && (
                 <span
                   className={`text-[10px] font-mono font-bold leading-none tabular-nums shrink-0 ${
-                    isActive ? 'opacity-85' : 'text-[var(--text-muted)]'
+                    isActive ? 'text-zinc-600' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   · {option.badge}

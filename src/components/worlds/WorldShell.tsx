@@ -349,25 +349,25 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         }
       >
         {!isMusicWorld && (
-          <div className="mb-5 sm:mb-8 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h1 className="font-display font-black text-2xl sm:text-4xl text-white tracking-tight truncate min-w-0">
+          <div className="mb-4 sm:mb-6 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="font-display font-bold text-2xl sm:text-3xl lg:text-[2.15rem] text-white tracking-[-0.03em] truncate min-w-0">
                 {title}
               </h1>
 
               <div className="flex items-center gap-1.5 shrink-0">
                 {onSearchChange && (
                   <>
-                    <div className="hidden sm:block relative w-56 md:w-64">
+                    <div className="hidden sm:block relative w-64 md:w-80">
                       <RiffanSearchIcon
                         size={14}
                         animate="none"
-                        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-500"
                       />
                       <input
                         ref={desktopSearchInputRef}
                         type="search"
-                  aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
+                        aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
                         value={searchValue}
                         onChange={(e) => onSearchChange(e.target.value)}
                         placeholder={
@@ -378,7 +378,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                             en: 'Search here...',
                           })
                         }
-                        className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#050508] border border-white/[0.08] focus:border-[#9146FF] text-xs sm:text-sm text-white placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
+                        className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#09090D] border border-white/[0.09] focus:border-white/35 text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
                       />
                       {searchValue.trim().length > 0 && (
                         <button

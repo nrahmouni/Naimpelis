@@ -1,119 +1,81 @@
-import { useEffect, useState } from 'react';
-import { useForceOfflineMode } from './offlineModeManager';
+import { useCallback, useEffect, useState } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-let globalDeferredPrompt: BeforeInstallPromptEvent | null = null;
-const promptListeners = new Set<(ev: BeforeInstallPromptEvent | null) => void>();
-const BOOTED_AS_MUSIC_PWA =
-  typeof window !== 'undefined' && /^\/(musica|music)(\/|$)/i.test(window.location.pathname);
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeinstallprompt', (e: Event) => {
-    e.preventDefault();
-    globalDeferredPrompt = e as BeforeInstallPromptEvent;
-    promptListeners.forEach((fn) => fn(globalDeferredPrompt));
-  });
-
-  window.addEventListener('appinstalled', () => {
-    globalDeferredPrompt = null;
-    promptListeners.forEach((fn) => fn(null));
-  });
-}
-
-export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
-    globalDeferredPrompt
+export function useOnlineStatus(): boolean {
+  const [online, setOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
 
   useEffect(() => {
-    const isStandalone =
-      (typeof window.matchMedia === 'function' &&
-        window.matchMedia('(display-mode: standalone)').matches) ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
-
-    const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
-    setIsAndroid(/android/.test(ua));
-
-    const listener = (ev: BeforeInstallPromptEvent | null) => {
-      setDeferredPrompt(ev);
-      if (!ev) {
-        const nowStandalone =
-          (typeof window.matchMedia === 'function' &&
-            window.matchMedia('(display-mode: standalone)').matches) ||
-          (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-        if (nowStandalone) setIsInstalled(true);
-      }
-    };
-
-    promptListeners.add(listener);
-    if (globalDeferredPrompt) setDeferredPrompt(globalDeferredPrompt);
-
-    const handleInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-    window.addEventListener('appinstalled', handleInstalled);
-
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     return () => {
-      promptListeners.delete(listener);
-      window.removeEventListener('appinstalled', handleInstalled);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
   }, []);
 
-  const install = async (): Promise<boolean> => {
+  return online;
+}
+
+export function usePWAInstall() {
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+    );
+  });
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIOS = /iPad|iPhone|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const install = useCallback(async (): Promise<boolean> => {
     if (!deferredPrompt) return false;
     try {
       await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        globalDeferredPrompt = null;
+      const choice = await deferredPrompt.userChoice;
+      setDeferredPrompt(null);
+      if (choice.outcome === 'accepted') {
         setIsInstalled(true);
-        setDeferredPrompt(null);
         return true;
       }
+      return false;
     } catch {
-      // ignore
+      return false;
     }
-    return false;
-  };
+  }, [deferredPrompt]);
 
   return {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isIOS,
     isAndroid,
-    bootedAsMusic: BOOTED_AS_MUSIC_PWA,
     install,
   };
-}
-
-export function useOnlineStatus() {
-  const { forceOffline } = useForceOfflineMode();
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
-  return isOnline && !forceOffline;
 }

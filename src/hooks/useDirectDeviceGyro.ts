@@ -1,193 +1,206 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { triggerHaptic } from '../utils/haptics';
 
-export interface DirectGyroSample {
-  active: boolean;
-  steer: number;
-  pitch: number;
-  swing: number;
-}
-
-export function useDirectDeviceGyro(options?: {
+export interface DirectDeviceGyroOptions {
   maxDeg?: number;
   pitchMaxDeg?: number;
   deadzoneDeg?: number;
-  onSwing?: (strength: number) => void;
-}) {
-  const maxDeg = options?.maxDeg ?? 28;
-  const pitchMaxDeg = options?.pitchMaxDeg ?? 24;
-  const deadzoneDeg = options?.deadzoneDeg ?? 2.8;
+}
 
-  const [supported] = useState<boolean>(
-    () => typeof window !== 'undefined' && 'DeviceOrientationEvent' in window
-  );
-  const [active, setActive] = useState(false);
-  const [denied, setDenied] = useState(false);
+export interface DirectGyroReading {
+  active: boolean;
+  steer: number;
+  pitch: number;
+  roll: number;
+  swing: number;
+  rawBeta: number;
+  rawGamma: number;
+  updatedAt: number;
+}
 
-  const gyroRef = useRef<DirectGyroSample>({ active: false, steer: 0, pitch: 0, swing: 0 });
-  const rawXRef = useRef(0);
-  const rawYRef = useRef(45);
-  const zeroXRef = useRef<number | null>(null);
-  const zeroYRef = useRef<number | null>(null);
-  const filteredXRef = useRef(0);
-  const filteredYRef = useRef(0);
-  const swingPowerRef = useRef(0);
-  const lastSwingAtRef = useRef(0);
-  const onSwingRef = useRef(options?.onSwing);
-  onSwingRef.current = options?.onSwing;
+export interface UseDirectDeviceGyroResult {
+  supported: boolean;
+  active: boolean;
+  error: string | null;
+  gyroRef: React.MutableRefObject<DirectGyroReading>;
+  toggle: () => Promise<boolean>;
+  enable: () => Promise<boolean>;
+  disable: () => void;
+  recenter: () => void;
+}
 
-  const recalibrate = useCallback(() => {
-    triggerHaptic('light');
-    zeroXRef.current = rawXRef.current;
-    zeroYRef.current = rawYRef.current;
-    filteredXRef.current = 0;
-    filteredYRef.current = 0;
-    gyroRef.current = { active: gyroRef.current.active, steer: 0, pitch: 0, swing: 0 };
+type PermissionCapableEvent = {
+  requestPermission?: () => Promise<'granted' | 'denied'>;
+};
+
+function clampUnit(value: number): number {
+  return Math.max(-1, Math.min(1, value));
+}
+
+function applyDeadzone(deg: number, deadzone: number, maxDeg: number): number {
+  const abs = Math.abs(deg);
+  if (abs <= deadzone) return 0;
+  const span = Math.max(1, maxDeg - deadzone);
+  const normalized = (abs - deadzone) / span;
+  return clampUnit(Math.sign(deg) * normalized);
+}
+
+export function useDirectDeviceGyro(
+  options: DirectDeviceGyroOptions = {}
+): UseDirectDeviceGyroResult {
+  const maxDeg = Math.max(8, options.maxDeg ?? 26);
+  const pitchMaxDeg = Math.max(8, options.pitchMaxDeg ?? 22);
+  const deadzoneDeg = Math.max(0, options.deadzoneDeg ?? 2.5);
+
+  const supported =
+    typeof window !== 'undefined' &&
+    ('DeviceOrientationEvent' in window || 'DeviceMotionEvent' in window);
+
+  const [active, setActive] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const baselineRef = useRef<{ beta: number | null; gamma: number | null }>({
+    beta: null,
+    gamma: null,
+  });
+  const gyroRef = useRef<DirectGyroReading>({
+    active: false,
+    steer: 0,
+    pitch: 0,
+    roll: 0,
+    swing: 0,
+    rawBeta: 0,
+    rawGamma: 0,
+    updatedAt: 0,
+  });
+
+  const recenter = useCallback(() => {
+    baselineRef.current = {
+      beta: gyroRef.current.rawBeta,
+      gamma: gyroRef.current.rawGamma,
+    };
   }, []);
 
-  const toggle = useCallback(async (): Promise<boolean> => {
-    triggerHaptic('medium');
-    if (active) {
-      setActive(false);
-      gyroRef.current = { active: false, steer: 0, pitch: 0, swing: 0 };
+  const disable = useCallback(() => {
+    setActive(false);
+    gyroRef.current = {
+      ...gyroRef.current,
+      active: false,
+      steer: 0,
+      pitch: 0,
+      roll: 0,
+      swing: 0,
+    };
+  }, []);
+
+  const enable = useCallback(async (): Promise<boolean> => {
+    if (!supported) {
+      setError('Giroscopio no disponible en este dispositivo.');
       return false;
     }
-    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
-      setDenied(true);
-      return false;
-    }
-
-    const devOri = DeviceOrientationEvent as unknown as {
-      requestPermission?: () => Promise<string>;
-    };
-    const devMot = (typeof DeviceMotionEvent !== 'undefined' ? DeviceMotionEvent : {}) as {
-      requestPermission?: () => Promise<string>;
-    };
-
+    setError(null);
     try {
-      if (typeof devOri.requestPermission === 'function') {
-        const res = await devOri.requestPermission();
-        if (typeof devMot.requestPermission === 'function') {
-          await devMot.requestPermission().catch(() => 'granted');
-        }
-        if (res !== 'granted') {
-          setDenied(true);
+      const orientationCtor = (
+        window as unknown as { DeviceOrientationEvent?: PermissionCapableEvent }
+      ).DeviceOrientationEvent;
+      if (orientationCtor && typeof orientationCtor.requestPermission === 'function') {
+        const perm = await orientationCtor.requestPermission();
+        if (perm !== 'granted') {
+          setError('Permiso de giroscopio denegado.');
           return false;
         }
       }
-      zeroXRef.current = null;
-      zeroYRef.current = null;
-      filteredXRef.current = 0;
-      filteredYRef.current = 0;
-      swingPowerRef.current = 0;
-      gyroRef.current = { active: true, steer: 0, pitch: 0, swing: 0 };
-      setDenied(false);
+      const motionCtor = (
+        window as unknown as { DeviceMotionEvent?: PermissionCapableEvent }
+      ).DeviceMotionEvent;
+      if (motionCtor && typeof motionCtor.requestPermission === 'function') {
+        try {
+          await motionCtor.requestPermission();
+        } catch {
+          // Orientation alone is still sufficient for tilt controls
+        }
+      }
+      baselineRef.current = { beta: null, gamma: null };
+      gyroRef.current.active = true;
       setActive(true);
       return true;
     } catch {
-      setDenied(true);
+      setError('No se pudo activar el giroscopio.');
       return false;
     }
-  }, [active]);
+  }, [supported]);
+
+  const toggle = useCallback(async (): Promise<boolean> => {
+    if (active) {
+      disable();
+      return false;
+    }
+    return enable();
+  }, [active, disable, enable]);
 
   useEffect(() => {
-    gyroRef.current.active = active;
-    if (!active || typeof window === 'undefined') return;
+    if (!active || typeof window === 'undefined') return undefined;
 
-    const getScreenAngle = (): number => {
-      const ang = window.screen?.orientation?.angle;
-      if (typeof ang === 'number') return ang;
-      const legacy = (window as unknown as { orientation?: number }).orientation;
-      return typeof legacy === 'number' ? legacy : 0;
-    };
+    const handleOrientation = (ev: DeviceOrientationEvent) => {
+      const beta = typeof ev.beta === 'number' && Number.isFinite(ev.beta) ? ev.beta : 0;
+      const gamma = typeof ev.gamma === 'number' && Number.isFinite(ev.gamma) ? ev.gamma : 0;
 
-    const onOrientation = (ev: DeviceOrientationEvent) => {
-      const beta = typeof ev.beta === 'number' ? ev.beta : 45;
-      const gamma = typeof ev.gamma === 'number' ? ev.gamma : 0;
-      const angle = getScreenAngle();
-
-      let xDeg = gamma;
-      let yDeg = beta;
-      if (angle === 90) {
-        xDeg = beta;
-        yDeg = -gamma;
-      } else if (angle === -90 || angle === 270) {
-        xDeg = -beta;
-        yDeg = gamma;
+      if (baselineRef.current.beta === null || baselineRef.current.gamma === null) {
+        baselineRef.current = { beta, gamma };
       }
 
-      rawXRef.current = xDeg;
-      rawYRef.current = yDeg;
-      if (zeroXRef.current === null) zeroXRef.current = xDeg;
-      if (zeroYRef.current === null) zeroYRef.current = yDeg;
+      const isLandscape = window.innerWidth > window.innerHeight;
+      const deltaGamma = gamma - (baselineRef.current.gamma ?? 0);
+      const deltaBeta = beta - (baselineRef.current.beta ?? 0);
 
-      const dx = xDeg - zeroXRef.current;
-      let targetSteer = 0;
-      if (Math.abs(dx) > deadzoneDeg) {
-        const adj = (Math.abs(dx) - deadzoneDeg) * Math.sign(dx);
-        targetSteer = Math.max(-1, Math.min(1, adj / Math.max(8, maxDeg - deadzoneDeg)));
-      }
+      const steerDeg = isLandscape ? deltaBeta : deltaGamma;
+      const pitchDeg = isLandscape ? -deltaGamma : deltaBeta;
 
-      const dy = zeroYRef.current - yDeg;
-      let targetPitch = 0;
-      if (Math.abs(dy) > deadzoneDeg) {
-        const adjY = (Math.abs(dy) - deadzoneDeg) * Math.sign(dy);
-        targetPitch = Math.max(-1, Math.min(1, adjY / Math.max(8, pitchMaxDeg - deadzoneDeg)));
-      }
-
-      filteredXRef.current = filteredXRef.current * 0.55 + targetSteer * 0.45;
-      filteredYRef.current = filteredYRef.current * 0.58 + targetPitch * 0.42;
-
-      if (Date.now() - lastSwingAtRef.current > 220) {
-        swingPowerRef.current = Math.max(0, swingPowerRef.current * 0.68);
-      }
+      const steer = applyDeadzone(steerDeg, deadzoneDeg, maxDeg);
+      const pitch = applyDeadzone(pitchDeg, deadzoneDeg, pitchMaxDeg);
 
       gyroRef.current = {
+        ...gyroRef.current,
         active: true,
-        steer: Number(filteredXRef.current.toFixed(3)),
-        pitch: Number(filteredYRef.current.toFixed(3)),
-        swing: Number(swingPowerRef.current.toFixed(2)),
+        steer,
+        pitch,
+        roll: steer,
+        rawBeta: beta,
+        rawGamma: gamma,
+        updatedAt: Date.now(),
       };
     };
 
-    const onMotion = (ev: DeviceMotionEvent) => {
+    const handleMotion = (ev: DeviceMotionEvent) => {
       const acc = ev.acceleration || ev.accelerationIncludingGravity;
       if (!acc) return;
-      const ax = acc.x || 0;
-      const ay = acc.y || 0;
-      const az = acc.z || 0;
+      const ax = typeof acc.x === 'number' ? acc.x : 0;
+      const ay = typeof acc.y === 'number' ? acc.y : 0;
+      const az = typeof acc.z === 'number' ? acc.z : 0;
       const mag = Math.sqrt(ax * ax + ay * ay + az * az);
-      const net = ev.acceleration ? mag : Math.abs(mag - 9.81);
-      if (net > 4.2) {
-        const norm = Math.min(3, (net - 3.2) / 5.0);
-        const now = Date.now();
-        if (norm > swingPowerRef.current) {
-          swingPowerRef.current = norm;
-          gyroRef.current.swing = Number(norm.toFixed(2));
-        }
-        if (now - lastSwingAtRef.current > 240) {
-          lastSwingAtRef.current = now;
-          onSwingRef.current?.(norm);
-        } else {
-          lastSwingAtRef.current = now;
-        }
-      }
+      const swing = Math.max(0, Math.min(3, (mag - 9.8) / 8));
+      gyroRef.current = {
+        ...gyroRef.current,
+        swing: swing * 0.65 + gyroRef.current.swing * 0.35,
+        updatedAt: Date.now(),
+      };
     };
 
-    window.addEventListener('deviceorientation', onOrientation, true);
-    window.addEventListener('devicemotion', onMotion, true);
+    window.addEventListener('deviceorientation', handleOrientation, true);
+    window.addEventListener('devicemotion', handleMotion, true);
     return () => {
-      window.removeEventListener('deviceorientation', onOrientation, true);
-      window.removeEventListener('devicemotion', onMotion, true);
+      window.removeEventListener('deviceorientation', handleOrientation, true);
+      window.removeEventListener('devicemotion', handleMotion, true);
     };
   }, [active, deadzoneDeg, maxDeg, pitchMaxDeg]);
 
   return {
     supported,
     active,
-    denied,
+    error,
     gyroRef,
     toggle,
-    recalibrate,
+    enable,
+    disable,
+    recenter,
   };
 }

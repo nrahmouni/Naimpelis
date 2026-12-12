@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { triggerHaptic } from '../utils/haptics';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { VideoState } from '../types';
 
 export type MiniCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
@@ -12,6 +12,13 @@ interface UseMiniPlayerDragOptions {
   isMobileKeyboardOpen: boolean;
 }
 
+const CORNER_CLASSES: Record<MiniCorner, string> = {
+  'bottom-right': 'bottom-20 md:bottom-5 right-3 md:right-5',
+  'bottom-left': 'bottom-20 md:bottom-5 left-3 md:left-5',
+  'top-right': 'top-16 md:top-20 right-3 md:right-5',
+  'top-left': 'top-16 md:top-20 left-3 md:left-5',
+};
+
 export function useMiniPlayerDrag({
   isDockedMini,
   isExtracting,
@@ -19,63 +26,72 @@ export function useMiniPlayerDrag({
   videoMode,
   isMobileKeyboardOpen,
 }: UseMiniPlayerDragOptions) {
-  const [isAutoMiniByScroll, setIsAutoMiniByScroll] = useState<boolean>(false);
   const [miniCorner, setMiniCorner] = useState<MiniCorner>('bottom-right');
-  const [miniDragOffset, setMiniDragOffset] = useState<{ x: number; y: number } | null>(null);
-  const miniDragStartRef = useRef<{
+  const [miniDragOffset, setMiniDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isAutoMiniByScroll, setIsAutoMiniByScroll] = useState<boolean>(false);
+
+  const dragOriginRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
-    rectLeft: number;
-    rectTop: number;
-    rectWidth: number;
-    rectHeight: number;
   } | null>(null);
 
+  useEffect(() => {
+    if (videoMode === 'idle' || isPlayerClosedLocally || isExtracting) {
+      setIsAutoMiniByScroll(false);
+    }
+  }, [isExtracting, isPlayerClosedLocally, videoMode]);
+
+  useEffect(() => {
+    if (!isDockedMini) {
+      setMiniDragOffset({ x: 0, y: 0 });
+      dragOriginRef.current = null;
+    }
+  }, [isDockedMini]);
+
   const handleCatalogOrWorkspaceScroll = useCallback(
-    (_e: React.UIEvent<HTMLDivElement>) => {
-      if (isAutoMiniByScroll) {
-        setIsAutoMiniByScroll(false);
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (videoMode === 'idle' || isPlayerClosedLocally || isExtracting || isMobileKeyboardOpen) {
+        return;
       }
+      const scrollTop = e.currentTarget.scrollTop;
+      setIsAutoMiniByScroll((prev) => {
+        if (!prev && scrollTop > 220) return true;
+        if (prev && scrollTop < 90) return false;
+        return prev;
+      });
     },
-    [isAutoMiniByScroll]
+    [isExtracting, isMobileKeyboardOpen, isPlayerClosedLocally, videoMode]
   );
 
-  const handleMiniPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDockedMini) return;
-      const targetEl = e.target as HTMLElement | null;
-      if (targetEl?.closest('button, input, a')) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore
-      }
-      miniDragStartRef.current = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        rectLeft: rect.left,
-        rectTop: rect.top,
-        rectWidth: rect.width,
-        rectHeight: rect.height,
-      };
-    },
-    [isDockedMini]
-  );
+  const handleMiniPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDockedMini) return;
+    if ((e.target as HTMLElement | null)?.closest('button, a, input')) return;
+    dragOriginRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  }, [isDockedMini]);
 
   const handleMiniPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = miniDragStartRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    setMiniDragOffset({ x: dx, y: dy });
+    const origin = dragOriginRef.current;
+    if (!origin || origin.pointerId !== e.pointerId) return;
+    setMiniDragOffset({
+      x: e.clientX - origin.startX,
+      y: e.clientY - origin.startY,
+    });
   }, []);
 
   const handleMiniPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = miniDragStartRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
+    const origin = dragOriginRef.current;
+    if (!origin || origin.pointerId !== e.pointerId) return;
+    dragOriginRef.current = null;
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -83,64 +99,34 @@ export function useMiniPlayerDrag({
     } catch {
       // ignore
     }
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    const centerX = drag.rectLeft + dx + drag.rectWidth / 2;
-    const centerY = drag.rectTop + dy + drag.rectHeight / 2;
-    const isRight = centerX >= window.innerWidth / 2;
-    const isBottom = centerY >= window.innerHeight / 2;
-    const nextCorner: MiniCorner = isBottom
-      ? isRight
-        ? 'bottom-right'
-        : 'bottom-left'
-      : isRight
-      ? 'top-right'
-      : 'top-left';
-    if (Math.hypot(dx, dy) > 8) {
-      triggerHaptic('light');
+
+    if (typeof window !== 'undefined') {
+      const isRight = e.clientX >= window.innerWidth / 2;
+      const isBottom = e.clientY >= window.innerHeight / 2;
+      const nextCorner: MiniCorner = isBottom
+        ? isRight
+          ? 'bottom-right'
+          : 'bottom-left'
+        : isRight
+        ? 'top-right'
+        : 'top-left';
+      setMiniCorner(nextCorner);
     }
-    setMiniCorner(nextCorner);
-    setMiniDragOffset(null);
-    miniDragStartRef.current = null;
+    setMiniDragOffset({ x: 0, y: 0 });
   }, []);
 
-  const miniCornerPositionClasses = useMemo(() => {
-    switch (miniCorner) {
-      case 'top-left':
-        return 'top-[68px] left-3 sm:top-20 sm:left-5';
-      case 'top-right':
-        return 'top-[68px] right-3 sm:top-20 sm:right-5';
-      case 'bottom-left':
-        return isMobileKeyboardOpen
-          ? 'bottom-16 left-3'
-          : 'bottom-[86px] left-3 sm:bottom-6 sm:left-5';
-      case 'bottom-right':
-      default:
-        return isMobileKeyboardOpen
-          ? 'bottom-16 right-3'
-          : 'bottom-[86px] right-3 sm:bottom-6 sm:right-5';
-    }
-  }, [miniCorner, isMobileKeyboardOpen]);
+  const miniCornerPositionClasses = useMemo(() => CORNER_CLASSES[miniCorner], [miniCorner]);
 
-  return useMemo(
-    () => ({
-      isAutoMiniByScroll,
-      setIsAutoMiniByScroll,
-      miniDragOffset,
-      miniCornerPositionClasses,
-      handleCatalogOrWorkspaceScroll,
-      handleMiniPointerDown,
-      handleMiniPointerMove,
-      handleMiniPointerUp,
-    }),
-    [
-      isAutoMiniByScroll,
-      miniDragOffset,
-      miniCornerPositionClasses,
-      handleCatalogOrWorkspaceScroll,
-      handleMiniPointerDown,
-      handleMiniPointerMove,
-      handleMiniPointerUp,
-    ]
-  );
+  return {
+    miniCorner,
+    setMiniCorner,
+    miniCornerPositionClasses,
+    miniDragOffset,
+    isAutoMiniByScroll,
+    setIsAutoMiniByScroll,
+    handleCatalogOrWorkspaceScroll,
+    handleMiniPointerDown,
+    handleMiniPointerMove,
+    handleMiniPointerUp,
+  };
 }

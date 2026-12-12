@@ -274,23 +274,27 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           <button
             type="button"
             onClick={() => handlePlayChannelWithSync(dial54)}
-            className="w-full group flex items-center gap-4 rounded-2xl border border-white/[0.11] bg-gradient-to-r from-[#0e0c18] via-[#0b0b10] to-[#0b0e16] p-4 sm:p-5 text-left hover:border-[#A78BFA]/70 transition-all cursor-pointer active:scale-[0.995]"
+            className="w-full group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#09090D] hover:bg-[#101016] hover:border-white/20 px-4 py-3 text-left transition-colors cursor-pointer active:scale-[0.995]"
           >
             <ChannelLogoBadge channel={dial54} size="md" />
             <span className="flex-1 min-w-0">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-widest text-[#A78BFA] uppercase">
-                <Radio aria-hidden="true" className="w-3 h-3" />
-                <span>DIAL 54 · {pickLang(lang, { es: 'ACCESO DIRECTO', ca: 'ACCÉS DIRECTE', en: 'QUICK TUNE' })}</span>
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 truncate">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  Dial 54 · {pickLang(lang, { es: 'Acceso directo', ca: 'Accés directe', en: 'Quick tune' })}
+                  {dial54.quality ? ` · ${dial54.quality}` : ''}
+                </span>
               </span>
-              <span className="block text-base sm:text-xl font-display font-bold text-white truncate">
+              <span className="block text-sm sm:text-base font-display font-bold text-white truncate mt-0.5">
                 {dial54.name}
               </span>
-              {dial54.quality && (
-                <span className="block text-xs text-zinc-400 truncate">{dial54.quality}</span>
-              )}
             </span>
-            <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white text-black group-hover:bg-[#9146FF] group-hover:text-white flex items-center justify-center shrink-0 transition-colors shadow-lg">
-              <Play aria-hidden="true" className="w-5 h-5 fill-current ml-0.5" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white text-zinc-950 group-hover:bg-zinc-200 text-xs font-bold shrink-0 transition-colors">
+              <Play aria-hidden="true" className="w-3.5 h-3.5 fill-current" />
+              <span>{pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}</span>
+            </span>
+            <span className="sm:hidden w-9 h-9 rounded-full bg-white text-zinc-950 flex items-center justify-center shrink-0">
+              <Play aria-hidden="true" className="w-4 h-4 fill-current ml-0.5" />
             </span>
           </button>
         )}
@@ -300,9 +304,11 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           <h2 className="sr-only">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
           <div className="rtv-world-destinations grid grid-cols-5 gap-3">
             {worldTiles.map(({ id, icon: Icon, label, tone }) => (
-              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 lg:p-5 text-left flex flex-col items-start justify-between gap-3.5 text-white">
-                <Icon aria-hidden="true" className="w-7 h-7" />
-                <span className="flex items-center justify-between gap-2 w-full text-sm lg:text-base font-display font-bold leading-tight">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-white/60" /></span>
+              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 lg:p-5 text-left flex flex-col items-start justify-between gap-3 text-white cursor-pointer">
+                <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-zinc-100">
+                  <Icon aria-hidden="true" className="w-5 h-5" />
+                </span>
+                <span className="flex items-center justify-between gap-2 w-full text-sm lg:text-[15px] font-display font-semibold tracking-tight leading-tight">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-zinc-500" /></span>
               </button>
             ))}
           </div>
@@ -459,9 +465,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         {/* 3. EN DIRECTO: TV & FÚTBOL */}
         {(recommendedTdtChannels.length > 0 || featuredFootballMatches.length > 0) && (
           <section className="min-w-0 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-3">
-                <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                <h2 className="font-display font-bold text-lg sm:text-2xl text-white tracking-tight whitespace-nowrap">
                   {pickLang(lang, {
                     es: 'En Directo',
                     ca: 'En Directe',
@@ -472,7 +478,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 <div
                   role="tablist"
                   aria-label={pickLang(lang, { es: 'Tipo de directo', ca: 'Tipus de directe', en: 'Live type' })}
-                  className="inline-flex items-center bg-[#0D0D12] border border-white/[0.08] rounded-lg p-0.5"
+                  className="inline-flex items-center bg-[#0B0B10] border border-white/[0.08] rounded-lg p-0.5 shrink-0"
                 >
                   <button
                     type="button"
@@ -482,9 +488,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       setLiveSectionTab('tv');
                     }}
-                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-7 sm:min-h-8 px-2.5 sm:px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       liveSectionTab === 'tv'
-                        ? 'bg-[#9146FF] text-white'
+                        ? 'bg-white text-zinc-950'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -499,9 +505,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       setLiveSectionTab('futbol');
                     }}
-                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-7 sm:min-h-8 px-2.5 sm:px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       liveSectionTab === 'futbol'
-                        ? 'bg-[#9146FF] text-white'
+                        ? 'bg-white text-zinc-950'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -515,10 +521,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 type="button"
                 onClick={(e) => handleWorldNavigate(liveSectionTab === 'tv' ? 'tv' : 'futbol', e)}
                 onPointerEnter={() => onPreloadWorld?.(liveSectionTab === 'tv' ? 'tv' : 'futbol')}
-                className="min-h-10 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="min-h-9 px-1.5 sm:px-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 <span>{pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'See all' })}</span>
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
 

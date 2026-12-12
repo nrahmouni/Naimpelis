@@ -320,9 +320,9 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
 
         <form
           onSubmit={handleDirectDialSubmit}
-          className="flex items-center gap-1 rounded-xl bg-[#0D0D12] border border-white/[0.1] focus-within:border-[#9146FF]/70 px-2.5 min-h-10 shrink-0"
+          className="flex items-center gap-1 rounded-xl bg-[#09090D] border border-white/[0.09] focus-within:border-white/35 px-2.5 min-h-10 shrink-0 transition-colors"
         >
-          <Hash aria-hidden="true" className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+          <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           <label htmlFor="rtv-direct-dial-input" className="sr-only">
             {pickLang(lang, { es: 'Ir al dial', ca: 'Anar al dial', en: 'Direct dial number' })}
           </label>
@@ -340,7 +340,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           <button
             type="submit"
             disabled={!dialInput}
-            className="px-2 py-1 rounded-lg bg-[#9146FF] disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold text-white cursor-pointer disabled:cursor-default transition-colors"
+            className="px-2 py-1 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold cursor-pointer disabled:cursor-default transition-colors"
           >
             {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
           </button>
@@ -352,21 +352,17 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             triggerHaptic('light');
             onTvFiltersOpenChange(true);
           }}
-          className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all ${
+          className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
             tvFilterCount > 0 && mainScopeTab === 'all'
-              ? 'bg-[#9146FF] border-[#9146FF] text-white shadow-[0_2px_12px_rgba(145,70,255,0.35)]'
-              : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+              ? 'bg-white/[0.11] border-white/25 text-white hover:bg-white/[0.16]'
+              : 'bg-[#09090D] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
           }`}
         >
-          <SlidersHorizontal
-            className={`w-3.5 h-3.5 ${
-              tvFilterCount > 0 && mainScopeTab === 'all' ? 'text-white' : 'text-[#A78BFA]'
-            }`}
-          />
+          <SlidersHorizontal className="w-3.5 h-3.5 text-current" />
           <span>{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
           {tvFilterCount > 0 && (
-            <span className="font-mono text-[11px] opacity-90 tabular-nums">
-              · {tvFilterCount}
+            <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-white text-zinc-950 font-mono text-[10px] font-bold leading-none tabular-nums">
+              {tvFilterCount}
             </span>
           )}
         </button>

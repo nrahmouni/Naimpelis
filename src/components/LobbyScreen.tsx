@@ -412,20 +412,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </motion.header>
 
         {/* Centered / Split-Screen Architectural Stage */}
-        <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-4 sm:px-6 flex flex-col justify-center">
-          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-4 sm:px-6 flex flex-col justify-center py-6">
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
             {/* Left / Center Editorial Typography & Access Surface */}
-            <div className="lg:col-span-6 w-full max-w-[430px] mx-auto lg:mx-0 flex flex-col gap-5">
+            <div className="lg:col-span-6 w-full max-w-[440px] mx-auto lg:mx-0 flex flex-col gap-6">
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.32, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
-                className="text-center lg:text-left space-y-2.5"
+                className="text-center lg:text-left space-y-3"
               >
-                <p className="rtv-kicker text-zinc-400">
-                  RIFFAN TV · STREAMING ARCHITECTURE
-                </p>
-                <h1 className="font-display font-bold text-[2.4rem] sm:text-[3.1rem] lg:text-[3.6rem] leading-[0.98] tracking-[-0.04em] text-balance text-[var(--text-primary)]">
+                <h1 className="font-display font-bold text-[2.5rem] sm:text-[3.25rem] lg:text-[3.75rem] leading-[0.98] tracking-[-0.035em] text-balance text-white">
                   {pickLang(lang, {
                     es: 'Cine y TV juntos.',
                     ca: 'Cinema i TV junts.',
@@ -434,7 +431,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     rif: 'Ssinima d talfaza aked.',
                   })}
                 </h1>
-                <p className="hidden sm:block text-sm text-zinc-400 max-w-md leading-relaxed">
+                <p className="hidden sm:block text-[15px] text-zinc-400 max-w-md leading-relaxed">
                   {pickLang(lang, {
                     es: 'Estrenos 4K, televisión en directo, fútbol multipantalla y salas sincronizadas sin latencia.',
                     ca: 'Estrenes 4K, televisió en directe, futbol multipantalla i sales sincronitzades.',
@@ -443,14 +440,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </p>
               </motion.div>
 
-              {/* Vision Pro Dark Liquid-Glass Access Surface */}
+              {/* Architectural Obsidian Access Panel */}
               <motion.section
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.34, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-                className="relative overflow-hidden rounded-[22px] bg-[#06060b] border border-white/[0.11] shadow-[0_32px_90px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.04)] p-4 sm:p-5 space-y-3.5"
+                className="relative overflow-hidden rounded-2xl bg-[#09090D]/95 border border-white/[0.09] shadow-[0_24px_70px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.08)] p-5 sm:p-6 space-y-4"
               >
-                {/* Sliding Mode Tabs */}
+                {/* Clean Monochrome Mode Switcher */}
                 <div
                   role="tablist"
                   aria-label={pickLang(lang, {
@@ -460,7 +457,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     zh: '进入模式',
                     rif: 'Abriḍ n udef',
                   })}
-                  className="grid grid-cols-2 p-1 rounded-xl bg-black/55 border border-white/[0.07] gap-1"
+                  className="grid grid-cols-2 p-1 rounded-xl bg-black/70 border border-white/[0.07] gap-1"
                 >
                   <button
                     type="button"
@@ -471,15 +468,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       triggerHaptic('light');
                       setAccessTab('enter');
                     }}
-                    className={`relative min-h-[40px] px-3 rounded-lg text-xs font-display font-bold transition-colors cursor-pointer active:scale-95 ${TV_FOCUS_CLASS} ${
-                      accessTab === 'enter' ? 'text-white' : 'text-zinc-400 hover:text-white'
+                    className={`relative min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] ${TV_FOCUS_CLASS} ${
+                      accessTab === 'enter' ? 'text-zinc-950' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     {accessTab === 'enter' && (
                       <motion.span
                         layoutId="lobby-mode-pill"
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-lg rtv-cta-primary"
+                        className="absolute inset-0 rounded-lg bg-white shadow-sm"
                         aria-hidden="true"
                       />
                     )}
@@ -503,15 +500,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       triggerHaptic('light');
                       setAccessTab('join');
                     }}
-                    className={`relative min-h-[40px] px-3 rounded-lg text-xs font-display font-bold transition-colors cursor-pointer active:scale-95 ${TV_FOCUS_CLASS} ${
-                      accessTab === 'join' ? 'text-white' : 'text-zinc-400 hover:text-white'
+                    className={`relative min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] ${TV_FOCUS_CLASS} ${
+                      accessTab === 'join' ? 'text-zinc-950' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     {accessTab === 'join' && (
                       <motion.span
                         layoutId="lobby-mode-pill"
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-lg rtv-cta-primary"
+                        className="absolute inset-0 rounded-lg bg-white shadow-sm"
                         aria-hidden="true"
                       />
                     )}
@@ -528,10 +525,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </div>
 
                 {/* Unified Profile Input Bar */}
-                <div className="flex items-center gap-2.5 p-1.5 rounded-xl bg-black/70 border border-white/[0.09] focus-within:border-white/40 transition-all">
+                <div className="flex items-center gap-2.5 p-1.5 rounded-xl bg-black/80 border border-white/[0.09] focus-within:border-white/35 transition-colors">
                   <div
                     aria-hidden="true"
-                    className={`w-10 h-10 rounded-lg bg-gradient-to-br ${dynamicAvatarGradient} border border-white/20 flex items-center justify-center font-display font-bold text-xs text-white shrink-0 tracking-tight transition-all duration-200`}
+                    className={`w-10 h-10 rounded-lg bg-gradient-to-br ${dynamicAvatarGradient} border border-white/15 flex items-center justify-center font-display font-bold text-xs text-white shrink-0 tracking-tight transition-all duration-200`}
                   >
                     {dynamicInitials}
                   </div>
@@ -577,7 +574,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       zh: '随机昵称',
                       rif: 'Isem amaynut',
                     })}
-                    className={`w-10 h-10 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all shrink-0 ${TV_FOCUS_CLASS}`}
+                    className={`w-9 h-9 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer active:scale-95 transition-all shrink-0 ${TV_FOCUS_CLASS}`}
                   >
                     <motion.span
                       animate={{ rotate: shuffleSpins * 360 }}
@@ -595,7 +592,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="button"
                       data-tv-focusable="true"
                       onClick={handleEnterSoloApp}
-                      className={`rtv-cta-primary w-full min-h-[48px] px-4 rounded-xl text-sm font-display font-bold flex items-center justify-center cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap ${TV_FOCUS_CLASS}`}
+                      className={`w-full min-h-[46px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-display font-bold flex items-center justify-center cursor-pointer active:scale-[0.985] transition-all whitespace-nowrap shadow-sm ${TV_FOCUS_CLASS}`}
                     >
                       {pickLang(lang, {
                         es: 'Entrar',
@@ -610,12 +607,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="button"
                       data-tv-focusable="true"
                       onClick={handleCreateRoom}
-                      className={`w-full min-h-[44px] px-4 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.1] text-sm font-display font-semibold text-zinc-100 flex items-center justify-center cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap ${TV_FOCUS_CLASS}`}
+                      className={`w-full min-h-[42px] px-4 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] text-sm font-medium text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-[0.985] transition-all whitespace-nowrap ${TV_FOCUS_CLASS}`}
                     >
                       {pickLang(lang, {
-                        es: 'Crear sala',
-                        ca: 'Crear sala',
-                        en: 'Create room',
+                        es: 'Crear sala con amigos',
+                        ca: 'Crear sala amb amics',
+                        en: 'Create watch room',
                         zh: '创建房间',
                         rif: 'Egg taxxamt',
                       })}
@@ -643,13 +640,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         zh: '房间码',
                         rif: 'Lkod n texxamt',
                       })}
-                      className="w-full min-h-[46px] px-4 rounded-xl bg-black/70 border border-white/[0.1] focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/20 text-sm font-mono uppercase tracking-wider text-white placeholder:text-zinc-500 placeholder:normal-case placeholder:tracking-normal outline-none transition-all"
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-black/80 border border-white/[0.1] focus:border-white/40 text-sm font-mono uppercase tracking-wider text-white placeholder:text-zinc-500 placeholder:normal-case placeholder:tracking-normal outline-none transition-colors"
                     />
                     <button
                       type="submit"
                       data-tv-focusable="true"
                       disabled={!roomCode.trim()}
-                      className={`rtv-cta-primary w-full min-h-[48px] px-4 rounded-xl disabled:opacity-40 text-sm font-display font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${TV_FOCUS_CLASS}`}
+                      className={`w-full min-h-[46px] px-4 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 text-zinc-950 text-sm font-display font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all ${TV_FOCUS_CLASS}`}
                     >
                       <Check className="w-4 h-4" />
                       <span>
@@ -666,7 +663,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 )}
 
                 {/* Clean Hairline Separator before Google Account */}
-                <div className="pt-2.5 border-t border-white/[0.08]">
+                <div className="pt-3 border-t border-white/[0.07]">
                   {!authUser || authUser.isAnonymous ? (
                     <button
                       type="button"
@@ -676,7 +673,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         triggerHaptic('medium');
                         void onSignIn();
                       }}
-                      className={`w-full min-h-[44px] px-4 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.09] text-xs font-semibold text-zinc-200 hover:text-white flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap ${TV_FOCUS_CLASS}`}
+                      className={`w-full min-h-[42px] px-4 rounded-xl bg-transparent hover:bg-white/[0.06] border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.985] transition-all whitespace-nowrap ${TV_FOCUS_CLASS}`}
                     >
                       <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                         <path
@@ -714,7 +711,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         triggerHaptic('light');
                         onOpenLinkDevice?.();
                       }}
-                      className={`w-full min-h-[44px] px-4 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/35 text-xs font-semibold text-emerald-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${TV_FOCUS_CLASS}`}
+                      className={`w-full min-h-[42px] px-4 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/35 text-xs font-semibold text-emerald-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.985] transition-all ${TV_FOCUS_CLASS}`}
                     >
                       <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span>{authUser.displayName || 'Google'}</span>
@@ -730,18 +727,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </motion.section>
             </div>
 
-            {/* Right Spatial Vision Pro Glass Architectural Index (Desktop only) */}
+            {/* Right Architectural Feature Grid (Desktop only) */}
             <motion.aside
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.38, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
               aria-hidden="true"
-              className="hidden lg:grid lg:col-span-6 grid-cols-2 gap-3"
+              className="hidden lg:grid lg:col-span-6 grid-cols-2 gap-3.5"
             >
               {[
                 {
                   index: '01',
-                  tag: '4K UHD',
+                  spec: pickLang(lang, { es: 'Ultra HD · HDR', ca: 'Ultra HD · HDR', en: 'Ultra HD · HDR' }),
                   title: pickLang(lang, { es: 'Cine y Series', ca: 'Cinema i Sèries', en: 'Cinema & Series' }),
                   desc: pickLang(lang, {
                     es: 'Catálogo global en Castellano, VOSE y Català.',
@@ -751,46 +748,46 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 },
                 {
                   index: '02',
-                  tag: 'LIVE TDT',
+                  spec: pickLang(lang, { es: 'Guía EPG', ca: 'Guia EPG', en: 'Live EPG' }),
                   title: pickLang(lang, { es: 'TV en Directo', ca: 'TV en Directe', en: 'Live TV' }),
                   desc: pickLang(lang, {
-                    es: 'Emisión continua, guía EPG y dial instantáneo.',
-                    ca: 'Emissió contínua, guia EPG i dial instantani.',
-                    en: 'Continuous broadcast, live EPG & instant dial.',
+                    es: 'Emisión continua, programación y dial directo.',
+                    ca: 'Emissió contínua, programació i dial directe.',
+                    en: 'Continuous broadcast, live guide & instant dial.',
                   }),
                 },
                 {
                   index: '03',
-                  tag: 'MULTI 4×',
+                  spec: pickLang(lang, { es: 'Hasta 4 pantallas', ca: 'Fins a 4 pantalles', en: 'Up to 4 screens' }),
                   title: pickLang(lang, { es: 'Fútbol & Champions', ca: 'Futbol & Champions', en: 'Football & UCL' }),
                   desc: pickLang(lang, {
-                    es: 'Hasta 4 partidos simultáneos con audio conmutable.',
-                    ca: 'Fins a 4 partits simultanis amb àudio commutable.',
-                    en: 'Up to 4 simultaneous matches with audio switching.',
+                    es: 'Partidos simultáneos con cambio instantáneo de audio.',
+                    ca: 'Partits simultanis amb canvi instantani d’àudio.',
+                    en: 'Simultaneous matches with instant audio switching.',
                   }),
                 },
                 {
                   index: '04',
-                  tag: 'SYNC + HI-FI',
+                  spec: pickLang(lang, { es: 'Voz y Audio Hi-Fi', ca: 'Veu i Àudio Hi-Fi', en: 'Voice & Hi-Fi' }),
                   title: pickLang(lang, { es: 'Salas & Música', ca: 'Sales & Música', en: 'Rooms & Music' }),
                   desc: pickLang(lang, {
-                    es: 'Voz en sala, minijuegos y audio lossless 24/7.',
-                    ca: 'Veu a la sala, minijocs i àudio lossless 24/7.',
-                    en: 'Room voice chat, tabletop games & 24/7 lossless audio.',
+                    es: 'Salas sincronizadas, minijuegos y música sin cortes.',
+                    ca: 'Sales sincronitzades, minijocs i música sense talls.',
+                    en: 'Synced watch rooms, tabletop games & nonstop audio.',
                   }),
                 },
               ].map((cell) => (
                 <MagneticTiltCard
                   key={cell.index}
-                  maxTiltDeg={4.5}
-                  sheenTone="rgba(167, 139, 250, 0.14)"
-                  className="rounded-xl bg-[#0b0c11] border border-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] p-6 flex flex-col justify-between min-h-[168px]"
+                  maxTiltDeg={3.5}
+                  sheenTone="rgba(255, 255, 255, 0.08)"
+                  className="rounded-2xl bg-[#09090D] border border-white/[0.08] shadow-[0_18px_44px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.06)] p-6 flex flex-col justify-between min-h-[176px]"
                 >
-                  <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
-                    <span>{cell.index}</span>
-                    <span className="text-zinc-300">{cell.tag}</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-mono text-zinc-600 tabular-nums">{cell.index}</span>
+                    <span className="text-[11px] font-medium text-zinc-400">{cell.spec}</span>
                   </div>
-                  <div className="space-y-1.5 pt-6">
+                  <div className="space-y-1.5 pt-8">
                     <h2 className="font-display font-bold text-lg text-white tracking-tight">
                       {cell.title}
                     </h2>
