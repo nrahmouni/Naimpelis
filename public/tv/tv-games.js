@@ -42,7 +42,7 @@ TV_GAME_LOADING_SCRIPTS[src].push(done);
 return;
 }
 TV_GAME_LOADING_SCRIPTS[src] = [done];
-var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261212-tv-console-2'));
+var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261213-tv-console-3'));
 var s = document.createElement('script');
 s.async = true;
 s.src = (window.location.protocol === 'file:' && src.charAt(0) === '/' ? '.' + src : src) + ver;
@@ -605,7 +605,7 @@ loadTvGameScriptOnce('/tv/tv-game-sprites.js', function () {});
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
 function launchLoadedTvGame(gameId, scr) {
 if (window.RiffanOriginals && window.RiffanOriginals.catalog.some(function(g){return g.id===gameId;})) {
-var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css';document.head.appendChild(css);}
+var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css?v=20261213-ux3';document.head.appendChild(css);}
 window.riffanOriginalHandle=window.RiffanOriginals.mount(scr,gameId,closeTvGame,true);
 tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);};tvGameKeyUpHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,false);};return;}
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
