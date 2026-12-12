@@ -3,6 +3,7 @@ import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
 import { getCuratedRbtvOverviewData } from './rbtv/rbtvLiveCurator.ts';
+import { getAuthorizedSportsSignals } from './rbtv/authorizedSportsFeed.ts';
 import { parseRbtvInventory, type RbtvHostEntry } from './rbtv/rbtvParser.ts';
 
 export interface RbtvProbeResult {
@@ -415,14 +416,17 @@ export async function getRbtvLiveOverview() {
   const coreHosts = inv.hosts.filter((h) => h.isCoreAppDomain);
 
   // Probe the core RBTV+ domains safely in parallel (cached 2 min)
-  const coreStatuses = await Promise.all(
-    coreHosts.map((h) => probeRbtvUrl({ host: h.host }))
-  );
+  const [coreStatuses, authorizedSignals] = await Promise.all([
+    Promise.all(coreHosts.map((h) => probeRbtvUrl({ host: h.host }))),
+    getAuthorizedSportsSignals(),
+  ]);
 
-  const curated = getCuratedRbtvOverviewData();
+  const curated = getCuratedRbtvOverviewData(authorizedSignals);
 
   return {
     coreStatuses,
+    authorizedSignalCount: authorizedSignals.length,
+    authorizedFeedConfigured: Boolean(process.env.RBTV_AUTHORIZED_FEED_URL?.trim() && process.env.RBTV_AUTHORIZED_STREAM_HOSTS?.trim()),
     liveMatches: curated.liveMatches,
     sports247Channels: curated.sports247Channels,
     curatedChannels: curated.curatedChannels,

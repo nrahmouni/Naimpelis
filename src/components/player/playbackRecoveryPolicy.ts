@@ -1,0 +1,36 @@
+import type { StreamTrack } from '../../types';
+
+export type FeedHealth = 'available' | 'degraded' | 'unavailable' | 'unchecked';
+export function getFeedHealth(track?: StreamTrack, now = Date.now()): FeedHealth {
+  const health = track?.health;
+  if (!health) return 'unchecked';
+  const checkedAt = health.checkedAt ?? health.lastCheckedAt;
+  // Old checks are not evidence of present availability.
+  if (!Number.isFinite(checkedAt) || now - checkedAt! > 5 * 60_000 || checkedAt! > now + 60_000) return 'unchecked';
+  if (health.status === 'up' || health.status === 'healthy') return 'available';
+  if (health.status === 'degraded') return 'degraded';
+  if (health.status === 'down') return 'unavailable';
+  return 'unchecked';
+}
+
+export function chooseRecoveryTrack(tracks: readonly StreamTrack[], currentIndex: number, now = Date.now()): number | null {
+  const current = tracks[currentIndex];
+  const priority: Record<FeedHealth, number> = { available: 0, degraded: 1, unchecked: 2, unavailable: 3 };
+  const native = (track: StreamTrack) => ['direct_hls', 'direct_mp4', 'tdt_hls'].includes(track.resolverType);
+  const candidates = tracks.map((track, index) => ({ track, index, health: getFeedHealth(track, now) }))
+    .filter(({track,index,health}) => index !== currentIndex && track.sourceUrl && track.sourceUrl !== current?.sourceUrl &&
+      health !== 'unavailable' && track.health?.failureReason !== 'promo_trap_1001');
+  candidates.sort((a,b) => priority[a.health]-priority[b.health] ||
+    Number(b.track.lang === current?.lang)-Number(a.track.lang === current?.lang) ||
+    Number(native(b.track))-Number(native(a.track)) || a.index-b.index);
+  return candidates[0]?.index ?? null;
+}
+
+export function findSmallBufferGap(ranges: TimeRanges, currentTime: number, maxGap = 3.5): number | null {
+  if (!Number.isFinite(currentTime)) return null;
+  for (let i=0;i<ranges.length;i++) {
+    const start=ranges.start(i), end=ranges.end(i);
+    if (start>currentTime && start-currentTime<=maxGap && end-start>=0.35) return start+0.06;
+  }
+  return null;
+}

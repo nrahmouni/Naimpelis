@@ -11,6 +11,8 @@ import {
   RiffanWarningIcon,
 } from '../ui/RiffanIcons';
 import { pickLang } from '../../utils/i18n';
+import { chooseRecoveryTrack } from './playbackRecoveryPolicy';
+import { PlaybackDiagnostics } from './PlaybackDiagnostics';
 import { triggerHaptic } from '../../utils/haptics';
 import { useAppStore } from '../../store/useAppStore';
 import { findActiveSubtitleText, ParsedSubtitleCue } from '../../utils/subtitles';
@@ -35,6 +37,7 @@ export interface PlayerStageOverlaysProps {
   isBuffering: boolean;
   streamRefreshPhase?: StreamRefreshPhase;
   streamError: string | null;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
   extractionLabel?: string;
   extractingTitleCopy: string;
   extractingSubCopy: string;
@@ -87,6 +90,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   isBuffering,
   streamRefreshPhase = 'idle',
   streamError,
+  videoRef,
   extractionLabel,
   extractingTitleCopy,
   extractingSubCopy,
@@ -129,6 +133,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 }) => {
   const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
   const canSeekStream = !videoState.isLive || liveDvrEnabled;
+  const recoveryTrackIndex = streamError ? chooseRecoveryTrack(videoState.tracks, videoState.activeTrackIndex) : null;
   return (
     <>
       {!isMinimized && !isCompressed && (
@@ -651,26 +656,27 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 })}
               </span>
             </button>
-            {videoState.tracks.length > 1 && (
+            {recoveryTrackIndex !== null && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectTrack(
-                    (videoState.activeTrackIndex + 1) % videoState.tracks.length,
+                    recoveryTrackIndex,
                     currentTime
                   );
                 }}
                 className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
               >
                 {pickLang(lang, {
-                  es: 'Probar siguiente canal',
-                  ca: 'Provar el següent canal',
-                  en: 'Try next channel',
+                  es: 'Probar otra señal',
+                  ca: 'Provar un altre senyal',
+                  en: 'Try another stream',
                 })}
               </button>
             )}
           </div>
+          {videoRef && (videoState.mode === 'hls' || videoState.mode === 'direct') && <PlaybackDiagnostics lang={lang} videoRef={videoRef} track={videoState.tracks[videoState.activeTrackIndex]}/>}
         </div>
       )}
     </>

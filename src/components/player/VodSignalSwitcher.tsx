@@ -17,6 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
+import { useFocusTrap } from '../../utils/useFocusTrap';
+import { SourceHealthLabel } from './SourceHealthLabel';
+import { getFeedHealth } from './playbackRecoveryPolicy';
 import type { AppLanguage, StreamTrack, SubtitleTrackItem } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -114,6 +117,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   const [langFilter, setLangFilter] = useState<string>('ALL');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(drawerOpen, () => setDrawerOpen(false), drawerRef);
 
   useBackInterceptor(drawerOpen, 'player-vod-servers', () => setDrawerOpen(false), { priority: 28 });
 
@@ -168,6 +172,9 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
       .sort((a, b) => {
         if (a.idx === activeTrackIndex) return -1;
         if (b.idx === activeTrackIndex) return 1;
+        const rank = { available: 0, degraded: 1, unchecked: 2, unavailable: 3 };
+        const healthDiff = rank[getFeedHealth(a.tr)] - rank[getFeedHealth(b.tr)];
+        if (healthDiff) return healthDiff;
         const langDiff = langPriority(b.langCode) - langPriority(a.langCode);
         if (langDiff !== 0) return langDiff;
         const formatBonusA = a.format.isRemuxContainer ? 0 : 1;
@@ -297,6 +304,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
             <div
               ref={drawerRef}
               role="dialog"
+              data-tv-modal="true"
               aria-modal="true"
               aria-label={pickLang(lang, {
                 es: 'Servidores y fuentes de vídeo',
@@ -320,6 +328,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
+                  data-tv-close="true"
                   aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
                   className="min-w-8 min-h-8 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 >
@@ -464,6 +473,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>#{idx + 1}</span>
+                              <span aria-hidden="true">·</span><SourceHealthLabel track={tr} lang={lang}/>
                             </div>
                           </div>
                         </div>

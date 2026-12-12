@@ -31,6 +31,7 @@ import {
   type SoccerLeagueFeedDef,
 } from './sportsHelpers/sportsChannels247.ts';
 import { fetchLiveSportsAgendaFeeds } from './sportsHelpers/sportsAgendaScraper.ts';
+import { attachAuthorizedSportsSignals, getAuthorizedSportsSignals } from '../services/rbtv/authorizedSportsFeed.ts';
 import {
   normalizeTeamToken,
   resolveTeamBadgeUrl,
@@ -256,6 +257,7 @@ export async function getFootballBoardMatches(opts?: {
   const isToday = dateKey === localToday;
   const cacheTtlMs = isToday ? 18 * 1000 : 2 * 60 * 1000;
   const preferredLang = resolvePreferredSportsTrackLang(opts?.lang);
+  const authorizedSignals = isToday ? await getAuthorizedSportsSignals() : [];
 
   const calendarScope = resolveCalendarScopeMode({
     calendar: typeof opts?.calendar === 'string' ? opts.calendar : '',
@@ -281,7 +283,7 @@ export async function getFootballBoardMatches(opts?: {
       );
       const prioritized = calendarItems.map((m) => ({
         ...m,
-        channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
+        channels: orderBoardChannels(attachAuthorizedSportsSignals(m, authorizedSignals), m.leagueSlug, preferredLang),
       }));
       return {
         dateKey,
@@ -318,7 +320,7 @@ export async function getFootballBoardMatches(opts?: {
         regionFlagUrl: fixedFlagUrl,
         kickoffTime: localizedTime,
         kickoffDateLabel: localizedDateLabel,
-        channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
+        channels: orderBoardChannels(attachAuthorizedSportsSignals(m, authorizedSignals), m.leagueSlug, preferredLang),
       };
     });
 
@@ -1156,6 +1158,8 @@ export function registerSportsRoutes(app: Express): void {
   });
 
   app.get('/api/catalog/sports', async (_req, res) => {
+    const authorizedSignals = await getAuthorizedSportsSignals();
+    const withAuthorizedSignals = (events: any[]) => events.map(ev => ({ ...ev, channels: attachAuthorizedSportsSignals(ev, authorizedSignals) }));
     const isEligibleAgendaEvent = (ev: any): boolean => {
       if (!ev) return false;
       if (ev.is247Channel) return true;
@@ -1215,7 +1219,7 @@ export function registerSportsRoutes(app: Express): void {
     if (cachedSportsSchedule && Date.now() - cachedSportsSchedule.ts < 90 * 1000) {
       return res.json({
         success: true,
-        events: channelHealthMonitor.prioritizeChannels(prioritizeAgendaEvents(cachedSportsSchedule.matches)),
+        events: channelHealthMonitor.prioritizeChannels(withAuthorizedSignals(prioritizeAgendaEvents(cachedSportsSchedule.matches))),
       });
     }
     if (getAllWarmProviderCatalogs().filter((c) => c.liveStreams.length > 0).length < 4) {
@@ -1266,7 +1270,7 @@ export function registerSportsRoutes(app: Express): void {
     const cleanedRoja = prioritizeAgendaEvents(rojaMatches).slice(0, 40);
     const combined = [...permanentChannels, ...hkTwSportsEvents, ...cleanedRoja];
     cachedSportsSchedule = { matches: combined, ts: Date.now() };
-    res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(combined) });
+    res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(withAuthorizedSignals(combined)) });
   });
 
   let inFlightScoresRefresh: Promise<unknown[]> | null = null;

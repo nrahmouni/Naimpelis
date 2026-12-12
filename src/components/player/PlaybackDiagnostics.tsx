@@ -1,0 +1,62 @@
+import React, { useEffect, useState } from 'react';
+import { Activity, ChevronDown } from 'lucide-react';
+import type { AppLanguage, StreamTrack } from '../../types';
+import { pickLang } from '../../utils/i18n';
+import { SourceHealthLabel } from './SourceHealthLabel';
+
+interface Snapshot {
+  online: boolean;
+  resolution: string | null;
+  bufferedSeconds: number | null;
+  errorCode: number | null;
+}
+
+function readSnapshot(video: HTMLVideoElement | null): Snapshot {
+  let bufferedSeconds: number | null = null;
+  if (video) {
+    bufferedSeconds = 0;
+    for (let i=0;i<video.buffered.length;i++) {
+      if (video.buffered.start(i)<=video.currentTime&&video.buffered.end(i)>=video.currentTime) {
+        bufferedSeconds=Math.max(0,video.buffered.end(i)-video.currentTime);
+        break;
+      }
+    }
+  }
+  return {
+    online: typeof navigator === 'undefined' || navigator.onLine !== false,
+    resolution: video?.videoWidth && video.videoHeight ? video.videoWidth+' × '+video.videoHeight : null,
+    bufferedSeconds,
+    errorCode: video?.error?.code ?? null
+  };
+}
+interface Props {
+  lang: AppLanguage;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  track?: StreamTrack;
+}
+export function PlaybackDiagnostics({lang,videoRef,track}:Props) {
+  const [open,setOpen]=useState(false);
+  const [snapshot,setSnapshot]=useState<Snapshot>(()=>readSnapshot(videoRef.current));
+  useEffect(()=>{
+    if(!open)return;
+    const update=()=>setSnapshot(readSnapshot(videoRef.current));
+    update();
+    const timer=window.setInterval(update,2000);
+    window.addEventListener('online',update);
+    window.addEventListener('offline',update);
+    return()=>{window.clearInterval(timer);window.removeEventListener('online',update);window.removeEventListener('offline',update);};
+  },[open,videoRef]);
+  const unknown=pickLang(lang,{es:'No disponible',ca:'No disponible',en:'Not available'});
+  return <div className="w-full max-w-sm rounded-xl border border-white/15 bg-white/5 text-left">
+    <button type="button" className="w-full min-h-11 px-3 flex items-center justify-between gap-2 text-sm text-zinc-200" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
+      <Activity size={17} aria-hidden="true"/><span className="flex-1">{pickLang(lang,{es:'Diagnóstico de reproducción',ca:'Diagnòstic de reproducció',en:'Playback diagnostics'})}</span><ChevronDown size={18} aria-hidden="true" className={open?'rotate-180':''}/>
+    </button>
+    {open&&<dl className="grid grid-cols-2 gap-2 px-3 pb-3 text-xs">
+      <dt className="text-zinc-400">{pickLang(lang,{es:'Conexión del dispositivo',ca:'Connexió del dispositiu',en:'Device connection'})}</dt><dd className={snapshot.online?'text-zinc-200':'text-amber-300'}>{snapshot.online?pickLang(lang,{es:'Red disponible',ca:'Xarxa disponible',en:'Network available'}):pickLang(lang,{es:'Sin conexión',ca:'Sense connexió',en:'Offline'})}</dd>
+      <dt className="text-zinc-400">{pickLang(lang,{es:'Resolución real',ca:'Resolució real',en:'Actual resolution'})}</dt><dd>{snapshot.resolution||unknown}</dd>
+      <dt className="text-zinc-400">{pickLang(lang,{es:'Búfer disponible',ca:'Memòria intermèdia',en:'Buffered ahead'})}</dt><dd>{snapshot.bufferedSeconds===null?unknown:snapshot.bufferedSeconds.toFixed(1)+' s'}</dd>
+      <dt className="text-zinc-400">{pickLang(lang,{es:'Código de error',ca:'Codi d’error',en:'Media error code'})}</dt><dd>{snapshot.errorCode??'—'}</dd>
+      {track&&<><dt className="text-zinc-400">{pickLang(lang,{es:'Estado de la fuente',ca:'Estat de la font',en:'Source status'})}</dt><dd><SourceHealthLabel track={track} lang={lang}/></dd></>}
+    </dl>}
+  </div>;
+}
