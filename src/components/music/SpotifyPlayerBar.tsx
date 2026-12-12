@@ -120,11 +120,11 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
 
   return (
     <div
-      className={`fixed inset-x-0 z-40 bg-[#0C0C0F]/94 border-t border-white/[0.1] px-3 sm:px-6 pt-2 shadow-[0_-18px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] ${
+      className={`rtv-music-player-bar fixed inset-x-0 z-40 bg-[#0C0C0F] border-t border-white/[0.1] px-3 sm:px-6 pt-2 ${
         dockedAboveMusicNav
           ? 'bottom-[calc(64px+env(safe-area-inset-bottom,0px))] lg:bottom-0 pb-2 lg:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
           : dockedAboveMobileNav
-          ? 'bottom-[calc(54px+env(safe-area-inset-bottom,0px))] md:bottom-0 pb-2 md:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
+          ? 'bottom-[calc(var(--rtv-mobile-nav-height,68px)+env(safe-area-inset-bottom,0px))] md:bottom-0 pb-2 md:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
           : 'bottom-0 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
       }`}
       role="region"
@@ -140,7 +140,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
         </div>
       )}
 
-      <div className="max-w-[1680px] mx-auto flex items-center justify-between gap-2 sm:gap-4 min-h-[54px] sm:min-h-[64px]">
+      <div className="max-w-[1680px] mx-auto flex items-center justify-between gap-2 sm:gap-4 min-h-[56px] sm:min-h-[64px]">
         {/* Left: Cover + Track metadata + Heart */}
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:flex-initial sm:w-[29%]">
           <button
@@ -226,6 +226,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
               type="button"
               onClick={toggleShuffle}
               disabled={Boolean(activeRadio)}
+              aria-label={m.shuffle} aria-pressed={shuffle}
               title={m.shuffle}
               className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 ${
                 shuffle ? 'text-[#60A5FA]' : 'text-zinc-400 hover:text-white'
@@ -238,6 +239,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
               type="button"
               onClick={playPrev}
               disabled={Boolean(activeRadio)}
+              aria-label="Previous track"
               title="Prev"
               className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors disabled:opacity-30"
             >
@@ -264,6 +266,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
               type="button"
               onClick={playNext}
               disabled={Boolean(activeRadio)}
+              aria-label="Next track"
               title="Next"
               className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors disabled:opacity-30"
             >
@@ -274,6 +277,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
               type="button"
               onClick={cycleRepeat}
               disabled={Boolean(activeRadio)}
+              aria-label="Repeat" aria-pressed={repeatMode !== "off"}
               title="Repeat"
               className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 ${
                 repeatMode !== 'off' ? 'text-[#60A5FA]' : 'text-zinc-400 hover:text-white'
@@ -296,10 +300,10 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
               min={0}
               max={effectiveDuration || 100}
               value={activeRadio ? 100 : Math.min(currentTime, effectiveDuration || 100)}
-              disabled={Boolean(activeRadio)}
+              disabled={Boolean(activeRadio) || effectiveDuration <= 0}
               onChange={(e) => requestSeek(Number(e.target.value))}
               aria-label={m.playerRegionAria}
-              className="flex-1 h-1 accent-[#3B82F6] bg-white/15 rounded-full cursor-pointer"
+              className="flex-1 h-6 accent-[#3B82F6] bg-white/15 rounded-full cursor-pointer"
             />
             <span className="w-9">
               {activeRadio ? '24/7' : formatMusicTime(effectiveDuration)}
@@ -307,83 +311,18 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
           </div>
         </div>
 
-        {/* Mobile Compact Transport */}
-        <div className="flex sm:hidden items-center gap-1 shrink-0">
-          {onOpenMusicWorld && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onOpenMusicWorld();
-              }}
-              aria-label="Abrir Riffan Music"
-              className="h-8 px-2.5 rounded-full bg-[#3B82F6]/20 border border-[#3B82F6]/35 text-[11px] font-bold text-[#93C5FD] inline-flex items-center cursor-pointer whitespace-nowrap"
-            >
-              Music
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setShowEqModal(true);
-            }}
-            aria-label={m.spatial8dBtn}
-            aria-pressed={spatial8dEnabled}
-            className={`min-h-9 px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-              spatial8dEnabled
-                ? 'bg-[#3B82F6] text-white'
-                : 'bg-white/[0.06] text-zinc-300 hover:text-white'
-            }`}
-          >
-            <Headphones className="w-3.5 h-3.5" />
-            <span>8D</span>
+        {/* Mobile transport prioritises the current track and playback. Advanced actions remain in the full player. */}
+        <div className="rtv-music-mobile-transport flex sm:hidden items-center gap-1 shrink-0">
+          {!activeRadio && <button type="button" onClick={playPrev} aria-label="Previous track" className="rtv-music-transport-button"><SkipBack size={20} fill="currentColor"/></button>}
+          <button type="button" onClick={()=>{triggerHaptic('light');togglePlayPause();}} aria-label={isPlaying?m.pause:m.playNow} className="rtv-music-transport-button rtv-music-play-button">
+            {isPlaying?<Pause size={23} fill="currentColor"/>:<Play size={23} fill="currentColor"/>}
           </button>
-          {currentTrack && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                void startDownloadMp3Job(currentTrack);
-              }}
-              aria-label={m.downloadMp3Btn}
-              title={m.downloadMp3Btn}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:text-[#60A5FA] cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setShowEqModal(true);
-            }}
-            aria-label={m.studioTitle}
-            title={m.studioTitle}
-            className="w-8 h-8 rounded-full bg-white/[0.06] flex items-center justify-center text-[#93C5FD] hover:bg-[#3B82F6]/20 cursor-pointer"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              togglePlayPause();
-            }}
-            aria-label={isPlaying ? m.pause : m.playNow}
-            className="w-10 h-10 rounded-full bg-white text-[#030304] flex items-center justify-center cursor-pointer active:scale-95 transition-transform shadow-[0_6px_18px_rgba(255,255,255,0.22)]"
-          >
-            {isPlaying ? (
-              <Pause className="w-5 h-5 fill-current" />
-            ) : (
-              <Play className="w-5 h-5 fill-current ml-0.5" />
-            )}
-          </button>
+          {!activeRadio && <button type="button" onClick={playNext} aria-label="Next track" className="rtv-music-transport-button"><SkipForward size={20} fill="currentColor"/></button>}
+          <button type="button" onClick={()=>setShowNowPlayingModal(true)} aria-label={m.playingNow} className="rtv-music-transport-button"><Maximize2 size={19}/></button>
         </div>
 
         {/* Right: 8D Audio, Drive Mode, Lyrics, Download, Downloads Drawer, EQ, Queue, Volume, Expand */}
-        <div className="hidden sm:flex items-center justify-end gap-1 sm:w-[33%]">
+        <div className="rtv-music-tools hidden sm:flex items-center justify-end gap-1 sm:w-[33%]">
           <button
             type="button"
             onClick={() => {
