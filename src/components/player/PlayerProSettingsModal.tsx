@@ -28,6 +28,7 @@ import type {
 } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 import {
   getEnhancerCategoryLabel,
   getEnhancerIntensityLabel,
@@ -138,6 +139,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   onShareCurrentMedia,
   hasMatchContext = false,
 }) => {
+  useFocusTrap(isOpen, onClose, proMenuRef);
   const [activeAudioPreset, setActiveAudioPreset] = useState<PlayerAudioPresetId>('flat');
 
   const handleSelectAudioPreset = (presetId: PlayerAudioPresetId) => {
@@ -337,30 +339,31 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
       }}
       className={`${
         inStageFullscreen
-          ? 'absolute inset-0 z-[150] bg-black/50 backdrop-blur-[2px] flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
+          ? 'absolute inset-0 z-[150] bg-black/50  flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
           : 'fixed inset-0 z-[260] bg-black/35 flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
       } pointer-events-auto animate-fade-in`}
     >
       <div
         ref={proMenuRef}
         role="dialog"
+        data-tv-modal="true"
         aria-modal="true"
         aria-labelledby="naim-player-pro-settings-title"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={`rtv-settings-sheet pointer-events-auto rounded-2xl bg-[#101014] border border-white/[0.12] shadow-[0_14px_40px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
           inStageFullscreen
-            ? 'w-[min(320px,calc(100%-0.5rem))] max-h-[calc(100%-0.75rem)] sm:max-h-[86%]'
-            : 'w-[min(420px,calc(100vw-1.25rem))] max-h-[min(82vh,680px)]'
+            ? 'w-[min(420px,calc(100%-0.5rem))] max-h-[calc(100%-0.75rem)] sm:max-h-[86%]'
+            : 'w-[min(480px,calc(100vw-1.25rem))] max-h-[min(82vh,680px)]'
         }`}
       >
-        <div className="px-3 py-2 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <div className="w-6 h-6 rounded-lg bg-[#9146FF]/20 border border-[#A78BFA]/35 flex items-center justify-center text-[#A78BFA] shrink-0">
               <SlidersHorizontal className="w-3 h-3" />
             </div>
             <div className="min-w-0">
-              <h3 id="naim-player-pro-settings-title" className="text-[11px] font-bold text-white tracking-tight leading-snug">
+              <h3 id="naim-player-pro-settings-title" className="text-base font-semibold text-white tracking-tight leading-snug">
                 {pickLang(lang, {
                   es: 'Ajustes rápidos',
                   ca: 'Ajustos ràpids',
@@ -373,15 +376,16 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
           <button
             type="button"
             data-tv-focusable="true"
+            data-tv-close="true"
             onClick={onClose}
-            className="min-w-[34px] min-h-[34px] rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0 tv-focus-ring"
+            className="min-w-11 min-h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0 tv-focus-ring"
             aria-label={t.closeModal}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-[11px]">
+        <div className="p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-4 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-sm">
           {(() => {
             const canClipMp4 =
               (videoState.mode === 'hls' || videoState.mode === 'direct') &&
@@ -416,7 +420,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       triggerHaptic('light');
                       onToggleCinemaMode();
                     }}
-                    className={`min-h-[34px] px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
+                    className={`min-h-11 px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                       isCinemaMode
                         ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
                         : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
@@ -438,7 +442,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onTogglePiP(e);
                       onClose();
                     }}
-                    className={`min-h-[34px] px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
+                    className={`min-h-11 px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                       isInPiP
                         ? 'bg-[#9146FF]/25 border-[#A78BFA]/60 text-white'
                         : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
@@ -457,7 +461,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onClose();
                       onOpenInstantClip();
                     }}
-                    className="min-h-[34px] px-2 py-1 rounded-xl border bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border-[#A78BFA]/45 text-white flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="min-h-11 px-2 py-1 rounded-xl border bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border-[#A78BFA]/45 text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     title="Crear Clip MP4 (Gol o momento favorito)"
                   >
                     <Scissors className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
@@ -490,7 +494,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                         directPlaybackUrl: directPlay,
                       });
                     }}
-                    className="min-h-[34px] px-2 py-1 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="min-h-11 px-2 py-1 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     title="Crear resumen de película de 10 min por partes y guardar en Google Drive"
                   >
                     <Clapperboard className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
@@ -506,7 +510,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onClose();
                       useAppStore.getState().setActiveWorld('drive');
                     }}
-                    className="min-h-[34px] px-2 py-1 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="min-h-11 px-2 py-1 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     title="Abrir Mi Google Drive · Goles y Resúmenes de Partidos"
                   >
                     <Trophy className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
@@ -519,7 +523,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
 
           {(videoState.tracks.length > 0 || hlsAudioTracks.length > 0 || !videoState.isLive) && (
             <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-1.5">
-              <div className="text-[11px] font-bold text-white flex items-center gap-1.5">
+              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Globe className="w-3.5 h-3.5 text-[#A78BFA]" />
                 <span>
                   {pickLang(lang, {
@@ -558,7 +562,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                               onQuickLanguageSwitch(lBtn.code);
                               onClose();
                             }}
-                            className={`min-h-[34px] px-2 rounded-lg text-[11px] font-bold cursor-pointer active:scale-95 transition-all border inline-flex items-center justify-center gap-1.5 ${
+                            className={`min-h-11 px-2 rounded-lg text-xs font-semibold cursor-pointer active:scale-95 transition-all border inline-flex items-center justify-center gap-1.5 ${
                               isCurrent
                                 ? 'bg-[#9146FF] border-[#A78BFA] text-white'
                                 : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
@@ -636,7 +640,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
 
           <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-white flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Subtitles className="w-3.5 h-3.5 text-sky-400" />
                 <span>
                   {pickLang(lang, {
@@ -674,7 +678,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
               aria-label={pickLang(lang, { es: 'Pista de subtítulos', ca: 'Pista de subtítols', en: 'Subtitle track' })}
               value={activeSubId}
               onChange={(e) => onSelectSubtitleTrack(e.target.value)}
-              className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#26262C] border border-white/15 text-[11px] font-semibold text-white outline-none cursor-pointer"
+              className="w-full min-h-11 px-2.5 rounded-lg bg-[#26262C] border border-white/15 text-[11px] font-semibold text-white outline-none cursor-pointer"
             >
               <option value="off">
                 {pickLang(lang, {
@@ -807,7 +811,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
 
           <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-2">
             <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-bold text-white">
+              <div className="flex items-center justify-between text-xs font-semibold text-white">
                 <span className="flex items-center gap-1.5">
                   <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
                   <span>{pickLang(lang, { es: 'Ecualización / Diálogos', ca: 'Equalització / Diàlegs', en: 'Dialogue / Audio EQ' })}</span>
@@ -871,7 +875,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       key={preset.id}
                       type="button"
                       onClick={() => handleSelectAudioPreset(preset.id)}
-                      className={`min-h-[34px] px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                      className={`min-h-11 px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
                         selected
                           ? 'bg-white text-black border-white'
                           : 'bg-[#09090b] hover:bg-white/10 text-zinc-200 border-white/10'
