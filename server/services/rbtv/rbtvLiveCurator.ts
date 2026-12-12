@@ -7,6 +7,7 @@ import { channelHealthMonitor } from '../channelHealthMonitor.ts';
 import { getPermanent247SportsMatches } from '../../routes/sportsHelpers/sportsChannels247.ts';
 import { getCachedFootballBoardSnapshot, getCachedSportsMatches } from '../../routes/sports.ts';
 import type { TrackRecord } from '../../extractors/httpHelpers.ts';
+import { attachAuthorizedSportsSignals, type AuthorizedSportsSignal } from './authorizedSportsFeed.ts';
 
 const DISALLOWED_HOST_OR_URL_RE =
   /(?:^|[./])(rbtv77\.com|wv11\.hkkmwtotalwypubook\.cfd|hkkmwtotalwypubook\.cfd|cdn\.stmify\.com|playouts\.now\.amagi\.tv)(?:[/:?]|$)/i;
@@ -99,7 +100,7 @@ export function getCuratedRbtvChannels() {
   return channelHealthMonitor.prioritizeChannels(curated);
 }
 
-export function getCuratedRbtvOverviewData() {
+export function getCuratedRbtvOverviewData(authorizedSignals: readonly AuthorizedSportsSignal[] = []) {
   const board = getCachedFootballBoardSnapshot();
   const cachedSports = getCachedSportsMatches();
   const permanent247 = getPermanent247SportsMatches();
@@ -110,7 +111,7 @@ export function getCuratedRbtvOverviewData() {
 
   for (const m of rawMatches) {
     if (!m?.id || seenMatchIds.has(m.id)) continue;
-    const curatedTracks = curateSportsTracks(m.channels as TrackRecord[]);
+    const curatedTracks = curateSportsTracks(attachAuthorizedSportsSignals(m, authorizedSignals));
     if (curatedTracks.length === 0) continue;
     seenMatchIds.add(m.id);
     dedupedMatches.push({
