@@ -1701,3 +1701,25 @@ html[data-tv-tier="lite"] *::after {
 @media (max-width: 768px) { .tv-epg-row { padding: 12px; min-height: 90px; } .tv-epg-dial { width: 42px; min-width: 42px; font-size: 16px; } .tv-epg-channel { width: 30%; min-width: 70px; padding-right: 8px; } .tv-epg-channel-name,.tv-epg-now { font-size: 16px; } .tv-epg-channel-net,.tv-epg-next,.tv-epg-status { font-size: 13px; } }
 html[data-tv-tier="lite"] .ambient-glow { display:none; }
 @media (prefers-reduced-motion: reduce) { .ambient-glow,.tv-live-dot { animation:none; } .tv-card,.rail-item,.tv-epg-row { transition:none; } }
+
+/* Native receiver programme timeline; keep the channel row as the remote target. */
+.tv-timeline-axis { display:-webkit-flex; display:flex; align-items:center; background:#14141b; border:1px solid #30303b; border-radius:12px; margin:0 0 12px; min-height:64px; }
+.tv-timeline-nav { display:-webkit-flex; display:flex; align-items:center; width:30%; min-width:220px; padding:6px; flex-shrink:0; }
+.tv-timeline-nav button { flex:1; min-width:48px; margin:0 3px; font-size:18px; }
+.tv-timeline-hours { display:-webkit-flex; display:flex; flex:1; min-width:0; }
+.tv-timeline-hours span { width:16.6667%; padding-left:6px; font-size:16px; font-variant-numeric:tabular-nums; }
+.tv-epg-row { padding:12px; min-height:104px; }
+.tv-epg-row .tv-epg-dial { width:50px; min-width:50px; font-size:19px; }
+.tv-epg-row .tv-epg-channel { width:calc(30% - 50px); min-width:170px; padding-right:10px; }
+.tv-epg-row .tv-epg-channel-name { font-size:19px; }
+.tv-epg-row .tv-epg-program { display:none; }
+.tv-timeline-track { height:76px; position:relative; flex:1; min-width:0; background:#111118; border-radius:8px; overflow:hidden; }
+.tv-timeline-program { position:absolute; top:3px; bottom:3px; border:2px solid #111118; border-radius:8px; background:#24242e; color:#f5f5f7; overflow:hidden; padding:9px 7px; display:block; }
+.tv-timeline-program strong,.tv-timeline-program small { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.tv-timeline-program strong { font-size:16px; line-height:1.35; }
+.tv-timeline-program small { font-size:13px; margin-top:5px; color:#c6c6d0; }
+.tv-timeline-program.is-live { background:#31224e; border-color:#a78bfa; }
+.tv-timeline-now { position:absolute; top:0; bottom:0; width:2px; background:#ef4444; pointer-events:none; }
+.tv-timeline-empty { display:block; padding:24px 12px; color:#b6b6c1; font-size:16px; }
+@media(max-width:900px) { .tv-timeline-nav { min-width:170px; } .tv-epg-row .tv-epg-channel { min-width:120px; } .tv-epg-row .tv-epg-dial { min-width:35px; width:35px; } .tv-timeline-hours span { font-size:12px; } .tv-timeline-program strong { font-size:14px; } }
+@media(max-width:640px) { .tv-timeline-axis { display:none; } .tv-epg-row .tv-timeline-track { display:none; } .tv-epg-row .tv-epg-program { display:block; } }
