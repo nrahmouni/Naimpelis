@@ -1075,7 +1075,7 @@ export const ArcadeActionStage: React.FC<ArcadeActionStageProps> = ({
             <button
               type="button"
               onClick={() => void directGyro.toggle()}
-              className={`min-h-9 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              className={`min-h-11 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 directGyro.active
                   ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                   : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-200'
@@ -1089,17 +1089,18 @@ export const ArcadeActionStage: React.FC<ArcadeActionStageProps> = ({
           <button
             type="button"
             onClick={() => { triggerHaptic('light'); setShowQrModal(true); }}
-            className="min-h-9 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="min-h-11 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <QrCode className="w-3.5 h-3.5" />
             <span>Mando QR</span>
           </button>
           <button
             type="button"
+            aria-pressed={crtEnabled} aria-label="CRT effect"
             onClick={() => setCrtEnabled((v) => !v)}
             aria-label="CRT"
             title="Filtro CRT retro"
-            className={`min-h-9 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+            className={`min-h-11 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
               crtEnabled
                 ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
                 : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-300'
@@ -1110,17 +1111,19 @@ export const ArcadeActionStage: React.FC<ArcadeActionStageProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={localMuted} aria-label="Mute"
             onClick={() => setLocalMuted((m) => !m)}
             aria-label={pickLang(lang, { es: 'Silenciar', ca: 'Silenciar', en: 'Mute' })}
-            className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
           >
             {localMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
           <button
             type="button"
+            aria-label="Restart game"
             onClick={() => { triggerHaptic('light'); actionsRef.current.reset(); }}
             aria-label={pickLang(lang, { es: 'Reiniciar', ca: 'Reiniciar', en: 'Restart' })}
-            className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
