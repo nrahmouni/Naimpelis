@@ -880,3 +880,23 @@ html.is-smart-tv .tv-card-foil::after {
   .tv-dual-qr-sub { margin-bottom:8px; }
   .tv-dual-qr-grid { margin-bottom:8px; }
 }
+
+/* Dedicated TV game details: real game metadata and deterministic D-pad focus. */
+#tv-game-details { position:fixed; top:0; left:0; right:0; bottom:0; z-index:999; background:#000; color:#fff; overflow:auto; }
+.tv-game-detail-inner { min-height:100%; padding:46px 56px; box-sizing:border-box; }
+.tv-game-detail-back { margin-bottom:30px; }
+.tv-game-detail-hero { position:relative; overflow:hidden; background:#11131d; border:1px solid #383445; border-radius:26px; padding:38px; display:-webkit-flex; display:flex; -webkit-align-items:center; align-items:center; }
+.tv-game-detail-copy { width:52%; padding-right:25px; box-sizing:border-box; }
+.tv-game-detail-title { font-size:52px; line-height:1.04; letter-spacing:-1px; margin:15px 0; }
+.tv-game-detail-desc { font-size:22px; color:#d4d4de; line-height:1.5; max-width:650px; }
+.tv-game-detail-tag { display:inline-block; border:1px solid #65548c; color:#ddd1ff; background:#29223d; font-size:15px; padding:8px 12px; border-radius:9px; }
+.tv-game-detail-art { width:48%; padding:22px; background:#08090f; border:1px solid #333340; border-radius:20px; box-sizing:border-box; }
+.tv-game-detail-art img { width:100%; height:auto; display:block; }
+.tv-game-detail-actions { margin-top:28px; }
+.tv-game-detail-actions button { min-height:55px; margin:0 12px 10px 0; padding:0 24px; font-size:19px; }
+.tv-game-detail-actions button:focus,.tv-game-detail-back:focus { outline:3px solid #c4b5fd; outline-offset:4px; background:#fff; color:#000; }
+.tv-game-detail-favorite[aria-pressed="true"] { border-color:#c4b5fd; color:#e4d7ff; background:#3a245c; }
+.tv-game-detail-note { margin:22px 0; font-size:17px; color:#c6c6d0; line-height:1.45; }
+.tv-game-card[data-favorite="true"] .tv-game-card-cta:after { content:"  ★"; color:#c4b5fd; }
+.tv-game-card:focus { outline:3px solid #c4b5fd; outline-offset:3px; }
+@media (max-width:1000px),(max-height:720px) { .tv-game-detail-inner { padding:24px 32px; } .tv-game-detail-hero { padding:26px; } .tv-game-detail-title { font-size:36px; } .tv-game-detail-desc { font-size:18px; } .tv-game-detail-back { margin-bottom:16px; } }

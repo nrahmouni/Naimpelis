@@ -434,9 +434,9 @@ cta: 'Abrir Cámara AR'
 },
 {
 id: 'racing3d', cls: 'racing',
-badge: '3D Split Screen 2P · Volante QR',
-title: 'Nitro GP 3D · 1P / 2P',
-desc: 'Circuito 3D con pantalla dividida para 2 móviles simultáneos, turbos y derrapes con el volante horizontal.',
+badge: 'Motor adaptativo · Volante QR',
+title: 'Nitro GP',
+desc: 'Compite en circuitos urbanos con nitro. Usa el mando de la TV o conecta tu móvil. El modo 3D y la pantalla dividida dependen del motor disponible.',
 cta: 'Arrancar Carrera 3D'
 },
 {
@@ -531,7 +531,7 @@ launchButtons[hb].onclick = function () { lastHubFocusedEl = this; openTvGame(th
 var filterBar = document.createElement('div');
 filterBar.className = 'tv-console-filters';
 filterBar.setAttribute('aria-label', 'Filtrar juegos');
-var categories = [{id:'all',label:'Todos'},{id:'recent',label:'Recientes'},{id:'racing',label:'Carreras'},{id:'sports',label:'Deportes'},{id:'motion',label:'Movimiento'},{id:'arcade',label:'Arcade'},{id:'puzzle',label:'Puzles y quiz'}];
+var categories = [{id:'all',label:'Todos'},{id:'favorites',label:'Favoritos'},{id:'recent',label:'Recientes'},{id:'racing',label:'Carreras'},{id:'sports',label:'Deportes'},{id:'motion',label:'Movimiento'},{id:'arcade',label:'Arcade'},{id:'puzzle',label:'Puzles y quiz'}];
 var heading = document.createElement('h2');
 heading.className = 'tv-console-heading'; heading.textContent = 'Biblioteca de juegos';
 container.appendChild(heading); container.appendChild(filterBar);
@@ -555,27 +555,32 @@ btn.innerHTML =
 '<div class="tv-game-card-body">' +
 '<div class="tv-game-card-title">' + escapeHtml(g.title) + '</div>' +
 '<div class="tv-game-card-desc">' + escapeHtml(g.desc) + '</div>' +
-'<span class="tv-game-card-cta">' + escapeHtml(g.cta) + '</span>' +
+'<span class="tv-game-card-cta">Ver juego</span>' +
 '</div>';
-btn.onclick = function () { lastHubFocusedEl = btn; openTvGame(g.id); };
+btn.onclick = function () { lastHubFocusedEl = btn; if (window.openTvGameDetails) window.openTvGameDetails(g, btn, function () { applyFilter(currentFilter); }); else openTvGame(g.id); };
 frag.appendChild(btn);
 })(games[i]);
 }
 grid.appendChild(frag);
 container.appendChild(grid);
 var cards = Array.prototype.slice.call(grid.querySelectorAll('.tv-game-card'));
+var currentFilter = 'all';
 function applyFilter(id) {
+currentFilter = id;
+var favorites = window.getTvGameFavorites ? window.getTvGameFavorites() : [];
 var recent = tvGameHistory(), shown = 0;
 for (var k = 0; k < cards.length; k++) {
 var card = cards[k], gameId = card.getAttribute('data-tv-game');
-var show = id === 'all' || (id === 'recent' ? recent.indexOf(gameId) !== -1 : card.getAttribute('data-category') === id);
+var show = id === 'all' || (id === 'favorites' ? favorites.indexOf(gameId) !== -1 : id === 'recent' ? recent.indexOf(gameId) !== -1 : card.getAttribute('data-category') === id);
+card.setAttribute('data-favorite', favorites.indexOf(gameId) !== -1 ? 'true' : 'false');
 card.style.display = show ? '' : 'none'; if (show) shown++;
 }
 if (id === 'recent') {
 for (var r = 0; r < recent.length; r++) for (var c = 0; c < cards.length; c++) if (cards[c].getAttribute('data-tv-game') === recent[r]) grid.appendChild(cards[c]);
 } else { for (var j = 0; j < cards.length; j++) grid.appendChild(cards[j]); }
 empty.style.display = shown ? 'none' : 'block';
-heading.textContent = id === 'recent' ? 'Abiertos recientemente' : 'Biblioteca de juegos';
+heading.textContent = (id === 'recent' ? 'Abiertos recientemente' : id === 'favorites' ? 'Tus favoritos' : 'Biblioteca de juegos') + ' · ' + shown;
+empty.textContent = id === 'favorites' ? 'Abre la ficha de un juego para guardarlo en favoritos.' : id === 'recent' ? 'Todavía no has abierto ningún juego en esta TV.' : 'No hay juegos en esta categoría.';
 var filters = filterBar.querySelectorAll('button');
 for (var f = 0; f < filters.length; f++) {
 var active = filters[f].getAttribute('data-filter') === id;

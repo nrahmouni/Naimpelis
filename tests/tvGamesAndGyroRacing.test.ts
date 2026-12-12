@@ -337,6 +337,11 @@ describe('Smart TV Games, Mobile Gyro 3D Racing & Spanish Kids Hub', () => {
     expect(html).toContain('/tv/tv-games.js');
     expect(gameLoader).toContain('/tv/tv-games-gyroplus.js');
     expect(gameLoader).toContain('/tv/tv-games-racing.js');
+    expect(html).toContain('/tv/tv-game-details.js');
+    const detailsSrc = fs.readFileSync(path.join(ROOT, 'public/tv/tv-game-details.js'), 'utf8');
+    expect(() => new vm.Script(detailsSrc)).not.toThrow();
+    expect(detailsSrc).not.toMatch(/(?:^|\s)(?:let|const)\s+[a-zA-Z_$]/m);
+    expect(detailsSrc).not.toContain('=>');
     expect(racingLoader).toContain("loadTvGameScriptOnce('/vendor/riffan-racing-3d.iife.js'");
     expect(racingLoader).toContain('startCompatibleEngine()');
     expect(html).not.toContain('src="/vendor/riffan-racing-3d.iife.js');

@@ -395,7 +395,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   ];
 
   const activeLiveGame = gameCatalog.find((g) => isLiveGame(g.id)) || null;
-  const featuredGame = activeLiveGame || gameCatalog[1]; // Spotlight live match or 8-Ball Pool
+  const featuredGame = activeLiveGame || gameCatalog.find(g => g.id === 'racing3d') || gameCatalog[0];
   const categoryCounts = {
     all: gameCatalog.length,
     arcade: gameCatalog.filter((g) => g.category === 'arcade').length,
@@ -415,7 +415,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   const showSpotlight = activeCategory === 'all' && !search && !favoritesOnly;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-8 pt-4 sm:pt-8 pb-28 sm:pb-12 space-y-6 sm:space-y-8 touch-pan-y">
+    <div className="rtv-games-world w-full max-w-[1600px] mx-auto px-2 sm:px-6 pt-2 sm:pt-5 pb-28 sm:pb-12 space-y-5 sm:space-y-8 touch-pan-y">
       {/* 1. CLEAN HEADER + ONLINE/AI SEGMENTED SWITCH */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0 flex items-center gap-3">
@@ -534,7 +534,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
         <section
           className={`group relative rounded-3xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
             activeLiveGame ? 'border-emerald-400/45' : 'border-white/[0.09]'
-          } hover:border-white/25 p-6 sm:p-10 grid grid-cols-1 sm:grid-cols-[1fr_1fr] items-center gap-6 transition-colors`}
+          } hover:border-white/25 p-6 sm:p-10 grid grid-cols-1 sm:grid-cols-[1fr_1fr] items-center gap-5 transition-colors rtv-games-spotlight`}
         >
           <div className="flex flex-col justify-between gap-4 min-w-0">
             <div className="space-y-1.5">
@@ -589,10 +589,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             </div>
           </div>
 
-          <div className="relative w-full aspect-video rounded-2xl bg-black/25 border border-white/[0.1] overflow-hidden shrink-0">
+          <div className="relative w-full aspect-[21/9] sm:aspect-video rounded-2xl bg-black/25 border border-white/[0.1] overflow-hidden shrink-0">
             <GameLogoArtwork
               gameId={featuredGame.id}
-              className="w-full h-full group-hover:scale-[1.03] transition-transform duration-300"
+              className="w-full h-full motion-safe:group-hover:scale-[1.03] transition-transform duration-300"
             />
           </div>
         </section>
@@ -639,7 +639,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               >
                 <GameLogoArtwork
                   gameId={game.id}
-                  className="w-full h-full group-hover:scale-[1.04] transition-transform duration-300"
+                  className="w-full h-full motion-safe:group-hover:scale-[1.04] transition-transform duration-300"
                 />
                 {live && (
                   <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">

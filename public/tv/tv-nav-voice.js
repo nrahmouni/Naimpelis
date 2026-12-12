@@ -2,6 +2,8 @@
 // ROW-AWARE SPATIAL 10-FOOT D-PAD, MINI-GUIDE & TIZEN REMOTE (ES5)
 // ===================================================================
 function getFocusableRoot() {
+  var details = document.getElementById('tv-game-details');
+  if (details) return details;
   if (typeof window.isTvAirCastActive === 'function' && window.isTvAirCastActive()) {
     var acOverlay = document.getElementById('tv-aircast-overlay');
     if (acOverlay) return acOverlay;
@@ -594,11 +596,12 @@ document.addEventListener('keydown', function (e) {
     }
   }
   var keyName = e.key || '';
+  if (document.getElementById('tv-game-details') && (code === 27 || code === 8 || code === 4 || code === 10009 || code === 461)) { if (e.preventDefault) e.preventDefault(); window.closeTvGameDetails(); return; }
   var activeEl = document.activeElement;
   var targetTag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
 
   // 0-9 remote numeric dial zapping (when not typing inside an INPUT)
-  if (targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
+  if (!document.getElementById('tv-game-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
     if (code >= 48 && code <= 57) {
       if (e.preventDefault) e.preventDefault();
       handleDialDigit(String(code - 48));

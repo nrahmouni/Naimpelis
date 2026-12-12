@@ -921,3 +921,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 @media (min-width:640px) { .rtv-world-destinations .rtv-world-tile { min-height:124px; } .rtv-discovery-toolbar { padding:12px; } }
 @media (max-width:380px) { .rtv-world-destinations { gap:4px; } .rtv-world-destinations .rtv-world-tile { padding:6px 3px; } }
 @media (prefers-reduced-motion:reduce) { .rtv-match-card *, .rtv-music-spotlight * { animation-duration:0.01ms!important; transition-duration:0.01ms!important; } }
+
+/* Console discovery: compact on phones, spacious on larger displays. */
+.rtv-games-world .nc-game-card:focus-within { border-color:#c4b5fd; }
+@media (max-width:639px) { .rtv-games-spotlight { padding:18px; } .rtv-games-world .nc-game-card > button:first-child > div:last-child { padding:10px; } }
