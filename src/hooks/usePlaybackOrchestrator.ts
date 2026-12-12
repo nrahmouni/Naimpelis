@@ -1,9 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { socketService } from '../services/socket';
 import { triggerHaptic } from '../utils/haptics';
 import { INITIAL_VIDEO_STATE } from '../utils/appSessionHelpers';
-import { useMusicStore } from '../store/useMusicStore';
-import type { LanguageNoticePopup, VideoState } from '../types';
+import type { LanguageNoticePopup, VideoState, YouTubeSearchItem } from '../types';
 import type {
   PlaybackCoreContext,
   PreExtractionSnapshot,
@@ -12,8 +11,6 @@ import type {
 import { useWatchHistorySync } from './playback/useWatchHistorySync';
 import { useVodAndCatalaPlayback } from './playback/useVodAndCatalaPlayback';
 import { useLiveAndQueuePlayback } from './playback/useLiveAndQueuePlayback';
-
-export type { UsePlaybackOrchestratorOptions } from './playback/playbackTypes';
 
 export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
   const {
@@ -24,27 +21,32 @@ export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
     hostId,
     participants,
     isNestedSandboxFrame,
-    setVideoState,
     videoStateRef,
     videoStateUrlRef,
     isCinemaModeRef,
     watchHistoryRef,
     setWatchHistory,
+    setVideoState,
     isPlayerClosedLocallyRef,
     setIsPlayerClosedLocally,
     isPlayerMinimizedRef,
     setIsPlayerMinimized,
     setCinemaModePersist,
-    isExtracting,
     setIsExtracting,
     isExtractingRef,
     activeSportsMatchRef,
     setActiveSportsMatch,
     activeMatchDetailsRef,
     setActiveMatchDetails,
+    setShowLiveMatchDock,
     activeMovieContextRef,
     setActiveMovieContext,
+    setSecondaryStream,
+    setSecondaryStreams,
+    setActiveAudioSlot,
     showHostLockNotice,
+    scrollDesktopToPlayer,
+    onRestorePlaybackOrigin,
   } = opts;
 
   const [extractionLabel, setExtractionLabel] = useState<string>('');
@@ -52,67 +54,56 @@ export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
   const [loadingItemId, setLoadingItemId] = useState<string | null>(null);
   const [languageNotice, setLanguageNotice] = useState<LanguageNoticePopup | null>(null);
 
-  const optsRef = useRef(opts);
-  optsRef.current = opts;
-  const langNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const extractionReqSeqRef = useRef<number>(0);
   const extractionAbortRef = useRef<AbortController | null>(null);
   const multiPresetAbortRef = useRef<AbortController | null>(null);
   const secondaryExtractAbortRef = useRef<AbortController | null>(null);
   const preExtractionSnapshotRef = useRef<PreExtractionSnapshot | null>(null);
+  const languageNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const abortMultiExtractions = useCallback(() => {
-    if (multiPresetAbortRef.current) {
-      try {
-        multiPresetAbortRef.current.abort();
-      } catch {
-        // ignore
-      }
-      multiPresetAbortRef.current = null;
-    }
-    if (secondaryExtractAbortRef.current) {
-      try {
-        secondaryExtractAbortRef.current.abort();
-      } catch {
-        // ignore
-      }
-      secondaryExtractAbortRef.current = null;
-    }
-  }, []);
+  const watchHistorySync = useWatchHistorySync({
+    isNestedSandboxFrame,
+    videoStateRef,
+    watchHistoryRef,
+    setWatchHistory,
+  });
 
-  const showLanguageNotice = useCallback((popup: Omit<LanguageNoticePopup, 'id'>) => {
-    if (langNoticeTimerRef.current) clearTimeout(langNoticeTimerRef.current);
-    setLanguageNotice({
-      ...popup,
-      id: `ln-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    });
-    langNoticeTimerRef.current = setTimeout(() => {
-      setLanguageNotice(null);
-    }, 5200);
+  useEffect(() => {
+    return () => {
+      extractionAbortRef.current?.abort();
+      multiPresetAbortRef.current?.abort();
+      secondaryExtractAbortRef.current?.abort();
+      if (languageNoticeTimerRef.current) {
+        clearTimeout(languageNoticeTimerRef.current);
+      }
+    };
   }, []);
 
   const clearExtractionSnapshot = useCallback(() => {
     preExtractionSnapshotRef.current = null;
   }, []);
 
+  const showLanguageNotice = useCallback((popup: Omit<LanguageNoticePopup, 'id'>) => {
+    if (languageNoticeTimerRef.current) {
+      clearTimeout(languageNoticeTimerRef.current);
+    }
+    const id = `lang-notice-${Date.now()}`;
+    setLanguageNotice({ ...popup, id });
+    languageNoticeTimerRef.current = setTimeout(() => {
+      setLanguageNotice((prev) => (prev?.id === id ? null : prev));
+    }, 6500);
+  }, []);
+
   const beginMediaExtraction = useCallback(() => {
-    if (langNoticeTimerRef.current) {
-      clearTimeout(langNoticeTimerRef.current);
-      langNoticeTimerRef.current = null;
-    }
-    setLanguageNotice(null);
-    setExtractionError(null);
-    try {
-      const music = useMusicStore.getState();
-      if (music.isPlaying) {
-        music.setIsPlaying(false);
-      }
-    } catch {
-      // ignore
-    }
-    if (!isExtractingRef.current && !preExtractionSnapshotRef.current) {
+    extractionAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    extractionAbortRef.current = ctrl;
+    extractionReqSeqRef.current += 1;
+    const reqSeq = extractionReqSeqRef.current;
+
+    if (!preExtractionSnapshotRef.current) {
       preExtractionSnapshotRef.current = {
-        videoState: videoStateRef.current,
+        videoState: { ...videoStateRef.current },
         activeSportsMatch: activeSportsMatchRef.current,
         activeMatchDetails: activeMatchDetailsRef.current,
         activeMovieContext: activeMovieContextRef.current,
@@ -121,54 +112,133 @@ export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
         isCinemaMode: isCinemaModeRef.current,
       };
     }
-    if (isPlayerClosedLocallyRef.current) {
-      setIsPlayerClosedLocally(false);
-    }
-    abortMultiExtractions();
-    if (extractionAbortRef.current) {
-      try {
-        extractionAbortRef.current.abort();
-      } catch {
-        // ignore
-      }
-    }
-    const ctrl = new AbortController();
-    extractionAbortRef.current = ctrl;
-    const reqSeq = ++extractionReqSeqRef.current;
+
+    isExtractingRef.current = true;
+    setIsExtracting(true);
+    setExtractionError(null);
     return { reqSeq, signal: ctrl.signal };
   }, [
-    isExtractingRef,
-    videoStateRef,
-    activeSportsMatchRef,
     activeMatchDetailsRef,
     activeMovieContextRef,
+    activeSportsMatchRef,
+    isCinemaModeRef,
+    isExtractingRef,
     isPlayerClosedLocallyRef,
     isPlayerMinimizedRef,
-    isCinemaModeRef,
-    setIsPlayerClosedLocally,
+    setIsExtracting,
+    videoStateRef,
   ]);
 
-  const handleCancelMediaExtraction = useCallback(() => {
-    abortMultiExtractions();
-    if (extractionAbortRef.current) {
-      try {
-        extractionAbortRef.current.abort();
-      } catch {
-        // ignore
+  const commitVideoStateSync = useCallback(
+    (action: 'play' | 'pause' | 'seek' | 'change_url', nextState: VideoState) => {
+      watchHistorySync.recordStateInWatchHistory(nextState);
+      if (sessionMode !== 'solo') {
+        socketService.syncVideoState(action, nextState, profileName);
       }
-      extractionAbortRef.current = null;
-    }
+    },
+    [profileName, sessionMode, watchHistorySync]
+  );
+
+  const handleSyncPlayerAction = useCallback(
+    (action: 'play' | 'pause' | 'seek' | 'change_url', overrides?: Partial<VideoState>) => {
+      if (!canControlRoom) {
+        showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
+        return;
+      }
+      const nextState: VideoState = {
+        ...videoStateRef.current,
+        ...(overrides || {}),
+        isPlaying:
+          action === 'play'
+            ? true
+            : action === 'pause'
+            ? false
+            : overrides?.isPlaying ?? videoStateRef.current.isPlaying,
+        lastUpdated: Date.now(),
+        updatedBy: profileName,
+      };
+      videoStateUrlRef.current = nextState.url || '';
+      setVideoState(nextState);
+      commitVideoStateSync(action, nextState);
+    },
+    [
+      canControlRoom,
+      commitVideoStateSync,
+      hostId,
+      participants,
+      profileName,
+      setVideoState,
+      showHostLockNotice,
+      videoStateRef,
+      videoStateUrlRef,
+    ]
+  );
+
+  const handlePlayYouTubeVideo = useCallback(
+    (item: YouTubeSearchItem) => {
+      if (!canChangeMedia) {
+        showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
+        return;
+      }
+      const watchUrl =
+        item.url || `https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}`;
+      const nextState: VideoState = {
+        mode: 'youtube',
+        url: watchUrl,
+        rawSourceUrl: watchUrl,
+        title: item.title,
+        subtitle: item.channelTitle || 'YouTube',
+        poster: item.thumbnail,
+        backdrop: item.thumbnail,
+        currentTime: 0,
+        isPlaying: true,
+        isLive: Boolean(item.isLive),
+        tracks: [],
+        activeTrackIndex: 0,
+        lastUpdated: Date.now(),
+        updatedBy: profileName,
+      };
+      clearExtractionSnapshot();
+      setActiveSportsMatch(null);
+      setActiveMatchDetails(null);
+      setActiveMovieContext(null);
+      setShowLiveMatchDock(false);
+      videoStateUrlRef.current = nextState.url;
+      setVideoState(nextState);
+      scrollDesktopToPlayer();
+      commitVideoStateSync('change_url', nextState);
+    },
+    [
+      canChangeMedia,
+      clearExtractionSnapshot,
+      commitVideoStateSync,
+      hostId,
+      participants,
+      profileName,
+      scrollDesktopToPlayer,
+      setActiveMatchDetails,
+      setActiveMovieContext,
+      setActiveSportsMatch,
+      setShowLiveMatchDock,
+      setVideoState,
+      showHostLockNotice,
+      videoStateUrlRef,
+    ]
+  );
+
+  const handleCancelMediaExtraction = useCallback(() => {
+    extractionAbortRef.current?.abort();
     extractionReqSeqRef.current += 1;
     isExtractingRef.current = false;
     setIsExtracting(false);
-    setLoadingItemId(null);
     setExtractionError(null);
     setExtractionLabel('');
+    setLoadingItemId(null);
 
     const snap = preExtractionSnapshotRef.current;
     preExtractionSnapshotRef.current = null;
     if (snap) {
-      videoStateUrlRef.current = snap.videoState.url;
+      videoStateUrlRef.current = snap.videoState.url || '';
       setVideoState(snap.videoState);
       setActiveSportsMatch(snap.activeSportsMatch);
       setActiveMatchDetails(snap.activeMatchDetails);
@@ -177,138 +247,92 @@ export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
       setIsPlayerMinimized(snap.isPlayerMinimized);
       setCinemaModePersist(snap.isCinemaMode);
     }
-    if (!snap || snap.videoState.mode === 'idle') {
-      optsRef.current.onRestorePlaybackOrigin?.({ reason: 'cancel' });
-    }
-    triggerHaptic('light');
+    onRestorePlaybackOrigin?.({ reason: 'cancel' });
   }, [
     isExtractingRef,
-    setIsExtracting,
-    videoStateUrlRef,
-    setVideoState,
-    setActiveSportsMatch,
+    onRestorePlaybackOrigin,
     setActiveMatchDetails,
     setActiveMovieContext,
+    setActiveSportsMatch,
+    setCinemaModePersist,
+    setIsExtracting,
     setIsPlayerClosedLocally,
     setIsPlayerMinimized,
-    setCinemaModePersist,
+    setVideoState,
+    videoStateUrlRef,
   ]);
 
-  const {
-    livePlaybackSec,
-    getLivePlaybackSec,
-    activeHistoryIdRef,
-    findSavedResumeSec,
-    recordStateInWatchHistory,
-    handlePlayerProgressUpdate,
-  } = useWatchHistorySync({
-    isNestedSandboxFrame,
-    videoStateRef,
-    watchHistoryRef,
-    setWatchHistory,
-  });
-
-  const commitVideoStateSync = useCallback(
-    (action: 'play' | 'pause' | 'seek' | 'change_url', nextState: VideoState) => {
-      if (sessionMode === 'solo') return;
-      socketService.syncVideoState(action, nextState, profileName);
-    },
-    [sessionMode, profileName]
-  );
-
   const handleClosePlayer = useCallback(() => {
-    const o = optsRef.current;
     triggerHaptic('light');
-    abortMultiExtractions();
+    extractionAbortRef.current?.abort();
+    multiPresetAbortRef.current?.abort();
+    secondaryExtractAbortRef.current?.abort();
+    extractionReqSeqRef.current += 1;
+    isExtractingRef.current = false;
+    setIsExtracting(false);
+    setExtractionError(null);
+    setLoadingItemId(null);
+    setCinemaModePersist(false);
+    setIsPlayerMinimized(false);
+    setIsPlayerClosedLocally(true);
+    setSecondaryStream(null);
+    setSecondaryStreams([]);
+    setActiveAudioSlot(0);
     clearExtractionSnapshot();
-    o.setIsPlayerMinimized(false);
-    o.setCinemaModePersist(false);
-    o.setSecondaryStreams([]);
-    o.setActiveAudioSlot(0);
-    o.setActiveSportsMatch(null);
-    o.setActiveMatchDetails(null);
-    o.setActiveMovieContext(null);
-    if (o.videoStateRef.current.mode === 'cloud' && o.sessionMode !== 'solo') {
-      socketService.stopCloudBrowser();
-    }
-    if (o.sessionMode === 'solo' || (o.participants.length <= 1 && o.canChangeMedia)) {
-      const idleNext: VideoState = {
-        ...INITIAL_VIDEO_STATE,
-        lastUpdated: Date.now(),
-        updatedBy: o.profileName,
-      };
-      o.setVideoState(idleNext);
-      o.setIsPlayerClosedLocally(false);
-      commitVideoStateSync('change_url', idleNext);
-    } else {
-      o.setIsPlayerClosedLocally(true);
-    }
-    o.onRestorePlaybackOrigin?.({ reason: 'close' });
-  }, [abortMultiExtractions, clearExtractionSnapshot, commitVideoStateSync]);
+    onRestorePlaybackOrigin?.({ reason: 'close' });
+  }, [
+    clearExtractionSnapshot,
+    isExtractingRef,
+    onRestorePlaybackOrigin,
+    setActiveAudioSlot,
+    setCinemaModePersist,
+    setIsExtracting,
+    setIsPlayerClosedLocally,
+    setIsPlayerMinimized,
+    setSecondaryStream,
+    setSecondaryStreams,
+  ]);
 
   const handleStopRoomPlaybackForEveryone = useCallback(() => {
-    const o = optsRef.current;
-    if (!o.canChangeMedia) {
-      const hostName = o.participants.find((p) => p.id === o.hostId)?.name;
-      o.showHostLockNotice(hostName);
+    if (!canControlRoom) {
+      showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
       return;
     }
-    triggerHaptic('medium');
-    abortMultiExtractions();
-    clearExtractionSnapshot();
-    o.setIsPlayerMinimized(false);
-    o.setIsPlayerClosedLocally(false);
-    o.setCinemaModePersist(false);
-    o.setSecondaryStreams([]);
-    o.setActiveAudioSlot(0);
-    o.setActiveSportsMatch(null);
-    o.setActiveMatchDetails(null);
-    o.setActiveMovieContext(null);
-    const idleNext: VideoState = {
+    handleClosePlayer();
+    const idleState: VideoState = {
       ...INITIAL_VIDEO_STATE,
       lastUpdated: Date.now(),
-      updatedBy: o.profileName,
+      updatedBy: profileName,
     };
-    o.setVideoState(idleNext);
-    commitVideoStateSync('change_url', idleNext);
-    o.onRestorePlaybackOrigin?.({ reason: 'close' });
-  }, [abortMultiExtractions, clearExtractionSnapshot, commitVideoStateSync]);
+    videoStateUrlRef.current = '';
+    setVideoState(idleState);
+    setActiveSportsMatch(null);
+    setActiveMatchDetails(null);
+    setActiveMovieContext(null);
+    setShowLiveMatchDock(false);
+    if (sessionMode !== 'solo') {
+      socketService.syncVideoState('change_url', idleState, profileName);
+    }
+  }, [
+    canControlRoom,
+    handleClosePlayer,
+    hostId,
+    participants,
+    profileName,
+    sessionMode,
+    setActiveMatchDetails,
+    setActiveMovieContext,
+    setActiveSportsMatch,
+    setShowLiveMatchDock,
+    setVideoState,
+    showHostLockNotice,
+    videoStateUrlRef,
+  ]);
 
-  const handleSyncPlayerAction = useCallback(
-    (action: 'play' | 'pause' | 'seek' | 'change_url', patch: Partial<VideoState>) => {
-      const allowed = action === 'change_url' ? canChangeMedia : canControlRoom;
-      if (!allowed) {
-        const hostName = participants.find((p) => p.id === hostId)?.name;
-        showHostLockNotice(hostName);
-        return;
-      }
-      setVideoState((prev) => {
-        const updated: VideoState = {
-          ...prev,
-          ...patch,
-          lastUpdated: Date.now(),
-          updatedBy: profileName,
-        };
-        commitVideoStateSync(action, updated);
-        return updated;
-      });
-    },
-    [
-      canChangeMedia,
-      canControlRoom,
-      participants,
-      hostId,
-      showHostLockNotice,
-      profileName,
-      setVideoState,
-      commitVideoStateSync,
-    ]
-  );
-
-  const coreCtx: PlaybackCoreContext = {
+  const coreContext: PlaybackCoreContext = {
     opts,
     extractionReqSeqRef,
-    activeHistoryIdRef,
+    activeHistoryIdRef: watchHistorySync.activeHistoryIdRef,
     multiPresetAbortRef,
     secondaryExtractAbortRef,
     beginMediaExtraction,
@@ -317,159 +341,36 @@ export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
     setExtractionLabel,
     setExtractionError,
     setLoadingItemId,
-    findSavedResumeSec,
+    findSavedResumeSec: watchHistorySync.findSavedResumeSec,
     commitVideoStateSync,
   };
 
-  const vodHandlers = useVodAndCatalaPlayback(coreCtx);
-  const liveHandlers = useLiveAndQueuePlayback(coreCtx, {
+  const vodHandlers = useVodAndCatalaPlayback(coreContext);
+  const liveAndQueueHandlers = useLiveAndQueuePlayback(coreContext, {
     handlePlayMovie: vodHandlers.handlePlayMovie,
     handleReplayHistoryItem: vodHandlers.handleReplayHistoryItem,
-    handlePlayYouTubeVideo: vodHandlers.handlePlayYouTubeVideo,
+    handlePlayYouTubeVideo,
   });
 
-  const combinedHandlersRef = useRef({ ...vodHandlers, ...liveHandlers });
-  combinedHandlersRef.current = { ...vodHandlers, ...liveHandlers };
-
-  const stablePlayMovie = useCallback(
-    (...args: Parameters<typeof vodHandlers.handlePlayMovie>) =>
-      combinedHandlersRef.current.handlePlayMovie(...args),
-    []
-  );
-  const stablePlaySeriesEpisode = useCallback(
-    (...args: Parameters<typeof vodHandlers.handlePlaySeriesEpisode>) =>
-      combinedHandlersRef.current.handlePlaySeriesEpisode(...args),
-    []
-  );
-  const stableReplayHistoryItem = useCallback(
-    (...args: Parameters<typeof vodHandlers.handleReplayHistoryItem>) =>
-      combinedHandlersRef.current.handleReplayHistoryItem(...args),
-    []
-  );
-  const stablePlayFromProfileCatalog = useCallback(
-    (...args: Parameters<typeof vodHandlers.handlePlayFromProfileCatalog>) =>
-      combinedHandlersRef.current.handlePlayFromProfileCatalog(...args),
-    []
-  );
-  const stablePlayCatalaEpisode = useCallback(
-    (...args: Parameters<typeof vodHandlers.handlePlayCatalaEpisode>) =>
-      combinedHandlersRef.current.handlePlayCatalaEpisode(...args),
-    []
-  );
-  const stablePlayYouTubeVideo = useCallback(
-    (...args: Parameters<typeof vodHandlers.handlePlayYouTubeVideo>) =>
-      combinedHandlersRef.current.handlePlayYouTubeVideo(...args),
-    []
-  );
-  const stablePlaySportsMatch = useCallback(
-    (...args: Parameters<typeof liveHandlers.handlePlaySportsMatch>) =>
-      combinedHandlersRef.current.handlePlaySportsMatch(...args),
-    []
-  );
-  const stablePlayTdtChannel = useCallback(
-    (...args: Parameters<typeof liveHandlers.handlePlayTdtChannel>) =>
-      combinedHandlersRef.current.handlePlayTdtChannel(...args),
-    []
-  );
-  const stablePlayFavoriteChannel = useCallback(
-    (...args: Parameters<typeof liveHandlers.handlePlayFavoriteChannel>) =>
-      combinedHandlersRef.current.handlePlayFavoriteChannel(...args),
-    []
-  );
-  const stableSelectTrack = useCallback(
-    (...args: Parameters<typeof liveHandlers.handleSelectTrack>) =>
-      combinedHandlersRef.current.handleSelectTrack(...args),
-    []
-  );
-  const stablePlayQueueItem = useCallback(
-    (...args: Parameters<typeof liveHandlers.handlePlayQueueItem>) =>
-      combinedHandlersRef.current.handlePlayQueueItem(...args),
-    []
-  );
-  const stablePlayCustomUrl = useCallback(
-    (...args: Parameters<typeof liveHandlers.handlePlayCustomUrl>) =>
-      combinedHandlersRef.current.handlePlayCustomUrl(...args),
-    []
-  );
-  const stablePlaySecondaryChannel = useCallback(
-    (...args: Parameters<typeof liveHandlers.handlePlaySecondaryChannel>) =>
-      combinedHandlersRef.current.handlePlaySecondaryChannel(...args),
-    []
-  );
-  const stableLaunchMultiMatchPreset = useCallback(
-    (...args: Parameters<typeof liveHandlers.handleLaunchMultiMatchPreset>) =>
-      combinedHandlersRef.current.handleLaunchMultiMatchPreset(...args),
-    []
-  );
-  const stableRetrySecondarySlot = useCallback(
-    (...args: Parameters<typeof liveHandlers.handleRetrySecondarySlot>) =>
-      combinedHandlersRef.current.handleRetrySecondarySlot(...args),
-    []
-  );
-  const stableSetMultiAudioSlot = useCallback(
-    (...args: Parameters<typeof liveHandlers.handleSetMultiAudioSlot>) =>
-      combinedHandlersRef.current.handleSetMultiAudioSlot(...args),
-    []
-  );
-  const stableSwapSecondaryStream = useCallback(
-    (...args: Parameters<typeof liveHandlers.handleSwapSecondaryStream>) =>
-      combinedHandlersRef.current.handleSwapSecondaryStream(...args),
-    []
-  );
-  const stableCloseSecondaryStream = useCallback(
-    (...args: Parameters<typeof liveHandlers.handleCloseSecondaryStream>) =>
-      combinedHandlersRef.current.handleCloseSecondaryStream(...args),
-    []
-  );
-  const stableCloseAllSecondaryStreams = useCallback(
-    () => combinedHandlersRef.current.handleCloseAllSecondaryStreams(),
-    []
-  );
-  const stablePlayClipboxMedia = useCallback(
-    (...args: Parameters<typeof vodHandlers.handlePlayClipboxMedia>) =>
-      combinedHandlersRef.current.handlePlayClipboxMedia(...args),
-    []
-  );
-
   return {
-    isExtracting,
     extractionLabel,
+    setExtractionLabel,
     extractionError,
     setExtractionError,
     loadingItemId,
     languageNotice,
     setLanguageNotice,
-    livePlaybackSec,
-    getLivePlaybackSec,
+    livePlaybackSec: watchHistorySync.livePlaybackSec,
+    getLivePlaybackSec: watchHistorySync.getLivePlaybackSec,
+    recordStateInWatchHistory: watchHistorySync.recordStateInWatchHistory,
+    handlePlayerProgressUpdate: watchHistorySync.handlePlayerProgressUpdate,
     clearExtractionSnapshot,
-    beginMediaExtraction,
+    handleSyncPlayerAction,
+    handlePlayYouTubeVideo,
     handleCancelMediaExtraction,
-    recordStateInWatchHistory,
-    handlePlayerProgressUpdate,
     handleClosePlayer,
     handleStopRoomPlaybackForEveryone,
-    handleSyncPlayerAction,
     ...vodHandlers,
-    ...liveHandlers,
-    handlePlayMovie: stablePlayMovie,
-    handlePlaySeriesEpisode: stablePlaySeriesEpisode,
-    handleReplayHistoryItem: stableReplayHistoryItem,
-    handlePlayFromProfileCatalog: stablePlayFromProfileCatalog,
-    handlePlayCatalaEpisode: stablePlayCatalaEpisode,
-    handlePlayYouTubeVideo: stablePlayYouTubeVideo,
-    handlePlaySportsMatch: stablePlaySportsMatch,
-    handlePlayTdtChannel: stablePlayTdtChannel,
-    handlePlayFavoriteChannel: stablePlayFavoriteChannel,
-    handleSelectTrack: stableSelectTrack,
-    handlePlayQueueItem: stablePlayQueueItem,
-    handlePlayCustomUrl: stablePlayCustomUrl,
-    handlePlaySecondaryChannel: stablePlaySecondaryChannel,
-    handleLaunchMultiMatchPreset: stableLaunchMultiMatchPreset,
-    handleRetrySecondarySlot: stableRetrySecondarySlot,
-    handleSetMultiAudioSlot: stableSetMultiAudioSlot,
-    handleSwapSecondaryStream: stableSwapSecondaryStream,
-    handleCloseSecondaryStream: stableCloseSecondaryStream,
-    handleCloseAllSecondaryStreams: stableCloseAllSecondaryStreams,
-    handlePlayClipboxMedia: stablePlayClipboxMedia,
+    ...liveAndQueueHandlers,
   };
 }

@@ -1,149 +1,110 @@
-import type { SpanishTdtChannel, StreamTrack } from '../types';
-
-const CUSTOM_TDT_STORAGE_KEY = 'riffan_custom_tdt_sources_v1';
+import type { StreamTrack } from '../types';
 
 export interface CustomTdtBackupEntry {
-  channelId: string;
+  id: string;
+  channelKey: string;
   label: string;
   url: string;
-  updatedAt: number;
+  addedAt: number;
 }
 
-function safeReadStore(): Record<string, CustomTdtBackupEntry[]> {
-  if (typeof window === 'undefined' || !window.localStorage) return {};
+const CUSTOM_TDT_BACKUPS_KEY = 'riffan_custom_tdt_backups_v1';
+
+export function extractTrackHostKey(url?: string | null): string {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
   try {
-    const raw = window.localStorage.getItem(CUSTOM_TDT_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, CustomTdtBackupEntry[]>;
-    if (!parsed || typeof parsed !== 'object') return {};
-    return parsed;
+    const parsed = new URL(raw, 'https://riffantv.local');
+    const nestedUrl = parsed.searchParams.get('url') || parsed.searchParams.get('target');
+    if (nestedUrl) {
+      const inner = new URL(nestedUrl);
+      return inner.hostname.toLowerCase();
+    }
+    return parsed.hostname.toLowerCase();
   } catch {
-    return {};
+    return '';
   }
 }
 
-function safeWriteStore(data: Record<string, CustomTdtBackupEntry[]>): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+export function getCustomTdtBackups(channelKey?: string): CustomTdtBackupEntry[] {
+  if (typeof window === 'undefined') return [];
   try {
-    window.localStorage.setItem(CUSTOM_TDT_STORAGE_KEY, JSON.stringify(data));
+    const raw = localStorage.getItem(CUSTOM_TDT_BACKUPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid = (parsed as CustomTdtBackupEntry[]).filter(
+      (item) => item && typeof item.url === 'string' && typeof item.channelKey === 'string'
+    );
+    if (!channelKey) return valid;
+    const norm = channelKey.trim().toLowerCase();
+    return valid.filter((item) => item.channelKey.trim().toLowerCase() === norm);
   } catch {
-    // ignore storage quota failures
+    return [];
   }
-}
-
-export function normalizeCustomTdtStreamUrl(rawUrl: string): string | null {
-  const clean = String(rawUrl || '').trim();
-  if (!/^https?:\/\//i.test(clean)) return null;
-  try {
-    const parsed = new URL(clean);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    return parsed.href;
-  } catch {
-    return null;
-  }
-}
-
-export function getCustomTdtBackups(channelId: string): CustomTdtBackupEntry[] {
-  const store = safeReadStore();
-  const list = store[channelId];
-  return Array.isArray(list) ? list.filter((e) => Boolean(e?.url)) : [];
 }
 
 export function saveCustomTdtBackup(
-  channelId: string,
-  rawUrl: string,
-  label = 'Señal Privada HD (España / Respaldo)'
-): { ok: boolean; entries: CustomTdtBackupEntry[]; error?: string } {
-  const cleanUrl = normalizeCustomTdtStreamUrl(rawUrl);
-  if (!cleanUrl) {
-    return {
-      ok: false,
-      entries: getCustomTdtBackups(channelId),
-      error: 'Introduce una URL http:// o https:// válida (.m3u8, HDHomeRun, TVHeadend o VPS).',
-    };
-  }
-  const store = safeReadStore();
-  const existing = Array.isArray(store[channelId]) ? store[channelId] : [];
-  const filtered = existing.filter((e) => e.url !== cleanUrl);
+  channelKey: string,
+  url: string,
+  label = 'Respaldo personalizado'
+): CustomTdtBackupEntry[] {
+  const cleanKey = channelKey.trim().toLowerCase();
+  const cleanUrl = url.trim();
+  if (!cleanKey || !cleanUrl) return getCustomTdtBackups();
+  const existing = getCustomTdtBackups().filter(
+    (entry) => !(entry.channelKey.trim().toLowerCase() === cleanKey && entry.url === cleanUrl)
+  );
   const next: CustomTdtBackupEntry[] = [
     {
-      channelId,
-      label: label.trim() || 'Señal Privada HD',
+      id: `tdt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      channelKey: cleanKey,
+      label: label.trim() || 'Respaldo personalizado',
       url: cleanUrl,
-      updatedAt: Date.now(),
+      addedAt: Date.now(),
     },
-    ...filtered,
-  ].slice(0, 4);
-  store[channelId] = next;
-  safeWriteStore(store);
-  return { ok: true, entries: next };
-}
-
-export function removeCustomTdtBackup(channelId: string, urlToRemove: string): CustomTdtBackupEntry[] {
-  const store = safeReadStore();
-  const existing = Array.isArray(store[channelId]) ? store[channelId] : [];
-  const next = existing.filter((e) => e.url !== urlToRemove);
-  if (next.length === 0) {
-    delete store[channelId];
-  } else {
-    store[channelId] = next;
+    ...existing,
+  ].slice(0, 60);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(CUSTOM_TDT_BACKUPS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
   }
-  safeWriteStore(store);
   return next;
 }
 
-export function mergeCustomTdtTracks(tdtCh: SpanishTdtChannel): SpanishTdtChannel {
-  const customEntries = getCustomTdtBackups(tdtCh.id);
-  if (customEntries.length === 0) return tdtCh;
-
-  const customTracks: StreamTrack[] = customEntries.map((entry, idx) => ({
-    id: `${tdtCh.id}-custom-${idx}`,
-    label: entry.label || `Respaldo Privado ${idx + 1}`,
-    lang: 'ES',
-    quality: '1080p',
-    sourceUrl: entry.url,
-    resolverType: 'tdt_hls',
-  }));
-
-  const seenUrls = new Set(customTracks.map((t) => t.sourceUrl));
-  const baseRemaining = (tdtCh.channels || []).filter((t) => !seenUrls.has(t.sourceUrl));
-  return {
-    ...tdtCh,
-    channels: [...customTracks, ...baseRemaining],
-  };
-}
-
-/**
- * Unwraps `/api/hls-proxy?url=...` and strips query profile tags so tracks pointing
- * to the same dead upstream DVB host/port fail over in 0ms without redundant timeouts.
- */
-export function extractTrackHostKey(sourceUrl: string): string {
-  const raw = String(sourceUrl || '').trim();
-  if (!raw) return '';
-  let target = raw;
-  if (raw.startsWith('/api/hls-proxy')) {
+export function removeCustomTdtBackup(idOrUrl: string): CustomTdtBackupEntry[] {
+  const next = getCustomTdtBackups().filter(
+    (entry) => entry.id !== idOrUrl && entry.url !== idOrUrl
+  );
+  if (typeof window !== 'undefined') {
     try {
-      const inner = new URL(raw, 'http://localhost').searchParams.get('url');
-      if (inner) target = inner;
+      localStorage.setItem(CUSTOM_TDT_BACKUPS_KEY, JSON.stringify(next));
     } catch {
       // ignore
     }
   }
-  const belixMatch = target.match(/^\/api\/belix\/stream\/([a-zA-Z0-9_-]+)/i);
-  if (belixMatch) {
-    return `belix://stream/${belixMatch[1].toLowerCase()}`;
-  }
-  if (target.startsWith('/api/belix/stream/')) {
-    return 'belix://xtream';
-  }
-  if (!/^https?:\/\//i.test(target)) return '';
-  try {
-    const parsed = new URL(target);
-    if (parsed.hostname === '90.163.85.113') {
-      return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname}`;
-    }
-    return `${parsed.protocol}//${parsed.host.toLowerCase()}`;
-  } catch {
-    return '';
-  }
+  return next;
+}
+
+export function mergeCustomTdtTracks(
+  channelKeyOrName: string,
+  baseTracks: StreamTrack[]
+): StreamTrack[] {
+  const customEntries = getCustomTdtBackups(channelKeyOrName);
+  if (customEntries.length === 0) return baseTracks;
+  const seen = new Set(baseTracks.map((t) => t.sourceUrl));
+  const extra: StreamTrack[] = customEntries
+    .filter((entry) => !seen.has(entry.url))
+    .map((entry, idx) => ({
+      id: `custom-tdt-${entry.id}-${idx}`,
+      label: entry.label || 'Custom HD',
+      lang: 'ES',
+      quality: 'HD',
+      sourceUrl: entry.url,
+      mode: entry.url.includes('.m3u8') ? 'hls' : 'direct',
+    }));
+  return [...baseTracks, ...extra];
 }

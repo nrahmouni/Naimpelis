@@ -1,12 +1,24 @@
 import { useEffect } from 'react';
-import { useAppStore } from '../store/useAppStore';
+
+let suppressCount = 0;
+
+function syncBodyAttribute(): void {
+  if (typeof document === 'undefined') return;
+  if (suppressCount > 0) {
+    document.body.setAttribute('data-suppress-floating-bubble', 'true');
+  } else {
+    document.body.removeAttribute('data-suppress-floating-bubble');
+  }
+}
 
 export function useSuppressFloatingBubble(active: boolean): void {
   useEffect(() => {
     if (!active) return;
-    useAppStore.getState().pushBubbleSuppression();
+    suppressCount += 1;
+    syncBodyAttribute();
     return () => {
-      useAppStore.getState().popBubbleSuppression();
+      suppressCount = Math.max(0, suppressCount - 1);
+      syncBodyAttribute();
     };
   }, [active]);
 }

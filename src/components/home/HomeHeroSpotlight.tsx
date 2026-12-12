@@ -223,25 +223,32 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         /^\d+$/.test(String(activeMatch.matchMeta.awayScore))
           ? `${activeMatch.matchMeta.homeScore} – ${activeMatch.matchMeta.awayScore}`
           : 'VS';
-      const verifiedChannels = Array.from(
-        new Set(
-          (activeMatch.channels || [])
-            .filter((ch) => !isBlocked1001TrackLabel(ch.label, ch.sourceUrl))
-            .map((ch) =>
-              String(ch.label || '')
-                .replace(/\s*\([^)]*·[^)]*\)/g, '')
-                .replace(/\s*\([^)]*$/g, '')
-                .split('·')[0]
-                .replace(/\b(?:Oficial|Gu[ií]a\s*TV)\b/gi, '')
-                .replace(/^(?:ES|UK|EN)\s*[|:]\s*/i, '')
-                .replace(/\|[A-Z]{2,4}\|\s*/g, '')
-                .replace(/\s*\[[A-Z0-9]+\]\s*/g, ' ')
-                .replace(/\s{2,}/g, ' ')
-                .trim()
-            )
-            .filter((name) => name && !/now\s*(?:tv|sports|player)/i.test(name))
-        )
-      ).slice(0, 3);
+      const seenChannels = new Set<string>();
+      const verifiedChannels: string[] = [];
+      for (const ch of activeMatch.channels || []) {
+        if (isBlocked1001TrackLabel(ch.label, ch.sourceUrl)) continue;
+        const rawSegments = String(ch.label || '')
+          .replace(/\s*\([^)]*·[^)]*\)/g, '')
+          .replace(/\s*\([^)]*$/g, '')
+          .split(/[·/]/);
+        for (const seg of rawSegments) {
+          const cleaned = seg
+            .replace(/\b(?:Se[ñn]al\s+Principal|Oficial|Gu[ií]a\s*TV)\b/gi, '')
+            .replace(/^(?:ES|UK|EN)\s*[|:]\s*/i, '')
+            .replace(/\|[A-Z]{2,4}\|\s*/g, '')
+            .replace(/\s*\[[A-Z0-9]+\]\s*/g, ' ')
+            .replace(/\b(?:ESPA[ÑN]A|SPAIN|FHD|UHD|4K|HD|SD)\b/gi, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+          if (!cleaned || /now\s*(?:tv|sports|player)/i.test(cleaned)) continue;
+          const dedupeKey = cleaned.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (!dedupeKey || seenChannels.has(dedupeKey)) continue;
+          seenChannels.add(dedupeKey);
+          verifiedChannels.push(cleaned);
+          if (verifiedChannels.length >= 3) break;
+        }
+        if (verifiedChannels.length >= 3) break;
+      }
       const localKickoff = formatLocalKickoffTime(
         kickoffMs > 0 ? kickoffMs : activeMatch.matchMeta?.kickoffIso,
         String(activeMatch.matchMeta?.kickoffTime || activeMatch.time || '').trim()
@@ -407,35 +414,35 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
-      className="group relative w-full min-h-[380px] sm:min-h-[440px] lg:min-h-[520px] rounded-3xl overflow-hidden bg-black border border-white/[0.08] flex items-stretch"
+      className="group relative w-full min-h-[340px] sm:min-h-[430px] lg:min-h-[490px] rounded-2xl sm:rounded-3xl overflow-hidden bg-[#060609] border border-white/[0.08] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="relative w-full h-full bg-[#06070D]">
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_78%_14%,rgba(145,70,255,0.34),transparent_56%),radial-gradient(ellipse_at_18%_20%,rgba(16,185,129,0.20),transparent_52%)]" />
+          <div className="relative w-full h-full bg-[#06070C]">
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_78%_14%,rgba(139,92,246,0.22),transparent_56%),radial-gradient(ellipse_at_18%_20%,rgba(16,185,129,0.14),transparent_52%)]" />
             <svg
               viewBox="0 0 1200 540"
               preserveAspectRatio="xMidYMid slice"
               aria-hidden="true"
-              className="absolute inset-0 w-full h-full opacity-45"
+              className="absolute inset-0 w-full h-full opacity-35"
             >
               <defs>
                 <linearGradient id="rtv-hero-beam-l" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#A78BFA" stopOpacity="0.28" />
+                  <stop offset="0%" stopColor="#A78BFA" stopOpacity="0.22" />
                   <stop offset="100%" stopColor="#A78BFA" stopOpacity="0" />
                 </linearGradient>
                 <linearGradient id="rtv-hero-beam-r" x1="1" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.24" />
+                  <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.18" />
                   <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
                 </linearGradient>
               </defs>
               <polygon points="80,0 290,0 640,540 280,540" fill="url(#rtv-hero-beam-l)" />
               <polygon points="1120,0 910,0 560,540 920,540" fill="url(#rtv-hero-beam-r)" />
-              <g stroke="rgba(255,255,255,0.12)" strokeWidth="1.5" fill="none">
+              <g stroke="rgba(255,255,255,0.1)" strokeWidth="1.5" fill="none">
                 <line x1="600" y1="70" x2="600" y2="490" />
                 <circle cx="600" cy="280" r="108" />
-                <circle cx="600" cy="280" r="5" fill="rgba(255,255,255,0.22)" />
+                <circle cx="600" cy="280" r="5" fill="rgba(255,255,255,0.2)" />
                 <rect x="64" y="70" width="1072" height="420" rx="18" />
                 <rect x="64" y="170" width="160" height="220" />
                 <rect x="976" y="170" width="160" height="220" />
@@ -450,47 +457,25 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             referrerPolicy="no-referrer"
             className={`w-full h-full object-cover object-center transition-transform duration-700 ${
               activeSlide.hasTrueBackdrop
-                ? 'opacity-85 sm:group-hover:scale-[1.03]'
-                : 'opacity-40 blur-md scale-110'
+                ? 'opacity-85 sm:group-hover:scale-[1.025]'
+                : 'opacity-35 blur-md scale-110'
             }`}
           />
         ) : (
-          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(145,70,255,0.30),rgba(0,0,0,0.98)_70%)]" />
+          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.22),rgba(0,0,0,0.98)_70%)]" />
         )}
 
-        {/* Dual Pure-Black ClipBox Scrims */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/65 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/92 via-[#000000]/60 to-transparent" />
+        {/* Dual Pure-Black Scrims for Effortless Text Contrast */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/58 to-black/15" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/92 via-[#000000]/55 to-transparent" />
       </div>
 
-      {/* Desktop prev / next arrows */}
-      {slides.length > 1 && (
-        <>
-          <button
-            type="button"
-            aria-label="Anterior"
-            onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer z-20"
-          >
-            <RiffanChevronLeftIcon size={18} tone="current" animate="none" />
-          </button>
-          <button
-            type="button"
-            aria-label="Siguiente"
-            onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer z-20"
-          >
-            <RiffanChevronRightIcon size={18} tone="current" animate="none" />
-          </button>
-        </>
-      )}
-
       {/* Foreground Content */}
-      <div className="relative z-10 w-full p-6 sm:p-10 lg:px-14 flex items-end justify-between gap-6">
-        <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 max-w-2xl">
-          {/* Zero-pill clean editorial metadata line */}
-          <div className="flex flex-wrap items-center gap-2 text-xs font-bold tracking-wide">
-            <span className="inline-flex items-center gap-1.5 text-[#A78BFA] uppercase tracking-wider">
+      <div className="relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
+        <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
+          {/* Clean Editorial Metadata Line */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium tracking-wide">
+            <span className="inline-flex items-center gap-1.5 text-[#C4B5FD] font-semibold uppercase tracking-[0.08em] text-[11px]">
               {activeSlide.kind === 'match' && <Radio className="w-3.5 h-3.5 shrink-0" />}
               <span>{activeSlide.eyebrow}</span>
             </span>
@@ -518,7 +503,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                 <span className="text-zinc-200">· {activeSlide.competition}</span>
                 {activeSlide.timeLabel && (
                   <span className="inline-flex items-center gap-1 text-zinc-300 font-mono tabular-nums">
-                    · <CalendarClock className="w-3.5 h-3.5 text-[#A78BFA]" />
+                    · <CalendarClock className="w-3.5 h-3.5 text-zinc-400" />
                     {activeSlide.timeLabel}
                   </span>
                 )}
@@ -526,55 +511,55 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             )}
           </div>
 
-          {/* Title */}
-          <h2 className="font-display font-black text-3xl sm:text-5xl lg:text-6xl text-white leading-tight line-clamp-3 text-balance drop-shadow-md">
+          {/* Editorial Display Title */}
+          <h2 className="font-display font-bold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
             {activeSlide.title}
           </h2>
 
-          {/* Mobile Match Crests + Countdown Strip (3-column stacked layout prevents team clipping) */}
+          {/* Mobile Match Crests + Countdown Strip */}
           {activeSlide.kind === 'match' && (
-            <div className="grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-2xl bg-black/60 backdrop-blur-md border border-white/12 px-3 py-3">
-              <div className="flex flex-col items-center gap-1.5 min-w-0">
+            <div className="grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-black/65 backdrop-blur-md border border-white/10 px-3 py-2.5">
+              <div className="flex flex-col items-center gap-1 min-w-0">
                 {activeSlide.homeLogo ? (
                   <img
                     src={activeSlide.homeLogo}
                     alt={activeSlide.homeTeam}
                     referrerPolicy="no-referrer"
-                    className="w-9 h-9 object-contain shrink-0 drop-shadow-md"
+                    className="w-8 h-8 object-contain shrink-0"
                   />
                 ) : (
-                  <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-[11px] font-bold text-white">
+                  <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-[11px] font-bold text-white">
                     {activeSlide.homeTeam.slice(0, 3).toUpperCase()}
                   </div>
                 )}
-                <span className="text-xs font-bold text-white leading-tight text-center line-clamp-2 break-words w-full">
+                <span className="text-xs font-semibold text-white leading-tight text-center line-clamp-2 break-words w-full">
                   {activeSlide.homeTeam}
                 </span>
               </div>
-              <div className="shrink-0 text-center px-2.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/10">
-                <div className="font-mono font-black text-sm text-white tabular-nums whitespace-nowrap">
+              <div className="shrink-0 text-center px-2.5 py-1.5 rounded-lg bg-white/[0.06] border border-white/10">
+                <div className="font-mono font-bold text-sm text-white tabular-nums whitespace-nowrap">
                   {activeSlide.isLive ? activeSlide.scoreLabel : activeSlide.timeLabel || 'VS'}
                 </div>
                 {activeSlide.countdownLabel && (
-                  <div className="text-[10px] font-mono text-sky-300 tabular-nums whitespace-nowrap mt-0.5">
+                  <div className="text-[10px] font-mono text-zinc-300 tabular-nums whitespace-nowrap mt-0.5">
                     {activeSlide.countdownLabel}
                   </div>
                 )}
               </div>
-              <div className="flex flex-col items-center gap-1.5 min-w-0">
+              <div className="flex flex-col items-center gap-1 min-w-0">
                 {activeSlide.awayLogo ? (
                   <img
                     src={activeSlide.awayLogo}
                     alt={activeSlide.awayTeam}
                     referrerPolicy="no-referrer"
-                    className="w-9 h-9 object-contain shrink-0 drop-shadow-md"
+                    className="w-8 h-8 object-contain shrink-0"
                   />
                 ) : (
-                  <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-[11px] font-bold text-white">
+                  <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-[11px] font-bold text-white">
                     {activeSlide.awayTeam.slice(0, 3).toUpperCase()}
                   </div>
                 )}
-                <span className="text-xs font-bold text-white leading-tight text-center line-clamp-2 break-words w-full">
+                <span className="text-xs font-semibold text-white leading-tight text-center line-clamp-2 break-words w-full">
                   {activeSlide.awayTeam}
                 </span>
               </div>
@@ -583,11 +568,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
           {/* Verified channels inline text for matches */}
           {activeSlide.kind === 'match' && activeSlide.verifiedChannels.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-emerald-300">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-emerald-300/95">
               <Tv className="w-3.5 h-3.5 shrink-0" />
               <span>{activeSlide.verifiedChannels.join(' · ')}</span>
               {activeSlide.countdownLabel && (
-                <span className="hidden md:inline text-sky-300 font-mono tabular-nums">
+                <span className="hidden md:inline text-zinc-300 font-mono tabular-nums">
                   · {activeSlide.countdownLabel}
                 </span>
               )}
@@ -595,17 +580,17 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           )}
 
           {/* Concise synopsis */}
-          <p className="text-xs sm:text-sm text-zinc-200/90 line-clamp-2 max-w-xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-zinc-300 line-clamp-2 max-w-xl leading-relaxed">
             {activeSlide.synopsis}
           </p>
 
-          {/* ClipBox Action Row: Primary CTA + Secondary Action + Bar/Dots Indicator */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-2.5">
+          {/* Action Row: Crisp White Primary CTA + Glass Secondary + Unified Carousel Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={handlePrimaryAction}
-                className="rtv-cta-primary min-h-11 px-5 sm:px-6 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all whitespace-nowrap"
+                className="min-h-10 sm:min-h-11 px-4 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
               >
                 {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch ? (
                   <Trophy className="w-4 h-4 shrink-0" />
@@ -635,22 +620,22 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     onPlayMovie(activeSlide.item);
                   }
                 }}
-                className="min-h-11 px-4 rounded-xl bg-white/10 hover:bg-[#9146FF]/22 border border-white/18 hover:border-[#9146FF]/50 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all backdrop-blur-md whitespace-nowrap"
+                className="min-h-10 sm:min-h-11 px-3.5 sm:px-4 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all backdrop-blur-md whitespace-nowrap"
               >
                 {activeSlide.kind === 'match' ? (
                   <>
                     <Play className="w-3.5 h-3.5 fill-current shrink-0 text-emerald-300" />
                     <span>
                       {pickLang(lang, {
-                        es: 'Ver directo ahora',
-                        ca: 'Veure directe ara',
-                        en: 'Watch live now',
+                        es: 'Ver directo',
+                        ca: 'Veure directe',
+                        en: 'Watch live',
                       })}
                     </span>
                   </>
                 ) : (
                   <>
-                    <Info className="w-4 h-4 shrink-0 text-[#A78BFA]" />
+                    <Info className="w-4 h-4 shrink-0 text-zinc-300" />
                     <span>{pickLang(lang, { es: 'Info', ca: 'Info', en: 'Info' })}</span>
                   </>
                 )}
@@ -658,24 +643,45 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             </div>
 
             {slides.length > 1 && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                {slides.map((s, idx) => {
-                  const active = idx === activeIdx;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setSlideIndex(idx)}
-                      aria-label={`Destacado ${idx + 1}`}
-                      aria-current={active ? 'true' : undefined}
-                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                        active
-                          ? 'w-6 bg-gradient-to-r from-[#9146FF] to-[#38BDF8] shadow-[0_0_10px_rgba(145,70,255,0.75)]'
-                          : 'w-1.5 bg-white/35 hover:bg-white/60'
-                      }`}
-                    />
-                  );
-                })}
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="hidden sm:flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Anterior"
+                    onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
+                    className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <RiffanChevronLeftIcon size={15} tone="current" animate="none" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Siguiente"
+                    onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
+                    className="w-8 h-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <RiffanChevronRightIcon size={15} tone="current" animate="none" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 pl-1">
+                  {slides.map((s, idx) => {
+                    const active = idx === activeIdx;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSlideIndex(idx)}
+                        aria-label={`Destacado ${idx + 1}`}
+                        aria-current={active ? 'true' : undefined}
+                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                          active
+                            ? 'w-6 bg-white'
+                            : 'w-1.5 bg-white/30 hover:bg-white/60'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -683,7 +689,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
         {/* Crisp Framed Right Card (Desktop) */}
         {activeSlide.kind !== 'match' && activeSlide.poster && (
-          <div className="hidden sm:block shrink-0 w-28 md:w-36 lg:w-40 aspect-[2/3] rounded-xl overflow-hidden border border-white/15 bg-zinc-950 shadow-[0_20px_48px_rgba(0,0,0,0.9)]">
+          <div className="hidden md:block shrink-0 w-32 lg:w-40 aspect-[2/3] rounded-xl overflow-hidden border border-white/12 bg-zinc-950 shadow-[0_24px_56px_rgba(0,0,0,0.9)]">
             <img
               src={activeSlide.poster}
               alt={activeSlide.title}

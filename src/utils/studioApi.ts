@@ -1,68 +1,31 @@
-import { auth } from '../firebase';
-import { getStoredProfile } from './storage';
-
-export async function getFirebaseBearerHeaders(): Promise<Record<string, string>> {
-  const user = auth.currentUser;
-  if (user && !user.isAnonymous) {
-    try {
-      const token = await user.getIdToken();
-      if (token) {
-        return { Authorization: `Bearer ${token}` };
-      }
-    } catch {
-      // Fall through to anonymous token or guest header
-    }
-  }
-
-  if (user) {
-    try {
-      const token = await user.getIdToken();
-      if (token) {
-        return { Authorization: `Bearer ${token}` };
-      }
-    } catch {
-      // Fallback below
-    }
-  }
-
-  try {
-    const localProfile = getStoredProfile();
-    if (localProfile?.id) {
-      return {
-        'x-riffan-user-id': localProfile.id,
-        Authorization: `Bearer riffan_profile_${localProfile.id}`,
-      };
-    }
-  } catch {
-    // fallback
-  }
-
-  return {};
-}
-
 export async function studioFetch<T = unknown>(
   url: string,
-  options: RequestInit = {}
+  init: RequestInit = {}
 ): Promise<T> {
-  const authHeaders = await getFirebaseBearerHeaders();
-  const headers: Record<string, string> = {
-    ...(options.headers as Record<string, string> | undefined),
-    ...authHeaders,
-  };
-  if (options.body && !headers['Content-Type']) {
-    headers['Content-Type'] = 'application/json';
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('Content-Type') && typeof init.body === 'string') {
+    headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(url, {
-    ...options,
+  const response = await fetch(url, {
+    ...init,
     headers,
+    credentials: init.credentials ?? 'same-origin',
   });
-  const data = (await res.json().catch(() => ({}))) as T & {
-    ok?: boolean;
-    success?: boolean;
-    error?: string;
-  };
-  if (!res.ok || data?.ok === false || data?.success === false) {
-    throw new Error(data?.error || `Error HTTP ${res.status}`);
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { ok: response.ok, text };
+    }
   }
-  return data;
+  if (!response.ok) {
+    const errMsg =
+      parsed && typeof parsed === 'object' && 'error' in parsed && typeof (parsed as { error?: unknown }).error === 'string'
+        ? (parsed as { error: string }).error
+        : `HTTP ${response.status}`;
+    throw new Error(errMsg);
+  }
+  return parsed as T;
 }

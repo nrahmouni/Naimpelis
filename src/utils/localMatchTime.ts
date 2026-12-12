@@ -1,126 +1,157 @@
-/**
- * @module src/utils/localMatchTime
- * @description Pure helpers for resolving device-local timezone and formatting football dates & kickoff times.
- */
+import type { AppLanguage } from '../types';
+import { pickLang } from './i18n';
 
-export function getDeviceTimeZone(fallback = 'Europe/Madrid'): string {
+export function getDeviceTimeZone(): string {
   try {
-    const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (resolved && isValidTimeZone(resolved)) {
-      return resolved;
-    }
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && typeof tz === 'string') return tz;
   } catch {
-    // ignore Intl environment fallback
+    // Fallback to UTC when Intl timeZone is unavailable
   }
-  return fallback;
+  return 'Europe/Madrid';
 }
 
-export function isValidTimeZone(tz: string): boolean {
-  const clean = String(tz || '').trim();
-  if (!clean) return false;
+export function resolveSafeTimeZone(timeZone?: string): string {
+  const candidate = (timeZone || '').trim() || getDeviceTimeZone();
   try {
-    new Intl.DateTimeFormat('en-CA', { timeZone: clean }).format(new Date());
-    return true;
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
+    return candidate;
   } catch {
-    return false;
+    return 'UTC';
   }
 }
 
-export function resolveSafeTimeZone(tz?: string, fallback = getDeviceTimeZone()): string {
-  if (tz && isValidTimeZone(tz)) return tz.trim();
-  return isValidTimeZone(fallback) ? fallback : 'Europe/Madrid';
+function toLocale(lang: AppLanguage | string): string {
+  if (lang === 'ca') return 'ca-ES';
+  if (lang === 'en') return 'en-GB';
+  if (lang === 'zh') return 'zh-CN';
+  return 'es-ES';
 }
 
-function toValidDate(input?: Date | number | string | null): Date | null {
+function parseDateInput(input: string | number | Date): Date | null {
   if (input instanceof Date) {
     return Number.isNaN(input.getTime()) ? null : input;
   }
   if (typeof input === 'number') {
-    if (!Number.isFinite(input) || input <= 0) return null;
     const d = new Date(input);
     return Number.isNaN(d.getTime()) ? null : d;
   }
-  if (typeof input === 'string' && input.trim()) {
-    const d = new Date(input.trim());
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  return null;
+  const trimmed = String(input || '').trim();
+  if (!trimmed) return null;
+  const d = new Date(trimmed);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function formatLocalIsoDate(
-  dateInput?: Date | number | string | null,
-  timeZone?: string
-): string {
+export function formatLocalIsoDate(dateInput: Date | string | number, timeZone?: string): string {
+  const d = parseDateInput(dateInput) ?? new Date();
   const tz = resolveSafeTimeZone(timeZone);
-  const d = toValidDate(dateInput) || new Date();
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(d);
+    const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
+    const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+    const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+    return `${y}-${m}-${day}`;
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
 }
 
-export function formatLocalDateKey(
-  dateInput?: Date | number | string | null,
-  timeZone?: string
-): string {
-  return formatLocalIsoDate(dateInput, timeZone).replace(/-/g, '');
+export function formatLocalDateKey(dateInput: Date | string | number, timeZone?: string): string {
+  return formatLocalIsoDate(dateInput, timeZone);
 }
 
 export function formatLocalKickoffTime(
-  kickoffInput?: Date | number | string | null,
-  fallbackTime = '',
-  timeZone?: string
+  kickoffIso?: string | number | Date | null,
+  timeZone?: string,
+  fallbackText?: string
 ): string {
-  const d = toValidDate(kickoffInput);
-  if (!d) return String(fallbackTime || '').trim();
+  if (kickoffIso === null || kickoffIso === undefined || kickoffIso === '') {
+    return fallbackText || '--:--';
+  }
+  const d = parseDateInput(kickoffIso);
+  if (!d) return fallbackText || '--:--';
   const tz = resolveSafeTimeZone(timeZone);
-  const formatted = new Intl.DateTimeFormat('es-ES', {
-    timeZone: tz,
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(d);
-  return formatted === '24:00' ? '00:00' : formatted;
+  try {
+    return new Intl.DateTimeFormat('es-ES', {
+      timeZone: tz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+  } catch {
+    return fallbackText || '--:--';
+  }
 }
 
 export function formatLocalKickoffDateLabel(
-  kickoffInput?: Date | number | string | null,
-  fallbackLabel = '',
-  nowMs: number = Date.now(),
+  kickoffIso?: string | number | Date | null,
+  lang: AppLanguage = 'es',
   timeZone?: string
 ): string {
-  const d = toValidDate(kickoffInput);
-  if (!d) return String(fallbackLabel || '').trim();
+  if (kickoffIso === null || kickoffIso === undefined || kickoffIso === '') return '';
+  const d = parseDateInput(kickoffIso);
+  if (!d) return '';
   const tz = resolveSafeTimeZone(timeZone);
-  const matchIso = formatLocalIsoDate(d, tz);
-  const todayIso = formatLocalIsoDate(nowMs, tz);
-  if (matchIso === todayIso) return 'Hoy';
-  const tomorrowIso = formatLocalIsoDate(nowMs + 86_400_000, tz);
-  if (matchIso === tomorrowIso) return 'Mañana';
-  const yesterdayIso = formatLocalIsoDate(nowMs - 86_400_000, tz);
-  if (matchIso === yesterdayIso) return 'Ayer';
-  return new Intl.DateTimeFormat('es-ES', {
-    timeZone: tz,
-    weekday: 'short',
-    day: '2-digit',
-    month: 'short',
-  })
-    .format(d)
-    .replace(/\./g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const now = new Date();
+  const targetKey = formatLocalIsoDate(d, tz);
+  const todayKey = formatLocalIsoDate(now, tz);
+  const tomorrowKey = formatLocalIsoDate(new Date(now.getTime() + 86_400_000), tz);
+
+  if (targetKey === todayKey) {
+    return pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Ass-a' });
+  }
+  if (targetKey === tomorrowKey) {
+    return pickLang(lang, { es: 'Mañana', ca: 'Demà', en: 'Tomorrow', zh: '明天', rif: 'Tiwecca' });
+  }
+  try {
+    return new Intl.DateTimeFormat(toLocale(lang), {
+      timeZone: tz,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(d);
+  } catch {
+    return targetKey;
+  }
 }
 
 export function formatMinutesUntilKickoff(
-  kickoffInput?: Date | number | string | null,
-  nowMs = Date.now()
-): string | null {
-  const d = toValidDate(kickoffInput);
-  if (!d) return null;
-  const diffMs = d.getTime() - nowMs;
-  if (diffMs <= 0 || diffMs > 24 * 60 * 60 * 1000) return null;
-  const diffMins = Math.round(diffMs / 60000);
-  if (diffMins < 60) {
-    return `Empieza en ${diffMins} min`;
+  minutesOrIso: number | string | Date,
+  lang: AppLanguage = 'es'
+): string {
+  let diffMin: number;
+  if (typeof minutesOrIso === 'number') {
+    diffMin = Math.round(minutesOrIso);
+  } else {
+    const d = parseDateInput(minutesOrIso);
+    if (!d) return '';
+    diffMin = Math.round((d.getTime() - Date.now()) / 60_000);
   }
-  const hours = Math.floor(diffMins / 60);
-  const remainingMins = diffMins % 60;
-  return remainingMins === 0 ? `Empieza en ${hours}h` : `Empieza en ${hours}h ${remainingMins}m`;
+
+  if (diffMin <= 0) {
+    return pickLang(lang, { es: 'Ahora', ca: 'Ara', en: 'Now', zh: '即将开始', rif: 'Tura' });
+  }
+  if (diffMin < 60) {
+    return pickLang(lang, {
+      es: `En ${diffMin} min`,
+      ca: `En ${diffMin} min`,
+      en: `In ${diffMin}m`,
+      zh: `${diffMin}分钟后`,
+      rif: `Di ${diffMin} dqiqa`,
+    });
+  }
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  return pickLang(lang, {
+    es: mins > 0 ? `En ${hours}h ${mins}m` : `En ${hours}h`,
+    ca: mins > 0 ? `En ${hours}h ${mins}m` : `En ${hours}h`,
+    en: mins > 0 ? `In ${hours}h ${mins}m` : `In ${hours}h`,
+    zh: mins > 0 ? `${hours}小时${mins}分后` : `${hours}小时后`,
+    rif: mins > 0 ? `Di ${hours}s ${mins}m` : `Di ${hours}s`,
+  });
 }

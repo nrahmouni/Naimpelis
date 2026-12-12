@@ -1,153 +1,69 @@
-/**
- * Shared Web Audio tap for <video> elements.
- * HTMLMediaElement.createMediaElementSource() can only ever be called once per element.
- * Storing the graph entry in a WeakMap lets audio EQ/surround (useCinemaPlatformApis),
- * the Instant Clip recorder, and the live crowd/commentator audio spike detector
- * share one audio graph without throwing InvalidStateError.
- */
-
-export interface VideoAudioTapNode {
+export interface VideoAudioTap {
   ctx: AudioContext;
   source: MediaElementAudioSourceNode;
-  captureDest: MediaStreamAudioDestinationNode;
   analyser: AnalyserNode;
+  captureDest: MediaStreamAudioDestinationNode;
 }
 
-const videoAudioTapMap = new WeakMap<HTMLVideoElement, VideoAudioTapNode>();
+const tapMap = new WeakMap<HTMLVideoElement, VideoAudioTap>();
 
-function resolveAudioContextCtor(): typeof AudioContext | null {
+export function getOrCreateVideoAudioTap(video: HTMLVideoElement): VideoAudioTap | null {
+  const existing = tapMap.get(video);
+  if (existing) return existing;
   if (typeof window === 'undefined') return null;
-  const win = window as Window & {
-    AudioContext?: typeof AudioContext;
-    webkitAudioContext?: typeof AudioContext;
-  };
-  return win.AudioContext || win.webkitAudioContext || null;
-}
 
-export function hasVideoAudioTap(video: HTMLVideoElement | null | undefined): boolean {
-  return Boolean(video && videoAudioTapMap.has(video));
-}
-
-export function getExistingVideoAudioTap(
-  video: HTMLVideoElement | null | undefined
-): VideoAudioTapNode | null {
-  if (!video) return null;
-  return videoAudioTapMap.get(video) || null;
-}
-
-export function getOrCreateVideoAudioTap(video: HTMLVideoElement): VideoAudioTapNode | null {
-  const existing = videoAudioTapMap.get(video);
-  if (existing) {
-    if (existing.ctx.state === 'suspended') {
-      existing.ctx.resume().catch(() => {});
-    }
-    return existing;
-  }
-
-  const AudioCtx = resolveAudioContextCtor();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioCtx) return null;
 
   try {
     const ctx = new AudioCtx();
     const source = ctx.createMediaElementSource(video);
-    const captureDest = ctx.createMediaStreamDestination();
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.65;
-
-    // Connect directly by default so audio always plays, records, and analyses safely
-    source.connect(ctx.destination);
-    source.connect(captureDest);
+    analyser.fftSize = 1024;
+    const captureDest = ctx.createMediaStreamDestination();
     source.connect(analyser);
-
-    const entry: VideoAudioTapNode = { ctx, source, captureDest, analyser };
-    videoAudioTapMap.set(video, entry);
-    return entry;
+    analyser.connect(ctx.destination);
+    source.connect(captureDest);
+    const tap: VideoAudioTap = { ctx, source, analyser, captureDest };
+    tapMap.set(video, tap);
+    return tap;
   } catch {
     return null;
   }
 }
 
-export function getCaptureAudioStreamForVideo(video: HTMLVideoElement): MediaStream | null {
-  // Prefer existing Web Audio tap (includes Stadium Surround / Vocal Boost / Night EQ)
-  const existing = getExistingVideoAudioTap(video);
-  if (existing) {
-    if (existing.ctx.state === 'suspended') {
-      existing.ctx.resume().catch(() => {});
-    }
-    if (existing.captureDest.stream.getAudioTracks().length > 0) {
-      return existing.captureDest.stream;
-    }
-  }
-
-  // Otherwise try native captureStream() first to avoid attaching Web Audio if unnecessary
-  try {
-    const elWithCapture = video as HTMLVideoElement & {
-      captureStream?: () => MediaStream;
-      mozCaptureStream?: () => MediaStream;
-    };
-    const streamFn = elWithCapture.captureStream || elWithCapture.mozCaptureStream;
-    if (typeof streamFn === 'function') {
-      const vidStream = streamFn.call(video);
-      if (vidStream && vidStream.getAudioTracks().length > 0) {
-        return vidStream;
-      }
-    }
-  } catch {
-    // Fallback to shared Web Audio tap below
-  }
-
-  const tap = getOrCreateVideoAudioTap(video);
-  if (tap && tap.captureDest.stream.getAudioTracks().length > 0) {
-    return tap.captureDest.stream;
-  }
-  return null;
-}
-
-/**
- * Samples normalized audio RMS [0..1] from the existing VideoAudioTapNode without creating
- * duplicate MediaElementAudioSourceNodes. Never forces AudioContext creation on cross-origin
- * video unless the tap already exists or attachIfMissing is true.
- */
 export function createAudioEnergyMonitor(
   video: HTMLVideoElement,
-  onSample: (rms: number, timestampMs: number, mediaTimeSec: number) => void,
-  options?: { intervalMs?: number; attachIfMissing?: boolean }
+  onSample: (rms: number, tsMs: number, mediaTimeSec: number) => void,
+  options: { intervalMs?: number; attachIfMissing?: boolean } = {}
 ): () => void {
-  const intervalMs = Math.max(150, Math.round(options?.intervalMs ?? 250));
-  const attachIfMissing = options?.attachIfMissing ?? true;
-  let tap = getExistingVideoAudioTap(video);
-  if (!tap && attachIfMissing) {
-    tap = getOrCreateVideoAudioTap(video);
-  }
+  const existing = tapMap.get(video);
+  const tap = existing ?? (options.attachIfMissing ? getOrCreateVideoAudioTap(video) : null);
   if (!tap) {
     return () => {};
   }
 
-  const analyser = tap.analyser;
-  const buf = new Uint8Array(analyser.fftSize);
-  let stopped = false;
-
-  const timer = setInterval(() => {
-    if (stopped || video.paused || video.muted || video.readyState < 2) {
-      return;
-    }
+  const intervalMs = Math.max(80, options.intervalMs ?? 300);
+  const data = new Uint8Array(tap.analyser.fftSize);
+  const timer = window.setInterval(() => {
+    if (video.paused || video.ended) return;
     try {
-      analyser.getByteTimeDomainData(buf);
+      tap.analyser.getByteTimeDomainData(data);
       let sumSq = 0;
-      for (let i = 0; i < buf.length; i += 1) {
-        const norm = (buf[i] - 128) / 128;
+      for (let i = 0; i < data.length; i += 1) {
+        const norm = (data[i] - 128) / 128;
         sumSq += norm * norm;
       }
-      const rms = Math.sqrt(sumSq / Math.max(1, buf.length));
+      const rms = Math.sqrt(sumSq / data.length);
       onSample(rms, Date.now(), Number.isFinite(video.currentTime) ? video.currentTime : 0);
     } catch {
-      // ignore muted/cross-origin edge cases
+      // ignore audio read errors
     }
   }, intervalMs);
 
   return () => {
-    stopped = true;
-    clearInterval(timer);
+    window.clearInterval(timer);
   };
 }

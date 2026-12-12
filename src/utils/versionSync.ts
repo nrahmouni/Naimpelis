@@ -1,316 +1,163 @@
-export const CLIENT_APP_VERSION = '5.0.0';
-export const CLIENT_APK_VERSION_CODE = 500;
+export const CLIENT_APP_VERSION = '6.0.0';
+export const CLIENT_APK_VERSION_CODE = 600;
 
-const VERSION_STORAGE_KEY = 'naim_cine_client_version_v1';
-const BUILD_STORAGE_KEY = 'naim_cine_web_build_v1';
-const APK_VERSION_STORAGE_KEY = 'naim_cine_native_apk_code_v1';
-const APK_FLAVOR_STORAGE_KEY = 'naim_cine_native_apk_flavor_v1';
-const AUTO_RELOAD_GUARD_KEY = 'naim_cine_auto_reload_ts_v1';
-
-export interface AppLatestManifest {
-  success?: boolean;
-  versionName?: string;
-  web?: {
-    version?: string;
-    build?: string;
-    minReloadPrompt?: boolean;
-  };
-  mobile?: {
-    versionCode?: number;
-    versionName?: string;
-    apkUrl?: string;
-  };
-  tv?: {
-    versionCode?: number;
-    versionName?: string;
-    apkUrl?: string;
-  };
-  music?: {
-    packageName?: string;
-    versionCode?: number;
-    versionName?: string;
-    apkUrl?: string;
-  };
-}
+export type NativeApkFlavor = 'mobile' | 'tv' | 'music';
 
 export interface NativeApkUpdateAvailable {
-  flavor: 'mobile' | 'tv' | 'music';
-  currentCode: number;
-  latestCode: number;
+  flavor: NativeApkFlavor;
   versionName: string;
+  versionCode: number;
   apkUrl: string;
+  releaseNotes?: string;
 }
 
-export function detectNativeApkContext(): {
+export interface NativeApkContext {
+  isNativeApkShell: boolean;
   isAndroidMobileApk: boolean;
   isGoogleTvApk: boolean;
   isMusicApk: boolean;
-  isNativeApkShell: boolean;
-  installedCode: number | null;
-} {
-  if (typeof window === 'undefined') {
+  flavor: NativeApkFlavor | null;
+  versionCode: number;
+}
+
+export function detectNativeApkContext(): NativeApkContext {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
     return {
+      isNativeApkShell: false,
       isAndroidMobileApk: false,
       isGoogleTvApk: false,
       isMusicApk: false,
-      isNativeApkShell: false,
-      installedCode: null,
+      flavor: null,
+      versionCode: CLIENT_APK_VERSION_CODE,
     };
   }
-
+  const ua = navigator.userAgent || '';
   const params = new URLSearchParams(window.location.search);
-  const apkvParam = Number(params.get('apkv') || '0');
-  const platformParam = (params.get('platform') || '').toLowerCase();
-
-  let storedCode = 0;
-  let storedFlavor = '';
-  try {
-    storedCode = Number(localStorage.getItem(APK_VERSION_STORAGE_KEY) || '0');
-    storedFlavor = localStorage.getItem(APK_FLAVOR_STORAGE_KEY) || '';
-    if (apkvParam > 0) {
-      localStorage.setItem(APK_VERSION_STORAGE_KEY, String(apkvParam));
-      storedCode = apkvParam;
-    }
-    if (platformParam === 'android-music') {
-      localStorage.setItem(APK_FLAVOR_STORAGE_KEY, 'music');
-      storedFlavor = 'music';
-    } else if (platformParam === 'googletv') {
-      localStorage.setItem(APK_FLAVOR_STORAGE_KEY, 'tv');
-      storedFlavor = 'tv';
-    } else if (platformParam === 'android') {
-      localStorage.setItem(APK_FLAVOR_STORAGE_KEY, 'mobile');
-      storedFlavor = 'mobile';
-    }
-  } catch {
-    storedCode = apkvParam;
-  }
-
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const hasWebViewMarker =
-    /NaimCineMobile|NaimCineGoogleTV|RiffanMusic|;\s*wv\)/i.test(ua) ||
-    platformParam === 'android' ||
-    platformParam === 'googletv' ||
-    platformParam === 'android-music' ||
-    apkvParam > 0 ||
-    storedCode > 0;
-
-  const isGoogleTvApk =
-    platformParam === 'googletv' ||
-    storedFlavor === 'tv' ||
-    /NaimCineGoogleTV|GoogleTV|Android TV|BRAVIA|AFT/i.test(ua) ||
-    window.location.pathname.startsWith('/tv');
-
-  const isMusicApk =
-    !isGoogleTvApk &&
-    (platformParam === 'android-music' ||
-      storedFlavor === 'music' ||
-      (/^\/(musica|music)(\/|$)/i.test(window.location.pathname) && apkvParam > 0));
-
+  const isGoogleTvApk = /RiffanTV-TV-APK|RiffanTV\/TV/i.test(ua) || params.get('apkFlavor') === 'tv';
+  const isMusicApk = /RiffanMusic-APK|RiffanMusic/i.test(ua) || params.get('apkFlavor') === 'music';
   const isAndroidMobileApk =
+    (/RiffanTV-APK|RiffanTV\/Mobile/i.test(ua) || params.get('apkFlavor') === 'mobile') &&
     !isGoogleTvApk &&
-    !isMusicApk &&
-    (platformParam === 'android' ||
-      storedFlavor === 'mobile' ||
-      apkvParam > 0 ||
-      (/Android/i.test(ua) && /;\s*wv\)|NaimCineMobile/i.test(ua)));
-
-  const isNativeApkShell =
-    hasWebViewMarker && (isAndroidMobileApk || isGoogleTvApk || isMusicApk);
+    !isMusicApk;
+  const isNativeApkShell = isGoogleTvApk || isMusicApk || isAndroidMobileApk;
+  const codeMatch = ua.match(/Riffan(?:TV|Music)[^/]*\/(\d+)/i);
+  const versionCode = codeMatch ? Number(codeMatch[1]) || CLIENT_APK_VERSION_CODE : CLIENT_APK_VERSION_CODE;
+  const flavor: NativeApkFlavor | null = isGoogleTvApk
+    ? 'tv'
+    : isMusicApk
+    ? 'music'
+    : isAndroidMobileApk
+    ? 'mobile'
+    : null;
 
   return {
+    isNativeApkShell,
     isAndroidMobileApk,
     isGoogleTvApk,
     isMusicApk,
-    isNativeApkShell,
-    installedCode: storedCode > 0 ? storedCode : null,
+    flavor,
+    versionCode,
   };
 }
 
-export async function clearStaleCachesAndReload(opts?: {
+const RELOAD_COOLDOWN_KEY = 'riffan_cache_reload_ts_v1';
+
+export interface ClearCacheReloadOptions {
   force?: boolean;
   unregisterSw?: boolean;
   bypassCooldown?: boolean;
-}): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
+}
+
+export async function clearStaleCachesAndReload(
+  options: ClearCacheReloadOptions = {}
+): Promise<void> {
+  if (typeof window === 'undefined') return;
   try {
-    if (!opts?.force && !opts?.bypassCooldown) {
-      const lastReload = Number(sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY) || '0');
-      if (Date.now() - lastReload < 60_000) {
-        return false;
+    if (!options.bypassCooldown && !options.force) {
+      const lastTs = Number(sessionStorage.getItem(RELOAD_COOLDOWN_KEY) || '0');
+      if (lastTs > 0 && Date.now() - lastTs < 15_000) {
+        return;
       }
     }
-    sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, String(Date.now()));
+    sessionStorage.setItem(RELOAD_COOLDOWN_KEY, String(Date.now()));
   } catch {
-    // ignore storage errors
+    // ignore storage failures
+  }
+
+  try {
+    if (options.unregisterSw !== false && 'serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+    }
+  } catch {
+    // ignore SW failures
   }
 
   try {
     if ('caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false)));
     }
   } catch {
-    // ignore
+    // ignore Cache API failures
   }
 
-  try {
-    if ('serviceWorker' in navigator) {
-      if (opts?.unregisterSw) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
-      } else {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg?.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-        }
-        await reg?.update().catch(() => {});
-      }
-    }
-  } catch {
-    // ignore
-  }
-
-  window.setTimeout(() => {
-    try {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set('_rtv', String(Date.now()));
-      window.location.replace(nextUrl.toString());
-    } catch {
-      window.location.reload();
-    }
-  }, 180);
-  return true;
+  const url = new URL(window.location.href);
+  url.searchParams.set('_v', String(Date.now()));
+  window.location.replace(url.toString());
 }
 
 export interface CheckRemoteVersionOptions {
-  onApkUpdate?: (info: NativeApkUpdateAvailable) => void;
+  onApkUpdate?: (update: NativeApkUpdateAvailable | null) => void;
   shouldDeferReload?: () => boolean;
   onDeferredUpdate?: (remoteVersion: string) => void;
 }
 
+interface RemoteVersionPayload {
+  version?: string;
+  apkVersionCode?: number;
+  apkVersionName?: string;
+  apkUrl?: string;
+  tvApkUrl?: string;
+  musicApkUrl?: string;
+}
+
 export async function checkRemoteAppVersion(
-  onApkUpdateOrOpts?: ((info: NativeApkUpdateAvailable) => void) | CheckRemoteVersionOptions
+  options: CheckRemoteVersionOptions = {}
 ): Promise<void> {
-  if (typeof window === 'undefined') return;
-  const opts: CheckRemoteVersionOptions =
-    typeof onApkUpdateOrOpts === 'function'
-      ? { onApkUpdate: onApkUpdateOrOpts }
-      : onApkUpdateOrOpts || {};
-
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
   try {
-    const ctx = detectNativeApkContext();
-    const platform = ctx.isGoogleTvApk
-      ? 'tv'
-      : ctx.isMusicApk
-      ? 'music'
-      : ctx.isAndroidMobileApk
-      ? 'mobile'
-      : 'web';
-    const res = await fetch(`/api/app/latest?platform=${platform}&_=${Date.now()}`, {
-      cache: 'no-store',
-    });
+    const res = await fetch('/api/health', { cache: 'no-store' });
     if (!res.ok) return;
-    const data = (await res.json()) as AppLatestManifest;
-    const remoteWebVersion = String(data?.web?.version || data?.versionName || '').trim();
-    if (!remoteWebVersion) return;
-
-    try {
-      const prev = localStorage.getItem(VERSION_STORAGE_KEY);
-      if (!prev) {
-        localStorage.setItem(VERSION_STORAGE_KEY, CLIENT_APP_VERSION);
-      }
-    } catch {
-      // ignore
-    }
-
-    // Check if native APK shell itself needs an optional 1-tap APK upgrade
-    if (ctx.installedCode && (ctx.isAndroidMobileApk || ctx.isGoogleTvApk || ctx.isMusicApk)) {
-      const flavor: 'mobile' | 'tv' | 'music' = ctx.isGoogleTvApk
-        ? 'tv'
-        : ctx.isMusicApk
-        ? 'music'
-        : 'mobile';
-      const targetMeta =
-        flavor === 'tv' ? data.tv : flavor === 'music' ? data.music : data.mobile;
-      const latestCode = Number(targetMeta?.versionCode || 0);
-      if (latestCode > ctx.installedCode && targetMeta?.apkUrl && opts.onApkUpdate) {
-        opts.onApkUpdate({
-          flavor,
-          currentCode: ctx.installedCode,
-          latestCode,
-          versionName: String(targetMeta.versionName || remoteWebVersion),
-          apkUrl: targetMeta.apkUrl,
-        });
+    const data = (await res.json()) as RemoteVersionPayload;
+    const remoteVer = typeof data.version === 'string' ? data.version.trim() : '';
+    if (remoteVer && remoteVer !== CLIENT_APP_VERSION) {
+      if (options.shouldDeferReload?.()) {
+        options.onDeferredUpdate?.(remoteVer);
       }
     }
 
-    const remoteBuild = String(data?.web?.build || '').trim();
-    if (remoteBuild) {
-      let prevBuild = '';
-      try {
-        prevBuild = localStorage.getItem(BUILD_STORAGE_KEY) || '';
-      } catch {
-        prevBuild = '';
-      }
-      if (!prevBuild) {
-        try {
-          localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
-        } catch {
-          // ignore
-        }
-      } else if (remoteBuild !== prevBuild) {
-        if (opts.shouldDeferReload?.()) {
-          opts.onDeferredUpdate?.(remoteBuild);
-          return;
-        }
-        try {
-          localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
-        } catch {
-          // ignore
-        }
-        await clearStaleCachesAndReload();
-        return;
-      }
-    }
-
-    // If backend serves a strictly newer build than currently running client bundle, auto-sync when safe
-    const isStrictlyNewer = (() => {
-      const parse = (v: string) =>
-        v
-          .replace(/^v/i, '')
-          .split('.')
-          .map((n) => parseInt(n.replace(/[^\d]/g, ''), 10) || 0);
-      const r = parse(remoteWebVersion);
-      const c = parse(CLIENT_APP_VERSION);
-      const len = Math.max(r.length, c.length);
-      for (let i = 0; i < len; i += 1) {
-        const rv = r[i] ?? 0;
-        const cv = c[i] ?? 0;
-        if (rv > cv) return true;
-        if (rv < cv) return false;
-      }
-      return false;
-    })();
-
-    if (isStrictlyNewer) {
-      if (opts.shouldDeferReload?.()) {
-        opts.onDeferredUpdate?.(remoteWebVersion);
-        return;
-      }
-      try {
-        localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
-      } catch {
-        // ignore
-      }
-      await clearStaleCachesAndReload();
-    } else {
-      try {
-        localStorage.setItem(VERSION_STORAGE_KEY, CLIENT_APP_VERSION);
-      } catch {
-        // ignore
-      }
+    const nativeCtx = detectNativeApkContext();
+    if (
+      nativeCtx.isNativeApkShell &&
+      nativeCtx.flavor &&
+      typeof data.apkVersionCode === 'number' &&
+      data.apkVersionCode > nativeCtx.versionCode
+    ) {
+      const apkUrl =
+        nativeCtx.flavor === 'tv'
+          ? data.tvApkUrl || `/RIFFAN-TV-TV.apk?v=${data.apkVersionCode}`
+          : nativeCtx.flavor === 'music'
+          ? data.musicApkUrl || `/RIFFAN-MUSIC.apk?v=${data.apkVersionCode}`
+          : data.apkUrl || `/RIFFAN-TV.apk?v=${data.apkVersionCode}`;
+      options.onApkUpdate?.({
+        flavor: nativeCtx.flavor,
+        versionName: data.apkVersionName || remoteVer || CLIENT_APP_VERSION,
+        versionCode: data.apkVersionCode,
+        apkUrl,
+      });
     }
   } catch {
-    // Offline or transient network error; skip silently
+    // ignore offline/network errors during background version check
   }
 }

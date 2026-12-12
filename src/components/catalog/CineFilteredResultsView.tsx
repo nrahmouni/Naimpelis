@@ -297,28 +297,28 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
       <button
         type="button"
         onClick={onClearFilters}
-        className="min-h-11 px-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+        className="min-h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
       >
-        <ArrowLeft className="w-4 h-4" />
+        <ArrowLeft className="w-3.5 h-3.5" />
         <span>{backLabel}</span>
       </button>
     </div>
 
     {currentSort === '4k' && (
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/12 via-purple-900/25 to-cyan-500/12 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 rounded-2xl bg-[#09090D] border border-amber-400/25 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-black font-black text-sm shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 font-bold text-sm shrink-0">
             4K
           </div>
           <div>
-            <p className="font-display font-extrabold text-sm sm:text-base text-white">
+            <p className="font-display font-bold text-sm sm:text-base text-white">
               {pickLang(lang, {
                 es: isSeriesTab ? 'Series en 4K Ultra HD' : 'Películas en 4K Ultra HD',
                 ca: isSeriesTab ? 'Sèries en 4K Ultra HD' : 'Pel·lícules en 4K Ultra HD',
                 en: isSeriesTab ? '4K Ultra HD Series' : '4K Ultra HD Movies',
               })}
             </p>
-            <p className="text-xs text-zinc-300">
+            <p className="text-xs text-zinc-400">
               {pickLang(lang, {
                 es: 'Masterización Ultra HD y alto rango dinámico HDR.',
                 ca: 'Masterització Ultra HD i alt rang dinàmic HDR.',
@@ -332,8 +332,8 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
 
     {loading ? (
       <div className="space-y-4">
-        <div className="px-4 py-2.5 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center gap-2.5 text-xs font-semibold text-white">
-          <Loader2 className="w-4 h-4 animate-spin text-[#A78BFA] shrink-0" />
+        <div className="flex items-center gap-2 text-xs font-medium text-zinc-400 px-0.5">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400 shrink-0" />
           <span>
             {pickLang(lang, {
               es: isSeriesTab ? 'Cargando series...' : 'Cargando películas...',

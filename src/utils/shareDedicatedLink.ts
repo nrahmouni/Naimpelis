@@ -1,112 +1,86 @@
-import { triggerHaptic } from './haptics';
-import {
-  buildCanonicalShareUrl,
-  type CanonicalLinkInput,
-} from '../shared/dedicatedRoutes';
-import { resolvePublicLinkOrigin } from './shortLink';
-import { useAppStore } from '../store/useAppStore';
+import type { AppLanguage } from '../types';
+import { pickLang } from './i18n';
+import { copyTextSafely } from './inviteShare';
 
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
+export const APP_SHARE_TOAST_EVENT = 'riffan:share-toast';
 
-export function showAppShareToast(message: string, durationMs = 2600): void {
-  const store = useAppStore.getState();
-  store.setShareToast(message);
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    useAppStore.getState().setShareToast(null);
-    toastTimer = null;
-  }, durationMs);
-}
-
-function isLikelyMobileNativeShareDevice(): boolean {
-  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
-  const isTouchCoarse =
-    window.matchMedia?.('(pointer: coarse)').matches &&
-    window.matchMedia?.('(max-width: 768px)').matches;
-  return Boolean(isTouchCoarse && typeof navigator.share === 'function');
+export function showAppShareToast(message: string): void {
+  if (typeof window === 'undefined' || !message) return;
+  window.dispatchEvent(new CustomEvent(APP_SHARE_TOAST_EVENT, { detail: { message } }));
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (!text) return false;
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // fall back below
-    }
-  }
-  if (typeof document !== 'undefined') {
-    try {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.setAttribute('readonly', 'true');
-      textarea.style.position = 'fixed';
-      textarea.style.top = '-9999px';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(textarea);
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-  return false;
+  return copyTextSafely(text);
+}
+
+export interface DedicatedLinkTarget {
+  kind: string;
+  tmdbId?: number;
+  title?: string;
+  slug?: string;
+  id?: string;
+  channelId?: string;
+  gameId?: string;
+  world?: string;
+  trackParam?: string;
+  [key: string]: unknown;
 }
 
 export interface ShareDedicatedLinkOptions {
-  target: CanonicalLinkInput;
+  target: DedicatedLinkTarget;
   roomId?: string;
-  tSec?: number;
   title?: string;
-  text?: string;
-  toastLabel?: string;
-  preferClipboardOnly?: boolean;
-  channelId?: string;
-  channel?: string;
-  signal?: string;
-  trackIndex?: number;
+  lang?: AppLanguage;
+  url?: string;
 }
 
-export async function shareDedicatedLink({
-  target,
-  roomId,
-  tSec,
-  title = 'RiffanTV',
-  text,
-  toastLabel,
-  preferClipboardOnly = false,
-  channelId,
-  channel,
-  signal,
-  trackIndex,
-}: ShareDedicatedLinkOptions): Promise<{ url: string; copied: boolean }> {
-  const url = buildCanonicalShareUrl(target, {
-    roomId,
-    tSec,
-    origin: resolvePublicLinkOrigin(),
-    channelId,
-    channel,
-    signal,
-    trackIndex,
-  });
-  triggerHaptic('medium');
+export function buildDedicatedShareUrl(options: ShareDedicatedLinkOptions): string {
+  if (options.url) return options.url;
+  if (typeof window === 'undefined') return '';
+  const url = new URL(window.location.origin);
+  const t = options.target;
+  if (options.roomId) url.searchParams.set('room', options.roomId);
+  url.searchParams.set('open', t.kind);
+  if (t.tmdbId) url.searchParams.set('tmdb', String(t.tmdbId));
+  if (t.slug) url.searchParams.set('slug', String(t.slug));
+  if (t.id) url.searchParams.set('id', String(t.id));
+  if (t.channelId) url.searchParams.set('channel', String(t.channelId));
+  if (t.gameId) url.searchParams.set('game', String(t.gameId));
+  if (t.world) url.searchParams.set('world', String(t.world));
+  if (t.trackParam) url.searchParams.set('track', String(t.trackParam));
+  return url.toString();
+}
 
-  if (!preferClipboardOnly && isLikelyMobileNativeShareDevice()) {
+export async function shareDedicatedLink(
+  options: ShareDedicatedLinkOptions
+): Promise<'shared' | 'copied' | 'failed'> {
+  const shareUrl = buildDedicatedShareUrl(options);
+  const title = options.title || options.target.title || 'RiffanTV';
+  const lang = options.lang || 'es';
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
-      await navigator.share({ title, text: text || title, url });
-      showAppShareToast(toastLabel || `Enlace listo · ${url}`);
-      return { url, copied: true };
+      await navigator.share({ title, url: shareUrl });
+      return 'shared';
     } catch (err) {
-      if (err && typeof err === 'object' && (err as Error).name === 'AbortError') {
-        return { url, copied: false };
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'failed';
       }
     }
   }
 
-  const copied = await copyTextToClipboard(url);
-  showAppShareToast(toastLabel || `Enlace copiado · ${url}`);
-  return { url, copied };
+  const copied = await copyTextSafely(shareUrl);
+  if (copied) {
+    showAppShareToast(
+      pickLang(lang, {
+        es: 'Enlace copiado al portapapeles',
+        ca: 'Enllaç copiat al porta-retalls',
+        en: 'Link copied to clipboard',
+        zh: '链接已复制到剪贴板',
+        rif: 'Yenkopya llyan',
+      })
+    );
+    return 'copied';
+  }
+  return 'failed';
 }
