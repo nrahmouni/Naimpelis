@@ -353,12 +353,20 @@ describe('Smart TV Games, Mobile Gyro 3D Racing & Spanish Kids Hub', () => {
     expect(fs.existsSync(bundlePath)).toBe(true);
     expect(fs.statSync(bundlePath).size).toBeGreaterThan(50_000);
 
-    expect(resolveGameAssetUrl('assets/games/models/race-future.glb')).toMatch(/^https:\/\//);
-    expect(resolveGameAssetUrl('assets/games/models/grandStandCovered.glb')).toMatch(/^https:\/\//);
-    expect(resolveGameAssetUrl('assets/games/penalty/stadium_backdrop.jpg')).toMatch(/^https:\/\//);
-    for (const arena of ['bowling_alley.jpg', 'tennis_court.jpg', 'labyrinth_board.jpg', 'soccer_stadium.jpg']) {
-      expect(resolveGameAssetUrl(`assets/games/arenas/${arena}`)).toMatch(/^https:\/\//);
+    // The resolver supports bundled assets by default, or an explicitly configured CDN.
+    const assetCdn = String(import.meta.env.VITE_GAME_ASSETS_CDN || '').trim().replace(/\/+$/, '');
+    const assetPaths = [
+      'assets/games/models/race-future.glb',
+      'assets/games/models/grandStandCovered.glb',
+      'assets/games/penalty/stadium_backdrop.jpg',
+      ...['bowling_alley.jpg', 'tennis_court.jpg', 'labyrinth_board.jpg', 'soccer_stadium.jpg'].map(arena => 'assets/games/arenas/' + arena),
+    ];
+    for (const assetPath of assetPaths) {
+      expect(resolveGameAssetUrl(assetPath)).toBe(assetCdn + '/' + assetPath);
     }
+    // Required shipped assets must be present regardless of optional arena textures.
+    expect(fs.existsSync(path.join(ROOT, 'public/assets/games/models/race-future.glb'))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, 'public/assets/games/penalty/stadium_backdrop.jpg'))).toBe(true);
 
     const tvGamesCss = fs.readFileSync(path.join(ROOT, 'public/tv/tv-games.css'), 'utf8');
     expect(tvGamesCss).not.toMatch(/backdrop-filter/i);
