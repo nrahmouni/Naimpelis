@@ -1114,7 +1114,6 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
           </button>
           <button
             type="button"
-            aria-label="Restart game"
             onClick={() => setResetNonce((n) => n + 1)}
             className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Reiniciar"
@@ -1123,7 +1122,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
           </button>
           <button
             type="button"
-            aria-pressed={muted} aria-label="Mute"
+            aria-pressed={muted}
             onClick={() => setMuted((m) => !m)}
             className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Sonido"
