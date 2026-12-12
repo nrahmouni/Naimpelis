@@ -1,6 +1,6 @@
 import React, { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, useDragControls } from 'motion/react';
 import type { AppLanguage } from '../../types';
 export { HapticTvRemote, type HapticTvRemoteProps } from './HapticTvRemote';
 import { pickLang } from '../../utils/i18n';
@@ -198,6 +198,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   lang = 'es',
 }) => {
   const reduceMotion = useReducedMotion();
+  const dragControls = useDragControls();
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
   useFocusTrap(isOpen, onClose, sheetRef);
@@ -224,7 +225,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            drag={false}
+            drag={reduceMotion ? false : 'y'}
+            dragListener={false}
+            dragControls={dragControls}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.45 }}
             onDragEnd={(_, info) => {
@@ -240,7 +243,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drag handle for mobile swipe-to-dismiss feel */}
-            <div className="pt-2.5 pb-1 flex justify-center sm:hidden touch-none shrink-0">
+            <div onPointerDown={(event) => { if (!reduceMotion) dragControls.start(event); }} className="pt-3 pb-3 flex justify-center sm:hidden touch-none shrink-0">
               <div className="w-10 h-1 rounded-full bg-white/25" />
             </div>
 
@@ -253,7 +256,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h3 id={titleId} className="font-display text-base font-bold text-white tracking-tight leading-snug">
+                  <h3 id={titleId} className="font-display text-lg font-semibold text-[var(--text-primary)] tracking-tight leading-snug">
                     {title}
                   </h3>
                   {subtitle && (
@@ -351,7 +354,7 @@ export function SegmentedControl<T extends string>({
               compact
                 ? 'flex-none min-h-11 px-3.5 py-1 rounded-[10px] text-sm font-semibold gap-1.5'
                 : 'flex-1 min-w-max min-h-11 px-3 sm:px-4 py-1.5 rounded-[10px] text-sm font-semibold gap-1.5'
-            } ${isActive ? 'text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'}`}
+            } ${isActive ? 'text-zinc-950' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             {isActive && (
               <motion.span
