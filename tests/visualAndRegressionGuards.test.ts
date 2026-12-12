@@ -20,3 +20,5 @@ describe('Home poster rail structural regression guards', () => {
     expect(css).toMatch(/\.rtv-home-poster-rail > \.rtv-home-poster-card\s*\{[^}]*flex:\s*0 0 128px;/);
   });
 });
+
+ describe('responsive football and source controls',()=>{it('keeps competition controls separate from date controls',()=>{const board=readFileSync(new URL('../src/components/FootballMatchboard.tsx',import.meta.url),'utf8');expect(board).toContain('className="rtv-fixture-competitions"');expect(css).toMatch(/\.rtv-fixture-competitions\s*\{[^}]*flex-wrap:wrap/);});it('provides a reset for empty source filters',()=>{const source=readFileSync(new URL('../src/components/player/VodSignalSwitcher.tsx',import.meta.url),'utf8');expect(source).toContain('filteredServers.length === 0');expect(source).toContain("setSourceGroupFilter('ALL'); setLangFilter('ALL');");});});

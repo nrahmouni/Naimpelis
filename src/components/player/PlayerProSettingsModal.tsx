@@ -348,10 +348,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
         aria-labelledby="naim-player-pro-settings-title"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`pointer-events-auto rounded-2xl bg-[#0D0D12]/96 backdrop-blur-2xl nc-specular-surface border border-white/[0.12] shadow-[0_14px_40px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
+        className={`rtv-settings-sheet pointer-events-auto rounded-2xl bg-[#101014] border border-white/[0.12] shadow-[0_14px_40px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
           inStageFullscreen
             ? 'w-[min(320px,calc(100%-0.5rem))] max-h-[calc(100%-0.75rem)] sm:max-h-[86%]'
-            : 'w-[min(312px,calc(100vw-1.25rem))] max-h-[min(72vh,520px)]'
+            : 'w-[min(420px,calc(100vw-1.25rem))] max-h-[min(82vh,680px)]'
         }`}
       >
         <div className="px-3 py-2 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
@@ -381,7 +381,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="p-2.5 overflow-y-auto overscroll-contain custom-scrollbar space-y-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-[11px]">
+        <div className="p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-[11px]">
           {(() => {
             const canClipMp4 =
               (videoState.mode === 'hls' || videoState.mode === 'direct') &&

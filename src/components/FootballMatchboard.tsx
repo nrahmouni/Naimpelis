@@ -262,6 +262,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (seq !== boardSeqRef.current) return;
+        if (!Array.isArray(data?.matches)) throw new Error("Invalid football board response");
         if (Array.isArray(data?.matches)) {
           const rawIncoming: FootballMatchboardItem[] = data.matches;
           const dedupMap = new Map<string, FootballMatchboardItem>();
@@ -661,8 +662,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
     <>
       <div className="space-y-3">
         {/* Single unified OLED competition carousel + compact date selector */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
+        <div className="rtv-fixture-toolbar">
+          <div className="rtv-fixture-competitions" role="group" aria-label="Competiciones">
             {competitionTabs.map((comp) => {
               const isActive =
                 comp.id === ''
@@ -672,6 +673,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                 <button
                   key={comp.id || 'all-competitions'}
                   type="button"
+                  aria-pressed={isActive}
                   onClick={() => {
                     triggerHaptic('light');
                     setStatusTab('all');
@@ -818,7 +820,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             </div>
           </div>
         ) : groupedCompetitions.length === 0 ? (
-          <div className="p-8 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-center space-y-3">
+          <div className="rtv-fixture-empty text-center space-y-4">
+            <Calendar aria-hidden="true" className="mx-auto w-9 h-9 text-[#C4B5FD]" />
             <p className="text-sm text-zinc-200 font-semibold">
               {fetchError
                 ? pickLang(lang, {
