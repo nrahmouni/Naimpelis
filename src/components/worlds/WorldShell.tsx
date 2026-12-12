@@ -249,6 +249,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 <input
                   ref={mobileSearchInputRef}
                   type="search"
+                  aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
                   value={searchValue}
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder={searchPlaceholder || 'Buscar música...'}
@@ -327,17 +328,17 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         className={
           isMusicWorld
             ? 'w-full max-w-none flex-1 min-w-0 px-0 pt-0 pb-0 focus:outline-none'
-            : `w-full max-w-[1440px] mx-auto focus:outline-none ${
+            : `w-full max-w-[1600px] mx-auto focus:outline-none ${
                 fullHeight
                   ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
-                  : 'px-3 sm:px-6 pt-2.5 sm:pt-4 pb-6'
+                  : 'px-4 sm:px-8 lg:px-12 pt-4 sm:pt-7 pb-10'
               }`
         }
       >
         {!isMusicWorld && (
-          <div className="mb-3 space-y-2">
+          <div className="mb-5 sm:mb-8 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h1 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight truncate min-w-0">
+              <h1 className="font-display font-black text-2xl sm:text-4xl text-white tracking-tight truncate min-w-0">
                 {title}
               </h1>
 
@@ -353,6 +354,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       <input
                         ref={desktopSearchInputRef}
                         type="search"
+                  aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
                         value={searchValue}
                         onChange={(e) => onSearchChange(e.target.value)}
                         placeholder={
@@ -363,7 +365,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                             en: 'Search here...',
                           })
                         }
-                        className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#050508] border border-white/[0.08] focus:border-[#9146FF] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
+                        className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#050508] border border-white/[0.08] focus:border-[#9146FF] text-xs sm:text-sm text-white placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
                       />
                       {searchValue.trim().length > 0 && (
                         <button
@@ -435,6 +437,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 <input
                   ref={mobileSearchInputRef}
                   type="search"
+                  aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
                   value={searchValue}
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder={
@@ -445,7 +448,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       en: 'Search here...',
                     })
                   }
-                  className="w-full h-10 pl-10 pr-9 rounded-xl bg-[#050508] border border-white/[0.1] focus:border-[#9146FF] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
+                  className="w-full h-10 pl-10 pr-9 rounded-xl bg-[#050508] border border-white/[0.1] focus:border-[#9146FF] text-sm text-white placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
                 />
                 <button
                   type="button"

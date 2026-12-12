@@ -141,10 +141,10 @@
 :root[data-theme="obsidian"],
 :root[data-theme="dark"],
 :root[data-theme="soft-dark"] {
-  --bg-obsidian: #08080c;
-  --bg-surface: #111118;
-  --bg-elevated: #1a1a24;
-  --nc-bg-canvas: #08080c;
+  --bg-obsidian: #000000;
+  --bg-surface: #0b0b10;
+  --bg-elevated: #14141d;
+  --nc-bg-canvas: #000000;
   --nc-bg-elevated: #111118;
   --nc-bg-surface: #1a1a24;
   --nc-bg-subtle: #242433;

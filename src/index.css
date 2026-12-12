@@ -78,10 +78,10 @@ body,
 
 /* Primary Brand Gradient CTA */
 .rtv-cta-primary {
-  background: linear-gradient(135deg, #9146ff 0%, #7c3aed 55%, #38bdf8 140%);
+  background: linear-gradient(145deg, #7839d8, #6228c6);
   color: #ffffff;
   border: 1px solid rgba(167, 139, 250, 0.45);
-  box-shadow: 0 8px 24px rgba(124, 58, 237, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: 0 6px 20px rgba(124, 58, 237, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .rtv-cta-primary:hover:not(:disabled) {
@@ -838,4 +838,30 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
     -webkit-backdrop-filter: none !important;
     background-color: #08080c !important;
   }
+}
+
+/* Editorial discovery surfaces; no styles applied to the video stage. */
+.rtv-world-tile {
+  position: relative; isolation: isolate; overflow: hidden; min-height: 108px;
+  background: #101015; background: linear-gradient(140deg, var(--tile-tone, #24183e), #101015 82%);
+  border: 1px solid rgba(255,255,255,.12);
+  transition: border-color 180ms ease, transform 180ms var(--ease-riffan);
+}
+.rtv-world-tile::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: radial-gradient(ellipse at 95% 0%, rgba(255,255,255,.09), transparent 62%);
+  pointer-events: none;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .rtv-world-tile:hover { transform: translateY(-2px); border-color: #a78bfa; }
+}
+.rtv-world-tile:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 3px; }
+.rtv-editorial-rail { scroll-padding-inline: 4px; }
+.rtv-editorial-rail:focus-within { mask-image: none !important; -webkit-mask-image: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .rtv-editorial-rail, .scroll-snap-x { scroll-behavior: auto !important; }
+  .rtv-world-tile { transition: none; }
+}
+@media (forced-colors: active) {
+  .rtv-world-tile:focus-visible { outline: 3px solid Highlight; }
 }

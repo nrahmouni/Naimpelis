@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Film, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { ChevronRight, Film, Gamepad2, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -216,17 +216,26 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     onSelectWorld('cine');
   };
 
+  const dial54 = recommendedTdtChannels.find((channel) => channel.dial === 54 && channel.channels.length > 0);
+  const worldTiles = [
+    { id: 'cine', icon: Film, label: pickLang(lang, { es: 'Cine y series', ca: 'Cinema i sèries', en: 'Movies & series' }), tone: '#342153' },
+    { id: 'tv', icon: Tv, label: pickLang(lang, { es: 'TV en directo', ca: 'TV en directe', en: 'Live TV' }), tone: '#123447' },
+    { id: 'futbol', icon: Trophy, label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), tone: '#153b32' },
+    { id: 'music', icon: Music, label: 'Riffan Music', tone: '#192f53' },
+    { id: 'juegos', icon: Gamepad2, label: 'Riffan Games', tone: '#42244c' },
+  ] as const;
+
   const showHeroSkeleton =
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
   return (
     <div className="w-full bg-[#000000] overflow-x-clip">
-      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 pb-12 space-y-8">
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-4 pb-16 space-y-9 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <div
             aria-hidden="true"
-            className="w-full min-h-[260px] sm:min-h-[340px] rounded-[var(--radius-lg)] bg-[#0D0D12] border border-white/[0.08] animate-pulse"
+            className="w-full min-h-[380px] sm:min-h-[440px] lg:min-h-[520px] rounded-[var(--radius-lg)] bg-[#0D0D12] border border-white/[0.08] animate-pulse"
           />
         ) : (
           <HomeHeroSpotlight
@@ -248,11 +257,35 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMatch={onPlayMatch}
         />
 
+        {dial54 && (
+          <button type="button" onClick={() => handlePlayChannelWithSync(dial54)} className="w-full group flex items-center gap-4 rounded-2xl border border-white/10 bg-[#0b0b10] p-4 sm:p-5 text-left hover:border-[#A78BFA] transition-colors">
+            <ChannelLogoBadge channel={dial54} size="md" />
+            <span className="flex-1 min-w-0">
+              <span className="block text-xs font-semibold tracking-widest text-[#A78BFA]">DIAL 54</span>
+              <span className="block text-lg sm:text-xl font-display font-bold text-white">{dial54.name}</span>
+              {dial54.quality && <span className="block text-xs text-zinc-300">{dial54.quality}</span>}
+            </span>
+            <span className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center shrink-0"><Play aria-hidden="true" className="w-5 h-5 fill-current" /></span>
+          </button>
+        )}
+
+        <section className="space-y-4">
+          <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {worldTiles.map(({ id, icon: Icon, label, tone }) => (
+              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 sm:p-5 text-left flex flex-col justify-between gap-4 text-white">
+                <Icon aria-hidden="true" className="w-7 h-7" />
+                <span className="flex items-center justify-between gap-2 text-sm sm:text-base font-display font-bold">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-white/60" /></span>
+              </button>
+            ))}
+          </div>
+        </section>
+
         {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
         {watchHistory.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+              <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
                 {pickLang(lang, {
                   es: 'Seguir viendo',
                   ca: 'Seguir veient',
@@ -344,7 +377,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         {recentChannels.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+              <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
                 {pickLang(lang, {
                   es: 'Canales recientes',
                   ca: 'Canals recents',
@@ -420,7 +453,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+                <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
                   {pickLang(lang, {
                     es: 'En Directo',
                     ca: 'En Directe',
@@ -553,7 +586,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+                <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
                   {pickLang(lang, {
                     es: 'Cartelera y Series',
                     ca: 'Cartellera i Sèries',

@@ -52,7 +52,8 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
     const el = scrollerRef.current;
     if (!el) return;
     const amount = Math.max(220, Math.round(el.clientWidth * 0.78));
-    el.scrollBy({ left: dir * amount, behavior: 'smooth' });
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollBy({ left: dir * amount, behavior: reduced ? 'auto' : 'smooth' });
   }, []);
 
   const maskGradient =
@@ -71,7 +72,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
           type="button"
           onClick={() => scrollStep(-1)}
           aria-label="Anterior"
-          className="hidden sm:flex absolute left-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg cursor-pointer transition-all"
+          className="hidden sm:flex absolute left-0 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg cursor-pointer transition-all"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -85,7 +86,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
             ? { maskImage: maskGradient, WebkitMaskImage: maskGradient }
             : undefined
         }
-        className={`flex items-center ${gapClassName} overflow-x-auto no-scrollbar scroll-smooth snap-x py-0.5`}
+        className={`rtv-editorial-rail flex items-center ${gapClassName} overflow-x-auto no-scrollbar scroll-smooth snap-x py-1 px-1`}
       >
         {children}
       </div>
@@ -95,7 +96,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
           type="button"
           onClick={() => scrollStep(1)}
           aria-label="Siguiente"
-          className="hidden sm:flex absolute right-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg cursor-pointer transition-all"
+          className="hidden sm:flex absolute right-0 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg cursor-pointer transition-all"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -110,7 +111,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
       {(title || rightSlot || canLeft || canRight) && (
         <div className="flex items-center justify-between gap-3">
           {title ? (
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white tracking-tight">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight">
               {title}
             </h2>
           ) : (
@@ -126,7 +127,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
                   onClick={() => scrollStep(-1)}
                   disabled={!canLeft}
                   aria-label="Desplazar izquierda"
-                  className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-[#3B82F6]/20 border border-white/[0.08] hover:border-[#60A5FA]/45 text-zinc-200 hover:text-white disabled:opacity-25 disabled:pointer-events-none flex items-center justify-center transition-all cursor-pointer"
+                  className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-[#3B82F6]/20 border border-white/[0.08] hover:border-[#60A5FA]/45 text-zinc-200 hover:text-white disabled:opacity-25 disabled:pointer-events-none flex items-center justify-center transition-all cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -135,7 +136,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
                   onClick={() => scrollStep(1)}
                   disabled={!canRight}
                   aria-label="Desplazar derecha"
-                  className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-[#3B82F6]/20 border border-white/[0.08] hover:border-[#60A5FA]/45 text-zinc-200 hover:text-white disabled:opacity-25 disabled:pointer-events-none flex items-center justify-center transition-all cursor-pointer"
+                  className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-[#3B82F6]/20 border border-white/[0.08] hover:border-[#60A5FA]/45 text-zinc-200 hover:text-white disabled:opacity-25 disabled:pointer-events-none flex items-center justify-center transition-all cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>

@@ -53,7 +53,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
 
   return (
     <div
-      className={`cv-row-auto rtv-contain-card relative group min-h-[82px] p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+      className={`cv-row-auto rtv-contain-card relative group min-h-[100px] p-3 sm:p-4 rounded-2xl border flex items-center justify-between gap-2 sm:gap-3 transition-colors ${
         isPlaying
           ? 'border-[#9146FF] bg-[#9146FF]/[0.16] shadow-[0_8px_24px_rgba(145,70,255,0.25)]'
           : 'bg-[#08080C] border-white/[0.08] hover:border-white/20 hover:bg-[#101018]'
@@ -69,7 +69,10 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
       />
 
       <div className="relative z-10 flex-1 min-w-0 flex items-center gap-3 pointer-events-none">
-        <ChannelLogoBadge channel={ch} size="md" />
+        <div className="shrink-0 flex flex-col items-center gap-1">
+          <ChannelLogoBadge channel={ch} size="md" />
+          {ch.dial != null && <span className="text-[11px] font-mono font-bold text-zinc-300 tabular-nums">DIAL {ch.dial}</span>}
+        </div>
 
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="font-display font-bold text-[15px] text-white leading-snug break-words flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5">
@@ -78,7 +81,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
               · {regMeta.langTag}
               {ch.quality ? ` · ${ch.quality}` : ''}
               {ch.channels.length > 1 ? ` · ${ch.channels.length} señ.` : ''}
-              {ch.dial ? ` · Dial ${ch.dial}` : ''}
+
             </span>
           </div>
           <div className="text-xs text-zinc-400 leading-snug break-words">
@@ -108,9 +111,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
               className="h-1.5 w-full max-w-[240px] rounded-full bg-white/[0.08] overflow-hidden"
             >
               <div
-                className="h-full bg-[#9146FF] rounded-full transition-all"
+                className="h-full bg-[#A78BFA] rounded-full transition-[width]"
                 style={{
-                  width: `${Math.max(4, Math.min(100, chEpg.progressPct))}%`,
+                  width: `${Math.max(0, Math.min(100, chEpg.progressPct))}%`,
                 }}
               />
             </div>

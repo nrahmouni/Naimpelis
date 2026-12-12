@@ -5,6 +5,7 @@
  * crisp white Play CTA + translucent Info CTA, and `— · · · ·` crimson progress bar.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from 'motion/react';
 import { CalendarClock, Info, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -92,6 +93,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const reduceMotion = useReducedMotion();
   const touchStartXRef = useRef<number | null>(null);
   const nowMs = externalNowMs ?? Date.now();
 
@@ -168,7 +171,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         title: m.title,
         year: m.year ? String(m.year) : '',
         rating: m.rating ? String(m.rating) : '',
-        qualityBadge: m.is4k ? '4K UHD' : '1080p HD',
+        qualityBadge: m.is4k ? '4K UHD' : '',
         genres: (m.genres || []).slice(0, 2),
         extraMeta: m.platform
           ? String(m.platform)
@@ -318,7 +321,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         title: s.title,
         year: s.year ? String(s.year) : '',
         rating: s.rating ? String(s.rating) : '',
-        qualityBadge: s.is4k ? '4K UHD' : 'FHD',
+        qualityBadge: s.is4k ? '4K UHD' : '',
         genres: (s.genres || []).slice(0, 2),
         extraMeta: s.seasonsCount
           ? `${s.seasonsCount} ${pickLang(lang, { es: 'Temp.', ca: 'Temp.', en: 'Seasons' })}`
@@ -351,13 +354,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   }, [hasSpecialSlideFirst]);
 
   useEffect(() => {
-    if (slides.length <= 1 || paused) return;
+    if (slides.length <= 1 || paused || focusWithin || reduceMotion) return;
     const intervalMs = hasSpecialSlideFirst && slideIndex === 0 ? 15000 : 9000;
     const timer = window.setInterval(() => {
       setSlideIndex((prev) => (prev + 1) % slides.length);
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [slides.length, paused, hasSpecialSlideFirst, slideIndex]);
+  }, [slides.length, paused, focusWithin, reduceMotion, hasSpecialSlideFirst, slideIndex]);
 
   if (slides.length === 0) return null;
 
@@ -384,6 +387,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       aria-label={pickLang(lang, { es: 'Escaparate destacado', ca: 'Aparador destacat', en: 'Featured spotlight' })}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setFocusWithin(true)}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusWithin(false); }}
+      onTouchCancel={() => { touchStartXRef.current = null; setPaused(false); }}
       onTouchStart={(e) => {
         setPaused(true);
         touchStartXRef.current = e.touches[0]?.clientX ?? null;
@@ -401,7 +407,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
-      className="group relative w-full min-h-[290px] sm:min-h-[360px] lg:min-h-[410px] rounded-2xl overflow-hidden bg-[#050508] border border-[#9146FF]/22 shadow-[0_24px_60px_rgba(0,0,0,0.85),0_0_48px_rgba(145,70,255,0.14)] flex items-stretch"
+      className="group relative w-full min-h-[380px] sm:min-h-[440px] lg:min-h-[520px] rounded-3xl overflow-hidden bg-black border border-white/[0.08] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -435,7 +441,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             type="button"
             aria-label="Anterior"
             onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
+            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer z-20"
           >
             <RiffanChevronLeftIcon size={18} tone="current" animate="none" />
           </button>
@@ -443,7 +449,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             type="button"
             aria-label="Siguiente"
             onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
+            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/70 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer z-20"
           >
             <RiffanChevronRightIcon size={18} tone="current" animate="none" />
           </button>
@@ -451,7 +457,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       )}
 
       {/* Foreground Content */}
-      <div className="relative z-10 w-full p-5 sm:p-8 lg:px-12 flex items-end sm:items-center justify-between gap-6">
+      <div className="relative z-10 w-full p-6 sm:p-10 lg:px-14 flex items-end justify-between gap-6">
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 max-w-2xl">
           {/* Zero-pill clean editorial metadata line */}
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold tracking-wide">
@@ -492,7 +498,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </div>
 
           {/* Title */}
-          <h2 className="font-display font-black text-2xl sm:text-3xl lg:text-4xl text-white leading-tight line-clamp-2 text-balance drop-shadow-md">
+          <h2 className="font-display font-black text-3xl sm:text-5xl lg:text-6xl text-white leading-tight line-clamp-3 text-balance drop-shadow-md">
             {activeSlide.title}
           </h2>
 
@@ -624,6 +630,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                       type="button"
                       onClick={() => setSlideIndex(idx)}
                       aria-label={`Destacado ${idx + 1}`}
+                      aria-current={active ? 'true' : undefined}
                       className={`h-1.5 rounded-full transition-all cursor-pointer ${
                         active
                           ? 'w-6 bg-gradient-to-r from-[#9146FF] to-[#38BDF8] shadow-[0_0_10px_rgba(145,70,255,0.75)]'
