@@ -1,9 +1,4 @@
-import { useRef, useState } from 'react';
-import type { ActiveMovieContext } from '../components/MoviePlaybackDock';
-import type { CatalogSection } from '../components/MediaCatalogHub';
-import type { UnifiedGameId } from '../components/games/GameLogos';
-import type { PartyGameState } from '../shared/partyGames';
-import type { RoomMatchResponsesState } from '../shared/protocol';
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type {
   BlackjackGameState,
   BoardGameState,
@@ -15,25 +10,31 @@ import type {
   HeadSoccerInput,
   HeadSoccerOnlineState,
   HeadSoccerSimulation,
-  IncomingGameInvite,
   Participant,
+  PartyGameState,
   PinturilloGameState,
   PokerGameState,
   Pool8BallState,
-  RoomPoll,
+  RoomPollState,
   RoomQueueItem,
   SecondaryStreamState,
   VideoState,
   WatchHistoryItem,
 } from '../types';
+import type { RoomGameInvite, RoomGameInviteType, RoomMatchResponsesState } from '../shared/protocol';
+import type { ActiveMovieContext } from '../components/MoviePlaybackDock';
+import type { CatalogSection } from '../components/MediaCatalogHub';
 import {
   INITIAL_VIDEO_STATE,
-  type MobileNavTab,
+  loadCachedSavedRooms,
+  loadSessionRoomPins,
+  MobileNavTab,
+  normalizeDeepLinkGameType,
 } from '../utils/appSessionHelpers';
 
-interface UseRoomAuthoritativeStateOptions {
+export function useRoomAuthoritativeState(params: {
   effectiveInitialRoom: string;
-  initialDeepLinkGame: UnifiedGameId | null;
+  initialDeepLinkGame: RoomGameInviteType | null;
   watchHistory: WatchHistoryItem[];
   isTvPairLobby: boolean;
   savedRooms: CloudSavedRoom[];
@@ -41,120 +42,120 @@ interface UseRoomAuthoritativeStateOptions {
   isCinemaMode: boolean;
   isPlayerMinimized: boolean;
   isPlayerClosedLocally: boolean;
-}
-
-export function useRoomAuthoritativeState({
-  initialDeepLinkGame,
-  watchHistory,
-  isTvPairLobby,
-  savedRooms,
-  sessionPinMap,
-  isCinemaMode,
-  isPlayerMinimized,
-  isPlayerClosedLocally,
-}: UseRoomAuthoritativeStateOptions) {
+}) {
   const [hostId, setHostId] = useState<string>('');
   const [creatorId, setCreatorId] = useState<string>('');
-  const [hostOnlyControl, setHostOnlyControl] = useState<boolean>(false);
-  const [participants, setParticipants] = useState<Participant[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [pinnedMessage, setPinnedMessage] = useState<ChatMessage | null>(null);
-  const [roomQueue, setRoomQueue] = useState<RoomQueueItem[]>([]);
-  const [activePoll, setActivePoll] = useState<RoomPoll | null>(null);
-
-  const [videoState, setVideoState] = useState<VideoState>(INITIAL_VIDEO_STATE);
-  const [isExtracting, setIsExtracting] = useState<boolean>(false);
-  const [cloudFrame, setCloudFrame] = useState<string | null>(null);
-  const [cloudState, setCloudState] = useState<CloudBrowserState | null>(null);
-
-  const [secondaryStream, setSecondaryStream] = useState<SecondaryStreamState | null>(null);
-  const [secondaryStreams, setSecondaryStreams] = useState<SecondaryStreamState[]>([]);
-  const [activeAudioSlot, setActiveAudioSlot] = useState<number>(0);
-
-  const [activeMovieContext, setActiveMovieContext] = useState<ActiveMovieContext | null>(null);
-  const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
-  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
-  const [floatingChatOpen, setFloatingChatOpen] = useState<boolean>(false);
-  const [openQueueTrigger, setOpenQueueTrigger] = useState<number>(0);
-  const [lockNoticeToast, setLockNoticeToast] = useState<string | null>(null);
-  const [queueAddedNotice, setQueueAddedNotice] = useState<string | null>(null);
-
-  const [catalogSection, setCatalogSection] = useState<CatalogSection>(
-    initialDeepLinkGame ? 'games' : 'home'
-  );
-  const [mobileTab, setMobileTab] = useState<MobileNavTab>(
-    initialDeepLinkGame ? 'games' : 'home'
-  );
-
-  // Room games state
+  const [hostOnlyControl, setHostOnlyControl] = useState<boolean>(true);
+  const [activePoll, setActivePoll] = useState<RoomPollState | null>(null);
   const [roomGameState, setRoomGameState] = useState<BoardGameState | null>(null);
   const [partyGameState, setPartyGameState] = useState<PartyGameState | null>(null);
   const [pinturilloState, setPinturilloState] = useState<PinturilloGameState | null>(null);
   const [poolGameState, setPoolGameState] = useState<Pool8BallState | null>(null);
   const [chapasGameState, setChapasGameState] = useState<FutbolChapasState | null>(null);
-  const [headSoccerGameState, setHeadSoccerGameState] = useState<HeadSoccerOnlineState | null>(
-    null
-  );
+  const [headSoccerGameState, setHeadSoccerGameState] =
+    useState<HeadSoccerOnlineState | null>(null);
+  const [headSoccerSyncSnapshot, setHeadSoccerSyncSnapshot] = useState<{
+    seq: number;
+    sim: HeadSoccerSimulation;
+  } | null>(null);
   const [headSoccerPeerInput, setHeadSoccerPeerInput] = useState<{
     side: 0 | 1;
     input: HeadSoccerInput;
     seq: number;
   } | null>(null);
-  const [headSoccerSyncSnapshot, setHeadSoccerSyncSnapshot] = useState<{
-    seq: number;
-    sim: HeadSoccerSimulation;
-  } | null>(null);
   const [pokerGameState, setPokerGameState] = useState<PokerGameState | null>(null);
   const [blackjackGameState, setBlackjackGameState] = useState<BlackjackGameState | null>(null);
   const [matchResponses, setMatchResponses] = useState<RoomMatchResponsesState | null>(null);
   const [gameMoveError, setGameMoveError] = useState<string | null>(null);
-  const [incomingGameInvite, setIncomingGameInvite] = useState<IncomingGameInvite | null>(null);
-  const [forcedOpenGame, setForcedOpenGame] = useState<{
-    gameType: UnifiedGameId;
-    seq: number;
-  } | null>(initialDeepLinkGame ? { gameType: initialDeepLinkGame, seq: 1 } : null);
-  const [isInActiveGame, setIsInActiveGame] = useState<boolean>(Boolean(initialDeepLinkGame));
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pinnedMessage, setPinnedMessage] = useState<ChatMessage | null>(null);
+  const [roomQueue, setRoomQueue] = useState<RoomQueueItem[]>([]);
+  const [videoState, setVideoState] = useState<VideoState>(INITIAL_VIDEO_STATE);
+  const [secondaryStreams, setSecondaryStreams] = useState<SecondaryStreamState[]>([]);
+  const [activeAudioSlot, setActiveAudioSlot] = useState<number>(0);
 
-  // Synced refs for socket callbacks and lifecycle handlers
-  const videoStateRef = useRef<VideoState>(videoState);
-  videoStateRef.current = videoState;
-  const videoStateUrlRef = useRef<string>(videoState.url || '');
-  videoStateUrlRef.current = videoState.url || '';
-  const isExtractingRef = useRef<boolean>(isExtracting);
-  isExtractingRef.current = isExtracting;
+  const secondaryStream: SecondaryStreamState | null = secondaryStreams[0] ?? null;
+  const setSecondaryStream: Dispatch<SetStateAction<SecondaryStreamState | null>> =
+    useCallback((updater) => {
+      setSecondaryStreams((prev) => {
+        const currentFirst = prev[0] ?? null;
+        const nextFirst = typeof updater === 'function' ? updater(currentFirst) : updater;
+        if (!nextFirst) {
+          return prev.slice(1);
+        }
+        return [nextFirst, ...prev.slice(1)].slice(0, 3);
+      });
+    }, []);
+  const [lockNoticeToast, setLockNoticeToast] = useState<string | null>(null);
+  const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
+  const [cloudFrame, setCloudFrame] = useState<string | null>(null);
+  const [cloudState, setCloudState] = useState<CloudBrowserState | null>(null);
+
+  const [catalogSection, setCatalogSection] = useState<CatalogSection>(() =>
+    params.effectiveInitialRoom && params.initialDeepLinkGame ? 'games' : 'home'
+  );
+  const [mobileTab, setMobileTab] = useState<MobileNavTab>(() =>
+    params.effectiveInitialRoom && params.initialDeepLinkGame ? 'games' : 'home'
+  );
+  const [openQueueTrigger, setOpenQueueTrigger] = useState<number>(0);
+  const [queueAddedNotice, setQueueAddedNotice] = useState<string | null>(null);
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
+  const [isExtracting, setIsExtracting] = useState<boolean>(false);
+  const [floatingChatOpen, setFloatingChatOpen] = useState<boolean>(false);
+  const [activeMovieContext, setActiveMovieContext] =
+    useState<ActiveMovieContext | null>(null);
+  const [isInActiveGame, setIsInActiveGame] = useState<boolean>(() =>
+    Boolean(params.effectiveInitialRoom && params.initialDeepLinkGame)
+  );
+  const [incomingGameInvite, setIncomingGameInvite] = useState<RoomGameInvite | null>(null);
+  const [forcedOpenGame, setForcedOpenGame] = useState<{
+    gameType: RoomGameInviteType;
+    seq: number;
+  } | null>(() =>
+    params.effectiveInitialRoom && params.initialDeepLinkGame
+      ? { gameType: params.initialDeepLinkGame, seq: Date.now() }
+      : null
+  );
+
+  const mobileTabRef = useRef<MobileNavTab>(mobileTab);
+  mobileTabRef.current = mobileTab;
   const hostIdRef = useRef<string>(hostId);
   hostIdRef.current = hostId;
   const roomQueueRef = useRef<RoomQueueItem[]>(roomQueue);
   roomQueueRef.current = roomQueue;
-  const mobileTabRef = useRef<MobileNavTab>(mobileTab);
-  mobileTabRef.current = mobileTab;
-  const catalogSectionRef = useRef<CatalogSection>(catalogSection);
-  catalogSectionRef.current = catalogSection;
-  const watchHistoryRef = useRef<WatchHistoryItem[]>(watchHistory);
-  watchHistoryRef.current = watchHistory;
-  const isTvPairLobbyRef = useRef<boolean>(isTvPairLobby);
-  isTvPairLobbyRef.current = isTvPairLobby;
-  const savedRoomsRef = useRef<CloudSavedRoom[]>(savedRooms);
-  savedRoomsRef.current = savedRooms;
-  const sessionPinMapRef = useRef<Record<string, string>>(sessionPinMap);
-  sessionPinMapRef.current = sessionPinMap;
-  const isCinemaModeRef = useRef<boolean>(isCinemaMode);
-  isCinemaModeRef.current = isCinemaMode;
-  const isPlayerMinimizedRef = useRef<boolean>(isPlayerMinimized);
-  isPlayerMinimizedRef.current = isPlayerMinimized;
-  const isPlayerClosedLocallyRef = useRef<boolean>(isPlayerClosedLocally);
-  isPlayerClosedLocallyRef.current = isPlayerClosedLocally;
-  const activeMovieContextRef = useRef<ActiveMovieContext | null>(activeMovieContext);
-  activeMovieContextRef.current = activeMovieContext;
-
-  const activeHubGameRef = useRef<UnifiedGameId | null>(initialDeepLinkGame);
-  const manualLobbyStayRef = useRef<boolean>(false);
-  const hadActivePlaybackRef = useRef<boolean>(false);
-  const pendingSoloUpgradeVideoStateRef = useRef<VideoState | null>(null);
+  const videoStateUrlRef = useRef<string>(videoState.url);
+  videoStateUrlRef.current = videoState.url;
+  const videoStateRef = useRef<VideoState>(videoState);
+  videoStateRef.current = videoState;
+  const isCinemaModeRef = useRef<boolean>(params.isCinemaMode);
+  isCinemaModeRef.current = params.isCinemaMode;
+  const handlePlayQueueItemRef = useRef<(item: RoomQueueItem) => void>(() => {});
   const lockToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queueToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const manualLobbyStayRef = useRef<boolean>(false);
+  const hadActivePlaybackRef = useRef<boolean>(false);
+  const activeHubGameRef = useRef<RoomGameInviteType | null>(null);
+  const catalogSectionRef = useRef<CatalogSection>(catalogSection);
+  catalogSectionRef.current = catalogSection;
+  const watchHistoryRef = useRef<WatchHistoryItem[]>(params.watchHistory);
+  watchHistoryRef.current = params.watchHistory;
+  const isTvPairLobbyRef = useRef<boolean>(params.isTvPairLobby);
+  isTvPairLobbyRef.current = params.isTvPairLobby;
+  const savedRoomsRef = useRef<CloudSavedRoom[]>(params.savedRooms);
+  savedRoomsRef.current = params.savedRooms;
+  const sessionPinMapRef = useRef<Record<string, string>>(params.sessionPinMap);
+  sessionPinMapRef.current = params.sessionPinMap;
   const tvClaimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handlePlayQueueItemRef = useRef<(item: RoomQueueItem) => Promise<void>>(async () => {});
+  const isExtractingRef = useRef<boolean>(isExtracting);
+  isExtractingRef.current = isExtracting;
+  const activeMovieContextRef = useRef(activeMovieContext);
+  activeMovieContextRef.current = activeMovieContext;
+  const isPlayerClosedLocallyRef = useRef(params.isPlayerClosedLocally);
+  isPlayerClosedLocallyRef.current = params.isPlayerClosedLocally;
+  const isPlayerMinimizedRef = useRef(params.isPlayerMinimized);
+  isPlayerMinimizedRef.current = params.isPlayerMinimized;
+  const pendingSoloUpgradeVideoStateRef = useRef<VideoState | null>(null);
 
   return {
     hostId,
@@ -163,48 +164,8 @@ export function useRoomAuthoritativeState({
     setCreatorId,
     hostOnlyControl,
     setHostOnlyControl,
-    participants,
-    setParticipants,
-    messages,
-    setMessages,
-    pinnedMessage,
-    setPinnedMessage,
-    roomQueue,
-    setRoomQueue,
     activePoll,
     setActivePoll,
-    videoState,
-    setVideoState,
-    isExtracting,
-    setIsExtracting,
-    cloudFrame,
-    setCloudFrame,
-    cloudState,
-    setCloudState,
-    secondaryStream,
-    setSecondaryStream,
-    secondaryStreams,
-    setSecondaryStreams,
-    activeAudioSlot,
-    setActiveAudioSlot,
-    activeMovieContext,
-    setActiveMovieContext,
-    floatingReactions,
-    setFloatingReactions,
-    unreadChatCount,
-    setUnreadChatCount,
-    floatingChatOpen,
-    setFloatingChatOpen,
-    openQueueTrigger,
-    setOpenQueueTrigger,
-    lockNoticeToast,
-    setLockNoticeToast,
-    queueAddedNotice,
-    setQueueAddedNotice,
-    catalogSection,
-    setCatalogSection,
-    mobileTab,
-    setMobileTab,
     roomGameState,
     setRoomGameState,
     partyGameState,
@@ -217,10 +178,10 @@ export function useRoomAuthoritativeState({
     setChapasGameState,
     headSoccerGameState,
     setHeadSoccerGameState,
-    headSoccerPeerInput,
-    setHeadSoccerPeerInput,
     headSoccerSyncSnapshot,
     setHeadSoccerSyncSnapshot,
+    headSoccerPeerInput,
+    setHeadSoccerPeerInput,
     pokerGameState,
     setPokerGameState,
     blackjackGameState,
@@ -229,34 +190,76 @@ export function useRoomAuthoritativeState({
     setMatchResponses,
     gameMoveError,
     setGameMoveError,
+    participants,
+    setParticipants,
+    messages,
+    setMessages,
+    pinnedMessage,
+    setPinnedMessage,
+    roomQueue,
+    setRoomQueue,
+    videoState,
+    setVideoState,
+    secondaryStream,
+    setSecondaryStream,
+    secondaryStreams,
+    setSecondaryStreams,
+    activeAudioSlot,
+    setActiveAudioSlot,
+    lockNoticeToast,
+    setLockNoticeToast,
+    floatingReactions,
+    setFloatingReactions,
+    cloudFrame,
+    setCloudFrame,
+    cloudState,
+    setCloudState,
+    catalogSection,
+    setCatalogSection,
+    mobileTab,
+    setMobileTab,
+    openQueueTrigger,
+    setOpenQueueTrigger,
+    queueAddedNotice,
+    setQueueAddedNotice,
+    unreadChatCount,
+    setUnreadChatCount,
+    isExtracting,
+    setIsExtracting,
+    floatingChatOpen,
+    setFloatingChatOpen,
+    activeMovieContext,
+    setActiveMovieContext,
+    isInActiveGame,
+    setIsInActiveGame,
     incomingGameInvite,
     setIncomingGameInvite,
     forcedOpenGame,
     setForcedOpenGame,
-    isInActiveGame,
-    setIsInActiveGame,
-    videoStateRef,
-    videoStateUrlRef,
-    isExtractingRef,
+    mobileTabRef,
     hostIdRef,
     roomQueueRef,
-    mobileTabRef,
+    videoStateUrlRef,
+    videoStateRef,
+    isCinemaModeRef,
+    handlePlayQueueItemRef,
+    lockToastTimerRef,
+    queueToastTimerRef,
+    manualLobbyStayRef,
+    hadActivePlaybackRef,
+    activeHubGameRef,
     catalogSectionRef,
     watchHistoryRef,
     isTvPairLobbyRef,
     savedRoomsRef,
     sessionPinMapRef,
-    isCinemaModeRef,
-    isPlayerMinimizedRef,
-    isPlayerClosedLocallyRef,
-    activeMovieContextRef,
-    activeHubGameRef,
-    manualLobbyStayRef,
-    hadActivePlaybackRef,
-    pendingSoloUpgradeVideoStateRef,
-    lockToastTimerRef,
-    queueToastTimerRef,
     tvClaimTimerRef,
-    handlePlayQueueItemRef,
+    isExtractingRef,
+    activeMovieContextRef,
+    isPlayerClosedLocallyRef,
+    isPlayerMinimizedRef,
+    pendingSoloUpgradeVideoStateRef,
   };
 }
+
+export { loadCachedSavedRooms, loadSessionRoomPins, normalizeDeepLinkGameType };

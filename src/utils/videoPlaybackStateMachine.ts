@@ -1,182 +1,679 @@
-import type { PlaybackEngineMode, StreamTrack } from '../types';
+import type { StreamTrack, VideoState } from '../types';
+import { isAppleSafariEngine } from './appleSafari';
 
 export type VideoFailureKind =
-  | 'network'
-  | 'cors'
-  | 'signed_url_expired'
   | 'codec_unsupported'
+  | 'playlist_stale'
+  | 'pts_discontinuity'
+  | 'signed_url_expired'
+  | 'range_unsupported'
+  | 'cors_blocked'
   | 'embed_blocked'
-  | 'media_decode'
-  | 'unknown';
+  | 'network'
+  | 'abort';
 
 export type VideoModuleState =
   | { status: 'idle' }
   | { status: 'loading'; label?: string }
-  | { status: 'ready' }
+  | { status: 'buffering'; reason?: string }
   | { status: 'playing' }
-  | { status: 'error'; kind: VideoFailureKind; message: string; retryable?: boolean };
+  | {
+      status: 'recovering';
+      attempt: number;
+      maxAttempts: number;
+      reason: VideoFailureKind;
+    }
+  | { status: 'empty'; message: string }
+  | {
+      status: 'error';
+      message: string;
+      retryable: boolean;
+      kind: VideoFailureKind;
+    };
 
-const activeDecoders = new Map<string, () => void>();
+export type VideoModuleEvent =
+  | { type: 'LOAD'; label?: string }
+  | { type: 'BUFFERING'; reason?: string }
+  | { type: 'PLAYING' }
+  | { type: 'EMPTY'; message: string }
+  | {
+      type: 'RECOVER';
+      kind: VideoFailureKind;
+      maxAttempts: number;
+      exhaustedMessage?: string;
+    }
+  | {
+      type: 'FAIL';
+      kind: VideoFailureKind;
+      message: string;
+      retryable?: boolean;
+    }
+  | { type: 'RESET' };
 
-export function acquireSingleHardwareDecoder(slotId: string, onEvict?: () => void): () => void {
-  for (const [existingId, evict] of activeDecoders.entries()) {
-    if (existingId !== slotId) {
-      try {
-        evict();
-      } catch {
-        // ignore eviction cleanup error
+export type HlsPlatformStrategy = 'native_hls' | 'hls_js' | 'unsupported';
+
+export interface SourceValidationResult {
+  valid: boolean;
+  normalizedUrl: string;
+  reason?: 'empty' | 'unsafe_scheme' | 'malformed_url';
+}
+
+export interface CodecDescriptor {
+  videoCodec?: string;
+  audioCodec?: string;
+  codecSet?: string;
+}
+
+export interface CodecProbeResult {
+  supported: boolean;
+  videoSupported: boolean;
+  audioSupported: boolean;
+  silentDolbyRejected: boolean;
+  reason?: 'codec_unsupported';
+}
+
+export interface BufferedRangeWindow {
+  start: number;
+  end: number;
+}
+
+const SMART_TV_UA_RE =
+  /Tizen|SamsungBrowser.*TV|SMART-TV|Web0S|webOS|BRAVIA|VIDAA|NetCast|AFT[A-Z]|GoogleTV|Android TV/i;
+
+const NATIVE_FIRST_TV_URL_RE =
+  /\/api\/(?:iptv\/live|dvb-live|belix\/stream)\/|[?&]abs=1\b|^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i;
+
+const YOUTUBE_ID_ONLY_RE = /^[a-zA-Z0-9_-]{6,20}$/;
+
+const DOLBY_AUDIO_CODEC_RE = /^(?:ac-3|ec-3|eac3|ac3|dtsc|dtse|dtsl)$/i;
+
+export function playbackFsmTransition(
+  state: VideoModuleState,
+  event: VideoModuleEvent
+): VideoModuleState {
+  switch (event.type) {
+    case 'RESET':
+      return { status: 'idle' };
+    case 'LOAD':
+      return { status: 'loading', label: event.label };
+    case 'BUFFERING':
+      return { status: 'buffering', reason: event.reason };
+    case 'PLAYING':
+      return { status: 'playing' };
+    case 'EMPTY':
+      return { status: 'empty', message: event.message };
+    case 'RECOVER': {
+      if (event.kind === 'abort') {
+        return { status: 'idle' };
       }
-      activeDecoders.delete(existingId);
+      const prevAttempt =
+        state.status === 'recovering' && state.reason === event.kind
+          ? state.attempt
+          : 0;
+      const nextAttempt = prevAttempt + 1;
+      const maxAttempts = Math.max(1, Math.floor(event.maxAttempts));
+      if (nextAttempt > maxAttempts) {
+        return {
+          status: 'error',
+          kind: event.kind,
+          retryable: event.kind !== 'signed_url_expired',
+          message:
+            event.exhaustedMessage ||
+            defaultFailureMessage(event.kind),
+        };
+      }
+      return {
+        status: 'recovering',
+        attempt: nextAttempt,
+        maxAttempts,
+        reason: event.kind,
+      };
+    }
+    case 'FAIL': {
+      if (event.kind === 'abort') {
+        return { status: 'idle' };
+      }
+      return {
+        status: 'error',
+        kind: event.kind,
+        retryable: event.retryable ?? true,
+        message: event.message,
+      };
     }
   }
-  if (onEvict) {
-    activeDecoders.set(slotId, onEvict);
+}
+
+export function defaultFailureMessage(kind: VideoFailureKind): string {
+  switch (kind) {
+    case 'codec_unsupported':
+      return 'El códec de vídeo o audio de esta señal no es compatible con este dispositivo.';
+    case 'playlist_stale':
+      return 'La emisión en directo dejó de recibir segmentos nuevos.';
+    case 'pts_discontinuity':
+      return 'Se detectaron saltos o tramas corruptas en el flujo de vídeo.';
+    case 'signed_url_expired':
+      return 'El enlace temporal ha caducado y requiere revalidación.';
+    case 'range_unsupported':
+      return 'El servidor de vídeo no admite lectura por rangos (HTTP 206).';
+    case 'cors_blocked':
+      return 'El origen del vídeo bloqueó la reproducción por política CORS.';
+    case 'embed_blocked':
+      return 'Este vídeo restringe la reproducción embebida en este dispositivo.';
+    case 'abort':
+      return 'Operación cancelada.';
+    case 'network':
+    default:
+      return 'Error de red al cargar el flujo de vídeo.';
   }
-  return () => {
-    if (activeDecoders.get(slotId) === onEvict) {
-      activeDecoders.delete(slotId);
+}
+
+function getDefaultMimeTester(): (mime: string) => boolean {
+  return (mime: string): boolean => {
+    if (typeof MediaSource !== 'undefined' && typeof MediaSource.isTypeSupported === 'function') {
+      try {
+        return MediaSource.isTypeSupported(mime);
+      } catch {
+        return false;
+      }
     }
+    if (typeof document !== 'undefined') {
+      try {
+        const probe = document.createElement('video');
+        return probe.canPlayType(mime) !== '';
+      } catch {
+        return true;
+      }
+    }
+    return true;
   };
 }
 
-export function releaseHardwareDecoder(slotId: string): void {
-  activeDecoders.delete(slotId);
-}
-
-export function releaseHtmlVideoElement(video: HTMLVideoElement | null): void {
-  if (!video) return;
-  try {
-    video.pause();
-    video.removeAttribute('src');
-    video.srcObject = null;
-    video.load();
-  } catch {
-    // ignore DOM cleanup errors
-  }
-}
-
-export function releaseIframeElement(iframe: HTMLIFrameElement | null): void {
-  if (!iframe) return;
-  try {
-    iframe.src = 'about:blank';
-  } catch {
-    // ignore
-  }
-}
-
-export function normalizeAndValidateVideoSource(
-  rawSource: string,
-  expectedKind?: 'youtube' | 'hls' | 'direct' | 'embed'
-): { valid: boolean; normalizedUrl: string; videoId?: string; reason?: string } {
-  const trimmed = String(rawSource || '').trim();
-  if (!trimmed) {
-    return { valid: false, normalizedUrl: '', reason: 'empty_source' };
-  }
-
-  if (expectedKind === 'youtube') {
-    const idMatch =
-      trimmed.match(/^[A-Za-z0-9_-]{11}$/) ||
-      trimmed.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
-    const videoId = idMatch ? idMatch[1] || idMatch[0] : '';
-    if (!videoId) {
-      return { valid: false, normalizedUrl: '', reason: 'invalid_youtube_id' };
-    }
-    return {
-      valid: true,
-      videoId,
-      normalizedUrl: `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1`,
-    };
-  }
-
-  if (/^(?:https?:\/\/|\/|blob:)/i.test(trimmed)) {
-    return { valid: true, normalizedUrl: trimmed };
-  }
-
-  return { valid: false, normalizedUrl: '', reason: 'unsupported_scheme' };
-}
-
-export function classifyYouTubeEmbedError(errorCode: unknown): {
-  kind: VideoFailureKind;
-  message: string;
-  retryable: boolean;
+function splitCodecTokens(desc: CodecDescriptor): {
+  videoTokens: string[];
+  audioTokens: string[];
 } {
-  const code = Number(errorCode);
-  if (code === 101 || code === 150) {
+  const videoTokens: string[] = [];
+  const audioTokens: string[] = [];
+
+  const pushToken = (tok: string) => {
+    const clean = tok.trim();
+    if (!clean) return;
+    if (
+      /^(?:avc1|avc3|hev1|hvc1|dvh1|dvhe|vp8|vp08|vp9|vp09|av01|mp4v)/i.test(clean)
+    ) {
+      videoTokens.push(clean);
+    } else if (
+      /^(?:mp4a|ac-3|ec-3|eac3|ac3|opus|flac|vorbis|mp3|dtsc|dtse|dtsl)/i.test(clean)
+    ) {
+      audioTokens.push(clean);
+    }
+  };
+
+  if (desc.videoCodec) {
+    desc.videoCodec.split(',').forEach(pushToken);
+  }
+  if (desc.audioCodec) {
+    desc.audioCodec.split(',').forEach(pushToken);
+  }
+  if (desc.codecSet) {
+    desc.codecSet.split(',').forEach(pushToken);
+  }
+  return { videoTokens, audioTokens };
+}
+
+export function probeCodecSupport(
+  desc: CodecDescriptor,
+  isTypeSupportedFn: (mime: string) => boolean = getDefaultMimeTester()
+): CodecProbeResult {
+  const { videoTokens, audioTokens } = splitCodecTokens(desc);
+  if (videoTokens.length === 0 && audioTokens.length === 0) {
     return {
-      kind: 'embed_blocked',
-      message: 'El propietario del vídeo bloqueó la reproducción embebida.',
-      retryable: false,
+      supported: true,
+      videoSupported: true,
+      audioSupported: true,
+      silentDolbyRejected: false,
     };
   }
-  if (code === 100) {
-    return {
-      kind: 'network',
-      message: 'Vídeo no encontrado o retirado de YouTube.',
-      retryable: false,
-    };
+
+  let videoSupported = videoTokens.length === 0;
+  for (const vc of videoTokens) {
+    if (
+      isTypeSupportedFn(`video/mp4; codecs="${vc}"`) ||
+      isTypeSupportedFn(`video/webm; codecs="${vc}"`)
+    ) {
+      videoSupported = true;
+      break;
+    }
   }
+
+  let audioSupported = audioTokens.length === 0;
+  let silentDolbyRejected = false;
+  for (const ac of audioTokens) {
+    const ok =
+      isTypeSupportedFn(`audio/mp4; codecs="${ac}"`) ||
+      isTypeSupportedFn(`video/mp4; codecs="avc1.42E01E,${ac}"`) ||
+      isTypeSupportedFn(`audio/webm; codecs="${ac}"`);
+    if (ok) {
+      audioSupported = true;
+      break;
+    }
+    if (DOLBY_AUDIO_CODEC_RE.test(ac)) {
+      silentDolbyRejected = true;
+    }
+  }
+
+  const supported = videoSupported && audioSupported;
   return {
-    kind: 'embed_blocked',
-    message: 'No se pudo cargar el reproductor de YouTube.',
-    retryable: true,
+    supported,
+    videoSupported,
+    audioSupported,
+    silentDolbyRejected: !audioSupported && silentDolbyRejected,
+    ...(supported ? {} : { reason: 'codec_unsupported' as const }),
   };
 }
 
-export function formatYouTubeEmbedErrorMessage(errorCode: unknown): string {
-  return classifyYouTubeEmbedError(errorCode).message;
+export function selectPlayableHlsLevelIndices(
+  levels: ReadonlyArray<CodecDescriptor>,
+  isTypeSupportedFn: (mime: string) => boolean = getDefaultMimeTester()
+): {
+  playableIndices: number[];
+  unsupportedIndices: number[];
+  silentAudioIndices: number[];
+} {
+  const playableIndices: number[] = [];
+  const unsupportedIndices: number[] = [];
+  const silentAudioIndices: number[] = [];
+
+  levels.forEach((lvl, idx) => {
+    const res = probeCodecSupport(lvl, isTypeSupportedFn);
+    if (res.supported) {
+      playableIndices.push(idx);
+    } else {
+      unsupportedIndices.push(idx);
+      if (!res.audioSupported && res.videoSupported) {
+        silentAudioIndices.push(idx);
+      }
+    }
+  });
+
+  return { playableIndices, unsupportedIndices, silentAudioIndices };
 }
 
-export function classifyHttpOrMediaFailure(input: {
+export function createPlaylistSequenceTracker(opts?: {
+  staleThresholdCount?: number;
+  staleMinMs?: number;
+}) {
+  const staleThresholdCount = opts?.staleThresholdCount ?? 3;
+  const staleMinMs = opts?.staleMinMs ?? 9_000;
+  let lastEndSn: number | null = null;
+  let lastTotalDuration: number | null = null;
+  let stagnantUpdates = 0;
+  let stagnantSinceMs = 0;
+
+  return {
+    reset() {
+      lastEndSn = null;
+      lastTotalDuration = null;
+      stagnantUpdates = 0;
+      stagnantSinceMs = 0;
+    },
+    observe(params: {
+      endSN: number;
+      totalDuration?: number;
+      targetDurationSec?: number;
+      isLive: boolean;
+      nowMs?: number;
+    }): { stale: boolean; stagnantUpdates: number; stagnantMs: number } {
+      const nowMs = params.nowMs ?? Date.now();
+      if (!params.isLive) {
+        return { stale: false, stagnantUpdates: 0, stagnantMs: 0 };
+      }
+      const nextSn = Number.isFinite(params.endSN) ? params.endSN : -1;
+      const nextDur = Number.isFinite(params.totalDuration)
+        ? Number(params.totalDuration)
+        : null;
+
+      if (lastEndSn === null) {
+        lastEndSn = nextSn;
+        lastTotalDuration = nextDur;
+        stagnantUpdates = 0;
+        stagnantSinceMs = nowMs;
+        return { stale: false, stagnantUpdates: 0, stagnantMs: 0 };
+      }
+
+      const snAdvanced = nextSn > lastEndSn;
+      const durAdvanced =
+        nextDur !== null &&
+        lastTotalDuration !== null &&
+        nextDur > lastTotalDuration + 0.5;
+
+      if (snAdvanced || durAdvanced) {
+        lastEndSn = nextSn;
+        lastTotalDuration = nextDur;
+        stagnantUpdates = 0;
+        stagnantSinceMs = nowMs;
+        return { stale: false, stagnantUpdates: 0, stagnantMs: 0 };
+      }
+
+      stagnantUpdates += 1;
+      const stagnantMs = Math.max(0, nowMs - stagnantSinceMs);
+      const targetWindowMs = Math.max(
+        staleMinMs,
+        Math.round((params.targetDurationSec || 4) * 2_800)
+      );
+      const stale =
+        stagnantUpdates >= staleThresholdCount && stagnantMs >= targetWindowMs;
+
+      return { stale, stagnantUpdates, stagnantMs };
+    },
+  };
+}
+
+export function extractBufferedRanges(
+  buffered: TimeRanges | null | undefined
+): BufferedRangeWindow[] {
+  if (!buffered) return [];
+  const out: BufferedRangeWindow[] = [];
+  for (let i = 0; i < buffered.length; i++) {
+    try {
+      const start = buffered.start(i);
+      const end = buffered.end(i);
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        out.push({ start, end });
+      }
+    } catch {
+      // ignore out-of-range TimeRanges
+    }
+  }
+  return out;
+}
+
+export function findNextBufferedGapJumpSec(
+  ranges: ReadonlyArray<BufferedRangeWindow>,
+  currentTimeSec: number
+): number | null {
+  if (!Number.isFinite(currentTimeSec)) return null;
+  for (const r of ranges) {
+    if (
+      r.start > currentTimeSec + 0.05 &&
+      r.start - currentTimeSec <= 4.5 &&
+      r.end - r.start >= 0.25
+    ) {
+      return r.start + 0.04;
+    }
+  }
+  return null;
+}
+
+export type PtsFaultAction =
+  | 'ignore'
+  | 'jump_hole'
+  | 'recover_media'
+  | 'swap_audio_and_recover'
+  | 'blacklist_level'
+  | 'failover';
+
+export function createPtsDiscontinuityGuard(opts?: {
+  windowMs?: number;
+  maxLevelRecoveries?: number;
+}) {
+  const windowMs = opts?.windowMs ?? 18_000;
+  const maxLevelRecoveries = opts?.maxLevelRecoveries ?? 2;
+  const faultTimestamps: number[] = [];
+  const fragRepeatCount = new Map<string, number>();
+  const levelFaultCount = new Map<number, number>();
+  const blacklistedLevels = new Set<number>();
+  let recoveriesUsed = 0;
+
+  const pruneWindow = (nowMs: number) => {
+    while (faultTimestamps.length > 0 && nowMs - faultTimestamps[0] > windowMs) {
+      faultTimestamps.shift();
+    }
+  };
+
+  return {
+    reset() {
+      faultTimestamps.length = 0;
+      fragRepeatCount.clear();
+      levelFaultCount.clear();
+      blacklistedLevels.clear();
+      recoveriesUsed = 0;
+    },
+    blacklistLevel(level: number) {
+      if (level >= 0) blacklistedLevels.add(level);
+    },
+    isLevelBlacklisted(level: number): boolean {
+      return blacklistedLevels.has(level);
+    },
+    recordMediaFault(params: {
+      detail: string;
+      level?: number;
+      fragSn?: number | string;
+      hasBufferedHoleAhead?: boolean;
+      hasAlternativeLevels?: boolean;
+      nowMs?: number;
+    }): PtsFaultAction {
+      const nowMs = params.nowMs ?? Date.now();
+      pruneWindow(nowMs);
+      faultTimestamps.push(nowMs);
+
+      if (params.hasBufferedHoleAhead) {
+        return 'jump_hole';
+      }
+
+      const lvl = typeof params.level === 'number' ? params.level : -1;
+      const fragKey = `${lvl}:${params.fragSn ?? 'na'}:${params.detail}`;
+      const sameFragHits = (fragRepeatCount.get(fragKey) || 0) + 1;
+      fragRepeatCount.set(fragKey, sameFragHits);
+
+      if (lvl >= 0) {
+        const lvlHits = (levelFaultCount.get(lvl) || 0) + 1;
+        levelFaultCount.set(lvl, lvlHits);
+        if (
+          params.hasAlternativeLevels &&
+          (sameFragHits >= 2 || lvlHits >= 3) &&
+          !blacklistedLevels.has(lvl)
+        ) {
+          blacklistedLevels.add(lvl);
+          return 'blacklist_level';
+        }
+      }
+
+      if (faultTimestamps.length >= maxLevelRecoveries + 2) {
+        return 'failover';
+      }
+
+      if (recoveriesUsed === 0) {
+        recoveriesUsed += 1;
+        return 'recover_media';
+      }
+      if (recoveriesUsed < maxLevelRecoveries) {
+        recoveriesUsed += 1;
+        return 'swap_audio_and_recover';
+      }
+      return 'failover';
+    },
+  };
+}
+
+export function classifyHttpOrMediaFailure(params: {
   httpStatus?: number;
   mediaErrorCode?: number;
   mediaErrorMessage?: string;
-  detail?: string;
   isCrossOrigin?: boolean;
   acceptRangesHeader?: string | null;
   isRangeRequest?: boolean;
-}): { kind: VideoFailureKind; message: string; retryable: boolean } {
-  const status = input.httpStatus || 0;
-  const msg = `${input.mediaErrorMessage || ''} ${input.detail || ''}`.toLowerCase();
+  detail?: string;
+  aborted?: boolean;
+}): {
+  kind: VideoFailureKind;
+  retryable: boolean;
+  requiresReResolution: boolean;
+  message: string;
+} {
+  if (params.aborted) {
+    return {
+      kind: 'abort',
+      retryable: false,
+      requiresReResolution: false,
+      message: defaultFailureMessage('abort'),
+    };
+  }
 
+  const status = params.httpStatus ?? 0;
+  if (status === 404) {
+    return {
+      kind: 'network',
+      retryable: false,
+      requiresReResolution: false,
+      message: 'El archivo de vídeo ya no está disponible en el servidor (404). Si es un resumen, vuelve a renderizarlo.',
+    };
+  }
+  if (status === 424) {
+    return {
+      kind: 'network',
+      retryable: true,
+      requiresReResolution: true,
+      message: 'Esta señal no está disponible en origen ahora mismo (HTTP 424).',
+    };
+  }
+  if (status >= 500) {
+    return {
+      kind: 'network',
+      retryable: true,
+      requiresReResolution: false,
+      message: `Error temporal del servidor de vídeo (HTTP ${status}).`,
+    };
+  }
   if (status === 401 || status === 403 || status === 410) {
     return {
       kind: 'signed_url_expired',
-      message: 'El enlace temporal de la señal caducó. Renovando automáticamente…',
       retryable: true,
+      requiresReResolution: true,
+      message: defaultFailureMessage('signed_url_expired'),
     };
   }
-  if (input.mediaErrorCode === 4 || /codec|not supported|unsupported|hevc|ac-3/i.test(msg)) {
+  if (
+    params.isRangeRequest &&
+    (status === 200 ||
+      String(params.acceptRangesHeader || '')
+        .trim()
+        .toLowerCase() === 'none')
+  ) {
+    return {
+      kind: 'range_unsupported',
+      retryable: true,
+      requiresReResolution: false,
+      message: defaultFailureMessage('range_unsupported'),
+    };
+  }
+  if (status === 0 && params.isCrossOrigin && !params.mediaErrorCode) {
+    return {
+      kind: 'cors_blocked',
+      retryable: true,
+      requiresReResolution: true,
+      message: defaultFailureMessage('cors_blocked'),
+    };
+  }
+
+  const detail = String(params.detail || '').toLowerCase();
+  const msg = String(params.mediaErrorMessage || '').toLowerCase();
+  if (
+    params.mediaErrorCode === 4 ||
+    /codec|not.?supported|src_not_supported|mime|ac-3|ec-3|hevc|hvc1/i.test(
+      `${detail} ${msg}`
+    )
+  ) {
     return {
       kind: 'codec_unsupported',
-      message: 'Formato o códec no compatible con este dispositivo.',
-      retryable: false,
-    };
-  }
-  if (input.mediaErrorCode === 3 || /decode|bufferappend/i.test(msg)) {
-    return {
-      kind: 'media_decode',
-      message: 'Error de decodificación temporal. Recuperando señal…',
       retryable: true,
+      requiresReResolution: true,
+      message: defaultFailureMessage('codec_unsupported'),
     };
   }
-  if (input.isCrossOrigin && status === 0) {
+  if (
+    params.mediaErrorCode === 3 ||
+    /decode|pts|dts|parsing|append|corrupt|pipeline/i.test(`${detail} ${msg}`)
+  ) {
     return {
-      kind: 'cors',
-      message: 'Origen bloqueado por CORS. Enrutando por proxy seguro…',
+      kind: 'pts_discontinuity',
       retryable: true,
+      requiresReResolution: false,
+      message: defaultFailureMessage('pts_discontinuity'),
     };
   }
+  if (params.mediaErrorCode === 2 && params.isCrossOrigin) {
+    return {
+      kind: 'cors_blocked',
+      retryable: true,
+      requiresReResolution: true,
+      message: defaultFailureMessage('cors_blocked'),
+    };
+  }
+  if (/stale|sequence/i.test(detail)) {
+    return {
+      kind: 'playlist_stale',
+      retryable: true,
+      requiresReResolution: true,
+      message: defaultFailureMessage('playlist_stale'),
+    };
+  }
+
   return {
     kind: 'network',
-    message: 'No se pudo conectar con esta pista de vídeo.',
     retryable: true,
+    requiresReResolution: false,
+    message: defaultFailureMessage('network'),
   };
 }
 
-export function computeRetryBackoffMs(attempt: number, baseMs = 500, maxMs = 6000): number {
-  const exp = Math.min(maxMs, baseMs * Math.pow(1.8, Math.max(0, attempt)));
-  const jitter = Math.floor(Math.random() * 180);
-  return Math.min(maxMs, Math.round(exp + jitter));
+let activeDecoderSlot: { id: string; release: () => void } | null = null;
+
+export function getActiveHardwareDecoderSlot(): string | null {
+  return activeDecoderSlot?.id ?? null;
+}
+
+export function acquireSingleHardwareDecoder(
+  slotId: string,
+  releaseFn: () => void
+): () => void {
+  if (activeDecoderSlot && activeDecoderSlot.id !== slotId) {
+    const prev = activeDecoderSlot;
+    activeDecoderSlot = null;
+    try {
+      prev.release();
+    } catch {
+      // ignore teardown errors from prior slot
+    }
+  }
+  const entry = { id: slotId, release: releaseFn };
+  activeDecoderSlot = entry;
+  return () => {
+    if (activeDecoderSlot === entry) {
+      activeDecoderSlot = null;
+      try {
+        releaseFn();
+      } catch {
+        // ignore self release edge cases
+      }
+    }
+  };
+}
+
+export function releaseHardwareDecoder(slotId?: string): void {
+  if (!activeDecoderSlot) return;
+  if (slotId && activeDecoderSlot.id !== slotId) return;
+  const current = activeDecoderSlot;
+  activeDecoderSlot = null;
+  try {
+    current.release();
+  } catch {
+    // ignore teardown edge cases
+  }
+}
+
+export function shouldUseLowMemoryTvBuffer(ua: string, isTvMode: boolean): boolean {
+  return Boolean(isTvMode || SMART_TV_UA_RE.test(ua || ''));
 }
 
 export function isRealAppleEngine(
@@ -185,15 +682,7 @@ export function isRealAppleEngine(
   canPlayNativeHls: boolean
 ): boolean {
   if (!canPlayNativeHls) return false;
-  const lower = (ua || '').toLowerCase();
-  const isIos = /iphone|ipad|ipod/.test(lower) || (/macintosh/.test(lower) && maxTouchPoints > 1);
-  const isSafari = /safari/.test(lower) && !/chrome|crios|android|edg|firefox|fxios/.test(lower);
-  return isIos || isSafari;
-}
-
-export function shouldUseLowMemoryTvBuffer(ua: string, isTvMode = false): boolean {
-  if (isTvMode) return true;
-  return /Tizen|Web0S|webOS|SMART-TV|Android TV|BRAVIA|AFT/i.test(ua || '');
+  return isAppleSafariEngine(ua, maxTouchPoints);
 }
 
 export function detectHlsPlatformStrategy(params: {
@@ -201,170 +690,248 @@ export function detectHlsPlatformStrategy(params: {
   maxTouchPoints: number;
   canPlayNativeHls: boolean;
   hlsJsSupported: boolean;
-  isTvMode?: boolean;
+  isTvMode: boolean;
   isCastingToTv?: boolean;
-  url?: string;
-}): 'native_hls' | 'hls_js' | 'direct' {
-  if (isRealAppleEngine(params.ua, params.maxTouchPoints, params.canPlayNativeHls)) {
+  url: string;
+}): HlsPlatformStrategy {
+  const {
+    ua,
+    maxTouchPoints,
+    canPlayNativeHls,
+    hlsJsSupported,
+    isTvMode,
+    isCastingToTv = false,
+    url,
+  } = params;
+
+  const isAppleNative =
+    canPlayNativeHls && (isAppleSafariEngine(ua, maxTouchPoints) || !hlsJsSupported);
+  const isSmartTv = shouldUseLowMemoryTvBuffer(ua, isTvMode);
+  const isNativeFirstTv = canPlayNativeHls && isSmartTv && NATIVE_FIRST_TV_URL_RE.test(url || '');
+
+  if (isAppleNative || isNativeFirstTv || (isCastingToTv && canPlayNativeHls)) {
     return 'native_hls';
   }
-  if (params.hlsJsSupported) return 'hls_js';
-  if (params.canPlayNativeHls) return 'native_hls';
-  return 'direct';
-}
-
-export function extractBufferedRanges(
-  buffered: TimeRanges | null | undefined
-): Array<{ start: number; end: number }> {
-  if (!buffered || buffered.length === 0) return [];
-  const out: Array<{ start: number; end: number }> = [];
-  for (let i = 0; i < buffered.length; i += 1) {
-    out.push({ start: buffered.start(i), end: buffered.end(i) });
+  if (hlsJsSupported) {
+    return 'hls_js';
   }
-  return out;
+  if (canPlayNativeHls) {
+    return 'native_hls';
+  }
+  return 'unsupported';
 }
 
-export function findNextBufferedGapJumpSec(
-  ranges: Array<{ start: number; end: number }>,
-  currentTime: number
-): number | null {
-  for (const r of ranges) {
-    if (r.start > currentTime + 0.15 && r.start - currentTime <= 12) {
-      return r.start + 0.05;
+export function extractYouTubeVideoId(rawInput: string): string | null {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+  if (YOUTUBE_ID_ONLY_RE.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed, 'https://youtube.com');
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes('youtu.be')) {
+      const seg = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+      return seg && YOUTUBE_ID_ONLY_RE.test(seg) ? seg : null;
     }
+    if (host.includes('youtube.com') || host.includes('youtube-nocookie.com')) {
+      const vParam = parsed.searchParams.get('v');
+      if (vParam && YOUTUBE_ID_ONLY_RE.test(vParam)) return vParam;
+      const embedMatch = parsed.pathname.match(/\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{6,20})/);
+      if (embedMatch?.[1]) return embedMatch[1];
+    }
+  } catch {
+    return null;
   }
   return null;
 }
 
-export function selectPlayableHlsLevelIndices(
-  levels: Array<{ videoCodec?: string; audioCodec?: string; codecSet?: string }>
-): { playableIndices: number[]; unsupportedIndices: number[] } {
-  const playableIndices: number[] = [];
-  const unsupportedIndices: number[] = [];
-  const canCheck =
-    typeof window !== 'undefined' &&
-    typeof MediaSource !== 'undefined' &&
-    typeof MediaSource.isTypeSupported === 'function';
+export function normalizeAndValidateVideoSource(
+  rawUrl: string | undefined | null,
+  mode: VideoState['mode']
+): SourceValidationResult {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    return { valid: false, normalizedUrl: '', reason: 'empty' };
+  }
 
-  levels.forEach((lvl, idx) => {
-    const codecs = [lvl.videoCodec, lvl.audioCodec].filter(Boolean).join(',') || lvl.codecSet || '';
-    if (!codecs || !canCheck) {
-      playableIndices.push(idx);
-      return;
+  if (/^(?:javascript|vbscript|data):/i.test(trimmed)) {
+    return { valid: false, normalizedUrl: '', reason: 'unsafe_scheme' };
+  }
+
+  if (mode === 'youtube') {
+    const ytId = extractYouTubeVideoId(trimmed);
+    if (!ytId) {
+      return { valid: false, normalizedUrl: '', reason: 'malformed_url' };
     }
-    const mime = `video/mp4; codecs="${codecs}"`;
-    if (MediaSource.isTypeSupported(mime)) {
-      playableIndices.push(idx);
-    } else {
-      unsupportedIndices.push(idx);
+    return { valid: true, normalizedUrl: ytId };
+  }
+
+  if (trimmed.startsWith('blob:')) {
+    return { valid: true, normalizedUrl: trimmed };
+  }
+
+  if (trimmed.startsWith('/')) {
+    return { valid: true, normalizedUrl: trimmed };
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { valid: false, normalizedUrl: '', reason: 'unsafe_scheme' };
+      }
+      return { valid: true, normalizedUrl: parsed.toString() };
+    } catch {
+      return { valid: false, normalizedUrl: '', reason: 'malformed_url' };
     }
-  });
-  return { playableIndices, unsupportedIndices };
+  }
+
+  return { valid: false, normalizedUrl: '', reason: 'malformed_url' };
 }
 
-export function createPlaylistSequenceTracker() {
-  let lastSeq = -1;
-  let staleCount = 0;
-  return {
-    reset() {
-      lastSeq = -1;
-      staleCount = 0;
-    },
-    observe(input: { mediaSequence?: number; isLive?: boolean; endList?: boolean }) {
-      const seq = typeof input.mediaSequence === 'number' ? input.mediaSequence : -1;
-      if (seq >= 0 && seq === lastSeq && input.isLive && !input.endList) {
-        staleCount += 1;
-      } else {
-        staleCount = 0;
-      }
-      if (seq >= 0) lastSeq = seq;
-      return { staleCount, isStale: staleCount >= 5 };
-    },
-  };
+const VERIFIED_CORS_PUBLIC_CDN_RE =
+  /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i;
+
+export function isVerifiedCorsPublicCdnUrl(rawUrl: string): boolean {
+  return VERIFIED_CORS_PUBLIC_CDN_RE.test(String(rawUrl || '').trim());
 }
 
-export function createPtsDiscontinuityGuard() {
-  const blacklistedLevels = new Set<number>();
-  let faultCount = 0;
-  return {
-    reset() {
-      blacklistedLevels.clear();
-      faultCount = 0;
-    },
-    blacklistLevel(levelIdx: number) {
-      if (levelIdx >= 0) blacklistedLevels.add(levelIdx);
-    },
-    isLevelBlacklisted(levelIdx: number) {
-      return blacklistedLevels.has(levelIdx);
-    },
-    recordMediaFault(input: {
-      detail: string;
-      level?: number;
-      fragSn?: number | string;
-      hasBufferedHoleAhead: boolean;
-      hasAlternativeLevels: boolean;
-    }): 'jump_hole' | 'blacklist_level' | 'recover_media' | 'failover' {
-      faultCount += 1;
-      if (input.hasBufferedHoleAhead && faultCount <= 3) {
-        return 'jump_hole';
-      }
-      if (
-        input.hasAlternativeLevels &&
-        typeof input.level === 'number' &&
-        input.level >= 0 &&
-        faultCount >= 2
-      ) {
-        blacklistedLevels.add(input.level);
-        return 'blacklist_level';
-      }
-      if (faultCount <= 4) {
-        return 'recover_media';
-      }
-      return 'failover';
-    },
-  };
-}
-
-export function toHttpsSafeLiveStreamUrl(rawUrl: string): string {
+/**
+ * Ensures live HLS/TS URLs played on HTTPS origins (such as https://riffantv.duckdns.org)
+ * never trigger browser Mixed Content (http://) or third-party CORS failures.
+ * Same-origin /api/... routes and verified CORS HTTPS CDNs pass through unchanged;
+ * all other external http(s):// stream URLs are routed through same-origin /api/hls-proxy or /api/ts-proxy.
+ */
+export function toHttpsSafeLiveStreamUrl(rawUrl: string, referer?: string): string {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/api/')) return trimmed;
-  if (
-    typeof window !== 'undefined' &&
-    window.location.protocol === 'https:' &&
-    trimmed.startsWith('http://')
-  ) {
-    return `/api/proxy?url=${encodeURIComponent(trimmed)}`;
+  if (trimmed.startsWith('/') || trimmed.startsWith('blob:')) {
+    return trimmed;
   }
-  return trimmed;
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (isVerifiedCorsPublicCdnUrl(trimmed)) {
+    return trimmed;
+  }
+  const isDirectVideoFile = /\.(?:mp4|mkv|webm)(?:\?|$)/i.test(trimmed);
+  if (isDirectVideoFile) {
+    if (/^http:\/\//i.test(trimmed)) {
+      const refParam =
+        referer && /^https?:\/\//i.test(referer)
+          ? `&referer=${encodeURIComponent(referer)}`
+          : '';
+      return `/api/ts-proxy/video.mp4?url=${encodeURIComponent(trimmed)}${refParam}`;
+    }
+    return trimmed;
+  }
+  const refParam =
+    referer && /^https?:\/\//i.test(referer)
+      ? `&referer=${encodeURIComponent(referer)}`
+      : '';
+  const aacParam = trimmed.includes('90.163.85.113:8093') ? '&aac=1' : '';
+  return `/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(trimmed)}${refParam}${aacParam}`;
 }
 
-export function resolvePlaybackModeFromTrack(
-  track?: Pick<StreamTrack, 'mode' | 'sourceUrl' | 'resolvedStreamUrl'> | null
-): PlaybackEngineMode {
-  if (!track) return 'idle';
-  if (track.mode) return track.mode;
-  const candidate = track.resolvedStreamUrl || track.sourceUrl || '';
-  if (/youtube\.com|youtu\.be/i.test(candidate)) return 'youtube';
-  if (/\.m3u8(\?|$)|\/api\/proxy/i.test(candidate)) return 'hls';
-  if (/\.(mp4|webm|mkv|mov)(\?|$)/i.test(candidate)) return 'direct';
-  return 'hls';
+export function computeRetryBackoffMs(
+  attempt: number,
+  baseMs = 600,
+  maxMs = 8_000
+): number {
+  const safeAttempt = Math.max(0, Math.floor(attempt));
+  const raw = baseMs * 2 ** safeAttempt;
+  return Math.min(maxMs, Math.max(baseMs, raw));
 }
 
 export function selectNextAlternativeTrackIndex(
-  tracks: StreamTrack[],
-  currentIndex: number,
-  failedUrls?: Set<string>
-): number {
-  if (!Array.isArray(tracks) || tracks.length <= 1) return -1;
-  for (let offset = 1; offset < tracks.length; offset += 1) {
-    const idx = (currentIndex + offset) % tracks.length;
-    const t = tracks[idx];
-    if (!t) continue;
-    if (failedUrls && (failedUrls.has(t.sourceUrl) || (t.resolvedStreamUrl && failedUrls.has(t.resolvedStreamUrl)))) {
-      continue;
-    }
-    return idx;
+  tracks: ReadonlyArray<StreamTrack>,
+  currentIdx: number,
+  failedUrls: ReadonlySet<string>
+): number | null {
+  if (!Array.isArray(tracks) || tracks.length <= 1) return null;
+  for (let offset = 1; offset < tracks.length; offset++) {
+    const candidateIdx = (Math.max(0, currentIdx) + offset) % tracks.length;
+    const candidate = tracks[candidateIdx];
+    const candidateUrl = String(candidate?.resolvedStreamUrl || candidate?.sourceUrl || '').trim();
+    if (!candidateUrl) continue;
+    if (failedUrls.has(candidateUrl)) continue;
+    return candidateIdx;
   }
-  return -1;
+  return null;
+}
+
+export function classifyYouTubeEmbedError(errorCode: number): {
+  recoverable: boolean;
+  reason: 'not_found' | 'embed_blocked' | 'playback_error';
+} {
+  if (errorCode === 100) {
+    return { recoverable: true, reason: 'not_found' };
+  }
+  if (errorCode === 101 || errorCode === 150 || errorCode === 153) {
+    return { recoverable: true, reason: 'embed_blocked' };
+  }
+  return { recoverable: true, reason: 'playback_error' };
+}
+
+export function formatYouTubeEmbedErrorMessage(errorCode: number): string {
+  const classified = classifyYouTubeEmbedError(errorCode);
+  if (classified.reason === 'not_found') {
+    return 'El vídeo solicitado ya no está disponible o ha sido retirado.';
+  }
+  if (classified.reason === 'embed_blocked') {
+    return 'Este vídeo restringe la reproducción embebida en este dispositivo.';
+  }
+  return 'Error al reproducir el vídeo embebido.';
+}
+
+export function resolvePlaybackModeFromTrack(
+  track: StreamTrack | undefined,
+  fallback: VideoState['mode']
+): VideoState['mode'] {
+  if (!track) return fallback;
+  switch (track.resolverType) {
+    case 'direct_hls':
+    case 'vidhide_hls':
+    case 'vest_hls':
+    case 'tdt_hls':
+    case 'elahmad_live':
+    case 'mediaset_live':
+    case 'sports_channel':
+      return 'hls';
+    case 'direct_mp4':
+      return 'direct';
+    case 'youtube':
+      return 'youtube';
+    case 'web_embed':
+      return 'embed';
+    case 'cloud_browser':
+      return 'cloud';
+    default: {
+      const candidate = (track.resolvedStreamUrl || track.sourceUrl || '').toLowerCase();
+      if (candidate.includes('.m3u8')) return 'hls';
+      if (candidate.includes('.mp4')) return 'direct';
+      return fallback;
+    }
+  }
+}
+
+export function releaseHtmlVideoElement(video: HTMLVideoElement | null | undefined): void {
+  if (!video) return;
+  try {
+    video.pause();
+    video.removeAttribute('src');
+    const sources = video.querySelectorAll('source');
+    sources.forEach((s) => s.remove());
+    video.load();
+  } catch {
+    // ignore media element teardown edge cases
+  }
+}
+
+export function releaseIframeElement(iframe: HTMLIFrameElement | null | undefined): void {
+  if (!iframe) return;
+  try {
+    iframe.src = 'about:blank';
+  } catch {
+    // ignore iframe teardown edge cases
+  }
 }

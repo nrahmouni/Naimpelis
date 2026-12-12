@@ -1,171 +1,115 @@
-import { useEffect } from 'react';
-import type { CatalogSection } from '../components/MediaCatalogHub';
 import type { VideoState } from '../types';
-import type { MobileNavTab } from '../utils/appSessionHelpers';
+import type { CatalogSection } from '../components/MediaCatalogHub';
+import { tryConsumeBackInterceptor } from '../lib/backInterceptor';
+import { useTvSpatialRemote } from '../utils/tvSpatialNav';
 
-interface UseTvRemoteBridgeOptions {
+export function useTvRemoteBridge(params: {
   isAdsPageOpen: boolean;
-  setIsAdsPageOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsAdsPageOpen: (v: boolean) => void;
   smartTvModalOpen: boolean;
-  setSmartTvModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setSmartTvModalOpen: (v: boolean) => void;
   friendsModalOpen: boolean;
-  setFriendsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setFriendsModalOpen: (v: boolean) => void;
   profileHubOpen: boolean;
-  setProfileHubOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setProfileHubOpen: (v: boolean) => void;
   floatingChatOpen: boolean;
-  setFloatingChatOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setFloatingChatOpen: (v: boolean) => void;
   sidebarOpen: boolean;
-  setSidebarOpen: (open: boolean) => void;
+  setSidebarOpen: (v: boolean) => void;
   videoState: VideoState;
   isExtracting: boolean;
   isPlayerClosedLocally: boolean;
-  setIsPlayerClosedLocally: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsExtracting: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsPlayerClosedLocally: (v: boolean) => void;
+  setIsExtracting: (v: boolean) => void;
   inRoom: boolean;
   catalogSection: CatalogSection;
-  setCatalogSection: (section: CatalogSection) => void;
-  setMobileTab: React.Dispatch<React.SetStateAction<MobileNavTab>>;
-  handleSelectTrack: (trackIdx: number, seekSec?: number) => Promise<void> | void;
-}
-
-export function useTvRemoteBridge({
-  isAdsPageOpen,
-  setIsAdsPageOpen,
-  smartTvModalOpen,
-  setSmartTvModalOpen,
-  friendsModalOpen,
-  setFriendsModalOpen,
-  profileHubOpen,
-  setProfileHubOpen,
-  floatingChatOpen,
-  setFloatingChatOpen,
-  sidebarOpen,
-  setSidebarOpen,
-  videoState,
-  isExtracting,
-  isPlayerClosedLocally,
-  setIsPlayerClosedLocally,
-  setIsExtracting,
-  inRoom,
-  catalogSection,
-  setCatalogSection,
-  setMobileTab,
-  handleSelectTrack,
-}: UseTvRemoteBridgeOptions): void {
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      const target = ev.target as HTMLElement | null;
-      const isEditable =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
-      if (isEditable) return;
-
-      const key = ev.key;
-      const code = ev.keyCode;
-
-      // Smart TV Back key (Tizen 10009, WebOS 461, Android TV BrowserBack / GoBack)
-      const isTvBack =
-        code === 10009 ||
-        code === 461 ||
-        key === 'BrowserBack' ||
-        key === 'GoBack' ||
-        key === 'XF86Back';
-
-      if (isTvBack) {
-        if (isAdsPageOpen) {
-          ev.preventDefault();
-          setIsAdsPageOpen(false);
-          return;
-        }
-        if (smartTvModalOpen) {
-          ev.preventDefault();
-          setSmartTvModalOpen(false);
-          return;
-        }
-        if (friendsModalOpen) {
-          ev.preventDefault();
-          setFriendsModalOpen(false);
-          return;
-        }
-        if (profileHubOpen) {
-          ev.preventDefault();
-          setProfileHubOpen(false);
-          return;
-        }
-        if (floatingChatOpen) {
-          ev.preventDefault();
-          setFloatingChatOpen(false);
-          return;
-        }
-        if (sidebarOpen) {
-          ev.preventDefault();
-          setSidebarOpen(false);
-          return;
-        }
-        if (isExtracting) {
-          ev.preventDefault();
-          setIsExtracting(false);
-          return;
-        }
-        if (videoState.mode !== 'idle' && !isPlayerClosedLocally) {
-          ev.preventDefault();
-          setIsPlayerClosedLocally(true);
-          return;
-        }
-        if (inRoom && catalogSection !== 'home') {
-          ev.preventDefault();
-          setCatalogSection('home');
-          setMobileTab('home');
-          return;
-        }
-      }
-
-      // Channel Up / Down switches tracks when live tracks are present
-      if (
-        (key === 'ChannelUp' || key === 'ChannelDown' || code === 427 || code === 428) &&
-        videoState.mode !== 'idle' &&
-        Array.isArray(videoState.tracks) &&
-        videoState.tracks.length > 1
-      ) {
-        ev.preventDefault();
-        const delta = key === 'ChannelDown' || code === 428 ? -1 : 1;
-        const len = videoState.tracks.length;
-        const nextIdx = (videoState.activeTrackIndex + delta + len) % len;
-        void handleSelectTrack(nextIdx, videoState.isLive ? 0 : videoState.currentTime);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [
-    catalogSection,
-    floatingChatOpen,
-    friendsModalOpen,
-    handleSelectTrack,
-    inRoom,
+  setCatalogSection: (sec: CatalogSection) => void;
+  setMobileTab: (tab: 'home' | 'movies' | 'tdt' | 'sports' | 'youtube' | 'games' | 'chat' | 'room') => void;
+  handleSelectTrack: (idx: number, currentTimeSec: number) => void;
+  triggerBackStep?: () => boolean;
+}) {
+  const {
     isAdsPageOpen,
+    setIsAdsPageOpen,
+    smartTvModalOpen,
+    setSmartTvModalOpen,
+    friendsModalOpen,
+    setFriendsModalOpen,
+    profileHubOpen,
+    setProfileHubOpen,
+    floatingChatOpen,
+    setFloatingChatOpen,
+    sidebarOpen,
+    setSidebarOpen,
+    videoState,
     isExtracting,
     isPlayerClosedLocally,
-    profileHubOpen,
-    setCatalogSection,
-    setFloatingChatOpen,
-    setFriendsModalOpen,
-    setIsAdsPageOpen,
-    setIsExtracting,
     setIsPlayerClosedLocally,
+    setIsExtracting,
+    inRoom,
+    catalogSection,
+    setCatalogSection,
     setMobileTab,
-    setProfileHubOpen,
-    setSidebarOpen,
-    setSmartTvModalOpen,
-    sidebarOpen,
-    smartTvModalOpen,
-    videoState,
-  ]);
+    handleSelectTrack,
+    triggerBackStep,
+  } = params;
+
+  useTvSpatialRemote({
+    onBackStep: () => {
+      if (isAdsPageOpen) {
+        setIsAdsPageOpen(false);
+        if (typeof window !== 'undefined') window.history.replaceState({ __riffanGuard: 'root' }, '', '/');
+        return true;
+      }
+      if (tryConsumeBackInterceptor()) {
+        return true;
+      }
+      if (smartTvModalOpen) {
+        setSmartTvModalOpen(false);
+        return true;
+      }
+      if (friendsModalOpen) {
+        setFriendsModalOpen(false);
+        return true;
+      }
+      if (profileHubOpen) {
+        setProfileHubOpen(false);
+        return true;
+      }
+      if (floatingChatOpen) {
+        setFloatingChatOpen(false);
+        return true;
+      }
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return true;
+      }
+      if (triggerBackStep) {
+        return triggerBackStep();
+      }
+      if (
+        (videoState.mode !== 'idle' || isExtracting) &&
+        !isPlayerClosedLocally
+      ) {
+        setIsPlayerClosedLocally(true);
+        setIsExtracting(false);
+        return true;
+      }
+      if (inRoom && catalogSection !== 'home') {
+        setCatalogSection('home');
+        setMobileTab('home');
+        return true;
+      }
+      return false;
+    },
+    onChannelStep: (delta) => {
+      if (videoState.isLive && videoState.tracks.length > 1) {
+        const len = videoState.tracks.length;
+        const nextIdx = (videoState.activeTrackIndex + delta + len) % len;
+        handleSelectTrack(nextIdx, 0);
+        return true;
+      }
+      return false;
+    },
+  });
 }

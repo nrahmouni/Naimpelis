@@ -1,241 +1,351 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { safeFetchJson } from '../utils/safeFetchJson';
-import type { FootballMatchDetails, VideoState } from '../types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FootballMatchDetails, StreamTrack, VideoState } from '../types';
 import type { ActiveSportsMatchMeta } from './useLiveSportsMatchDetails';
 
-export interface ChiringuitoLiveCandidate {
+export interface ChiringuitoCandidateBrief {
   videoId: string;
   title: string;
+  url: string;
+  thumbnail: string;
+  isLive: boolean;
+  isInside: boolean;
   channelName?: string;
   viewerText?: string;
 }
 
-export interface ChiringuitoLiveProbe {
-  isLiveNow: boolean;
-  activeStream?: ChiringuitoLiveCandidate | null;
-  candidates?: ChiringuitoLiveCandidate[];
+export interface ChiringuitoResolutionPayload {
+  success?: boolean;
+  isLiveNow?: boolean;
+  sourceKind?: 'youtube_live' | 'youtube_recent' | 'mega_tdt';
+  activeStream?: ChiringuitoCandidateBrief | null;
+  insideStream?: ChiringuitoCandidateBrief | null;
+  mainStream?: ChiringuitoCandidateBrief | null;
+  candidates?: ChiringuitoCandidateBrief[];
+  megaTdtUrl?: string;
 }
 
 export interface HalftimeBreakSnapshot {
-  savedVideoState: VideoState;
+  matchVideoState: VideoState;
+  chiringuitoStreamKey: string;
+  chiringuitoTitle: string;
   homeTeam: string;
   awayTeam: string;
-  chiringuitoTitle: string;
-  chiringuitoStreamKey?: string;
+  competition?: string;
   autoReturnEnabled: boolean;
+  switchedAt: number;
 }
 
-export interface HalftimeChiringuitoState {
-  showPrompt: boolean;
-  isWatchingChiringuitoBreak: boolean;
-  isSwitching: boolean;
-  statusNotice: string | null;
-  liveProbe: ChiringuitoLiveProbe | null;
-  snapshot: HalftimeBreakSnapshot | null;
-  matchSummary: {
-    homeTeam: string;
-    awayTeam: string;
-    homeScore: string;
-    awayScore: string;
-    statusLabel: string;
-  };
-  switchToChiringuitoInside: (
-    mode: 'inside' | 'mega',
-    candidate?: ChiringuitoLiveCandidate
-  ) => Promise<void>;
-  refreshChiringuitoProbe: () => Promise<void>;
-  returnToSavedMatch: () => void;
-  toggleAutoReturn: () => void;
-  dismissPrompt: () => void;
+function normStr(val?: string | null): string {
+  return String(val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
 }
 
-interface UseHalftimeChiringuitoBreakOptions {
+export function isBarcaOrMadridMatch(
+  homeTeam?: string,
+  awayTeam?: string,
+  videoTitle?: string,
+  competition?: string
+): boolean {
+  const compNorm = normStr(competition);
+  if (
+    /\b(nba|acb|euroliga|euroleague|baloncesto|basketball|futsal|liga\s*f|wchampions|femenin[oa]?|women|femeni)\b/.test(
+      compNorm
+    )
+  ) {
+    return false;
+  }
+  const combined = normStr(`${homeTeam || ''} ${awayTeam || ''} ${videoTitle || ''}`);
+  if (!combined) return false;
+  if (
+    /\b(castilla|atletic|femenin[oa]?|femeni|women|baloncesto|basketball|u19|u21)\b/.test(
+      combined
+    )
+  ) {
+    return false;
+  }
+  return /\b(barcelona|fc barcelona|barca|real madrid|r madrid)\b/.test(combined);
+}
+
+export function isHalftimeStatus(statusState?: string, statusLabel?: string): boolean {
+  const lbl = normStr(statusLabel);
+  if (!lbl) return false;
+  if (statusState === 'finished') return false;
+  return (
+    /^(ht|descanso|half[- ]?time|intermedio|entre ?tiempo|mitad)$/i.test(lbl) ||
+    /\b(descanso|half[- ]?time|halftime|entre ?tiempo)\b/i.test(lbl)
+  );
+}
+
+export function isSecondHalfResumedStatus(
+  statusState?: string,
+  statusLabel?: string,
+  hadHalftime = false
+): boolean {
+  if (!hadHalftime || statusState !== 'live') return false;
+  if (isHalftimeStatus(statusState, statusLabel)) return false;
+  const lbl = normStr(statusLabel);
+  if (!lbl) return false;
+  // Never confuse 1st-half added time (e.g. 45+2') with 2nd half kickoff
+  if (/^45\s*\+/.test(lbl)) return false;
+  if (/(?:^|\b)(2[aª]?\s*parte|2nd\s*half|segunda\s*parte|2h)(?:\b|$)/i.test(lbl)) return true;
+  const minMatch = lbl.match(/^(\d{1,3})\s*(?:'|min|\+)?/);
+  if (minMatch) {
+    const minute = Number(minMatch[1]);
+    return Number.isFinite(minute) && minute >= 46;
+  }
+  return false;
+}
+
+export function useHalftimeChiringuitoBreak(args: {
   videoState: VideoState;
   activeSportsMatch: ActiveSportsMatchMeta | null;
   activeMatchDetails: FootballMatchDetails | null;
   userName: string;
   onSyncAction: (
     action: 'play' | 'pause' | 'seek' | 'change_url',
-    overrides?: Partial<VideoState>
+    patch: Partial<VideoState>
   ) => void;
-}
+}) {
+  const { videoState, activeSportsMatch, activeMatchDetails, userName, onSyncAction } = args;
 
-function isMatchHalftimeStatus(statusText: string): boolean {
-  const s = statusText.toLowerCase();
-  return /\b(ht|descanso|half\s*time|entretiempo|mitja\s*part|break)\b/.test(s);
-}
-
-function isMatchSecondHalfResumed(statusText: string): boolean {
-  const s = statusText.toLowerCase();
-  const minMatch = s.match(/(\d{2})'/);
-  if (minMatch) {
-    const minute = Number(minMatch[1]);
-    if (minute >= 46 && minute <= 125) return true;
-  }
-  return /\b(2nd|2a\s*parte|second\s*half)\b/.test(s);
-}
-
-export function useHalftimeChiringuitoBreak({
-  videoState,
-  activeSportsMatch,
-  activeMatchDetails,
-  userName,
-  onSyncAction,
-}: UseHalftimeChiringuitoBreakOptions): HalftimeChiringuitoState {
   const [snapshot, setSnapshot] = useState<HalftimeBreakSnapshot | null>(null);
-  const [dismissedMatchKey, setDismissedMatchKey] = useState<string>('');
-  const [isSwitching, setIsSwitching] = useState<boolean>(false);
+  const [liveProbe, setLiveProbe] = useState<ChiringuitoResolutionPayload | null>(null);
+  const [isSwitching, setIsSwitching] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [liveProbe, setLiveProbe] = useState<ChiringuitoLiveProbe | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const [dismissedHalftimeKey, setDismissedHalftimeKey] = useState<string>('');
+  const seenHalftimeForMatchRef = useRef<string>('');
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const matchSummary = useMemo(() => {
-    const homeTeam = activeMatchDetails?.homeTeam || activeSportsMatch?.homeTeam || '';
-    const awayTeam = activeMatchDetails?.awayTeam || activeSportsMatch?.awayTeam || '';
-    const homeScore = String(activeMatchDetails?.homeScore ?? '0');
-    const awayScore = String(activeMatchDetails?.awayScore ?? '0');
-    const statusLabel = String(
-      activeMatchDetails?.statusText || activeSportsMatch?.statusText || ''
+  const homeTeam = activeMatchDetails?.homeTeam || activeSportsMatch?.homeTeam || '';
+  const awayTeam = activeMatchDetails?.awayTeam || activeSportsMatch?.awayTeam || '';
+  const competition = activeMatchDetails?.tournamentName || activeSportsMatch?.competition || '';
+  const statusState = activeMatchDetails?.statusState || activeSportsMatch?.statusState;
+  const statusLabel = activeMatchDetails?.statusLabel ?? activeSportsMatch?.statusLabel;
+  const homeScore = activeMatchDetails?.homeScore ?? activeSportsMatch?.homeScore ?? '0';
+  const awayScore = activeMatchDetails?.awayScore ?? activeSportsMatch?.awayScore ?? '0';
+
+  const isTargetMatch =
+    Boolean(activeSportsMatch || snapshot) &&
+    isBarcaOrMadridMatch(
+      snapshot?.homeTeam || homeTeam,
+      snapshot?.awayTeam || awayTeam,
+      snapshot?.matchVideoState.title || videoState.title,
+      snapshot?.competition || competition
     );
-    return { homeTeam, awayTeam, homeScore, awayScore, statusLabel };
-  }, [activeMatchDetails, activeSportsMatch]);
 
-  const matchKey = `${matchSummary.homeTeam}|${matchSummary.awayTeam}`;
-  const isHalftime = Boolean(
-    activeSportsMatch &&
+  const matchIdentityKey = `${normStr(homeTeam)}_${normStr(awayTeam)}`;
+  const isCurrentlyHalftime = isTargetMatch && isHalftimeStatus(statusState, statusLabel);
+  const isWatchingChiringuitoBreak = Boolean(
+    snapshot &&
       videoState.mode !== 'idle' &&
-      isMatchHalftimeStatus(matchSummary.statusLabel)
+      (videoState.url === snapshot.chiringuitoStreamKey ||
+        videoState.rawSourceUrl?.startsWith('chiringuito://'))
   );
-  const isWatchingChiringuitoBreak = Boolean(snapshot);
-  const showPrompt =
-    isHalftime && !isWatchingChiringuitoBreak && dismissedMatchKey !== matchKey;
 
-  const refreshChiringuitoProbe = useCallback(async () => {
-    abortRef.current?.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    try {
-      const data = await safeFetchJson<ChiringuitoLiveProbe>('/api/sports/chiringuito-live', {
-        signal: ctrl.signal,
-      });
-      if (!ctrl.signal.aborted && data) {
-        setLiveProbe(data);
-      }
-    } catch {
-      // ignore probe errors
-    }
+  const showNotice = useCallback((msg: string) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    setStatusNotice(msg);
+    noticeTimerRef.current = setTimeout(() => setStatusNotice(null), 5000);
   }, []);
 
   useEffect(() => {
-    if (!showPrompt && !isWatchingChiringuitoBreak) return undefined;
-    void refreshChiringuitoProbe();
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, [isWatchingChiringuitoBreak, refreshChiringuitoProbe, showPrompt]);
-
-  const returnToSavedMatch = useCallback(() => {
-    if (!snapshot) return;
-    const saved = snapshot.savedVideoState;
-    setSnapshot(null);
-    setStatusNotice(null);
-    onSyncAction('change_url', {
-      ...saved,
-      isPlaying: true,
-      lastUpdated: Date.now(),
-      updatedBy: userName,
-    });
-  }, [onSyncAction, snapshot, userName]);
-
-  useEffect(() => {
-    if (!snapshot || !snapshot.autoReturnEnabled) return;
-    if (isMatchSecondHalfResumed(matchSummary.statusLabel)) {
-      returnToSavedMatch();
+    if (isCurrentlyHalftime && matchIdentityKey) {
+      seenHalftimeForMatchRef.current = matchIdentityKey;
     }
-  }, [matchSummary.statusLabel, returnToSavedMatch, snapshot]);
+  }, [isCurrentlyHalftime, matchIdentityKey]);
+
+  // Pre-resolve Chiringuito Inside live YouTube streams (across all channels) as soon as halftime begins
+  useEffect(() => {
+    if (!isCurrentlyHalftime || liveProbe) return;
+    let cancelled = false;
+    const matchQuery = [homeTeam, awayTeam].filter(Boolean).join(' ').trim();
+    const qs = matchQuery ? `&match=${encodeURIComponent(matchQuery)}` : '';
+    fetch(`/api/sports/chiringuito-live?prefer=inside${qs}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: ChiringuitoResolutionPayload | null) => {
+        if (!cancelled && data?.success) setLiveProbe(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isCurrentlyHalftime, liveProbe, homeTeam, awayTeam]);
+
+  const returnToSavedMatch = useCallback(
+    (reason: 'manual' | 'auto_resume') => {
+      if (!snapshot) return;
+      const saved = snapshot.matchVideoState;
+      setSnapshot(null);
+      onSyncAction('change_url', {
+        ...saved,
+        isPlaying: true,
+        lastUpdated: Date.now(),
+        updatedBy: userName,
+      });
+      if (reason === 'auto_resume') {
+        showNotice('¡2ª parte iniciada! Volviendo al partido en directo...');
+      }
+    },
+    [snapshot, onSyncAction, userName, showNotice]
+  );
+
+  // Clear snapshot if user stops playback or navigates to an unrelated stream
+  useEffect(() => {
+    if (!snapshot) return;
+    if (videoState.mode === 'idle') {
+      setSnapshot(null);
+      return;
+    }
+    if (
+      videoState.url !== snapshot.chiringuitoStreamKey &&
+      !videoState.rawSourceUrl?.startsWith('chiringuito://')
+    ) {
+      setSnapshot(null);
+    }
+  }, [snapshot, videoState.mode, videoState.url, videoState.rawSourceUrl]);
+
+  // Automatic return to the match when 2nd half resumes
+  useEffect(() => {
+    if (!snapshot || !snapshot.autoReturnEnabled || !isWatchingChiringuitoBreak) return;
+    const hadHt = seenHalftimeForMatchRef.current === `${normStr(snapshot.homeTeam)}_${normStr(snapshot.awayTeam)}`;
+    if (isSecondHalfResumedStatus(statusState, statusLabel, hadHt)) {
+      returnToSavedMatch('auto_resume');
+    }
+  }, [snapshot, isWatchingChiringuitoBreak, statusState, statusLabel, returnToSavedMatch]);
+
+  const refreshChiringuitoProbe = useCallback(async () => {
+    const matchQuery = [homeTeam, awayTeam].filter(Boolean).join(' ').trim();
+    const qs = matchQuery ? `&match=${encodeURIComponent(matchQuery)}` : '';
+    const res = await fetch(`/api/sports/chiringuito-live?prefer=inside&refresh=1${qs}`);
+    const payload = (await res.json().catch(() => null)) as ChiringuitoResolutionPayload | null;
+    if (payload?.success) setLiveProbe(payload);
+    return payload;
+  }, [homeTeam, awayTeam]);
 
   const switchToChiringuitoInside = useCallback(
-    async (mode: 'inside' | 'mega', candidate?: ChiringuitoLiveCandidate) => {
+    async (prefer: 'inside' | 'mega' = 'inside', explicitCandidate?: ChiringuitoCandidateBrief) => {
+      if (isSwitching || videoState.mode === 'idle') return;
       setIsSwitching(true);
-      setStatusNotice(null);
       try {
-        const savedVideoState: VideoState = snapshot?.savedVideoState ?? { ...videoState };
-        if (mode === 'inside') {
-          const picked = candidate || liveProbe?.activeStream || liveProbe?.candidates?.[0];
-          if (!picked?.videoId) {
-            setStatusNotice('El Chiringuito Inside no está emitiendo en directo en este momento.');
-            return;
-          }
-          const ytUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(picked.videoId)}`;
-          setSnapshot({
-            savedVideoState,
-            homeTeam: matchSummary.homeTeam || 'Partido',
-            awayTeam: matchSummary.awayTeam || '',
-            chiringuitoTitle: picked.title || 'El Chiringuito Inside',
-            chiringuitoStreamKey: `inside:${picked.videoId}`,
-            autoReturnEnabled: snapshot?.autoReturnEnabled ?? true,
-          });
-          onSyncAction('change_url', {
-            mode: 'youtube',
-            url: ytUrl,
-            rawSourceUrl: ytUrl,
-            title: picked.title || 'El Chiringuito Inside',
-            subtitle: 'Descanso · El Chiringuito Inside',
-            isLive: true,
-            isPlaying: true,
-            currentTime: 0,
-            tracks: [],
-            activeTrackIndex: 0,
-            lastUpdated: Date.now(),
-            updatedBy: userName,
-          });
-        } else {
-          const megaData = await safeFetchJson<{ streamUrl?: string; mode?: VideoState['mode'] }>(
-            '/api/extract/tdt-stream?channel=mega'
-          );
-          if (!megaData?.streamUrl) {
-            setStatusNotice('No se pudo conectar con MEGA en directo ahora mismo.');
-            return;
-          }
-          setSnapshot({
-            savedVideoState,
-            homeTeam: matchSummary.homeTeam || 'Partido',
-            awayTeam: matchSummary.awayTeam || '',
-            chiringuitoTitle: 'MEGA · El Chiringuito',
-            chiringuitoStreamKey: 'mega',
-            autoReturnEnabled: snapshot?.autoReturnEnabled ?? true,
-          });
-          onSyncAction('change_url', {
-            mode: megaData.mode || 'hls',
-            url: megaData.streamUrl,
-            rawSourceUrl: megaData.streamUrl,
-            title: 'MEGA · El Chiringuito',
-            subtitle: 'Descanso · MEGA TV',
-            isLive: true,
-            isPlaying: true,
-            currentTime: 0,
-            tracks: [
-              {
-                label: 'MEGA HD',
-                lang: 'ES',
-                quality: 'HD',
-                sourceUrl: megaData.streamUrl,
-                resolverType: 'tdt_hls',
-                resolvedStreamUrl: megaData.streamUrl,
-              },
-            ],
-            activeTrackIndex: 0,
-            lastUpdated: Date.now(),
-            updatedBy: userName,
-          });
+        let payload = liveProbe;
+        if (prefer === 'inside' && (!payload || !payload.activeStream?.videoId)) {
+          payload = await refreshChiringuitoProbe();
         }
-      } catch {
-        setStatusNotice('No se pudo abrir la emisión de descanso.');
+
+        const savedMatchVideo: VideoState = snapshot?.matchVideoState || { ...videoState };
+        const pool = (payload?.candidates || []).filter((c) => Boolean(c.videoId));
+        const picked =
+          explicitCandidate ||
+          payload?.activeStream ||
+          payload?.insideStream ||
+          payload?.mainStream ||
+          pool[0] ||
+          null;
+
+        const ytCandidates: ChiringuitoCandidateBrief[] = [];
+        if (picked?.videoId) ytCandidates.push(picked);
+        for (const c of pool) {
+          if (c.videoId !== picked?.videoId && ytCandidates.length < 4) {
+            ytCandidates.push(c);
+          }
+        }
+
+        const chiringuitoTracks: StreamTrack[] = [
+          ...ytCandidates.map((cand, idx) => ({
+            id: `chiringuito-yt-${cand.videoId}`,
+            label:
+              idx === 0
+                ? `${cand.channelName || 'Chiringuito Inside'} · Directo YT${cand.viewerText ? ` (${cand.viewerText})` : ''}`
+                : `Señal YT ${idx + 1}: ${cand.channelName || cand.title.slice(0, 26)}`,
+            lang: 'ES',
+            quality: '1080p',
+            sourceUrl: 'chiringuito://inside',
+            resolverType: 'youtube' as const,
+            resolvedStreamUrl: cand.videoId,
+          })),
+          {
+            id: 'chiringuito-mega-hd',
+            label: 'MEGA TV · Señal 1080p HD',
+            lang: 'ES',
+            quality: '1080p',
+            sourceUrl: payload?.megaTdtUrl || '/api/belix/stream/743032.m3u8',
+            resolverType: 'direct_hls',
+          },
+        ];
+        const preservedMatchTracks = (savedMatchVideo.tracks || []).filter(
+          (t) => !t.id.startsWith('chiringuito-')
+        );
+        const tracks: StreamTrack[] = [...chiringuitoTracks, ...preservedMatchTracks];
+
+        let targetMode: VideoState['mode'] = 'youtube';
+        let targetUrl = picked?.videoId || '';
+        let targetRaw = 'chiringuito://inside';
+        let targetTitle = picked?.title
+          ? `${picked.channelName ? `${picked.channelName} · ` : ''}${picked.title}`
+          : 'Chiringuito Inside · Descanso';
+
+        if (prefer === 'mega' || !targetUrl) {
+          const megaSrc = payload?.megaTdtUrl || '/api/belix/stream/743032.m3u8';
+          const extRes = await fetch(
+            `/api/extract/stream?url=${encodeURIComponent(megaSrc)}&resolverType=direct_hls&title=${encodeURIComponent('El Chiringuito · MEGA HD')}`
+          );
+          const extData = await extRes.json().catch(() => null);
+          if (!extRes.ok || !extData?.success || !extData?.streamUrl) {
+            showNotice('Chiringuito Inside y Mega TV no responden ahora mismo.');
+            return;
+          }
+          targetMode = extData.mode || 'hls';
+          targetUrl = extData.streamUrl;
+          targetRaw = megaSrc;
+          targetTitle = 'El Chiringuito de Jugones · MEGA HD';
+        }
+
+        setSnapshot({
+          matchVideoState: savedMatchVideo,
+          chiringuitoStreamKey: targetUrl,
+          chiringuitoTitle: targetTitle,
+          homeTeam: snapshot?.homeTeam || homeTeam || 'FC Barcelona / Real Madrid',
+          awayTeam: snapshot?.awayTeam || awayTeam || 'LaLiga',
+          competition: snapshot?.competition || competition,
+          autoReturnEnabled: snapshot?.autoReturnEnabled ?? true,
+          switchedAt: Date.now(),
+        });
+
+        const activeIdx = targetMode === 'youtube' ? 0 : chiringuitoTracks.length - 1;
+        onSyncAction('change_url', {
+          mode: targetMode,
+          url: targetUrl,
+          rawSourceUrl: targetRaw,
+          title: targetTitle,
+          subtitle: `Descanso (${homeTeam} vs ${awayTeam}) · Auto-retorno activo`,
+          isLive: true,
+          isPlaying: true,
+          currentTime: 0,
+          tracks,
+          activeTrackIndex: activeIdx,
+          lastUpdated: Date.now(),
+          updatedBy: userName,
+        });
       } finally {
         setIsSwitching(false);
       }
     },
-    [liveProbe, matchSummary.awayTeam, matchSummary.homeTeam, onSyncAction, snapshot, userName, videoState]
+    [
+      isSwitching,
+      videoState,
+      liveProbe,
+      refreshChiringuitoProbe,
+      snapshot,
+      homeTeam,
+      awayTeam,
+      competition,
+      onSyncAction,
+      userName,
+      showNotice,
+    ]
   );
 
   const toggleAutoReturn = useCallback(() => {
@@ -244,9 +354,10 @@ export function useHalftimeChiringuitoBreak({
     );
   }, []);
 
-  const dismissPrompt = useCallback(() => {
-    setDismissedMatchKey(matchKey);
-  }, [matchKey]);
+  const showPrompt =
+    isCurrentlyHalftime &&
+    !isWatchingChiringuitoBreak &&
+    dismissedHalftimeKey !== matchIdentityKey;
 
   return {
     showPrompt,
@@ -255,11 +366,19 @@ export function useHalftimeChiringuitoBreak({
     statusNotice,
     liveProbe,
     snapshot,
-    matchSummary,
+    matchSummary: {
+      homeTeam: snapshot?.homeTeam || homeTeam,
+      awayTeam: snapshot?.awayTeam || awayTeam,
+      homeScore,
+      awayScore,
+      statusLabel: statusLabel || 'Descanso',
+    },
     switchToChiringuitoInside,
     refreshChiringuitoProbe,
-    returnToSavedMatch,
+    returnToSavedMatch: () => returnToSavedMatch('manual'),
     toggleAutoReturn,
-    dismissPrompt,
+    dismissPrompt: () => setDismissedHalftimeKey(matchIdentityKey),
   };
 }
+
+export type HalftimeChiringuitoState = ReturnType<typeof useHalftimeChiringuitoBreak>;

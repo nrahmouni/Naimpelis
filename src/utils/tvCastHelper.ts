@@ -1,22 +1,27 @@
-export interface CastMediaToTvParams {
-  roomId: string;
+/**
+ * Sends a direct MP4 / stream URL to the paired Smart TV receiver in the active room,
+ * using the exact `/api/tv/remote` `play_url:` protocol expected by TvReceiverPage.
+ */
+export async function castMediaUrlToPairedTv(params: {
+  roomId?: string;
   url: string;
   title: string;
-  subtitle?: string;
-  isLive?: boolean;
-}
-
-export async function castMediaUrlToPairedTv(params: CastMediaToTvParams): Promise<boolean> {
-  if (!params.roomId || !params.url) return false;
+  senderName?: string;
+}): Promise<boolean> {
+  const room = String(params.roomId || '').trim().toLowerCase();
+  if (!room || !params.url) return false;
+  const fullUrl =
+    params.url.startsWith('http://') || params.url.startsWith('https://')
+      ? params.url
+      : `${typeof window !== 'undefined' ? window.location.origin : ''}${params.url}`;
   try {
-    const res = await fetch(`/api/tv/room/${encodeURIComponent(params.roomId)}/cast`, {
+    const res = await fetch('/api/tv/remote', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        url: params.url,
-        title: params.title,
-        subtitle: params.subtitle,
-        isLive: Boolean(params.isLive),
+        roomId: room,
+        command: `play_url:${fullUrl}|${params.title || 'RiffanTV'}`,
+        senderName: params.senderName || 'RiffanTV',
       }),
     });
     return res.ok;

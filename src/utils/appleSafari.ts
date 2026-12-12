@@ -1,135 +1,11 @@
 export interface VisualViewportRect {
+  top: number;
+  left: number;
   w: number;
   h: number;
-  top: number;
-  left: number;
 }
 
-export interface FullscreenStageRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
-export interface FullscreenStageGeometry {
-  shouldRotate90: boolean;
-  stageRect: FullscreenStageRect | null;
-  rotatedBox: { width: number; height: number } | null;
-}
-
-export function isIosOrIpadOsUserAgent(ua: string, maxTouchPoints = 0): boolean {
-  const lower = (ua || '').toLowerCase();
-  if (/iphone|ipad|ipod/.test(lower)) return true;
-  if (/macintosh/.test(lower) && maxTouchPoints > 1) return true;
-  return false;
-}
-
-export function isPhonePortraitDimensions(width: number, height: number): boolean {
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    return false;
-  }
-  return height > width && Math.min(width, height) <= 540;
-}
-
-export function readVisualViewportRect(): VisualViewportRect {
-  if (typeof window === 'undefined') {
-    return { w: 1280, h: 720, top: 0, left: 0 };
-  }
-  const vv = window.visualViewport;
-  if (vv && vv.width > 0 && vv.height > 0) {
-    return {
-      w: Math.round(vv.width),
-      h: Math.round(vv.height),
-      top: Math.round(vv.offsetTop || 0),
-      left: Math.round(vv.offsetLeft || 0),
-    };
-  }
-  return {
-    w: Math.round(window.innerWidth || 1280),
-    h: Math.round(window.innerHeight || 720),
-    top: 0,
-    left: 0,
-  };
-}
-
-interface DocumentWithVendorFullscreen extends Document {
-  webkitFullscreenElement?: Element | null;
-  mozFullScreenElement?: Element | null;
-  msFullscreenElement?: Element | null;
-  webkitExitFullscreen?: () => Promise<void> | void;
-  mozCancelFullScreen?: () => Promise<void> | void;
-  msExitFullscreen?: () => Promise<void> | void;
-}
-
-interface ElementWithVendorFullscreen extends HTMLElement {
-  webkitRequestFullscreen?: () => Promise<void> | void;
-  mozRequestFullScreen?: () => Promise<void> | void;
-  msRequestFullscreen?: () => Promise<void> | void;
-}
-
-export function getDocumentFullscreenElement(): Element | null {
-  if (typeof document === 'undefined') return null;
-  const doc = document as DocumentWithVendorFullscreen;
-  return (
-    doc.fullscreenElement ||
-    doc.webkitFullscreenElement ||
-    doc.mozFullScreenElement ||
-    doc.msFullscreenElement ||
-    null
-  );
-}
-
-export async function requestElementFullscreen(element: HTMLElement | null): Promise<boolean> {
-  if (!element) return false;
-  const el = element as ElementWithVendorFullscreen;
-  if (typeof el.requestFullscreen === 'function') {
-    await el.requestFullscreen();
-    return true;
-  }
-  if (typeof el.webkitRequestFullscreen === 'function') {
-    await el.webkitRequestFullscreen();
-    return true;
-  }
-  if (typeof el.mozRequestFullScreen === 'function') {
-    await el.mozRequestFullScreen();
-    return true;
-  }
-  if (typeof el.msRequestFullscreen === 'function') {
-    await el.msRequestFullscreen();
-    return true;
-  }
-  return false;
-}
-
-export async function exitDocumentFullscreen(): Promise<boolean> {
-  if (typeof document === 'undefined') return false;
-  if (!getDocumentFullscreenElement()) return false;
-  const doc = document as DocumentWithVendorFullscreen;
-  try {
-    if (typeof doc.exitFullscreen === 'function') {
-      await doc.exitFullscreen();
-      return true;
-    }
-    if (typeof doc.webkitExitFullscreen === 'function') {
-      await doc.webkitExitFullscreen();
-      return true;
-    }
-    if (typeof doc.mozCancelFullScreen === 'function') {
-      await doc.mozCancelFullScreen();
-      return true;
-    }
-    if (typeof doc.msExitFullscreen === 'function') {
-      await doc.msExitFullscreen();
-      return true;
-    }
-  } catch {
-    // ignore fullscreen exit rejection
-  }
-  return false;
-}
-
-export function computeFullscreenStageGeometry(params: {
+export interface StageGeometryInput {
   vvTop: number;
   vvLeft: number;
   vvWidth: number;
@@ -137,26 +13,124 @@ export function computeFullscreenStageGeometry(params: {
   forceLandscapeRotation: boolean;
   isStageFullscreen: boolean;
   isNativeBrowserFullscreen: boolean;
-}): FullscreenStageGeometry {
-  if (!params.isStageFullscreen) {
-    return { shouldRotate90: false, stageRect: null, rotatedBox: null };
+}
+
+export interface ComputedStageGeometry {
+  stageRect: { top: number; left: number; width: number; height: number } | null;
+  shouldRotate90: boolean;
+  rotatedBox: { width: number; height: number } | null;
+}
+
+export function isIosOrIpadOsUserAgent(ua: string, maxTouchPoints = 0): boolean {
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  if (/Macintosh/i.test(ua) && maxTouchPoints > 1) return true;
+  return false;
+}
+
+export function isAppleSafariEngine(ua: string, maxTouchPoints = 0): boolean {
+  if (isIosOrIpadOsUserAgent(ua, maxTouchPoints)) {
+    return true;
   }
-  const width = Math.max(1, Math.round(params.vvWidth || 1280));
-  const height = Math.max(1, Math.round(params.vvHeight || 720));
-  const shouldRotate90 =
-    Boolean(params.forceLandscapeRotation) &&
-    !params.isNativeBrowserFullscreen &&
-    height > width;
+  const isMac = /Macintosh|AppleTV/i.test(ua);
+  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|EdgiOS|OPR|Android/i.test(ua);
+  return isMac && isSafari;
+}
 
-  const stageRect: FullscreenStageRect = params.isNativeBrowserFullscreen
-    ? { top: 0, left: 0, width, height }
-    : {
-        top: Math.max(0, Math.round(params.vvTop || 0)),
-        left: Math.max(0, Math.round(params.vvLeft || 0)),
-        width,
-        height,
-      };
+export function isPhonePortraitDimensions(w: number, h: number): boolean {
+  return h > w && Math.min(w, h) < 640;
+}
 
+export function readVisualViewportRect(): VisualViewportRect {
+  if (typeof window === 'undefined') {
+    return { top: 0, left: 0, w: 390, h: 844 };
+  }
+  const vv = window.visualViewport;
+  const w = Math.max(240, Math.round(vv?.width || window.innerWidth || 390));
+  const h = Math.max(240, Math.round(vv?.height || window.innerHeight || 844));
+  const top = Math.max(0, Math.round(vv?.offsetTop || 0));
+  const left = Math.max(0, Math.round(vv?.offsetLeft || 0));
+  return { top, left, w, h };
+}
+
+export function computeFullscreenStageGeometry(input: StageGeometryInput): ComputedStageGeometry {
+  if (!input.isStageFullscreen) {
+    return { stageRect: null, shouldRotate90: false, rotatedBox: null };
+  }
+
+  const width = Math.max(240, Math.round(input.vvWidth || 390));
+  const height = Math.max(240, Math.round(input.vvHeight || 844));
+  const top = Math.max(0, Math.round(input.vvTop || 0));
+  const left = Math.max(0, Math.round(input.vvLeft || 0));
+
+  const stageRect = input.isNativeBrowserFullscreen
+    ? null
+    : { top, left, width, height };
+
+  const shouldRotate90 = input.forceLandscapeRotation && height > width;
   const rotatedBox = shouldRotate90 ? { width: height, height: width } : null;
-  return { shouldRotate90, stageRect, rotatedBox };
+
+  return { stageRect, shouldRotate90, rotatedBox };
+}
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitCurrentFullScreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+  webkitCancelFullScreen?: () => Promise<void> | void;
+};
+
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+  webkitRequestFullScreen?: () => Promise<void> | void;
+};
+
+export function getDocumentFullscreenElement(doc?: Document): Element | null {
+  const targetDoc = (doc ?? (typeof document !== 'undefined' ? document : undefined)) as
+    | FullscreenDocument
+    | undefined;
+  if (!targetDoc) return null;
+  return (
+    targetDoc.fullscreenElement ||
+    targetDoc.webkitFullscreenElement ||
+    targetDoc.webkitCurrentFullScreenElement ||
+    null
+  );
+}
+
+export async function requestElementFullscreen(el: HTMLElement | null | undefined): Promise<boolean> {
+  if (!el) return false;
+  const target = el as FullscreenElement;
+  if (typeof target.requestFullscreen === 'function') {
+    await target.requestFullscreen();
+    return true;
+  }
+  if (typeof target.webkitRequestFullscreen === 'function') {
+    await target.webkitRequestFullscreen();
+    return true;
+  }
+  if (typeof target.webkitRequestFullScreen === 'function') {
+    await target.webkitRequestFullScreen();
+    return true;
+  }
+  return false;
+}
+
+export async function exitDocumentFullscreen(doc?: Document): Promise<boolean> {
+  const targetDoc = (doc ?? (typeof document !== 'undefined' ? document : undefined)) as
+    | FullscreenDocument
+    | undefined;
+  if (!targetDoc) return false;
+  if (typeof targetDoc.exitFullscreen === 'function' && targetDoc.fullscreenElement) {
+    await targetDoc.exitFullscreen();
+    return true;
+  }
+  if (typeof targetDoc.webkitExitFullscreen === 'function' && getDocumentFullscreenElement(targetDoc)) {
+    await targetDoc.webkitExitFullscreen();
+    return true;
+  }
+  if (typeof targetDoc.webkitCancelFullScreen === 'function' && getDocumentFullscreenElement(targetDoc)) {
+    await targetDoc.webkitCancelFullScreen();
+    return true;
+  }
+  return false;
 }

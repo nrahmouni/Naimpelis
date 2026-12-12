@@ -6,425 +6,628 @@ import type {
   CineStudioAiAssistResult,
   CineStudioAiCapabilityManifest,
   CineStudioProject,
+  CineStudioSceneClip,
 } from '../../shared/cineStudioTypes';
 
-export interface CineStudioStoreState {
+interface CineStudioState {
   projects: CineStudioProject[];
   activeProject: CineStudioProject | null;
   selectedSceneId: string | null;
   seedMovie: CatalogMovie | null;
   analyzing: boolean;
   copilotLoading: boolean;
-  copilotSummary: string | null;
-  ttsLoadingSceneId: string | null;
   aiAssistAction: CineStudioAiAssistAction | null;
   aiCapabilities: CineStudioAiCapabilityManifest | null;
-  lastAiResult: CineStudioAiAssistResult | null;
+  lastAiResult: Omit<CineStudioAiAssistResult, 'project'> | null;
+  ttsLoadingSceneId: string | null;
+  savingPatch: boolean;
   hasUnrenderedChanges: boolean;
   error: string | null;
+  copilotSummary: string | null;
   historyPast: CineStudioProject[];
   historyFuture: CineStudioProject[];
 
   setSeedMovie: (movie: CatalogMovie | null) => void;
-  loadProjects: () => Promise<void>;
-  loadAiCapabilities: () => Promise<void>;
-  selectProject: (projectId: string | null) => Promise<void>;
+  setError: (err: string | null) => void;
   selectScene: (sceneId: string | null) => void;
+  loadProjects: () => Promise<void>;
+  selectProject: (projectId: string) => Promise<void>;
   analyzeMovie: (input: AnalyzeCineStudioInput) => Promise<CineStudioProject | null>;
-  patchProject: (patch: Partial<CineStudioProject>, pushHistory?: boolean) => Promise<void>;
-  deleteProject: (projectId: string) => Promise<void>;
-  deleteScene: (sceneId: string) => Promise<void>;
-  duplicateScene: (sceneId: string) => Promise<void>;
-  moveScene: (sceneId: string, direction: 'up' | 'down' | number) => Promise<void>;
-  splitScene: (sceneId: string, splitAtSec?: number) => Promise<void>;
+  patchProject: (patch: Partial<CineStudioProject>, pushUndo?: boolean) => Promise<void>;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
   swapSceneCandidate: (sceneId: string, candidateId: string) => Promise<void>;
-  regenerateSceneTts: (sceneId: string) => Promise<void>;
-  runCopilotEdit: (instruction: string) => Promise<void>;
+  moveScene: (sceneId: string, direction: 'left' | 'right') => Promise<void>;
+  duplicateScene: (sceneId: string) => Promise<void>;
+  splitScene: (sceneId: string) => Promise<void>;
+  deleteScene: (sceneId: string) => Promise<void>;
+  regenerateSceneTts: (
+    sceneId: string,
+    payload: { narrationText?: string; subtitleText?: string; voiceId?: string; voiceRate?: number }
+  ) => Promise<boolean>;
+  runCopilotEdit: (instruction: string) => Promise<string | null>;
+  loadAiCapabilities: () => Promise<void>;
   runAiAssist: (
     action: CineStudioAiAssistAction,
     opts?: { sceneId?: string; instruction?: string }
   ) => Promise<CineStudioAiAssistResult | null>;
   startRender: () => Promise<void>;
   cancelRender: () => Promise<void>;
-  undo: () => void;
-  redo: () => void;
+  deleteProject: (projectId: string) => Promise<boolean>;
 }
 
-export const useCineStudioStore = create<CineStudioStoreState>((set, get) => ({
-  projects: [],
-  activeProject: null,
-  selectedSceneId: null,
-  seedMovie: null,
-  analyzing: false,
-  copilotLoading: false,
-  copilotSummary: null,
-  ttsLoadingSceneId: null,
-  aiAssistAction: null,
-  aiCapabilities: null,
-  lastAiResult: null,
-  hasUnrenderedChanges: false,
-  error: null,
-  historyPast: [],
-  historyFuture: [],
+let activeEventSource: EventSource | null = null;
+let pollFallbackTimer: number | null = null;
 
-  setSeedMovie: (seedMovie) => set({ seedMovie }),
+function stopProjectStream() {
+  if (activeEventSource) {
+    activeEventSource.close();
+    activeEventSource = null;
+  }
+  if (pollFallbackTimer !== null) {
+    window.clearInterval(pollFallbackTimer);
+    pollFallbackTimer = null;
+  }
+}
 
-  loadProjects: async () => {
-    try {
-      const res = await fetch('/api/cinestudio/projects');
-      if (!res.ok) return;
-      const data = (await res.json()) as { projects?: CineStudioProject[] };
-      const projects = Array.isArray(data.projects) ? data.projects : [];
-      set((state) => ({
-        projects,
-        activeProject:
-          state.activeProject
-            ? projects.find((p) => p.id === state.activeProject?.id) ?? state.activeProject
-            : projects[0] ?? null,
-      }));
-    } catch {
-      // ignore network errors
-    }
-  },
+export const useCineStudioStore = create<CineStudioState>((set, get) => {
+  const applyProjectState = (project: CineStudioProject) => {
+    set((state) => {
+      const exists = state.projects.some((p) => p.id === project.id);
+      const nextProjects = exists
+        ? state.projects.map((p) => (p.id === project.id ? project : p))
+        : [project, ...state.projects];
+      const currentSceneValid =
+        state.selectedSceneId && project.scenes.some((s) => s.id === state.selectedSceneId);
+      const stillAnalyzing = project.status === 'analyzing';
+      return {
+        projects: nextProjects,
+        activeProject: state.activeProject?.id === project.id || !state.activeProject ? project : state.activeProject,
+        selectedSceneId: currentSceneValid ? state.selectedSceneId : project.scenes[0]?.id || null,
+        analyzing: state.activeProject?.id === project.id ? stillAnalyzing : state.analyzing,
+        hasUnrenderedChanges:
+          state.activeProject?.id === project.id &&
+          (project.status === 'rendering' ||
+            (state.activeProject.status === 'rendering' && project.status === 'completed'))
+            ? false
+            : state.hasUnrenderedChanges,
+        error:
+          state.activeProject?.id === project.id && project.status === 'failed'
+            ? project.error || 'No se pudo analizar la película'
+            : state.error,
+      };
+    });
+  };
 
-  loadAiCapabilities: async () => {
-    try {
-      const res = await fetch('/api/cinestudio/ai/capabilities');
-      if (!res.ok) return;
-      const data = (await res.json()) as CineStudioAiCapabilityManifest;
-      set({ aiCapabilities: data });
-    } catch {
-      // ignore
-    }
-  },
+  const subscribeStream = (projectId: string, waitForReady = false) => {
+    stopProjectStream();
+    if (typeof window === 'undefined') return;
 
-  selectProject: async (projectId) => {
-    if (!projectId) {
-      set({ activeProject: null, selectedSceneId: null, historyPast: [], historyFuture: [] });
+    const isTerminal = (status: CineStudioProject['status']) =>
+      status === 'completed' ||
+      status === 'failed' ||
+      status === 'cancelled' ||
+      (waitForReady && status === 'ready');
+
+    const startPolling = () => {
+      if (pollFallbackTimer !== null) return;
+      pollFallbackTimer = window.setInterval(async () => {
+        try {
+          const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`);
+          if (!res.ok) return;
+          const json = (await res.json()) as { project?: CineStudioProject };
+          if (json.project) {
+            applyProjectState(json.project);
+            if (isTerminal(json.project.status)) {
+              stopProjectStream();
+            }
+          }
+        } catch {
+          // ignore transient polling error
+        }
+      }, 1500);
+    };
+
+    if (typeof EventSource === 'undefined') {
+      startPolling();
       return;
     }
-    const local = get().projects.find((p) => p.id === projectId) ?? null;
-    if (local) {
-      set({
-        activeProject: local,
-        selectedSceneId: local.scenes[0]?.id ?? null,
-        hasUnrenderedChanges: false,
-        historyPast: [],
-        historyFuture: [],
-      });
-    }
-    try {
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`);
-      if (!res.ok) return;
-      const data = (await res.json()) as { project?: CineStudioProject };
-      if (data.project) {
-        set({
-          activeProject: data.project,
-          selectedSceneId: data.project.scenes[0]?.id ?? null,
-        });
+
+    const es = new EventSource(`/api/cinestudio/projects/${encodeURIComponent(projectId)}/stream`);
+    activeEventSource = es;
+
+    const handleProjectPayload = (raw: string) => {
+      try {
+        const parsed = JSON.parse(raw) as CineStudioProject;
+        if (parsed && parsed.id === projectId) {
+          applyProjectState(parsed);
+          if (isTerminal(parsed.status)) {
+            stopProjectStream();
+          }
+        }
+      } catch {
+        // ignore malformed chunk
       }
-    } catch {
-      // ignore
-    }
-  },
+    };
 
-  selectScene: (selectedSceneId) => set({ selectedSceneId }),
+    es.addEventListener('project', (evt) => {
+      handleProjectPayload((evt as MessageEvent).data);
+    });
 
-  analyzeMovie: async (input) => {
-    set({ analyzing: true, error: null });
+    es.onerror = () => {
+      startPolling();
+    };
+  };
+
+  const syncPatchToServer = async (projectId: string, patch: Partial<CineStudioProject>) => {
+    set({ savingPatch: true });
     try {
-      const res = await fetch('/api/cinestudio/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = (await res.json()) as { project?: CineStudioProject; error?: string };
-      if (!res.ok || !data.project) {
-        set({ analyzing: false, error: data.error || 'No se pudo analizar el proyecto.' });
-        return null;
-      }
-      const proj = data.project;
-      set((state) => ({
-        analyzing: false,
-        activeProject: proj,
-        selectedSceneId: proj.scenes[0]?.id ?? null,
-        projects: [proj, ...state.projects.filter((p) => p.id !== proj.id)],
-        hasUnrenderedChanges: true,
-        historyPast: [],
-        historyFuture: [],
-      }));
-      return proj;
-    } catch (err) {
-      set({
-        analyzing: false,
-        error: err instanceof Error ? err.message : 'Error analizando la película.',
-      });
-      return null;
-    }
-  },
-
-  patchProject: async (patch, pushHistory = true) => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    const updated: CineStudioProject = { ...cur, ...patch, updatedAt: Date.now() };
-    set((state) => ({
-      activeProject: updated,
-      projects: state.projects.map((p) => (p.id === updated.id ? updated : p)),
-      hasUnrenderedChanges: true,
-      historyPast: pushHistory ? [...state.historyPast.slice(-19), cur] : state.historyPast,
-      historyFuture: pushHistory ? [] : state.historyFuture,
-    }));
-    try {
-      await fetch(`/api/cinestudio/projects/${encodeURIComponent(cur.id)}`, {
+      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-    } catch {
-      // optimistic local update remains valid
-    }
-  },
-
-  deleteProject: async (projectId) => {
-    set((state) => {
-      const next = state.projects.filter((p) => p.id !== projectId);
-      return {
-        projects: next,
-        activeProject: state.activeProject?.id === projectId ? next[0] ?? null : state.activeProject,
-      };
-    });
-    try {
-      await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' });
-    } catch {
-      // ignore
-    }
-  },
-
-  deleteScene: async (sceneId) => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    const scenes = cur.scenes.filter((s) => s.id !== sceneId);
-    await get().patchProject({ scenes });
-    if (get().selectedSceneId === sceneId) {
-      set({ selectedSceneId: scenes[0]?.id ?? null });
-    }
-  },
-
-  duplicateScene: async (sceneId) => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    const idx = cur.scenes.findIndex((s) => s.id === sceneId);
-    if (idx === -1) return;
-    const copy = {
-      ...cur.scenes[idx],
-      id: `${cur.scenes[idx].id}-copy-${Date.now().toString(36)}`,
-    };
-    const scenes = [...cur.scenes.slice(0, idx + 1), copy, ...cur.scenes.slice(idx + 1)];
-    await get().patchProject({ scenes });
-    set({ selectedSceneId: copy.id });
-  },
-
-  moveScene: async (sceneId, direction) => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    const idx = cur.scenes.findIndex((s) => s.id === sceneId);
-    if (idx === -1) return;
-    const targetIdx =
-      typeof direction === 'number'
-        ? Math.max(0, Math.min(cur.scenes.length - 1, direction))
-        : direction === 'up'
-        ? Math.max(0, idx - 1)
-        : Math.min(cur.scenes.length - 1, idx + 1);
-    if (targetIdx === idx) return;
-    const scenes = [...cur.scenes];
-    const [moved] = scenes.splice(idx, 1);
-    scenes.splice(targetIdx, 0, moved);
-    await get().patchProject({ scenes });
-  },
-
-  splitScene: async (sceneId, splitAtSec) => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    const idx = cur.scenes.findIndex((s) => s.id === sceneId);
-    if (idx === -1) return;
-    const target = cur.scenes[idx];
-    const dur = Math.max(2, target.trimOutSec - target.trimInSec);
-    const mid = splitAtSec ?? target.trimInSec + dur / 2;
-    const first = { ...target, trimOutSec: mid };
-    const second = {
-      ...target,
-      id: `${target.id}-split-${Date.now().toString(36)}`,
-      trimInSec: mid,
-    };
-    const scenes = [...cur.scenes.slice(0, idx), first, second, ...cur.scenes.slice(idx + 1)];
-    await get().patchProject({ scenes });
-  },
-
-  swapSceneCandidate: async (sceneId, candidateId) => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    const cand = cur.candidatePool.find((c) => c.id === candidateId);
-    if (!cand) return;
-    const scenes = cur.scenes.map((s) =>
-      s.id === sceneId
-        ? {
-            ...s,
-            sourceStartSec: cand.startSec,
-            sourceDurationSec: cand.durationSec,
-            trimInSec: 0,
-            trimOutSec: cand.durationSec,
-            thumbnailDataUrl: cand.thumbnailDataUrl || s.thumbnailDataUrl,
-            focalPanRatio: cand.focalPanRatio,
-          }
-        : s
-    );
-    await get().patchProject({ scenes });
-  },
-
-  regenerateSceneTts: async (sceneId) => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    set({ ttsLoadingSceneId: sceneId });
-    try {
-      const res = await fetch(
-        `/api/cinestudio/projects/${encodeURIComponent(cur.id)}/scenes/${encodeURIComponent(sceneId)}/tts`,
-        { method: 'POST' }
-      );
       if (res.ok) {
-        const data = (await res.json()) as { project?: CineStudioProject };
-        if (data.project) {
-          set((state) => ({
-            activeProject: data.project,
-            projects: state.projects.map((p) => (p.id === data.project?.id ? data.project : p)),
-          }));
+        const json = (await res.json()) as { project?: CineStudioProject };
+        if (json.project) applyProjectState(json.project);
+      }
+    } finally {
+      set({ savingPatch: false });
+    }
+  };
+
+  return {
+    projects: [],
+    activeProject: null,
+    selectedSceneId: null,
+    seedMovie: null,
+    analyzing: false,
+    copilotLoading: false,
+    aiAssistAction: null,
+    aiCapabilities: null,
+    lastAiResult: null,
+    ttsLoadingSceneId: null,
+    savingPatch: false,
+    hasUnrenderedChanges: false,
+    error: null,
+    copilotSummary: null,
+    historyPast: [],
+    historyFuture: [],
+
+    setSeedMovie: (movie) => set({ seedMovie: movie }),
+    setError: (err) => set({ error: err }),
+    selectScene: (sceneId) => set({ selectedSceneId: sceneId }),
+
+    loadAiCapabilities: async () => {
+      try {
+        const res = await fetch('/api/cinestudio/ai/capabilities');
+        if (!res.ok) return;
+        const json = (await res.json()) as { capabilities?: CineStudioAiCapabilityManifest };
+        if (json.capabilities) {
+          set({ aiCapabilities: json.capabilities });
         }
+      } catch {
+        // ignore capabilities fetch failures
       }
-    } finally {
-      set({ ttsLoadingSceneId: null });
-    }
-  },
+    },
 
-  runCopilotEdit: async (instruction) => {
-    const cur = get().activeProject;
-    if (!cur || !instruction.trim()) return;
-    set({ copilotLoading: true, error: null });
-    try {
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(cur.id)}/copilot`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ instruction }),
+    loadProjects: async () => {
+      try {
+        const res = await fetch('/api/cinestudio/projects');
+        if (!res.ok) return;
+        const json = (await res.json()) as { projects?: CineStudioProject[] };
+        const list = Array.isArray(json.projects) ? json.projects : [];
+        set((state) => {
+          const active =
+            (state.activeProject && list.find((p) => p.id === state.activeProject?.id)) ||
+            state.activeProject ||
+            list[0] ||
+            null;
+          const sceneId =
+            state.selectedSceneId && active?.scenes.some((s) => s.id === state.selectedSceneId)
+              ? state.selectedSceneId
+              : active?.scenes[0]?.id || null;
+          return {
+            projects: list,
+            activeProject: active,
+            selectedSceneId: sceneId,
+          };
+        });
+      } catch {
+        // ignore load failures
+      }
+    },
+
+    selectProject: async (projectId) => {
+      stopProjectStream();
+      set({
+        historyPast: [],
+        historyFuture: [],
+        hasUnrenderedChanges: false,
+        error: null,
+        copilotSummary: null,
       });
-      const data = (await res.json()) as {
-        project?: CineStudioProject;
-        summary?: string;
-        error?: string;
-      };
-      if (res.ok && data.project) {
+      const local = get().projects.find((p) => p.id === projectId);
+      if (local) {
+        set({
+          activeProject: local,
+          selectedSceneId: local.scenes[0]?.id || null,
+        });
+      }
+      try {
+        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`);
+        if (res.ok) {
+          const json = (await res.json()) as { project?: CineStudioProject };
+          if (json.project) {
+            applyProjectState(json.project);
+            if (json.project.status === 'rendering' || json.project.status === 'analyzing') {
+              subscribeStream(json.project.id, json.project.status === 'analyzing');
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    },
+
+    analyzeMovie: async (input) => {
+      stopProjectStream();
+      set({
+        analyzing: true,
+        hasUnrenderedChanges: false,
+        error: null,
+        copilotSummary: null,
+        historyPast: [],
+        historyFuture: [],
+      });
+      try {
+        const res = await fetch('/api/cinestudio/projects/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          error?: string;
+        };
+        if (!res.ok || !json.project) {
+          set({ analyzing: false, error: json.error || 'No se pudo analizar la película' });
+          return null;
+        }
+        const proj = json.project;
         set((state) => ({
-          activeProject: data.project,
-          projects: state.projects.map((p) => (p.id === data.project?.id ? data.project : p)),
-          copilotSummary: data.summary || 'Ajuste aplicado en el timeline.',
-          hasUnrenderedChanges: true,
+          analyzing: proj.status === 'analyzing',
+          projects: [proj, ...state.projects.filter((p) => p.id !== proj.id)],
+          activeProject: proj,
+          selectedSceneId: proj.scenes[0]?.id || null,
         }));
-      } else {
-        set({ error: data.error || 'No se pudo aplicar la instrucción.' });
-      }
-    } catch {
-      set({ error: 'Error conectando con el copiloto de edición.' });
-    } finally {
-      set({ copilotLoading: false });
-    }
-  },
-
-  runAiAssist: async (action, opts) => {
-    const cur = get().activeProject;
-    if (!cur) return null;
-    set({ aiAssistAction: action, error: null });
-    try {
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(cur.id)}/ai-assist`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, sceneId: opts?.sceneId, instruction: opts?.instruction }),
-      });
-      const data = (await res.json()) as CineStudioAiAssistResult & { error?: string };
-      if (!res.ok || !data.project) {
-        set({ error: data.error || 'Error ejecutando asistencia IA.' });
+        if (proj.status === 'analyzing') {
+          subscribeStream(proj.id, true);
+        }
+        return proj;
+      } catch (err) {
+        set({
+          analyzing: false,
+          error: (err as Error)?.message || 'Error conectando con CineStudio Pro',
+        });
         return null;
       }
-      set((state) => ({
-        activeProject: data.project,
-        projects: state.projects.map((p) => (p.id === data.project.id ? data.project : p)),
-        lastAiResult: data,
-        hasUnrenderedChanges: true,
-      }));
-      return data;
-    } catch {
-      set({ error: 'No se pudo completar la acción IA.' });
-      return null;
-    } finally {
-      set({ aiAssistAction: null });
-    }
-  },
+    },
 
-  startRender: async () => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    set({ error: null });
-    try {
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(cur.id)}/render`, {
-        method: 'POST',
-      });
-      const data = (await res.json()) as { project?: CineStudioProject; error?: string };
-      if (res.ok && data.project) {
-        set((state) => ({
-          activeProject: data.project,
-          projects: state.projects.map((p) => (p.id === data.project?.id ? data.project : p)),
-          hasUnrenderedChanges: false,
-        }));
-      } else {
-        set({ error: data.error || 'No se pudo iniciar el renderizado.' });
-      }
-    } catch {
-      set({ error: 'Error iniciando renderizado.' });
-    }
-  },
-
-  cancelRender: async () => {
-    const cur = get().activeProject;
-    if (!cur) return;
-    try {
-      await fetch(`/api/cinestudio/projects/${encodeURIComponent(cur.id)}/cancel`, {
-        method: 'POST',
-      });
-      await get().selectProject(cur.id);
-    } catch {
-      // ignore
-    }
-  },
-
-  undo: () =>
-    set((state) => {
-      if (state.historyPast.length === 0 || !state.activeProject) return state;
-      const previous = state.historyPast[state.historyPast.length - 1];
-      return {
-        activeProject: previous,
-        projects: state.projects.map((p) => (p.id === previous.id ? previous : p)),
-        historyPast: state.historyPast.slice(0, -1),
-        historyFuture: [state.activeProject, ...state.historyFuture.slice(0, 19)],
-        hasUnrenderedChanges: true,
+    patchProject: async (patch, pushUndo = true) => {
+      const curr = get().activeProject;
+      if (!curr) return;
+      const next: CineStudioProject = {
+        ...curr,
+        ...patch,
+        updatedAt: Date.now(),
       };
-    }),
-
-  redo: () =>
-    set((state) => {
-      if (state.historyFuture.length === 0 || !state.activeProject) return state;
-      const next = state.historyFuture[0];
-      return {
+      set((state) => ({
         activeProject: next,
         projects: state.projects.map((p) => (p.id === next.id ? next : p)),
-        historyPast: [...state.historyPast.slice(-19), state.activeProject],
-        historyFuture: state.historyFuture.slice(1),
-        hasUnrenderedChanges: true,
+        hasUnrenderedChanges: state.hasUnrenderedChanges || curr.status === 'completed',
+        historyPast: pushUndo ? [...state.historyPast.slice(-24), curr] : state.historyPast,
+        historyFuture: pushUndo ? [] : state.historyFuture,
+      }));
+      await syncPatchToServer(curr.id, patch);
+    },
+
+    undo: async () => {
+      const { historyPast, activeProject, historyFuture } = get();
+      if (historyPast.length === 0 || !activeProject) return;
+      const previous = historyPast[historyPast.length - 1];
+      set({
+        activeProject: previous,
+        projects: get().projects.map((p) => (p.id === previous.id ? previous : p)),
+        hasUnrenderedChanges: get().hasUnrenderedChanges || activeProject.status === 'completed',
+        historyPast: historyPast.slice(0, -1),
+        historyFuture: [activeProject, ...historyFuture.slice(0, 24)],
+      });
+      await syncPatchToServer(previous.id, previous);
+    },
+
+    redo: async () => {
+      const { historyFuture, activeProject, historyPast } = get();
+      if (historyFuture.length === 0 || !activeProject) return;
+      const next = historyFuture[0];
+      set({
+        activeProject: next,
+        projects: get().projects.map((p) => (p.id === next.id ? next : p)),
+        hasUnrenderedChanges: get().hasUnrenderedChanges || activeProject.status === 'completed',
+        historyPast: [...historyPast.slice(-24), activeProject],
+        historyFuture: historyFuture.slice(1),
+      });
+      await syncPatchToServer(next.id, next);
+    },
+
+    swapSceneCandidate: async (sceneId, candidateId) => {
+      const proj = get().activeProject;
+      if (!proj) return;
+      const cand = proj.candidatePool.find((c) => c.id === candidateId);
+      if (!cand) return;
+      const updatedScenes = proj.scenes.map((sc) =>
+        sc.id === sceneId
+          ? {
+              ...sc,
+              sourceStartSec: cand.startSec,
+              sourceDurationSec: Math.max(sc.sourceDurationSec, cand.durationSec),
+              focalPanRatio: cand.focalPanRatio,
+              thumbnailDataUrl: cand.thumbnailDataUrl || sc.thumbnailDataUrl,
+              audioPeakScore: cand.audioPeakScore,
+              trimInSec: 0,
+              trimOutSec: 0,
+            }
+          : sc
+      );
+      await get().patchProject({ scenes: updatedScenes }, true);
+    },
+
+    moveScene: async (sceneId, direction) => {
+      const proj = get().activeProject;
+      if (!proj) return;
+      const idx = proj.scenes.findIndex((s) => s.id === sceneId);
+      if (idx < 0) return;
+      const swapIdx = direction === 'left' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= proj.scenes.length) return;
+      const next = [...proj.scenes];
+      const [moved] = next.splice(idx, 1);
+      next.splice(swapIdx, 0, moved);
+      await get().patchProject({ scenes: next }, true);
+    },
+
+    duplicateScene: async (sceneId) => {
+      const proj = get().activeProject;
+      if (!proj) return;
+      const idx = proj.scenes.findIndex((s) => s.id === sceneId);
+      if (idx < 0) return;
+      const orig = proj.scenes[idx];
+      const clone: CineStudioSceneClip = {
+        ...orig,
+        id: `sc_${Date.now().toString(36)}`,
+        actTitle: `${orig.actTitle} (Copia)`,
       };
-    }),
-}));
+      const next = [...proj.scenes];
+      next.splice(idx + 1, 0, clone);
+      set({ selectedSceneId: clone.id });
+      await get().patchProject({ scenes: next }, true);
+    },
+
+    splitScene: async (sceneId) => {
+      const proj = get().activeProject;
+      if (!proj) return;
+      const idx = proj.scenes.findIndex((s) => s.id === sceneId);
+      if (idx < 0) return;
+      const orig = proj.scenes[idx];
+      const usableDur = Math.max(6, orig.sourceDurationSec - orig.trimInSec - orig.trimOutSec);
+      const half = Math.max(3, Math.round(usableDur / 2));
+      const first: CineStudioSceneClip = {
+        ...orig,
+        sourceDurationSec: half,
+        trimInSec: 0,
+        trimOutSec: 0,
+      };
+      const second: CineStudioSceneClip = {
+        ...orig,
+        id: `sc_${Date.now().toString(36)}_b`,
+        sourceStartSec: orig.sourceStartSec + orig.trimInSec + half,
+        sourceDurationSec: Math.max(3, usableDur - half),
+        trimInSec: 0,
+        trimOutSec: 0,
+        narrationText: '',
+        subtitleText: orig.subtitleText,
+        narrationAudioFile: undefined,
+        narrationAudioUrl: undefined,
+        wordTimestamps: [],
+      };
+      const next = [...proj.scenes];
+      next.splice(idx, 1, first, second);
+      await get().patchProject({ scenes: next }, true);
+    },
+
+    deleteScene: async (sceneId) => {
+      const proj = get().activeProject;
+      if (!proj || proj.scenes.length <= 1) return;
+      const next = proj.scenes.filter((s) => s.id !== sceneId);
+      if (get().selectedSceneId === sceneId) {
+        set({ selectedSceneId: next[0]?.id || null });
+      }
+      await get().patchProject({ scenes: next }, true);
+    },
+
+    regenerateSceneTts: async (sceneId, payload) => {
+      const proj = get().activeProject;
+      if (!proj) return false;
+      set({ ttsLoadingSceneId: sceneId, error: null });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/scenes/${encodeURIComponent(sceneId)}/tts`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          error?: string;
+        };
+        if (!res.ok || !json.project) {
+          set({ error: json.error || 'No se pudo regenerar la locución' });
+          return false;
+        }
+        applyProjectState(json.project);
+        if (proj.status === 'completed') {
+          set({ hasUnrenderedChanges: true });
+        }
+        return true;
+      } finally {
+        set({ ttsLoadingSceneId: null });
+      }
+    },
+
+    runCopilotEdit: async (instruction) => {
+      const proj = get().activeProject;
+      if (!proj || !instruction.trim()) return null;
+      set((state) => ({
+        copilotLoading: true,
+        error: null,
+        historyPast: [...state.historyPast.slice(-24), proj],
+        historyFuture: [],
+      }));
+      try {
+        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/copilot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ instruction }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          summary?: string;
+          error?: string;
+        };
+        if (!res.ok || !json.project) {
+          set({ copilotLoading: false, error: json.error || 'El Copiloto no pudo aplicar el cambio' });
+          return null;
+        }
+        applyProjectState(json.project);
+        set({
+          copilotLoading: false,
+          copilotSummary: json.summary || 'Edición aplicada',
+          hasUnrenderedChanges: get().hasUnrenderedChanges || proj.status === 'completed',
+        });
+        return json.summary || null;
+      } catch (err) {
+        set({ copilotLoading: false, error: (err as Error)?.message || 'Error en Copiloto IA' });
+        return null;
+      }
+    },
+
+    runAiAssist: async (action, opts) => {
+      const proj = get().activeProject;
+      if (!proj) return null;
+      set((state) => ({
+        aiAssistAction: action,
+        error: null,
+        historyPast: [...state.historyPast.slice(-24), proj],
+        historyFuture: [],
+      }));
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/ai-assist`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action,
+              ...(opts?.sceneId ? { sceneId: opts.sceneId } : {}),
+              ...(opts?.instruction ? { instruction: opts.instruction } : {}),
+            }),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as Partial<CineStudioAiAssistResult> & {
+          error?: string;
+        };
+        if (!res.ok || !json.project) {
+          set({
+            aiAssistAction: null,
+            error: json.error || 'No se pudo ejecutar la asistencia IA',
+          });
+          return null;
+        }
+        applyProjectState(json.project);
+        const metaResult: Omit<CineStudioAiAssistResult, 'project'> = {
+          action: json.action || action,
+          usedOllama: Boolean(json.usedOllama),
+          fallbackUsed: Boolean(json.fallbackUsed),
+          fallbackReason: json.fallbackReason,
+          model: json.model || 'qwen2.5:1.5b',
+          durationMs: typeof json.durationMs === 'number' ? json.durationMs : 0,
+          summary: json.summary || 'Asistencia IA aplicada',
+          generatedText: json.generatedText,
+          items: json.items,
+        };
+        set({
+          aiAssistAction: null,
+          lastAiResult: metaResult,
+          copilotSummary: metaResult.summary,
+          hasUnrenderedChanges: get().hasUnrenderedChanges || proj.status === 'completed',
+        });
+        return { ...metaResult, project: json.project };
+      } catch (err) {
+        set({
+          aiAssistAction: null,
+          error: (err as Error)?.message || 'Error ejecutando asistencia IA en CineStudio',
+        });
+        return null;
+      }
+    },
+
+    startRender: async () => {
+      const proj = get().activeProject;
+      if (!proj) return;
+      set({ error: null });
+      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/render`, {
+        method: 'POST',
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        project?: CineStudioProject;
+        error?: string;
+      };
+      if (!res.ok || !json.project) {
+        set({ error: json.error || 'No se pudo iniciar el exportado MP4' });
+        return;
+      }
+      applyProjectState(json.project);
+      subscribeStream(json.project.id);
+    },
+
+    cancelRender: async () => {
+      const proj = get().activeProject;
+      if (!proj) return;
+      stopProjectStream();
+      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/cancel`, {
+        method: 'POST',
+      });
+      const json = (await res.json().catch(() => ({}))) as { project?: CineStudioProject };
+      if (json.project) applyProjectState(json.project);
+    },
+
+    deleteProject: async (projectId) => {
+      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) return false;
+      set((state) => {
+        const remaining = state.projects.filter((p) => p.id !== projectId);
+        const nextActive =
+          state.activeProject?.id === projectId ? remaining[0] || null : state.activeProject;
+        return {
+          projects: remaining,
+          activeProject: nextActive,
+          selectedSceneId: nextActive?.scenes[0]?.id || null,
+        };
+      });
+      return true;
+    },
+  };
+});

@@ -1,47 +1,57 @@
 import { useCallback, useEffect, useState } from 'react';
 
-const ANTI_SPOILER_KEY = 'riffan_sports_anti_spoiler_v1';
-const ANTI_SPOILER_EVENT = 'riffan:sports-anti-spoiler-changed';
+export const ANTI_SPOILER_STORAGE_KEY = 'riffan_sports_anti_spoiler_v1';
+const ANTI_SPOILER_EVENT = 'riffan:anti-spoiler-change';
 
-function readAntiSpoiler(): boolean {
-  if (typeof window === 'undefined') return false;
+export function getSportsAntiSpoilerEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
   try {
-    return localStorage.getItem(ANTI_SPOILER_KEY) === '1';
+    return window.localStorage.getItem(ANTI_SPOILER_STORAGE_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
-export function useSportsAntiSpoiler(): [boolean, () => void, (enabled: boolean) => void] {
-  const [enabled, setEnabledState] = useState<boolean>(() => readAntiSpoiler());
+export function setSportsAntiSpoilerEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ANTI_SPOILER_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent<boolean>(ANTI_SPOILER_EVENT, { detail: enabled }));
+}
+
+export function useSportsAntiSpoiler(): [boolean, (next?: boolean) => void] {
+  const [enabled, setEnabled] = useState<boolean>(getSportsAntiSpoilerEnabled);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onSync = () => setEnabledState(readAntiSpoiler());
-    window.addEventListener(ANTI_SPOILER_EVENT, onSync);
-    window.addEventListener('storage', onSync);
+    const onCustom = (ev: Event) => {
+      const detail = (ev as CustomEvent<boolean>).detail;
+      if (typeof detail === 'boolean') {
+        setEnabled(detail);
+      } else {
+        setEnabled(getSportsAntiSpoilerEnabled());
+      }
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === ANTI_SPOILER_STORAGE_KEY) {
+        setEnabled(getSportsAntiSpoilerEnabled());
+      }
+    };
+    window.addEventListener(ANTI_SPOILER_EVENT, onCustom);
+    window.addEventListener('storage', onStorage);
     return () => {
-      window.removeEventListener(ANTI_SPOILER_EVENT, onSync);
-      window.removeEventListener('storage', onSync);
+      window.removeEventListener(ANTI_SPOILER_EVENT, onCustom);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
 
-  const setEnabled = useCallback((next: boolean) => {
-    if (typeof window !== 'undefined') {
-      try {
-        if (next) localStorage.setItem(ANTI_SPOILER_KEY, '1');
-        else localStorage.removeItem(ANTI_SPOILER_KEY);
-      } catch {
-        // ignore
-      }
-      window.dispatchEvent(new Event(ANTI_SPOILER_EVENT));
-    }
-    setEnabledState(next);
+  const toggle = useCallback((next?: boolean) => {
+    const resolved = typeof next === 'boolean' ? next : !getSportsAntiSpoilerEnabled();
+    setSportsAntiSpoilerEnabled(resolved);
+    setEnabled(resolved);
   }, []);
 
-  const toggle = useCallback(() => {
-    setEnabled(!readAntiSpoiler());
-  }, [setEnabled]);
-
-  return [enabled, toggle, setEnabled];
+  return [enabled, toggle];
 }

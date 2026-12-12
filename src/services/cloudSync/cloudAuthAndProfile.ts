@@ -1,86 +1,129 @@
 import {
   auth,
+  buildAuthHeaders,
   logoutLocalAccount,
   requestLocalAuthModal,
-  type AppAuthUser,
+  type User,
 } from '../../firebase';
-import type { StoredProfile } from '../../utils/storage';
+import { StoredProfile } from '../../utils/storage';
+import {
+  clampString,
+  clearCloudSyncCaches,
+  sanitizeHexColor,
+} from './cloudSyncSanitizers';
+
+export interface GoogleSignInResult {
+  user: User | null;
+  errorCode?: string;
+  hostname?: string;
+  redirecting?: boolean;
+}
 
 export interface GoogleSignInOptions {
-  mode?: 'login' | 'register';
+  allowRedirectFallback?: boolean;
   preferRedirect?: boolean;
 }
 
-export interface GoogleSignInResult {
-  ok: boolean;
-  user: AppAuthUser | null;
-  error?: string;
-  cancelled?: boolean;
-}
-
-export interface GoogleRedirectCheckResult {
-  user: AppAuthUser | null;
-  errorCode: string | null;
-  hostname?: string;
-}
-
-export async function checkGoogleRedirectSignInResult(): Promise<GoogleRedirectCheckResult> {
-  return {
-    user: auth.currentUser,
-    errorCode: null,
-    hostname: typeof window !== 'undefined' ? window.location.hostname : '',
-  };
+export function checkGoogleRedirectSignInResult(): Promise<GoogleSignInResult> {
+  return Promise.resolve({ user: auth.currentUser });
 }
 
 export async function signInWithGoogleAccountDetailed(
-  options: GoogleSignInOptions = {}
+  _options?: GoogleSignInOptions
 ): Promise<GoogleSignInResult> {
-  try {
-    const user = await requestLocalAuthModal(options.mode ?? 'login');
-    if (!user) {
-      return { ok: false, user: null, cancelled: true };
-    }
-    return { ok: true, user };
-  } catch (err) {
-    return {
-      ok: false,
-      user: null,
-      error: err instanceof Error ? err.message : 'No se pudo iniciar sesión.',
-    };
-  }
+  const user = await requestLocalAuthModal('login');
+  return { user };
 }
 
-export async function signInWithGoogleAccount(
-  options?: GoogleSignInOptions
-): Promise<AppAuthUser | null> {
-  const res = await signInWithGoogleAccountDetailed(options);
+export async function signInWithGoogleAccount(): Promise<User | null> {
+  const res = await signInWithGoogleAccountDetailed();
   return res.user;
 }
 
 export async function signOutGoogleAccount(): Promise<void> {
+  clearCloudSyncCaches();
   await logoutLocalAccount();
 }
 
-export function subscribeAuthState(listener: (user: AppAuthUser | null) => void): () => void {
-  return auth.onAuthStateChanged(listener);
+export function subscribeAuthState(
+  onChange: (user: User | null) => void
+): () => void {
+  return auth.onAuthStateChanged((user) => {
+    if (!user) {
+      clearCloudSyncCaches();
+    }
+    onChange(user);
+  });
 }
 
 export async function ensureCloudUserProfile(
-  user: AppAuthUser,
+  user: User,
   localProfile: StoredProfile
 ): Promise<StoredProfile> {
-  return {
-    ...localProfile,
-    id: user.uid || localProfile.id,
-    name: localProfile.isCustomized
-      ? localProfile.name
-      : user.displayName || localProfile.name,
+  const fallbackProfile: StoredProfile = {
+    id: user.uid,
+    name: clampString(
+      localProfile.isCustomized
+        ? localProfile.name
+        : user.displayName || localProfile.name,
+      24,
+      'Cineasta'
+    ),
+    avatar: clampString(localProfile.avatar || '🍿', 16, '🍿'),
+    color: sanitizeHexColor(localProfile.color),
+    isCustomized: true,
   };
+
+  try {
+    const res = await fetch('/api/user/sync', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: buildAuthHeaders(),
+    });
+    if (!res.ok) return fallbackProfile;
+    const json = (await res.json()) as {
+      ok?: boolean;
+      data?: {
+        profile?: { displayName?: string; avatar?: string; color?: string };
+      };
+    };
+    const remote = json?.data?.profile;
+    if (remote?.displayName) {
+      return {
+        id: user.uid,
+        name: clampString(remote.displayName, 24, fallbackProfile.name),
+        avatar: clampString(remote.avatar, 16, fallbackProfile.avatar),
+        color: sanitizeHexColor(remote.color || fallbackProfile.color),
+        isCustomized: true,
+      };
+    }
+    await updateCloudUserProfile(fallbackProfile);
+    return fallbackProfile;
+  } catch {
+    return fallbackProfile;
+  }
 }
 
 export async function updateCloudUserProfile(
-  uid: string,
-  _profile: Partial<StoredProfile>
+  profile: StoredProfile
 ): Promise<void> {
-  if (!uid) return;
+  const user = auth.currentUser;
+  if (!user) return;
+
+  const displayName = clampString(profile.name, 40, 'Cineasta');
+  const avatar = clampString(profile.avatar || '🍿', 16, '🍿');
+  const color = sanitizeHexColor(profile.color);
+
+  try {
+    await fetch('/api/user/profile', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ displayName, avatar, color }),
+    });
+    auth.updateDisplayName(displayName);
+  } catch {
+    // non-fatal when offline
+  }
 }

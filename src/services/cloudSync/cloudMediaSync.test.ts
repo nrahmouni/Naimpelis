@@ -15,7 +15,7 @@ describe('cloud watch history', () => {
     vi.stubGlobal('fetch', request);
     await upsertCloudWatchHistory({
       id: 'movie-42', title: 'Movie', mediaType: 'movie', poster: '/icon.svg',
-      resumeTimeSec: 10, durationSec: 1000, watchedAt: 1,
+      resumeTimeSec: 10, durationSec: 1000, watchedAt: 1, preferLang: 'ES',
     });
     await updateCloudWatchProgressOnly('movie-42', 60, 1000, true);
     expect(request).toHaveBeenNthCalledWith(1, '/api/user/watch-history', expect.objectContaining({ method: 'PUT' }));
