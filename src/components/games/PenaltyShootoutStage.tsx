@@ -1201,7 +1201,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                       setShotStyleUi(s.id);
                       triggerHaptic('light');
                     }}
-                    className={`game-touch-btn min-h-10 px-2.5 rounded-xl border text-[11px] font-black cursor-pointer transition-colors ${
+                    className={`game-touch-btn min-h-11 px-2.5 rounded-xl border text-[11px] font-black cursor-pointer transition-colors ${
                       shotStyleUi === s.id
                         ? 'bg-[var(--brand-primary)] border-purple-400 text-white'
                         : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/[0.1]'
@@ -1214,7 +1214,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
               {/* Sweet-Spot Power Bar */}
               <div className="flex items-center gap-2 flex-1 min-w-[160px] max-w-xs">
-                <span className="text-[11px] font-bold text-zinc-400">Potencia</span>
+                <span className="text-xs font-semibold text-zinc-300">Potencia</span>
                 <div className="relative flex-1 h-3 rounded-full bg-white/10 overflow-hidden border border-white/10">
                   <div
                     className="absolute inset-y-0 left-[75%] right-[8%] bg-emerald-400/20 pointer-events-none"
@@ -1234,12 +1234,12 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-zinc-400">Rosca:</span>
+                <span className="text-xs font-semibold text-zinc-300">Rosca:</span>
                 <button
                   type="button"
                   onContextMenu={(e) => e.preventDefault()}
                   onPointerDown={(e) => { e.preventDefault(); adjustCurve(-0.35); }}
-                  className={`game-touch-btn min-h-10 px-3 rounded-xl border text-xs font-black cursor-pointer ${
+                  className={`game-touch-btn min-h-11 px-3 rounded-xl border text-xs font-black cursor-pointer ${
                     curveUi < -0.15
                       ? 'bg-amber-500/30 border-amber-400 text-amber-200'
                       : 'bg-white/[0.06] border-white/10 text-zinc-200'
@@ -1255,7 +1255,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                     stateRef.current.curve = 0;
                     setCurveUi(0);
                   }}
-                  className="game-touch-btn min-h-10 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-300 cursor-pointer tabular-nums"
+                  className="game-touch-btn min-h-11 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-300 cursor-pointer tabular-nums"
                 >
                   {curveUi === 0 ? 'Recto' : `${curveUi > 0 ? '+' : ''}${Math.round(curveUi * 100)}%`}
                 </button>
@@ -1263,7 +1263,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                   type="button"
                   onContextMenu={(e) => e.preventDefault()}
                   onPointerDown={(e) => { e.preventDefault(); adjustCurve(0.35); }}
-                  className={`game-touch-btn min-h-10 px-3 rounded-xl border text-xs font-black cursor-pointer ${
+                  className={`game-touch-btn min-h-11 px-3 rounded-xl border text-xs font-black cursor-pointer ${
                     curveUi > 0.15
                       ? 'bg-amber-500/30 border-amber-400 text-amber-200'
                       : 'bg-white/[0.06] border-white/10 text-zinc-200'
@@ -1281,7 +1281,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                       type="button"
                       onContextMenu={(e) => e.preventDefault()}
                       onPointerDown={(e) => { e.preventDefault(); lockKeeperDive(-1, false); }}
-                      className="game-touch-btn min-h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-cyan-500/20 border border-white/10 font-bold text-white cursor-pointer"
+                      className="game-touch-btn min-h-11 px-3 rounded-xl bg-white/[0.06] hover:bg-cyan-500/20 border border-white/10 font-bold text-white cursor-pointer"
                     >
                       ◀
                     </button>
@@ -1289,7 +1289,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                       type="button"
                       onContextMenu={(e) => e.preventDefault()}
                       onPointerDown={(e) => { e.preventDefault(); lockKeeperDive(0, false); }}
-                      className="game-touch-btn min-h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-cyan-500/20 border border-white/10 font-bold text-white cursor-pointer"
+                      className="game-touch-btn min-h-11 px-3 rounded-xl bg-white/[0.06] hover:bg-cyan-500/20 border border-white/10 font-bold text-white cursor-pointer"
                     >
                       ●
                     </button>
@@ -1297,7 +1297,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                       type="button"
                       onContextMenu={(e) => e.preventDefault()}
                       onPointerDown={(e) => { e.preventDefault(); lockKeeperDive(1, false); }}
-                      className="game-touch-btn min-h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-cyan-500/20 border border-white/10 font-bold text-white cursor-pointer"
+                      className="game-touch-btn min-h-11 px-3 rounded-xl bg-white/[0.06] hover:bg-cyan-500/20 border border-white/10 font-bold text-white cursor-pointer"
                     >
                       ▶
                     </button>
