@@ -191,7 +191,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               onSelectTrack={onSelectTrack}
             />
           ) : (
-            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-zinc-300 min-w-0">
+            <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-zinc-300 min-w-0">
               <RiffanLiveIcon
                 size={14}
                 animate={videoState.isLive ? 'always' : 'hover'}
@@ -241,7 +241,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                 onToggleFloatingChat();
               }}
               aria-pressed={floatingChatOpen}
-              aria-label={`Sala (${Math.max(1, participantCount)})`}
+              aria-label={`${pickLang(lang, { es: "Sala", ca: "Sala", en: "Party" })} (${Math.max(1, participantCount)})`}
               className={`relative min-h-11 px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
                 floatingChatOpen
                   ? 'bg-[#9146FF] text-white border-[#A78BFA]/60 shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
@@ -291,7 +291,9 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                   <div
                     ref={moreMenuRef}
                     role="menu"
-                    className="fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-xs sm:w-72 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.9)] p-1.5 space-y-1 z-[10050] animate-fade-in"
+                    data-tv-modal="true"
+                    aria-label={pickLang(lang, { es: "Acciones del reproductor", ca: "Accions del reproductor", en: "Player actions" })}
+                    className="rtv-player-actions fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-xs sm:w-72 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.9)] p-1.5 space-y-1 z-[10050] animate-fade-in"
                   >
                     <button
                       type="button"
