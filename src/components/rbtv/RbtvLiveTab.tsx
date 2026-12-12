@@ -39,6 +39,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
 }) => {
   const [filterText, setFilterText] = useState(externalQuery);
   const [loading, setLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState(false);
   const [overview, setOverview] = useState<RbtvLiveOverviewResponse | null>(null);
   const [dohByDomain, setDohByDomain] = useState<Record<string, RbtvDohResolveResult>>({});
   const [resolvingDomain, setResolvingDomain] = useState<string | null>(null);
@@ -52,13 +53,14 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
 
   const fetchOverview = useCallback(async () => {
     setLoading(true);
+    setOverviewError(false);
     try {
       const res = await fetch('/api/rbtv/live-overview');
       const json = (await res.json().catch(() => null)) as RbtvLiveOverviewResponse | null;
       if (res.ok && json?.success) {
         setOverview(json);
-      }
-    } finally {
+      } else setOverviewError(true);
+    } catch { setOverviewError(true); } finally {
       setLoading(false);
     }
   }, []);
@@ -171,6 +173,12 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
         </button>
       </div>
 
+      {overviewError && <p role="alert" className="rounded-xl border border-amber-500/30 p-3 text-sm text-amber-300">{pickLang(lang,{es:'No se pudo actualizar. Los datos anteriores pueden estar desactualizados.',ca:'No s’ha pogut actualitzar. Les dades anteriors poden estar desactualitzades.',en:'Refresh failed. Previous data may be stale.'})}</p>}
+      {overview && <div role="status" className="rounded-xl border border-[var(--border-subtle)] p-3 text-sm text-[var(--text-secondary)]">
+        {overview.authorizedFeedConfigured
+          ? pickLang(lang,{es:'Señales recibidas del proveedor autorizado: ',ca:'Senyals rebuts del proveïdor autoritzat: ',en:'Signals received from the authorized provider: '}) + (overview.authorizedSignalCount ?? 0)
+          : pickLang(lang,{es:'El inventario RBTV+ contiene rutas técnicas. No hay un feed de vídeo autorizado configurado.',ca:'L’inventari RBTV+ conté rutes tècniques. No hi ha cap feed de vídeo autoritzat configurat.',en:'The RBTV+ inventory contains technical routes. No authorized video feed is configured.'})}
+      </div>}
       {/* SECTION A: LIVE SPORTS FIXTURES & 24/7 CHANNELS */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
