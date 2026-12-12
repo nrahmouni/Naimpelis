@@ -615,6 +615,38 @@ function renderLiveChannelGridInto(containerEl) {
   if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
 }
 
+var tvTimelineOffset = 0;
+var tvTimelineHalfHour = 1800000;
+function tvTimelineStart() { return Math.floor(Date.now() / tvTimelineHalfHour) * tvTimelineHalfHour + tvTimelineOffset * tvTimelineHalfHour; }
+function tvTimelineTime(ms) { var d = new Date(ms); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+function tvTimelineBlocks(epg, start, end, now) {
+  var all = epg ? [epg.now, epg.next].concat(epg.upcoming || []) : [];
+  var programs = all.filter(function(p) { return p && typeof p.title === 'string' && p.title.trim() && typeof p.startMs === 'number' && typeof p.stopMs === 'number' && isFinite(p.startMs) && isFinite(p.stopMs) && p.stopMs > p.startMs; });
+  programs.sort(function(a,b) { return a.startMs - b.startMs || a.stopMs - b.stopMs; });
+  var out = [], last = start, seen = {};
+  for (var i = 0; i < programs.length; i++) {
+    var p = programs[i], key = p.startMs + ':' + p.stopMs + ':' + p.title;
+    if (seen[key]) continue;
+    seen[key] = true;
+    var left = Math.max(start, last, p.startMs), right = Math.min(end, p.stopMs);
+    if (right <= left) continue;
+    out.push({ p:p, left:(left-start)/(end-start)*100, width:(right-left)/(end-start)*100, live:now >= p.startMs && now < p.stopMs });
+    last = right;
+  }
+  return out;
+}
+function tvTimelineTrackHtml(epg, start, now) {
+  var end = start + 6 * tvTimelineHalfHour;
+  var blocks = tvTimelineBlocks(epg, start, end, now);
+  var html = '';
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i];
+    html += '<span class="tv-timeline-program' + (b.live ? ' is-live' : '') + '" style="left:' + b.left + '%;width:' + b.width + '%;"><strong>' + escapeHtml(b.p.title) + '</strong><small>' + tvTimelineTime(b.p.startMs) + ' – ' + tvTimelineTime(b.p.stopMs) + '</small></span>';
+  }
+  if (!blocks.length) html += '<span class="tv-timeline-empty">' + escapeHtml(tvEpgUnknown()) + '</span>';
+  if (now >= start && now < end) html += '<span class="tv-timeline-now" style="left:' + ((now-start)/(end-start)*100) + '%;" aria-hidden="true"></span>';
+  return html;
+}
 function renderLiveEpgGuideInto(containerEl) {
   if (!containerEl) return;
   containerEl.innerHTML = '';
@@ -635,6 +667,23 @@ function renderLiveEpgGuideInto(containerEl) {
   sec.appendChild(status);
   status.querySelector('button').onclick = function () { loadLiveEpg(true); };
 
+  var start = tvTimelineStart();
+  var axis = document.createElement('div');
+  axis.className = 'tv-timeline-axis';
+  axis.innerHTML = '<div class="tv-timeline-nav"><button type="button" class="tv-btn" data-shift="-3" aria-label="Previous hours">‹</button><button type="button" class="tv-btn" data-shift="0">' + escapeHtml(tvEpgCopy('Ahora','Ara','Now')) + '</button><button type="button" class="tv-btn" data-shift="3" aria-label="Next hours">›</button></div><div class="tv-timeline-hours"></div>';
+  var hours = axis.querySelector('.tv-timeline-hours');
+  for (var ti = 0; ti < 6; ti++) { var hour = document.createElement('span'); hour.textContent = tvTimelineTime(start + ti * tvTimelineHalfHour); hours.appendChild(hour); }
+  var shiftButtons = axis.querySelectorAll('button[data-shift]');
+  for (var bi=0;bi<shiftButtons.length;bi++) {
+    shiftButtons[bi].onclick = function() {
+      var delta = Number(this.getAttribute('data-shift'));
+      tvTimelineOffset = delta === 0 ? 0 : Math.max(-6, Math.min(12, tvTimelineOffset + delta));
+      renderLiveEpgGuideInto(containerEl);
+      var nextFocus = containerEl.querySelector('button[data-shift="' + delta + '"]');
+      if (nextFocus) nextFocus.focus();
+    };
+  }
+  sec.appendChild(axis);
   var list = document.createElement('div');
   list.className = 'tv-epg-guide-list';
   if (!limitToUse) {
@@ -671,7 +720,8 @@ function renderLiveEpgGuideInto(containerEl) {
         '<div class="tv-epg-now">' + escapeHtml(nowTitle) + '</div>' +
         '<div class="tv-epg-progress"' + (pct === null ? ' style="display:none"' : '') + '><div class="tv-epg-progress-fill" style="width:' + (pct === null ? 0 : pct) + '%;"></div></div>' +
         '<div class="tv-epg-next">' + (nextTitle ? escapeHtml(tvEpgCopy('Siguiente: ', 'Següent: ', 'Next: ') + nextTitle) : '') + '</div>' +
-        '</div>';
+        '</div>' +
+        '<div class="tv-timeline-track">' + tvTimelineTrackHtml(chEpg, start, Date.now()) + '</div>';
       row.onfocus = function () {
         if (tvPrewarmTimer) clearTimeout(tvPrewarmTimer);
         tvPrewarmTimer = setTimeout(function () {
@@ -1155,6 +1205,8 @@ function updateTdtEpgCardsInPlace() {
       fillEl.parentNode.style.display = pct === null ? 'none' : '';
       fillEl.style.width = (pct === null ? 0 : pct) + '%';
     }
+    var timeline = card.querySelector('.tv-timeline-track');
+    if (timeline) timeline.innerHTML = tvTimelineTrackHtml(chEpg, tvTimelineStart(), Date.now());
     var nextEl = card.querySelector('.tv-epg-next');
     if (nextEl) nextEl.textContent = chEpg && chEpg.next && chEpg.next.title ? tvEpgCopy('Siguiente: ', 'Següent: ', 'Next: ') + (chEpg.next.startLabel ? chEpg.next.startLabel + ' · ' : '') + chEpg.next.title : '';
   }
