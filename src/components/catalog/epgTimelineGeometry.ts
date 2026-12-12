@@ -20,7 +20,7 @@ export function getTimelineBlocks<T extends TimelineProgram>(
   now: number,
 ): TimelineBlock<T>[] {
   if (!Number.isFinite(windowStart) || !Number.isFinite(windowEnd) || windowEnd <= windowStart) return [];
-  const valid = programs.filter((p): p is T => Boolean(p && p.title.trim() && Number.isFinite(p.startMs) && Number.isFinite(p.stopMs) && p.stopMs > p.startMs));
+  const valid = programs.filter((p): p is T => Boolean(p && typeof p.title === 'string' && p.title.trim() && Number.isFinite(p.startMs) && Number.isFinite(p.stopMs) && p.stopMs > p.startMs));
   const seen = new Set<string>();
   const result: TimelineBlock<T>[] = [];
   let previousEnd = windowStart;
