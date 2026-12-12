@@ -2332,7 +2332,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 setNavTab('library');
                 setLibraryFilter('offline');
               }}
-              className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-[11px] font-bold shrink-0 cursor-pointer"
+              className="min-h-11 px-4 rounded-xl rtv-cta-primary text-[11px] font-bold shrink-0 cursor-pointer"
             >
               Offline ({offlineTracks.length})
             </button>
@@ -2341,10 +2341,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
         {detail ? (
           renderDetailView()
         ) : navTab === 'home' ? (
-          <div className="rtv-music-home space-y-7 sm:space-y-10 animate-fade-in">
+          <div className="rtv-music-home space-y-8 sm:space-y-12">
             {/* Primary filters */}
             <div className="space-y-2.5">
-              <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div className="flex items-center gap-2.5 overflow-x-auto custom-scrollbar pb-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -2352,7 +2352,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     setProfileDrawerOpen(true);
                   }}
                   aria-label="Abrir perfil y estudio de audio"
-                  className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer shadow-md active:scale-95 transition-transform"
+                  className="w-11 h-11 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer shadow-md active:scale-95 transition-transform"
                 >
                   {userInitial}
                 </button>
@@ -2453,7 +2453,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                             triggerHaptic('light');
                             setActiveMood(mood.id);
                           }}
-                          className={`min-h-8 px-3.5 rounded-full text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 snap-start ${
+                          className={`min-h-11 px-4 rounded-xl text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 snap-start ${
                             selected
                               ? 'bg-[#3B82F6] text-white'
                               : 'bg-[var(--bg-surface)] hover:bg-[#1B1B24] text-zinc-300 border border-white/[0.08]'
