@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowDown,
   Clock,
   MessageSquare,
   Mic,
@@ -19,6 +20,8 @@ import { EmptyStateCard, IconButton, StandardInput } from '../ui/DesignSystem';
 import { PartyPollCard } from './PartyPollCard';
 import { GameVoiceBar } from '../games/GameVoiceBar';
 import { PartyChatVoiceStrip, getParticipantInitials } from './PartyChatVoiceStrip';
+
+import { countNewChatMessages, isNearChatEnd } from './chatScrollPolicy';
 
 export { getParticipantInitials };
 
@@ -91,6 +94,9 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
   const [showFloatingReactions, setShowFloatingReactions] = useState(false);
   const chatListRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const followChatRef = useRef(true);
+  const previousLastIdRef = useRef<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const deduplicatedMessages = React.useMemo(() => {
     const out: ChatMessage[] = [];
@@ -112,20 +118,34 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
     return out;
   }, [messages]);
 
+  const jumpToLatest = () => {
+    followChatRef.current = true;
+    setUnreadCount(0);
+    const list = chatListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  };
+
   useEffect(() => {
+    const ids = deduplicatedMessages.map(message => message.id);
+    const incoming = countNewChatMessages(ids, previousLastIdRef.current);
+    previousLastIdRef.current = ids[ids.length - 1] ?? null;
+    if (!followChatRef.current) {
+      if (incoming > 0) setUnreadCount(count => count + incoming);
+      return;
+    }
     const raf = window.requestAnimationFrame(() => {
-      if (chatListRef.current) {
-        chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
-      } else {
-        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }
+      if (!followChatRef.current) return;
+      const list = chatListRef.current;
+      if (list) list.scrollTop = list.scrollHeight;
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [messages.length]);
+  }, [deduplicatedMessages]);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim()) return;
+    followChatRef.current = true;
+    setUnreadCount(0);
     onSendMessage(inputText.trim());
     setInputText('');
     onTypingChange?.(false);
@@ -208,6 +228,8 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
       {/* Borderless Chat Stream */}
       <div
         ref={chatListRef}
+        role="log" aria-live="polite" aria-relevant="additions" aria-label={pickLang(lang,{es:'Mensajes de la sala',ca:'Missatges de la sala',en:'Room messages'})}
+        onScroll={event => { const el=event.currentTarget; followChatRef.current=isNearChatEnd(el.scrollTop,el.scrollHeight,el.clientHeight); if(followChatRef.current)setUnreadCount(0); }}
         className={`flex-1 overflow-y-auto px-3.5 py-2.5 space-y-2.5 custom-scrollbar smooth-scroll-area ${
           showFloatingReactions ? 'pb-16' : 'pb-3'
         }`}
@@ -482,6 +504,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
         </button>
       )}
 
+      {unreadCount > 0 && <div className="rtv-chat-unread"><button type="button" onClick={jumpToLatest} className="min-h-11 px-4 rounded-full bg-white text-black font-semibold text-sm flex items-center justify-center gap-2"><ArrowDown size={18}/>{unreadCount} {pickLang(lang,{es:unreadCount===1?'mensaje nuevo':'mensajes nuevos',ca:unreadCount===1?'missatge nou':'missatges nous',en:unreadCount===1?'new message':'new messages'})}</button></div>}
       {/* Chat Input Bar */}
       <form
         onSubmit={handleSend}
@@ -542,6 +565,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
             setInputText(val);
             onTypingChange?.(val.trim().length > 0);
           }}
+          aria-label={t.chatPlaceholder}
           placeholder={t.chatPlaceholder}
           rightElement={
             <button
@@ -552,7 +576,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
                 ca: 'Enviar missatge',
                 en: 'Send message',
               })}
-              className="w-9 h-9 rounded-full rtv-cta-primary disabled:opacity-30 flex items-center justify-center transition-all active:scale-90 cursor-pointer"
+              className="w-11 h-11 rounded-full rtv-cta-primary disabled:opacity-30 flex items-center justify-center transition-all active:scale-90 cursor-pointer"
             >
               <Send className="w-4 h-4" />
             </button>
