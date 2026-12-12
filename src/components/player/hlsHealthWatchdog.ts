@@ -275,13 +275,6 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 1500) {
-          return {
-            action: 'healthy',
-            isStalled: true,
-            stallDurationMs,
-          };
-        }
       }
 
       if (video.readyState < 2) {
