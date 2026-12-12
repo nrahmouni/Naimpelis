@@ -104,7 +104,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-45 sm:opacity-20 sm:group-hover:opacity-80 group-focus-within:opacity-80 transition-opacity duration-200" />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200"
               >
                 <span className="w-11 h-11 rounded-full bg-[#9146FF]/95 text-white shadow-[0_8px_24px_rgba(145,70,255,0.6)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
                   <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current ml-0.5">
@@ -128,11 +128,11 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
 
           <div className="px-0.5 pt-2 min-w-0">
-            <h4 className="font-display font-bold text-xs sm:text-[13px] text-white leading-snug break-words group-hover:text-[#A78BFA] transition-colors">
+            <h4 className="font-display font-bold text-sm sm:text-base text-white leading-snug break-words group-hover:text-[#A78BFA] transition-colors">
               {normalized.title}
             </h4>
             {primaryMetaParts.length > 0 && (
-              <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums leading-snug">
+              <p className="text-xs text-zinc-400 mt-0.5 tabular-nums leading-snug">
                 {primaryMetaParts.join(' · ')}
               </p>
             )}
@@ -152,7 +152,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             className={`absolute top-2 right-2 z-20 w-11 h-11 rounded-xl border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-[#9146FF] border-[#9146FF] text-white opacity-100 shadow-lg'
-                : 'bg-black/75 border-white/20 text-white opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:bg-[#9146FF]'
+                : 'bg-black/75 border-white/20 text-white opacity-90 group-hover:opacity-100 focus:opacity-100 hover:bg-[#9146FF]'
             }`}
           >
             <RiffanBookmarkIcon size={15} tone="current" active={isBookmarked} animate="none" />
