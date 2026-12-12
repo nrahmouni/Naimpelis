@@ -137,7 +137,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
       if (snapMeta.matches.length > 0) {
         return { matches: snapMeta.matches, isLiveScoreStale: snapMeta.isLiveScoreStale };
       }
-      if (scope === 'daily') {
+      if (scope === 'daily' && dKey === formatOffsetDateKey(0).dateKey) {
         const tz = getDeviceTimeZone();
         const homeCached = queryClient.getQueryData<SportsMatch[]>([
           'sports',
@@ -285,6 +285,21 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             });
           }
           const incoming = Array.from(dedupMap.values());
+          if (!incoming.length && !calendarScope && dayOffset === 0 && !silent) {
+            const nextDate = formatOffsetDateKey(1, deviceTz);
+            params.set('date', nextDate.dateKey);
+            const nextBoard = await fetch(`/api/sports/football-board?${params}`);
+            if (nextBoard.ok) {
+              const next = await nextBoard.json();
+              if (seq !== boardSeqRef.current) return;
+              if (Array.isArray(next.matches) && next.matches.length) {
+                writeCachedFootballBoardSnapshot(nextDate.dateKey, 'daily', lang, next.matches);
+                setDayOffset(1);
+                return;
+              }
+            }
+          }
+          if (seq !== boardSeqRef.current) return;
           writeCachedFootballBoardSnapshot(activeDateInfo.dateKey, scopeKey, lang, incoming);
           setMatches(incoming);
           setSnapshotLiveScoreStale(false);
@@ -305,7 +320,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         if (seq === boardSeqRef.current) setLoading(false);
       }
     },
-    [activeDateInfo.dateKey, calendarScope, lang, setStatusTab, hydrateBoardMatches]
+    [activeDateInfo.dateKey, calendarScope, dayOffset, lang, setDayOffset, setStatusTab, hydrateBoardMatches]
   );
 
   useEffect(() => {
@@ -663,7 +678,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
       <div className="space-y-3">
         {/* Single unified OLED competition carousel + compact date selector */}
         <div className="rtv-fixture-toolbar">
-          <div className="rtv-fixture-competitions" role="group" aria-label="Competiciones">
+          <div data-testid="football-filter-rail" className="rtv-fixture-competitions" role="group" aria-label="Competiciones">
             {competitionTabs.map((comp) => {
               const isActive =
                 comp.id === ''

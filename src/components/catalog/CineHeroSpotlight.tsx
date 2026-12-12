@@ -41,7 +41,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   onOpenSeriesDetails,
   onPlayMovie,
 }) => {
-  const heroTouchStartXRef = useRef<number | null>(null);
+  const heroTouchStart = useRef<{ x: number; y: number } | null>(null);
   const reduceMotion = useReducedMotion();
   const activeHeroIdx = heroSlides.length > 0 ? heroSlideIndex % heroSlides.length : 0;
   const activeHeroSlide = heroSlides[activeHeroIdx] || null;
@@ -54,14 +54,18 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: reduceMotion ? 0 : 0.26, ease: [0.16, 1, 0.3, 1] }}
       onTouchStart={(e) => {
-        heroTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+        const point = e.touches[0];
+        heroTouchStart.current = e.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
       }}
+      onTouchCancel={() => { heroTouchStart.current = null; }}
       onTouchEnd={(e) => {
-        if (heroTouchStartXRef.current === null) return;
-        const endX = e.changedTouches[0]?.clientX ?? heroTouchStartXRef.current;
-        const dx = endX - heroTouchStartXRef.current;
-        heroTouchStartXRef.current = null;
-        if (Math.abs(dx) > 40 && heroSlides.length > 1) {
+        const start = heroTouchStart.current;
+        const end = e.changedTouches[0];
+        heroTouchStart.current = null;
+        if (!start || !end) return;
+        const dx = end.clientX - start.x;
+        const dy = end.clientY - start.y;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5 && heroSlides.length > 1) {
           onChangeHeroSlideIndex((prev) =>
             dx < 0
               ? (prev + 1) % heroSlides.length
@@ -77,7 +81,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     >
       <img
         src={activeHeroSlide.backdrop || activeHeroSlide.poster}
-        alt={activeHeroSlide.title}
+        alt=""
+        fetchPriority="high"
+        decoding="async"
         referrerPolicy="no-referrer"
         className="absolute inset-0 w-full h-full object-cover object-center motion-safe:sm:group-hover:scale-[1.02] transition-transform duration-700"
       />
@@ -187,6 +193,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                   e
                 )
               }
+              aria-pressed={isBookmarked(activeHeroSlide)}
               aria-label={pickLang(lang, {
                 es: 'Mi Lista',
                 ca: 'La meva llista',
@@ -220,9 +227,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                     key={s.id}
                     type="button"
                     onClick={() => onChangeHeroSlideIndex(idx)}
-                    aria-label={`Slide ${idx + 1}`}
+                    aria-label={s.title}
                     aria-current={active ? 'true' : undefined}
-                    className="min-w-7 min-h-9 flex items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#A78BFA] cursor-pointer"
+                    className="min-w-8 min-h-11 flex items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#A78BFA] cursor-pointer"
                   ><span aria-hidden="true" className={`h-1.5 rounded-full transition-all ${active ? 'w-6 bg-[#9146FF]' : 'w-2 bg-white/50'}`} /></button>
                 );
               })}

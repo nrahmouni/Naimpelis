@@ -87,7 +87,7 @@ function hasFreshWarmSegment(targetUrl: string): boolean {
   return true;
 }
 
-function storeWarmSegmentEntry(targetUrl: string, entry: WarmSegmentEntry): void {
+export function storeWarmSegmentEntry(targetUrl: string, entry: WarmSegmentEntry): void {
   const bytes = entry.buffer.byteLength;
   if (!targetUrl || bytes <= 0 || bytes > MAX_PREFETCH_SEGMENT_BYTES) return;
 

@@ -480,7 +480,9 @@ function enterRoomReceiver(roomId, roomName, token, claimedBy) {
   localTracks = [];
   closeMiniGuideDrawer();
   if (btnDockAudio) btnDockAudio.style.display = 'none';
+  lastRemoteSeq = 0;
   currentRoomId = roomId.toLowerCase();
+  var receiverRoomId = currentRoomId;
   currentRoomName = roomName || tvT('roomPrefix') + currentRoomId.toUpperCase();
   tvAuthToken = token || '';
   seriesModal.style.display = 'none';
@@ -501,6 +503,7 @@ function enterRoomReceiver(roomId, roomName, token, claimedBy) {
   } catch (e) {}
 
   setTimeout(function () {
+    if (!isPaired || receiverRoomId !== currentRoomId) return;
     switchTvScreen('player');
     standbyRoomPill.textContent = tvT('tvConnected') + currentRoomName;
     standbyTitleText.textContent = tvT('tvReadyTitle');
@@ -516,6 +519,7 @@ function enterRoomReceiver(roomId, roomName, token, claimedBy) {
 
 function connectRoomWs() {
   if (!isPaired || !window.WebSocket) return;
+  var receiverRoomId = currentRoomId;
   try {
     var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     var ws = new WebSocket(proto + '//' + window.location.host + '/ws');
@@ -534,6 +538,7 @@ function connectRoomWs() {
       );
     };
     ws.onmessage = function (ev) {
+      if (!isPaired || roomWs !== ws || currentRoomId !== receiverRoomId) return;
       try {
         var msg = JSON.parse(ev.data);
         if (msg.type === 'ROOM_STATE' && msg.payload) {
@@ -545,6 +550,7 @@ function connectRoomWs() {
         } else if (msg.type === 'VIDEO_STATE_UPDATED' && msg.payload && msg.payload.videoState) {
           applyVideoState(msg.payload.videoState, false);
         } else if (msg.type === 'TV_REMOTE_COMMAND' && msg.payload) {
+          if (msg.payload.seq && msg.payload.seq <= lastRemoteSeq) return;
           if (msg.payload.seq) lastRemoteSeq = msg.payload.seq;
           handleRemoteCommand(msg.payload.command);
         } else if (msg.type === 'NEW_REACTION' && msg.payload) {
@@ -553,14 +559,16 @@ function connectRoomWs() {
       } catch (e) {}
     };
     ws.onclose = function () {
-      if (isPaired) setTimeout(connectRoomWs, 3500);
+      setTimeout(function () {
+        if (isPaired && roomWs === ws && receiverRoomId === currentRoomId) connectRoomWs();
+      }, 3500);
     };
   } catch (e) {}
 }
 
 function pollRoomStateHttp() {
   if (!isPaired || !currentRoomId) return;
-  var wsOpen = roomWs && roomWs.readyState === 1;
+  var receiverRoomId = currentRoomId;
   var q =
     '/api/rooms/' +
     encodeURIComponent(currentRoomId) +
@@ -572,8 +580,8 @@ function pollRoomStateHttp() {
     encodeURIComponent(tvAuthToken);
 
   xhrJson('GET', q, null, function (err, data) {
-    if (err || !data) return;
-    if (!wsOpen && data.videoState) applyVideoState(data.videoState, false);
+    if (err || !data || !isPaired || currentRoomId !== receiverRoomId) return;
+    if ((!roomWs || roomWs.readyState !== 1) && data.videoState) applyVideoState(data.videoState, false);
     if (
       data.lastTvRemoteCommand &&
       data.lastTvRemoteCommand.seq &&

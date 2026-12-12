@@ -431,7 +431,7 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
     const { roomId: rawRoomId, command, senderName } = payload || {};
     const room = rooms.get(String(rawRoomId || '').toLowerCase());
     const senderMeta = clients.get(ws);
-    if (!room || !command) return true;
+    if (!room || !command || senderMeta?.roomId !== room.id) return true;
     if (
       !canUserControlRoom({
         hostOnlyControl: room.hostOnlyControl,

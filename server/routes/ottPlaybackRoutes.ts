@@ -94,14 +94,18 @@ export function registerOttPlaybackRoutes(
     }
 
     const { channelId, failedUrl } = parsed.data;
-    if (failedUrl) {
-      channelHealthMonitor.markLiveFailover(failedUrl);
-    }
-
     const channel = SPANISH_TDT_CHANNELS.find((c) => c.id === channelId);
     if (!channel) {
       res.status(404).json({ ok: false, error: 'Channel not found' });
       return;
+    }
+
+    if (failedUrl) {
+      if (!channel.channels.some((track) => track.sourceUrl === failedUrl)) {
+        res.status(400).json({ ok: false, error: 'Track does not belong to channel' });
+        return;
+      }
+      channelHealthMonitor.markLiveFailover(failedUrl);
     }
 
     const excludeSet = failedUrl ? new Set<string>([failedUrl]) : undefined;

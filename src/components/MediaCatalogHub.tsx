@@ -786,6 +786,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             activeMultiUrls={activeMultiUrls}
             loadingItemId={loadingItemId}
             loadingTdt={liveTv.loadingTdt}
+            priorityChannel={liveTv.tdtChannels.find(channel => channel.id === 'mplus-laliga')}
             footballSectionLiveChannels={liveTv.footballSectionLiveChannels}
             footballNetworkCounts={liveTv.footballNetworkCounts}
             isChannelFavorited={liveTv.isChannelFavorited}

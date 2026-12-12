@@ -38,7 +38,7 @@ export async function handleSocketDisconnect(
   const pairedCode = tvSocketToCode.get(ws);
   if (pairedCode) {
     const sess = tvPairingSessions.get(pairedCode);
-    if (sess) sess.ws = null;
+    if (sess?.ws === ws) sess.ws = null;
     tvSocketToCode.delete(ws);
   }
 

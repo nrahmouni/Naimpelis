@@ -73311,8 +73311,7 @@ function selectBestHealthyTrack(channelId, tracks, getTrackHealth = (u) => chann
     if (excludeUrls && excludeUrls.has(src)) return false;
     return true;
   });
-  const pool = candidates.length > 0 ? candidates : [...tracks];
-  const scored = pool.map((track, idx) => {
+  const scored = candidates.map((track, idx) => {
     const info = getTrackHealth(String(track.sourceUrl || ""));
     const status = getEffectiveHealthStatus(track, getTrackHealth);
     const rank = getHealthRank(status);
@@ -73464,12 +73463,12 @@ function extractFirstMediaOrSegmentUrl(manifestText, baseUrl) {
   }
   return null;
 }
-async function fetchWithTimeout(url, timeoutMs, fetchImpl) {
+async function readWarmupResource(url, timeoutMs, byteLimit, fetchImpl) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   timer.unref?.();
   try {
-    return await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       method: "GET",
       signal: ctrl.signal,
       headers: {
@@ -73477,6 +73476,33 @@ async function fetchWithTimeout(url, timeoutMs, fetchImpl) {
         "User-Agent": "RiffanTV-Warmup/5.0"
       }
     });
+    if (!response.ok || !response.body || Number(response.headers.get("content-length")) > byteLimit) {
+      await response.body?.cancel();
+      return null;
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > byteLimit) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return {
+      buffer: Buffer.concat(chunks, size),
+      finalUrl: response.url || url,
+      contentType: response.headers.get("content-type") || "",
+      status: response.status
+    };
   } catch {
     return null;
   } finally {
@@ -73492,11 +73518,11 @@ async function preheatSingleTarget(target, localOrigin, fetchImpl) {
     if (alreadyCached && alreadyCached.text.includes("#EXTM3U")) {
       return { warmed: true, segmentPrefetched: false };
     }
-    const res = await fetchWithTimeout(resolvedUrl, WARM_MANIFEST_TIMEOUT_MS, fetchImpl);
-    if (!res || !res.ok) continue;
-    const text2 = await res.text().catch(() => "");
+    const res = await readWarmupResource(resolvedUrl, WARM_MANIFEST_TIMEOUT_MS, 512 * 1024, fetchImpl);
+    if (!res) continue;
+    const text2 = res.buffer.toString("utf8");
     if (!text2 || !text2.includes("#EXTM3U")) continue;
-    const finalBaseUrl = res.url || resolvedUrl;
+    const finalBaseUrl = res.finalUrl;
     setWarmRawManifest(resolvedUrl, { text: text2, baseUrl: finalBaseUrl, referer: "" });
     setCachedLiveManifest(resolvedUrl, { text: text2, baseUrl: finalBaseUrl });
     const firstChildUrl = extractFirstMediaOrSegmentUrl(text2, finalBaseUrl);
@@ -73504,11 +73530,11 @@ async function preheatSingleTarget(target, localOrigin, fetchImpl) {
       return { warmed: true, segmentPrefetched: false };
     }
     if (/\.m3u8(?:$|\?)/i.test(firstChildUrl)) {
-      const varRes = await fetchWithTimeout(firstChildUrl, WARM_MANIFEST_TIMEOUT_MS, fetchImpl);
-      if (varRes && varRes.ok) {
-        const varText = await varRes.text().catch(() => "");
+      const varRes = await readWarmupResource(firstChildUrl, WARM_MANIFEST_TIMEOUT_MS, 512 * 1024, fetchImpl);
+      if (varRes) {
+        const varText = varRes.buffer.toString("utf8");
         if (varText.includes("#EXTM3U")) {
-          const varBaseUrl = varRes.url || firstChildUrl;
+          const varBaseUrl = varRes.finalUrl;
           setWarmRawManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl, referer: "" });
           setCachedLiveManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl });
           const firstSegUrl = extractFirstMediaOrSegmentUrl(varText, varBaseUrl);
@@ -73526,19 +73552,12 @@ async function preheatSingleTarget(target, localOrigin, fetchImpl) {
   return { warmed: false, segmentPrefetched: false };
 }
 async function warmSingleSegment(segUrl, fetchImpl) {
-  const segRes = await fetchWithTimeout(segUrl, WARM_SEGMENT_TIMEOUT_MS, fetchImpl);
-  if (!segRes || !segRes.ok) return false;
-  try {
-    const ab = await segRes.arrayBuffer();
-    const buf = Buffer.from(ab);
-    if (buf.length === 0 || buf.length > 6 * 1024 * 1024) return false;
-    setCachedLiveTsSegment(segUrl, buf, segRes.headers.get("content-type") || "video/mp2t");
-    void prefetchSegmentToWarmCache(segUrl, "").catch(() => {
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  const resource = await readWarmupResource(segUrl, WARM_SEGMENT_TIMEOUT_MS, 6 * 1024 * 1024, fetchImpl);
+  if (!resource?.buffer.length) return false;
+  const contentType = resource.contentType || "video/mp2t";
+  setCachedLiveTsSegment(segUrl, resource.buffer, contentType);
+  storeWarmSegmentEntry(segUrl, { status: resource.status, buffer: resource.buffer, contentType });
+  return true;
 }
 async function executeStreamWarmup(options = {}) {
   const startedAt = Date.now();
@@ -73672,13 +73691,17 @@ function registerOttPlaybackRoutes(app2, deps) {
       return;
     }
     const { channelId, failedUrl } = parsed.data;
-    if (failedUrl) {
-      channelHealthMonitor.markLiveFailover(failedUrl);
-    }
     const channel = SPANISH_TDT_CHANNELS.find((c) => c.id === channelId);
     if (!channel) {
       res.status(404).json({ ok: false, error: "Channel not found" });
       return;
+    }
+    if (failedUrl) {
+      if (!channel.channels.some((track) => track.sourceUrl === failedUrl)) {
+        res.status(400).json({ ok: false, error: "Track does not belong to channel" });
+        return;
+      }
+      channelHealthMonitor.markLiveFailover(failedUrl);
     }
     const excludeSet = failedUrl ? /* @__PURE__ */ new Set([failedUrl]) : void 0;
     const selection = selectBestHealthyTrack(
@@ -109046,7 +109069,7 @@ async function handleSocketDisconnect(ws, ctx) {
   const pairedCode = tvSocketToCode.get(ws);
   if (pairedCode) {
     const sess = tvPairingSessions.get(pairedCode);
-    if (sess) sess.ws = null;
+    if (sess?.ws === ws) sess.ws = null;
     tvSocketToCode.delete(ws);
   }
   const meta = clients.get(ws);
@@ -110174,7 +110197,7 @@ var handlePresenceAndJoinMessage = async (type, payload, ws, ctx) => {
     const { roomId: rawRoomId, command, senderName } = payload || {};
     const room = rooms.get(String(rawRoomId || "").toLowerCase());
     const senderMeta = clients.get(ws);
-    if (!room || !command) return true;
+    if (!room || !command || senderMeta?.roomId !== room.id) return true;
     if (!canUserControlRoom({
       hostOnlyControl: room.hostOnlyControl,
       creatorId: room.creatorId,

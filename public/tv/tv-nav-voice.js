@@ -117,6 +117,25 @@ function moveFocusDirection(dir) {
     return;
   }
 
+  // Keep the category/content boundary predictable on a horizontal TV menu.
+  if (getFocusableRoot() === hubScreen && hubDynamicContent && activeHubTab !== 'games') {
+    var firstContent = null;
+    var activeTab = null;
+    for (var n = 0; n < list.length; n++) {
+      var element = list[n].el;
+      if (!firstContent && hubDynamicContent.contains(element)) firstContent = list[n];
+      if (element.getAttribute('data-tab') === activeHubTab) activeTab = list[n];
+    }
+    var boundaryTarget = null;
+    if (dir === 'down' && active.hasAttribute('data-tab')) boundaryTarget = firstContent;
+    if (dir === 'up' && firstContent && active === firstContent.el) boundaryTarget = activeTab;
+    if (boundaryTarget) {
+      boundaryTarget.el.focus();
+      ensureFocusVisibleInContainer(boundaryTarget.el, boundaryTarget.rect);
+      return;
+    }
+  }
+
   var cx = activeRect.left + activeRect.width / 2;
   var cy = activeRect.top + activeRect.height / 2;
   var isHorizontal = dir === 'left' || dir === 'right';

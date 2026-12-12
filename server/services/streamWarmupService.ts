@@ -20,7 +20,7 @@ import {
   setCachedLiveTsSegment,
 } from '../routes/proxies/liveSegmentCache.ts';
 import {
-  prefetchSegmentToWarmCache,
+  storeWarmSegmentEntry,
   setWarmRawManifest,
 } from '../routes/proxies/liveManifestWarmCache.ts';
 import { logger } from '../utils/logger.ts';
@@ -148,9 +148,7 @@ export function selectBestHealthyTrack(
     return true;
   });
 
-  const pool = candidates.length > 0 ? candidates : [...tracks];
-
-  const scored = pool.map((track, idx) => {
+  const scored = candidates.map((track, idx) => {
     const info = getTrackHealth(String(track.sourceUrl || ''));
     const status = getEffectiveHealthStatus(track, getTrackHealth);
     const rank = getHealthRank(status);
@@ -356,16 +354,18 @@ function extractFirstMediaOrSegmentUrl(manifestText: string, baseUrl: string): s
   return null;
 }
 
-async function fetchWithTimeout(
+/** Bound the entire read, including chunked live responses without a Content-Length. */
+async function readWarmupResource(
   url: string,
   timeoutMs: number,
+  byteLimit: number,
   fetchImpl: WarmupFetchLike
-): Promise<Response | null> {
+): Promise<{ buffer: Buffer; finalUrl: string; contentType: string; status: number } | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   timer.unref?.();
   try {
-    return await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       method: 'GET',
       signal: ctrl.signal,
       headers: {
@@ -373,6 +373,33 @@ async function fetchWithTimeout(
         'User-Agent': 'RiffanTV-Warmup/5.0',
       },
     });
+    if (!response.ok || !response.body || Number(response.headers.get('content-length')) > byteLimit) {
+      await response.body?.cancel();
+      return null;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > byteLimit) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return {
+      buffer: Buffer.concat(chunks, size),
+      finalUrl: response.url || url,
+      contentType: response.headers.get('content-type') || '',
+      status: response.status,
+    };
   } catch {
     return null;
   } finally {
@@ -396,13 +423,13 @@ async function preheatSingleTarget(
       return { warmed: true, segmentPrefetched: false };
     }
 
-    const res = await fetchWithTimeout(resolvedUrl, WARM_MANIFEST_TIMEOUT_MS, fetchImpl);
-    if (!res || !res.ok) continue;
+    const res = await readWarmupResource(resolvedUrl, WARM_MANIFEST_TIMEOUT_MS, 512 * 1024, fetchImpl);
+    if (!res) continue;
 
-    const text = await res.text().catch(() => '');
+    const text = res.buffer.toString('utf8');
     if (!text || !text.includes('#EXTM3U')) continue;
 
-    const finalBaseUrl = res.url || resolvedUrl;
+    const finalBaseUrl = res.finalUrl;
     setWarmRawManifest(resolvedUrl, { text, baseUrl: finalBaseUrl, referer: '' });
     setCachedLiveManifest(resolvedUrl, { text, baseUrl: finalBaseUrl });
 
@@ -413,11 +440,11 @@ async function preheatSingleTarget(
 
     // If master playlist points to a variant .m3u8, warm the variant manifest + its first segment
     if (/\.m3u8(?:$|\?)/i.test(firstChildUrl)) {
-      const varRes = await fetchWithTimeout(firstChildUrl, WARM_MANIFEST_TIMEOUT_MS, fetchImpl);
-      if (varRes && varRes.ok) {
-        const varText = await varRes.text().catch(() => '');
+      const varRes = await readWarmupResource(firstChildUrl, WARM_MANIFEST_TIMEOUT_MS, 512 * 1024, fetchImpl);
+      if (varRes) {
+        const varText = varRes.buffer.toString('utf8');
         if (varText.includes('#EXTM3U')) {
-          const varBaseUrl = varRes.url || firstChildUrl;
+          const varBaseUrl = varRes.finalUrl;
           setWarmRawManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl, referer: '' });
           setCachedLiveManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl });
           const firstSegUrl = extractFirstMediaOrSegmentUrl(varText, varBaseUrl);
@@ -438,18 +465,12 @@ async function preheatSingleTarget(
 }
 
 async function warmSingleSegment(segUrl: string, fetchImpl: WarmupFetchLike): Promise<boolean> {
-  const segRes = await fetchWithTimeout(segUrl, WARM_SEGMENT_TIMEOUT_MS, fetchImpl);
-  if (!segRes || !segRes.ok) return false;
-  try {
-    const ab = await segRes.arrayBuffer();
-    const buf = Buffer.from(ab);
-    if (buf.length === 0 || buf.length > 6 * 1024 * 1024) return false;
-    setCachedLiveTsSegment(segUrl, buf, segRes.headers.get('content-type') || 'video/mp2t');
-    void prefetchSegmentToWarmCache(segUrl, '').catch(() => {});
-    return true;
-  } catch {
-    return false;
-  }
+  const resource = await readWarmupResource(segUrl, WARM_SEGMENT_TIMEOUT_MS, 6 * 1024 * 1024, fetchImpl);
+  if (!resource?.buffer.length) return false;
+  const contentType = resource.contentType || 'video/mp2t';
+  setCachedLiveTsSegment(segUrl, resource.buffer, contentType);
+  storeWarmSegmentEntry(segUrl, { status: resource.status, buffer: resource.buffer, contentType });
+  return true;
 }
 
 export interface ExecuteStreamWarmupOptions extends WarmupPlanInput {

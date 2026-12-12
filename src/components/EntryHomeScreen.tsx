@@ -236,10 +236,20 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-7 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
-          <div
-            aria-hidden="true"
-            className="w-full min-h-[380px] sm:min-h-[440px] lg:min-h-[520px] rounded-[var(--radius-lg)] bg-[#0D0D12] border border-white/[0.08] animate-pulse"
-          />
+          <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="flex min-h-[300px] sm:min-h-[440px] lg:min-h-[520px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-gradient-to-br from-[#211b30] via-[#0c0b10] to-black p-6 sm:p-10">
+            <p className="text-sm font-semibold text-violet-300">RiffanTV</p>
+            <h1 className="mt-3 max-w-xl font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
+              {pickLang(lang, { es: 'Tu entretenimiento, en un solo lugar', ca: 'El teu entreteniment, en un sol lloc', en: 'Your entertainment, all in one place' })}
+            </h1>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button type="button" onClick={(event) => handleWorldNavigate('tv', event)} className="min-h-12 rounded-xl bg-white px-5 font-semibold text-black transition-colors hover:bg-zinc-200">
+                {pickLang(lang, { es: 'Ver TV en directo', ca: 'Veure TV en directe', en: 'Watch live TV' })}
+              </button>
+              <button type="button" onClick={(event) => handleWorldNavigate('cine', event)} className="min-h-12 rounded-xl border border-white/25 bg-white/10 px-5 font-semibold text-white transition-colors hover:bg-white/20">
+                {pickLang(lang, { es: 'Explorar cine', ca: 'Explorar cinema', en: 'Explore movies' })}
+              </button>
+            </div>
+          </section>
         ) : (
           <HomeHeroSpotlight
             lang={lang}
@@ -323,7 +333,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
 
             <div className="scroll-snap-x flex gap-3 overflow-x-auto pb-1 no-scrollbar">
-              {watchHistory.slice(0, 12).map((item) => {
+              {watchHistory.slice(0, 12).map((item, index) => {
                 const pct =
                   item.durationSec && item.durationSec > 0 && item.resumeTimeSec
                     ? Math.min(100, Math.max(0, Math.round((item.resumeTimeSec / item.durationSec) * 100)))
@@ -361,7 +371,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         src={item.backdrop || item.poster}
                         alt={item.title}
                         aspect="video"
-                        priority
+                        priority={index === 0}
                         fallbackTitle={item.title}
                         imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
                       />

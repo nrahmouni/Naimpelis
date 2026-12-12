@@ -524,7 +524,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
   return (
     <nav
-      aria-label="Navegación móvil RiffanTV"
+      aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
       className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-black border-t border-white/[0.1]"
     >
       <div className="max-w-lg mx-auto h-[54px] grid grid-cols-6 items-center px-1">
@@ -552,7 +552,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               )}
               <span className={`px-3 py-1 rounded-full ${isActive ? 'bg-[#2A1D43]' : ''}`}><Icon aria-hidden="true" className={`w-5 h-5 ${isActive ? 'stroke-[2.3] text-[#D5C5FF]' : 'stroke-[1.8]'}`} /></span>
               <span
-                className={`text-[10px] font-semibold tracking-tight whitespace-nowrap leading-none ${
+                className={`text-[10px] font-semibold tracking-tight leading-tight text-center max-w-full px-0.5 ${
                   isActive ? 'text-white' : ''
                 }`}
               >

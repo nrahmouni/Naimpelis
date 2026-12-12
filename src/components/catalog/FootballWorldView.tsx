@@ -11,7 +11,6 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
 import {
-  PRIORITY_ONE_CHANNEL_ID,
   prewarmZappingNeighbors,
 } from '../../utils/streamPrewarm';
 import { recordRecentChannelSync } from '../../utils/recentChannelsClient';
@@ -50,6 +49,7 @@ interface FootballWorldViewProps {
   activeMultiUrls?: string[];
   loadingItemId: string | null;
   loadingTdt: boolean;
+  priorityChannel?: SpanishTdtChannel;
   footballSectionLiveChannels: SpanishTdtChannel[];
   footballNetworkCounts: Record<string, number>;
   isChannelFavorited: (favId: string) => boolean;
@@ -83,6 +83,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   activeMultiUrls = [],
   loadingItemId,
   loadingTdt,
+  priorityChannel,
   footballSectionLiveChannels,
   footballNetworkCounts,
   isChannelFavorited,
@@ -94,10 +95,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
 
-  const laLigaDial54Channel = React.useMemo(
-    () => footballSectionLiveChannels.find(ch => (ch.id === PRIORITY_ONE_CHANNEL_ID || ch.dial === 54) && ch.channels.length > 0),
-    [footballSectionLiveChannels]
-  );
+  const laLigaDial54Channel = priorityChannel?.channels.length ? priorityChannel : undefined;
 
   const handleLaunchChannel = React.useCallback(
     (ch: SpanishTdtChannel) => {
@@ -288,9 +286,12 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
       </div>
 
       {/* Direct launch uses the existing catalog only. */}
-      {laLigaDial54Channel && <button
-        type="button"
-        onClick={() => handleLaunchChannel(laLigaDial54Channel)}
+      <a href="/movistar-laliga"
+        onClick={(event) => {
+          if (!laLigaDial54Channel || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          handleLaunchChannel(laLigaDial54Channel);
+        }}
         className="rtv-broadcast-feature w-full min-h-[84px] px-4 sm:px-6 py-4 rounded-2xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.12] hover:border-[#38BDF8]/60 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer active:scale-[0.99]"
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -300,10 +301,10 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="font-display font-bold text-sm sm:text-[15px] text-white truncate">
-                {laLigaDial54Channel.name}
+                {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
               </p>
               <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[10px] font-mono font-semibold text-[#38BDF8] shrink-0">
-                DIAL {laLigaDial54Channel.dial}
+                DIAL 54
               </span>
             </div>
             <p className="text-xs text-zinc-400 truncate mt-0.5">
@@ -322,7 +323,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           </span>
           <Tv className="w-3.5 h-3.5 sm:hidden" />
         </span>
-      </button>}
+      </a>
 
       {effectiveFutbolTab === 'matches' ? (
         <FootballMatchboard
