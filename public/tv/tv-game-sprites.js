@@ -267,20 +267,23 @@ var qr2 = typeof window.buildQrSvgMarkup === 'function' ? window.buildQrSvgMarku
 var esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : function (s) { return String(s || ''); };
 overlay = document.createElement('div');
 overlay.className = 'tv-dual-qr-overlay';
+overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-label', 'Conectar mandos móviles');
 overlay.innerHTML =
 '<div class="tv-dual-qr-card">' +
-'<div class="tv-dual-qr-head">' + esc(cfg.title || 'ESPERANDO MANDOS MÓVILES') + '</div>' +
-'<div class="tv-dual-qr-sub" id="tv-dqr-status">Escanea J1 o J2 en vertical (entra directo sin código) · El juego espera a tu móvil</div>' +
+'<div class="tv-console-kicker">RIFFAN GAMES / MULTIJUGADOR</div>' +
+'<div class="tv-dual-qr-head">Conecta tu móvil</div>' +
+'<div class="tv-dual-qr-game">' + esc(cfg.title || 'Mandos móviles') + '</div>' +
+'<div class="tv-dual-qr-sub" id="tv-dqr-status">Escanea un código con la cámara del móvil o juega con el mando de la TV.</div>' +
 '<div class="tv-dual-qr-grid">' +
 '<div class="tv-dual-qr-slot j1" id="tv-dqr-slot1">' +
 '<div class="tv-dual-qr-pill" id="tv-dqr-b1">JUGADOR 1 · AZUL</div>' +
 '<div class="tv-dual-qr-box">' + qr1 + '</div>' +
-'<div style="font-size:11px;color:#cbd5e1;font-weight:700;">Mando Vertical + Botones Laterales</div>' +
+'<div class="tv-dual-qr-caption">Mando principal</div>' +
 '</div>' +
 '<div class="tv-dual-qr-slot j2" id="tv-dqr-slot2">' +
 '<div class="tv-dual-qr-pill" id="tv-dqr-b2">JUGADOR 2 · ROJO (OPCIONAL)</div>' +
 '<div class="tv-dual-qr-box">' + qr2 + '</div>' +
-'<div style="font-size:11px;color:#cbd5e1;font-weight:700;">Escanea para Duelo 2 Jugadores</div>' +
+'<div class="tv-dual-qr-caption">Segundo mando opcional</div>' +
 '</div></div>' +
 '<div class="tv-dual-qr-actions">' +
 '<button type="button" class="tv-btn-primary" id="tv-dqr-start" tabindex="0">Empezar ya (OK)</button>' +
@@ -312,6 +315,7 @@ if (slot1El) slot1El.className = 'tv-dual-qr-slot j1' + (p1Ready ? ' connected' 
 if (slot2El) slot2El.className = 'tv-dual-qr-slot j2' + (p2Ready ? ' connected' : '');
 if (badge1El) badge1El.textContent = p1Ready ? '✓ J1 CONECTADO' : 'JUGADOR 1 · AZUL';
 if (badge2El) badge2El.textContent = p2Ready ? '✓ J2 CONECTADO' : 'JUGADOR 2 · ROJO (OPCIONAL)';
+if (!p1Ready && !p2Ready && !ready) { clearWaitTimer(); if (statusEl) statusEl.textContent = 'Escanea un código o usa el mando de la TV.'; }
 if (p1Ready && p2Ready) {
 if (statusEl) statusEl.textContent = '¡2 Móviles conectados! Empezando partida...';
 markReady('auto');
@@ -337,6 +341,7 @@ if (btnSolo && btnSolo.focus) setTimeout(function () { btnSolo.focus(); }, 40);
 },
 destroy: function () {
 clearWaitTimer();
+ready = true;
 if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
 }
 };

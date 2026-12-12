@@ -101,7 +101,7 @@ export function createRacing3dEngine(
   const isSoftwareGl = sharedDetectSoftwareGl();
   const maybeRenderer = createResilientWebGlRenderer(tvConstrained, isSoftwareGl);
   if (!maybeRenderer) {
-    return createRacing2dFallbackEngine(container, callbacks);
+    return createRacing2dFallbackEngine(container, callbacks, options);
   }
   const renderer = maybeRenderer;
   const dpr = isSoftwareGl || tvConstrained ? 1 : Math.min(window.devicePixelRatio || 1, 2);

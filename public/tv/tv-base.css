@@ -1409,3 +1409,17 @@ html.is-smart-tv .aircast-dock {
   .tv-btn, .tv-btn-primary { transition: none; -webkit-transition: none; }
   .tv-btn:focus, .tv-btn:hover { transform: none; -webkit-transform: none; }
 }
+
+/* Premium television shell: preserve navigation geometry and existing IDs. */
+.tv-side-rail,.tv-side-rail.expanded,.tv-side-rail:hover { background:#08080b; border-bottom:1px solid #24242b; }
+.rail-item { font-size:17px; border-radius:14px; }
+.rail-item.active { background:#211735; border-color:#58427d; }
+.rail-item:focus { background:#fff; color:#000; }
+.tv-main-stage { padding:20px 36px 0; }
+.stage-topbar { padding-bottom:16px; margin-bottom:18px; }
+.stage-title { font-size:34px; letter-spacing:-.7px; }
+.tv-hero { min-height:420px; border-radius:24px; border-color:#262630; padding:36px 46px; }
+.tv-hero-title { font-size:52px; }
+.tv-hero-desc { font-size:20px; }
+.tv-hero-meta { color:#c4b5fd; }
+@media (max-height:720px) { .tv-hero { min-height:320px; padding:24px 32px; } .tv-hero-title { font-size:40px; } .tv-main-stage { padding:12px 24px 0; } }

@@ -19,6 +19,8 @@ import { mountLabyrinth3D } from '../three/Labyrinth3DViewport';
 import { mountHexGl3D } from '../three/HexGL3DViewport';
 
 let activeEngine: RacingEngineHandle | null = null;
+let renderMode: 'webgl' | 'canvas' | 'unknown' = 'unknown';
+export function getRenderMode() { return renderMode; }
 
 export function mount(
   container: HTMLElement,
@@ -33,8 +35,11 @@ export function mount(
   try {
     activeEngine = createRacing3dEngine(container, callbacks || {}, options);
   } catch {
+    container.textContent = '';
     activeEngine = createRacing2dFallbackEngine(container, callbacks || {}, options);
   }
+  const canvas = container.querySelector('canvas');
+  try { renderMode = canvas?.getContext('2d') ? 'canvas' : canvas ? 'webgl' : 'unknown'; } catch { renderMode = 'unknown'; }
 }
 
 export function setGyroInput(
@@ -105,11 +110,13 @@ export function unmount(): void {
     activeEngine.destroy();
     activeEngine = null;
   }
+  renderMode = 'unknown';
 }
 
 if (typeof window !== 'undefined') {
   (window as unknown as Record<string, unknown>).RiffanRacing3D = {
     mount,
+    getRenderMode,
     setGyroInput,
     setPlayer2Connected,
     setRemoteKey,

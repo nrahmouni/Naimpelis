@@ -9,7 +9,7 @@ var TV_GAME_LOADING_SCRIPTS = {};
 var TV_GAME_OPEN_TOKEN = 0;
 var TV_GAME_SCRIPT_DEPS = {
 motiontv: ['/tv/tv-game-sprites.js', '/tv/tv-games-motion.js'],
-racing3d: ['/tv/tv-game-sprites.js', '/vendor/riffan-racing-3d.iife.js', '/tv/tv-games-racing.js'],
+racing3d: ['/tv/tv-game-sprites.js', '/tv/tv-games-racing.js'],
 pingpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-pingpong.js'],
 soccerpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-soccerpong.js'],
 gyrohockey: ['/tv/tv-game-sprites.js', '/tv/tv-games-gyro.js'],
@@ -37,10 +37,10 @@ TV_GAME_LOADING_SCRIPTS[src].push(done);
 return;
 }
 TV_GAME_LOADING_SCRIPTS[src] = [done];
-var ver = window.__RIFFAN_TV_BUILD__ ? ('?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__))) : '';
+var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261212-tv-console'));
 var s = document.createElement('script');
 s.async = true;
-s.src = src + ver;
+s.src = (window.location.protocol === 'file:' && src.charAt(0) === '/' ? '.' + src : src) + ver;
 function finish(err) {
 var cbs = TV_GAME_LOADING_SCRIPTS[src] || [];
 delete TV_GAME_LOADING_SCRIPTS[src];
@@ -144,6 +144,13 @@ return true;
 }
 var topbar = scr ? scr.querySelector('.tv-game-topbar') : null;
 if (topbar && activeEl && topbar.contains(activeEl)) {
+if (code === 37 || code === 21 || code === 39 || code === 22) {
+var tools = topbar.querySelectorAll('button');
+for (var ti = 0; ti < tools.length; ti++) {
+if (tools[ti] === activeEl) { var next = tools[(ti + (code === 37 || code === 21 ? -1 : 1) + tools.length) % tools.length]; if (next && next.focus) next.focus(); break; }
+}
+if (e.preventDefault) e.preventDefault(); return true;
+}
 if (code === 13 || code === 23 || code === 66) {
 if (e.preventDefault) e.preventDefault();
 if (activeEl.click) activeEl.click();
@@ -216,9 +223,9 @@ TV_GAME_ACTIVE = '';
 var scr = document.getElementById('tv-games-screen');
 if (scr) { scr.style.display = 'none'; scr.innerHTML = ''; }
 setTimeout(function () {
-if (lastHubFocusedEl && lastHubFocusedEl.focus) {
+if (!TV_GAME_ACTIVE && lastHubFocusedEl && lastHubFocusedEl.focus && document.documentElement.contains(lastHubFocusedEl)) {
 lastHubFocusedEl.focus();
-} else {
+} else if (!TV_GAME_ACTIVE) {
 var firstCard = document.querySelector('#hub-dynamic-content .tv-game-card, #hub-nav-tabs .hub-tab-btn.active');
 if (firstCard && firstCard.focus) firstCard.focus();
 }
@@ -393,25 +400,24 @@ return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
 '<circle cx="120" cy="31" r="8" fill="#FDBA74"/>' +
 '<circle cx="88" cy="80" r="9" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/></svg>';
 }
+function tvGameHistory() {
+try { var list = JSON.parse(localStorage.getItem('riffan_tv_recent_games_v1') || '[]'); return Array.isArray(list) ? list.filter(function (id) { return typeof id === 'string' && Object.prototype.hasOwnProperty.call(TV_GAME_SCRIPT_DEPS, id); }).slice(0, 8) : []; } catch (e) { return []; }
+}
+function rememberTvGame(id) {
+var list = tvGameHistory().filter(function (entry) { return entry !== id; });
+list.unshift(id);
+try { localStorage.setItem('riffan_tv_recent_games_v1', JSON.stringify(list.slice(0, 8))); } catch (e) {}
+}
+function tvGameCategory(id) {
+if (id === 'racing3d' || id === 'hexgl') return 'racing';
+if (['pingpong','soccerpong','penalty','gyrohockey','gyrobowling','gyrotennis','headsoccer'].indexOf(id) !== -1) return 'sports';
+if (['motiontv','gyrospace','gyrolab'].indexOf(id) !== -1) return 'motion';
+if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzle';
+return 'arcade';
+}
 function renderTvGamesCatalogInto(container) {
 if (!container) return;
 container.innerHTML = '';
-var hero = document.createElement('div');
-hero.className = 'tv-games-hero';
-hero.innerHTML =
-'<div>' +
-'<div class="tv-game-badge" style="margin-bottom:8px;background:#083344;border-color:#22d3ee;color:#67e8f9;">NUEVO · CÁMARA HD MÓVIL + AR EN DIRECTO</div>' +
-'<div class="tv-games-hero-title">Juegos Interactivos HD en Pantalla Grande</div>' +
-'<div class="tv-games-hero-sub">Escanea el QR con tu móvil para jugar con tu CÁMARA HD (manos y cara en vivo), o como mando/volante en pantalla grande.</div>' +
-'</div>' +
-'<div style="margin-left:18px;flex-shrink:0;">' +
-'<button type="button" id="btn-hero-motiontv" class="tv-btn-primary" tabindex="0" style="background:#22d3ee;color:#04111a;font-weight:900;border-color:#67e8f9;">📷 Abrir Motion Arena AR</button>' +
-'</div>';
-container.appendChild(hero);
-var heroMotionBtn = document.getElementById('btn-hero-motiontv');
-if (heroMotionBtn) {
-heroMotionBtn.onclick = function () { lastHubFocusedEl = heroMotionBtn; openTvGame('motiontv'); };
-}
 var games = [
 {
 id: 'motiontv', cls: 'motion',
@@ -501,6 +507,29 @@ cta: 'Saltar al Campo'
 { id: 'invaders', cls: 'invaders', badge: 'Retro 1978 · Móvil Gyro', title: 'Space Invaders Retro', desc: 'Escudos destructibles, formación alienígena y OVNIs con mando TV o giroscopio móvil.', cta: 'Defender Tierra' },
 { id: 'tvtrivia', cls: 'tvtrivia', badge: 'Concurso Sofá · 1-4 Jug.', title: 'Riffan TV Quiz Show', desc: 'Preguntas en español de Cine, Fútbol, Música y Ciencia con comodín 50/50.', cta: 'Abrir Concurso' }
 ];
+var hero = document.createElement('section');
+hero.className = 'tv-games-hero';
+hero.innerHTML =
+'<div class="tv-console-copy"><div class="tv-console-kicker">RIFFAN GAMES / DESTACADO</div>' +
+'<div class="tv-games-hero-title">Nitro GP</div>' +
+'<div class="tv-games-hero-sub">Tu salón, tu circuito. Compite con el mando de la TV o conecta tu móvil como volante.</div>' +
+'<div class="tv-console-actions"><button type="button" class="tv-btn-primary" data-launch="racing3d">Jugar ahora</button>' +
+'<button type="button" class="tv-btn" data-launch="motiontv">Motion Arena</button></div>' +
+'<div class="tv-console-note">' + games.length + ' juegos · Arcade, deportes y experiencias interactivas</div></div>' +
+'<div class="tv-console-art">' + getTvCardSvg('racing3d').replace(/gR/g, 'gR-hero') + '</div>';
+container.appendChild(hero);
+var launchButtons = hero.querySelectorAll('[data-launch]');
+for (var hb = 0; hb < launchButtons.length; hb++) {
+launchButtons[hb].onclick = function () { lastHubFocusedEl = this; openTvGame(this.getAttribute('data-launch')); };
+}
+var filterBar = document.createElement('div');
+filterBar.className = 'tv-console-filters';
+filterBar.setAttribute('aria-label', 'Filtrar juegos');
+var categories = [{id:'all',label:'Todos'},{id:'recent',label:'Recientes'},{id:'racing',label:'Carreras'},{id:'sports',label:'Deportes'},{id:'motion',label:'Movimiento'},{id:'arcade',label:'Arcade'},{id:'puzzle',label:'Puzles y quiz'}];
+var heading = document.createElement('h2');
+heading.className = 'tv-console-heading'; heading.textContent = 'Biblioteca de juegos';
+container.appendChild(heading); container.appendChild(filterBar);
+var empty = document.createElement('div'); empty.className = 'tv-console-empty'; empty.style.display = 'none'; empty.textContent = 'Todavía no has abierto ningún juego en esta TV.'; container.appendChild(empty);
 var grid = document.createElement('div');
 grid.className = 'tv-games-grid';
 var frag = document.createDocumentFragment();
@@ -508,9 +537,10 @@ for (var i = 0; i < games.length; i++) {
 (function (g) {
 var btn = document.createElement('button');
 btn.type = 'button';
-btn.className = 'tv-game-card' + (i < 4 ? ' tv-card-foil' : '');
+btn.className = 'tv-game-card';
 btn.tabIndex = 0;
 btn.setAttribute('data-tv-game', g.id);
+btn.setAttribute('data-category', tvGameCategory(g.id));
 btn.innerHTML =
 '<div class="tv-game-card-stage ' + g.cls + '">' +
 '<div class="tv-game-badge-row"><span class="tv-game-badge">' + escapeHtml(g.badge) + '</span></div>' +
@@ -527,6 +557,34 @@ frag.appendChild(btn);
 }
 grid.appendChild(frag);
 container.appendChild(grid);
+var cards = Array.prototype.slice.call(grid.querySelectorAll('.tv-game-card'));
+function applyFilter(id) {
+var recent = tvGameHistory(), shown = 0;
+for (var k = 0; k < cards.length; k++) {
+var card = cards[k], gameId = card.getAttribute('data-tv-game');
+var show = id === 'all' || (id === 'recent' ? recent.indexOf(gameId) !== -1 : card.getAttribute('data-category') === id);
+card.style.display = show ? '' : 'none'; if (show) shown++;
+}
+if (id === 'recent') {
+for (var r = 0; r < recent.length; r++) for (var c = 0; c < cards.length; c++) if (cards[c].getAttribute('data-tv-game') === recent[r]) grid.appendChild(cards[c]);
+} else { for (var j = 0; j < cards.length; j++) grid.appendChild(cards[j]); }
+empty.style.display = shown ? 'none' : 'block';
+heading.textContent = id === 'recent' ? 'Abiertos recientemente' : 'Biblioteca de juegos';
+var filters = filterBar.querySelectorAll('button');
+for (var f = 0; f < filters.length; f++) {
+var active = filters[f].getAttribute('data-filter') === id;
+filters[f].setAttribute('aria-pressed', active ? 'true' : 'false');
+filters[f].className = 'tv-console-filter' + (active ? ' active' : '');
+}
+if (window.invalidateTvFocusCache) window.invalidateTvFocusCache();
+}
+for (var fi = 0; fi < categories.length; fi++) {
+var filter = document.createElement('button'); filter.type = 'button'; filter.textContent = categories[fi].label;
+filter.setAttribute('data-filter', categories[fi].id);
+filter.onclick = function () { applyFilter(this.getAttribute('data-filter')); };
+filterBar.appendChild(filter);
+}
+applyFilter('all');
 // Warm shared sprite/gyro bridge asynchronously when user enters Games tab
 loadTvGameScriptOnce('/tv/tv-game-sprites.js', function () {});
 }
@@ -582,6 +640,7 @@ if (typeof unlockAudio === 'function') unlockAudio();
 var scr = document.getElementById('tv-games-screen');
 if (!scr) return;
 TV_GAME_ACTIVE = gameId;
+scr.setAttribute('data-game', gameId);
 var token = TV_GAME_OPEN_TOKEN;
 scr.style.display = '-webkit-flex';
 scr.style.display = 'flex';
@@ -592,6 +651,7 @@ if (!TV_GAME_LOADED_SCRIPTS[deps[d]]) { allLoaded = false; break; }
 }
 if (allLoaded) {
 launchLoadedTvGame(gameId, scr);
+rememberTvGame(gameId);
 return;
 }
 scr.innerHTML =
@@ -610,6 +670,7 @@ scr.innerHTML =
 return;
 }
 launchLoadedTvGame(gameId, scr);
+rememberTvGame(gameId);
 });
 }
 window.openTvGame = openTvGame;
