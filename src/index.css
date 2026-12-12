@@ -1137,3 +1137,9 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
  .rtv-game-toolbar button { min-height:36px; }
 }
 @media(prefers-reduced-motion:reduce) { .rtv-game-toolbar *, .rtv-game-switcher * { transition:none; } }
+
+/* Originals dedicated stage; no scrolling catalogue behind play. */
+.rtv-original-overlay { position:fixed; inset:0; z-index:186; overflow-y:auto; overscroll-behavior:contain; background:#080b12; color:#fff; padding:12px; padding-top:max(12px,env(safe-area-inset-top)); padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+.rtv-original-state { min-height:70vh; display:flex; flex-direction:column; gap:16px; align-items:center; justify-content:center; text-align:center; }
+.rtv-original-overlay .ro-shell { max-width:1100px; }
+@media(max-height:500px) and (orientation:landscape) { .rtv-original-overlay { padding:4px; } }
