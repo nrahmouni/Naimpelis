@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import { ALL_SEED_PROVIDERS, DEFAULT_PROVIDERS } from '../server/config/defaultProviders.ts';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../src/config/publicProviderSummaries.ts';

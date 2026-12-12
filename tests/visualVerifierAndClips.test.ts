@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import { analyzeVisualFramePair } from '../server/services/visualStreamVerifier';
 import { rankVerifiedSignals } from '../server/services/signalQualityEngine';
