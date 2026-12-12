@@ -163,7 +163,7 @@ export function buildHostedTizenLauncherHtml(
     '          else if (btnTv) btnTv.focus();',
     '        }',
     '      });',
-    '      setTimeout(function(){ window.location.replace(tvUrl); }, 450);',
+    '      /* Wait for explicit selection so remote users can choose either destination. */',
     '    })();',
     '  </script>',
     '</body>',

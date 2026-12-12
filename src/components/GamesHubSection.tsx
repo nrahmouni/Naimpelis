@@ -367,7 +367,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
     return (
       <div
         data-game-fullscreen="true"
-        className="fixed inset-0 z-[185] h-[100dvh] w-full max-w-[100vw] bg-[#070B14] nc-tabletop-slate overflow-hidden flex flex-col pt-safe pb-safe"
+        data-tv-modal="true" className="rtv-game-stage fixed inset-0 z-[185] h-[100dvh] w-full max-w-[100vw] bg-[#070B14] nc-tabletop-slate overflow-hidden flex flex-col pt-safe pb-safe"
       >
         <div className={`flex-1 min-h-0 flex flex-col overflow-hidden p-1.5 sm:p-3 w-full mx-auto gap-1.5 ${isRacing3d ? 'max-w-[1600px]' : 'max-w-5xl'}`}>
           <div
@@ -380,7 +380,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
               type="button"
               onClick={handleBackToGames}
               aria-label={pickLang(lang, { es: 'Volver a Juegos', ca: 'Tornar a Jocs', en: 'Back to Games' })}
-              className="h-8 px-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.12] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0 shadow-sm"
+              className="min-h-11 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.12] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0 shadow-sm"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">
@@ -434,8 +434,10 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
               <div className="flex items-center p-0.5 rounded-full bg-zinc-950/80 border border-white/[0.1] shadow-inner">
                 <button
                   type="button"
+                  aria-pressed={hubMode === 'online'}
+                  aria-label={pickLang(lang, { es: 'Jugar online', ca: 'Jugar en línia', en: 'Play online' })}
                   onClick={() => switchModeForActiveGame('online')}
-                  className={`h-6.5 px-2.5 rounded-full text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
+                  className={`min-h-11 px-3 rounded-full text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
                     hubMode === 'online'
                       ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'
@@ -448,8 +450,10 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={hubMode === 'offline'}
+                  aria-label={pickLang(lang, { es: 'Jugar sin conexión o con IA', ca: 'Jugar sense connexió o amb IA', en: 'Play offline or against AI' })}
                   onClick={() => switchModeForActiveGame('offline')}
-                  className={`h-6.5 px-2.5 rounded-full text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
+                  className={`min-h-11 px-3 rounded-full text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
                     hubMode === 'offline'
                       ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'
@@ -471,7 +475,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
                 type="button"
                 onClick={() => void handleInviteGame(selectedGame)}
                 aria-label={pickLang(lang, { es: 'Compartir juego', ca: 'Compartir joc', en: 'Share game' })}
-                className={`h-7 px-3 rounded-full border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0 ${
+                className={`min-h-11 px-3 rounded-full border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0 ${
                   inviteCopied
                     ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-100'
                     : 'bg-white/[0.08] hover:bg-white/[0.16] border-white/[0.12] text-white'
@@ -516,7 +520,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
                   triggerHaptic('medium');
                   void voiceChat.joinVoice();
                 }}
-                className="px-2.5 py-1 rounded-lg bg-amber-400/25 hover:bg-amber-400/35 border border-amber-300/45 text-[10px] font-bold text-amber-50 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-11 px-3 py-1 rounded-lg bg-amber-400/25 hover:bg-amber-400/35 border border-amber-300/45 text-[10px] font-bold text-amber-50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}
               </button>
@@ -566,7 +570,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
           <div className={`flex-1 min-h-0 flex flex-col ${isRacing3d ? 'overflow-hidden' : 'overflow-y-auto touch-pan-y custom-scrollbar'}`}>
             <React.Suspense
               fallback={
-                <div className="w-full h-[420px] rounded-xl bg-[#070B14] border border-white/10 flex items-center justify-center gap-2 text-xs font-bold text-zinc-300">
+                <div className="w-full min-h-[140px] flex-1 rounded-xl bg-[#070B14] border border-white/10 flex items-center justify-center gap-2 text-xs font-bold text-zinc-300">
                   <Loader2 className="w-4 h-4 animate-spin text-[var(--brand-primary)]" />
                   <span>Cargando arena de juego...</span>
                 </div>

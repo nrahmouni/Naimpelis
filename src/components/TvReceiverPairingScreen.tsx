@@ -407,12 +407,12 @@ export const TvReceiverPairingScreen: React.FC<TvReceiverPairingScreenProps> = (
     <div
       className={`min-h-[100dvh] w-full bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex flex-col justify-between ${
         isTizen ? 'p-4 sm:p-7 tv-10foot-stage' : 'p-5 sm:p-10 lg:p-12'
-      } relative overflow-x-clip select-none`}
+      } rtv-tv-pairing relative overflow-x-clip select-none`}
     >
       {/* Ambient Aurora & Broadcast Lighting (skip expensive blur on Tizen TV GPU) */}
       <div className="pointer-events-none fixed inset-0 nc-aurora-ambient" />
       {!isTizen && (
-        <div className="pointer-events-none fixed -top-48 left-1/2 -translate-x-1/2 w-[780px] h-[360px] rounded-full bg-[var(--brand-primary)]/16 blur-[150px]" />
+        <div className="rtv-ambient-heavy pointer-events-none fixed -top-48 left-1/2 -translate-x-1/2 w-[780px] h-[360px] rounded-full bg-[var(--brand-primary)]/16 blur-[150px]" />
       )}
 
       {/* Top TV Header */}

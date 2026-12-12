@@ -229,13 +229,13 @@ export function App() {
 
   const handleLogoClick = useCallback(() => {
     if (activeWorld === 'entry') {
-      catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      catalogScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+      mainScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
     } else {
       setShowWatchlistOnly(false);
       enterWorld('entry');
     }
-  }, [activeWorld, catalogScrollRef, mainScrollRef, setShowWatchlistOnly, enterWorld]);
+  }, [activeWorld, catalogScrollRef, mainScrollRef, setShowWatchlistOnly, enterWorld, reducedMotion]);
 
   const handleSelectDrawerWorld = useCallback(
     (w: Parameters<typeof enterWorld>[0]) => {
@@ -367,7 +367,7 @@ export function App() {
             ? { height: `${visualViewportHeight}px` }
             : undefined
         }
-        className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[#000000] text-[#EFEFF1] ${
+        className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)] text-[var(--text-primary)] ${
           isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
         }`}
       >
@@ -376,8 +376,8 @@ export function App() {
             isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden pt-safe'
           } ${
             isFramedMobileOnPc && !isPlayerFullscreenStage
-              ? 'max-w-[27rem] mx-auto bg-[#000000] border-x border-white/[0.08] shadow-[0_0_120px_rgba(0,0,0,0.96)]'
-              : 'bg-[#000000]'
+              ? 'max-w-[27rem] mx-auto bg-[var(--bg-obsidian)] border-x border-white/[0.08] shadow-[0_0_120px_rgba(0,0,0,0.96)]'
+              : 'bg-[var(--bg-obsidian)]'
           }`}
         >
           <SkipToContentLink lang={lang} />
@@ -505,8 +505,8 @@ export function App() {
                 tdtChannels={quickPool.tdt}
                 onExpandCompressed={() => {
                   miniDrag.setIsAutoMiniByScroll(false);
-                  mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                  catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  mainScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+                  catalogScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
                 }}
                 onToggleMinimize={() => {
                   if (isDockedMini) {
@@ -514,8 +514,8 @@ export function App() {
                     miniDrag.setIsAutoMiniByScroll(false);
                     if (isOnMobileSocialTab) setPinFullPlayerOnChat(true);
                     else {
-                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                      catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      mainScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+                      catalogScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
                     }
                   } else {
                     setCinemaModePersist(false);
@@ -609,7 +609,7 @@ export function App() {
                         !isPlayerFullscreenStage &&
                         !roomState.isInActiveGame &&
                         !(isPlayerActive && !isDockedMini)
-                      ? 'pb-[64px] md:pb-6'
+                      ? 'rtv-nav-content-padding md:pb-6'
                       : ''
                   }
                 >

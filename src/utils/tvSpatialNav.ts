@@ -260,7 +260,9 @@ const FOCUSABLE_SELECTOR = [
 ].join(', ');
 
 function isElementVisible(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
+  if (!el.isConnected || el.matches(':disabled, [aria-disabled="true"]') || el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  const visibility = window.getComputedStyle(el);
+  if (visibility.display === 'none' || visibility.visibility !== 'visible') return false;
   if (el.offsetWidth < 14 || el.offsetHeight < 14) {
     const posStyle = el.style.position || '';
     if (posStyle !== 'fixed') return false;
@@ -274,7 +276,7 @@ function isElementVisible(el: HTMLElement): boolean {
 function getActiveScopeContainer(): ParentNode {
   const modalCandidates = Array.from(
     document.querySelectorAll<HTMLElement>(
-      '[role="dialog"], [aria-modal="true"], [data-tv-modal="true"], .fixed.inset-0'
+      '[role="dialog"], [aria-modal="true"], [data-tv-modal="true"]'
     )
   ).filter((el) => {
     if (!el.isConnected) return false;
@@ -287,11 +289,23 @@ function getActiveScopeContainer(): ParentNode {
       return false;
     }
     const focusables = el.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-    return focusables.length > 0;
+    return Array.from(focusables).some(isElementVisible);
   });
 
   if (modalCandidates.length > 0) {
-    return modalCandidates[modalCandidates.length - 1];
+    const stackingLevel = (element: HTMLElement): number => {
+      let node: HTMLElement | null = element;
+      let level = 0;
+      while (node && node !== document.body) {
+        const z = Number.parseInt(window.getComputedStyle(node).zIndex, 10);
+        if (Number.isFinite(z)) level = Math.max(level, z);
+        node = node.parentElement;
+      }
+      return level;
+    };
+    return modalCandidates.reduce((top, candidate) =>
+      stackingLevel(candidate) >= stackingLevel(top) ? candidate : top
+    );
   }
   return document;
 }
@@ -469,7 +483,7 @@ export function useTvSpatialRemote(callbacks: TvSpatialRemoteCallbacks) {
     }
 
     const onPointerMove = () => {
-      if (!isGoogleTvEnvironment()) {
+      if (!isTv && !isTizen && !isWebOs) {
         document.documentElement.classList.remove('tv-dpad-active');
       }
     };
@@ -599,7 +613,7 @@ export function useTvSpatialRemote(callbacks: TvSpatialRemoteCallbacks) {
         const scope = getActiveScopeContainer();
         if (scope !== document && scope instanceof HTMLElement) {
           const closeBtn = scope.querySelector<HTMLElement>(
-            'button[aria-label*="Cerrar" i], button[aria-label*="Close" i], button[data-tv-close="true"]'
+            'button[data-tv-close="true"], button[aria-label*="Cerrar" i], button[aria-label*="Tancar" i], button[aria-label*="Close" i]'
           );
           if (closeBtn) {
             closeBtn.click();

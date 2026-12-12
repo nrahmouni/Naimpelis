@@ -497,7 +497,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                       triggerHaptic('light');
                       setQuickAddMatchOpen(true);
                     }}
-                    className="h-8 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-[11px] font-bold text-zinc-100 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0"
+                    className="min-h-11 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-bold text-zinc-100 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#A78BFA]" />
                     <span>
@@ -521,7 +521,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                       triggerHaptic('light');
                       onSetMultiAudioSlot?.(0);
                     }}
-                    className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all max-w-[180px] ${
+                    className={`min-h-11 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all max-w-[180px] ${
                       activeAudioSlot === 0
                         ? 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-300'
                         : 'bg-white/[0.05] border border-white/[0.08] text-zinc-300 hover:bg-white/[0.1]'
@@ -549,7 +549,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                             triggerHaptic('light');
                             onSetMultiAudioSlot?.(slotNum);
                           }}
-                          className="min-h-8 px-2.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-white/[0.06] min-w-0"
+                          className="min-h-11 px-2.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-white/[0.06] min-w-0"
                         >
                           {audioHere && <Volume2 className="w-3 h-3 shrink-0" />}
                           <span className="truncate">
@@ -567,7 +567,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                             ca: `Tancar Pantalla ${slotNum + 1}`,
                             en: `Close Screen ${slotNum + 1}`,
                           })}
-                          className="min-h-8 px-1.5 text-zinc-400 hover:text-white hover:bg-rose-600/80 cursor-pointer transition-colors shrink-0"
+                          className="min-h-11 px-1.5 text-zinc-400 hover:text-white hover:bg-rose-600/80 cursor-pointer transition-colors shrink-0"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -584,7 +584,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                         triggerHaptic('light');
                         setQuickAddMatchOpen(true);
                       }}
-                      className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+                      className="min-h-11 px-3.5 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>
@@ -603,7 +603,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                         triggerHaptic('light');
                         onToggleSecondaryLayout();
                       }}
-                      className="min-h-8 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-bold text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+                      className="min-h-11 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
                     >
                       {activeExtra[0]?.layout === 'split' ? (
                         <PictureInPicture2 className="w-3.5 h-3.5" />
@@ -624,7 +624,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                       if (onCloseAllSecondaryStreams) onCloseAllSecondaryStreams();
                       else onCloseSecondaryStream();
                     }}
-                    className="min-h-8 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-[11px] font-bold text-zinc-200 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+                    className="min-h-11 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-zinc-200 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
                   >
                     {pickLang(lang, {
                       es: `Cerrar Multi (${totalCount})`,

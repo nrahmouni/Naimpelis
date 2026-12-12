@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
-    <title>Riffan TV — Smart TV 1080p (Samsung Tizen & Google TV)</title>
+    <title>Riffan TV — Smart TV 1080p (Samsung Tizen, LG webOS & Google TV)</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -12,10 +12,10 @@
     <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
     <link rel="dns-prefetch" href="https://image.tmdb.org" />
     <link rel="dns-prefetch" href="https://media.api-sports.io" />
-    <link rel="stylesheet" href="/tv/tv-base.css?v=20261212-console2" />
-    <link rel="stylesheet" href="/tv/tv-modals.css?v=20261212-console2" />
-    <link rel="stylesheet" href="/tv/tv-player.css?v=20261212-console2" />
-    <link rel="stylesheet" href="/tv/tv-games.css?v=20261212-console3" />
+    <link rel="stylesheet" href="/tv/tv-base.css?v=20261212-ux1" />
+    <link rel="stylesheet" href="/tv/tv-modals.css?v=20261212-ux1" />
+    <link rel="stylesheet" href="/tv/tv-player.css?v=20261212-ux1" />
+    <link rel="stylesheet" href="/tv/tv-games.css?v=20261212-ux1" />
     <script defer src="/vendor/hls.min.js"></script>
   </head>
   <body>
@@ -175,7 +175,7 @@
 
         <div class="hub-scroll-body" id="hub-scroll-body">
           <div id="hub-dynamic-content">
-            <div id="hub-initial-loading" class="hub-loading-state">
+            <div id="hub-initial-loading" class="hub-loading-state" role="status">
               <div class="tv-spinner"></div>
               <div id="hub-loading-text">Cargando TDT España, DAZN, Movistar+ y cartelera 1080p...</div>
             </div>
@@ -187,7 +187,7 @@
     <!-- =================================================================== -->
     <!-- SERIES / ANIME 10-FOOT SEASON & EPISODE PICKER OVERLAY              -->
     <!-- =================================================================== -->
-    <div id="tv-series-modal">
+    <div id="tv-series-modal" role="dialog" aria-modal="true" aria-labelledby="sm-title">
       <div class="series-modal-card">
         <div class="series-modal-top">
           <div class="series-modal-info">
@@ -249,7 +249,7 @@
     <!-- =================================================================== -->
     <!-- FOOTBALL MATCH SIGNALS, STATS & LINEUPS 10-FOOT OVERLAY             -->
     <!-- =================================================================== -->
-    <div id="tv-match-modal" aria-label="Señales y detalles del partido">
+    <div id="tv-match-modal" role="dialog" aria-modal="true" aria-label="Señales y detalles del partido">
       <div class="match-modal-card">
         <div class="match-modal-head">
           <div class="match-modal-title-wrap">
@@ -657,12 +657,12 @@
     <script defer src="/tv/tv-state.js"></script>
     <script defer src="/tv/tv-player-core.js"></script>
     <script defer src="/tv/tv-player-modes.js"></script>
-    <script defer src="/tv/tv-hub.js?v=20261212-console2"></script>
+    <script defer src="/tv/tv-hub.js?v=20261212-ux1"></script>
     <script defer src="/tv/tv-champions-multi.js"></script>
     <script defer src="/tv/tv-futbol.js"></script>
-    <script defer src="/tv/tv-games.js?v=20261212-console3"></script>
-    <script defer src="/tv/tv-game-details.js?v=20261212-console3"></script>
+    <script defer src="/tv/tv-games.js?v=20261212-ux1"></script>
+    <script defer src="/tv/tv-game-details.js?v=20261212-ux1"></script>
     <script defer src="/tv/tv-aircast.js"></script>
-    <script defer src="/tv/tv-nav-voice.js?v=20261212-console3"></script>
+    <script defer src="/tv/tv-nav-voice.js?v=20261212-ux1"></script>
   </body>
 </html>

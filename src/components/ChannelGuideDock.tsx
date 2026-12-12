@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarClock,
   ChevronDown,
@@ -57,6 +57,9 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
   const [fallbackChannels, setFallbackChannels] = useState<SpanishTdtChannel[]>([]);
   const [epgMap, setEpgMap] = useState<Record<string, ChannelLiveEpg>>({});
   const [loadingEpg, setLoadingEpg] = useState(false);
+  const [epgError, setEpgError] = useState(false);
+  const [lastEpgUpdate, setLastEpgUpdate] = useState<number | null>(null);
+  const epgRequest = useRef<AbortController | null>(null);
   const [clockMs, setClockMs] = useState(() => Date.now());
   const [madridClockLabel, setMadridClockLabel] = useState<string>('');
   const [collapsed, setCollapsed] = useState(false);
@@ -113,30 +116,48 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
   }, [channels.length, fallbackChannels.length]);
 
   const fetchLiveEpg = useCallback(async (forceRefresh = false) => {
+    epgRequest.current?.abort();
+    const controller = new AbortController();
+    epgRequest.current = controller;
     setLoadingEpg(true);
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
-      const res = await fetch(forceRefresh ? '/api/epg/live?refresh=1' : '/api/epg/live');
+      const res = await fetch(forceRefresh ? '/api/epg/live?refresh=1' : '/api/epg/live', {
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error('EPG HTTP ' + res.status);
       const data = await res.json();
-      if (data?.epg && typeof data.epg === 'object') {
-        setEpgMap(data.epg as Record<string, ChannelLiveEpg>);
+      if (!data?.epg || typeof data.epg !== 'object' || Array.isArray(data.epg)) {
+        throw new Error('Invalid EPG response');
       }
-      if (typeof data?.madridTimeLabel === 'string') {
-        setMadridClockLabel(data.madridTimeLabel);
-      }
+      if (epgRequest.current !== controller || controller.signal.aborted) return;
+      setEpgMap(data.epg as Record<string, ChannelLiveEpg>);
+      if (typeof data.madridTimeLabel === 'string') setMadridClockLabel(data.madridTimeLabel);
       setClockMs(Date.now());
+      setLastEpgUpdate(Date.now());
+      setEpgError(false);
     } catch {
-      // keep previous snapshot
+      if (epgRequest.current === controller) setEpgError(true);
     } finally {
-      setLoadingEpg(false);
+      window.clearTimeout(timeout);
+      if (epgRequest.current === controller) {
+        epgRequest.current = null;
+        setLoadingEpg(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void fetchLiveEpg(false);
     const refreshId = window.setInterval(() => {
-      void fetchLiveEpg(false);
+      if (!document.hidden && !epgRequest.current) void fetchLiveEpg(false);
     }, 180_000);
-    return () => window.clearInterval(refreshId);
+    return () => {
+      window.clearInterval(refreshId);
+      const request = epgRequest.current;
+      epgRequest.current = null;
+      request?.abort();
+    };
   }, [fetchLiveEpg]);
 
   useEffect(() => {
@@ -276,7 +297,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
   const headerChannel = inspectedChannel || playingChannel;
 
   return (
-    <div className="space-y-4 w-full overflow-x-clip">
+    <div className="rtv-live-guide space-y-4 w-full overflow-x-clip">
       <SimilarChannelsCarousel
         lang={lang}
         similarChannels={similarChannels}
@@ -299,7 +320,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
             {headerChannel ? (
               <ChannelLogoBadge channel={headerChannel} size="sm" />
             ) : (
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/[0.08] border border-white/[0.1] text-zinc-100 shrink-0">
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-white/[0.08] border border-white/[0.1] text-zinc-100 shrink-0">
                 <Tv className="w-4 h-4 text-white" />
               </div>
             )}
@@ -329,7 +350,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
             {madridClockLabel && (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/[0.05] border border-white/[0.08] text-[11px] font-mono font-semibold text-zinc-300 tabular-nums">
                 <Clock className="w-3 h-3 text-zinc-400" />
-                {madridClockLabel}
+                {madridClockLabel} · Madrid
               </span>
             )}
 
@@ -349,7 +370,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     ca: 'Canal anterior',
                     en: 'Previous channel',
                   })}
-                  className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                  className="w-11 h-11 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -367,7 +388,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     ca: 'Canal següent',
                     en: 'Next channel',
                   })}
-                  className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                  className="w-11 h-11 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -386,7 +407,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                 ca: 'Actualitzar guia TV',
                 en: 'Refresh TV guide',
               })}
-              className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              className="w-11 h-11 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingEpg ? 'animate-spin text-zinc-200' : ''}`} />
             </button>
@@ -403,13 +424,19 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                   ? pickLang(lang, { es: 'Mostrar guía', ca: 'Mostrar guia', en: 'Show guide' })
                   : pickLang(lang, { es: 'Ocultar guía', ca: 'Amagar guia', en: 'Hide guide' })
               }
-              className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              className="w-11 h-11 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
             >
               {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
+        {epgError && (
+          <div role="status" className="px-4 py-3 text-sm text-amber-200 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2">
+            <span>{pickLang(lang, { es: lastEpgUpdate ? "Guía sin actualizar. Mostrando últimos datos disponibles." : "Guía no disponible.", ca: lastEpgUpdate ? "Guia sense actualitzar. Mostrant les últimes dades." : "Guia no disponible.", en: lastEpgUpdate ? "Guide out of date. Showing last available data." : "Guide unavailable." })}</span>
+            <button type="button" className="min-h-11 px-4 rounded-xl rtv-cta-primary" onClick={() => void fetchLiveEpg(true)} disabled={loadingEpg}>{pickLang(lang, { es: "Reintentar", ca: "Tornar-ho a provar", en: "Retry" })}</button>
+          </div>
+        )}
         {!collapsed && (
           <div className="p-3.5 sm:p-4 space-y-4">
             {isPreviewingOtherChannel && inspectedChannel && (
@@ -431,7 +458,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                         triggerHaptic('light');
                         setInspectedChannelId(playingChannel.id);
                       }}
-                      className="min-h-8 px-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-200 cursor-pointer"
+                      className="min-h-11 px-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-200 cursor-pointer"
                     >
                       {pickLang(lang, {
                         es: 'Volver al canal actual',
@@ -444,7 +471,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     type="button"
                     data-tv-focusable="true"
                     onClick={() => handleZap(inspectedChannel)}
-                    className="min-h-8 px-3 rounded-lg rtv-cta-primary text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    className="min-h-11 px-3 rounded-lg rtv-cta-primary text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>{pickLang(lang, { es: 'Ver ahora', ca: 'Veure ara', en: 'Watch now' })}</span>
@@ -462,7 +489,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     triggerHaptic('light');
                     setActiveTab('channel');
                   }}
-                  className={`min-h-10 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                  className={`min-h-11 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
                     activeTab === 'channel'
                       ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'
@@ -484,7 +511,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     triggerHaptic('light');
                     setActiveTab('all');
                   }}
-                  className={`min-h-10 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                  className={`min-h-11 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
                     activeTab === 'all'
                       ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'

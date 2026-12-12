@@ -449,7 +449,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               triggerHaptic('light');
               onChangeHubMode('online');
             }}
-            className={`min-h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-11 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
               hubMode === 'online'
                 ? 'rtv-cta-primary'
                 : 'text-zinc-300 hover:text-white'
@@ -465,7 +465,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               triggerHaptic('light');
               onChangeHubMode('offline');
             }}
-            className={`min-h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-11 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
               hubMode === 'offline'
                 ? 'rtv-cta-primary'
                 : 'text-zinc-300 hover:text-white'
@@ -497,7 +497,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       </div>
 
       {/* 2. CATEGORY FILTER TABS */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-2">
         {(
           [
             { id: 'all', label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' }) },
@@ -516,7 +516,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 triggerHaptic('light');
                 setActiveCategory(tab.id);
               }}
-              className={`min-h-10 px-4 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border tabular-nums ${
+              className={`min-h-11 px-4 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border tabular-nums ${
                 active
                   ? 'rtv-cta-primary border-transparent'
                   : 'bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 border-white/[0.08]'
@@ -617,7 +617,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               <span className="block text-xs text-zinc-400 truncate">{dailyChallengeGame.meta}</span>
             </div>
           </div>
-          <span className="min-h-10 px-4 rounded-xl bg-white/10 group-hover:bg-amber-400 group-hover:text-black text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors">
+          <span className="min-h-11 px-4 rounded-xl bg-white/10 group-hover:bg-amber-400 group-hover:text-black text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors">
             <Play aria-hidden="true" className="w-3.5 h-3.5 fill-current" />
             <span>{pickLang(lang, { es: 'Aceptar', ca: 'Acceptar', en: 'Play' })}</span>
           </span>
@@ -682,7 +682,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                   <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
                 </div>
 
-                <p className="text-[11px] sm:text-xs text-zinc-400 leading-snug break-words tabular-nums">
+                <p className="text-xs sm:text-sm text-zinc-400 leading-snug break-words tabular-nums">
                   {game.meta}
                 </p>
                 <span className="text-[11px] font-semibold text-[#A78BFA]">{game.playersHint}</span>
