@@ -7,13 +7,16 @@ body,
   width: 100%;
   margin: 0;
   padding: 0;
-  background-color: #000000;
+  background-color: var(--bg-obsidian, #000000);
   color: var(--text-primary, #f4f5f8);
   font-family: var(--font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scrollbar-gutter: stable;
   color-scheme: dark;
+}
+:root[data-theme="light"], :root[data-theme="daylight"] { color-scheme: light; }
+:root[data-theme="light"] body, :root[data-theme="daylight"] body { color-scheme: light;
 }
 
 ::selection {
@@ -91,8 +94,9 @@ body,
 
 /* Layout & GPU Card Helpers */
 .rtv-app-shell {
+  min-height: 100vh;
   min-height: 100dvh;
-  background-color: #000000;
+  background-color: var(--bg-obsidian);
 }
 
 .rtv-app-main {
@@ -870,7 +874,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 }
 
 /* Unified navigation chrome; independent of playback and game canvases. */
-.rtv-premium-header,.rtv-premium-bottom-nav { background:#000; }
+.rtv-premium-header,.rtv-premium-bottom-nav { background:var(--bg-obsidian); }
 .rtv-nav-scroll { scrollbar-width:none; }
 .rtv-nav-scroll::-webkit-scrollbar { display:none; }
 .rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav button:focus-visible { outline:2px solid #c4b5fd; outline-offset:2px; }
@@ -990,3 +994,27 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-source-sheet { background:#101014; backdrop-filter:none; }
 .rtv-source-sheet button:focus-visible,.rtv-settings-sheet button:focus-visible { outline:2px solid #c4b5fd; outline-offset:-2px; }
 @media(min-width:900px){.rtv-fixture-toolbar{grid-template-columns:minmax(0,1fr) auto;align-items:start;}}
+
+/* Multiplatform UX: scoped tokens, safe areas and remote-first density. */
+.rtv-premium-header, .rtv-premium-bottom-nav, .rtv-nav-drawer { color: var(--text-primary); }
+.rtv-premium-header button[aria-current="page"], .rtv-premium-bottom-nav button[aria-current="page"] { color: var(--text-primary); }
+.rtv-premium-header button[aria-current="page"] span[aria-hidden], .rtv-premium-bottom-nav button[aria-current="page"] span[aria-hidden] { background: var(--brand-primary); }
+.rtv-nav-content-padding { padding-bottom: 76px; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.rtv-player-actions { bottom: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 768px) { .rtv-nav-content-padding { padding-bottom: 24px; } }
+@media (min-width: 640px) { .rtv-player-actions { bottom: auto; } }
+.rtv-app-shell, .rtv-game-stage, .rtv-tv-pairing { min-height: 100vh; min-height: 100dvh; }
+.rtv-game-stage { height: 100vh; height: 100dvh; }
+.rtv-epg-dialog { max-height: 86vh; max-height: 86dvh; }
+:is(.is-tizen-tv,.is-webos-tv,.is-google-tv) .rtv-ambient-heavy { display:none; }
+:is(.is-tizen-tv,.is-webos-tv,.is-google-tv) .tv-10foot-stage { font-size: 20px; }
+:is(.is-tizen-tv,.is-webos-tv,.is-google-tv) .tv-10foot-stage button,
+:is(.is-tizen-tv,.is-webos-tv,.is-google-tv) .rtv-live-guide button { min-height: 56px; min-width: 56px; font-size: 18px; }
+:is(.is-tizen-tv,.is-webos-tv,.is-google-tv) .rtv-live-guide :is(h3,p),
+:is(.is-tizen-tv,.is-webos-tv,.is-google-tv) .rtv-epg-dialog :is(h3,p,button) { font-size: 18px; }
+:is(.is-tizen-tv,.is-webos-tv,.is-google-tv) :is(.rtv-live-guide,.rtv-epg-dialog,.tv-10foot-stage) { backdrop-filter:none; }
+.tv-dpad-active :is(button,a,input,select,textarea,[tabindex]):focus { outline: 3px solid var(--brand-glow,#c4b5fd); outline-offset: 3px; }
+@supports not (height: 100dvh) { .rtv-app-shell { height:100vh; } }
+@media (prefers-reduced-motion: reduce) { .smooth-scroll-area { scroll-behavior:auto; } .rtv-premium-header *, .rtv-premium-bottom-nav *, .rtv-nav-drawer * { transition:none; } }
+:root[data-lite="true"] :is(.rtv-we-glow,.rtv-we-orbit,.rtv-we-eq,.rtv-we-wave,.rtv-we-scan,.rtv-intro-float,.rtv-signal-sweep) { animation:none; }
+:root[data-theme="daylight"] :is(.rtv-premium-header,.rtv-premium-bottom-nav,.rtv-nav-drawer) button:not([aria-current="page"]), :root[data-theme="light"] :is(.rtv-premium-header,.rtv-premium-bottom-nav,.rtv-nav-drawer) button:not([aria-current="page"]) { color:var(--text-secondary); }
