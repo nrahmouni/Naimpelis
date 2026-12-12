@@ -383,9 +383,12 @@ export interface RacingEngineOptions {
   initialCarId?: RacingCarId;
   initialTrackId?: RacingTrackId;
   initialAutoGas?: boolean;
+  preferCompatible?: boolean;
 }
 
 export interface RacingEngineHandle {
+  /** Explicit capability: never infer graphics support by creating a second context. */
+  renderMode?: 'webgl' | 'canvas';
   setGyroInput: (input: Partial<RacingGyroControlState>, expiresInMs?: number, playerSlot?: 1 | 2) => void;
   setPlayer2Connected?: (connected: boolean) => void;
   setKeyboardState: (keys: {

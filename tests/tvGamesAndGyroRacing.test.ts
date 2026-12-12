@@ -24,10 +24,20 @@ import {
 } from '../src/shared/headSoccer.ts';
 import { PENALTY_COUNTRIES } from '../src/shared/penaltyCountries.ts';
 import { resolveGameAssetUrl } from '../src/shared/gameAssetsCdn.ts';
+import { fitGameCanvas, isTvGraphicsProfile } from '../src/components/games/gameGraphicsProfile.ts';
 
 const ROOT = process.cwd();
 
 describe('Smart TV Games, Mobile Gyro 3D Racing & Spanish Kids Hub', () => {
+  it('detects native TV routes and caps compatibility canvas without distorting aspect', () => {
+    expect(isTvGraphicsProfile('Mozilla Android', '/tv', '?platform=googletv')).toBe(true);
+    expect(isTvGraphicsProfile('Samsung Tizen', '/', '')).toBe(true);
+    expect(isTvGraphicsProfile('Mozilla Android Mobile', '/', '')).toBe(false);
+    expect(fitGameCanvas(3840,2160)).toEqual({width:1280,height:720});
+    expect(fitGameCanvas(360,520)).toEqual({width:360,height:520});
+    expect(fitGameCanvas(1920,720)).toEqual({width:1280,height:480});
+  });
+
   it('validates WS gyro join, input, and telemetry schemas with strict bounds', () => {
     expect(
       wsGyroJoinSchema.safeParse({ roomId: 'race-1234', role: 'controller', deviceName: 'iPhone' }).success

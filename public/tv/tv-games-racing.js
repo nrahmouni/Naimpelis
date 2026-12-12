@@ -552,7 +552,7 @@ function startTvRacingGame(scr) {
         stageEl.innerHTML = '';
         window.RiffanRacing3D.mount(stageEl, racingHooks, { initialCarId: selectedCarId, initialAutoGas: tvRemoteAutoGas });
         var mode = typeof window.RiffanRacing3D.getRenderMode === 'function' ? window.RiffanRacing3D.getRenderMode() : 'unknown';
-        if (mode === 'unknown') { var canvas = stageEl.querySelector('canvas'); try { if (canvas && canvas.getContext('2d')) mode = 'canvas'; } catch (e) {} }
+        if (mode === 'canvas') tvRacingUsingFallback = true;
         setEngineLabel(mode === 'webgl' ? '3D WebGL' : mode === 'canvas' ? 'Modo compatible' : 'Motor adaptativo');
         syncRemoteKeys();
         return;

@@ -93,6 +93,8 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
   const [muted, setMuted] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [contextLost, setContextLost] = useState(false);
+  const [preferCompatible, setPreferCompatible] = useState(false);
+  const [renderMode, setRenderMode] = useState<'webgl' | 'canvas' | 'unknown'>('unknown');
   const [connectedControllers, setConnectedControllers] = useState<
     Array<{ userId: string; deviceName: string; slot?: 1 | 2 }>
   >([]);
@@ -271,15 +273,19 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
         initialCarId: selectedCarId,
         initialTrackId: selectedTrackId,
         initialAutoGas: autoGas,
+        preferCompatible,
       }
     );
     engineRef.current = handle;
+    handle.setMuted(muted);
+    handle.setPlayer2Connected?.(connectedControllers.some(c => c.slot === 2) || connectedControllers.length >= 2);
+    setRenderMode(handle.renderMode ?? 'unknown');
 
     return () => {
       handle.destroy();
       engineRef.current = null;
     };
-  }, []);
+  }, [preferCompatible]);
 
   // Join WS gyro display channel + relay incoming phone gyro inputs
   useEffect(() => {
@@ -356,6 +362,9 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && (target.matches('input, textarea, select, [contenteditable="true"]') || (target.closest('button, a[href]') && (e.code === 'Space' || e.code === 'Enter' || showQrModal || showGarage || showTracks)))) return;
+      if (showQrModal || showGarage || showTracks || contextLost || finishSummary) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
@@ -401,13 +410,19 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
       syncKeysToEngine();
     };
 
+    const releaseKeys = () => { pressedKeysRef.current.clear(); syncKeysToEngine(); };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseKeys);
+    document.addEventListener('visibilitychange', releaseKeys);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseKeys);
+      document.removeEventListener('visibilitychange', releaseKeys);
+      releaseKeys();
     };
-  }, [handleSelectCar, handleSelectTrack, handleToggleAutoGas, syncKeysToEngine]);
+  }, [handleSelectCar, handleSelectTrack, handleToggleAutoGas, syncKeysToEngine, showQrModal, showGarage, showTracks, contextLost, finishSummary]);
 
   return (
     <div
@@ -439,6 +454,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
           <span style={{ color: selectedTrackSpec.cssAccent }}>{selectedTrackSpec.shortName}</span>
         </div>
 
+        {renderMode !== 'unknown' && <span className="rounded-lg border border-white/15 bg-black/85 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200">{renderMode === 'webgl' ? '3D WebGL' : pickLang(lang, { es: 'Modo compatible', ca: 'Mode compatible', en: 'Compatibility mode' })}</span>}
         {connectedControllers.map((ctrl, idx) => {
           const slot = ctrl.slot || (idx === 0 ? 1 : 2);
           return (
@@ -989,7 +1005,9 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
 
       {contextLost && (
         <div className="absolute inset-0 bg-black/90 flex flex-col items-center justify-center gap-3 p-6 text-center z-30">
-          <p className="text-sm font-bold text-white">Contexto 3D WebGL pausado por la GPU</p>
+          <p className="text-xl font-bold text-white">El motor 3D ha perdido la conexión con la GPU</p>
+          <p className="text-sm text-zinc-300 max-w-sm">Puedes reiniciar la carrera en modo compatible sin depender de WebGL.</p>
+          {!preferCompatible && <button type="button" className="min-h-12 px-6 rounded-xl bg-white text-black font-bold" onClick={() => { pressedKeysRef.current.clear(); setFinishSummary(null); setContextLost(false); setPreferCompatible(true); }}>Reiniciar en modo compatible</button>}
           <button
             type="button"
             onClick={onClose}

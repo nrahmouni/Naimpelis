@@ -38,8 +38,7 @@ export function mount(
     container.textContent = '';
     activeEngine = createRacing2dFallbackEngine(container, callbacks || {}, options);
   }
-  const canvas = container.querySelector('canvas');
-  try { renderMode = canvas?.getContext('2d') ? 'canvas' : canvas ? 'webgl' : 'unknown'; } catch { renderMode = 'unknown'; }
+  renderMode = activeEngine?.renderMode ?? 'unknown';
 }
 
 export function setGyroInput(

@@ -1,4 +1,5 @@
 import { RacingSoundEngine } from './racingAudio';
+import { fitGameCanvas } from '../gameGraphicsProfile';
 import {
   RIVAL_LIVERIES,
   TOTAL_RACE_LAPS,
@@ -74,14 +75,15 @@ export function createRacing2dFallbackEngine(
   let activeTrackSpec = getRacingTrackSpec(options.initialTrackId);
   let autoGasEnabled = Boolean(options.initialAutoGas);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(640, container.clientWidth || 1280);
-  canvas.height = Math.max(360, container.clientHeight || 720);
+  const initialSize = fitGameCanvas(container.clientWidth || 1280, container.clientHeight || 720);
+  canvas.width = initialSize.width;
+  canvas.height = initialSize.height;
   canvas.style.display = 'block';
   canvas.style.width = '100%';
   canvas.style.height = '100%';
-  container.appendChild(canvas);
-
   const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D no disponible');
+  container.appendChild(canvas);
   const audio = new RacingSoundEngine();
   const TRACK_LENGTH_M = 1650;
 
@@ -583,8 +585,9 @@ export function createRacing2dFallbackEngine(
 
   const handleResize = () => {
     if (destroyed) return;
-    canvas.width = Math.max(640, container.clientWidth || window.innerWidth || 1280);
-    canvas.height = Math.max(360, container.clientHeight || window.innerHeight || 720);
+    const size = fitGameCanvas(container.clientWidth || window.innerWidth || 1280, container.clientHeight || window.innerHeight || 720);
+    if (canvas.width !== size.width) canvas.width = size.width;
+    if (canvas.height !== size.height) canvas.height = size.height;
   };
   window.addEventListener('resize', handleResize);
   const ro =
@@ -601,6 +604,7 @@ export function createRacing2dFallbackEngine(
   rafId = window.requestAnimationFrame(stepAndDraw);
 
   return {
+    renderMode: 'canvas',
     setGyroInput: (input, expiresInMs = 950, playerSlot) => {
       audio.unlock();
       const targetSlot = playerSlot ?? input.playerSlot ?? 1;

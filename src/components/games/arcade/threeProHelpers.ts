@@ -4,6 +4,7 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { resolveGameAssetUrl } from '../../../shared/gameAssetsCdn';
+import { isTvGraphicsProfile } from '../gameGraphicsProfile';
 import { applyFresnelRimToGroup, attachSafeMeshDecoders } from './threePostFxHelpers';
 
 const GLTF_CACHE = new Map<string, Promise<GLTF | null>>();
@@ -27,9 +28,10 @@ export function getMaxSafeAnisotropy(
 }
 
 export function isConstrainedTvDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /Tizen|SMART-TV|SmartTV|Web0S|webOS|NetCast|BRAVIA|AFT|HbbTV|Viera/i.test(
-    navigator.userAgent || ''
+  return isTvGraphicsProfile(
+    typeof navigator === 'undefined' ? '' : navigator.userAgent,
+    typeof window === 'undefined' ? '' : window.location.pathname,
+    typeof window === 'undefined' ? '' : window.location.search
   );
 }
 

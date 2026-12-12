@@ -97,6 +97,7 @@ export function createRacing3dEngine(
   callbacks: RacingEngineCallbacks = {},
   options: RacingEngineOptions = {}
 ): RacingEngineHandle {
+  if (options.preferCompatible) return createRacing2dFallbackEngine(container, callbacks, options);
   const tvConstrained = isConstrainedTvDevice();
   const isSoftwareGl = sharedDetectSoftwareGl();
   const maybeRenderer = createResilientWebGlRenderer(tvConstrained, isSoftwareGl);
@@ -105,6 +106,7 @@ export function createRacing3dEngine(
   }
   const renderer = maybeRenderer;
   const dpr = isSoftwareGl || tvConstrained ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  const lightweight = isSoftwareGl || tvConstrained;
   let viewportW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
   let viewportH = Math.max(1, container.clientHeight || window.innerHeight || 720);
   renderer.setPixelRatio(dpr);
@@ -137,11 +139,12 @@ export function createRacing3dEngine(
   let envTarget: THREE.WebGLRenderTarget | null = null;
   let pmrem: THREE.PMREMGenerator | null = null;
   try {
-    pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new RoomEnvironment();
-    envTarget = pmrem.fromScene(envScene, 0.04);
-    scene.environment = envTarget.texture;
-    envScene.dispose();
+    if (!lightweight) {
+      pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new RoomEnvironment();
+      try { envTarget = pmrem.fromScene(envScene, 0.04); scene.environment = envTarget.texture; }
+      finally { envScene.dispose(); }
+    }
   } catch {
     // Older WebGL1 Smart TV GPUs can fail compiling PMREM shaders; directional/hemi lights still illuminate cleanly
     envTarget?.dispose();
@@ -155,7 +158,7 @@ export function createRacing3dEngine(
     scene,
     renderer,
     activeTrackSpec.hdriPath,
-    isSoftwareGl,
+    lightweight,
     { setBackground: false, envIntensity: 0.42 }
   );
 
@@ -1172,7 +1175,7 @@ export function createRacing3dEngine(
     keyLight.color.setHex(nextSpec.keyColorHex);
     keyLight.intensity = nextSpec.keyIntensity;
     rimLight.color.setHex(nextSpec.rimColorHex);
-    hdriHandle = applyPolyHavenHdri(scene, renderer, nextSpec.hdriPath, isSoftwareGl, {
+    hdriHandle = applyPolyHavenHdri(scene, renderer, nextSpec.hdriPath, lightweight, {
       setBackground: false,
       envIntensity: 0.42,
     });
@@ -1182,6 +1185,7 @@ export function createRacing3dEngine(
   };
 
   return {
+    renderMode: 'webgl',
     setGyroInput: (input, expiresInMs = 950, playerSlot) => {
       audio.unlock();
       const targetSlot = playerSlot ?? input.playerSlot ?? 1;
