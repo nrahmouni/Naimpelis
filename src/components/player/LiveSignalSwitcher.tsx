@@ -7,6 +7,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Radio, Sparkles, X } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
+import { useFocusTrap } from '../../utils/useFocusTrap';
+import { SourceHealthLabel } from './SourceHealthLabel';
+import { getFeedHealth } from './playbackRecoveryPolicy';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -72,7 +75,7 @@ function getSignalHealthBadge(
       label: is50fps
         ? pickLang(lang, { es: 'Principal · 50 fps', ca: 'Principal · 50 fps', en: 'Top · 50 fps' })
         : pickLang(lang, { es: 'Recomendada #1', ca: 'Recomanada #1', en: 'Recommended #1' }),
-      badgeClass: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300',
+      badgeClass: 'bg-white/10 border-white/15 text-zinc-200',
     };
   }
   if (is50fps) {
@@ -118,6 +121,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   const [langFilter, setLangFilter] = useState<string>('ALL');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(drawerOpen, () => setDrawerOpen(false), drawerRef);
 
   useBackInterceptor(drawerOpen, 'player-live-signals', () => setDrawerOpen(false), { priority: 28 });
 
@@ -171,6 +175,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                   : 2;
         const vrDiff = visRank(b.visualEntry?.status) - visRank(a.visualEntry?.status);
         if (vrDiff !== 0) return vrDiff;
+        const rank = { available: 0, degraded: 1, unchecked: 2, unavailable: 3 };
+        const healthDiff = rank[getFeedHealth(a.tr)] - rank[getFeedHealth(b.tr)];
+        if (healthDiff) return healthDiff;
         const aEs = a.langCode === 'ES' ? 1 : 0;
         const bEs = b.langCode === 'ES' ? 1 : 0;
         if (b.qualityScore !== a.qualityScore) return b.qualityScore - a.qualityScore;
@@ -272,6 +279,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             <div
               ref={drawerRef}
               role="dialog"
+              data-tv-modal="true"
               aria-label={pickLang(lang, {
                 es: 'Todas las señales disponibles',
                 ca: 'Tots els senyals disponibles',
@@ -293,6 +301,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
+                  data-tv-close="true"
                   aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
                   className="min-w-8 min-h-8 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 >
@@ -341,11 +350,12 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
                   const active = idx === activeTrackIndex;
                   const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
-                  const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang);
+                  const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang, visualEntry?.status);
                   return (
                     <button
                       key={`${tr.id || 'sig'}-${idx}`}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => {
                         triggerHaptic('medium');
                         onSelectTrack(idx, 0);
@@ -369,6 +379,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                             >
                               {healthBadge.label}
                             </span>
+                            <SourceHealthLabel track={tr} lang={lang}/>
                           </div>
                           <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5">
                             <span>{info.short}</span>
