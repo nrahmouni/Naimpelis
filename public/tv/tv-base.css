@@ -1723,3 +1723,15 @@ html[data-tv-tier="lite"] .ambient-glow { display:none; }
 .tv-timeline-empty { display:block; padding:24px 12px; color:#b6b6c1; font-size:16px; }
 @media(max-width:900px) { .tv-timeline-nav { min-width:170px; } .tv-epg-row .tv-epg-channel { min-width:120px; } .tv-epg-row .tv-epg-dial { min-width:35px; width:35px; } .tv-timeline-hours span { font-size:12px; } .tv-timeline-program strong { font-size:14px; } }
 @media(max-width:640px) { .tv-timeline-axis { display:none; } .tv-epg-row .tv-timeline-track { display:none; } .tv-epg-row .tv-epg-program { display:block; } }
+
+/* Native TV home: remote-first destination tiles, no blur or animation required. */
+.tv-home-destinations { margin:0 0 24px; }
+.tv-home-destinations .tv-section-title { margin:0 0 12px; }
+.tv-home-dock { display:-webkit-flex; display:flex; flex-wrap:wrap; -webkit-flex-wrap:wrap; padding:0; margin:0 -6px; }
+.tv-home-dock .tv-destination { width:calc(25% - 12px); min-width:0; min-height:82px; height:auto; margin:6px; padding:16px; border-radius:14px; border:1px solid #30303a; background:#15151b; display:-webkit-flex; display:flex; align-items:center; justify-content:flex-start; text-align:left; font-size:19px; color:#f5f5f7; }
+.tv-home-dock .tv-destination svg { width:24px; height:24px; flex-shrink:0; margin-right:12px; }
+.tv-home-dock .tv-destination span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tv-home-dock .tv-destination.resume-channel { background:#31224e; border-color:#a78bfa; }
+.tv-home-dock .tv-destination:focus { background:#fff; color:#111; outline:3px solid #c4b5fd; outline-offset:3px; }
+@media(max-width:1100px) { .tv-home-dock .tv-destination { width:calc(33.333% - 12px); font-size:16px; min-height:68px; } }
+@media(max-width:640px) { .tv-home-dock .tv-destination { width:calc(50% - 12px); font-size:14px; min-height:56px; padding:10px; } }
