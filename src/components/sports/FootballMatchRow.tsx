@@ -249,7 +249,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                       : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
                   </span>
                   {countdownLabel && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--brand-glow)]/15 text-[var(--brand-glow)] border border-[var(--brand-glow)]/30">
+                    <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-[var(--brand-glow)]/15 text-[var(--brand-glow)] border border-[var(--brand-glow)]/30">
                       {countdownLabel}
                     </span>
                   )}
@@ -317,7 +317,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     {item.homeTeam}
                   </span>
                   {hasZhChannel && (
-                    <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-[10px] font-bold shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-xs font-bold shrink-0">
                       ZH
                     </span>
                   )}
@@ -352,7 +352,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
             <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
               <div className="flex items-center justify-end gap-3 min-w-0">
                 {hasZhChannel && (
-                  <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-[10px] font-bold shrink-0">
+                  <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-xs font-bold shrink-0">
                     ZH
                   </span>
                 )}
@@ -431,7 +431,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                       triggerHaptic('light');
                       setSignalsOpen((prev) => !prev);
                     }}
-                    className={`min-h-[40px] flex-1 px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap ${
+                    className={`min-h-[44px] flex-1 px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap ${
                       signalsOpen
                         ? 'bg-white/[0.12] border-white/25 text-white'
                         : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-zinc-200 hover:text-white'
@@ -478,7 +478,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                       ca: 'Afegir a Multi-Partit',
                       en: 'Add to Multi-View',
                     })}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 border whitespace-nowrap shrink-0 ${
+                    className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 border whitespace-nowrap shrink-0 ${
                       isInMultiScreen
                         ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                         : 'bg-sky-500/[0.12] hover:bg-sky-500/25 border-sky-400/35 text-sky-200 hover:text-white'
@@ -503,7 +503,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     e.stopPropagation();
                     onOpenMatchSheet(item);
                   }}
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white transition-colors active:scale-95 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white transition-colors active:scale-95 whitespace-nowrap shrink-0"
                 >
                   <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
@@ -550,7 +550,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                   zh: '查看赛前详情',
                   rif: 'Wali tfassil',
                 })}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white transition-all active:scale-95"
+                className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white transition-all active:scale-95"
               >
                 <span>{pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview', zh: '赛前', rif: 'Qbel' })}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -568,7 +568,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
           className="relative z-20 mt-3 rounded-xl bg-[#13131C] border border-white/[0.1] overflow-hidden"
         >
                 {availableLangTabs.length > 1 && (
-                  <div className="flex items-center gap-1 px-2.5 py-2 border-b border-white/[0.07] overflow-x-auto no-scrollbar">
+                  <div className="flex items-center gap-1 px-2.5 py-2 border-b border-white/[0.07] overflow-x-auto custom-scrollbar">
                     <button
                       type="button"
                       onClick={(e) => {
