@@ -530,12 +530,15 @@ export const ChannelLogoBadge: React.FC<ChannelLogoBadgeProps> = ({
 }) => {
   const officialLogoUrl = getOfficialChannelLogoUrl(channel);
   const [imgFailed, setImgFailed] = React.useState(false);
+  const [imgLoaded, setImgLoaded] = React.useState(false);
 
   React.useEffect(() => {
     setImgFailed(false);
+    setImgLoaded(false);
   }, [officialLogoUrl, channel.id]);
 
-  const showOfficialImg = Boolean(officialLogoUrl && !imgFailed);
+  const canTryOfficialImg = Boolean(officialLogoUrl && !imgFailed);
+  const showOfficialSurface = canTryOfficialImg && imgLoaded;
   const tone = channel.brandTone || '#9146FF';
 
   return (
@@ -544,31 +547,46 @@ export const ChannelLogoBadge: React.FC<ChannelLogoBadgeProps> = ({
     >
       <div
         className={`w-full h-full overflow-hidden rounded-[inherit] border flex items-center justify-center relative ${
-          showOfficialImg
+          showOfficialSurface
             ? 'bg-white/[0.11] border-white/[0.18]'
             : 'bg-[#121521] border-white/[0.14]'
         }`}
         style={
-          showOfficialImg
+          showOfficialSurface
             ? {
                 backgroundImage: `radial-gradient(circle at 50% 42%, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.07) 60%, ${tone}28 100%)`,
               }
             : undefined
         }
       >
-        {showOfficialImg ? (
+        {!showOfficialSurface && (
+          <div className="absolute inset-0 w-full h-full">
+            <RenderChannelArtwork channel={channel} />
+          </div>
+        )}
+        {canTryOfficialImg && officialLogoUrl ? (
           <img
-            src={officialLogoUrl!}
+            src={officialLogoUrl}
             alt={channel.name}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-[82%] h-[82%] object-contain drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]"
+            onLoad={(e) => {
+              if (e.currentTarget.naturalWidth > 0 && e.currentTarget.naturalHeight > 0) {
+                setImgLoaded(true);
+              } else {
+                setImgFailed(true);
+              }
+            }}
+            onError={() => {
+              setImgLoaded(false);
+              setImgFailed(true);
+            }}
+            className={`relative z-[1] w-[82%] h-[82%] object-contain drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-opacity duration-200 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
           />
-        ) : (
-          <RenderChannelArtwork channel={channel} />
-        )}
+        ) : null}
       </div>
     </div>
   );

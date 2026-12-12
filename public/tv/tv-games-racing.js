@@ -123,19 +123,29 @@ function mountEs5RacingFallback(stageEl, opts, initial) {
   }
   function drawFallbackCar(x, y, sc, bodyCol, trimCol, tiltRad, nitroOn) {
     ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.rotate(tiltRad);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.beginPath(); ctx.save(); ctx.translate(0, 12); ctx.scale(54, 14); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.restore(); ctx.fill();
-    ctx.fillStyle = '#090d16'; ctx.fillRect(-50, -10, 14, 22); ctx.fillRect(36, -10, 14, 22);
-    ctx.fillStyle = bodyCol;
-    ctx.beginPath(); ctx.moveTo(-42, 8); ctx.lineTo(-34, -22); ctx.lineTo(34, -22); ctx.lineTo(42, 8); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = trimCol; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.fillStyle = '#0f172a'; ctx.fillRect(-22, -20, 44, 12);
-    ctx.fillStyle = '#38bdf8'; ctx.fillRect(-32, -3, 14, 7); ctx.fillRect(18, -3, 14, 7);
+    ctx.fillStyle = 'rgba(0,0,0,0.52)';
+    ctx.beginPath(); ctx.save(); ctx.translate(0, 14); ctx.scale(56, 14); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.restore(); ctx.fill();
+    ctx.fillStyle = '#090d16'; ctx.fillRect(-52, -8, 16, 23); ctx.fillRect(36, -8, 16, 23);
+    var grad = ctx.createLinearGradient(0, -24, 0, 12);
+    grad.addColorStop(0, trimCol); grad.addColorStop(0.28, bodyCol); grad.addColorStop(1, '#0b1020');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.moveTo(-44, 10); ctx.lineTo(-36, -14); ctx.lineTo(-24, -24); ctx.lineTo(24, -24); ctx.lineTo(36, -14); ctx.lineTo(44, 10); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = trimCol; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = '#0b1325';
+    ctx.beginPath(); ctx.moveTo(-22, -10); ctx.lineTo(-15, -24); ctx.lineTo(15, -24); ctx.lineTo(22, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(-44, -28, 88, 6);
+    ctx.fillStyle = trimCol; ctx.fillRect(-44, -28, 88, 2);
+    ctx.fillStyle = '#ff1e56'; ctx.fillRect(-34, -3, 68, 5);
+    ctx.fillStyle = '#ffe4e6'; ctx.fillRect(-26, -1.5, 52, 2);
+    ctx.fillStyle = '#090d16'; ctx.fillRect(-24, 5, 48, 6);
     if (nitroOn) {
-      if (typeof window.drawTvGlowLight === 'function') window.drawTvGlowLight(ctx, 0, 12, 36, '34,211,238', 0.68);
+      if (typeof window.drawTvGlowLight === 'function') window.drawTvGlowLight(ctx, 0, 14, 38, '34,211,238', 0.72);
       ctx.fillStyle = '#22d3ee';
-      ctx.beginPath(); ctx.arc(-16, 12, 7 + Math.random() * 5, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(16, 12, 7 + Math.random() * 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(-15, 14, 7 + Math.random() * 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(15, 14, 7 + Math.random() * 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(-15, 11, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(15, 11, 3.2, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }
@@ -542,7 +552,7 @@ function startTvRacingGame(scr) {
   function startCompatibleEngine() {
     if (!isCurrentRace()) return;
     tvRacingUsingFallback = true;
-    setEngineLabel('Modo compatible');
+    setEngineLabel('Motor 2.5D TV');
     try { tvRacingEngineHandle = mountEs5RacingFallback(stageEl, racingHooks, { initialCarId: selectedCarId, initialAutoGas: tvRemoteAutoGas }); syncRemoteKeys(); } catch (error) { setEngineLabel('Gráficos no disponibles'); var back = document.getElementById('btn-game-back'); if (back) back.focus(); }
   }
   function bootRacingEngineOrFallback() {
@@ -553,7 +563,7 @@ function startTvRacingGame(scr) {
         window.RiffanRacing3D.mount(stageEl, racingHooks, { initialCarId: selectedCarId, initialAutoGas: tvRemoteAutoGas });
         var mode = typeof window.RiffanRacing3D.getRenderMode === 'function' ? window.RiffanRacing3D.getRenderMode() : 'unknown';
         if (mode === 'canvas') tvRacingUsingFallback = true;
-        setEngineLabel(mode === 'webgl' ? '3D WebGL' : mode === 'canvas' ? 'Modo compatible' : 'Motor adaptativo');
+        setEngineLabel(mode === 'webgl' ? 'WebGL 3D' : mode === 'canvas' ? 'Motor 2.5D TV' : 'Motor adaptativo');
         syncRemoteKeys();
         return;
       } catch (mountErr) { unmountActiveRacingEngine(); }
@@ -576,7 +586,7 @@ function startTvRacingGame(scr) {
   }
 
   var raceLobby = typeof window.createTvDualQrLobby === 'function'
-    ? window.createTvDualQrLobby(document.getElementById('race-arena'), { roomId: raceRoom, gameId: 'racing3d', title: '🏎️ Nitro GP 3D · QR J1 y J2', onStartReady: restartRace })
+    ? window.createTvDualQrLobby(document.getElementById('race-arena'), { roomId: raceRoom, gameId: 'racing3d', title: 'Nitro GP · QR J1 y J2', onStartReady: restartRace })
     : null;
   tvRacingLobby = raceLobby;
   connectTvRacingGyroWs(raceRoom, statusPill, raceLobby);

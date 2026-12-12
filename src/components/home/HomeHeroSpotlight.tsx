@@ -412,7 +412,36 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(145,70,255,0.34),rgba(0,0,0,0.98)_68%)]" />
+          <div className="relative w-full h-full bg-[#06070D]">
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_78%_14%,rgba(145,70,255,0.34),transparent_56%),radial-gradient(ellipse_at_18%_20%,rgba(16,185,129,0.20),transparent_52%)]" />
+            <svg
+              viewBox="0 0 1200 540"
+              preserveAspectRatio="xMidYMid slice"
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full opacity-45"
+            >
+              <defs>
+                <linearGradient id="rtv-hero-beam-l" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#A78BFA" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#A78BFA" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="rtv-hero-beam-r" x1="1" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <polygon points="80,0 290,0 640,540 280,540" fill="url(#rtv-hero-beam-l)" />
+              <polygon points="1120,0 910,0 560,540 920,540" fill="url(#rtv-hero-beam-r)" />
+              <g stroke="rgba(255,255,255,0.12)" strokeWidth="1.5" fill="none">
+                <line x1="600" y1="70" x2="600" y2="490" />
+                <circle cx="600" cy="280" r="108" />
+                <circle cx="600" cy="280" r="5" fill="rgba(255,255,255,0.22)" />
+                <rect x="64" y="70" width="1072" height="420" rx="18" />
+                <rect x="64" y="170" width="160" height="220" />
+                <rect x="976" y="170" width="160" height="220" />
+              </g>
+            </svg>
+          </div>
         ) : activeSlide.backdrop ? (
           <img
             src={activeSlide.backdrop}
@@ -502,44 +531,52 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             {activeSlide.title}
           </h2>
 
-          {/* Mobile Match Crests + Countdown Strip */}
+          {/* Mobile Match Crests + Countdown Strip (3-column stacked layout prevents team clipping) */}
           {activeSlide.kind === 'match' && (
-            <div className="flex md:hidden items-center justify-between gap-2.5 rounded-xl bg-black/55 border border-white/10 px-3 py-2.5">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-2xl bg-black/60 backdrop-blur-md border border-white/12 px-3 py-3">
+              <div className="flex flex-col items-center gap-1.5 min-w-0">
                 {activeSlide.homeLogo ? (
                   <img
                     src={activeSlide.homeLogo}
                     alt={activeSlide.homeTeam}
                     referrerPolicy="no-referrer"
-                    className="w-8 h-8 object-contain shrink-0"
+                    className="w-9 h-9 object-contain shrink-0 drop-shadow-md"
                   />
-                ) : null}
-                <span className="text-xs font-bold text-white leading-tight line-clamp-2">
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-[11px] font-bold text-white">
+                    {activeSlide.homeTeam.slice(0, 3).toUpperCase()}
+                  </div>
+                )}
+                <span className="text-xs font-bold text-white leading-tight text-center line-clamp-2 break-words w-full">
                   {activeSlide.homeTeam}
                 </span>
               </div>
-              <div className="shrink-0 text-center px-2">
-                <div className="font-mono font-black text-sm text-white tabular-nums">
+              <div className="shrink-0 text-center px-2.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/10">
+                <div className="font-mono font-black text-sm text-white tabular-nums whitespace-nowrap">
                   {activeSlide.isLive ? activeSlide.scoreLabel : activeSlide.timeLabel || 'VS'}
                 </div>
                 {activeSlide.countdownLabel && (
-                  <div className="text-[10px] font-mono text-sky-300 tabular-nums whitespace-nowrap">
+                  <div className="text-[10px] font-mono text-sky-300 tabular-nums whitespace-nowrap mt-0.5">
                     {activeSlide.countdownLabel}
                   </div>
                 )}
               </div>
-              <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
-                <span className="text-xs font-bold text-white leading-tight line-clamp-2 text-right">
-                  {activeSlide.awayTeam}
-                </span>
+              <div className="flex flex-col items-center gap-1.5 min-w-0">
                 {activeSlide.awayLogo ? (
                   <img
                     src={activeSlide.awayLogo}
                     alt={activeSlide.awayTeam}
                     referrerPolicy="no-referrer"
-                    className="w-8 h-8 object-contain shrink-0"
+                    className="w-9 h-9 object-contain shrink-0 drop-shadow-md"
                   />
-                ) : null}
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-[11px] font-bold text-white">
+                    {activeSlide.awayTeam.slice(0, 3).toUpperCase()}
+                  </div>
+                )}
+                <span className="text-xs font-bold text-white leading-tight text-center line-clamp-2 break-words w-full">
+                  {activeSlide.awayTeam}
+                </span>
               </div>
             </div>
           )}

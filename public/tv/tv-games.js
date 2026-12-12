@@ -240,32 +240,22 @@ if (firstCard && firstCard.focus) firstCard.focus();
 window.closeTvGame = closeTvGame;
 function getTvCardSvg(gameId) {
 if (gameId === 'motiontv') {
-return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
-'<rect x="14" y="8" width="212" height="76" rx="12" fill="#061428" stroke="#22D3EE" stroke-width="2.5"/>' +
-'<circle cx="72" cy="46" r="20" fill="#083344" stroke="#22D3EE" stroke-width="2.5"/>' +
-'<circle cx="72" cy="46" r="9" fill="#67E8F9"/>' +
-'<path d="M114,62 Q144,24 184,32" fill="none" stroke="#F472B6" stroke-width="4" stroke-linecap="round"/>' +
-'<circle cx="152" cy="36" r="11" fill="#F43F5E" stroke="#FDE047" stroke-width="2"/>' +
-'<circle cx="192" cy="54" r="9" fill="#FACC15" stroke="#FFF" stroke-width="1.5"/></svg>';
+return '<svg viewBox="0 0 240 92" aria-hidden="true"><defs><linearGradient id="tvMaBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#041526"/><stop offset="100%" stop-color="#1E0B2B"/></linearGradient><linearGradient id="tvMaArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#22D3EE"/><stop offset="50%" stop-color="#EC4899"/><stop offset="100%" stop-color="#FACC15"/></linearGradient></defs>' +
+'<rect x="10" y="6" width="220" height="80" rx="14" fill="url(#tvMaBg)" stroke="rgba(34,211,238,0.45)" stroke-width="1.5"/><path d="M24,22 L24,14 L34,14 M216,22 L216,14 L206,14 M24,70 L24,78 L34,78 M216,70 L216,78 L206,78" fill="none" stroke="#22D3EE" stroke-width="2" stroke-linecap="round"/>' +
+'<circle cx="74" cy="46" r="24" fill="#082F49" stroke="#38BDF8" stroke-width="2"/><circle cx="74" cy="46" r="15" fill="#0E7490" stroke="#A5F3FC" stroke-width="1.5"/><circle cx="74" cy="46" r="7" fill="#E0F2FE"/><circle cx="68" cy="40" r="2.5" fill="#FFFFFF" opacity="0.8"/>' +
+'<path d="M108,68 Q144,18 202,28" fill="none" stroke="url(#tvMaArc)" stroke-width="5" stroke-linecap="round"/><path d="M114,68 Q148,26 200,34" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.7"/><circle cx="156" cy="36" r="11" fill="#F43F5E" stroke="#FDE047" stroke-width="2"/><circle cx="192" cy="56" r="8" fill="#FACC15" stroke="#FFFBEB" stroke-width="1.5"/></svg>';
 }
 if (gameId === 'racing3d') {
-return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
-'<defs><linearGradient id="gR" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs>' +
-'<polygon points="18,92 84,16 156,16 222,92" fill="#0B1120" stroke="#38BDF8" stroke-width="1.5"/>' +
-'<line x1="120" y1="18" x2="120" y2="92" stroke="#F8FAFC" stroke-width="2" stroke-dasharray="6 6"/>' +
-'<path d="M56,64 L78,38 L138,38 L156,64 Z" fill="url(#gR)" stroke="#22D3EE" stroke-width="2"/>' +
-'<rect x="52" y="62" width="108" height="14" rx="5" fill="#1E1B4B" stroke="#A78BFA" stroke-width="1.5"/>' +
-'<circle cx="72" cy="76" r="8" fill="#22D3EE"/><circle cx="142" cy="76" r="8" fill="#22D3EE"/>' +
-'<path d="M148,50 L166,30 L204,30 L218,50 Z" fill="#E11D48" stroke="#FDA4AF" stroke-width="1.5"/></svg>';
+return '<svg viewBox="0 0 240 92" aria-hidden="true"><defs><linearGradient id="tvRgSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#09071A"/><stop offset="100%" stop-color="#1E103C"/></linearGradient><linearGradient id="tvRgBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="55%" stop-color="#7C3AED"/><stop offset="100%" stop-color="#EC4899"/></linearGradient><linearGradient id="tvRgRoad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0F172A"/><stop offset="100%" stop-color="#020617"/></linearGradient></defs>' +
+'<rect x="6" y="4" width="228" height="84" rx="14" fill="url(#tvRgSky)"/><rect x="20" y="16" width="12" height="22" fill="#1E1B4B"/><rect x="36" y="12" width="14" height="26" fill="#312E81"/><rect x="188" y="14" width="14" height="24" fill="#312E81"/><rect x="206" y="20" width="12" height="18" fill="#1E1B4B"/><line x1="6" y1="36" x2="234" y2="36" stroke="#EC4899" stroke-width="1.2" opacity="0.6"/>' +
+'<polygon points="16,88 88,36 152,36 224,88" fill="url(#tvRgRoad)"/><line x1="88" y1="36" x2="16" y2="88" stroke="#F43F5E" stroke-width="2.5" stroke-dasharray="8 6"/><line x1="152" y1="36" x2="224" y2="88" stroke="#22D3EE" stroke-width="2.5" stroke-dasharray="8 6"/><line x1="120" y1="38" x2="120" y2="88" stroke="#E2E8F0" stroke-width="2" stroke-dasharray="6 7" opacity="0.7"/>' +
+'<ellipse cx="120" cy="79" rx="52" ry="6" fill="#000000" opacity="0.65"/><rect x="78" y="46" width="84" height="5" rx="2.5" fill="#0F172A" stroke="#38BDF8" stroke-width="1"/><path d="M68,66 L84,48 L156,48 L172,66 L168,76 L72,76 Z" fill="url(#tvRgBody)" stroke="#E0F2FE" stroke-width="1.3"/><path d="M92,50 L148,50 L141,60 L99,60 Z" fill="#0B1120" stroke="#7DD3FC" stroke-width="1"/>' +
+'<rect x="78" y="64" width="84" height="4" rx="2" fill="#FF1E56"/><rect x="86" y="65" width="68" height="2" rx="1" fill="#FFE4E6"/><ellipse cx="94" cy="75" rx="8" ry="3.5" fill="#22D3EE"/><ellipse cx="146" cy="75" rx="8" ry="3.5" fill="#22D3EE"/><circle cx="94" cy="75" r="2.2" fill="#FFFFFF"/><circle cx="146" cy="75" r="2.2" fill="#FFFFFF"/></svg>';
 }
 if (gameId === 'pingpong') {
-return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
-'<polygon points="34,16 206,16 224,84 16,84" fill="#065F46" stroke="#FFFFFF" stroke-width="2.5"/>' +
-'<line x1="120" y1="16" x2="120" y2="84" stroke="rgba(255,255,255,0.45)" stroke-width="1.5"/>' +
-'<rect x="24" y="45" width="192" height="5" fill="#F8FAFC"/>' +
-'<ellipse cx="70" cy="64" rx="18" ry="14" fill="#0284C7" stroke="#E0F2FE" stroke-width="2"/>' +
-'<ellipse cx="172" cy="30" rx="15" ry="11" fill="#E11D48" stroke="#FFE4E6" stroke-width="2"/>' +
-'<circle cx="122" cy="40" r="7" fill="#FACC15" stroke="#FFF" stroke-width="1.5"/></svg>';
+return '<svg viewBox="0 0 240 92" aria-hidden="true"><defs><linearGradient id="tvPpTable" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#065F46"/><stop offset="100%" stop-color="#022C22"/></linearGradient></defs>' +
+'<polygon points="36,16 204,16 226,84 14,84" fill="url(#tvPpTable)" stroke="#F8FAFC" stroke-width="2.5"/><line x1="120" y1="16" x2="120" y2="84" stroke="rgba(255,255,255,0.45)" stroke-width="1.5"/><rect x="22" y="44" width="196" height="5" rx="1" fill="#F8FAFC" opacity="0.9"/><path d="M74,64 Q120,26 168,32" fill="none" stroke="#FDE047" stroke-width="2" stroke-dasharray="4 4" opacity="0.75"/>' +
+'<rect x="52" y="68" width="9" height="16" rx="3" fill="#D97706" transform="rotate(-24 56 76)"/><ellipse cx="70" cy="62" rx="19" ry="15" fill="#0284C7" stroke="#BAE6FD" stroke-width="2"/><rect x="176" y="18" width="8" height="14" rx="3" fill="#B45309" transform="rotate(24 180 25)"/><ellipse cx="170" cy="30" rx="15" ry="11" fill="#E11D48" stroke="#FECDD3" stroke-width="2"/><circle cx="122" cy="36" r="7" fill="#FACC15" stroke="#FFFFFF" stroke-width="1.5"/></svg>';
 }
 if (gameId === 'soccerpong') {
 return '<svg viewBox="0 0 240 92" aria-hidden="true">' +

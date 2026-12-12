@@ -158,15 +158,13 @@
         <header class="stage-topbar">
           <div class="stage-heading-group">
             <div class="stage-title" id="tv-stage-title">Inicio</div>
-            <div class="stage-meta-line" id="hub-version-label">RiffanTV v5.0.0 · Smart TV · TDT · DAZN · Movistar+</div>
+            <div class="stage-meta-line" id="hub-version-label">TDT España · Deportes · Cine y Series</div>
           </div>
 
           <div class="stage-status-right">
             <button type="button" id="btn-stage-pair-shortcut" class="stage-pair-readout" tabindex="0">
               <span id="hub-pair-label">Móvil · </span><strong id="hub-pair-code">••••</strong>
             </button>
-            <button type="button" id="btn-tv-force-update" class="stage-force-update-btn" tabindex="0">↻ Actualizar App</button>
-            <button type="button" class="stage-sync-meta" id="tv-autoupdate-pill" tabindex="0">Auto-sync</button>
             <div class="stage-clock" id="tv-live-clock">--:--</div>
             <button type="button" id="btn-stage-search" class="stage-search-btn" tabindex="0" aria-label="Buscar">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
@@ -363,10 +361,17 @@
             <div class="ota-status-copy">
               <div class="ota-status-title" id="tv-ota-status-title">Actualizaciones automáticas activas</div>
               <div class="ota-status-sub" id="tv-ota-status-sub">Sin reinstalar en Samsung Tizen · Comprobando versión...</div>
+              <div class="ota-status-meta-row">
+                <span id="tv-footer-version" class="ota-version-tag">RiffanTV v5.0.0</span>
+                <button type="button" class="stage-sync-meta" id="tv-autoupdate-pill" tabindex="0">Auto-sync</button>
+              </div>
             </div>
-            <button type="button" id="btn-check-tv-update" class="tv-btn" tabindex="0">
-              Buscar actualización
-            </button>
+            <div class="ota-status-actions">
+              <button type="button" id="btn-check-tv-update" class="tv-btn" tabindex="0">
+                Buscar actualización
+              </button>
+              <button type="button" id="btn-tv-force-update" class="stage-force-update-btn" tabindex="0">↻ Actualizar App</button>
+            </div>
           </div>
         </div>
       </div>
@@ -647,7 +652,6 @@
     </div>
 
     <div id="tv-games-screen" style="display:none;"></div>
-    <div id="tv-footer-version" style="position:fixed;bottom:6px;right:14px;font-size:11px;letter-spacing:0.06em;color:rgba(161,161,170,0.65);pointer-events:none;z-index:15;">RiffanTV v5.0.0</div>
 
     <script defer src="/tv/tv-i18n.js"></script>
     <script defer src="/tv/tv-state.js"></script>

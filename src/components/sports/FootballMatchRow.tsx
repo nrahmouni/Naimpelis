@@ -206,7 +206,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
     <article
       onMouseEnter={() => prewarmStreamHead(primaryCh?.sourceUrl)}
       onTouchStart={() => prewarmStreamHead(primaryCh?.sourceUrl)}
-      className={`rtv-match-card cv-row-auto relative rounded-2xl p-4 sm:p-5 space-y-4 border transition-colors ${
+      className={`rtv-match-card cv-row-auto relative rounded-2xl p-4 sm:px-5 sm:py-4 border transition-colors ${
         isPlayingThisMatch
           ? 'bg-white/[0.08] border-white/50 shadow-[0_8px_28px_rgba(255,255,255,0.1)]'
           : isFeaturedClub
@@ -221,164 +221,177 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
         className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-[#C4B5FD]"
       />
 
-      {/* NIVEL 1: Cabecera (Horario / Vivo pulsante + Estrella Favorito con pop spring) */}
-      <div className="relative z-[1] flex items-center justify-between gap-2 min-w-0">
-        <div className="pointer-events-none flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 text-xs leading-snug">
-          {item.statusState === 'live' ? (
-            <span className="inline-flex items-center gap-1.5 text-[var(--semantic-live)] font-bold tracking-wide">
-              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--semantic-live)]" />
-              </span>
-              <span>
-                {pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE', zh: '直播中', rif: 'Srid' })}
-                {!antiSpoilerEnabled && item.statusLabel && !/^en vivo$/i.test(item.statusLabel)
-                  ? ` · ${item.statusLabel}`
-                  : ''}
-              </span>
-            </span>
-          ) : (
-            <span className="font-bold tabular-nums text-[var(--brand-glow)] inline-flex items-center gap-1.5 flex-wrap">
-              <span>
-                {localKickoffDateLabel && localKickoffDateLabel !== 'Hoy'
-                  ? `${localKickoffDateLabel} · ${localKickoffTime}`
-                  : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
-              </span>
-              {countdownLabel && (
-                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--brand-glow)]/15 text-[var(--brand-glow)] border border-[var(--brand-glow)]/30">
-                  {countdownLabel}
+      {/* Responsive Broadcast Band: vertical on mobile, balanced horizontal on md+ */}
+      <div className="relative z-[1] flex flex-col lg:flex-row lg:items-center gap-3.5 lg:gap-5">
+        {/* LEFT + CENTER ZONE: Match metadata + Teams/Scoreboard */}
+        <div className="flex-1 min-w-0 space-y-3">
+          {/* Header Row: Time/Live + League + Matchday + Mobile Favorite */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="pointer-events-none flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 text-xs leading-snug">
+              {item.statusState === 'live' ? (
+                <span className="inline-flex items-center gap-1.5 text-[var(--semantic-live)] font-bold tracking-wide">
+                  <span
+                    className="inline-flex h-2 w-2 rounded-full bg-[var(--semantic-live)] shadow-[0_0_8px_rgba(239,68,68,0.85)] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE', zh: '直播中', rif: 'Srid' })}
+                    {!antiSpoilerEnabled && item.statusLabel && !/^en vivo$/i.test(item.statusLabel)
+                      ? ` · ${item.statusLabel}`
+                      : ''}
+                  </span>
+                </span>
+              ) : (
+                <span className="font-bold tabular-nums text-[var(--brand-glow)] inline-flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    {localKickoffDateLabel && localKickoffDateLabel !== 'Hoy'
+                      ? `${localKickoffDateLabel} · ${localKickoffTime}`
+                      : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
+                  </span>
+                  {countdownLabel && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--brand-glow)]/15 text-[var(--brand-glow)] border border-[var(--brand-glow)]/30">
+                      {countdownLabel}
+                    </span>
+                  )}
                 </span>
               )}
-            </span>
-          )}
 
-          {showNonDefaultStatus && (
-            <span className="text-zinc-400 font-semibold">
-              · {antiSpoilerEnabled && item.statusState === 'finished' ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Finished' }) : item.statusLabel}
-            </span>
-          )}
+              {showNonDefaultStatus && (
+                <span className="text-zinc-400 font-semibold">
+                  · {antiSpoilerEnabled && item.statusState === 'finished' ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Finished' }) : item.statusLabel}
+                </span>
+              )}
 
-          {showLeagueBadge && item.leagueName && (
-            <span className="text-sky-300 font-semibold">· {item.leagueName}</span>
-          )}
+              {showLeagueBadge && item.leagueName && (
+                <span className="text-sky-300 font-semibold">· {item.leagueName}</span>
+              )}
 
-          {showMatchday && (
-            <span className="text-zinc-400 font-medium">· {item.matchdayLabel}</span>
-          )}
-        </div>
+              {showMatchday && (
+                <span className="text-zinc-400 font-medium">· {item.matchdayLabel}</span>
+              )}
+            </div>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            triggerHaptic('light');
-            onToggleChannelFavorite({
-              favId,
-              title: `${item.homeTeam} vs ${item.awayTeam}`,
-              channelLabel:
-                primaryCh?.label ||
-                item.groupTitle ||
-                pickLang(lang, { es: 'Partido', ca: 'Partit', en: 'Match' }),
-              channelUrl: primaryCh?.sourceUrl || `match:${item.eventId || item.id}`,
-              competition: item.groupTitle,
-              sport: 'soccer',
-            });
-          }}
-          aria-pressed={isSaved}
-          aria-label={pickLang(lang, {
-            es: 'Guardar partido en favoritos',
-            ca: 'Desar partit als favorits',
-            en: 'Save match to favorites',
-            zh: '收藏比赛',
-            rif: 'Ḥrez lmatch',
-          })}
-          className={`relative z-10 min-w-11 min-h-11 -my-1.5 -mr-1.5 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0 ${
-            isSaved
-              ? 'text-[var(--brand-glow)] bg-[var(--brand-primary)]/18'
-              : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
-          }`}
-        >
-          <Star className={`w-4 h-4 ${isSaved ? 'fill-current nc-pop-spring' : ''}`} />
-        </button>
-      </div>
-
-      {/* NIVEL 2: Cuerpo Central al 100% de ancho (Local arriba, Visitante abajo, cero truncate) */}
-      <div className="rtv-match-scoreboard relative z-[1] pointer-events-none w-full space-y-3 rounded-xl px-3 py-4">
-        <div className="flex items-center justify-between gap-3 w-full">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <TeamCrestImg
-              src={item.homeLogo}
-              shortCode={item.homeShort}
-              alt={item.homeTeam}
-            />
-            <span className="text-base sm:text-lg font-bold text-white leading-snug break-words">
-              {item.homeTeam}
-            </span>
-            {hasZhChannel && (
-              <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-[10px] font-bold shrink-0">
-                ZH
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                onToggleChannelFavorite({
+                  favId,
+                  title: `${item.homeTeam} vs ${item.awayTeam}`,
+                  channelLabel:
+                    primaryCh?.label ||
+                    item.groupTitle ||
+                    pickLang(lang, { es: 'Partido', ca: 'Partit', en: 'Match' }),
+                  channelUrl: primaryCh?.sourceUrl || `match:${item.eventId || item.id}`,
+                  competition: item.groupTitle,
+                  sport: 'soccer',
+                });
+              }}
+              aria-pressed={isSaved}
+              aria-label={pickLang(lang, {
+                es: 'Guardar partido en favoritos',
+                ca: 'Desar partit als favorits',
+                en: 'Save match to favorites',
+                zh: '收藏比赛',
+                rif: 'Ḥrez lmatch',
+              })}
+              className={`relative z-10 min-w-10 min-h-10 -my-1.5 -mr-1 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0 ${
+                isSaved
+                  ? 'text-[var(--brand-glow)] bg-[var(--brand-primary)]/18'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+              }`}
+            >
+              <Star className={`w-4 h-4 ${isSaved ? 'fill-current nc-pop-spring' : ''}`} />
+            </button>
           </div>
-          {maskMatchScore ? (
-            <span
-              aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })}
-              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-500 shrink-0"
-            >
-              •
-            </span>
-          ) : isLiveScoreStale && item.statusState === 'live' ? (
-            <span
-              aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })}
-              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
-            >
-              ·
-            </span>
-          ) : showNumericScore ? (
-            <span className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-white shrink-0">
-              {item.homeScore}
-            </span>
-          ) : null}
-        </div>
 
-        <div className="flex items-center justify-between gap-3 w-full">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <TeamCrestImg
-              src={item.awayLogo}
-              shortCode={item.awayShort}
-              alt={item.awayTeam}
-            />
-            <span className="text-base sm:text-lg font-bold text-white leading-snug break-words">
-              {item.awayTeam}
-            </span>
+          {/* Scoreboard: stacked on mobile, sleek balanced horizontal matchup on md+ */}
+          <div className="rtv-match-scoreboard pointer-events-none w-full rounded-xl px-3 py-3 sm:px-4 sm:py-3.5">
+            {/* Mobile / Tablet Compact Stacked Matchup */}
+            <div className="space-y-2.5 md:hidden">
+              <div className="flex items-center justify-between gap-3 w-full">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <TeamCrestImg src={item.homeLogo} shortCode={item.homeShort} alt={item.homeTeam} />
+                  <span className="text-base font-bold text-white leading-snug break-words">
+                    {item.homeTeam}
+                  </span>
+                  {hasZhChannel && (
+                    <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-[10px] font-bold shrink-0">
+                      ZH
+                    </span>
+                  )}
+                </div>
+                {maskMatchScore ? (
+                  <span aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })} className="font-mono text-2xl font-extrabold tabular-nums text-zinc-500 shrink-0">•</span>
+                ) : isLiveScoreStale && item.statusState === 'live' ? (
+                  <span aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })} className="font-mono text-2xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
+                ) : showNumericScore ? (
+                  <span className="font-mono text-2xl font-extrabold tabular-nums text-white shrink-0">{item.homeScore}</span>
+                ) : null}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 w-full">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <TeamCrestImg src={item.awayLogo} shortCode={item.awayShort} alt={item.awayTeam} />
+                  <span className="text-base font-bold text-white leading-snug break-words">
+                    {item.awayTeam}
+                  </span>
+                </div>
+                {maskMatchScore ? (
+                  <span aria-hidden="true" className="font-mono text-2xl font-extrabold tabular-nums text-zinc-500 shrink-0">•</span>
+                ) : isLiveScoreStale && item.statusState === 'live' ? (
+                  <span aria-hidden="true" className="font-mono text-2xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
+                ) : showNumericScore ? (
+                  <span className="font-mono text-2xl font-extrabold tabular-nums text-white shrink-0">{item.awayScore}</span>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Desktop Broadcast Horizontal Matchup (Zero 900px Empty Void!) */}
+            <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
+              <div className="flex items-center justify-end gap-3 min-w-0">
+                {hasZhChannel && (
+                  <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-[10px] font-bold shrink-0">
+                    ZH
+                  </span>
+                )}
+                <span className="text-base lg:text-[17px] font-bold text-white leading-snug text-right break-words">
+                  {item.homeTeam}
+                </span>
+                <TeamCrestImg src={item.homeLogo} shortCode={item.homeShort} alt={item.homeTeam} />
+              </div>
+
+              <div className="px-3.5 py-1.5 rounded-xl bg-black/45 border border-white/[0.08] text-center min-w-[78px]">
+                {maskMatchScore ? (
+                  <span className="font-mono text-xl font-extrabold tabular-nums text-zinc-500">• – •</span>
+                ) : isLiveScoreStale && item.statusState === 'live' ? (
+                  <span className="font-mono text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse">· – ·</span>
+                ) : showNumericScore ? (
+                  <span className="font-mono text-xl lg:text-2xl font-extrabold tabular-nums text-white tracking-tight">
+                    {item.homeScore} – {item.awayScore}
+                  </span>
+                ) : (
+                  <span className="font-mono text-sm font-bold tabular-nums text-zinc-300">
+                    {localKickoffTime || 'VS'}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-start gap-3 min-w-0">
+                <TeamCrestImg src={item.awayLogo} shortCode={item.awayShort} alt={item.awayTeam} />
+                <span className="text-base lg:text-[17px] font-bold text-white leading-snug text-left break-words">
+                  {item.awayTeam}
+                </span>
+              </div>
+            </div>
           </div>
-          {maskMatchScore ? (
-            <span
-              aria-hidden="true"
-              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-500 shrink-0"
-            >
-              •
-            </span>
-          ) : isLiveScoreStale && item.statusState === 'live' ? (
-            <span
-              aria-hidden="true"
-              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
-            >
-              ·
-            </span>
-          ) : showNumericScore ? (
-            <span className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-white shrink-0">
-              {item.awayScore}
-            </span>
-          ) : null}
         </div>
-      </div>
 
-      {/* NIVEL 3: Pie Compacto (Señal principal + Desplegable de señales + Multi + Detalles) */}
-      <div className="relative z-10 pt-1.5 space-y-2.5">
-        {primaryEntry ? (
-          <>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        {/* RIGHT ZONE (Desktop) / BOTTOM ZONE (Mobile): Primary Watch CTA + Signals + Multi + Details */}
+        <div className="relative z-10 lg:w-[340px] xl:w-[380px] shrink-0 flex flex-col justify-center gap-2">
+          {primaryEntry ? (
+            <>
               <button
                 type="button"
                 data-tv-focusable="true"
@@ -386,7 +399,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 onMouseEnter={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onTouchStart={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
-                className={`min-h-[44px] w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors active:scale-[0.99] border ${
+                className={`min-h-[44px] w-full min-w-0 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors active:scale-[0.99] border ${
                   activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
                     ? 'bg-white border-white text-black shadow-md'
                     : 'bg-white/[0.12] hover:bg-white text-white hover:text-black border-white/20 shadow-sm'
@@ -407,7 +420,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 </span>
               </button>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                 {formattedSignals.length > 1 && (
                   <button
                     type="button"
@@ -418,7 +431,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                       triggerHaptic('light');
                       setSignalsOpen((prev) => !prev);
                     }}
-                    className={`min-h-[42px] flex-1 sm:flex-initial px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap shrink-0 ${
+                    className={`min-h-[40px] flex-1 px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap ${
                       signalsOpen
                         ? 'bg-white/[0.12] border-white/25 text-white'
                         : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-zinc-200 hover:text-white'
@@ -465,7 +478,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                       ca: 'Afegir a Multi-Partit',
                       en: 'Add to Multi-View',
                     })}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 border whitespace-nowrap shrink-0 ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 border whitespace-nowrap shrink-0 ${
                       isInMultiScreen
                         ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                         : 'bg-sky-500/[0.12] hover:bg-sky-500/25 border-sky-400/35 text-sky-200 hover:text-white'
@@ -490,20 +503,70 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     e.stopPropagation();
                     onOpenMatchSheet(item);
                   }}
-                  className="min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white transition-colors active:scale-95 whitespace-nowrap shrink-0"
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white transition-colors active:scale-95 whitespace-nowrap shrink-0"
                 >
                   <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
                 </button>
               </div>
-            </div>
+            </>
+          ) : (
+            <div className="w-full flex flex-wrap items-center justify-between lg:justify-end gap-2.5">
+              {broadcasterHint ? (
+                <span
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                  style={{ color: broadcasterHint.color }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: broadcasterHint.color }}
+                  />
+                  <span>{broadcasterHint.name}</span>
+                </span>
+              ) : (
+                <span className="text-xs font-medium text-zinc-500">
+                  {item.statusState === 'finished'
+                    ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Full time' })
+                    : pickLang(lang, {
+                        es: 'TV por confirmar',
+                        ca: 'TV per confirmar',
+                        en: 'TV TBA',
+                        zh: '频道待定',
+                        rif: 'TV urɛad yettwaqqen',
+                      })}
+                </span>
+              )}
 
-            {signalsOpen && formattedSignals.length > 1 && (
-              <div
-                id={`${item.id}-signals-menu`}
-                onClick={(e) => e.stopPropagation()}
-                className="relative z-20 rounded-xl bg-[#13131C] border border-white/[0.1] overflow-hidden"
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenMatchSheet(item);
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Ver previa y detalles',
+                  ca: 'Veure prèvia i detalls',
+                  en: 'View preview and details',
+                  zh: '查看赛前详情',
+                  rif: 'Wali tfassil',
+                })}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white transition-all active:scale-95"
               >
+                <span>{pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview', zh: '赛前', rif: 'Qbel' })}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Expandable Signals Panel (full-width below the broadcast band) */}
+      {primaryEntry && signalsOpen && formattedSignals.length > 1 && (
+        <div
+          id={`${item.id}-signals-menu`}
+          onClick={(e) => e.stopPropagation()}
+          className="relative z-20 mt-3 rounded-xl bg-[#13131C] border border-white/[0.1] overflow-hidden"
+        >
                 {availableLangTabs.length > 1 && (
                   <div className="flex items-center gap-1 px-2.5 py-2 border-b border-white/[0.07] overflow-x-auto no-scrollbar">
                     <button
@@ -589,56 +652,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                   })}
                 </div>
               </div>
-            )}
-          </>
-        ) : (
-          <div className="w-full flex flex-wrap items-center justify-between gap-2">
-            {broadcasterHint ? (
-              <span
-                className="inline-flex items-center gap-1.5 text-xs font-semibold"
-                style={{ color: broadcasterHint.color }}
-              >
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: broadcasterHint.color }}
-                />
-                <span>{broadcasterHint.name}</span>
-              </span>
-            ) : (
-              <span className="text-xs font-medium text-zinc-500">
-                {item.statusState === 'finished'
-                  ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Full time' })
-                  : pickLang(lang, {
-                      es: 'TV por confirmar',
-                      ca: 'TV per confirmar',
-                      en: 'TV TBA',
-                      zh: '频道待定',
-                      rif: 'TV urɛad yettwaqqen',
-                    })}
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenMatchSheet(item);
-              }}
-              aria-label={pickLang(lang, {
-                es: 'Ver previa y detalles',
-                ca: 'Veure prèvia i detalls',
-                en: 'View preview and details',
-                zh: '查看赛前详情',
-                rif: 'Wali tfassil',
-              })}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white transition-all active:scale-95"
-            >
-              <span>{pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview', zh: '赛前', rif: 'Qbel' })}</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-      </div>
+      )}
     </article>
   );
 });

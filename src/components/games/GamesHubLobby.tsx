@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Check, ChevronRight, Heart, History, Play, Search, Share2, Users, X } from 'lucide-react';
+import { Bot, Check, ChevronRight, Flame, Heart, History, Play, Search, Share2, Users, X } from 'lucide-react';
 import type { AppLanguage, Participant } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { RiffanGamesIcon } from '../ui/RiffanIcons';
 import { GameLogoArtwork, type UnifiedGameId } from './GameLogos';
 import { loadGameLibrary, recordGameOpen, toggleGameFavorite, saveGameLibrary } from './gameLibrary';
 
@@ -89,13 +88,13 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
     {
       id: 'racing3d',
       category: 'arcade',
-      title: pickLang(lang, { es: 'Nitro GP 3D', ca: 'Nitro GP 3D', en: 'Nitro GP 3D' }),
+      title: pickLang(lang, { es: 'Nitro GP', ca: 'Nitro GP', en: 'Nitro GP' }),
       meta: pickLang(lang, {
-        es: '3D WebGL · Giroscopio móvil TV',
-        ca: '3D WebGL · Giroscopi mòbil TV',
-        en: '3D WebGL · Phone gyro sync',
+        es: 'WebGL 3D / Motor 2.5D TV · Giroscopio móvil',
+        ca: 'WebGL 3D / Motor 2.5D TV · Giroscopi mòbil',
+        en: 'WebGL 3D / TV 2.5D Engine · Phone gyro sync',
       }),
-      playersHint: '3D',
+      playersHint: '3D / TV',
       accentBorder: 'hover:border-cyan-400/70',
       backdropClass: 'from-[#160D38] via-[#0E1B3A] to-[#0B0D14]',
     },
@@ -414,32 +413,32 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   });
   const showSpotlight = activeCategory === 'all' && !search && !favoritesOnly;
 
+  const dailyChallengeGame = gameCatalog[Math.floor(Date.now() / 86_400_000) % gameCatalog.length];
+
   return (
-    <div className="rtv-games-world w-full max-w-[1600px] mx-auto px-2 sm:px-6 pt-2 sm:pt-5 pb-28 sm:pb-12 space-y-5 sm:space-y-8 touch-pan-y">
-      {/* 1. CLEAN HEADER + ONLINE/AI SEGMENTED SWITCH */}
+    <div className="rtv-games-world w-full max-w-[1600px] mx-auto px-2 sm:px-6 pt-2 sm:pt-4 pb-28 sm:pb-12 space-y-5 sm:space-y-7 touch-pan-y">
+      {/* 1. COMPACT CONSOLE STATUS & ONLINE/AI SWITCH (no duplicate title under WorldShell) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-center shrink-0">
-            <RiffanGamesIcon size={24} animate="hover" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="font-display font-black text-3xl sm:text-5xl text-white tracking-tight leading-tight">
-              {pickLang(lang, { es: 'Riffan Games', ca: 'Riffan Games', en: 'Riffan Games' })}
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5 tabular-nums leading-snug">
-              {hubMode === 'online'
-                ? pickLang(lang, {
-                    es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'} · ${gameCatalog.length} juegos`,
-                    ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'} · ${gameCatalog.length} jocs`,
-                    en: `Live room · ${participants.length} connected · ${gameCatalog.length} games`,
-                  })
-                : pickLang(lang, {
-                    es: 'Modo entrenamiento offline contra IA · Sin esperas',
-                    ca: 'Mode entrenament offline contra IA · Sense esperes',
-                    en: 'Offline practice vs AI · Instant play',
-                  })}
-            </p>
-          </div>
+        <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-zinc-300">
+          <span className="font-semibold text-white">
+            {hubMode === 'online'
+              ? pickLang(lang, {
+                  es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'}`,
+                  ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'}`,
+                  en: `Live room · ${participants.length} connected`,
+                })
+              : pickLang(lang, {
+                  es: 'Modo entrenamiento offline contra IA',
+                  ca: 'Mode entrenament offline contra IA',
+                  en: 'Offline practice vs AI',
+                })}
+          </span>
+          <span className="text-zinc-500 tabular-nums">
+            · {gameCatalog.length} {pickLang(lang, { es: 'títulos', ca: 'títols', en: 'titles' })}
+            {library.favorites.length > 0
+              ? ` · ${library.favorites.length} ${pickLang(lang, { es: 'favoritos', ca: 'preferits', en: 'favorites' })}`
+              : ''}
+          </span>
         </div>
 
         <div className="flex items-center p-1 rounded-full bg-[var(--bg-surface)] border border-white/[0.08] self-start sm:self-auto shrink-0">
@@ -596,6 +595,33 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             />
           </div>
         </section>
+      )}
+
+      {showSpotlight && dailyChallengeGame && dailyChallengeGame.id !== featuredGame.id && (
+        <button
+          type="button"
+          onClick={() => openGame(dailyChallengeGame.id)}
+          className="w-full group flex items-center justify-between gap-4 rounded-2xl border border-amber-400/25 bg-gradient-to-r from-[#1a1308] via-[#110f1a] to-[#0c111d] p-4 text-left hover:border-amber-300/60 transition-all cursor-pointer"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+              <Flame aria-hidden="true" className="w-5 h-5 text-amber-300" />
+            </div>
+            <div className="min-w-0">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                {pickLang(lang, { es: 'Reto del día', ca: 'Repte del dia', en: 'Daily challenge' })}
+              </span>
+              <span className="block text-sm sm:text-base font-display font-bold text-white truncate">
+                {dailyChallengeGame.title}
+              </span>
+              <span className="block text-xs text-zinc-400 truncate">{dailyChallengeGame.meta}</span>
+            </div>
+          </div>
+          <span className="min-h-10 px-4 rounded-xl bg-white/10 group-hover:bg-amber-400 group-hover:text-black text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors">
+            <Play aria-hidden="true" className="w-3.5 h-3.5 fill-current" />
+            <span>{pickLang(lang, { es: 'Aceptar', ca: 'Acceptar', en: 'Play' })}</span>
+          </span>
+        </button>
       )}
 
       {showSpotlight && recentGames.length > 0 && (

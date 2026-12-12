@@ -47,3 +47,16 @@ export function editorialClipDuration(start: number, requested: number, sourceLi
   if (!Number.isFinite(duration) || duration < 3) throw new Error('La toma no tiene suficiente vídeo real dentro de los límites seleccionados.');
   return Math.floor(duration * 1000) / 1000;
 }
+
+export {
+  buildNarrativeArcPlan,
+  evaluateExportReadiness,
+  filterVerifiedCandidates,
+  type ExportCheckStatus,
+  type ExportReadinessCheck,
+  type ExportReadinessReport,
+  type NarrativeArcBeat,
+  type NarrativeBeatRole,
+  type NarrativeSubtitleCue,
+} from '../../shared/cineStudioEditorialAudit.ts';
+

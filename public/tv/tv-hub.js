@@ -47,6 +47,77 @@ function getChannelBrandGradient(ch) {
   return 'linear-gradient(135deg, #3b2472 0%, #121218 100%)';
 }
 
+function getTvChannelCrestSvg(ch) {
+  var id = String((ch && ch.id) || '').toLowerCase();
+  var name = String((ch && ch.name) || 'TV');
+  var nameLower = name.toLowerCase();
+  var cat = String((ch && ch.category) || '').toLowerCase();
+  var mark = escapeHtml(String((ch && ch.shortMark) || name).slice(0, 6));
+
+  if (id === 'tdt-la1' || nameLower === 'la 1' || nameLower.indexOf('la 1 ') === 0) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<rect x="14" y="6" width="68" height="52" rx="16" fill="#0A66D6" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>' +
+      '<text x="48" y="44" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="34" font-weight="900">1</text>' +
+      '</svg>';
+  }
+  if (id === 'tdt-la2' || nameLower === 'la 2' || nameLower.indexOf('la 2 ') === 0) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<rect x="14" y="6" width="68" height="52" rx="16" fill="#009BB0" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>' +
+      '<text x="48" y="44" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="34" font-weight="900">2</text>' +
+      '</svg>';
+  }
+  if (id === 'tdt-antena3' || nameLower.indexOf('antena 3') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<polygon points="48,6 76,54 20,54" fill="#F97316" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>' +
+      '<polygon points="48,18 65,48 31,48" fill="#FDE047" opacity="0.28"/>' +
+      '<text x="48" y="46" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="22" font-weight="900">A3</text>' +
+      '</svg>';
+  }
+  if (id === 'tdt-cuatro' || nameLower.indexOf('cuatro') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<circle cx="48" cy="32" r="25" fill="#E11D48" stroke="rgba(255,255,255,0.45)" stroke-width="2.5"/>' +
+      '<text x="48" y="43" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="31" font-weight="900">4</text>' +
+      '</svg>';
+  }
+  if (id === 'tdt-telecinco' || nameLower.indexOf('telecinco') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<circle cx="48" cy="32" r="25" fill="#0284C7" stroke="rgba(255,255,255,0.45)" stroke-width="2.5"/>' +
+      '<text x="48" y="43" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="31" font-weight="900">5</text>' +
+      '</svg>';
+  }
+  if (id === 'tdt-lasexta' || nameLower.indexOf('lasexta') !== -1 || nameLower.indexOf('la sexta') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<polygon points="28,8 68,8 82,32 68,56 28,56 14,32" fill="#10B981" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>' +
+      '<text x="48" y="42" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="28" font-weight="900">6</text>' +
+      '</svg>';
+  }
+  if (id === 'tdt-24h' || nameLower.indexOf('24h') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<rect x="10" y="10" width="76" height="44" rx="12" fill="#DC2626" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>' +
+      '<text x="48" y="40" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="24" font-weight="900">24h</text>' +
+      '</svg>';
+  }
+  if (id === 'tdt-teledeporte' || nameLower.indexOf('teledeporte') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<rect x="10" y="10" width="76" height="44" rx="12" fill="#F97316" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>' +
+      '<text x="48" y="40" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="24" font-weight="900">tdp</text>' +
+      '</svg>';
+  }
+  if (cat === 'dazn' || id.indexOf('dazn') !== -1 || nameLower.indexOf('dazn') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<rect x="12" y="8" width="72" height="48" rx="10" fill="#18181B" stroke="#EAB308" stroke-width="2.5"/>' +
+      '<text x="48" y="39" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="21" font-weight="900" letter-spacing="1">DAZN</text>' +
+      '</svg>';
+  }
+  if (cat === 'movistar' || id.indexOf('mplus') !== -1 || nameLower.indexOf('movistar') !== -1 || nameLower.indexOf('m+') !== -1) {
+    return '<svg class="tv-channel-crest-svg" viewBox="0 0 96 64" aria-hidden="true">' +
+      '<rect x="12" y="8" width="72" height="48" rx="12" fill="#0B3B69" stroke="#38BDF8" stroke-width="2.2"/>' +
+      '<text x="48" y="41" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="26" font-weight="900">M+</text>' +
+      '</svg>';
+  }
+  return '<div class="tv-channel-mark">' + mark + '</div>';
+}
+
 var SVG_ICON_KIDS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4 4 0 0 0 7 0"/><line x1="9" y1="9.5" x2="9.01" y2="9.5"/><line x1="15" y1="9.5" x2="15.01" y2="9.5"/></svg>';
 var SVG_ICON_GAMES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="10.5" r="1"/><circle cx="17.5" cy="13" r="1"/></svg>';
 var SVG_ICON_AIRCAST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><line x1="2" y1="20" x2="2.01" y2="20"/></svg>';
@@ -217,9 +288,10 @@ function buildCardButton(item, kind) {
     var chEpg = catalogData.epg ? catalogData.epg[item.id] : null;
     var nowTitle = chEpg && chEpg.now ? chEpg.now.title : (item.network || tvT('broadcast247'));
     var pct = chEpg && typeof chEpg.progressPct === 'number' && isFinite(chEpg.progressPct) ? Math.max(0, Math.min(100, chEpg.progressPct)) : null;
+    var crestHtml = '<div class="tv-channel-crest-layer">' + getTvChannelCrestSvg(item) + '</div>';
     var logoHtml = item.logoUrl
-      ? '<img class="tv-channel-logo-img" src="' + escapeHtml(item.logoUrl) + '" alt="' + escapeHtml(item.name || 'TV') + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';if(this.nextSibling)this.nextSibling.style.display=\'block\';" /><div class="tv-channel-mark" style="display:none;">' + escapeHtml(item.shortMark || item.name || 'TV') + '</div>'
-      : '<div class="tv-channel-mark">' + escapeHtml(item.shortMark || item.name || 'TV') + '</div>';
+      ? crestHtml + '<img class="tv-channel-logo-img" src="' + escapeHtml(item.logoUrl) + '" alt="' + escapeHtml(item.name || 'TV') + '" loading="lazy" referrerpolicy="no-referrer" />'
+      : crestHtml;
 
     btn.innerHTML =
       '<div class="tv-channel-stage" style="background:' + grad + ';">' +
@@ -234,6 +306,29 @@ function buildCardButton(item, kind) {
       '<div class="tv-channel-epg-now">' + escapeHtml(nowTitle) + '</div>' +
       (pct === null ? '' : '<div class="tv-channel-epg-bar"><div class="tv-channel-epg-fill" style="width:' + pct + '%;"></div></div>') +
       '</div>';
+
+    if (item.logoUrl) {
+      var logoImgEl = btn.querySelector('.tv-channel-logo-img');
+      var crestLayerEl = btn.querySelector('.tv-channel-crest-layer');
+      if (logoImgEl) {
+        var revealLogo = function () {
+          if (logoImgEl.naturalWidth > 0 && logoImgEl.naturalHeight > 0) {
+            logoImgEl.className = 'tv-channel-logo-img is-loaded';
+            if (crestLayerEl) crestLayerEl.style.opacity = '0';
+          } else {
+            logoImgEl.style.display = 'none';
+          }
+        };
+        logoImgEl.onload = revealLogo;
+        logoImgEl.onerror = function () {
+          logoImgEl.style.display = 'none';
+          if (crestLayerEl) crestLayerEl.style.opacity = '1';
+        };
+        if (logoImgEl.complete) {
+          revealLogo();
+        }
+      }
+    }
 
     btn.onfocus = function () {
       if (tvPrewarmTimer) clearTimeout(tvPrewarmTimer);
@@ -319,6 +414,9 @@ function updateStageHeaderTitle(tabKey) {
   if (tvStageTitleEl && map[tabKey]) {
     tvStageTitleEl.textContent = tvT(map[tabKey]);
   }
+  if (document.body) {
+    document.body.setAttribute('data-tv-tab', String(tabKey || 'home'));
+  }
 }
 
 function selectHubTabProgrammatic(tabKey, filterKey) {
@@ -338,13 +436,27 @@ function selectHubTabProgrammatic(tabKey, filterKey) {
   renderHubContent();
 }
 
+function findDial54Channel() {
+  var list = catalogData.tdt || [];
+  for (var i = 0; i < list.length; i++) {
+    var ch = list[i];
+    if (!ch) continue;
+    if (Number(ch.dial) === 54) return ch;
+  }
+  return null;
+}
+
 function buildQuickActionDock() {
   var dock = document.createElement('div');
   dock.className = 'tv-quick-dock';
   var resumeCh = typeof getLastWatchedChannelObj === 'function' ? getLastWatchedChannelObj() : null;
+  var dial54Ch = findDial54Channel();
   var html = '';
   if (resumeCh) {
     html += '<button type="button" class="tv-quick-btn resume-channel" id="btn-quick-resume" tabindex="0">' + SVG_ICON_PLAY + '<span>' + escapeHtml(tvT('quickResumePre') + resumeCh.name) + '</span></button>';
+  }
+  if (dial54Ch) {
+    html += '<button type="button" class="tv-quick-btn resume-channel" id="btn-quick-dial54" tabindex="0">' + SVG_ICON_TV + '<span>DIAL 54 · ' + escapeHtml(dial54Ch.name) + '</span></button>';
   }
   html +=
     '<button type="button" class="tv-quick-btn featured" id="btn-quick-futbol" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickFutbolBtn')) + '</span></button>' +
@@ -360,6 +472,7 @@ function buildQuickActionDock() {
 
   setTimeout(function () {
     var bRes = document.getElementById('btn-quick-resume');
+    var bD54 = document.getElementById('btn-quick-dial54');
     var bFut = document.getElementById('btn-quick-futbol');
     var bChp = document.getElementById('btn-quick-champions');
     var bTdt = document.getElementById('btn-quick-tdt');
@@ -374,6 +487,13 @@ function buildQuickActionDock() {
         lastHubFocusedEl = bRes;
         unlockAudio();
         playTdtChannelOnTv(resumeCh, 0);
+      };
+    }
+    if (bD54 && dial54Ch) {
+      bD54.onclick = function () {
+        lastHubFocusedEl = bD54;
+        unlockAudio();
+        playTdtChannelOnTv(dial54Ch, 0);
       };
     }
     if (bFut) bFut.onclick = function () { selectHubTabProgrammatic('futbol'); };

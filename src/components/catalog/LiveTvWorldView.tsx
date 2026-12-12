@@ -4,7 +4,7 @@
  * untruncated channel/EPG names, real-time EPG indicator bars, and region/EPG filter bottom sheet.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Film, Globe, Loader2, Radio, SlidersHorizontal, Star, Trophy } from 'lucide-react';
+import { Clock, Film, Globe, Hash, Loader2, Radio, SlidersHorizontal, Star, Trophy } from 'lucide-react';
 import type {
   AppLanguage,
   ChannelLiveEpg,
@@ -104,6 +104,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   onRetryTdtCatalog,
 }) => {
   const [visibleLimit, setVisibleLimit] = useState(CHANNELS_BATCH_SIZE);
+  const [dialInput, setDialInput] = useState('');
+  const [dialFeedback, setDialFeedback] = useState<string | null>(null);
   const [recentIds, setRecentIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(RECENT_TV_STORAGE_KEY);
@@ -117,6 +119,12 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   useEffect(() => {
     setVisibleLimit(CHANNELS_BATCH_SIZE);
   }, [tvRegion, tdtCategory, tvFavOnly, epgFilter, adrarCountryFilter, externalSearchQuery]);
+
+  useEffect(() => {
+    if (!dialFeedback) return;
+    const timer = window.setTimeout(() => setDialFeedback(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [dialFeedback]);
 
   const handlePlayAndRecord = useCallback(
     (ch: SpanishTdtChannel, liveTitle?: string) => {
@@ -133,6 +141,32 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
       onPlayTdtChannel(ch, 0, liveTitle);
     },
     [onPlayTdtChannel]
+  );
+
+  const handleDirectDialSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const parsedDial = Number.parseInt(dialInput.trim(), 10);
+      if (!Number.isFinite(parsedDial) || parsedDial <= 0) return;
+      const target =
+        tdtChannels.find((c) => c.dial === parsedDial && c.channels.length > 0) ||
+        tdtChannels.find((c) => c.dial === parsedDial);
+      if (target) {
+        setDialInput('');
+        setDialFeedback(null);
+        handlePlayAndRecord(target, getChannelLiveEpg(target.id)?.now?.title);
+      } else {
+        triggerHaptic('light');
+        setDialFeedback(
+          pickLang(lang, {
+            es: `Dial ${parsedDial} no disponible`,
+            ca: `Dial ${parsedDial} no disponible`,
+            en: `Dial ${parsedDial} unavailable`,
+          })
+        );
+      }
+    },
+    [dialInput, tdtChannels, handlePlayAndRecord, getChannelLiveEpg, lang]
   );
 
   const matchedAllCat = ALL_LIVE_CATEGORIES.find((c) => c.id === tdtCategory);
@@ -253,9 +287,9 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </div>
       )}
 
-      {/* Single scope toolbar and advanced filters. */}
-      <div className="rtv-discovery-toolbar flex items-center justify-between gap-2">
-        <div className="flex-1 min-w-0">
+      {/* Single scope toolbar, direct dial tuner, and advanced filters. */}
+      <div className="rtv-discovery-toolbar flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+        <div className="flex-1 min-w-[200px]">
           <SegmentedControl
             layoutId="tv-main-tabs"
             compact
@@ -284,6 +318,34 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           />
         </div>
 
+        <form
+          onSubmit={handleDirectDialSubmit}
+          className="flex items-center gap-1 rounded-xl bg-[#0D0D12] border border-white/[0.1] focus-within:border-[#9146FF]/70 px-2.5 min-h-10 shrink-0"
+        >
+          <Hash aria-hidden="true" className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+          <label htmlFor="rtv-direct-dial-input" className="sr-only">
+            {pickLang(lang, { es: 'Ir al dial', ca: 'Anar al dial', en: 'Direct dial number' })}
+          </label>
+          <input
+            id="rtv-direct-dial-input"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={3}
+            value={dialInput}
+            onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
+            placeholder={pickLang(lang, { es: 'Dial 54', ca: 'Dial 54', en: 'Dial 54' })}
+            className="w-16 bg-transparent text-xs font-mono font-semibold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
+          />
+          <button
+            type="submit"
+            disabled={!dialInput}
+            className="px-2 py-1 rounded-lg bg-[#9146FF] disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold text-white cursor-pointer disabled:cursor-default transition-colors"
+          >
+            {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
+          </button>
+        </form>
+
         <button
           type="button"
           onClick={() => {
@@ -309,6 +371,12 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           )}
         </button>
       </div>
+
+      {dialFeedback && (
+        <p role="status" className="px-1 text-xs font-semibold text-amber-300">
+          {dialFeedback}
+        </p>
+      )}
 
       {/* QUICK HORIZONTAL ACCENT STRIP: Antena 3, laSexta, Deporte, Cine, China Sport, VPN */}
       {(() => {

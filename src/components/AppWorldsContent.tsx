@@ -321,6 +321,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         <EntryHomeScreen
           lang={lang}
           sessionMode={sessionMode}
+          isAuthenticated={Boolean(c.authUser && !c.authUser.isAnonymous)}
           displayName={profile.name}
           isGuestName={!profile.isCustomized}
           onUpdateDisplayName={(newName) =>

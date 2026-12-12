@@ -43,6 +43,12 @@ import {
   CineStudioTimeline,
   computeEffectiveSceneDuration,
 } from './CineStudioTimeline';
+import {
+  buildNarrativeArcPlan,
+  evaluateExportReadiness,
+  filterVerifiedCandidates,
+  type NarrativeArcBeat,
+} from '../../../shared/cineStudioEditorialAudit';
 
 interface CineStudioProWorldViewProps {
   lang: AppLanguage;
@@ -62,33 +68,33 @@ const VIRAL_TEMPLATES: Array<{
 }> = [
   {
     id: 'part_series_original',
-    shortTitle: 'Serie PARTE 1..6 Clásica',
-    label: 'Cartel fijo superior PARTE 1..6 + Cliffhanger',
-    desc: 'Banner superior con título y PARTE X, audio intercalado realista y corte de intriga final.',
+    shortTitle: 'Serie Episódica (Parte 1..6)',
+    label: 'Cabecera fija con título y número de parte + cierre abierto',
+    desc: 'Banner superior limpio con título y PARTE X, mezcla equilibrada de diálogo real y cierre en tensión.',
   },
   {
     id: 'sigma_bio_funnel',
-    shortTitle: 'Embudo Bio 2.5M (Sigma Diario)',
-    label: 'Marca central "PELÍCULAS COMPLETAS" + Misterio Sin Título',
-    desc: 'Auto-censura TikTok (i***), texto sin título para llenar comentarios de "¿Qué peli es?" y Lupa SEO.',
+    shortTitle: 'Editorial Sin Título + Marca Central',
+    label: 'Rótulo central discreto + modo sin título en pantalla',
+    desc: 'Oculta el título en la cabecera, aplica censura automática en subtítulos y mantiene encuadre limpio.',
   },
   {
     id: 'pov_rhythm_edit',
-    shortTitle: 'POV · Barra blanca',
-    label: 'Barra blanca superior "POV: ..." + Glow Centrado',
-    desc: 'Cabecera blanca, subtítulos centrados y composición vertical.',
+    shortTitle: 'POV · Cabecera Blanca',
+    label: 'Barra blanca superior "POV: ..." + subtítulo centrado',
+    desc: 'Cabecera editorial blanca, subtítulos centrados con contraste alto y composición vertical 9:16.',
   },
   {
     id: 'dreamfilm_cold_open',
-    shortTitle: 'Cold Open 7s + Espejo (@dream.film5)',
-    label: 'Primeros 7s sin texto + Espejo Anti-Copyright + Flash',
-    desc: 'Gancho visual puro de 7 segundos al inicio, modo espejo horizontal y subtítulos de 1 palabra.',
+    shortTitle: 'Cold Open 7s + Encuadre Espejo',
+    label: 'Primeros 7 s limpios sin texto + espejo horizontal + corte ágil',
+    desc: 'Arranque puramente visual durante 7 segundos, inversión horizontal opcional y subtítulos concisos.',
   },
   {
     id: 'flash_1word_cliffhanger',
-    shortTitle: 'Subtítulos dinámicos',
-    label: '1 sola palabra en cursiva por vez a máxima velocidad',
-    desc: 'Muestra palabras destacadas durante el montaje, con un cierre breve.',
+    shortTitle: 'Subtítulos Palabra a Palabra',
+    label: 'Resaltado rápido de una palabra por golpe de ritmo',
+    desc: 'Enfatiza términos clave sincronizados con el ritmo del montaje y remata con un corte limpio.',
   },
 ];
 
@@ -99,46 +105,46 @@ const AUDIO_MODES: Array<{
 }> = [
   {
     id: 'interleaved_hybrid',
-    shortTitle: 'Intercalado Realista (Voz Película + Voz Guiada)',
-    desc: 'Suena primero el diálogo real de la película al 100%, entra una frase corta de voz guiada y vuelve la película al 100%.',
+    shortTitle: 'Híbrido Intercalado (Diálogo Original + Voz Guiada)',
+    desc: 'Abre con el diálogo original de la escena al 100%, inserta una frase breve de narración y devuelve el plano al sonido original.',
   },
   {
     id: 'original_only',
-    shortTitle: '100% Solo Audio Original de la Película',
-    desc: 'Sin narrador. Solo las voces reales de los actores y efectos originales en todas las partes.',
+    shortTitle: 'Solo Audio Original de la Película',
+    desc: 'Sin narrador. Mantiene únicamente las voces y el diseño sonoro originales en todas las partes.',
   },
   {
     id: 'guided_narration',
-    shortTitle: 'Voz Guiada Continua + Película de Fondo',
-    desc: 'La voz guiada relata toda la parte con el audio original de la película suave de fondo.',
+    shortTitle: 'Voz Guiada Continua + Ambiente de Fondo',
+    desc: 'Narración continua durante la secuencia con el audio original atenuado automáticamente de fondo.',
   },
 ];
 
 const COLOR_GRADES: Array<{ id: CineStudioColorGrade; label: string }> = [
-  { id: 'topaz_4k_crisp', label: '4K Crisp / Topaz HDR (Nitidez TikTok)' },
-  { id: 'teal_orange', label: 'Cine Teal & Orange (Anti-ID)' },
-  { id: 'vibrant_hdr', label: 'HDR Vibrante Viral' },
+  { id: 'topaz_4k_crisp', label: 'Nitidez HDR 4K (Microcontraste)' },
+  { id: 'teal_orange', label: 'Cine Teal & Orange' },
+  { id: 'vibrant_hdr', label: 'HDR Contraste Vivo' },
   { id: 'dark_thriller', label: 'Thriller Oscuro' },
-  { id: 'retro_vhs', label: 'Retro Película' },
-  { id: 'none', label: 'Original sin filtro' },
+  { id: 'retro_vhs', label: 'Película 35mm Retro' },
+  { id: 'none', label: 'Original sin etalonaje' },
 ];
 
 const SUBTITLE_PRESETS: Array<{ id: CineStudioSubtitlePreset; label: string }> = [
-  { id: 'viral_karaoke', label: 'TikTok Dinámico (3-4 palabras amarillas)' },
-  { id: 'kinetic_glow_center', label: 'Glow Cinético Centrado (Estilo POV)' },
-  { id: 'single_word_flash', label: 'Flash 1 Sola Palabra en Cursiva' },
-  { id: 'cinema_minimal', label: 'Cine Minimalista (Estilo Sigma Diario 2.5M)' },
-  { id: 'bold_yellow', label: 'Amarillo Impacto TikTok' },
-  { id: 'neon_pop', label: 'Neón Cian Pop' },
+  { id: 'viral_karaoke', label: 'Karaoke Dinámico (3-4 palabras destacadas)' },
+  { id: 'kinetic_glow_center', label: 'Cinético Centrado (Estilo POV)' },
+  { id: 'single_word_flash', label: 'Palabra a Palabra en Cursiva' },
+  { id: 'cinema_minimal', label: 'Cine Minimalista (Limpio)' },
+  { id: 'bold_yellow', label: 'Amarillo Alto Contraste' },
+  { id: 'neon_pop', label: 'Cian Editorial' },
   { id: 'none', label: 'Sin subtítulos' },
 ];
 
 const PART_BANNER_STYLES: Array<{ id: CineStudioPartBannerStyle; label: string }> = [
-  { id: 'top_bar_part_badge', label: 'Banner Fijo Oscuro (Título + PARTE X)' },
-  { id: 'white_pov_header', label: 'Barra Blanca POV Superior ("POV: ..." + PARTE X)' },
-  { id: 'center_bio_cta', label: 'Marca Central Embudo Bio ("PELÍCULAS COMPLETAS: ...")' },
+  { id: 'top_bar_part_badge', label: 'Cabecera Oscura Fija (Título + PARTE X)' },
+  { id: 'white_pov_header', label: 'Barra Blanca Superior ("POV: ..." + PARTE X)' },
+  { id: 'center_bio_cta', label: 'Rótulo Central Discreto' },
   { id: 'floating_pill', label: 'Etiqueta Superior Compacta (PARTE X DE Y)' },
-  { id: 'none', label: 'Sin cartel de Parte' },
+  { id: 'none', label: 'Sin cartel de parte' },
 ];
 
 const GLOBAL_GEO_HASHTAGS_CLIENT = [
@@ -893,7 +899,116 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </div>
       </header>
 
-      {activeProject && <section className="rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5 space-y-2"><p className="text-xs font-bold tracking-widest uppercase text-[#C4B5FD]">Control editorial</p><p className="text-sm text-zinc-200">{activeProject.editorialEvidence ? 'Montaje basado en muestras reales. Verifica los cortes y el audio en la vista previa; no se garantiza la viralidad.' : 'Proyecto del editor anterior. Crea un proyecto nuevo para usar el análisis basado en tomas verificadas.'}</p>{activeProject.analysis && <p className="text-xs text-zinc-400">{activeProject.analysis.visualSamplesAnalyzed} fotogramas · {activeProject.analysis.extractedSubtitleCuesCount} líneas de subtítulos de origen · {activeProject.analysis.strategyUsed === 'heuristic_scene_detect' ? 'Análisis local (sin visión IA)' : 'Análisis con visión IA'}</p>}</section>}
+      {activeProject && (() => {
+        const qualityGate = evaluateExportReadiness(activeProject, { hasUnrenderedChanges });
+        return (
+          <section className="rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#C4B5FD]">
+                  Control editorial y revisión pre-exportación
+                </p>
+                <p className="text-xs sm:text-sm text-zinc-200">
+                  {activeProject.editorialEvidence
+                    ? 'Montaje basado en muestras reales. Verifica los cortes y el audio en la vista previa antes de publicar.'
+                    : 'Proyecto del editor clásico. Crea un proyecto nuevo para usar el análisis basado en tomas verificadas.'}
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-bold tabular-nums border ${
+                  qualityGate.readyForExport
+                    ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35'
+                    : 'bg-amber-500/15 text-amber-200 border-amber-400/35'
+                }`}
+              >
+                Calidad técnica {qualityGate.scorePct}%
+              </span>
+            </div>
+
+            {activeProject.analysis && (
+              <p className="text-xs text-zinc-400">
+                {activeProject.analysis.visualSamplesAnalyzed} fotogramas muestreados ·{' '}
+                {activeProject.analysis.extractedSubtitleCuesCount} líneas de subtítulos reales ·{' '}
+                {activeProject.analysis.strategyUsed === 'heuristic_scene_detect'
+                  ? 'Análisis local de cortes'
+                  : 'Análisis multimodal de escenas'}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {qualityGate.checks.map((check) => {
+                const tone =
+                  check.status === 'pass'
+                    ? 'border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-200'
+                    : check.status === 'warn'
+                      ? 'border-amber-500/25 bg-amber-500/[0.06] text-amber-200'
+                      : 'border-rose-500/35 bg-rose-500/[0.08] text-rose-200';
+                const dot =
+                  check.status === 'pass'
+                    ? 'bg-emerald-400'
+                    : check.status === 'warn'
+                      ? 'bg-amber-400'
+                      : 'bg-rose-400';
+                return (
+                  <div
+                    key={check.id}
+                    className={`rounded-xl border px-3 py-2 space-y-0.5 ${tone}`}
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide">
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+                      <span className="truncate">{check.label}</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-300 leading-snug">{check.detail}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {(() => {
+              const verifiedPool = filterVerifiedCandidates(activeProject.candidatePool || []);
+              if (verifiedPool.length < 2) return null;
+              const targetBeats = Math.min(5, Math.max(2, activeProject.partCount, verifiedPool.length >= 4 ? 4 : verifiedPool.length), verifiedPool.length);
+              let arcBeats: NarrativeArcBeat[] = [];
+              try {
+                arcBeats = buildNarrativeArcPlan(verifiedPool, targetBeats);
+              } catch {
+                arcBeats = [];
+              }
+              if (arcBeats.length === 0) return null;
+              return (
+                <div className="pt-2 border-t border-white/[0.07] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                      Arco narrativo 9:16 ({arcBeats.length} golpes verificados del catálogo)
+                    </p>
+                    <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                      {verifiedPool.length} tomas válidas
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
+                    {arcBeats.map((beat) => (
+                      <div
+                        key={beat.candidate.id}
+                        className="rounded-xl bg-[#07080D] border border-white/[0.08] p-2.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider">
+                          <span className="text-[#C4B5FD] truncate">{beat.roleLabel}</span>
+                          <span className="font-mono text-zinc-400 tabular-nums shrink-0">
+                            {formatSecClock(beat.candidate.startSec)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-300 truncate">
+                          Intensidad {Math.round(beat.intensityScore * 100)}%
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+        );
+      })()}
       {/* TOAST / ERROR / DESKTOP TIKTOK STUDIO HELPER BANNER */}
       {(storeError || toastMsg || copilotSummary) && (
         <div
@@ -971,10 +1086,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         <section className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 sm:p-6 space-y-5">
           <div className="space-y-1">
             <h3 className="font-display font-bold text-base sm:text-lg text-white">
-              Nuevo proyecto vertical
+              Edición vertical 9:16 desde el catálogo disponible
             </h3>
             <p className="text-xs sm:text-sm text-zinc-400">
-              Selecciona material autorizado, elige el ritmo y revisa las tomas reales. La duración final depende de la fuente; no se rellenarán partes con escenas repetidas.
+              Elige una película o serie del material ya disponible en tu catálogo, define el ritmo y revisa las tomas reales. La duración final depende de la fuente y nunca se rellenan partes con escenas repetidas.
             </p>
           </div>
 

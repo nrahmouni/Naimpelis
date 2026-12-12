@@ -204,52 +204,74 @@ export function createRacing2dFallbackEngine(
     c.transform(1, 0, steerSkew * 0.14, 1, 0, 0);
 
     // Ground shadow
-    c.fillStyle = 'rgba(0,0,0,0.45)';
+    c.fillStyle = 'rgba(0,0,0,0.52)';
     c.beginPath();
-    c.ellipse(0, h * 0.38, w * 0.56, h * 0.24, 0, 0, Math.PI * 2);
+    c.ellipse(0, h * 0.38, w * 0.58, h * 0.24, 0, 0, Math.PI * 2);
     c.fill();
 
-    // Rear tires
-    c.fillStyle = '#0f172a';
-    c.fillRect(-w * 0.5, -h * 0.05, w * 0.16, h * 0.42);
-    c.fillRect(w * 0.34, -h * 0.05, w * 0.16, h * 0.42);
-
-    // Main chassis
-    c.fillStyle = primary;
-    c.beginPath();
-    c.moveTo(-w * 0.38, h * 0.28);
-    c.lineTo(-w * 0.3, -h * 0.24);
-    c.lineTo(w * 0.3, -h * 0.24);
-    c.lineTo(w * 0.38, h * 0.28);
-    c.closePath();
-    c.fill();
-
-    // Cockpit glass
+    // Rear slick tires
     c.fillStyle = '#090d16';
+    c.fillRect(-w * 0.5, -h * 0.04, w * 0.17, h * 0.44);
+    c.fillRect(w * 0.33, -h * 0.04, w * 0.17, h * 0.44);
+
+    // Sculpted GT chassis gradient
+    const bodyGrad = c.createLinearGradient(0, -h * 0.28, 0, h * 0.3);
+    bodyGrad.addColorStop(0, accent);
+    bodyGrad.addColorStop(0.28, primary);
+    bodyGrad.addColorStop(1, '#0b1020');
+    c.fillStyle = bodyGrad;
     c.beginPath();
-    c.moveTo(-w * 0.18, -h * 0.12);
-    c.lineTo(-w * 0.13, -h * 0.36);
-    c.lineTo(w * 0.13, -h * 0.36);
-    c.lineTo(w * 0.18, -h * 0.12);
+    c.moveTo(-w * 0.4, h * 0.28);
+    c.lineTo(-w * 0.34, -h * 0.14);
+    c.lineTo(-w * 0.22, -h * 0.28);
+    c.lineTo(w * 0.22, -h * 0.28);
+    c.lineTo(w * 0.34, -h * 0.14);
+    c.lineTo(w * 0.4, h * 0.28);
     c.closePath();
     c.fill();
 
-    // Accent racing stripe + rear wing
+    // Specular cockpit canopy
+    const glassGrad = c.createLinearGradient(0, -h * 0.36, 0, -h * 0.1);
+    glassGrad.addColorStop(0, 'rgba(186,230,253,0.55)');
+    glassGrad.addColorStop(0.5, '#0f172a');
+    glassGrad.addColorStop(1, '#020617');
+    c.fillStyle = glassGrad;
+    c.beginPath();
+    c.moveTo(-w * 0.2, -h * 0.11);
+    c.lineTo(-w * 0.14, -h * 0.35);
+    c.lineTo(w * 0.14, -h * 0.35);
+    c.lineTo(w * 0.2, -h * 0.11);
+    c.closePath();
+    c.fill();
+
+    // Carbon GT rear wing + struts
+    c.fillStyle = '#0f172a';
+    c.fillRect(-w * 0.4, -h * 0.37, w * 0.8, h * 0.1);
     c.fillStyle = accent;
-    c.fillRect(-w * 0.38, -h * 0.34, w * 0.76, h * 0.11);
-    c.fillRect(-w * 0.05, -h * 0.1, w * 0.1, h * 0.38);
+    c.fillRect(-w * 0.4, -h * 0.37, w * 0.8, h * 0.03);
+    c.fillStyle = '#1e293b';
+    c.fillRect(-w * 0.2, -h * 0.27, w * 0.05, h * 0.12);
+    c.fillRect(w * 0.15, -h * 0.27, w * 0.05, h * 0.12);
 
-    // Taillights
-    c.fillStyle = braking ? '#ff2a55' : '#b91c1c';
-    c.fillRect(-w * 0.3, h * 0.06, w * 0.14, h * 0.09);
-    c.fillRect(w * 0.16, h * 0.06, w * 0.14, h * 0.09);
+    // Full-width LED taillight strip + carbon rear diffuser
+    c.fillStyle = braking ? '#ff1e56' : '#dc2626';
+    c.fillRect(-w * 0.32, h * 0.04, w * 0.64, h * 0.08);
+    c.fillStyle = braking ? '#ffe4e6' : '#fca5a5';
+    c.fillRect(-w * 0.26, h * 0.06, w * 0.52, h * 0.03);
+    c.fillStyle = '#090d16';
+    c.fillRect(-w * 0.25, h * 0.18, w * 0.5, h * 0.11);
 
-    // Nitro exhaust flames
+    // Twin cyan nitro afterburners
     if (boosting) {
-      c.fillStyle = '#38bdf8';
+      c.fillStyle = '#22d3ee';
       c.beginPath();
-      c.ellipse(-w * 0.12, h * 0.35, w * 0.06, h * (0.2 + Math.random() * 0.14), 0, 0, Math.PI * 2);
-      c.ellipse(w * 0.12, h * 0.35, w * 0.06, h * (0.2 + Math.random() * 0.14), 0, 0, Math.PI * 2);
+      c.ellipse(-w * 0.13, h * 0.37, w * 0.065, h * (0.22 + Math.random() * 0.15), 0, 0, Math.PI * 2);
+      c.ellipse(w * 0.13, h * 0.37, w * 0.065, h * (0.22 + Math.random() * 0.15), 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.ellipse(-w * 0.13, h * 0.32, w * 0.03, h * 0.1, 0, 0, Math.PI * 2);
+      c.ellipse(w * 0.13, h * 0.32, w * 0.03, h * 0.1, 0, 0, Math.PI * 2);
       c.fill();
     }
     c.restore();
@@ -403,11 +425,11 @@ export function createRacing2dFallbackEngine(
       );
     }
 
-    // Subtle TV WebGL-fallback badge & countdown banner
+    // Subtle TV 2.5D-engine badge & countdown banner (honest rendering mode)
     c.font = '700 13px sans-serif';
     c.textAlign = 'left';
-    c.fillStyle = 'rgba(203, 213, 225, 0.82)';
-    c.fillText(`${activeTrackSpec.shortName.toUpperCase()} · ${activeCarSpec.name}`, 20, 28);
+    c.fillStyle = 'rgba(203, 213, 225, 0.86)';
+    c.fillText(`MOTOR 2.5D · ${activeTrackSpec.shortName.toUpperCase()} · ${activeCarSpec.name}`, 20, 28);
 
     if (raceState === 'countdown') {
       const countNum = Math.max(1, Math.ceil(countdownTimer));

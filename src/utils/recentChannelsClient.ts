@@ -48,10 +48,11 @@ export function getLocalRecentChannels(): RecentLiveChannel[] {
 
 export async function fetchSyncedRecentChannels(
   limit = 10,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  allowServerSync = true
 ): Promise<RecentLiveChannel[]> {
   const local = readLocalRecents();
-  if (typeof window === 'undefined') return local;
+  if (typeof window === 'undefined' || !allowServerSync) return local;
   try {
     const res = await fetch(`/api/user/recent-channels?limit=${encodeURIComponent(String(limit))}`, {
       method: 'GET',
@@ -89,6 +90,7 @@ export function recordRecentChannelSync(input: {
   sourceUrl: string;
   dial?: number | null;
   logoUrl?: string | null;
+  allowServerSync?: boolean;
 }): RecentLiveChannel[] {
   const entry: RecentLiveChannel = {
     channelId: input.channelId,
@@ -105,7 +107,7 @@ export function recordRecentChannelSync(input: {
   );
   writeLocalRecents(next);
 
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && input.allowServerSync !== false) {
     void fetch('/api/user/recent-channels', {
       method: 'POST',
       credentials: 'same-origin',

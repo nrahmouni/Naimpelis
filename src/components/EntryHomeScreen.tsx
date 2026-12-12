@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Film, Gamepad2, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { ChevronRight, Film, Gamepad2, Music, Play, Radio, Server, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -16,7 +16,6 @@ import { PosterImage } from './ui/PosterImage';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { ChannelLogoBadge, getChannelRegionMeta } from './ui/ChannelLogoBadge';
-import { ServersPortalHub } from './providers/ServersPortalHub';
 import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
 import {
   getBarcaMadridHomeMatches,
@@ -70,6 +69,7 @@ interface EntryHomeScreenProps {
   onOpenDesignSystem?: () => void;
   onChangeLang?: (lang: AppLanguage) => void;
   sessionMode?: 'solo' | 'party';
+  isAuthenticated?: boolean;
 }
 
 const BarcaMadridDirectBannerWithClock: React.FC<{
@@ -131,6 +131,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   loadingItemId = null,
   onOpenDesignSystem,
   sessionMode = 'party',
+  isAuthenticated = false,
 }) => {
   const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
   const [vodSectionTab, setVodSectionTab] = useState<'movies' | 'series'>('movies');
@@ -139,14 +140,15 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   );
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     const ctrl = new AbortController();
-    void fetchSyncedRecentChannels(10, ctrl.signal).then((list) => {
+    void fetchSyncedRecentChannels(10, ctrl.signal, true).then((list) => {
       if (!ctrl.signal.aborted && list.length > 0) {
         setRecentChannels(list);
       }
     });
     return () => ctrl.abort();
-  }, []);
+  }, [isAuthenticated]);
 
   const recommendedTdtChannels = useMemo(() => {
     if (lang !== 'zh' || tdtChannels.length === 0) return tdtChannels;
@@ -166,6 +168,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       sourceUrl: ch.channels[0]?.sourceUrl || '',
       dial: ch.dial ?? null,
       logoUrl: ch.logoUrl ?? null,
+      allowServerSync: isAuthenticated,
     });
     setRecentChannels(updated);
     prewarmZappingNeighbors(recommendedTdtChannels, ch.id);
@@ -258,24 +261,38 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         />
 
         {dial54 && (
-          <button type="button" onClick={() => handlePlayChannelWithSync(dial54)} className="w-full group flex items-center gap-4 rounded-2xl border border-white/10 bg-[#0b0b10] p-4 sm:p-5 text-left hover:border-[#A78BFA] transition-colors">
+          <button
+            type="button"
+            onClick={() => handlePlayChannelWithSync(dial54)}
+            className="w-full group flex items-center gap-4 rounded-2xl border border-white/[0.11] bg-gradient-to-r from-[#0e0c18] via-[#0b0b10] to-[#0b0e16] p-4 sm:p-5 text-left hover:border-[#A78BFA]/70 transition-all cursor-pointer active:scale-[0.995]"
+          >
             <ChannelLogoBadge channel={dial54} size="md" />
             <span className="flex-1 min-w-0">
-              <span className="block text-xs font-semibold tracking-widest text-[#A78BFA]">DIAL 54</span>
-              <span className="block text-lg sm:text-xl font-display font-bold text-white">{dial54.name}</span>
-              {dial54.quality && <span className="block text-xs text-zinc-300">{dial54.quality}</span>}
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-widest text-[#A78BFA] uppercase">
+                <Radio aria-hidden="true" className="w-3 h-3" />
+                <span>DIAL 54 · {pickLang(lang, { es: 'ACCESO DIRECTO', ca: 'ACCÉS DIRECTE', en: 'QUICK TUNE' })}</span>
+              </span>
+              <span className="block text-base sm:text-xl font-display font-bold text-white truncate">
+                {dial54.name}
+              </span>
+              {dial54.quality && (
+                <span className="block text-xs text-zinc-400 truncate">{dial54.quality}</span>
+              )}
             </span>
-            <span className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center shrink-0"><Play aria-hidden="true" className="w-5 h-5 fill-current" /></span>
+            <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white text-black group-hover:bg-[#9146FF] group-hover:text-white flex items-center justify-center shrink-0 transition-colors shadow-lg">
+              <Play aria-hidden="true" className="w-5 h-5 fill-current ml-0.5" />
+            </span>
           </button>
         )}
 
-        <section className="space-y-3">
+        {/* World destination tiles shown on tablet/desktop (mobile already has full bottom bar) */}
+        <section className="hidden sm:block space-y-3">
           <h2 className="sr-only">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
-          <div className="rtv-world-destinations grid grid-cols-5 gap-1.5 sm:gap-3">
+          <div className="rtv-world-destinations grid grid-cols-5 gap-3">
             {worldTiles.map(({ id, icon: Icon, label, tone }) => (
-              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-2 sm:p-5 text-left flex flex-col items-center sm:items-start justify-center sm:justify-between gap-2 sm:gap-4 text-white">
-                <Icon aria-hidden="true" className="w-6 h-6 sm:w-8 sm:h-8" />
-                <span className="flex items-center justify-between gap-2 text-[10px] sm:text-base font-display font-bold leading-tight text-center sm:text-left">{label}<ChevronRight aria-hidden="true" className="hidden sm:block w-4 h-4 shrink-0 text-white/60" /></span>
+              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 lg:p-5 text-left flex flex-col items-start justify-between gap-3.5 text-white">
+                <Icon aria-hidden="true" className="w-7 h-7" />
+                <span className="flex items-center justify-between gap-2 w-full text-sm lg:text-base font-display font-bold leading-tight">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-white/60" /></span>
               </button>
             ))}
           </div>
@@ -657,20 +674,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        {/* 5. SERVIDORES PRECARGADOS + ACCESOS RÁPIDOS */}
-        <ServersPortalHub
-          lang={lang}
-          onPreloadServer={() => onPreloadWorld?.('server')}
-          onSelectServer={(serverId, originRect) => {
-            if (onOpenServerPortal) {
-              onOpenServerPortal(serverId, originRect);
-            } else {
-              onSelectWorld('server', originRect);
-            }
-          }}
-        />
-
-        <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
+        {/* 5. ACCESOS RÁPIDOS Y UTILIDADES (Servidores movidos fuera del escaparate principal) */}
+        <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -693,6 +698,16 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             >
               <Music className="w-3.5 h-3.5 text-sky-400" />
               <span>Riffan Music</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => handleWorldNavigate('server', e)}
+              onPointerEnter={() => onPreloadWorld?.('server')}
+              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Server className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{pickLang(lang, { es: 'Servidores y fuentes', ca: 'Servidors i fonts', en: 'Servers & sources' })}</span>
             </button>
 
             <button

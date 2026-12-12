@@ -91,7 +91,7 @@ try {
 var TV_I18N = {
   es: {
     docTitle: 'Riffan TV — Smart TV 1080p (Samsung Tizen & Google TV)',
-    hubVer: 'Smart TV · TDT · DAZN · Movistar+ · Auto-sync',
+    hubVer: 'Smart TV · TDT · DAZN · Movistar+',
     tabSearch: 'Buscar',
     tabHome: 'Inicio',
     tabTdt: 'TV en Directo',
@@ -344,7 +344,7 @@ var TV_I18N = {
   },
   ca: {
     docTitle: 'Riffan TV — Smart TV 1080p (Samsung Tizen & Google TV)',
-    hubVer: 'Smart TV · TDT · DAZN · Movistar+ · Auto-sync',
+    hubVer: 'Smart TV · TDT · DAZN · Movistar+',
     tabSearch: 'Cercar',
     tabHome: 'Inici',
     tabTdt: 'TV en Directe',
@@ -597,7 +597,7 @@ var TV_I18N = {
   },
   en: {
     docTitle: 'Riffan TV — Smart TV 1080p (Samsung Tizen & Google TV)',
-    hubVer: 'Smart TV · Spain DTT · DAZN · Movistar+ · Auto-sync',
+    hubVer: 'Smart TV · Spain DTT · DAZN · Movistar+',
     tabSearch: 'Search',
     tabHome: 'Home',
     tabTdt: 'Live TV',
@@ -870,7 +870,7 @@ function applyTvLanguage(nextLang) {
   try { document.documentElement.lang = activeTvLang; } catch (e) {}
   try { document.title = tvT('docTitle'); } catch (e) {}
 
-  setElText('hub-version-label', tvT('hubVer') + ' · v' + TV_WEB_VERSION);
+  setElText('hub-version-label', tvT('hubVer'));
   setElText('tv-footer-version', 'RiffanTV v' + TV_WEB_VERSION);
   setElText('host-url-label', hostLabel + '/tv · ' + tvT('hostSub'));
   setElText('step-domain-label', hostLabel || tvT('stepDomainFallback'));
