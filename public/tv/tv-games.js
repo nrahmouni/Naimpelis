@@ -37,11 +37,17 @@ TV_GAME_LOADING_SCRIPTS[src].push(done);
 return;
 }
 TV_GAME_LOADING_SCRIPTS[src] = [done];
-var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261212-tv-console'));
+var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261212-tv-console-2'));
 var s = document.createElement('script');
 s.async = true;
 s.src = (window.location.protocol === 'file:' && src.charAt(0) === '/' ? '.' + src : src) + ver;
+var finished = false;
+var timeout = setTimeout(function () { finish(new Error('Timeout loading ' + src)); }, 15000);
 function finish(err) {
+if (finished) return;
+finished = true;
+clearTimeout(timeout);
+if (err && s.parentNode) s.parentNode.removeChild(s);
 var cbs = TV_GAME_LOADING_SCRIPTS[src] || [];
 delete TV_GAME_LOADING_SCRIPTS[src];
 if (!err) TV_GAME_LOADED_SCRIPTS[src] = true;

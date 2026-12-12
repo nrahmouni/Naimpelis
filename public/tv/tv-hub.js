@@ -216,7 +216,7 @@ function buildCardButton(item, kind) {
     var grad = getChannelBrandGradient(item);
     var chEpg = catalogData.epg ? catalogData.epg[item.id] : null;
     var nowTitle = chEpg && chEpg.now ? chEpg.now.title : (item.network || tvT('broadcast247'));
-    var pct = chEpg && typeof chEpg.progressPct === 'number' ? Math.max(6, Math.min(100, chEpg.progressPct)) : 35;
+    var pct = chEpg && typeof chEpg.progressPct === 'number' && isFinite(chEpg.progressPct) ? Math.max(0, Math.min(100, chEpg.progressPct)) : null;
     var logoHtml = item.logoUrl
       ? '<img class="tv-channel-logo-img" src="' + escapeHtml(item.logoUrl) + '" alt="' + escapeHtml(item.name || 'TV') + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';if(this.nextSibling)this.nextSibling.style.display=\'block\';" /><div class="tv-channel-mark" style="display:none;">' + escapeHtml(item.shortMark || item.name || 'TV') + '</div>'
       : '<div class="tv-channel-mark">' + escapeHtml(item.shortMark || item.name || 'TV') + '</div>';
@@ -232,7 +232,7 @@ function buildCardButton(item, kind) {
       '<div class="tv-card-body">' +
       '<div class="tv-card-title">' + escapeHtml(item.name) + '</div>' +
       '<div class="tv-channel-epg-now">' + escapeHtml(nowTitle) + '</div>' +
-      '<div class="tv-channel-epg-bar"><div class="tv-channel-epg-fill" style="width:' + pct + '%;"></div></div>' +
+      (pct === null ? '' : '<div class="tv-channel-epg-bar"><div class="tv-channel-epg-fill" style="width:' + pct + '%;"></div></div>') +
       '</div>';
 
     btn.onfocus = function () {

@@ -90,6 +90,7 @@ function mountEs5RacingFallback(stageEl, opts, initial) {
   canvas.style.display = 'block'; canvas.style.objectFit = 'contain';
   stageEl.appendChild(canvas);
   var ctx = canvas.getContext('2d');
+  if (!ctx) { stageEl.innerHTML = '<div class="tv-race-loading">Este televisor no ofrece un motor gráfico compatible.</div>'; throw new Error('Canvas 2D unavailable'); }
   var W = 960, H = 540, horizonY = 216, totalLaps = 3, lapLen = 1400;
   function resizeCanvas() {
     var w = stageEl.clientWidth || 960, h = stageEl.clientHeight || 540;
@@ -376,7 +377,7 @@ function startTvRacingGame(scr) {
     '<div class="tv-game-finish-title" id="race-fin-title">🏁 ¡META ALCANZADA!</div><div class="tv-game-finish-sub" id="race-fin-sub">Posición final</div>' +
     '<div class="tv-game-finish-btns"><button type="button" id="btn-race-replay" class="tv-btn-primary" tabindex="0">Correr otra vez (OK)</button>' +
     '<button type="button" id="btn-race-exit" class="tv-btn" tabindex="0">Salir al Menú</button></div></div></div></div>' +
-    '<div class="tv-game-controls-hint"><span>Mando TV: ◀ ▶ Girar · ▲ Gas / ▼ Freno · OK Nitro · G Garaje · A Auto-Gas</span>' +
+    '<div class="tv-game-controls-hint"><span>Mando TV: ◀ ▶ Girar · ▲ Gas / ▼ Freno · OK Nitro · INFO/M Menú · G Garaje</span>' +
     '<span>Móvil: Escanea el QR para volante giroscópico 3D (1P / 2P)</span></div>';
 
   var selectedCarId = 'ferrari', tvRemoteAutoGas = true, garageOpen = false;
@@ -542,15 +543,16 @@ function startTvRacingGame(scr) {
     if (!isCurrentRace()) return;
     tvRacingUsingFallback = true;
     setEngineLabel('Modo compatible');
-    tvRacingEngineHandle = mountEs5RacingFallback(stageEl, racingHooks, { initialCarId: selectedCarId, initialAutoGas: tvRemoteAutoGas });
-    syncRemoteKeys();
+    try { tvRacingEngineHandle = mountEs5RacingFallback(stageEl, racingHooks, { initialCarId: selectedCarId, initialAutoGas: tvRemoteAutoGas }); syncRemoteKeys(); } catch (error) { setEngineLabel('Gráficos no disponibles'); var back = document.getElementById('btn-game-back'); if (back) back.focus(); }
   }
   function bootRacingEngineOrFallback() {
     if (!isCurrentRace()) return;
     if (window.RiffanRacing3D && window.RiffanRacing3D.mount) {
       try {
+        stageEl.innerHTML = '';
         window.RiffanRacing3D.mount(stageEl, racingHooks, { initialCarId: selectedCarId, initialAutoGas: tvRemoteAutoGas });
         var mode = typeof window.RiffanRacing3D.getRenderMode === 'function' ? window.RiffanRacing3D.getRenderMode() : 'unknown';
+        if (mode === 'unknown') { var canvas = stageEl.querySelector('canvas'); try { if (canvas && canvas.getContext('2d')) mode = 'canvas'; } catch (e) {} }
         setEngineLabel(mode === 'webgl' ? '3D WebGL' : mode === 'canvas' ? 'Modo compatible' : 'Motor adaptativo');
         syncRemoteKeys();
         return;
@@ -581,6 +583,7 @@ function startTvRacingGame(scr) {
 
   tvGameKeyHandler = function (e, code) {
     if (raceLobby && !raceLobby.isReady()) return false;
+    if (code === 457 || code === 77 || code === 403) { var menu = document.getElementById('btn-race-garage'); if (menu) menu.focus(); if (e.preventDefault) e.preventDefault(); return true; }
     if (code === 71) { garageOpen = !garageOpen; renderGarageBar(); if (e.preventDefault) e.preventDefault(); return true; }
     if (code === 65) {
       tvRemoteAutoGas = !tvRemoteAutoGas;
@@ -614,7 +617,7 @@ function startTvRacingGame(scr) {
   tvGameKeyUpHandler = function (_e, code) {
     if (code === 37 || code === 21) { tvRacingRemoteKeys.left = false; syncRemoteKeys(); return true; }
     if (code === 39 || code === 22) { tvRacingRemoteKeys.right = false; syncRemoteKeys(); return true; }
-    if (code === 38 || code === 19) { if (!tvRemoteAutoGas) { tvRacingRemoteKeys.up = false; syncRemoteKeys(); } return true; }
+    if (code === 38 || code === 19) { tvRacingRemoteKeys.up = false; syncRemoteKeys(); return true; }
     if (code === 40 || code === 20) { tvRacingRemoteKeys.down = false; syncRemoteKeys(); return true; }
     if (code === 13 || code === 23 || code === 66 || code === 32) {
       if (tvRacingNitroTimer) clearTimeout(tvRacingNitroTimer);

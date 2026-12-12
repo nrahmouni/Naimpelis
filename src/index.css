@@ -865,3 +865,15 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 @media (forced-colors: active) {
   .rtv-world-tile:focus-visible { outline: 3px solid Highlight; }
 }
+
+/* Unified navigation chrome; independent of playback and game canvases. */
+.rtv-premium-header,.rtv-premium-bottom-nav { background:#000; }
+.rtv-nav-scroll { scrollbar-width:none; }
+.rtv-nav-scroll::-webkit-scrollbar { display:none; }
+.rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav button:focus-visible { outline:2px solid #c4b5fd; outline-offset:2px; }
+@media (pointer:coarse) {
+ .rtv-premium-header button { min-width:44px; min-height:44px; }
+}
+@media (prefers-reduced-motion:reduce) {
+ .rtv-premium-header button,.rtv-premium-bottom-nav button { transition:none; }
+}

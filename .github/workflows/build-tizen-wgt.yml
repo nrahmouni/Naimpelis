@@ -45,6 +45,7 @@ jobs:
           else
             npm install --legacy-peer-deps --no-audit --no-fund
           fi
+          npm run build:tv-games
           npx vite build --base=./
 
       - name: Prepare Tizen staging folder (.wgt payload)

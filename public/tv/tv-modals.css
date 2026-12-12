@@ -1002,3 +1002,22 @@ html.is-smart-tv .tv-card:hover {
   padding: 6px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
+
+/* OLED content cards and editorial broadcast surfaces. */
+.tv-card { border-radius:18px; background:#0b0b0f; margin-right:20px; }
+.tv-card-poster-wrap { height:332px; }
+.tv-card-poster-grad { height:38px; }
+.tv-card-body { padding:15px 16px 18px; }
+.tv-card-title { font-size:20px; }
+.tv-card-meta { color:#b8b8c2; font-size:15px; }
+.tv-card.channel-card { border-radius:18px; background:#0b0b0f; }
+.tv-channel-stage { height:188px; }
+.tv-channel-dial { font-size:16px; }
+.tv-channel-epg-now { font-size:17px; }
+.tv-channel-epg-fill { background:#c4b5fd; }
+.tv-fut-card { border-radius:18px; background:#101014; }
+.tv-fut-team-name { font-size:17px; }
+.tv-fut-score-box { color:#fff; font-variant-numeric:tabular-nums; }
+.voice-modal-card,.series-modal-card,.match-modal-card { background:#101014; border-color:#37373f; }
+html.is-smart-tv .tv-card { contain:none; content-visibility:visible; }
+@media (max-height:720px) { .tv-card-poster-wrap { height:300px; } .tv-channel-stage { height:158px; } }

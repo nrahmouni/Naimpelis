@@ -49,6 +49,7 @@ jobs:
           else
             npm install --legacy-peer-deps --no-audit --no-fund
           fi
+          npm run build:tv-games
           npx vite build --base=./
 
       - name: Prepare Universal (webOS 3.0 - 24+) & Modern LG webOS payloads
