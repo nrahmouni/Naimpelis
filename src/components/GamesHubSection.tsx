@@ -367,18 +367,19 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
     return (
       <div
         data-game-fullscreen="true"
-        data-tv-modal="true" className="rtv-game-stage fixed inset-0 z-[185] h-[100dvh] w-full max-w-[100vw] bg-[#070B14] nc-tabletop-slate overflow-hidden flex flex-col pt-safe pb-safe"
+        role="dialog" aria-modal="true" aria-label={titleMap[selectedGame]} data-tv-modal="true" className="rtv-game-stage fixed inset-0 z-[185] h-[100dvh] w-full max-w-[100vw] bg-[#070B14] nc-tabletop-slate overflow-hidden flex flex-col pt-safe pb-safe"
       >
         <div className={`flex-1 min-h-0 flex flex-col overflow-hidden p-1.5 sm:p-3 w-full mx-auto gap-1.5 ${isRacing3d ? 'max-w-[1600px]' : 'max-w-5xl'}`}>
           <div
-            className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg nc-arcade-glass border border-white/[0.12] shrink-0 min-w-0"
+            className="rtv-game-toolbar flex items-center justify-between gap-2 px-2 py-2 rounded-xl border border-white/[0.12] shrink-0 min-w-0"
             style={{
-              boxShadow: `0 4px 20px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1), 0 0 18px ${GAME_SIGNATURES[selectedGame].color}22`,
+              borderTop: `2px solid ${GAME_SIGNATURES[selectedGame].color}`,
             }}
           >
             <button
               type="button"
               onClick={handleBackToGames}
+              data-tv-close="true"
               aria-label={pickLang(lang, { es: 'Volver a Juegos', ca: 'Tornar a Jocs', en: 'Back to Games' })}
               className="min-h-11 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.12] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0 shadow-sm"
             >
@@ -388,7 +389,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
               </span>
             </button>
 
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 px-0.5">
+            <div className="rtv-game-title flex items-center gap-2 min-w-0 flex-1 px-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -401,16 +402,16 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
                   ca: 'Canviar de joc sense sortir',
                   en: 'Switch game without leaving',
                 })}
-                className="flex items-center gap-1.5 min-w-0 max-w-full px-2 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] cursor-pointer active:scale-[0.98] transition-all"
+                className="flex items-center gap-1.5 min-w-0 max-w-full min-h-11 px-2 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] cursor-pointer active:scale-[0.98] transition-all"
               >
                 <span
-                  className="w-2 h-2 rounded-full shrink-0 animate-pulse"
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{
                     backgroundColor: GAME_SIGNATURES[selectedGame].color,
                     boxShadow: `0 0 10px ${GAME_SIGNATURES[selectedGame].color}`,
                   }}
                 />
-                <span className="text-xs sm:text-sm font-extrabold text-white truncate tracking-tight">
+                <span className="text-sm sm:text-base font-semibold text-white truncate tracking-tight">
                   {titleMap[selectedGame]}
                 </span>
                 <span className="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-white/[0.08] text-[10px] font-bold text-zinc-300 shrink-0">
@@ -430,7 +431,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="rtv-game-tools flex items-center gap-1.5 shrink-0">
               <div className="flex items-center p-0.5 rounded-full bg-zinc-950/80 border border-white/[0.1] shadow-inner">
                 <button
                   type="button"
@@ -567,12 +568,12 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
               </div>
             )}
 
-          <div className={`flex-1 min-h-0 flex flex-col ${isRacing3d ? 'overflow-hidden' : 'overflow-y-auto touch-pan-y custom-scrollbar'}`}>
+          <div className={`rtv-game-playfield flex-1 min-h-0 flex flex-col ${isRacing3d ? 'overflow-hidden' : 'overflow-y-auto touch-pan-y custom-scrollbar'}`}>
             <React.Suspense
               fallback={
                 <div className="w-full min-h-[140px] flex-1 rounded-xl bg-[#070B14] border border-white/10 flex items-center justify-center gap-2 text-xs font-bold text-zinc-300">
                   <Loader2 className="w-4 h-4 animate-spin text-[var(--brand-primary)]" />
-                  <span>Cargando arena de juego...</span>
+                  <span role="status">{pickLang(lang, { es: "Cargando juego…", ca: "Carregant joc…", en: "Loading game…" })}</span>
                 </div>
               }
             >

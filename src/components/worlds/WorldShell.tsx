@@ -237,7 +237,8 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   return (
     <div
       {...swipeHandlers}
-      className={`relative w-full flex flex-col ${
+      data-world={world}
+      className={`rtv-world-shell relative w-full flex flex-col ${
         fullHeight
           ? 'flex-1 min-h-0 h-full overflow-hidden'
           : isMusicWorld
@@ -247,7 +248,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-64 z-0"
+        className="rtv-world-ambient pointer-events-none absolute inset-x-0 top-0 h-64 z-0"
         style={{
           background:
             'radial-gradient(ellipse 68% 90% at 50% 0%, var(--ambient-poster-glow, rgba(145, 70, 255, 0.14)) 0%, rgba(0, 0, 0, 0) 76%)',
@@ -257,7 +258,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         <header className="relative z-30 shrink-0 px-3 sm:px-6 pt-2 pb-1 pointer-events-none">
           <div className="w-full flex items-center justify-between gap-2">
             {searchOpen && onSearchChange ? (
-              <div className="pointer-events-auto w-full max-w-md ml-auto flex items-center gap-1 h-9 px-2 rounded-full bg-[#0C0C0F]/94 backdrop-blur-xl border border-[#3B82F6]/45">
+              <div className="pointer-events-auto w-full max-w-md ml-auto flex items-center gap-1 min-h-12 px-2 rounded-xl bg-[#0C0C0F]/94  border border-[#3B82F6]/45">
                 <RiffanSearchIcon size={14} animate="always" className="text-zinc-400 shrink-0" />
                 <input
                   ref={mobileSearchInputRef}
@@ -271,20 +272,20 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 <button
                   type="button"
                   onClick={searchValue.trim() ? handleClearSearchAndClose : handleCollapseSearchBar}
-                  aria-label="Cerrar búsqueda"
-                  className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer shrink-0"
+                  aria-label={pickLang(lang, { es: "Cerrar búsqueda", ca: "Tancar cerca", en: "Close search" })}
+                  className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer shrink-0"
                 >
                   <RiffanCloseIcon size={14} animate="none" />
                 </button>
               </div>
             ) : (
               <>
-                <div className="pointer-events-auto inline-flex items-center gap-1 h-9 pl-1 pr-2.5 rounded-full bg-[#0C0C0F]/90 backdrop-blur-xl border border-white/10">
+                <div className="pointer-events-auto inline-flex items-center gap-1 min-h-12 pl-1 pr-2.5 rounded-xl bg-[#0C0C0F]/90  border border-white/10">
                   <button
                     type="button"
                     onClick={handleHeaderBack}
                     aria-label={pickLang(lang, { es: 'Volver', ca: 'Tornar', en: 'Back' })}
-                    className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
                   >
                     <RiffanBackIcon size={14} animate="none" />
                   </button>
@@ -298,7 +299,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   </button>
                 </div>
 
-                <div className="pointer-events-auto inline-flex items-center gap-1 h-9 px-1 rounded-full bg-[#0C0C0F]/90 backdrop-blur-xl border border-white/10">
+                <div className="pointer-events-auto inline-flex items-center gap-1 min-h-12 px-1 rounded-xl bg-[#0C0C0F]/90  border border-white/10">
                   {quickActions}
                   {onSearchChange && (
                     <button
@@ -308,7 +309,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
                       }}
                       aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
-                      className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
                     >
                       <RiffanSearchIcon size={14} animate="none" />
                     </button>
@@ -321,7 +322,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         aria-expanded={moreMenuOpen}
                         aria-haspopup="menu"
                         aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
-                        className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+                        className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
                       >
                         <MoreHorizontal className="w-3.5 h-3.5" />
                       </button>
@@ -349,9 +350,9 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         }
       >
         {!isMusicWorld && (
-          <div className="mb-4 sm:mb-6 space-y-3">
+          <div className="rtv-world-heading mb-5 sm:mb-8 space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="font-display font-bold text-2xl sm:text-3xl lg:text-[2.15rem] text-white tracking-[-0.03em] truncate min-w-0">
+              <h1 className="font-display font-bold text-3xl sm:text-4xl lg:text-[2.5rem] text-[var(--text-primary)] tracking-tight break-words min-w-0">
                 {title}
               </h1>
 
@@ -378,14 +379,14 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                             en: 'Search here...',
                           })
                         }
-                        className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#09090D] border border-white/[0.09] focus:border-white/35 text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
+                        className="w-full h-12 pl-9 pr-12 rounded-xl bg-[#09090D] border border-white/[0.09] focus:border-white/35 text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
                       />
                       {searchValue.trim().length > 0 && (
                         <button
                           type="button"
                           onClick={handleClearSearchAndClose}
                           aria-label={pickLang(lang, { es: 'Limpiar búsqueda', ca: 'Netejar cerca', en: 'Clear search' })}
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-7 min-h-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-11 min-h-11 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
                         >
                           <RiffanCloseIcon size={13} animate="none" />
                         </button>

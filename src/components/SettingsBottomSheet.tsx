@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { User } from '../firebase';
 import {
   Cloud,
@@ -94,6 +94,9 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
   const pushPerm = getNotificationPermissionState();
   const isVerifiedAccount = Boolean(authUser && !authUser.isAnonymous);
   const { isIOS, isAndroid } = usePWAInstall();
+  const [settingsSection, setSettingsSection] = useState<'account'|'preferences'|'music'|'tv'|'install'>('account');
+  const settingsContentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!isOpen) setSettingsSection('account'); }, [isOpen]);
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
   const [samsungExportOpen, setSamsungExportOpen] = useState(false);
   const [webOsExportOpen, setWebOsExportOpen] = useState(false);
@@ -113,7 +116,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
     : buildTvPairingUrl();
 
   const rowClass =
-    'w-full min-h-13 px-4 py-2.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.08] flex items-center justify-between gap-3 text-left transition-all';
+    'rtv-setting-row w-full min-h-14 px-4 py-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3 text-left transition-all';
 
   return (
     <>
@@ -121,7 +124,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
         isOpen={isOpen}
         onClose={onClose}
         lang={lang}
-        maxWidth="sm:max-w-md"
+        maxWidth="sm:max-w-2xl"
         icon={<Settings className="w-5 h-5" />}
         title={pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
         subtitle={pickLang(lang, {
@@ -130,10 +133,20 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
           en: 'Account, preferences, TV & install',
         })}
       >
-        <div className="space-y-4">
+        <div className="rtv-settings-layout">
+          <nav className="rtv-settings-nav" aria-label={pickLang(lang,{es:'Categorías de ajustes',ca:'Categories d’ajustos',en:'Settings categories'})}>
+            {([
+              {id:'account',icon:Cloud,label:pickLang(lang,{es:'Cuenta',ca:'Compte',en:'Account'})},
+              {id:'preferences',icon:Palette,label:pickLang(lang,{es:'Preferencias',ca:'Preferències',en:'Preferences'})},
+              {id:'music',icon:Disc3,label:pickLang(lang,{es:'Música',ca:'Música',en:'Music'})},
+              {id:'tv',icon:Tv,label:'TV'},
+              {id:'install',icon:Download,label:pickLang(lang,{es:'Instalación',ca:'Instal·lació',en:'Install'})},
+            ] as const).map(({id,icon:Icon,label})=><button type="button" key={id} aria-pressed={settingsSection===id} onClick={()=>{setSettingsSection(id);settingsContentRef.current?.scrollIntoView({block:'nearest'});}}><Icon size={20} aria-hidden="true"/><span>{label}</span></button>)}
+          </nav>
+          <div className="rtv-settings-content space-y-4" ref={settingsContentRef}>
           {/* Cuenta */}
-          <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
+          <section hidden={settingsSection !== 'account'} className="space-y-2">
+            <h4 className="text-base font-semibold text-[var(--text-primary)] px-1">
               {pickLang(lang, { es: 'Cuenta', ca: 'Compte', en: 'Account' })}
             </h4>
             <div className={rowClass}>
@@ -242,7 +255,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
           </section>
 
           {/* Preferencias */}
-          <section className="space-y-2">
+          <section hidden={settingsSection !== 'preferences'} className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
               {pickLang(lang, {
                 es: 'Preferencias',
@@ -310,7 +323,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                   zh: '界面语言',
                 })}
               </span>
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {[
                   { id: 'es', label: 'Español' },
                   { id: 'ca', label: 'Català' },
@@ -321,11 +334,12 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                   <button
                     key={l.id}
                     type="button"
+                    aria-pressed={lang === l.id}
                     onClick={() => {
                       triggerHaptic('light');
                       onChangeLang(l.id as AppLanguage);
                     }}
-                    className={`min-h-[42px] px-1.5 rounded-full text-[11px] font-semibold border cursor-pointer active:scale-95 transition-all ${
+                    className={`min-h-11 px-2 rounded-xl text-sm font-semibold border cursor-pointer active:scale-95 transition-all ${
                       lang === l.id
                         ? 'rtv-cta-primary border-transparent'
                         : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
@@ -339,7 +353,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
           </section>
 
           {/* Riffan Music · Gustos y Radio Autoplay */}
-          <section className="space-y-2">
+          <section hidden={settingsSection !== 'music'} className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
               {pickLang(lang, {
                 es: 'Riffan Music · Gustos y Radio',
@@ -429,7 +443,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
           </section>
 
           {/* TV */}
-          <section className="space-y-2">
+          <section hidden={settingsSection !== 'tv'} className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
               TV
             </h4>
@@ -573,7 +587,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
             </div>
           </section>
 
-          {onOpenNotifications && (
+          {settingsSection === "preferences" && onOpenNotifications && (
             <section className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
                 {pickLang(lang, {
@@ -632,7 +646,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
           )}
 
           {/* Instalar la app */}
-          <section className="space-y-2">
+          <section hidden={settingsSection !== 'install'} className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
               {pickLang(lang, {
                 es: 'Instalar la app',
@@ -791,7 +805,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
           </section>
 
           {/* Cerrar sesión */}
-          {(isVerifiedAccount || onLeaveRoom) && (
+          {settingsSection === "account" && (isVerifiedAccount || onLeaveRoom) && (
             <div className="pt-2 border-t border-white/[0.07] space-y-2">
               {isVerifiedAccount && (
                 <SecondaryButton
@@ -833,6 +847,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
       </BottomSheet>
 

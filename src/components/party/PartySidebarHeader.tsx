@@ -65,7 +65,7 @@ export const PartySidebarHeader: React.FC<PartySidebarHeaderProps> = ({
         <div className="px-4 py-3 flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
-              <h3 className="font-display font-bold text-sm sm:text-base text-white break-words leading-snug min-w-0">
+              <h3 className="font-display font-semibold text-lg sm:text-xl text-[var(--text-primary)] break-words leading-snug min-w-0">
                 {roomName}
               </h3>
               {hasPin && <KeyRound className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />}
@@ -87,7 +87,7 @@ export const PartySidebarHeader: React.FC<PartySidebarHeaderProps> = ({
             <button
               type="button"
               onClick={onOpenInviteAction}
-              className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shadow-sm"
+              className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shadow-sm"
             >
               {copiedLink ? (
                 <>
@@ -122,7 +122,7 @@ export const PartySidebarHeader: React.FC<PartySidebarHeaderProps> = ({
         <div className="px-3.5 pb-2">
           <SegmentedControl
             compact
-            value={activeTab === 'room' ? 'friends' : activeTab}
+            value={activeTab}
             onChange={(val) => setActiveTab(val)}
             options={[
               {
@@ -142,6 +142,7 @@ export const PartySidebarHeader: React.FC<PartySidebarHeaderProps> = ({
                 icon: <ListVideo className="w-3 h-3 shrink-0" />,
                 badge: roomQueue.length,
               },
+              { id: 'room', label: pickLang(lang,{es:'Sala',ca:'Sala',en:'Room'}), icon:<Users className="w-3 h-3 shrink-0"/> },
             ]}
           />
         </div>

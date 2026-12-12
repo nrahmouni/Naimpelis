@@ -13,13 +13,13 @@ function receiver() {
   const fill = { parentNode: { style: { display: '' } }, style: { width: '' } };
   const row = {
     getAttribute: (name: string) => name === 'data-epg-channel-id' ? 'ch1' : null,
-    querySelector: (selector: string) => selector.includes('fill') ? fill : selector.includes('next') ? next : now,
+    querySelector: (selector: string) => selector.includes('timeline-track') ? null : selector.includes('fill') ? fill : selector.includes('next') ? next : now,
   };
   const requests: { url: string; done: (error: Error | null, data?: unknown) => void }[] = [];
   const ctx = {
     document: { documentElement: { lang: 'es' }, getElementById: () => status },
     catalogData: { epg: {}, loaded: true },
-    hubDynamicContent: { querySelectorAll: () => [row] },
+    hubDynamicContent: { querySelectorAll: (selector: string) => selector.includes('timeline-hours') ? [] : [row] },
     activeHubTab: 'tdt',
     xhrJson: (_method: string, url: string, _payload: unknown, done: (error: Error | null, data?: unknown) => void) => requests.push({ url, done }),
   };

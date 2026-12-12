@@ -192,6 +192,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
               <button
                 key={cnt}
                 type="button"
+                aria-pressed={playerCount === cnt}
                 onClick={() => setPlayerCount(cnt)}
                 className={`min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap border ${
                   playerCount === cnt
@@ -212,6 +213,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
               <button
                 key={k}
                 type="button"
+                aria-pressed={category === k}
                 onClick={() => setCategory(k)}
                 className={`min-h-10 px-3.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap border ${
                   category === k

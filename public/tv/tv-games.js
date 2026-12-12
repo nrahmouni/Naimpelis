@@ -42,7 +42,7 @@ TV_GAME_LOADING_SCRIPTS[src].push(done);
 return;
 }
 TV_GAME_LOADING_SCRIPTS[src] = [done];
-var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261212-tv-console-2'));
+var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261213-tv-console-3'));
 var s = document.createElement('script');
 s.async = true;
 s.src = (window.location.protocol === 'file:' && src.charAt(0) === '/' ? '.' + src : src) + ver;
@@ -103,7 +103,7 @@ return Boolean(TV_GAME_ACTIVE);
 window.isTvGameActive = isTvGameActive;
 function getVisibleOverlayButtons(scr) {
 if (!scr) return null;
-var ovs = scr.querySelectorAll('.tv-dual-qr-overlay, .tv-game-finish-overlay');
+var ovs = scr.querySelectorAll('.tv-game-load-error, .tv-dual-qr-overlay, .tv-game-finish-overlay');
 for (var i = 0; i < ovs.length; i++) {
 var ov = ovs[i];
 if (ov.style.display !== 'none' && ov.offsetWidth > 0 && ov.offsetHeight > 0) {
@@ -156,7 +156,7 @@ return true;
 var topbar = scr ? scr.querySelector('.tv-game-topbar') : null;
 if (topbar && activeEl && topbar.contains(activeEl)) {
 if (code === 37 || code === 21 || code === 39 || code === 22) {
-var tools = topbar.querySelectorAll('button');
+var tools = Array.prototype.filter.call(topbar.querySelectorAll('button'), function(b){return !b.disabled && b.offsetWidth > 0 && b.offsetHeight > 0;});
 for (var ti = 0; ti < tools.length; ti++) {
 if (tools[ti] === activeEl) { var next = tools[(ti + (code === 37 || code === 21 ? -1 : 1) + tools.length) % tools.length]; if (next && next.focus) next.focus(); break; }
 }
@@ -605,10 +605,9 @@ loadTvGameScriptOnce('/tv/tv-game-sprites.js', function () {});
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
 function launchLoadedTvGame(gameId, scr) {
 if (window.RiffanOriginals && window.RiffanOriginals.catalog.some(function(g){return g.id===gameId;})) {
-var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css';document.head.appendChild(css);}
+var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css?v=20261213-ux3';document.head.appendChild(css);}
 window.riffanOriginalHandle=window.RiffanOriginals.mount(scr,gameId,closeTvGame,true);
 tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);};tvGameKeyUpHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,false);};return;}
-
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
 window.startTvMotionArenaGame(scr); return;
 }
@@ -649,47 +648,51 @@ if (gameId === 'arkanoid' && typeof window.startArkanoidGame === 'function') { w
 if (gameId === 'invaders' && typeof window.startInvadersGame === 'function') { window.startInvadersGame(scr); return; }
 if (gameId === 'hexgl' && typeof window.startHexGlGame === 'function') { window.startHexGlGame(scr); return; }
 if (gameId === 'tvtrivia' && typeof window.startTvTriviaGame === 'function') { window.startTvTriviaGame(scr); return; }
-if (typeof window.startHeadSoccerGame === 'function') {
-window.startHeadSoccerGame(scr);
+if (gameId === 'headsoccer' && typeof window.startHeadSoccerGame === 'function') {
+window.startHeadSoccerGame(scr); return;
 }
+throw new Error('Game engine unavailable: ' + gameId);
+}
+function showTvGameLoadError(scr, gameId) {
+  scr.innerHTML = '<div class="tv-game-load-error" role="dialog" aria-modal="true"><h2>' + escapeHtml(tvEpgCopy('No se pudo abrir el juego','No s’ha pogut obrir el joc','Could not open game')) + '</h2><p>' + escapeHtml(tvEpgCopy('Comprueba la conexión o vuelve a la biblioteca.','Comprova la connexió o torna a la biblioteca.','Check your connection or return to the library.')) + '</p><div class="tv-game-error-actions"><button type="button" class="tv-btn-primary" id="tv-game-retry">' + escapeHtml(tvEpgCopy('Reintentar','Reintentar','Retry')) + '</button><button type="button" class="tv-btn" id="tv-game-error-back">' + escapeHtml(tvEpgCopy('Volver','Tornar','Back')) + '</button></div></div>';
+  var retry = scr.querySelector('#tv-game-retry');
+  var back = scr.querySelector('#tv-game-error-back');
+  retry.onclick = function(){ openTvGame(gameId); }; back.onclick = closeTvGame; retry.focus();
+}
+function launchTvGameSafely(gameId, scr) {
+  try {
+    launchLoadedTvGame(gameId, scr);
+    rememberTvGame(gameId);
+  } catch (e) {
+    var previousFocus = lastHubFocusedEl; closeTvGame(); lastHubFocusedEl = previousFocus;
+    TV_GAME_ACTIVE = gameId;
+    scr.style.display = 'flex';
+    showTvGameLoadError(scr, gameId);
+  }
 }
 function openTvGame(gameId) {
-closeTvGame();
-if (typeof unlockAudio === 'function') unlockAudio();
-var scr = document.getElementById('tv-games-screen');
-if (!scr) return;
-TV_GAME_ACTIVE = gameId;
-scr.setAttribute('data-game', gameId);
-var token = TV_GAME_OPEN_TOKEN;
-scr.style.display = '-webkit-flex';
-scr.style.display = 'flex';
-var deps = TV_GAME_SCRIPT_DEPS[gameId] || TV_GAME_SCRIPT_DEPS.headsoccer;
-var allLoaded = true;
-for (var d = 0; d < deps.length; d++) {
-if (!TV_GAME_LOADED_SCRIPTS[deps[d]]) { allLoaded = false; break; }
-}
-if (allLoaded) {
-launchLoadedTvGame(gameId, scr);
-rememberTvGame(gameId);
-return;
-}
-scr.innerHTML =
-'<div style="width:100%;height:100%;background:#000000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#FAFAFA;">' +
-'<div class="tv-spinner"></div>' +
-'<div style="font-size:20px;font-weight:800;letter-spacing:-0.01em;">Cargando motor del juego...</div>' +
-'</div>';
-loadTvGameScriptsSequential(deps, function (err) {
-if (token !== TV_GAME_OPEN_TOKEN || TV_GAME_ACTIVE !== gameId) return;
-if (err) {
-scr.innerHTML =
-'<div style="width:100%;height:100%;background:#000000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#FAFAFA;">' +
-'<div style="font-size:20px;font-weight:800;">Error cargando el juego</div>' +
-'<button type="button" class="tv-btn-primary" tabindex="0" onclick="closeTvGame()">Volver</button>' +
-'</div>';
-return;
-}
-launchLoadedTvGame(gameId, scr);
-rememberTvGame(gameId);
-});
+  if (!Object.prototype.hasOwnProperty.call(TV_GAME_SCRIPT_DEPS, gameId)) return;
+  closeTvGame();
+  if (typeof unlockAudio === 'function') unlockAudio();
+  var scr = document.getElementById('tv-games-screen');
+  if (!scr) return;
+  TV_GAME_ACTIVE = gameId;
+  scr.setAttribute('data-game', gameId);
+  var token = TV_GAME_OPEN_TOKEN;
+  scr.style.display = '-webkit-flex'; scr.style.display = 'flex';
+  var deps = TV_GAME_SCRIPT_DEPS[gameId];
+  var allLoaded = true;
+  for (var d = 0; d < deps.length; d++) {
+    if (!TV_GAME_LOADED_SCRIPTS[deps[d]]) { allLoaded = false; break; }
+  }
+  if (allLoaded) {
+    launchTvGameSafely(gameId, scr); return;
+  }
+  scr.innerHTML = '<div class="tv-game-load-status" role="status"><div class="tv-spinner"></div><p>' + escapeHtml(tvEpgCopy('Cargando motor del juego…','Carregant motor del joc…','Loading game engine…')) + '</p></div>';
+  loadTvGameScriptsSequential(deps, function (err) {
+    if (token !== TV_GAME_OPEN_TOKEN || TV_GAME_ACTIVE !== gameId) return;
+    if (err) { showTvGameLoadError(scr, gameId); return; }
+    launchTvGameSafely(gameId, scr);
+  });
 }
 window.openTvGame = openTvGame;

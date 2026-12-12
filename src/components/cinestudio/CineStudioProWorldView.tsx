@@ -44,6 +44,7 @@ import {
   computeEffectiveSceneDuration,
 } from './CineStudioTimeline';
 import { MarketingStudioDeck } from './MarketingStudioDeck';
+import { StudioWorkspaceHeader, StudioEditorialReview } from './StudioWorkspaceHeader';
 import {
   buildNarrativeArcPlan,
   evaluateExportReadiness,
@@ -791,225 +792,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const activePartCard = viralPartCards[activePartTab] || viralPartCards[0] || null;
 
   return (
-    <div className="rtv-creator max-w-7xl mx-auto space-y-5 pb-12 font-sans">
+    <div className="rtv-creator max-w-[1600px] mx-auto space-y-7 pb-12 font-sans">
       <audio ref={audioRef} className="hidden" />
 
-      {/* COMPACT MOBILE-FIRST HEADER + 3-STEP WORKFLOW TABS */}
-      <header className="rtv-creator-header rounded-3xl bg-[#101014] border border-white/[0.08] p-4 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 flex items-center justify-center shrink-0">
-              <Flame className="w-5 h-5" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display font-black text-2xl sm:text-4xl text-white tracking-tight">
-                Riffan Creator Studio
-              </h2>
-              <p className="text-xs sm:text-sm text-zinc-300">
-                Montaje vertical · Revisión de tomas · Exportación MP4
-              </p>
-            </div>
-          </div>
+      <StudioWorkspaceHeader projects={projects} project={activeProject} step={mobileStep} onStep={step=>{triggerHaptic('light');setMobileStep(step);}} onProject={id=>{void selectProject(id);setMobileStep('parts');}} onDelete={id=>void deleteProject(id)} dirty={hasUnrenderedChanges}/>
+      {activeProject&&<StudioEditorialReview project={activeProject} dirty={hasUnrenderedChanges}/>}
 
-          {projects.length > 0 && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <select
-                aria-label="Cambiar película activa"
-                value={activeProject?.id || ''}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    void selectProject(e.target.value);
-                    setMobileStep('parts');
-                  }
-                }}
-                className="min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs font-semibold text-white max-w-[165px] sm:max-w-[230px]"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title} ({p.partCount} partes)
-                  </option>
-                ))}
-              </select>
-              {activeProject && (
-                <button
-                  type="button"
-                  onClick={() => void deleteProject(activeProject.id)}
-                  title="Eliminar este lote"
-                  className="min-h-[44px] min-w-[44px] rounded-xl bg-[#07080D] hover:bg-rose-500/20 border border-white/[0.08] text-zinc-400 hover:text-rose-300 flex items-center justify-center cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 3 SIMPLE MOBILE-FIRST STEPS (48px Touch Targets) */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#07080D] border border-white/[0.07]">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setMobileStep('create');
-            }}
-            className={`min-h-[46px] px-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-              mobileStep === 'create'
-                ? 'bg-rose-600 text-white shadow'
-                : 'text-zinc-300 hover:text-white hover:bg-white/[0.04]'
-            }`}
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span className="truncate">1. Crear</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!activeProject}
-            onClick={() => {
-              triggerHaptic('light');
-              setMobileStep('parts');
-            }}
-            className={`min-h-[46px] px-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap ${
-              mobileStep === 'parts'
-                ? 'bg-rose-600 text-white shadow'
-                : 'text-zinc-300 hover:text-white hover:bg-white/[0.04]'
-            }`}
-          >
-            <Share2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              2. Revisar {activeProject ? `(${activeProject.partCount})` : ''}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!activeProject}
-            onClick={() => {
-              triggerHaptic('light');
-              setMobileStep('edit');
-            }}
-            className={`min-h-[46px] px-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap ${
-              mobileStep === 'edit'
-                ? 'bg-rose-600 text-white shadow'
-                : 'text-zinc-300 hover:text-white hover:bg-white/[0.04]'
-            }`}
-          >
-            <Sliders className="w-4 h-4 shrink-0" />
-            <span className="truncate">3. Editar</span>
-          </button>
-        </div>
-      </header>
-
-      {activeProject && (() => {
-        const qualityGate = evaluateExportReadiness(activeProject, { hasUnrenderedChanges });
-        return (
-          <section className="rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="space-y-0.5">
-                <p className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#C4B5FD]">
-                  Control editorial y revisión pre-exportación
-                </p>
-                <p className="text-xs sm:text-sm text-zinc-200">
-                  {activeProject.editorialEvidence
-                    ? 'Montaje basado en muestras reales. Verifica los cortes y el audio en la vista previa antes de publicar.'
-                    : 'Proyecto del editor clásico. Crea un proyecto nuevo para usar el análisis basado en tomas verificadas.'}
-                </p>
-              </div>
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-bold tabular-nums border ${
-                  qualityGate.readyForExport
-                    ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35'
-                    : 'bg-amber-500/15 text-amber-200 border-amber-400/35'
-                }`}
-              >
-                Calidad técnica {qualityGate.scorePct}%
-              </span>
-            </div>
-
-            {activeProject.analysis && (
-              <p className="text-xs text-zinc-400">
-                {activeProject.analysis.visualSamplesAnalyzed} fotogramas muestreados ·{' '}
-                {activeProject.analysis.extractedSubtitleCuesCount} líneas de subtítulos reales ·{' '}
-                {activeProject.analysis.strategyUsed === 'heuristic_scene_detect'
-                  ? 'Análisis local de cortes'
-                  : 'Análisis multimodal de escenas'}
-              </p>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {qualityGate.checks.map((check) => {
-                const tone =
-                  check.status === 'pass'
-                    ? 'border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-200'
-                    : check.status === 'warn'
-                      ? 'border-amber-500/25 bg-amber-500/[0.06] text-amber-200'
-                      : 'border-rose-500/35 bg-rose-500/[0.08] text-rose-200';
-                const dot =
-                  check.status === 'pass'
-                    ? 'bg-emerald-400'
-                    : check.status === 'warn'
-                      ? 'bg-amber-400'
-                      : 'bg-rose-400';
-                return (
-                  <div
-                    key={check.id}
-                    className={`rounded-xl border px-3 py-2 space-y-0.5 ${tone}`}
-                  >
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide">
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
-                      <span className="truncate">{check.label}</span>
-                    </div>
-                    <p className="text-[11px] text-zinc-300 leading-snug">{check.detail}</p>
-                  </div>
-                );
-              })}
-            </div>
-
-            {(() => {
-              const verifiedPool = filterVerifiedCandidates(activeProject.candidatePool || []);
-              if (verifiedPool.length < 2) return null;
-              const targetBeats = Math.min(5, Math.max(2, activeProject.partCount, verifiedPool.length >= 4 ? 4 : verifiedPool.length), verifiedPool.length);
-              let arcBeats: NarrativeArcBeat[] = [];
-              try {
-                arcBeats = buildNarrativeArcPlan(verifiedPool, targetBeats);
-              } catch {
-                arcBeats = [];
-              }
-              if (arcBeats.length === 0) return null;
-              return (
-                <div className="pt-2 border-t border-white/[0.07] space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-zinc-400">
-                      Arco narrativo 9:16 ({arcBeats.length} golpes verificados del catálogo)
-                    </p>
-                    <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
-                      {verifiedPool.length} tomas válidas
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
-                    {arcBeats.map((beat) => (
-                      <div
-                        key={beat.candidate.id}
-                        className="rounded-xl bg-[#07080D] border border-white/[0.08] p-2.5 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider">
-                          <span className="text-[#C4B5FD] truncate">{beat.roleLabel}</span>
-                          <span className="font-mono text-zinc-400 tabular-nums shrink-0">
-                            {formatSecClock(beat.candidate.startSec)}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-300 truncate">
-                          Intensidad {Math.round(beat.intensityScore * 100)}%
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
-          </section>
-        );
-      })()}
       {/* TOAST / ERROR / DESKTOP TIKTOK STUDIO HELPER BANNER */}
       {(storeError || toastMsg || copilotSummary) && (
         <div
@@ -1062,7 +850,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <Loader2 className="w-6 h-6 animate-spin text-rose-400 shrink-0" />
               <div className="min-w-0">
                 <h3 className="font-display font-bold text-base text-white truncate">
-                  Creando {activeProject.partCount} Partes de ~1 min para "{activeProject.title}"...
+                  Analizando hasta {activeProject.partCount} partes para "{activeProject.title}"...
                 </h3>
                 <p className="text-xs text-zinc-300 truncate">{activeProject.statusMessage}</p>
               </div>
@@ -1071,9 +859,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               {activeProject.progressPct}%
             </span>
           </div>
-          <div className="w-full h-3 rounded-full bg-white/[0.07] overflow-hidden">
+          <div role="progressbar" aria-label="Progreso del análisis" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, activeProject.progressPct))} className="w-full h-3 rounded-full bg-white/[0.07] overflow-hidden">
             <div
-              style={{ width: `${Math.max(10, activeProject.progressPct)}%` }}
+              style={{ width: `${Math.max(0, Math.min(100, activeProject.progressPct))}%` }}
               className="h-full bg-gradient-to-r from-rose-500 via-[#9146FF] to-[#38BDF8] transition-all duration-300"
             />
           </div>
@@ -1145,7 +933,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     setChosenMovie(null);
                     setMovieQuery('');
                   }}
-                  className="min-h-[40px] px-3 rounded-lg bg-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
+                  className="min-h-11 px-3 rounded-lg bg-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
                 >
                   Cambiar
                 </button>
@@ -1352,9 +1140,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           STEP 2: TUS PARTES LISTAS PARA TIKTOK (MOBILE-FIRST PREVIEW + 1-TAP SHARE)
       ===================================================================== */}
       {activeProject && activeProject.status !== 'analyzing' && mobileStep === 'parts' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="rtv-studio-edit-grid grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* LEFT / TOP ON MOBILE: 9:16 VERTICAL PHONE MONITOR + RENDER BUTTON */}
-          <div className="lg:col-span-5 rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-3.5 space-y-3">
+          <div className="rtv-studio-preview lg:col-span-5 rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-3.5 space-y-3">
             {/* Part Switcher Tabs right above the 9:16 monitor */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -1373,8 +1161,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <button
                       key={`tab-part-${c.partNumber}`}
                       type="button"
+                      aria-pressed={isCurrent}
                       onClick={() => handleSelectPartTab(c.partIndex)}
-                      className={`min-h-[40px] px-3 rounded-lg font-mono text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      className={`min-h-11 px-3 rounded-lg font-mono text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         isCurrent
                           ? 'bg-rose-600 text-white shadow'
                           : 'bg-[#07080D] border border-white/[0.1] text-zinc-300 hover:text-white'
@@ -1390,7 +1179,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             {/* 9:16 Phone Preview Frame */}
             <div className="rtv-creator-monitor p-3 sm:p-5 rounded-2xl bg-[#05060A] flex items-center justify-center">
               {monitorMode === 'clip_preview' && selectedScene ? (
-                <div className="relative rounded-xl overflow-hidden bg-black aspect-[9/16] h-[360px] sm:h-[390px]">
+                <div className="relative rounded-xl overflow-hidden bg-black rtv-studio-portrait aspect-[9/16]">
                   <video
                     key={`${activeProject.id}-${selectedScene.id}-${clipPreviewNonce}`}
                     src={`/api/cinestudio/projects/${encodeURIComponent(activeProject.id)}/scenes/${encodeURIComponent(selectedScene.id)}/preview.mp4?t=${clipPreviewNonce || activeProject.updatedAt}`}
@@ -1425,10 +1214,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   controls
                   autoPlay
                   playsInline
-                  className="rounded-xl bg-black aspect-[9/16] h-[360px] sm:h-[390px]"
+                  className="rounded-xl bg-black rtv-studio-portrait aspect-[9/16]"
                 />
               ) : (
-                <div className="relative rounded-xl overflow-hidden bg-black border border-white/[0.12] flex items-center justify-center aspect-[9/16] h-[360px] sm:h-[390px]">
+                <div className="relative rounded-xl overflow-hidden bg-black border border-white/[0.12] flex items-center justify-center rtv-studio-portrait aspect-[9/16]">
                   {selectedScene?.thumbnailDataUrl || activeProject.poster ? (
                     <img
                       src={selectedScene?.thumbnailDataUrl || activeProject.poster}
@@ -1906,7 +1695,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         if (sum) notify(`Copiloto: ${sum}`);
                       });
                     }}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-[#9146FF]/25 border border-white/[0.1] hover:border-[#9146FF]/50 text-xs font-semibold text-zinc-200 cursor-pointer disabled:opacity-45 transition-colors"
+                    className="min-h-11 px-2.5 rounded-lg bg-white/[0.05] hover:bg-[#9146FF]/25 border border-white/[0.1] hover:border-[#9146FF]/50 text-xs font-semibold text-zinc-200 cursor-pointer disabled:opacity-45 transition-colors"
                   >
                     {preset.label}
                   </button>
@@ -2005,7 +1794,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           if (res) notify(res.summary);
                         });
                       }}
-                      className="min-h-[34px] px-2.5 rounded-lg bg-[#07080D] hover:bg-[#9146FF]/20 border border-white/[0.1] hover:border-[#9146FF]/50 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors"
+                      className="min-h-11 px-2.5 rounded-lg bg-[#07080D] hover:bg-[#9146FF]/20 border border-white/[0.1] hover:border-[#9146FF]/50 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors"
                     >
                       {busy && <Loader2 className="w-3 h-3 animate-spin" />}
                       <span>{tool.label}</span>
@@ -2398,7 +2187,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     key={`edit-part-${c.partNumber}`}
                     type="button"
                     onClick={() => handleSelectPartTab(c.partIndex)}
-                    className={`min-h-[40px] px-3 rounded-lg font-mono text-xs font-bold cursor-pointer ${
+                    className={`min-h-11 px-3 rounded-lg font-mono text-xs font-bold cursor-pointer ${
                       c.partIndex === activePartTab
                         ? 'bg-rose-600 text-white'
                         : 'bg-[#07080D] border border-white/[0.1] text-zinc-300'
@@ -2467,7 +2256,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             );
                             notify('Escena en modo Intercalado (Diálogo Película + Voz Guiada).');
                           }}
-                          className={`min-h-[40px] px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                          className={`min-h-11 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${
                             isInterleaved
                               ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
                               : 'bg-[#0B0C13] border-white/[0.08] text-zinc-400'
@@ -2492,7 +2281,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             void patchProject({ scenes: nextScenes }, true);
                             notify('Escena en modo 100% Solo Voz Original de la Película.');
                           }}
-                          className={`min-h-[40px] px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                          className={`min-h-11 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${
                             !isInterleaved
                               ? 'bg-rose-500/20 border-rose-400 text-rose-100'
                               : 'bg-[#0B0C13] border-white/[0.08] text-zinc-400'
@@ -2543,7 +2332,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         onClick={() =>
                           setShowRadarModalForSceneId((curr) => (curr === sc.id ? null : sc.id))
                         }
-                        className="flex-1 min-h-[40px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer"
+                        className="flex-1 min-h-11 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer"
                       >
                         Cambiar Toma
                       </button>
@@ -2558,7 +2347,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           });
                         }}
                         title="Generar prompt de plano, cámara e iluminación con Ollama"
-                        className="min-h-[40px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-[#9146FF]/20 border border-white/[0.1] text-xs font-semibold text-[#C4B5FD] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                        className="min-h-11 px-2.5 rounded-lg bg-white/[0.05] hover:bg-[#9146FF]/20 border border-white/[0.1] text-xs font-semibold text-[#C4B5FD] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>Plano IA</span>
@@ -2569,7 +2358,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           type="button"
                           onClick={() => handleToggleVoiceSample(sc.id, sc.narrationAudioUrl)}
                           title="Escuchar voz guiada de esta escena"
-                          className={`min-h-[40px] px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          className={`min-h-11 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
                             playingVoiceSceneId === sc.id
                               ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
                               : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200'
@@ -2598,7 +2387,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                               if (ok) notify('Voz guiada regenerada.');
                             })
                           }
-                          className="min-h-[40px] px-2.5 rounded-lg bg-[#9146FF]/25 border border-[#9146FF]/50 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-11 px-2.5 rounded-lg bg-[#9146FF]/25 border border-[#9146FF]/50 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1 cursor-pointer"
                         >
                           {ttsLoadingSceneId === sc.id ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />

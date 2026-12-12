@@ -1091,7 +1091,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
             <button
               type="button"
               onClick={() => void directGyro.toggle()}
-              className={`game-touch-btn min-h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`game-touch-btn min-h-11 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
                 directGyro.active
                   ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
                   : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-zinc-200'
@@ -1107,7 +1107,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               triggerHaptic('light');
               setShowQrModal(true);
             }}
-            className="game-touch-btn min-h-10 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer"
+            className="game-touch-btn min-h-11 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <QrCode className="w-4 h-4" />
             <span>QR J1 / J2</span>
@@ -1115,15 +1115,16 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
           <button
             type="button"
             onClick={() => setResetNonce((n) => n + 1)}
-            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Reiniciar"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
           <button
             type="button"
+            aria-pressed={muted}
             onClick={() => setMuted((m) => !m)}
-            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Sonido"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -1132,7 +1133,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+              className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
               aria-label="Cerrar"
             >
               <X className="w-4 h-4" />
@@ -1242,7 +1243,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                   bowlSpinOverrideRef.current = Math.max(-1, Number((bowlSpinOverrideRef.current - 0.35).toFixed(2)));
                   setBowlSpinUi(bowlSpinOverrideRef.current);
                 }}
-                className="game-touch-btn min-h-10 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-200 cursor-pointer"
+                className="game-touch-btn min-h-11 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-200 cursor-pointer"
               >
                 ↶ Izq
               </button>
@@ -1252,7 +1253,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                   bowlSpinOverrideRef.current = 0;
                   setBowlSpinUi(0);
                 }}
-                className="game-touch-btn min-h-10 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-300 cursor-pointer tabular-nums"
+                className="game-touch-btn min-h-11 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-300 cursor-pointer tabular-nums"
               >
                 {bowlSpinUi === 0 ? 'Recto' : `${bowlSpinUi > 0 ? '+' : ''}${Math.round(bowlSpinUi * 100)}%`}
               </button>
@@ -1262,7 +1263,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                   bowlSpinOverrideRef.current = Math.min(1, Number((bowlSpinOverrideRef.current + 0.35).toFixed(2)));
                   setBowlSpinUi(bowlSpinOverrideRef.current);
                 }}
-                className="game-touch-btn min-h-10 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-200 cursor-pointer"
+                className="game-touch-btn min-h-11 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-200 cursor-pointer"
               >
                 Der ↷
               </button>
@@ -1312,7 +1313,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                   tennisSimRef.current.surface = s.id;
                   triggerHaptic('light');
                 }}
-                className={`game-touch-btn min-h-10 px-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                className={`game-touch-btn min-h-11 px-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
                   tennisSurface === s.id
                     ? 'bg-emerald-600 border-emerald-400 text-white'
                     : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/[0.1]'
@@ -1339,7 +1340,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                   setTennisShotMode(m.id);
                   triggerHaptic('light');
                 }}
-                className={`game-touch-btn min-h-10 px-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                className={`game-touch-btn min-h-11 px-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
                   tennisShotMode === m.id
                     ? 'bg-[var(--brand-primary)] border-purple-400 text-white'
                     : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/[0.1]'
@@ -1365,6 +1366,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                 e.currentTarget.setPointerCapture?.(e.pointerId);
                 keysRef.current.up = true;
               }}
+              onPointerLeave={() => { keysRef.current.up = false; }}
               onPointerUp={() => { keysRef.current.up = false; }}
               onPointerCancel={() => { keysRef.current.up = false; }}
               onLostPointerCapture={() => { keysRef.current.up = false; }}
@@ -1381,6 +1383,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                 e.currentTarget.setPointerCapture?.(e.pointerId);
                 keysRef.current.left = true;
               }}
+              onPointerLeave={() => { keysRef.current.left = false; }}
               onPointerUp={() => { keysRef.current.left = false; }}
               onPointerCancel={() => { keysRef.current.left = false; }}
               onLostPointerCapture={() => { keysRef.current.left = false; }}
@@ -1396,6 +1399,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                 e.currentTarget.setPointerCapture?.(e.pointerId);
                 keysRef.current.down = true;
               }}
+              onPointerLeave={() => { keysRef.current.down = false; }}
               onPointerUp={() => { keysRef.current.down = false; }}
               onPointerCancel={() => { keysRef.current.down = false; }}
               onLostPointerCapture={() => { keysRef.current.down = false; }}
@@ -1411,6 +1415,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                 e.currentTarget.setPointerCapture?.(e.pointerId);
                 keysRef.current.right = true;
               }}
+              onPointerLeave={() => { keysRef.current.right = false; }}
               onPointerUp={() => { keysRef.current.right = false; }}
               onPointerCancel={() => { keysRef.current.right = false; }}
               onLostPointerCapture={() => { keysRef.current.right = false; }}
@@ -1433,6 +1438,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               e.currentTarget.setPointerCapture?.(e.pointerId);
               keysRef.current.left = true;
             }}
+            onPointerLeave={() => { keysRef.current.left = false; }}
             onPointerUp={() => { keysRef.current.left = false; }}
             onPointerCancel={() => { keysRef.current.left = false; }}
             onLostPointerCapture={() => { keysRef.current.left = false; }}
@@ -1449,6 +1455,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               keysRef.current.action = true;
               if (gameId === 'gyrobowling') bowlManualActionRef.current = true;
             }}
+            onPointerLeave={() => { keysRef.current.action = false; }}
             onPointerUp={() => { keysRef.current.action = false; }}
             onPointerCancel={() => { keysRef.current.action = false; }}
             onLostPointerCapture={() => { keysRef.current.action = false; }}
@@ -1464,6 +1471,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               e.currentTarget.setPointerCapture?.(e.pointerId);
               keysRef.current.right = true;
             }}
+            onPointerLeave={() => { keysRef.current.right = false; }}
             onPointerUp={() => { keysRef.current.right = false; }}
             onPointerCancel={() => { keysRef.current.right = false; }}
             onLostPointerCapture={() => { keysRef.current.right = false; }}

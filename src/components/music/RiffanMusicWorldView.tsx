@@ -65,7 +65,7 @@ import {
   saveTrackToOfflineLibrary,
   startDownloadMp3Job,
 } from './MusicAudioEngine';
-import { formatMusicTime } from './SpotifyPlayerBar';
+import { PaginatedTrackList, PlaylistCollageArt, TrackRow, isOpenableArtistId, isOpenableAlbumId } from './MusicLibraryRows';
 import { HorizontalRail } from './HorizontalRail';
 import { MUSIC_I18N, MUSIC_LANGUAGES, type MusicCopy } from './musicI18n';
 import { MUSIC_IMPORT_PROMPT_SEEN_KEY } from './SpotifyYtmImportModal';
@@ -84,39 +84,6 @@ interface RiffanMusicWorldViewProps {
   lang: AppLanguage;
   externalSearchQuery?: string;
 }
-
-const TRACK_LIST_PAGE_SIZE = 120;
-
-const PaginatedTrackList: React.FC<{
-  tracks: MusicTrack[];
-  renderRow: (track: MusicTrack, idx: number) => React.ReactNode;
-}> = ({ tracks, renderRow }) => {
-  const [visibleCount, setVisibleCount] = useState(TRACK_LIST_PAGE_SIZE);
-
-  useEffect(() => {
-    setVisibleCount(TRACK_LIST_PAGE_SIZE);
-  }, [tracks.length]);
-
-  const slice = tracks.length > visibleCount ? tracks.slice(0, visibleCount) : tracks;
-  const remaining = Math.max(0, tracks.length - slice.length);
-
-  return (
-    <div className="space-y-1">
-      {slice.map((track, idx) => renderRow(track, idx))}
-      {remaining > 0 && (
-        <div className="pt-3 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setVisibleCount((prev) => prev + TRACK_LIST_PAGE_SIZE)}
-            className="h-10 px-5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-bold text-white cursor-pointer transition-colors"
-          >
-            Mostrar {Math.min(TRACK_LIST_PAGE_SIZE, remaining)} canciones más ({remaining} restantes)
-          </button>
-        </div>
-      )}
-    </div>
-  );
-};
 
 interface RadioFilterSpec {
   id: string;
@@ -153,16 +120,6 @@ const RADIO_CARD_SURFACES = [
   'from-[#1A2639] via-[#111927] to-[#090D15]',
 ];
 
-function isOpenableArtistId(id?: string): boolean {
-  return Boolean(id && /^\d+$/.test(id));
-}
-
-function isOpenableAlbumId(id?: string): boolean {
-  return Boolean(
-    id && (/^\d+$/.test(id) || id.startsWith('ytm-MPREb_') || id.startsWith('it-alb-'))
-  );
-}
-
 function downloadExportifyCsv(name: string, tracks: MusicTrack[]) {
   const csv = buildExportifyCsvFromTracks(name, tracks);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -187,210 +144,6 @@ function downloadPlaylistFile(name: string, content: string, ext: string, mime: 
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-
-const PlaylistCollageArt: React.FC<{
-  tracks: MusicTrack[];
-  title: string;
-  sizeClassName?: string;
-}> = ({ tracks, title, sizeClassName = 'w-12 h-12 rounded-xl' }) => {
-  const covers = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
-    for (const t of tracks) {
-      const c = t.album?.cover || '';
-      if (c && !seen.has(c)) {
-        seen.add(c);
-        list.push(c);
-        if (list.length >= 4) break;
-      }
-    }
-    return list;
-  }, [tracks]);
-
-  if (covers.length >= 4) {
-    return (
-      <div className={`grid grid-cols-2 grid-rows-2 overflow-hidden bg-[var(--bg-surface)] shrink-0 ${sizeClassName}`}>
-        {covers.slice(0, 4).map((src, i) => (
-          <CoverArt key={i} src={src} alt={title} fallbackLabel={title} className="w-full h-full object-cover" />
-        ))}
-      </div>
-    );
-  }
-
-  return (
-    <CoverArt
-      src={covers[0] || mixHeroCover}
-      alt={title}
-      fallbackLabel={title}
-      className={`object-cover shrink-0 ${sizeClassName}`}
-    />
-  );
-};
-
-const TrackRow: React.FC<{
-  track: MusicTrack;
-  index: number;
-  isActive: boolean;
-  isPlaying: boolean;
-  isLiked: boolean;
-  isOffline: boolean;
-  onPlay: () => void;
-  onToggleLike: () => void;
-  onOpenPlaylistPicker: () => void;
-  onOpenMoreActions: () => void;
-  onOpenArtist?: (artistId: string) => void;
-  onOpenAlbum?: (albumId: string) => void;
-  extraRightAction?: React.ReactNode;
-  copy: MusicCopy;
-}> = ({
-  track,
-  index,
-  isActive,
-  isPlaying,
-  isLiked,
-  isOffline,
-  onPlay,
-  onToggleLike,
-  onOpenPlaylistPicker,
-  onOpenMoreActions,
-  onOpenArtist,
-  onOpenAlbum,
-  extraRightAction,
-  copy,
-}) => (
-  <div
-    className={`group flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 rounded-xl transition-colors ${
-      isActive ? 'bg-white/[0.09] border border-white/25' : 'hover:bg-white/[0.05]'
-    }`}
-  >
-    <button
-      type="button"
-      onClick={onPlay}
-      aria-label={`${copy.playNow} ${track.title}`}
-      className="hidden sm:flex w-7 h-10 items-center justify-center shrink-0 cursor-pointer text-xs font-semibold tabular-nums text-zinc-400 group-hover:text-white rounded-lg"
-    >
-      {isActive && isPlaying ? (
-        <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
-          <span className="w-[3px] bg-[#3B82F6] rounded-full h-full" />
-          <span className="w-[3px] bg-[#60A5FA] rounded-full h-2/3" />
-          <span className="w-[3px] bg-[#93C5FD] rounded-full h-4/5" />
-        </span>
-      ) : (
-        <>
-          <span className={`group-hover:hidden ${isActive ? 'text-[#60A5FA]' : ''}`}>
-            {index + 1}
-          </span>
-          <Play className="w-3.5 h-3.5 fill-current hidden group-hover:block text-white" />
-        </>
-      )}
-    </button>
-
-    <button
-      type="button"
-      onClick={onPlay}
-      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer min-h-11"
-    >
-      <div className="relative w-11 h-11 rounded-lg overflow-hidden bg-[#1B1B22] shrink-0">
-        <CoverArt
-          src={track.album.cover}
-          alt={track.title}
-          fallbackLabel={track.artist.name}
-          className="w-full h-full object-cover"
-        />
-        {isOffline && (
-          <span
-            title={copy.savedOfflineBadge}
-            className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded-full bg-[#2563EB] text-white flex items-center justify-center shadow"
-          >
-            <Check className="w-2.5 h-2.5" />
-          </span>
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className={`text-sm font-semibold truncate leading-snug ${isActive ? 'text-[#60A5FA]' : 'text-white'}`}>
-          {track.title}
-        </p>
-        <div className="flex items-center gap-1.5 text-xs text-zinc-400 truncate mt-0.5">
-          {track.explicit && (
-            <span className="px-1 rounded bg-white/15 text-zinc-200 text-xs font-bold leading-tight shrink-0">
-              E
-            </span>
-          )}
-          <span
-            onClick={(e) => {
-              if (onOpenArtist && isOpenableArtistId(track.artist.id)) {
-                e.stopPropagation();
-                onOpenArtist(track.artist.id);
-              }
-            }}
-            className={
-              onOpenArtist && isOpenableArtistId(track.artist.id)
-                ? 'hover:underline hover:text-white truncate'
-                : 'truncate'
-            }
-          >
-            {track.artist.name}
-          </span>
-        </div>
-      </div>
-    </button>
-
-    {track.album.title && (
-      <button
-        type="button"
-        onClick={() => {
-          if (onOpenAlbum && isOpenableAlbumId(track.album.id)) {
-            onOpenAlbum(track.album.id);
-          } else {
-            onPlay();
-          }
-        }}
-        className="hidden md:block w-[22%] text-left text-xs text-zinc-400 hover:text-white hover:underline truncate cursor-pointer"
-      >
-        {track.album.title}
-      </button>
-    )}
-
-    <div className="flex items-center gap-0.5 shrink-0">
-      <button
-        type="button"
-        onClick={onToggleLike}
-        aria-label={isLiked ? copy.likeRemove : copy.likeAdd}
-        className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-          isLiked ? 'text-[#FF2D55]' : 'text-zinc-400 hover:text-white'
-        }`}
-      >
-        <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
-      </button>
-
-      <button
-        type="button"
-        onClick={onOpenPlaylistPicker}
-        title={copy.addToPlaylist}
-        aria-label={copy.addToPlaylist}
-        className="flex w-11 h-11 rounded-full items-center justify-center text-zinc-400 hover:text-white cursor-pointer transition-colors"
-      >
-        <Plus className="w-4 h-4" />
-      </button>
-
-      {extraRightAction}
-
-      <button
-        type="button"
-        onClick={onOpenMoreActions}
-        title={copy.moreActionsBtn}
-        aria-label={copy.moreActionsBtn}
-        className="w-11 h-11 rounded-full flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer transition-colors"
-      >
-        <MoreHorizontal className="w-4.5 h-4.5" />
-      </button>
-
-      <span className="hidden sm:inline w-10 text-right text-xs text-zinc-400 tabular-nums">
-        {formatMusicTime(track.durationSec)}
-      </span>
-    </div>
-  </div>
-);
 
 let lastHandledExternalMusicSearch = '';
 
@@ -1198,6 +951,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
   const renderTrackList = (tracks: MusicTrack[], userPlId?: string) => (
     <PaginatedTrackList
+      lang={musicLang === 'ca' ? 'ca' : musicLang === 'es' ? 'es' : 'en'}
       tracks={tracks}
       renderRow={(track, idx) => (
         <TrackRow
@@ -2332,7 +2086,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 setNavTab('library');
                 setLibraryFilter('offline');
               }}
-              className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-[11px] font-bold shrink-0 cursor-pointer"
+              className="min-h-11 px-4 rounded-xl rtv-cta-primary text-[11px] font-bold shrink-0 cursor-pointer"
             >
               Offline ({offlineTracks.length})
             </button>
@@ -2341,10 +2095,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
         {detail ? (
           renderDetailView()
         ) : navTab === 'home' ? (
-          <div className="rtv-music-home space-y-7 sm:space-y-10 animate-fade-in">
+          <div className="rtv-music-home space-y-8 sm:space-y-12">
             {/* Primary filters */}
             <div className="space-y-2.5">
-              <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div className="flex items-center gap-2.5 overflow-x-auto custom-scrollbar pb-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -2352,7 +2106,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     setProfileDrawerOpen(true);
                   }}
                   aria-label="Abrir perfil y estudio de audio"
-                  className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer shadow-md active:scale-95 transition-transform"
+                  className="w-11 h-11 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer shadow-md active:scale-95 transition-transform"
                 >
                   {userInitial}
                 </button>
@@ -2453,7 +2207,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                             triggerHaptic('light');
                             setActiveMood(mood.id);
                           }}
-                          className={`min-h-8 px-3.5 rounded-full text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 snap-start ${
+                          className={`min-h-11 px-4 rounded-xl text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 snap-start ${
                             selected
                               ? 'bg-[#3B82F6] text-white'
                               : 'bg-[var(--bg-surface)] hover:bg-[#1B1B24] text-zinc-300 border border-white/[0.08]'

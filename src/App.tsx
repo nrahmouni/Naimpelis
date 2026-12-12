@@ -11,6 +11,7 @@ import { AppWorkspaceModalsBridge } from './components/AppWorkspaceModalsBridge'
 import { AppStatusToasts } from './components/AppStatusToasts';
 import { AppEarlyRouteBridge } from './components/AppEarlyRouteBridge';
 import { AppWorldsContent } from './components/AppWorldsContent';
+import { DesktopNavigationRail } from './components/DesktopNavigationRail';
 import { PlayerStageContainer } from './components/PlayerStageContainer';
 import { useAppController } from './hooks/useAppController';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -367,6 +368,7 @@ export function App() {
             ? { height: `${visualViewportHeight}px` }
             : undefined
         }
+        data-desktop-rail={isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame && !(isPlayerActive && !isDockedMini) ? 'true' : undefined}
         className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)] text-[var(--text-primary)] ${
           isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
         }`}
@@ -416,10 +418,13 @@ export function App() {
           )}
 
           <div
-            className={`rtv-app-main flex-1 min-h-0 min-w-0 flex flex-col ${
+            className={`rtv-workspace-layout flex-1 min-h-0 min-w-0 flex flex-col ${
               isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
             }`}
           >
+            {isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame && !(isPlayerActive && !isDockedMini) && (
+              <DesktopNavigationRail lang={lang} activeTab={activeClipboxTab} onSelectTab={handleSelectClipboxTab} onSearch={handleOpenSearch} onParty={handleOpenSala}/>
+            )}
             <div
               ref={mainScrollRef}
               onScroll={miniDrag.handleCatalogOrWorkspaceScroll}

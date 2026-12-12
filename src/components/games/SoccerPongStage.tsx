@@ -484,6 +484,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
                 <button
                   key={lvl}
                   type="button"
+                  aria-pressed={difficulty === lvl}
                   onClick={() => setDifficulty(lvl)}
                   className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors whitespace-nowrap ${
                     difficulty === lvl
@@ -500,7 +501,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
           <button
             type="button"
             onClick={() => void directGyro.toggle()}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 whitespace-nowrap min-h-[38px] ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 whitespace-nowrap min-h-11 ${
               directGyro.active
                 ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
                 : 'bg-white/5 border-white/15 text-zinc-200 hover:bg-white/10'
@@ -513,7 +514,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
           <button
             type="button"
             onClick={() => setShowQrModal(true)}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600/85 hover:bg-indigo-500 text-white flex items-center gap-1.5 whitespace-nowrap min-h-[38px]"
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600/85 hover:bg-indigo-500 text-white flex items-center gap-1.5 whitespace-nowrap min-h-11"
           >
             <QrCode className="w-4 h-4" />
             <span>QR {controllers.length > 0 ? `(${controllers.length})` : '1P/2P'}</span>
@@ -521,18 +522,20 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
 
           <button
             type="button"
+            aria-pressed={paused}
             onClick={() => setPaused((p) => !p)}
             aria-label={paused ? 'Reanudar' : 'Pausar'}
-            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-[38px] min-h-[38px] flex items-center justify-center"
+            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
           >
             {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
           </button>
 
           <button
             type="button"
+            aria-pressed={muted}
             onClick={() => setMuted((m) => !m)}
             aria-label={muted ? 'Activar sonido' : 'Silenciar'}
-            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-[38px] min-h-[38px] flex items-center justify-center"
+            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -541,7 +544,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
             type="button"
             onClick={() => setResetNonce((n) => n + 1)}
             aria-label="Reiniciar partido"
-            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-[38px] min-h-[38px] flex items-center justify-center"
+            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -551,7 +554,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Cerrar juego"
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-[38px] min-h-[38px] flex items-center justify-center"
+              className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>

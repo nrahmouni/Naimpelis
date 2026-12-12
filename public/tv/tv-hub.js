@@ -439,6 +439,7 @@ function selectHubTabProgrammatic(tabKey, filterKey) {
     var cls = dk === 'search' ? 'hub-tab-btn rail-item search-left-btn' : 'hub-tab-btn rail-item';
     if (dk === tabKey) cls += ' active';
     tabBtns[k].className = cls;
+    if (dk === tabKey) tabBtns[k].setAttribute('aria-current','page'); else tabBtns[k].removeAttribute('aria-current');
   }
   activeHubTab = tabKey;
   if (filterKey) {
@@ -447,6 +448,8 @@ function selectHubTabProgrammatic(tabKey, filterKey) {
   }
   if (hubScrollBody) hubScrollBody.scrollTop = 0;
   renderHubContent();
+  var selected = document.querySelector('#hub-nav-tabs .hub-tab-btn.active');
+  if (selected && selected.focus) selected.focus();
 }
 
 function findDial54Channel() {
@@ -460,66 +463,48 @@ function findDial54Channel() {
 }
 
 function buildQuickActionDock() {
+  var section = document.createElement('section');
+  section.className = 'tv-home-destinations';
+  var heading = document.createElement('h2');
+  heading.className = 'tv-section-title';
+  heading.textContent = tvEpgCopy('Explorar RiffanTV', 'Explorar RiffanTV', 'Explore RiffanTV');
+  section.appendChild(heading);
   var dock = document.createElement('div');
-  dock.className = 'tv-quick-dock';
+  dock.className = 'tv-quick-dock tv-home-dock';
   var resumeCh = typeof getLastWatchedChannelObj === 'function' ? getLastWatchedChannelObj() : null;
   var dial54Ch = findDial54Channel();
-  var html = '';
-  if (resumeCh) {
-    html += '<button type="button" class="tv-quick-btn resume-channel" id="btn-quick-resume" tabindex="0">' + SVG_ICON_PLAY + '<span>' + escapeHtml(tvT('quickResumePre') + resumeCh.name) + '</span></button>';
+  function addAction(id, icon, title, action, primary) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tv-quick-btn tv-destination' + (primary ? ' resume-channel' : '');
+    button.id = id;
+    button.tabIndex = 0;
+    button.innerHTML = icon + '<span>' + escapeHtml(title) + '</span>';
+    button.onclick = action;
+    dock.appendChild(button);
+    return button;
   }
-  if (dial54Ch) {
-    html += '<button type="button" class="tv-quick-btn resume-channel" id="btn-quick-dial54" tabindex="0">' + SVG_ICON_TV + '<span>DIAL 54 · ' + escapeHtml(dial54Ch.name) + '</span></button>';
+  function tune(ch, button) {
+    lastHubFocusedEl = button;
+    unlockAudio();
+    playTdtChannelOnTv(ch, 0);
   }
-  html +=
-    '<button type="button" class="tv-quick-btn featured" id="btn-quick-futbol" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickFutbolBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn featured" id="btn-quick-champions" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickChampionsBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn featured" id="btn-quick-tdt" tabindex="0">' + SVG_ICON_TV + '<span>' + escapeHtml(tvT('quickTdtBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn featured" id="btn-quick-sports" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickSportsBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn featured" id="btn-quick-kids" tabindex="0">' + SVG_ICON_KIDS + '<span>' + escapeHtml(tvT('quickKidsBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn featured" id="btn-quick-games" tabindex="0">' + SVG_ICON_GAMES + '<span>' + escapeHtml(tvT('quickGamesBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn featured" id="btn-quick-aircast" tabindex="0">' + SVG_ICON_AIRCAST + '<span>' + escapeHtml(tvT('quickAirCastBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn" id="btn-quick-search" tabindex="0">' + SVG_ICON_SEARCH + '<span>' + escapeHtml(tvT('quickSearchBtn')) + '</span></button>' +
-    '<button type="button" class="tv-quick-btn" id="btn-quick-pair" tabindex="0">' + SVG_ICON_PHONE + '<span>' + escapeHtml(tvT('quickPairBtn')) + '</span></button>';
-  dock.innerHTML = html;
-
-  setTimeout(function () {
-    var bRes = document.getElementById('btn-quick-resume');
-    var bD54 = document.getElementById('btn-quick-dial54');
-    var bFut = document.getElementById('btn-quick-futbol');
-    var bChp = document.getElementById('btn-quick-champions');
-    var bTdt = document.getElementById('btn-quick-tdt');
-    var bSpr = document.getElementById('btn-quick-sports');
-    var bKid = document.getElementById('btn-quick-kids');
-    var bGam = document.getElementById('btn-quick-games');
-    var bAir = document.getElementById('btn-quick-aircast');
-    var bSrc = document.getElementById('btn-quick-search');
-    var bPr = document.getElementById('btn-quick-pair');
-    if (bRes && resumeCh) {
-      bRes.onclick = function () {
-        lastHubFocusedEl = bRes;
-        unlockAudio();
-        playTdtChannelOnTv(resumeCh, 0);
-      };
-    }
-    if (bD54 && dial54Ch) {
-      bD54.onclick = function () {
-        lastHubFocusedEl = bD54;
-        unlockAudio();
-        playTdtChannelOnTv(dial54Ch, 0);
-      };
-    }
-    if (bFut) bFut.onclick = function () { selectHubTabProgrammatic('futbol'); };
-    if (bChp) bChp.onclick = function () { selectHubTabProgrammatic('champions'); };
-    if (bTdt) bTdt.onclick = function () { selectHubTabProgrammatic('tdt', 'es_tdt'); };
-    if (bSpr) bSpr.onclick = function () { selectHubTabProgrammatic('tdt', 'es_sports'); };
-    if (bKid) bKid.onclick = function () { selectHubTabProgrammatic('kids'); };
-    if (bGam) bGam.onclick = function () { selectHubTabProgrammatic('games'); };
-    if (bAir) bAir.onclick = function () { selectHubTabProgrammatic('aircast'); };
-    if (bSrc) bSrc.onclick = function () { selectHubTabProgrammatic('search'); };
-    if (bPr) bPr.onclick = function () { switchTvScreen('pairing'); };
-  }, 0);
-  return dock;
+  if (resumeCh) addAction('btn-quick-resume', SVG_ICON_PLAY, tvT('quickResumePre') + resumeCh.name, function(){ tune(resumeCh,this); }, true);
+  addAction('btn-quick-tdt', SVG_ICON_TV, tvT('quickTdtBtn'), function(){ selectHubTabProgrammatic('tdt','es_tdt'); });
+  addAction('btn-quick-guide', SVG_ICON_TV, tvEpgCopy('Programación','Programació','Programme guide'), function(){ window.__riffanTvLiveViewMode = 'epg'; selectHubTabProgrammatic('tdt'); });
+  addAction('btn-quick-movies', SVG_ICON_PLAY, tvT('tabMovies'), function(){ selectHubTabProgrammatic('movies'); });
+  addAction('btn-quick-series', SVG_ICON_PLAY, tvT('tabSeries'), function(){ selectHubTabProgrammatic('series'); });
+  addAction('btn-quick-futbol', SVG_ICON_SPORTS, tvT('quickFutbolBtn'), function(){ selectHubTabProgrammatic('futbol'); });
+  addAction('btn-quick-games', SVG_ICON_GAMES, tvT('quickGamesBtn'), function(){ selectHubTabProgrammatic('games'); });
+  addAction('btn-quick-kids', SVG_ICON_KIDS, tvT('quickKidsBtn'), function(){ selectHubTabProgrammatic('kids'); });
+  addAction('btn-quick-search', SVG_ICON_SEARCH, tvT('quickSearchBtn'), function(){ selectHubTabProgrammatic('search'); });
+  addAction('btn-quick-pair', SVG_ICON_PHONE, tvT('quickPairBtn'), function(){ switchTvScreen('pairing'); });
+  if (dial54Ch) addAction('btn-quick-dial54', SVG_ICON_TV, 'DIAL 54 · ' + dial54Ch.name, function(){ tune(dial54Ch,this); });
+  addAction('btn-quick-champions', SVG_ICON_SPORTS, tvT('quickChampionsBtn'), function(){ selectHubTabProgrammatic('champions'); });
+  addAction('btn-quick-sports', SVG_ICON_SPORTS, tvT('quickSportsBtn'), function(){ selectHubTabProgrammatic('tdt','es_sports'); });
+  addAction('btn-quick-aircast', SVG_ICON_AIRCAST, tvT('quickAirCastBtn'), function(){ selectHubTabProgrammatic('aircast'); });
+  section.appendChild(dock);
+  return section;
 }
 
 function buildHeroCard(featured, showLiveShortcut) {
@@ -615,6 +600,38 @@ function renderLiveChannelGridInto(containerEl) {
   if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
 }
 
+var tvTimelineOffset = 0;
+var tvTimelineHalfHour = 1800000;
+function tvTimelineStart() { return Math.floor(Date.now() / tvTimelineHalfHour) * tvTimelineHalfHour + tvTimelineOffset * tvTimelineHalfHour; }
+function tvTimelineTime(ms) { var d = new Date(ms); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+function tvTimelineBlocks(epg, start, end, now) {
+  var all = epg ? [epg.now, epg.next].concat(epg.upcoming || []) : [];
+  var programs = all.filter(function(p) { return p && typeof p.title === 'string' && p.title.trim() && typeof p.startMs === 'number' && typeof p.stopMs === 'number' && isFinite(p.startMs) && isFinite(p.stopMs) && p.stopMs > p.startMs; });
+  programs.sort(function(a,b) { return a.startMs - b.startMs || a.stopMs - b.stopMs; });
+  var out = [], last = start, seen = {};
+  for (var i = 0; i < programs.length; i++) {
+    var p = programs[i], key = p.startMs + ':' + p.stopMs + ':' + p.title;
+    if (seen[key]) continue;
+    seen[key] = true;
+    var left = Math.max(start, last, p.startMs), right = Math.min(end, p.stopMs);
+    if (right <= left) continue;
+    out.push({ p:p, left:(left-start)/(end-start)*100, width:(right-left)/(end-start)*100, live:now >= p.startMs && now < p.stopMs });
+    last = right;
+  }
+  return out;
+}
+function tvTimelineTrackHtml(epg, start, now) {
+  var end = start + 6 * tvTimelineHalfHour;
+  var blocks = tvTimelineBlocks(epg, start, end, now);
+  var html = '';
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i];
+    html += '<span class="tv-timeline-program' + (b.live ? ' is-live' : '') + '" style="left:' + b.left + '%;width:' + b.width + '%;"><strong>' + escapeHtml(b.p.title) + '</strong><small>' + tvTimelineTime(b.p.startMs) + ' – ' + tvTimelineTime(b.p.stopMs) + '</small></span>';
+  }
+  if (!blocks.length) html += '<span class="tv-timeline-empty">' + escapeHtml(tvEpgUnknown()) + '</span>';
+  if (now >= start && now < end) html += '<span class="tv-timeline-now" style="left:' + ((now-start)/(end-start)*100) + '%;" aria-hidden="true"></span>';
+  return html;
+}
 function renderLiveEpgGuideInto(containerEl) {
   if (!containerEl) return;
   containerEl.innerHTML = '';
@@ -635,6 +652,23 @@ function renderLiveEpgGuideInto(containerEl) {
   sec.appendChild(status);
   status.querySelector('button').onclick = function () { loadLiveEpg(true); };
 
+  var start = tvTimelineStart();
+  var axis = document.createElement('div');
+  axis.className = 'tv-timeline-axis';
+  axis.innerHTML = '<div class="tv-timeline-nav"><button type="button" class="tv-btn" data-shift="-3" aria-label="Previous hours">‹</button><button type="button" class="tv-btn" data-shift="0">' + escapeHtml(tvEpgCopy('Ahora','Ara','Now')) + '</button><button type="button" class="tv-btn" data-shift="3" aria-label="Next hours">›</button></div><div class="tv-timeline-hours"></div>';
+  var hours = axis.querySelector('.tv-timeline-hours');
+  for (var ti = 0; ti < 6; ti++) { var hour = document.createElement('span'); hour.textContent = tvTimelineTime(start + ti * tvTimelineHalfHour); hours.appendChild(hour); }
+  var shiftButtons = axis.querySelectorAll('button[data-shift]');
+  for (var bi=0;bi<shiftButtons.length;bi++) {
+    shiftButtons[bi].onclick = function() {
+      var delta = Number(this.getAttribute('data-shift'));
+      tvTimelineOffset = delta === 0 ? 0 : Math.max(-6, Math.min(12, tvTimelineOffset + delta));
+      renderLiveEpgGuideInto(containerEl);
+      var nextFocus = containerEl.querySelector('button[data-shift="' + delta + '"]');
+      if (nextFocus) nextFocus.focus();
+    };
+  }
+  sec.appendChild(axis);
   var list = document.createElement('div');
   list.className = 'tv-epg-guide-list';
   if (!limitToUse) {
@@ -671,7 +705,8 @@ function renderLiveEpgGuideInto(containerEl) {
         '<div class="tv-epg-now">' + escapeHtml(nowTitle) + '</div>' +
         '<div class="tv-epg-progress"' + (pct === null ? ' style="display:none"' : '') + '><div class="tv-epg-progress-fill" style="width:' + (pct === null ? 0 : pct) + '%;"></div></div>' +
         '<div class="tv-epg-next">' + (nextTitle ? escapeHtml(tvEpgCopy('Siguiente: ', 'Següent: ', 'Next: ') + nextTitle) : '') + '</div>' +
-        '</div>';
+        '</div>' +
+        '<div class="tv-timeline-track">' + tvTimelineTrackHtml(chEpg, start, Date.now()) + '</div>';
       row.onfocus = function () {
         if (tvPrewarmTimer) clearTimeout(tvPrewarmTimer);
         tvPrewarmTimer = setTimeout(function () {
@@ -858,8 +893,8 @@ function renderHubContent(focusFirstResult) {
   if (activeHubTab === 'home') {
     var featured = catalogData.cinemaReleases[0] || catalogData.movies[0] || catalogData.newSeasons[0];
     var hero = buildHeroCard(featured, true);
-    if (hero) hubDynamicContent.appendChild(hero);
     hubDynamicContent.appendChild(buildQuickActionDock());
+    if (hero) hubDynamicContent.appendChild(hero);
 
     var spainTdtList = filterTdtChannels('es_tdt');
     var daznMovistarList = filterTdtChannels('es_sports');
@@ -1142,6 +1177,8 @@ function renderProgressiveIfSafe(immediate) {
 
 function updateTdtEpgCardsInPlace() {
   if (!hubDynamicContent || !catalogData.epg) return;
+  var hours = hubDynamicContent.querySelectorAll('.tv-timeline-hours span');
+  for (var hi = 0; hi < hours.length; hi++) hours[hi].textContent = tvTimelineTime(tvTimelineStart() + hi * tvTimelineHalfHour);
   var cards = hubDynamicContent.querySelectorAll('.tv-card[data-tdt-id], .tv-epg-row[data-epg-channel-id]');
   for (var i = 0; i < cards.length; i++) {
     var card = cards[i];
@@ -1155,6 +1192,8 @@ function updateTdtEpgCardsInPlace() {
       fillEl.parentNode.style.display = pct === null ? 'none' : '';
       fillEl.style.width = (pct === null ? 0 : pct) + '%';
     }
+    var timeline = card.querySelector('.tv-timeline-track');
+    if (timeline) timeline.innerHTML = tvTimelineTrackHtml(chEpg, tvTimelineStart(), Date.now());
     var nextEl = card.querySelector('.tv-epg-next');
     if (nextEl) nextEl.textContent = chEpg && chEpg.next && chEpg.next.title ? tvEpgCopy('Siguiente: ', 'Següent: ', 'Next: ') + (chEpg.next.startLabel ? chEpg.next.startLabel + ' · ' : '') + chEpg.next.title : '';
   }

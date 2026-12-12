@@ -232,8 +232,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
   return (
-    <div className="rtv-home-editorial w-full bg-[#000000] overflow-x-clip">
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-7 sm:space-y-12">
+    <div className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip">
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-8 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="flex min-h-[300px] sm:min-h-[440px] lg:min-h-[520px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-gradient-to-br from-[#211b30] via-[#0c0b10] to-black p-6 sm:p-10">
@@ -263,57 +263,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           />
         )}
 
-        <BarcaMadridDirectBannerWithClock
-          lang={lang}
-          liveMatches={liveMatches}
-          loadingItemId={loadingItemId}
-          onPlayMatch={onPlayMatch}
-        />
-
-        {dial54 && (
-          <button
-            type="button"
-            onClick={() => handlePlayChannelWithSync(dial54)}
-            className="w-full group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#09090D] hover:bg-[#101016] hover:border-white/20 px-4 py-3 text-left transition-colors cursor-pointer active:scale-[0.995]"
-          >
-            <ChannelLogoBadge channel={dial54} size="md" />
-            <span className="flex-1 min-w-0">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 truncate">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  Dial 54 · {pickLang(lang, { es: 'Acceso directo', ca: 'Accés directe', en: 'Quick tune' })}
-                  {dial54.quality ? ` · ${dial54.quality}` : ''}
-                </span>
-              </span>
-              <span className="block text-sm sm:text-base font-display font-bold text-white truncate mt-0.5">
-                {dial54.name}
-              </span>
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white text-zinc-950 group-hover:bg-zinc-200 text-xs font-bold shrink-0 transition-colors">
-              <Play aria-hidden="true" className="w-3.5 h-3.5 fill-current" />
-              <span>{pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}</span>
-            </span>
-            <span className="sm:hidden w-9 h-9 rounded-full bg-white text-zinc-950 flex items-center justify-center shrink-0">
-              <Play aria-hidden="true" className="w-4 h-4 fill-current ml-0.5" />
-            </span>
-          </button>
-        )}
-
-        {/* World destination tiles shown on tablet/desktop (mobile already has full bottom bar) */}
-        <section className="hidden sm:block space-y-3">
-          <h2 className="sr-only">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
-          <div className="rtv-world-destinations grid grid-cols-5 gap-3">
-            {worldTiles.map(({ id, icon: Icon, label, tone }) => (
-              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 lg:p-5 text-left flex flex-col items-start justify-between gap-3 text-white cursor-pointer">
-                <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-zinc-100">
-                  <Icon aria-hidden="true" className="w-5 h-5" />
-                </span>
-                <span className="flex items-center justify-between gap-2 w-full text-sm lg:text-[15px] font-display font-semibold tracking-tight leading-tight">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-zinc-500" /></span>
-              </button>
-            ))}
-          </div>
-        </section>
-
         {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
         {watchHistory.length > 0 && (
           <section className="space-y-3">
@@ -331,14 +280,14 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   triggerHaptic('light');
                   onOpenContinueWatchingAll();
                 }}
-                className="min-h-10 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="min-h-11 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 <span>{pickLang(lang, { es: 'Historial', ca: 'Historial', en: 'History' })}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="scroll-snap-x flex gap-3 overflow-x-auto pb-1 no-scrollbar">
+            <div className="scroll-snap-x flex gap-3 overflow-x-auto pb-3 custom-scrollbar">
               {watchHistory.slice(0, 12).map((item, index) => {
                 const pct =
                   item.durationSec && item.durationSec > 0 && item.resumeTimeSec
@@ -392,9 +341,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       </div>}
                     </div>
                     <div className="p-2.5">
-                      <p className="text-xs font-semibold text-white truncate">{item.title}</p>
+                      <p className="text-sm font-semibold text-white truncate">{item.title}</p>
                       {metaLine && (
-                        <p className="text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                        <p className="text-xs text-zinc-400 truncate mt-0.5 tabular-nums">
                           {metaLine}
                         </p>
                       )}
@@ -426,7 +375,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
-            <div className="scroll-snap-x flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+            <div className="scroll-snap-x flex gap-2.5 overflow-x-auto pb-3 custom-scrollbar">
               {recentChannels.slice(0, 10).map((recent) => {
                 const matched = recommendedTdtChannels.find((c) => c.id === recent.channelId);
                 return (
@@ -451,7 +400,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-white truncate">{recent.channelName}</p>
-                      <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                      <p className="text-xs text-zinc-400 truncate tabular-nums">
                         {recent.dial ? `DIAL ${recent.dial}` : 'Directo'}
                       </p>
                     </div>
@@ -460,6 +409,57 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               })}
             </div>
           </section>
+        )}
+
+        {/* World destination tiles shown on tablet/desktop (mobile already has full bottom bar) */}
+        <section className="space-y-3">
+          <h2 className="font-display font-semibold text-xl sm:text-2xl tracking-tight">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
+          <div className="rtv-world-destinations grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {worldTiles.map(({ id, icon: Icon, label, tone }) => (
+              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 lg:p-5 text-left flex flex-col items-start justify-between gap-3 text-white cursor-pointer">
+                <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-zinc-100">
+                  <Icon aria-hidden="true" className="w-5 h-5" />
+                </span>
+                <span className="flex items-center justify-between gap-2 w-full text-sm lg:text-[15px] font-display font-semibold tracking-tight leading-tight">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-zinc-500" /></span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <BarcaMadridDirectBannerWithClock
+          lang={lang}
+          liveMatches={liveMatches}
+          loadingItemId={loadingItemId}
+          onPlayMatch={onPlayMatch}
+        />
+
+        {dial54 && (
+          <button
+            type="button"
+            onClick={() => handlePlayChannelWithSync(dial54)}
+            className="w-full group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#09090D] hover:bg-[#101016] hover:border-white/20 px-4 py-3 text-left transition-colors cursor-pointer active:scale-[0.995]"
+          >
+            <ChannelLogoBadge channel={dial54} size="md" />
+            <span className="flex-1 min-w-0">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 truncate">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  Dial 54 · {pickLang(lang, { es: 'Acceso directo', ca: 'Accés directe', en: 'Quick tune' })}
+                  {dial54.quality ? ` · ${dial54.quality}` : ''}
+                </span>
+              </span>
+              <span className="block text-sm sm:text-base font-display font-bold text-white truncate mt-0.5">
+                {dial54.name}
+              </span>
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white text-zinc-950 group-hover:bg-zinc-200 text-xs font-bold shrink-0 transition-colors">
+              <Play aria-hidden="true" className="w-3.5 h-3.5 fill-current" />
+              <span>{pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}</span>
+            </span>
+            <span className="sm:hidden w-9 h-9 rounded-full bg-white text-zinc-950 flex items-center justify-center shrink-0">
+              <Play aria-hidden="true" className="w-4 h-4 fill-current ml-0.5" />
+            </span>
+          </button>
         )}
 
         {/* 3. EN DIRECTO: TV & FÚTBOL */}
@@ -542,7 +542,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       <p className="font-display font-bold text-sm text-white truncate">
                         {ch.name}
                       </p>
-                      <p className="text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                      <p className="text-xs text-zinc-400 truncate mt-0.5 tabular-nums">
                         {ch.network} · {ch.quality || 'HD'}
                       </p>
                     </div>
@@ -584,7 +584,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       <p className="font-display font-bold text-sm text-white truncate">
                         {homeTeam && awayTeam ? `${homeTeam} vs ${awayTeam}` : match.title}
                       </p>
-                      <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                      <p className="text-xs text-zinc-400 truncate tabular-nums">
                         {(match.channels?.[0]?.label || 'Multi-señal HD')} · {match.channels.length} fuentes
                       </p>
                     </button>
@@ -653,7 +653,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 type="button"
                 onClick={() => openCineSection(vodSectionTab)}
                 onPointerEnter={() => onPreloadWorld?.('cine')}
-                className="min-h-10 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="min-h-11 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 <span>{pickLang(lang, { es: 'Explorar catálogo', ca: 'Explorar catàleg', en: 'Browse catalog' })}</span>
                 <ChevronRight className="w-4 h-4" />
