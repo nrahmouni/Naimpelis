@@ -4,6 +4,7 @@ import type { AppLanguage, Participant } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { GameLogoArtwork, type UnifiedGameId } from './GameLogos';
+import { ArcadeGameDetails } from './ArcadeGameDetails';
 import { loadGameLibrary, recordGameOpen, toggleGameFavorite, saveGameLibrary } from './gameLibrary';
 
 export type GameCategoryFilter = 'all' | 'arcade' | 'party' | 'board';
@@ -44,6 +45,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   const [activeCategory, setActiveCategory] = useState<GameCategoryFilter>('all');
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
+  const [detailGameId, setDetailGameId] = useState<UnifiedGameId | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [library, setLibrary] = useState(loadGameLibrary);
 
@@ -393,6 +395,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
     },
   ];
 
+  const detailGame = gameCatalog.find(game => game.id === detailGameId) || null;
   const activeLiveGame = gameCatalog.find((g) => isLiveGame(g.id)) || null;
   const featuredGame = activeLiveGame || gameCatalog.find(g => g.id === 'racing3d') || gameCatalog[0];
   const categoryCounts = {
@@ -657,7 +660,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             <div key={game.id} className="nc-game-card group relative min-w-0 flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-white/10 hover:border-[#A78BFA]/60 transition-colors">
               <button
                 type="button"
-                onClick={() => openGame(game.id)}
+                onClick={() => setDetailGameId(game.id)}
                 className="w-full flex-1 rounded-2xl overflow-hidden text-left flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] motion-safe:active:scale-[0.98] transition-transform"
               >
               <div
@@ -695,6 +698,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
           );
         })}
       </div>
+      <ArcadeGameDetails lang={lang} game={detailGame} online={hubMode === 'online'} live={detailGame ? isLiveGame(detailGame.id) : false} favorite={detailGame ? library.favorites.includes(detailGame.id) : false} canInvite={Boolean(roomId)} onClose={() => setDetailGameId(null)} onPlay={() => { if (detailGame) { setDetailGameId(null); openGame(detailGame.id); } }} onFavorite={() => { if (detailGame) setLibrary(previous => toggleGameFavorite(previous, detailGame.id)); }} onInvite={() => { if (detailGame) void onInviteGame(detailGame.id); }}/>
     </div>
   );
 };
