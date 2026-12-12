@@ -4,6 +4,7 @@ import { useAppStore } from '../../store/useAppStore';
 import type { VideoState } from '../../types';
 import type { StreamRefreshPhase } from './playerTypes';
 import { shouldAdvanceEpisodeOnEnded } from './playerAutoNextGuard';
+import { findSmallBufferGap } from './playbackRecoveryPolicy';
 
 interface UsePlayerVideoCallbacksParams {
   videoState: VideoState;
@@ -44,6 +45,14 @@ interface UsePlayerVideoCallbacksParams {
 
 export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   const prefetchedNextEpForUrlRef = React.useRef<string>('');
+  const activeUrlRef = React.useRef(p.videoState.url);
+  activeUrlRef.current = p.videoState.url;
+  const latestParams = React.useRef(p);
+  latestParams.current = p;
+  React.useEffect(() => {
+    const timer = p.bufferingDelayTimerRef;
+    return () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  }, [p.videoState.url, p.bufferingDelayTimerRef]);
 
   const onLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     if (p.playbackSpeed !== 1) {
@@ -146,37 +155,26 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   };
 
   const handleStallSignal = (immediate: boolean) => {
-    const vNow = p.videoRef.current;
-    const waitAtTime = vNow ? vNow.currentTime : 0;
-
-    if (p.bufferingDelayTimerRef.current) {
-      clearTimeout(p.bufferingDelayTimerRef.current);
-    }
+    const originalVideo = p.videoRef.current;
+    if (!originalVideo || originalVideo.paused || originalVideo.seeking || originalVideo.ended) return;
+    // Repeated waiting/stalled events must not postpone recovery indefinitely.
+    if (p.bufferingDelayTimerRef.current) return;
+    const url = p.videoState.url;
+    const waitAtTime = originalVideo.currentTime;
     const delayMs = p.videoState.isLive ? (immediate ? 500 : 650) : 1500;
     p.bufferingDelayTimerRef.current = setTimeout(() => {
-      const v = p.videoRef.current;
-      if (!v || v.paused) return;
-      for (let i = 0; i < v.buffered.length; i++) {
-        const bStart = v.buffered.start(i);
-        const bEnd = v.buffered.end(i);
-        if (bStart > v.currentTime && bStart - v.currentTime <= 3.5 && bEnd - bStart >= 0.35) {
-          try {
-            v.currentTime = bStart + 0.06;
-            v.play().catch(() => {});
-            return;
-          } catch {
-            // ignore
-          }
-        }
+      p.bufferingDelayTimerRef.current = null;
+      const latest = latestParams.current;
+      const v = latest.videoRef.current;
+      if (activeUrlRef.current !== url || v !== originalVideo || !v || v.paused || v.seeking || v.ended) return;
+      const gap = findSmallBufferGap(v.buffered, v.currentTime);
+      if (gap !== null) {
+        try { v.currentTime = gap; v.play().catch(() => {}); return; } catch { /* leave buffering visible */ }
       }
-      if (Math.abs((v.currentTime || 0) - waitAtTime) < 0.08 && v.readyState < 3) {
-        if (p.videoState.isLive && ((v.currentTime || 0) > 0.25 || v.readyState >= 2)) {
-          p.setStreamRefreshPhase?.('recovering');
-        }
-        p.setIsBuffering(true);
-      } else if (v.readyState < 2) {
-        p.setIsBuffering(true);
-      }
+      if (Math.abs(v.currentTime - waitAtTime) < 0.08 && v.readyState < 3) {
+        if (latest.videoState.isLive && (v.currentTime > 0.25 || v.readyState >= 2)) latest.setStreamRefreshPhase?.('recovering');
+        latest.setIsBuffering(true);
+      } else if (v.readyState < 2) latest.setIsBuffering(true);
     }, delayMs);
   };
 
@@ -224,6 +222,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   };
 
   const onPause = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    p.clearBufferingIndicator();
     p.setLocalPlaying(false);
     if (p.controlsTimeoutRef.current) {
       clearTimeout(p.controlsTimeoutRef.current);
