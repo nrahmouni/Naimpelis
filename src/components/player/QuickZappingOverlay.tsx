@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Radio, Search, X } from 'lucide-react';
 import type { AppLanguage, SpanishTdtChannel } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { computePredictiveZapTargets } from '../../../shared/signalFailover';
+import { isSportsZapChannel } from './quickZappingFilters';
 
 export interface QuickZappingOverlayProps {
   open: boolean;
@@ -37,14 +38,9 @@ export const QuickZappingOverlay: React.FC<QuickZappingOverlayProps> = ({
   const visibleChannels = useMemo(() => {
     const q = query.trim().toLowerCase();
     return channels.filter((ch) => {
-      if (filter === 'sports') {
-        const isSports =
-          ch.category === 'deportes' ||
-          /laliga|dazn|movistar|champions|deportes|eurosport|teledeporte|gol/i.test(ch.name);
-        if (!isSports) return false;
-      } else if (filter === 'tdt') {
-        if (ch.category === 'deportes') return false;
-      }
+      const isSports = isSportsZapChannel(ch);
+      if (filter === 'sports' && !isSports) return false;
+      if (filter === 'tdt' && isSports) return false;
       if (!q) return true;
       const dialStr = ch.dial ? String(ch.dial) : '';
       return (

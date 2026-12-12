@@ -24,7 +24,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { NaimBrandLogo } from './NaimBrandLogo';
-import { HomeMark, TvMark, FootballMark, CinemaMark, MusicMark, GamesMark } from './ui/icons/worldMarks';
+import { HomeMark, TvMark, FootballMark, CinemaMark, MusicMark, GamesMark } from '../design-system/icons/RiffanIcons';
 import { getMonogramInitials } from './MobileViewportGuard';
 
 export type ClipboxTabKey =

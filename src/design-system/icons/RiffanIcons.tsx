@@ -63,3 +63,5 @@ export const ICON_SIZES = {
   lg: 24,
   xl: 32,
 } as const;
+
+export { HomeMark, TvMark, FootballMark, CinemaMark, MusicMark, GamesMark } from '../../components/ui/icons/worldMarks';
