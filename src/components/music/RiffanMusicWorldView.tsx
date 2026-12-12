@@ -951,7 +951,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
   const renderTrackList = (tracks: MusicTrack[], userPlId?: string) => (
     <PaginatedTrackList
-      lang={lang}
+      lang={musicLang === 'ca' ? 'ca' : musicLang === 'es' ? 'es' : 'en'}
       tracks={tracks}
       renderRow={(track, idx) => (
         <TrackRow
