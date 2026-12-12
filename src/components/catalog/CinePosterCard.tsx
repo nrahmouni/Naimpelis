@@ -46,7 +46,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   const primaryMetaParts = [
     subtitleOverride || normalized.year || (normalized.seasonNumber ? `T${normalized.seasonNumber}` : ''),
     normalized.rating ? `★ ${normalized.rating}` : '',
-    is4kCard ? '4K UHD' : '',
+    normalized.is4k ? '4K UHD' : '',
   ].filter(Boolean);
 
   const handleWarmIntent = () => {
@@ -95,16 +95,16 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 alt={normalized.title}
                 aspect="poster"
                 priority={priority}
-                imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
+                imgClassName="motion-safe:sm:group-hover:scale-105 transition-transform duration-300"
                 fallbackTitle={normalized.title}
                 fallbackIcon={fallbackIcon}
               />
 
               {/* StreamVid Hover Reveal Play Overlay + Bottom Gradient */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-80 sm:opacity-65 sm:group-hover:opacity-100 transition-opacity duration-200" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-45 sm:opacity-20 sm:group-hover:opacity-80 group-focus-within:opacity-80 transition-opacity duration-200" />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+                className="pointer-events-none absolute inset-0 hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200"
               >
                 <span className="w-11 h-11 rounded-full bg-[#9146FF]/95 text-white shadow-[0_8px_24px_rgba(145,70,255,0.6)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
                   <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current ml-0.5">
@@ -119,7 +119,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 </span>
               )}
 
-              {is4kCard && (
+              {normalized.is4k && (
                 <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/85 backdrop-blur-md border border-amber-400/75 text-[10px] font-black tracking-wider text-amber-300 shadow">
                   4K
                 </span>
@@ -148,7 +148,8 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               onToggleBookmark(normalized, e);
             }}
             aria-label={isBookmarked ? 'Quitar de guardados' : 'Guardar título'}
-            className={`absolute top-2 right-2 z-20 w-9 h-9 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            aria-pressed={isBookmarked}
+            className={`absolute top-2 right-2 z-20 w-11 h-11 rounded-xl border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-[#9146FF] border-[#9146FF] text-white opacity-100 shadow-lg'
                 : 'bg-black/75 border-white/20 text-white opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:bg-[#9146FF]'

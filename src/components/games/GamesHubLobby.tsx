@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Check, ChevronRight, Play, Share2, Users } from 'lucide-react';
+import { Bot, Check, ChevronRight, Heart, History, Play, Search, Share2, Users, X } from 'lucide-react';
 import type { AppLanguage, Participant } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanGamesIcon } from '../ui/RiffanIcons';
 import { GameLogoArtwork, type UnifiedGameId } from './GameLogos';
+import { loadGameLibrary, recordGameOpen, toggleGameFavorite, saveGameLibrary } from './gameLibrary';
 
 export type GameCategoryFilter = 'all' | 'arcade' | 'party' | 'board';
 
@@ -43,6 +44,19 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
 }) => {
   const [activeCategory, setActiveCategory] = useState<GameCategoryFilter>('all');
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const [query, setQuery] = useState('');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [library, setLibrary] = useState(loadGameLibrary);
+
+  useEffect(() => {
+    saveGameLibrary(library);
+  }, [library]);
+
+  const openGame = (id: UnifiedGameId) => {
+    setLibrary((previous) => recordGameOpen(previous, id));
+    triggerHaptic('light');
+    onOpenGame(id);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -388,12 +402,20 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
     party: gameCatalog.filter((g) => g.category === 'party').length,
     board: gameCatalog.filter((g) => g.category === 'board').length,
   };
+  const search = query.trim().toLocaleLowerCase();
   const filteredGames = gameCatalog.filter(
-    (g) => activeCategory === 'all' || g.category === activeCategory
+    (g) => (activeCategory === 'all' || g.category === activeCategory)
+      && (!favoritesOnly || library.favorites.includes(g.id))
+      && (!search || `${g.title} ${g.meta}`.toLocaleLowerCase().includes(search))
   );
+  const recentGames = library.recent.flatMap((id) => {
+    const game = gameCatalog.find((entry) => entry.id === id);
+    return game ? [game] : [];
+  });
+  const showSpotlight = activeCategory === 'all' && !search && !favoritesOnly;
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-2 pb-28 sm:pb-12 space-y-5 touch-pan-y">
+    <div className="w-full max-w-7xl mx-auto px-4 sm:px-8 pt-4 sm:pt-8 pb-28 sm:pb-12 space-y-6 sm:space-y-8 touch-pan-y">
       {/* 1. CLEAN HEADER + ONLINE/AI SEGMENTED SWITCH */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0 flex items-center gap-3">
@@ -401,15 +423,15 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             <RiffanGamesIcon size={24} animate="hover" />
           </div>
           <div className="min-w-0">
-            <h2 className="font-display font-extrabold text-xl sm:text-2xl text-white tracking-tight leading-tight">
-              {pickLang(lang, { es: 'Salón de Juegos', ca: 'Saló de Jocs', en: 'Games Lounge' })}
+            <h2 className="font-display font-black text-3xl sm:text-5xl text-white tracking-tight leading-tight">
+              {pickLang(lang, { es: 'Riffan Games', ca: 'Riffan Games', en: 'Riffan Games' })}
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5 tabular-nums leading-snug">
               {hubMode === 'online'
                 ? pickLang(lang, {
-                    es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'} · 29 juegos`,
-                    ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'} · 29 jocs`,
-                    en: `Live room · ${participants.length} connected · 29 games`,
+                    es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'} · ${gameCatalog.length} juegos`,
+                    ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'} · ${gameCatalog.length} jocs`,
+                    en: `Live room · ${participants.length} connected · ${gameCatalog.length} games`,
                   })
                 : pickLang(lang, {
                     es: 'Modo entrenamiento offline contra IA · Sin esperas',
@@ -423,6 +445,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
         <div className="flex items-center p-1 rounded-full bg-[var(--bg-surface)] border border-white/[0.08] self-start sm:self-auto shrink-0">
           <button
             type="button"
+            aria-pressed={hubMode === 'online'}
             onClick={() => {
               triggerHaptic('light');
               onChangeHubMode('online');
@@ -438,6 +461,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={hubMode === 'offline'}
             onClick={() => {
               triggerHaptic('light');
               onChangeHubMode('offline');
@@ -452,6 +476,25 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             <span>{pickLang(lang, { es: 'Contra IA', ca: 'Contra IA', en: 'Vs AI' })}</span>
           </button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="relative min-w-[180px] flex-1">
+          <Search aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-400 pointer-events-none" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={pickLang(lang, { es: 'Buscar juegos', ca: 'Cercar jocs', en: 'Search games' })}
+            placeholder={pickLang(lang, { es: 'Buscar juegos', ca: 'Cercar jocs', en: 'Search games' })}
+            className="w-full min-h-12 rounded-2xl bg-[var(--bg-surface)] border border-white/10 pl-12 pr-10 text-sm text-white placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-[#A78BFA]"
+          />
+          {query && <button type="button" onClick={() => setQuery('')} aria-label={pickLang(lang, { es: 'Borrar búsqueda', ca: 'Esborrar cerca', en: 'Clear search' })} className="absolute right-0 top-0 h-12 w-11 flex items-center justify-center text-zinc-300 hover:text-white"><X className="w-4 h-4" /></button>}
+        </div>
+        <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((value) => !value)} className={`min-h-12 px-4 rounded-2xl flex items-center gap-2 text-sm font-bold border focus-visible:outline-2 focus-visible:outline-[#A78BFA] ${favoritesOnly ? 'bg-[#9146FF] border-[#9146FF] text-white' : 'bg-[var(--bg-surface)] border-white/10 text-zinc-200'}`}>
+          <Heart aria-hidden="true" className={`w-4 h-4 ${favoritesOnly ? 'fill-current' : ''}`} />
+          {pickLang(lang, { es: 'Favoritos', ca: 'Preferits', en: 'Favorites' })}
+        </button>
       </div>
 
       {/* 2. CATEGORY FILTER TABS */}
@@ -469,6 +512,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             <button
               key={tab.id}
               type="button"
+              aria-pressed={active}
               onClick={() => {
                 triggerHaptic('light');
                 setActiveCategory(tab.id);
@@ -486,20 +530,11 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       </div>
 
       {/* 3. EDITORIAL SPOTLIGHT HERO CARD */}
-      {activeCategory === 'all' && (
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => onOpenGame(featuredGame.id)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onOpenGame(featuredGame.id);
-            }
-          }}
-          className={`group relative rounded-xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
+      {showSpotlight && (
+        <section
+          className={`group relative rounded-3xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
             activeLiveGame ? 'border-emerald-400/45' : 'border-white/[0.09]'
-          } hover:border-white/25 p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-[1fr_240px] lg:grid-cols-[1fr_300px] items-stretch gap-4 cursor-pointer active:scale-[0.99] transition-all shadow-[0_18px_46px_rgba(0,0,0,0.5)]`}
+          } hover:border-white/25 p-6 sm:p-10 grid grid-cols-1 sm:grid-cols-[1fr_1fr] items-center gap-6 transition-colors`}
         >
           <div className="flex flex-col justify-between gap-4 min-w-0">
             <div className="space-y-1.5">
@@ -513,7 +548,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                   : pickLang(lang, { es: 'Destacado del salón', ca: 'Destacat del saló', en: 'Lounge spotlight' })}
               </p>
 
-              <h3 className="font-display font-black text-2xl sm:text-3xl text-white tracking-tight leading-tight">
+              <h3 className="font-display font-black text-3xl sm:text-5xl text-white tracking-tight leading-tight">
                 {featuredGame.title}
               </h3>
 
@@ -521,14 +556,14 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="min-h-11 px-6 rounded-full rtv-cta-primary text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-transform group-hover:scale-[1.02]">
+              <button type="button" onClick={() => openGame(featuredGame.id)} className="min-h-12 px-6 rounded-xl rtv-cta-primary text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-white">
                 <Play className="w-4 h-4 fill-current shrink-0" />
                 <span>
                   {activeLiveGame
                     ? pickLang(lang, { es: 'Entrar a la mesa', ca: 'Entrar a la taula', en: 'Join table' })
                     : pickLang(lang, { es: 'Jugar ahora', ca: 'Jugar ara', en: 'Play now' })}
                 </span>
-              </span>
+              </button>
 
               {roomId && (
                 <button
@@ -554,12 +589,37 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             </div>
           </div>
 
-          <div className="relative w-full h-36 sm:h-40 rounded-lg bg-black/40 border border-white/[0.1] overflow-hidden shrink-0">
+          <div className="relative w-full aspect-video rounded-2xl bg-black/25 border border-white/[0.1] overflow-hidden shrink-0">
             <GameLogoArtwork
               gameId={featuredGame.id}
               className="w-full h-full group-hover:scale-[1.03] transition-transform duration-300"
             />
           </div>
+        </section>
+      )}
+
+      {showSpotlight && recentGames.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="font-display font-bold text-xl text-white flex items-center gap-2"><History aria-hidden="true" className="w-5 h-5 text-[#A78BFA]" />{pickLang(lang, { es: 'Abiertos recientemente', ca: 'Oberts recentment', en: 'Recently opened' })}</h3>
+          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2">
+            {recentGames.map((game) => (
+              <button key={game.id} type="button" onClick={() => openGame(game.id)} className="snap-start shrink-0 w-44 rounded-2xl overflow-hidden border border-white/10 bg-[var(--bg-surface)] text-left focus-visible:outline-2 focus-visible:outline-[#A78BFA]">
+                <div className={`aspect-video bg-gradient-to-br ${game.backdropClass}`}><GameLogoArtwork gameId={game.id} /></div>
+                <span className="block p-3 text-sm font-bold text-white truncate">{game.title}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-display font-bold text-xl sm:text-2xl text-white">{pickLang(lang, { es: 'Biblioteca de juegos', ca: 'Biblioteca de jocs', en: 'Game library' })}</h3>
+        <span aria-live="polite" className="text-sm text-zinc-400 tabular-nums">{filteredGames.length} / {gameCatalog.length}</span>
+      </div>
+      {filteredGames.length === 0 && (
+        <div className="rounded-2xl border border-white/10 p-8 text-center text-zinc-300">
+          <p>{pickLang(lang, { es: 'No hay juegos para estos filtros.', ca: 'No hi ha jocs per a aquests filtres.', en: 'No games match these filters.' })}</p>
+          <button type="button" onClick={() => { setQuery(''); setFavoritesOnly(false); setActiveCategory('all'); }} className="mt-4 min-h-11 px-5 rounded-xl rtv-cta-primary font-bold">{pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'Show all' })}</button>
         </div>
       )}
 
@@ -568,12 +628,12 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
         {filteredGames.map((game) => {
           const live = isLiveGame(game.id);
           return (
-            <button
-              key={game.id}
-              type="button"
-              onClick={() => onOpenGame(game.id)}
-              className="nc-game-card group rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-white/25 overflow-hidden text-left flex flex-col cursor-pointer active:scale-95 transition-all shadow-[0_12px_28px_rgba(0,0,0,0.42)]"
-            >
+            <div key={game.id} className="nc-game-card group relative min-w-0 flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-white/10 hover:border-[#A78BFA]/60 transition-colors">
+              <button
+                type="button"
+                onClick={() => openGame(game.id)}
+                className="w-full flex-1 rounded-2xl overflow-hidden text-left flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] motion-safe:active:scale-[0.98] transition-transform"
+              >
               <div
                 className={`relative w-full aspect-[16/10] bg-gradient-to-br ${game.backdropClass} border-b border-white/[0.06] overflow-hidden`}
               >
@@ -582,7 +642,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                   className="w-full h-full group-hover:scale-[1.04] transition-transform duration-300"
                 />
                 {live && (
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
+                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
                     {pickLang(lang, { es: 'En sala', ca: 'En sala', en: 'Live' })}
                   </span>
                 )}
@@ -599,8 +659,13 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 <p className="text-[11px] sm:text-xs text-zinc-400 leading-snug break-words tabular-nums">
                   {game.meta}
                 </p>
+                <span className="text-[11px] font-semibold text-[#A78BFA]">{game.playersHint}</span>
               </div>
-            </button>
+              </button>
+              <button type="button" aria-pressed={library.favorites.includes(game.id)} aria-label={`${pickLang(lang, { es: 'Favorito', ca: 'Preferit', en: 'Favorite' })}: ${game.title}`} onClick={() => { triggerHaptic('light'); setLibrary((previous) => toggleGameFavorite(previous, game.id)); }} className="absolute top-1.5 right-1.5 w-11 h-11 flex items-center justify-center rounded-full bg-black/80 border border-white/20 text-white hover:bg-[#9146FF] focus-visible:outline-2 focus-visible:outline-[#A78BFA]">
+                <Heart aria-hidden="true" className={`w-5 h-5 ${library.favorites.includes(game.id) ? 'fill-current text-[#C4B5FD]' : ''}`} />
+              </button>
+            </div>
           );
         })}
       </div>

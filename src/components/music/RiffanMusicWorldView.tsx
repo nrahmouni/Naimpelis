@@ -2192,8 +2192,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
       }`}
     >
       {/* Desktop Obsidian Sidebar */}
-      <aside className="hidden lg:flex flex-col w-[256px] shrink-0 gap-3 self-start sticky top-12">
-        <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-2.5 space-y-1">
+      <aside className="hidden lg:flex flex-col w-[256px] xl:w-[280px] shrink-0 gap-4 self-start sticky top-12">
+        <div className="rounded-2xl bg-[var(--bg-surface)] border border-white/[0.08] p-3 space-y-1">
           <div className="px-3 py-2 flex items-center justify-between">
             <RiffanMusicLogo variant="full" size={26} />
           </div>
@@ -2209,11 +2209,12 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => {
                   clearMusicDetailStack();
                   setNavTab(item.id);
                 }}
-                className={`w-full min-h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-bold cursor-pointer transition-all ${
+                className={`w-full min-h-12 px-3.5 rounded-xl flex items-center gap-3 text-sm font-bold cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#60A5FA] ${
                   active
                     ? 'bg-white/[0.11] text-white border border-white/20'
                     : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'

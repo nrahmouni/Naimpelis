@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { Check, Play, Plus } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -42,6 +42,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   onPlayMovie,
 }) => {
   const heroTouchStartXRef = useRef<number | null>(null);
+  const reduceMotion = useReducedMotion();
   const activeHeroIdx = heroSlides.length > 0 ? heroSlideIndex % heroSlides.length : 0;
   const activeHeroSlide = heroSlides[activeHeroIdx] || null;
 
@@ -49,9 +50,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12, scale: 0.99 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: reduceMotion ? 0 : 0.26, ease: [0.16, 1, 0.3, 1] }}
       onTouchStart={(e) => {
         heroTouchStartXRef.current = e.touches[0]?.clientX ?? null;
       }}
@@ -70,13 +71,15 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       }}
       onMouseEnter={() => onHeroHoverChange(true)}
       onMouseLeave={() => onHeroHoverChange(false)}
-      className="group relative w-full min-h-[205px] sm:min-h-[300px] aspect-[16/10] sm:aspect-[21/9] rounded-2xl sm:rounded-3xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] shadow-[0_18px_44px_rgba(0,0,0,0.6)]"
+      onFocusCapture={() => onHeroHoverChange(true)}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHeroHoverChange(false); }}
+      className="group relative w-full min-h-[320px] sm:min-h-[360px] aspect-[4/5] sm:aspect-[21/9] rounded-2xl sm:rounded-3xl overflow-hidden bg-black"
     >
       <img
         src={activeHeroSlide.backdrop || activeHeroSlide.poster}
         alt={activeHeroSlide.title}
         referrerPolicy="no-referrer"
-        className="w-full h-full object-cover object-center sm:group-hover:scale-[1.02] transition-transform duration-700"
+        className="absolute inset-0 w-full h-full object-cover object-center motion-safe:sm:group-hover:scale-[1.02] transition-transform duration-700"
       />
       {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
       <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/60 to-transparent" />
@@ -91,7 +94,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             onClick={() =>
               onChangeHeroSlideIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
             }
-            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#A78BFA] transition-opacity cursor-pointer"
           >
             <RiffanChevronLeftIcon size={18} tone="current" animate="none" />
           </button>
@@ -99,7 +102,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             type="button"
             aria-label="Siguiente"
             onClick={() => onChangeHeroSlideIndex((prev) => (prev + 1) % heroSlides.length)}
-            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#A78BFA] transition-opacity cursor-pointer"
           >
             <RiffanChevronRightIcon size={18} tone="current" animate="none" />
           </button>
@@ -112,14 +115,14 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           onClick={() =>
             onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' })
           }
-          className="text-left space-y-1.5 cursor-pointer focus:outline-none"
+          className="text-left space-y-1.5 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-[#A78BFA]"
         >
           <p className="text-[11px] font-bold uppercase tracking-widest text-[#A78BFA]">
             {isSeriesTab
               ? pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' })
               : pickLang(lang, { es: 'Estreno destacado', ca: 'Estrena destacada', en: 'Featured cinema' })}
           </p>
-          <h3 className="font-display font-black text-2xl sm:text-3xl text-white leading-tight text-balance">
+          <h3 className="font-display font-black text-3xl sm:text-5xl lg:text-6xl text-white leading-tight text-balance line-clamp-3">
             {activeHeroSlide.title}
           </h3>
           <p className="text-xs sm:text-sm text-zinc-200 tabular-nums break-words">
@@ -142,7 +145,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           </p>
         </button>
 
-        <div className="flex items-center justify-between gap-3 pt-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -218,10 +221,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                     type="button"
                     onClick={() => onChangeHeroSlideIndex(idx)}
                     aria-label={`Slide ${idx + 1}`}
-                    className={`h-2 rounded-full transition-all cursor-pointer ${
-                      active ? 'w-6 bg-[#9146FF]' : 'w-2 bg-white/35 hover:bg-white/60'
-                    }`}
-                  />
+                    aria-current={active ? 'true' : undefined}
+                    className="min-w-7 min-h-9 flex items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#A78BFA] cursor-pointer"
+                  ><span aria-hidden="true" className={`h-1.5 rounded-full transition-all ${active ? 'w-6 bg-[#9146FF]' : 'w-2 bg-white/50'}`} /></button>
                 );
               })}
             </div>

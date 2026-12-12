@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from 'motion/react';
 import {
   Car,
   ChevronDown,
@@ -47,6 +48,7 @@ export { SpatialAudioPresetModal as EqAndTimerModal } from './SpatialAudioPreset
 export const FullScreenNowPlayingModal: React.FC<{
   onOpenPlaylistPicker?: () => void;
 }> = ({ onOpenPlaylistPicker }) => {
+  const reduceMotion = useReducedMotion();
   const showNowPlayingModal = useMusicStore((s) => s.showNowPlayingModal);
   const setShowNowPlayingModal = useMusicStore((s) => s.setShowNowPlayingModal);
   const nowPlayingTab = useMusicStore((s) => s.nowPlayingTab);
@@ -143,18 +145,14 @@ export const FullScreenNowPlayingModal: React.FC<{
 
   // Smooth Canvas FFT Spectrum, 8D Spatial Radar & Song-Synced Cover Artwork Animator
   useEffect(() => {
-    if (!showNowPlayingModal) return;
+    if (!showNowPlayingModal || nowPlayingTab !== 'artwork' || !isPlaying || reduceMotion) return;
+    const artwork = artWrapperRef.current;
+    const glow = artGlowRef.current;
     let raf = 0;
     let smoothedBass = 0;
     const renderCanvas = (ts: number) => {
       const barsCount = 32;
-      const sampled = isPlaying
-        ? sampleMusicSpectrum(barsCount)
-        : Array.from({ length: barsCount }, () => 0.14);
-      const allFlat = isPlaying && sampled.every((v) => v <= 0.15);
-      const values = allFlat
-        ? sampled.map((_, idx) => 0.2 + Math.abs(Math.sin(ts / 245 + idx * 0.52)) * 0.65)
-        : sampled;
+      const values = sampleMusicSpectrum(barsCount);
 
       // Drive synchronized cover artwork pulse & ambient glow directly via DOM refs at 60fps
       if (artWrapperRef.current) {
@@ -206,7 +204,8 @@ export const FullScreenNowPlayingModal: React.FC<{
             const y = h - barH;
             ctx.globalAlpha = 0.45 + v * 0.55;
             ctx.beginPath();
-            ctx.roundRect(x, y, barW, barH, 3);
+            if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, barW, barH, 3);
+            else ctx.rect(x, y, barW, barH);
             ctx.fill();
           });
           ctx.globalAlpha = 1;
@@ -219,8 +218,14 @@ export const FullScreenNowPlayingModal: React.FC<{
       raf = requestAnimationFrame(renderCanvas);
     };
     raf = requestAnimationFrame(renderCanvas);
-    return () => cancelAnimationFrame(raf);
-  }, [showNowPlayingModal, nowPlayingTab, isPlaying]);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (artwork) artwork.style.transform = '';
+      if (glow) { glow.style.transform = ''; glow.style.opacity = ''; }
+      const canvas = canvasRef.current;
+      if (canvas) canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    };
+  }, [showNowPlayingModal, nowPlayingTab, isPlaying, reduceMotion]);
 
   const activeLyricIndex = useMemo(() => {
     if (!lyrics?.found || !lyrics.synced || lyrics.lines.length === 0) return -1;
@@ -237,9 +242,9 @@ export const FullScreenNowPlayingModal: React.FC<{
 
   useEffect(() => {
     if (nowPlayingTab === 'lyrics' && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      activeLineRef.current.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
     }
-  }, [activeLyricIndex, nowPlayingTab]);
+  }, [activeLyricIndex, nowPlayingTab, reduceMotion]);
 
   if (!showNowPlayingModal || (!currentTrack && !activeRadio)) return null;
 
@@ -297,7 +302,7 @@ export const FullScreenNowPlayingModal: React.FC<{
       {coverSrc ? (
         <div
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none opacity-40 blur-3xl scale-125 transition-all duration-700"
+          className="absolute inset-0 pointer-events-none opacity-25 blur-2xl scale-110 motion-safe:transition-opacity duration-500"
           style={{
             backgroundImage: `url("${coverSrc}")`,
             backgroundSize: 'cover',
@@ -330,6 +335,7 @@ export const FullScreenNowPlayingModal: React.FC<{
           <button
             type="button"
             onClick={() => setNowPlayingTab('artwork')}
+            aria-pressed={nowPlayingTab === 'artwork'}
             className={`px-3 sm:px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
               nowPlayingTab === 'artwork'
                 ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white shadow-[0_4px_14px_rgba(59,130,246,0.35)]'
@@ -342,6 +348,7 @@ export const FullScreenNowPlayingModal: React.FC<{
             <button
               type="button"
               onClick={() => setNowPlayingTab('lyrics')}
+              aria-pressed={nowPlayingTab === 'lyrics'}
               className={`px-3 sm:px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
                 nowPlayingTab === 'lyrics'
                   ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white shadow-[0_4px_14px_rgba(59,130,246,0.35)]'
@@ -388,9 +395,9 @@ export const FullScreenNowPlayingModal: React.FC<{
       </header>
 
       {/* Main Content Stage */}
-      <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center px-5 sm:px-10 py-2 overflow-hidden">
+      <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center px-5 sm:px-10 py-2 overflow-y-auto">
         {nowPlayingTab === 'artwork' && (
-          <div className="w-full max-w-md flex flex-col items-center gap-4">
+          <div className="w-full max-w-md flex flex-col items-center gap-4 my-auto shrink-0">
             <div className="relative flex items-center justify-center">
               {spatial8dEnabled && (
                 <div
@@ -414,7 +421,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               />
               <div
                 ref={artWrapperRef}
-                className="relative w-56 h-56 sm:w-76 sm:h-76 rounded-xl overflow-hidden bg-gradient-to-br from-[#0B1622] to-[#070D14] border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.88)] flex items-center justify-center will-change-transform"
+                className="relative w-[min(68vw,34dvh,340px)] aspect-square rounded-2xl overflow-hidden bg-gradient-to-br from-[#0B1622] to-[#070D14] border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.88)] flex items-center justify-center will-change-transform"
               >
                 <CoverArt
                   src={coverSrc}
@@ -443,7 +450,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               width={320}
               height={38}
               aria-hidden="true"
-              className="w-full max-w-xs h-9"
+              className="w-full max-w-xs h-9 motion-reduce:hidden"
             />
 
             {/* Multi-Source Provider Switcher when alternatives exist */}
