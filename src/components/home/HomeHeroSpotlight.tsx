@@ -605,10 +605,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                         ca: 'Obrir Especial',
                         en: 'Open Special Room',
                       })
-                    : pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })}
+                    : activeSlide.kind === 'match' ? pickLang(lang, { es: 'Ver partido', ca: 'Veure partit', en: 'Watch match' }) : pickLang(lang, { es: 'Ver detalles', ca: 'Veure detalls', en: 'View details' })}
                 </span>
               </button>
 
+              {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch && (
               <button
                 type="button"
                 onClick={() => {
@@ -641,6 +642,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   </>
                 )}
               </button>
+              )}
             </div>
 
             {slides.length > 1 && (
