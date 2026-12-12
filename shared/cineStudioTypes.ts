@@ -282,6 +282,8 @@ export interface CineStudioProject {
   voiceRate: number;
   exportDualVertical: boolean;
   viralFactoryMode?: boolean;
+  /** Opt-in evidence-first workflow; existing projects keep their legacy format. */
+  editorialEvidence?: boolean;
   viralTemplate?: CineStudioViralTemplate;
   viralAudioMode?: CineStudioViralAudioMode;
   interleaveLeadInSec?: number;
@@ -329,6 +331,8 @@ export interface AnalyzeCineStudioInput {
   voiceProvider?: CineStudioVoiceProvider;
   voiceId?: string;
   viralFactoryMode?: boolean;
+  /** Opt-in evidence-first workflow; existing projects keep their legacy format. */
+  editorialEvidence?: boolean;
   viralTemplate?: CineStudioViralTemplate;
   viralAudioMode?: CineStudioViralAudioMode;
   interleaveLeadInSec?: number;

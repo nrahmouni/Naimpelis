@@ -257,11 +257,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   // Creation form defaults: 5 parts of ~60-75s each (always >= 50s/part), Interleaved Movie + Guided Voice
   const [newPreferLang, setNewPreferLang] = useState<'ES' | 'LAT' | 'VOSE' | 'EN'>('ES');
-  const [newPartCount, setNewPartCount] = useState<2 | 3 | 4 | 5 | 6>(5);
-  const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(6);
+  const [newPartCount, setNewPartCount] = useState<2 | 3 | 4 | 5 | 6>(3);
+  const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(4);
   const [newViralTemplate, setNewViralTemplate] = useState<CineStudioViralTemplate>('part_series_original');
-  const [newViralAudioMode, setNewViralAudioMode] = useState<CineStudioViralAudioMode>('interleaved_hybrid');
+  const [newViralAudioMode, setNewViralAudioMode] = useState<CineStudioViralAudioMode>('original_only');
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
 
   const [playheadSec, setPlayheadSec] = useState(0);
   const [monitorMode, setMonitorMode] = useState<'storyboard' | 'clip_preview' | 'rendered'>('storyboard');
@@ -391,6 +392,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const handleCatalogSearch = (q: string) => {
     setMovieQuery(q);
+    setChosenMovie(null);
+    setRightsConfirmed(false);
     if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
     if (q.trim().length < 2) {
       searchAbortRef.current?.abort();
@@ -406,8 +409,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const handleAnalyzeSelected = async () => {
     const movie = chosenMovie;
     const title = movie?.title || movieQuery.trim();
-    if (!title) {
-      notify('Escribe o elige una película del buscador primero.');
+    if (!movie || !title || !rightsConfirmed) {
+      notify('Selecciona el título exacto y confirma que tienes derechos para editar y publicar el material.');
       return;
     }
     triggerHaptic('medium');
@@ -425,10 +428,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       narrativeStyle: newViralAudioMode === 'original_only' ? 'no_narrator' : 'viral_fast',
       narrationEnabled: newViralAudioMode !== 'original_only',
       viralFactoryMode: true,
+      editorialEvidence: true,
       viralTemplate: newViralTemplate,
       viralAudioMode: newViralAudioMode,
       interleaveLeadInSec: 2.4,
-      colorGrade: 'topaz_4k_crisp',
+      colorGrade: 'none',
       partBannerStyle:
         newViralTemplate === 'pov_rhythm_edit'
           ? 'white_pov_header'
@@ -447,13 +451,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               : 'viral_karaoke',
       cliffhangerOutroBadge: newViralTemplate !== 'sigma_bio_funnel',
       antiCopyrightConfig: {
-        dynamicZoom: true,
-        subtleSpeedBoost: newViralTemplate === 'dreamfilm_cold_open',
-        horizontalFlip: newViralTemplate === 'dreamfilm_cold_open',
+        dynamicZoom: false,
+        subtleSpeedBoost: false,
+        horizontalFlip: false,
       },
-      tiktokCensorSubtitles: newViralTemplate === 'sigma_bio_funnel',
-      mysteryNoTitleMode: newViralTemplate === 'sigma_bio_funnel',
-      coldOpenNoSubsSec: newViralTemplate === 'dreamfilm_cold_open' ? 7 : 0,
+      tiktokCensorSubtitles: false,
+      mysteryNoTitleMode: false,
+      coldOpenNoSubsSec: 0,
       spoilerFree: newSpoilerFree,
       movidyUrl: movie?.movidyUrl,
       gnulaUrl: movie?.gnulaUrl,
@@ -467,7 +471,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       setActiveRenderedPartUrl(null);
       setActivePartTab(0);
       if (created.status === 'ready') {
-        notify(`¡Listo! "${created.title}" dividida en ${created.partCount} partes de ~1 minuto para TikTok.`);
+        notify(`Montaje de ${created.title} preparado. Revisa las tomas antes de exportar.`);
       }
     }
   };
@@ -788,22 +792,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const activePartCard = viralPartCards[activePartTab] || viralPartCards[0] || null;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4 pb-12 font-sans">
+    <div className="rtv-creator max-w-7xl mx-auto space-y-5 pb-12 font-sans">
       <audio ref={audioRef} className="hidden" />
 
       {/* COMPACT MOBILE-FIRST HEADER + 3-STEP WORKFLOW TABS */}
-      <header className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-3 sm:p-4 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <header className="rtv-creator-header rounded-3xl bg-[#101014] border border-white/[0.08] p-4 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 flex items-center justify-center shrink-0">
               <Flame className="w-5 h-5" />
             </span>
             <div className="min-w-0">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight truncate">
-                CineStudio Pro · Fábrica TikTok
+              <h2 className="font-display font-black text-2xl sm:text-4xl text-white tracking-tight">
+                Riffan Creator Studio
               </h2>
-              <p className="text-xs text-zinc-400 truncate">
-                Partes de 1 min+ · Voz Película + Voz Guiada Intercalada · Compartir directo a TikTok
+              <p className="text-xs sm:text-sm text-zinc-300">
+                Montaje vertical · Revisión de tomas · Exportación MP4
               </p>
             </div>
           </div>
@@ -856,7 +860,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             }`}
           >
             <Plus className="w-4 h-4 shrink-0" />
-            <span className="truncate">1. Nueva Peli</span>
+            <span className="truncate">1. Crear</span>
           </button>
 
           <button
@@ -874,7 +878,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           >
             <Share2 className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              2. Partes TikTok {activeProject ? `(${activeProject.partCount})` : ''}
+              2. Revisar {activeProject ? `(${activeProject.partCount})` : ''}
             </span>
           </button>
 
@@ -892,11 +896,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             }`}
           >
             <Sliders className="w-4 h-4 shrink-0" />
-            <span className="truncate">3. Ajustar / Voz</span>
+            <span className="truncate">3. Editar</span>
           </button>
         </div>
       </header>
 
+      {activeProject && <section className="rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5 space-y-2"><p className="text-xs font-bold tracking-widest uppercase text-[#C4B5FD]">Control editorial</p><p className="text-sm text-zinc-200">{activeProject.editorialEvidence ? 'Montaje basado en muestras reales. Verifica los cortes y el audio en la vista previa; no se garantiza la viralidad.' : 'Proyecto del editor anterior. Crea un proyecto nuevo para usar el análisis basado en tomas verificadas.'}</p>{activeProject.analysis && <p className="text-xs text-zinc-400">{activeProject.analysis.visualSamplesAnalyzed} fotogramas · {activeProject.analysis.extractedSubtitleCuesCount} líneas de subtítulos de origen · {activeProject.analysis.strategyUsed === 'heuristic_scene_detect' ? 'Análisis local (sin visión IA)' : 'Análisis con visión IA'}</p>}</section>}
       {/* TOAST / ERROR / DESKTOP TIKTOK STUDIO HELPER BANNER */}
       {(storeError || toastMsg || copilotSummary) && (
         <div
@@ -974,10 +979,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         <section className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 sm:p-6 space-y-5">
           <div className="space-y-1">
             <h3 className="font-display font-bold text-base sm:text-lg text-white">
-              Paso 1 · Elige la película y tu formato viral de TikTok
+              Nuevo proyecto vertical
             </h3>
             <p className="text-xs sm:text-sm text-zinc-400">
-              Cada Parte durará automáticamente entre 55 y 75 segundos (~1 minuto) con diálogo real de la película intercalado con voz guiada.
+              Selecciona material autorizado, elige el ritmo y revisa las tomas reales. La duración final depende de la fuente; no se rellenarán partes con escenas repetidas.
             </p>
           </div>
 
@@ -994,8 +999,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 onChange={(e) => handleCatalogSearch(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && movieQuery.trim().length >= 2 && !analyzing) {
-                    setSearchHits([]);
-                    void handleAnalyzeSelected();
+                    e.preventDefault();
+                    void runCatalogSearch(movieQuery);
                   }
                 }}
                 placeholder="Escribe el nombre (ej. Dune, Intouchables, Batman, John Wick)..."
@@ -1048,6 +1053,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     onClick={() => {
                       triggerHaptic('light');
                       setChosenMovie(m);
+                      setRightsConfirmed(false);
                       setMovieQuery(m.title);
                       setSearchHits([]);
                     }}
@@ -1113,10 +1119,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           {/* 3. Plantilla Visual de TikTok */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-zinc-200 block">
-              3. Elige la plantilla visual de TikTok
+              3. Estilo visual
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {VIRAL_TEMPLATES.map((tpl) => {
+              {VIRAL_TEMPLATES.filter(tpl => tpl.id !== 'sigma_bio_funnel' && tpl.id !== 'dreamfilm_cold_open').map((tpl) => {
                 const active = newViralTemplate === tpl.id;
                 return (
                   <button
@@ -1158,12 +1164,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <option value={5}>5 Partes (Ideal TikTok)</option>
                 <option value={6}>6 Partes (Serie Completa)</option>
                 <option value={3}>3 Partes</option>
+                <option value={2}>2 Partes</option>
               </select>
             </div>
 
             <div>
               <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
-                Duración de Cada Parte (Mín. 50s–1m+)
+                Duración objetivo por parte
               </label>
               <select
                 value={newDurationMin}
@@ -1172,9 +1179,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 }
                 className="w-full min-h-[48px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-sm font-semibold text-white font-mono tabular-nums"
               >
-                <option value={5}>~1 Minuto por Parte (55–65s · Ideal TikTok)</option>
-                <option value={6}>~1 Min 15s por Parte (70–80s · Monetización)</option>
-                <option value={4}>~52 seg por Parte (Ritmo Rápido &gt;45s)</option>
+                <option value={5}>~1 minuto</option>
+                <option value={6}>~1 min 15 s</option>
+                <option value={4}>~54 segundos</option>
                 <option value={10}>~1 Min 35s por Parte (Resumen Extendido)</option>
               </select>
             </div>
@@ -1196,6 +1203,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
           </div>
 
+          <label className="flex items-start gap-3 p-4 rounded-xl border border-white/10 bg-black/30 text-sm text-zinc-300"><input type="checkbox" checked={rightsConfirmed} onChange={e=>setRightsConfirmed(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-violet-500" /><span>Tengo autorización para editar y publicar el material seleccionado. Revisaré el montaje y sus derechos antes de compartirlo.</span></label>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
             <button
               type="button"
@@ -1214,7 +1222,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <button
               type="button"
               onClick={() => void handleAnalyzeSelected()}
-              disabled={analyzing || (!movieQuery.trim() && !chosenMovie)}
+              disabled={analyzing || !chosenMovie || !rightsConfirmed}
               className="min-h-[52px] px-6 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2.5 cursor-pointer transition-colors shadow-lg"
             >
               {analyzing ? (
@@ -1224,8 +1232,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               )}
               <span>
                 {analyzing
-                  ? 'Fabricando partes virales...'
-                  : `Crear ${newPartCount} Partes Virales para TikTok`}
+                  ? 'Analizando tomas reales…'
+                  : `Preparar ${newPartCount} partes para revisar`}
               </span>
             </button>
           </div>
@@ -1428,7 +1436,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 className="min-h-[44px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Film className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>Ver Diseño Cartel</span>
+                <span>Ver storyboard</span>
               </button>
             </div>
 
@@ -1480,7 +1488,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       ? hasUnrenderedChanges
                         ? `Aplicar Cambios y Regenerar ${activeProject.partCount} Partes MP4`
                         : `Actualizar las ${activeProject.partCount} Partes MP4`
-                      : `Generar las ${activeProject.partCount} Partes MP4 Listas para TikTok`}
+                      : `Exportar ${activeProject.partCount} partes MP4`}
                   </span>
                 </button>
               </div>
@@ -2077,6 +2085,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <option value={5}>5 Partes</option>
                     <option value={6}>6 Partes</option>
                     <option value={3}>3 Partes</option>
+                <option value={2}>2 Partes</option>
                   </select>
                 </div>
 

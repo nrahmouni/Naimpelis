@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { editorialCandidates, editorialClipDuration } from './cineStudioEditorialPlan.ts';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -705,7 +706,7 @@ function resolveViralTargetSecPerPart(targetDurationMin: number): number {
 }
 
 function ensureMinimumViralPartDurations(project: CineStudioProject): void {
-  if (!project.viralFactoryMode || !Array.isArray(project.scenes) || project.scenes.length === 0) {
+  if (project.editorialEvidence || !project.viralFactoryMode || !Array.isArray(project.scenes) || project.scenes.length === 0) {
     return;
   }
   const minPartSec = resolveViralTargetSecPerPart(project.targetDurationMin);
@@ -837,9 +838,9 @@ async function buildInitialAnalyzingProject(
     subtitlePreset: normalizeSubtitlePreset(input.subtitlePreset ?? defaultSubForTemplate),
     reframeMode: normalizeReframeMode(input.reframeMode),
     introCardEnabled: viralFactoryMode ? false : true,
-    watermarkEnabled: true,
+    watermarkEnabled: input.editorialEvidence !== true,
     watermarkText:
-      viralTemplate === 'pov_rhythm_edit'
+      input.editorialEvidence === true ? 'RIFFAN CINESTUDIO' : viralTemplate === 'pov_rhythm_edit'
         ? 'RIZER-EDITS'
         : viralTemplate === 'sigma_bio_funnel'
           ? 'CineAlquimista.com'
@@ -860,6 +861,7 @@ async function buildInitialAnalyzingProject(
     voiceRate: 1.04,
     exportDualVertical: true,
     viralFactoryMode,
+    editorialEvidence: input.editorialEvidence === true,
     viralTemplate,
     viralAudioMode,
     interleaveLeadInSec,
@@ -947,6 +949,7 @@ async function executeAnalyzePipeline(
       90,
       Math.round((Number(input.runtimeMin) || tmdbMeta.runtimeMin || 95) * 60)
     );
+    let durationVerified = false;
     let sourceWidth: number | undefined;
     let sourceHeight: number | undefined;
     let detectedAudioStreams: Array<{ index: number; lang: string; codec: string }> = [];
@@ -963,7 +966,8 @@ async function executeAnalyzePipeline(
 
       if (hasFastHlsDuration && resolved.hlsTimeline) {
         sourceDurationSec = Math.round(resolved.hlsTimeline.totalDurationSec);
-        detectedAudioStreams = [{ index: 1, lang: project.preferLang.toLowerCase(), codec: 'aac' }];
+        durationVerified = true;
+        if (!project.editorialEvidence) detectedAudioStreams = [{ index: 1, lang: project.preferLang.toLowerCase(), codec: 'aac' }];
       } else {
         const probed = await inspectMediaSourceWithFfprobe(
           resolved.candidate.streamUrl,
@@ -973,12 +977,14 @@ async function executeAnalyzePipeline(
 
         if (probed && probed.durationSec > 10) {
           sourceDurationSec = Math.round(probed.durationSec);
+          durationVerified = true;
           sourceWidth = probed.width || undefined;
           sourceHeight = probed.height || undefined;
           detectedAudioStreams = probed.audioStreams;
           detectedSubtitleTracks = probed.subtitleStreams;
         } else if (resolved.probedDurationSec && resolved.probedDurationSec > 20) {
           sourceDurationSec = Math.round(resolved.probedDurationSec);
+          durationVerified = true;
         }
       }
 
@@ -1005,7 +1011,7 @@ async function executeAnalyzePipeline(
         spoilerFree: project.spoilerFree,
         partCount: project.partCount,
         workDir: projectDir,
-        maxSamples: Math.min(8, Math.max(4, project.partCount * 2)),
+        maxSamples: project.editorialEvidence ? Math.min(18, project.partCount * 4) : Math.min(8, Math.max(4, project.partCount * 2)),
       }).catch(() => null);
 
       if (sampled && sampled.candidates.length > 0) {
@@ -1015,6 +1021,11 @@ async function executeAnalyzePipeline(
       }
     }
 
+    if (project.editorialEvidence) {
+      if (!resolved.candidate || !durationVerified) throw new Error('No se pudo comprobar una fuente de vídeo real y su duración. No se generarán escenas falsas.');
+      candidates = editorialCandidates(candidates);
+      if (candidates.length < project.partCount * 2) throw new Error('No hay suficientes fotogramas reales para las partes seleccionadas. Reduce el número de partes o comprueba la fuente.');
+    }
     if (candidates.length === 0) {
       candidates = makeSyntheticFallbackCandidates(
         sourceDurationSec,
@@ -1048,6 +1059,7 @@ async function executeAnalyzePipeline(
       candidates,
       dialogueCues,
       viralFactoryMode: project.viralFactoryMode,
+      editorialEvidence: project.editorialEvidence,
       viralAudioMode: project.viralAudioMode,
       aspectRatio: project.aspectRatio,
       colorGrade: project.colorGrade,
@@ -1072,10 +1084,11 @@ async function executeAnalyzePipeline(
       const matched =
         candMap.get(act.selectedCandidateId) ||
         candidates[Math.min(candidates.length - 1, idx)];
-      const safeStart = project.spoilerFree
+      const safeStart = project.editorialEvidence ? matched.startSec : project.spoilerFree
         ? Math.min(Math.round(sourceDurationSec * 0.68), matched.startSec)
         : matched.startSec;
-      const safeDur = Math.max(
+      const nextMatched = candMap.get(plan.acts[idx + 1]?.selectedCandidateId || '');
+      const safeDur = project.editorialEvidence ? editorialClipDuration(safeStart, perSceneTargetSec, project.spoilerFree ? sourceDurationSec * 0.68 : sourceDurationSec, nextMatched?.startSec) : Math.max(
         project.viralFactoryMode ? 18 : 6,
         Math.min(perSceneTargetSec, Math.max(18, sourceDurationSec - safeStart - 1))
       );
@@ -1087,7 +1100,9 @@ async function executeAnalyzePipeline(
             : Boolean(act.keepOriginalDialogue);
       const narDelay =
         keepOrig || effectiveAudioMode !== 'interleaved_hybrid' ? 0 : leadInSec;
-      const subText = act.subtitleText || act.narrationText;
+      const actualCues = project.editorialEvidence && keepOrig ? dialogueCues.filter(c => c.startSec >= safeStart && c.endSec <= safeStart + safeDur) : [];
+      const realWords = actualCues.flatMap(c => estimateWordTimestampsProportional(c.text, c.endSec - c.startSec).map(w => ({...w,startSec:w.startSec+c.startSec-safeStart,endSec:Math.min(safeDur,w.endSec+c.startSec-safeStart)})));
+      const subText = project.editorialEvidence ? (keepOrig ? actualCues.map(c=>c.text).join(' ') : act.narrationText) : act.subtitleText || act.narrationText;
       const fallbackShot = buildDeterministicShotPrompt(
         {
           actTitle: act.actTitle,
@@ -1107,10 +1122,10 @@ async function executeAnalyzePipeline(
         trimInSec: 0,
         trimOutSec: 0,
         speed: 1,
-        transition: idx % 3 === 2 ? 'fade_black' : 'crossfade',
-        narrationText: act.narrationText,
+        transition: project.editorialEvidence ? 'cut' : idx % 3 === 2 ? 'fade_black' : 'crossfade',
+        narrationText: project.editorialEvidence && keepOrig ? '' : act.narrationText,
         subtitleText: subText,
-        wordTimestamps: keepOrig ? estimateWordTimestampsProportional(subText, safeDur) : [],
+        wordTimestamps: keepOrig ? (project.editorialEvidence ? realWords : estimateWordTimestampsProportional(subText, safeDur)) : [],
         keepOriginalDialogue: keepOrig,
         narrationDelaySec: narDelay,
         originalVolume: keepOrig ? 1 : effectiveAudioMode === 'interleaved_hybrid' ? 0.96 : 0.54,
@@ -1126,7 +1141,7 @@ async function executeAnalyzePipeline(
     });
 
     builtScenes.sort((a, b) => a.sourceStartSec - b.sourceStartSec);
-    builtScenes.forEach((sc, idx) => {
+    if (!project.editorialEvidence) builtScenes.forEach((sc, idx) => {
       sc.partIndex = Math.min(
         project.partCount - 1,
         Math.floor((idx / Math.max(1, builtScenes.length)) * project.partCount)
@@ -1184,9 +1199,7 @@ async function executeAnalyzePipeline(
         tiktokHook: plan.socialCopy.hookTitle,
         description: plan.socialCopy.description,
         hashtags: plan.socialCopy.hashtags,
-        chaptersText: builtScenes
-          .map((sc, i) => `00:${String(i * 15).padStart(2, '0')} ${sc.actTitle}`)
-          .join('\n'),
+        chaptersText: (() => { let elapsed = 0; return builtScenes.map(sc => { const t = Math.floor(elapsed); elapsed += sc.sourceDurationSec; return `${Math.floor(t/60)}:${String(t%60).padStart(2,'0')} ${sc.actTitle}`; }).join('\n'); })(),
       },
       partSocialCopy: plan.partSocialCopy,
     };
@@ -1220,7 +1233,7 @@ async function executeAnalyzePipeline(
     };
     project.status = 'ready';
     project.progressPct = 100;
-    project.statusMessage = `${builtScenes.length} escenas listas en el editor NLE`;
+    project.statusMessage = project.editorialEvidence ? `${builtScenes.length} tomas verificadas. Revisa vídeo y audio antes de exportar.` : `${builtScenes.length} escenas listas en el editor NLE`;
     project.updatedAt = Date.now();
 
     await persistProjectToDisk(project);
@@ -1797,6 +1810,15 @@ export async function startCineStudioProjectRender(
     throw new Error('El proyecto no tiene escenas en la línea de tiempo');
   }
 
+  if (project.editorialEvidence) {
+    const limit = project.analysis?.antiSpoilerMaxSec ?? project.analysis?.sourceDurationSec ?? 0;
+    const ordered = [...project.scenes].sort((a,b)=>a.sourceStartSec-b.sourceStartSec);
+    for (let i=0;i<ordered.length;i++) {
+      const sc=ordered[i];
+      if (sc.sourceDurationSec < 3 || !Number.isFinite(sc.sourceStartSec) || sc.sourceStartSec < 0 || !Number.isFinite(sc.sourceDurationSec) || sc.sourceStartSec + sc.sourceDurationSec > Math.min(limit,ordered[i+1]?.sourceStartSec ?? limit)+0.01) throw new Error('Revisa la línea de tiempo: hay tomas solapadas o fuera de la fuente verificada.');
+    }
+    for (let p=0;p<project.partCount;p++) if (!project.scenes.some(sc=>sc.partIndex===p)) throw new Error('Todas las partes deben contener al menos una toma.');
+  }
   const prevCtrl = activeControllers.get(projectId);
   if (prevCtrl) prevCtrl.abort();
   const controller = new AbortController();
@@ -1875,6 +1897,8 @@ async function executeRenderPipeline(
             sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
             sc.narrationDurationSec = tts.durationSec;
             sc.wordTimestamps = tts.wordTimestamps;
+          } else if (project.editorialEvidence) {
+            throw new Error(`No se pudo generar la voz de ${sc.actTitle}. Reintenta o selecciona audio original.`);
           }
         }
       }
@@ -1933,7 +1957,7 @@ async function executeRenderPipeline(
       }));
 
       // Failover: exclude broken stream URL and try up to 3 alternative mirrors
-      if (!result.ok && resolved.sourceKind !== 'synthetic') {
+      if (!result.ok && resolved.sourceKind !== 'synthetic' && !project.editorialEvidence) {
         failedSourceUrls.add(activeCand.streamUrl);
         for (let mirrorAttempt = 0; mirrorAttempt < 3 && !result.ok && !signal.aborted; mirrorAttempt += 1) {
           const refreshed = await resolveWorkingSourceCandidate({

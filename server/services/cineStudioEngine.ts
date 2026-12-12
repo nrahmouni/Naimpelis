@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { editorialCandidates, selectEditorialCandidates, isEditorialSequence } from './cineStudioEditorialPlan.ts';
 import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -890,15 +891,15 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
     !opts.cand.streamUrl.startsWith('http://') && !opts.cand.streamUrl.startsWith('https://');
   const minFrac = 0.035;
   const maxFrac = opts.spoilerFree ? 0.68 : 0.93;
-  const totalSamples = Math.max(4, Math.min(8, opts.maxSamples || opts.partCount * 2));
+  const totalSamples = Math.max(4, Math.min(18, opts.maxSamples || opts.partCount * 2));
   const candidates: CineStudioSceneCandidate[] = [];
   const detectedSceneCutsSec: number[] = [];
   const peakMomentsSec: number[] = [];
 
   const minSec = Math.max(8, Math.round(opts.sourceDurationSec * minFrac));
-  const maxSec = Math.max(minSec + 20, Math.round(opts.sourceDurationSec * maxFrac));
+  const maxSec = Math.max(minSec + 1, Math.min(Math.round(opts.sourceDurationSec * maxFrac) - (totalSamples > 8 ? 35 : 4), opts.sourceDurationSec - 5));
   const span = Math.max(10, maxSec - minSec);
-  const budgetDeadline = Date.now() + 24_000;
+  const budgetDeadline = Date.now() + (totalSamples > 8 ? 45_000 : 24_000);
 
   const sampleWindow = async (idx: number): Promise<CineStudioSceneCandidate | null> => {
     if (opts.signal?.aborted || Date.now() > budgetDeadline) return null;
@@ -1189,6 +1190,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
   spoilerFree: boolean;
   preferLang: string;
   viralFactoryMode?: boolean;
+  editorialEvidence?: boolean;
   viralAudioMode?: CineStudioViralAudioMode;
   aspectRatio?: CineStudioAspectRatio;
   colorGrade?: CineStudioColorGrade;
@@ -1216,13 +1218,17 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
   sceneIdeas?: string[];
   aiEngineMeta?: CineStudioAiEngineMeta;
 }> {
-  const scenesPerPart = opts.viralFactoryMode
+  const evidencePool = opts.editorialEvidence ? editorialCandidates(opts.candidates) : [];
+  const scenesPerPart = opts.editorialEvidence
+    ? Math.min(3, Math.floor(evidencePool.length / opts.partCount))
+    : opts.viralFactoryMode
     ? 3
     : opts.targetDurationMin <= 2
       ? 1
       : opts.targetDurationMin <= 4
         ? 2
         : 3;
+  if (opts.editorialEvidence && scenesPerPart < 2) throw new Error('No se han encontrado suficientes tomas verificadas. Elige menos partes o una fuente de vídeo más larga.');
   const totalSlots = opts.partCount * scenesPerPart;
   const effectiveAudioMode: CineStudioViralAudioMode =
     opts.viralAudioMode ||
@@ -1231,7 +1237,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
   const isInterleavedHybrid = effectiveAudioMode === 'interleaved_hybrid';
 
   const usableCandidates = opts.candidates.filter((c) => !c.isDarkOrStatic);
-  const pool = usableCandidates.length >= 2 ? usableCandidates : opts.candidates;
+  const pool = opts.editorialEvidence ? evidencePool : usableCandidates.length >= 2 ? usableCandidates : opts.candidates;
 
   const MYSTERY_HOOKS = [
     'Una pequeña acción puede cambiar muchas cosas 👀',
@@ -1252,10 +1258,10 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
       const partActs = actItems.filter((a) => a.partIndex === p);
       const leadSummary = partActs[0]?.sceneSummary || partActs[0]?.subtitleText || `Momento clave de ${opts.title}`;
       const isLast = p === opts.partCount - 1;
-      const hookTitle = isLast
+      const hookTitle = opts.editorialEvidence ? `${opts.title} · Parte ${p + 1}/${opts.partCount}` : isLast
         ? `PARTE ${p + 1}/${opts.partCount} (FINAL) · ${opts.title}: El desenlace que nadie vio venir`
         : `PARTE ${p + 1}/${opts.partCount} · ${opts.title}: Nadie esperaba lo que pasa en esta escena...`;
-      const caption = isLast
+      const caption = opts.editorialEvidence ? `${opts.title} · Parte ${p + 1}/${opts.partCount}. ${leadSummary}` : isLast
         ? `${opts.title} (Parte ${p + 1}/${opts.partCount} FINAL). ${leadSummary}. ¿Qué otra película quieres que suba? Déjala en comentarios.`
         : `${opts.title} (Parte ${p + 1}/${opts.partCount}). ${leadSummary}. 👉 Entra a mi perfil y dale a seguir para ver la Parte ${p + 2} ahora mismo.`;
       const mysteryLine = MYSTERY_HOOKS[p % MYSTERY_HOOKS.length];
@@ -1276,8 +1282,8 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
         partIndex: p,
         tiktokHook: hookTitle,
         tiktokCaption: caption,
-        mysteryCaption,
-        pinnedSearchComment,
+        mysteryCaption: opts.editorialEvidence ? caption : mysteryCaption,
+        pinnedSearchComment: opts.editorialEvidence ? `${opts.title} · Parte ${p + 1}/${opts.partCount}` : pinnedSearchComment,
         tiktokHashtags: tags,
         globalGeoHashtags: GLOBAL_GEO_VIRAL_HASHTAGS,
       });
@@ -1286,6 +1292,15 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
   };
 
   const buildDeterministicPlan = () => {
+    if (opts.editorialEvidence) {
+      if (!isOriginalAudioOnly) throw new Error('No se pudo validar el guion con visión. Reintenta o elige audio original sin narración inventada.');
+      const acts = selectEditorialCandidates(pool,totalSlots).map((cand,idx) => {
+        const partIndex = Math.floor(idx / scenesPerPart);
+        return {partIndex,actTitle:`Parte ${partIndex+1}`,selectedCandidateId:cand.id,narrationText:'',subtitleText:'',sceneSummary:'Toma verificada; revisa el contenido antes de exportar.',keepOriginalDialogue:true};
+      });
+      const hashtags = ['#Cine','#Montaje'];
+      return {usedVision:false,acts,socialCopy:{hookTitle:opts.title,description:`Montaje de ${opts.title} en ${opts.partCount} partes.`,hashtags},partSocialCopy:buildPartSocialCopyList(acts,hashtags)};
+    }
     const stylePrefix =
       opts.narrativeStyle === 'viral_fast'
         ? 'Atención a este giro clave: '
@@ -1424,7 +1439,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
 
   const buildFallbackWithOllama = async () => {
     const det = buildDeterministicPlan();
-    if (opts.signal?.aborted || pool.length === 0) {
+    if (opts.editorialEvidence || opts.signal?.aborted || pool.length === 0) {
       return det;
     }
     const enhanced = await enhanceCineStudioPlanWithOllama({
@@ -1472,7 +1487,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     > = [];
 
     // Attach up to 10 real extracted filmstrip keyframes so Gemini Vision actually sees the movie!
-    const visualSubset = pool.slice(0, 10);
+    const visualSubset = opts.editorialEvidence ? pool : pool.slice(0, 10);
     const catalogLines: string[] = [];
     for (const cand of pool) {
       const nearSub = opts.dialogueCues
@@ -1528,8 +1543,10 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
           : `Para cada escena elige un selectedCandidateId de la lista superior, redacta narrationText (18-36 palabras fluidas para locución), subtitleText (resumen conciso) y marca keepOriginalDialogue=true en máximo 1 o 2 momentos de alto pico emocional/acción.`),
     });
 
+    if (opts.editorialEvidence) parts.push({text: 'EDITORIAL EVIDENCE MODE: Use only distinct IDs from the attached real frames, in increasing timestamp order. No repeated shots, invented dialogue, fictional plot details or generic suspense filler. The frames are samples, not proof of unseen events. If original audio is selected, keep narration and subtitleText empty; timed source captions are handled separately. For narrated scenes, write a specific, short observation supported by the frame or provided real dialogue. Never promise virality. Do not copy dialogue verbatim into narration.'});
+    const visionModel = process.env.CINE_STUDIO_VISION_MODEL || 'gemini-4-hydrogen';
     const resp = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: visionModel,
       contents: { parts },
       config: {
         systemInstruction:
@@ -1590,6 +1607,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
       return buildDeterministicPlan();
     }
 
+    if (opts.editorialEvidence && !isEditorialSequence(parsed.scenes.map(s => s.selectedCandidateId),pool,totalSlots)) return buildDeterministicPlan();
     const validIds = new Set(pool.map((p) => p.id));
     const normalizedActs = parsed.scenes.slice(0, totalSlots).map((sc, idx) => {
       const fallbackCand = pool[Math.min(pool.length - 1, Math.floor((idx / totalSlots) * pool.length))];
@@ -1601,8 +1619,8 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
         partIndex: Math.max(0, Math.min(opts.partCount - 1, Math.floor(idx / scenesPerPart))),
         actTitle: sanitizeClipText(sc.actTitle || `Parte ${Math.floor(idx / scenesPerPart) + 1}`, 40) || `Parte ${Math.floor(idx / scenesPerPart) + 1}`,
         selectedCandidateId: candId,
-        narrationText: String(sc.narrationText || '').trim() || `Escena clave ${idx + 1} de ${opts.title}.`,
-        subtitleText: String(sc.subtitleText || sc.narrationText || '').trim(),
+        narrationText: opts.editorialEvidence && isOriginalAudioOnly ? '' : String(sc.narrationText || '').trim() || (opts.editorialEvidence ? '' : `Escena clave ${idx + 1} de ${opts.title}.`),
+        subtitleText: opts.editorialEvidence && isOriginalAudioOnly ? '' : String(sc.subtitleText || sc.narrationText || '').trim(),
         sceneSummary: String(sc.sceneSummary || sc.actTitle || '').trim(),
         keepOriginalDialogue: isOriginalAudioOnly
           ? true
@@ -1612,6 +1630,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
       };
     });
 
+    if (opts.editorialEvidence && !isOriginalAudioOnly && normalizedActs.some(a => !a.keepOriginalDialogue && !a.narrationText)) return buildDeterministicPlan();
     while (normalizedActs.length < totalSlots) {
       const idx = normalizedActs.length;
       const cand = pool[Math.min(pool.length - 1, idx)];
@@ -1662,7 +1681,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
       partSocialCopy: buildPartSocialCopyList(geminiActs, hashtags),
       aiEngineMeta: {
         engine: 'gemini',
-        model: 'gemini-4-hydrogen',
+        model: visionModel,
         usedOllama: false,
         fallbackUsed: false,
         lastAction: 'analyze_plan',
@@ -1900,7 +1919,7 @@ export async function renderCineStudioSceneClip(opts: {
   const assPath = path.join(opts.workDir, `sub_${opts.scene.id}.ass`);
   let hasAss = false;
   if (opts.project.subtitlePreset !== 'none') {
-    const rawUncensoredText = (opts.scene.subtitleText || opts.scene.narrationText || opts.scene.actTitle || '').trim();
+    const rawUncensoredText = (opts.scene.subtitleText || opts.scene.narrationText || (opts.project.editorialEvidence ? '' : opts.scene.actTitle) || '').trim();
     const shouldCensor = Boolean(
       opts.project.tiktokCensorSubtitles || opts.project.viralTemplate === 'sigma_bio_funnel'
     );
