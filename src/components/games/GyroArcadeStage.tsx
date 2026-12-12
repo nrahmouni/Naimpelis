@@ -774,7 +774,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
             <button
               type="button"
               onClick={() => void directGyro.toggle()}
-              className={`game-touch-btn min-h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`game-touch-btn min-h-11 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
                 directGyro.active
                   ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
                   : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-zinc-200'
@@ -787,23 +787,25 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
           <button
             type="button"
             onClick={() => { triggerHaptic('light'); setShowQrModal(true); }}
-            className="game-touch-btn min-h-10 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer"
+            className="game-touch-btn min-h-11 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <QrCode className="w-4 h-4" />
             <span>Mando Móvil QR</span>
           </button>
           <button
             type="button"
+            aria-label="Restart game"
             onClick={() => setResetNonce((n) => n + 1)}
-            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Reiniciar"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
           <button
             type="button"
+            aria-pressed={muted} aria-label="Mute"
             onClick={() => setMuted((m) => !m)}
-            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Sonido"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -812,7 +814,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+              className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
               aria-label="Cerrar"
             >
               <X className="w-4 h-4" />
@@ -882,6 +884,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
             pointerTargetRef.current = null;
             keysRef.current.left = true;
           }}
+          onPointerLeave={() => { keysRef.current.left = false; }}
           onPointerUp={() => { keysRef.current.left = false; }}
           onPointerCancel={() => { keysRef.current.left = false; }}
           onLostPointerCapture={() => { keysRef.current.left = false; }}
@@ -898,6 +901,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
               e.currentTarget.setPointerCapture?.(e.pointerId);
               keysRef.current.up = true;
             }}
+            onPointerLeave={() => { keysRef.current.up = false; }}
             onPointerUp={() => { keysRef.current.up = false; }}
             onPointerCancel={() => { keysRef.current.up = false; }}
             onLostPointerCapture={() => { keysRef.current.up = false; }}
@@ -914,6 +918,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
             e.currentTarget.setPointerCapture?.(e.pointerId);
             keysRef.current.action = true;
           }}
+          onPointerLeave={() => { keysRef.current.action = false; }}
           onPointerUp={() => { keysRef.current.action = false; }}
           onPointerCancel={() => { keysRef.current.action = false; }}
           onLostPointerCapture={() => { keysRef.current.action = false; }}
@@ -930,6 +935,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
             pointerTargetRef.current = null;
             keysRef.current.right = true;
           }}
+          onPointerLeave={() => { keysRef.current.right = false; }}
           onPointerUp={() => { keysRef.current.right = false; }}
           onPointerCancel={() => { keysRef.current.right = false; }}
           onLostPointerCapture={() => { keysRef.current.right = false; }}
