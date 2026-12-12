@@ -5,6 +5,19 @@ var TV_TDT_SNAP_KEY = 'naim_tv_tdt_snap_v2';
 var tvLiveFilterDebounce = null;
 var tvSearchDebounce = null;
 var tvProgressiveRenderTimer = null;
+var tvEpgLastUpdate = 0;
+var tvEpgFailed = false;
+var tvEpgLoading = false;
+function tvEpgCopy(es, ca, en) {
+  var lang = String(document.documentElement.lang || 'es').toLowerCase();
+  return lang.indexOf('ca') === 0 ? ca : lang.indexOf('es') === 0 ? es : en;
+}
+function tvEpgStatusText() {
+  if (tvEpgFailed) return tvEpgLastUpdate ? tvEpgCopy('Guía desactualizada', 'Guia desactualitzada', 'Guide out of date') : tvEpgCopy('Guía no disponible', 'Guia no disponible', 'Guide unavailable');
+  if (tvEpgLoading) return tvEpgCopy('Actualizando guía…', 'Actualitzant guia…', 'Updating guide…');
+  return tvEpgLastUpdate ? tvEpgCopy('Actualizada: ', 'Actualitzada: ', 'Updated: ') + new Date(tvEpgLastUpdate).toLocaleTimeString() : tvEpgCopy('Esperando programación', 'Esperant programació', 'Waiting for schedule');
+}
+function tvEpgUnknown() { return tvEpgCopy('Sin programación confirmada', 'Sense programació confirmada', 'No confirmed schedule'); }
 
 var SVG_ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
 var SVG_ICON_TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="14" rx="2"/><polyline points="8 2 12 6 16 2"/></svg>';
@@ -286,7 +299,7 @@ function buildCardButton(item, kind) {
     var dialText = item.dial ? tvT('dialPrefix') + item.dial : (item.network || tvT('liveNow'));
     var grad = getChannelBrandGradient(item);
     var chEpg = catalogData.epg ? catalogData.epg[item.id] : null;
-    var nowTitle = chEpg && chEpg.now ? chEpg.now.title : (item.network || tvT('broadcast247'));
+    var nowTitle = chEpg && chEpg.now && chEpg.now.title ? chEpg.now.title : tvEpgUnknown();
     var pct = chEpg && typeof chEpg.progressPct === 'number' && isFinite(chEpg.progressPct) ? Math.max(0, Math.min(100, chEpg.progressPct)) : null;
     var crestHtml = '<div class="tv-channel-crest-layer">' + getTvChannelCrestSvg(item) + '</div>';
     var logoHtml = item.logoUrl
@@ -304,7 +317,7 @@ function buildCardButton(item, kind) {
       '<div class="tv-card-body">' +
       '<div class="tv-card-title">' + escapeHtml(item.name) + '</div>' +
       '<div class="tv-channel-epg-now">' + escapeHtml(nowTitle) + '</div>' +
-      (pct === null ? '' : '<div class="tv-channel-epg-bar"><div class="tv-channel-epg-fill" style="width:' + pct + '%;"></div></div>') +
+      '<div class="tv-channel-epg-bar"' + (pct === null ? ' style="display:none"' : '') + '><div class="tv-channel-epg-fill" style="width:' + (pct === null ? 0 : pct) + '%;"></div></div>' +
       '</div>';
 
     if (item.logoUrl) {
@@ -613,18 +626,29 @@ function renderLiveEpgGuideInto(containerEl) {
   var head = document.createElement('div');
   head.className = 'tv-section-head';
   head.innerHTML =
-    '<div class="tv-section-title">Guía de Emisión en Directo (EPG)</div>' +
+    '<div class="tv-section-title">' + escapeHtml(tvEpgCopy('Guía de emisión en directo (EPG)', 'Guia en directe (EPG)', 'Live programme guide (EPG)')) + '</div>' +
     '<div class="tv-section-sub">' + escapeHtml(limitToUse + ' / ' + filteredList.length + ' canales · Dial directo 0-9') + '</div>';
   sec.appendChild(head);
+  var status = document.createElement('div');
+  status.className = 'tv-epg-status';
+  status.innerHTML = '<span id="tv-epg-status-text" role="status">' + escapeHtml(tvEpgStatusText()) + '</span><button type="button" class="tv-btn" id="tv-epg-refresh">' + escapeHtml(tvEpgCopy('Actualizar guía', 'Actualitzar guia', 'Refresh guide')) + '</button>';
+  sec.appendChild(status);
+  status.querySelector('button').onclick = function () { loadLiveEpg(true); };
 
   var list = document.createElement('div');
   list.className = 'tv-epg-guide-list';
+  if (!limitToUse) {
+    var empty = document.createElement('p');
+    empty.className = 'tv-epg-empty';
+    empty.textContent = tvEpgCopy('No hay canales para estos filtros.', 'No hi ha canals per a aquests filtres.', 'No channels match these filters.');
+    list.appendChild(empty);
+  }
   var frag = document.createDocumentFragment();
 
   for (var i = 0; i < limitToUse; i++) {
     (function (ch) {
       var chEpg = catalogData.epg ? catalogData.epg[ch.id] : null;
-      var nowTitle = chEpg && chEpg.now && chEpg.now.title ? chEpg.now.title : (ch.description || ch.network || tvT('broadcast247'));
+      var nowTitle = chEpg && chEpg.now && chEpg.now.title ? chEpg.now.title : tvEpgUnknown();
       var nextTitle = chEpg && chEpg.next && chEpg.next.title
         ? ((chEpg.next.startLabel ? chEpg.next.startLabel + ' · ' : '') + chEpg.next.title)
         : '';
@@ -635,6 +659,7 @@ function renderLiveEpgGuideInto(containerEl) {
       var row = document.createElement('button');
       row.type = 'button';
       row.className = 'tv-epg-row';
+      row.setAttribute('data-epg-channel-id', String(ch.id));
       row.tabIndex = 0;
       row.innerHTML =
         '<div class="tv-epg-dial">' + escapeHtml(dialText) + '</div>' +
@@ -644,8 +669,8 @@ function renderLiveEpgGuideInto(containerEl) {
         '</div>' +
         '<div class="tv-epg-program">' +
         '<div class="tv-epg-now">' + escapeHtml(nowTitle) + '</div>' +
-        (pct === null ? '' : '<div class="tv-epg-progress"><div class="tv-epg-progress-fill" style="width:' + pct + '%;"></div></div>') +
-        (nextTitle ? '<div class="tv-epg-next">Siguiente: ' + escapeHtml(nextTitle) + '</div>' : '') +
+        '<div class="tv-epg-progress"' + (pct === null ? ' style="display:none"' : '') + '><div class="tv-epg-progress-fill" style="width:' + (pct === null ? 0 : pct) + '%;"></div></div>' +
+        '<div class="tv-epg-next">' + (nextTitle ? escapeHtml(tvEpgCopy('Siguiente: ', 'Següent: ', 'Next: ') + nextTitle) : '') + '</div>' +
         '</div>';
       row.onfocus = function () {
         if (tvPrewarmTimer) clearTimeout(tvPrewarmTimer);
@@ -975,6 +1000,8 @@ function renderHubContent(focusFirstResult) {
         lEpgToggle.onclick = function () {
           window.__riffanTvLiveViewMode = window.__riffanTvLiveViewMode === 'epg' ? 'grid' : 'epg';
           renderHubContent();
+          var toggle = document.getElementById('btn-live-epg-toggle');
+          if (toggle && toggle.focus) toggle.focus();
         };
       }
       if (lForm && lInput) {
@@ -1115,21 +1142,23 @@ function renderProgressiveIfSafe(immediate) {
 
 function updateTdtEpgCardsInPlace() {
   if (!hubDynamicContent || !catalogData.epg) return;
-  var cards = hubDynamicContent.querySelectorAll('.tv-card[data-tdt-id]');
+  var cards = hubDynamicContent.querySelectorAll('.tv-card[data-tdt-id], .tv-epg-row[data-epg-channel-id]');
   for (var i = 0; i < cards.length; i++) {
     var card = cards[i];
-    var id = card.getAttribute('data-tdt-id');
+    var id = card.getAttribute('data-tdt-id') || card.getAttribute('data-epg-channel-id');
     var chEpg = id ? catalogData.epg[id] : null;
-    if (!chEpg) continue;
-    var nowEl = card.querySelector('.tv-channel-epg-now');
-    if (nowEl && chEpg.now && chEpg.now.title) {
-      nowEl.textContent = chEpg.now.title;
+    var nowEl = card.querySelector('.tv-channel-epg-now, .tv-epg-now');
+    if (nowEl) nowEl.textContent = chEpg && chEpg.now && chEpg.now.title ? chEpg.now.title : tvEpgUnknown();
+    var fillEl = card.querySelector('.tv-channel-epg-fill, .tv-epg-progress-fill');
+    if (fillEl && fillEl.parentNode) {
+      var pct = chEpg && chEpg.now && typeof chEpg.progressPct === 'number' && isFinite(chEpg.progressPct) ? Math.max(0, Math.min(100, chEpg.progressPct)) : null;
+      fillEl.parentNode.style.display = pct === null ? 'none' : '';
+      fillEl.style.width = (pct === null ? 0 : pct) + '%';
     }
-    var fillEl = card.querySelector('.tv-channel-epg-fill');
-    if (fillEl && typeof chEpg.progressPct === 'number') {
-      fillEl.style.width = Math.max(6, Math.min(100, chEpg.progressPct)) + '%';
-    }
+    var nextEl = card.querySelector('.tv-epg-next');
+    if (nextEl) nextEl.textContent = chEpg && chEpg.next && chEpg.next.title ? tvEpgCopy('Siguiente: ', 'Següent: ', 'Next: ') + (chEpg.next.startLabel ? chEpg.next.startLabel + ' · ' : '') + chEpg.next.title : '';
   }
+  if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
 }
 
 function prewarmFlagshipChannels() {
@@ -1138,14 +1167,23 @@ function prewarmFlagshipChannels() {
   return;
 }
 
-function loadLiveEpg() {
-  xhrJson('GET', '/api/epg/live', null, function (_e, d) {
-    if (d && d.epg) {
+function updateTvEpgStatus() {
+  var el = document.getElementById('tv-epg-status-text');
+  if (el) el.textContent = tvEpgStatusText();
+}
+function loadLiveEpg(force) {
+  if (tvEpgLoading) return;
+  tvEpgLoading = true;
+  updateTvEpgStatus();
+  xhrJson('GET', force ? '/api/epg/live?refresh=1' : '/api/epg/live', null, function (err, d) {
+    tvEpgLoading = false;
+    tvEpgFailed = !!err || !d || !d.epg || typeof d.epg !== 'object' || Array.isArray(d.epg);
+    if (!tvEpgFailed) {
+      tvEpgLastUpdate = Date.now();
       catalogData.epg = d.epg;
-      if (catalogData.loaded && (activeHubTab === 'tdt' || activeHubTab === 'home')) {
-        updateTdtEpgCardsInPlace();
-      }
+      if (catalogData.loaded && (activeHubTab === 'tdt' || activeHubTab === 'home')) updateTdtEpgCardsInPlace();
     }
+    updateTvEpgStatus();
   });
 }
 
