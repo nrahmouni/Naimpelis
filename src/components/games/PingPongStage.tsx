@@ -547,7 +547,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
             <button
               type="button"
               onClick={() => void directGyro.toggle()}
-              className={`game-touch-btn min-h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`game-touch-btn min-h-11 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
                 directGyro.active
                   ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
                   : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-zinc-200'
@@ -563,23 +563,25 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
               triggerHaptic('light');
               setShowQrModal(true);
             }}
-            className="game-touch-btn min-h-10 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer"
+            className="game-touch-btn min-h-11 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-bold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <QrCode className="w-4 h-4" />
             <span>Mando Móvil 2P QR</span>
           </button>
           <button
             type="button"
+            aria-label={pickLang(lang,{es:"Reiniciar partido",ca:"Reiniciar partit",en:"Restart match"})}
             onClick={() => setResetNonce((n) => n + 1)}
-            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Reiniciar"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
           <button
             type="button"
+            aria-pressed={muted} aria-label={pickLang(lang,{es:"Silenciar",ca:"Silenciar",en:"Mute"})}
             onClick={() => setMuted((m) => !m)}
-            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Sonido"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -588,7 +590,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+              className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
               aria-label="Cerrar"
             >
               <X className="w-4 h-4" />
@@ -643,6 +645,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
             pointerXRef.current = null;
             keysRef.current.p1Left = true;
           }}
+          onPointerLeave={() => { keysRef.current.p1Left = false; }}
           onPointerUp={() => { keysRef.current.p1Left = false; }}
           onPointerCancel={() => { keysRef.current.p1Left = false; }}
           onLostPointerCapture={() => { keysRef.current.p1Left = false; }}
@@ -659,6 +662,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
             triggerHaptic('medium');
             keysRef.current.p1Smash = true;
           }}
+          onPointerLeave={() => { keysRef.current.p1Smash = false; }}
           onPointerUp={() => { keysRef.current.p1Smash = false; }}
           onPointerCancel={() => { keysRef.current.p1Smash = false; }}
           onLostPointerCapture={() => { keysRef.current.p1Smash = false; }}
@@ -675,6 +679,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
             pointerXRef.current = null;
             keysRef.current.p1Right = true;
           }}
+          onPointerLeave={() => { keysRef.current.p1Right = false; }}
           onPointerUp={() => { keysRef.current.p1Right = false; }}
           onPointerCancel={() => { keysRef.current.p1Right = false; }}
           onLostPointerCapture={() => { keysRef.current.p1Right = false; }}
