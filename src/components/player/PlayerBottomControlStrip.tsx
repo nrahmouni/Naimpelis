@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Clapperboard, Globe, MoreHorizontal, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useAppStore } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
@@ -100,6 +101,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(moreOpen, () => setMoreOpen(false), moreMenuRef);
 
   useBackInterceptor(moreOpen, 'player-more-menu', () => setMoreOpen(false), { priority: 28 });
 
@@ -215,24 +217,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             isNativeStream={videoState.mode === 'hls' || videoState.mode === 'direct'}
           />
 
-          {canSummarizeMovie && (
-            <button
-              type="button"
-              onClick={handleOpenMovieRecap}
-              title={pickLang(lang, {
-                es: 'Crear resumen de 10 min por partes y guardar en Drive',
-                ca: 'Crear resum de 10 min per parts i desar a Drive',
-                en: 'Create 10-min recap by parts & save to Drive',
-              })}
-              className="min-h-11 px-3 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#A78BFA]/45 text-[11px] sm:text-xs font-bold text-[#E9D5FF] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
-            >
-              <Clapperboard className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-              <span className="hidden min-[420px]:inline">
-                {pickLang(lang, { es: 'Resumir 10m', ca: 'Resum 10m', en: '10m Recap' })}
-              </span>
-            </button>
-          )}
-
           {sessionMode !== 'solo' && onToggleFloatingChat && (
             <button
               type="button"
@@ -265,7 +249,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                 setMoreOpen((v) => !v);
               }}
               aria-expanded={moreOpen}
-              aria-haspopup="menu"
+              aria-haspopup="dialog"
               aria-label={pickLang(lang, { es: 'Más acciones', ca: 'Més accions', en: 'More actions' })}
               className={`min-h-11 min-w-11 px-2.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                 moreOpen || isCastingToTv || batterySaverTvMode
@@ -290,19 +274,23 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                   />
                   <div
                     ref={moreMenuRef}
-                    role="menu"
+                    role="dialog"
+                    aria-modal="true"
                     data-tv-modal="true"
                     aria-label={pickLang(lang, { es: "Acciones del reproductor", ca: "Accions del reproductor", en: "Player actions" })}
-                    className="rtv-player-actions fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-xs sm:w-72 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.9)] p-1.5 space-y-1 z-[10050] animate-fade-in"
+                    className="rtv-player-actions fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-sm sm:w-96 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 border border-white/[0.12] shadow-xl p-3 space-y-1 z-[10050] animate-fade-in"
                   >
+                    <div className="flex items-center justify-between gap-3 px-2 pb-2 border-b border-white/10">
+                      <h2 className="font-semibold text-base text-white">{pickLang(lang, { es: 'Acciones del reproductor', ca: 'Accions del reproductor', en: 'Player actions' })}</h2>
+                      <button type="button" className="min-h-11 min-w-11 rounded-xl bg-white/10 text-white" data-tv-close="true" onClick={() => setMoreOpen(false)} aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}>×</button>
+                    </div>
                     <button
                       type="button"
-                      role="menuitem"
                       onClick={() => {
                         setMoreOpen(false);
                         onDirectCastToTv();
                       }}
-                      className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-white flex items-center gap-2.5 cursor-pointer transition-colors"
+                      className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-white flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
                       <RiffanCastIcon
                         size={15}
@@ -319,7 +307,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {canSummarizeMovie && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           triggerHaptic('medium');
                           setMoreOpen(false);
@@ -343,7 +331,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                           });
                           useAppStore.getState().setActiveWorld('cinestudio');
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-[#9146FF]/15 text-left text-xs font-semibold text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-[#9146FF]/15 text-left text-sm font-medium text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Sparkles className="w-4 h-4 text-[#38BDF8] shrink-0" />
                         <span>CineStudio Pro NLE</span>
@@ -353,13 +341,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {hasConnectedSmartTv && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           triggerHaptic('light');
                           setMoreOpen(false);
                           onToggleBatterySaverTvMode();
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-white flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-white flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Tv className="w-4 h-4 text-emerald-300 shrink-0" />
                         <span>
@@ -373,13 +361,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {videoState.mode === 'embed' && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           triggerHaptic('medium');
                           setMoreOpen(false);
                           onOpenControlledExternalWindow();
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-white flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-white flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <RiffanPlayIcon size={14} tone="brand" />
                         <span>
@@ -393,13 +381,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {videoState.mode === 'embed' && onOpenInCloudBrowser && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           triggerHaptic('medium');
                           setMoreOpen(false);
                           onOpenInCloudBrowser(activeEmbedUrl);
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Globe className="w-4 h-4 shrink-0" />
                         <span>Cloud HD</span>
@@ -409,13 +397,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {sessionMode === 'solo' && onUpgradeSoloToParty && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           triggerHaptic('medium');
                           setMoreOpen(false);
                           onUpgradeSoloToParty();
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-[#A78BFA] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-[#A78BFA] flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Users className="w-4 h-4 shrink-0" />
                         <span>
@@ -431,12 +419,12 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {canSummarizeMovie && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           setMoreOpen(false);
                           handleOpenMovieRecap();
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Clapperboard className="w-4 h-4 text-[#C4B5FD] shrink-0" />
                         <span>
@@ -452,12 +440,12 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {hasMatchContext && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           setMoreOpen(false);
                           useAppStore.getState().setActiveWorld('drive');
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Trophy className="w-4 h-4 shrink-0" />
                         <span>
@@ -473,13 +461,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     {onShareCurrentMedia && (
                       <button
                         type="button"
-                        role="menuitem"
+                        
                         onClick={() => {
                           triggerHaptic('light');
                           setMoreOpen(false);
                           onShareCurrentMedia();
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Share2 className="w-4 h-4 text-[#A78BFA] shrink-0" />
                         <span>
