@@ -341,6 +341,7 @@ export async function fetchExtendedFootballCalendar(
   await ensureEpgScheduleReady(3500);
 
   const itemsMap = new Map<string, any>();
+  let validScheduleResponses = 0;
   const yesterdayKey = getDateKeyInTimeZone(new Date(Date.now() - 86_400_000), safeTz);
 
   if (scope.kind === 'team') {
@@ -362,6 +363,7 @@ export async function fetchExtendedFootballCalendar(
     const results = await Promise.all(reqs);
 
     for (const json of results) {
+      if (Array.isArray(json?.events)) validScheduleResponses++;
       const events: any[] = Array.isArray(json?.events) ? json.events : [];
       for (const ev of events) {
         const eventId = String(ev?.id || '').trim();
@@ -460,6 +462,7 @@ export async function fetchExtendedFootballCalendar(
 
     for (const board of scoreboards) {
       const espnLeagueLogo = String(board?.leagues?.[0]?.logos?.[0]?.href || '').trim() || undefined;
+      if (Array.isArray(board?.events)) validScheduleResponses++;
       const events: any[] = Array.isArray(board?.events) ? board.events : [];
       for (const ev of events) {
         const eventId = String(ev?.id || '').trim();
@@ -482,6 +485,7 @@ export async function fetchExtendedFootballCalendar(
     }
   }
 
+  if (validScheduleResponses === 0) throw new Error("Football calendar providers unavailable");
   const rawList = Array.from(itemsMap.values()).sort((a, b) => {
     const rank = (s: string) => (s === 'live' ? 0 : s === 'upcoming' ? 1 : 2);
     if (rank(a.statusState) !== rank(b.statusState)) {

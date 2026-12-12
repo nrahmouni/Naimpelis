@@ -977,3 +977,13 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 @media (prefers-reduced-motion: reduce) {
   .rtv-home-poster-rail { scroll-behavior: auto; }
 }
+
+/* Responsive discovery and playback panels. */
+.rtv-fixture-toolbar { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding-bottom:12px; border-bottom:1px solid #25252b; }
+.rtv-fixture-competitions { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+.rtv-fixture-competitions button { min-height:40px; }
+.rtv-fixture-toolbar > button,.rtv-fixture-toolbar > div:last-child:not(.rtv-fixture-competitions) { justify-self:start; }
+.rtv-fixture-empty { padding:28px 20px; border:1px solid #25252b; border-radius:20px; background:#101014; }
+.rtv-source-sheet { background:#101014; backdrop-filter:none; }
+.rtv-source-sheet button:focus-visible,.rtv-settings-sheet button:focus-visible { outline:2px solid #c4b5fd; outline-offset:-2px; }
+@media(min-width:900px){.rtv-fixture-toolbar{grid-template-columns:minmax(0,1fr) auto;align-items:start;}}

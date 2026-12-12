@@ -297,12 +297,13 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
             <div
               ref={drawerRef}
               role="dialog"
+              aria-modal="true"
               aria-label={pickLang(lang, {
                 es: 'Servidores y fuentes de vídeo',
                 ca: 'Servidors i fonts de vídeo',
                 en: 'Servers and video sources',
               })}
-              className="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[460px] max-h-[80dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
+              className="rtv-source-sheet fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[460px] max-h-[80dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
             >
               {/* Header */}
               <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
@@ -327,7 +328,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
               </div>
 
               {/* ClipBox Group Tabs: Todos | FastLoad | Estándar | Más idiomas */}
-              <div className="px-3 pt-2 pb-1.5 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+              <div className="px-3 pt-2 pb-1.5 border-b border-white/[0.06] flex flex-wrap items-center gap-1.5 shrink-0">
                 {(
                   [
                     {
@@ -357,8 +358,9 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setSourceGroupFilter(tab.id)}
-                      className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      aria-pressed={active}
+                      onClick={() => { setSourceGroupFilter(tab.id); setLangFilter('ALL'); }}
+                      className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         active
                           ? 'bg-[#9146FF] text-white'
                           : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -373,11 +375,12 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
 
               {/* Language filter bar */}
               {availableLangs.length > 1 && (
-                <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                <div className="px-3 py-1.5 border-b border-white/[0.06] flex flex-wrap items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    aria-pressed={langFilter === 'ALL'}
                     onClick={() => setLangFilter('ALL')}
-                    className={`min-h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       langFilter === 'ALL'
                         ? 'bg-[#9146FF] text-white shadow-[0_4px_12px_rgba(145,70,255,0.4)]'
                         : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -393,8 +396,9 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                       <button
                         key={code}
                         type="button"
-                        onClick={() => setLangFilter(code)}
-                        className={`min-h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        aria-pressed={active}
+                        onClick={() => { setLangFilter(code); setSourceGroupFilter('ALL'); }}
+                        className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#9146FF] text-white shadow-[0_4px_12px_rgba(145,70,255,0.4)]'
                             : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -410,7 +414,8 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
               )}
 
               {/* Server list */}
-              <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+                {filteredServers.length === 0 && <button type="button" className="w-full min-h-12 rounded-xl bg-white/10 text-sm" onClick={() => { setSourceGroupFilter('ALL'); setLangFilter('ALL'); }}>{pickLang(lang,{es:'Sin coincidencias · Mostrar todas las fuentes',ca:'Sense coincidències · Mostra totes les fonts',en:'No matches · Show all sources'})}</button>}
                 {filteredServers.map(
                   ({ tr, idx, langCode, resLabel, format, displayTitle }) => {
                     const active = idx === activeTrackIndex;
@@ -420,6 +425,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                       <button
                         key={`${tr.id || 'vod-sig'}-${idx}`}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => {
                           activateTrack(idx);
                           setDrawerOpen(false);
@@ -523,7 +529,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectSubtitleTrack('off')}
-                      className={`min-h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                      className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                         activeSubId === 'off'
                           ? 'bg-[#9146FF] text-white'
                           : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -538,7 +544,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                           key={st.id}
                           type="button"
                           onClick={() => onSelectSubtitleTrack(st.id)}
-                          className={`min-h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                          className={`min-h-10 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors ${
                             active
                               ? 'bg-sky-600 text-white'
                               : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
