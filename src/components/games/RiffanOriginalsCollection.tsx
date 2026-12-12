@@ -13,7 +13,7 @@ function loadRuntime() {
   if (!runtimePromise) {
     runtimePromise = new Promise<Runtime>((resolve,reject) => {
       const script = document.createElement('script');
-      script.src = import.meta.env.BASE_URL+'tv/riffan-originals.js';
+      script.src = import.meta.env.BASE_URL+'tv/riffan-originals.js?v=20261213-ux3';
       const timeout = window.setTimeout(() => fail(), 15000);
       function fail() { window.clearTimeout(timeout); script.remove(); reject(new Error('Game engine unavailable')); }
       script.onload = () => { window.clearTimeout(timeout); const api = getRuntime(); if (api) resolve(api); else fail(); };
@@ -49,7 +49,7 @@ export const RiffanOriginalsCollection:React.FC=()=>{
   const game=games.find(g=>g.id===active);
   const best=(id:string)=>{try{return Math.max(0,Number(localStorage.getItem('riffan-original-'+id))||0);}catch{return 0;}};
   return <section className="space-y-4 min-w-0">
-    <link rel="stylesheet" href={import.meta.env.BASE_URL+'tv/riffan-originals.css'}/>
+    <link rel="stylesheet" href={import.meta.env.BASE_URL+'tv/riffan-originals.css?v=20261213-ux3'}/>
     {active&&game ? <div className="rtv-original-overlay" role="dialog" aria-modal="true" aria-label={game.title} data-tv-modal="true">
       <div ref={host} className={status==='ready'?'':'hidden'}/>
       {status!=='ready' && <div className="rtv-original-state">
