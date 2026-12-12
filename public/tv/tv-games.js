@@ -608,7 +608,6 @@ if (window.RiffanOriginals && window.RiffanOriginals.catalog.some(function(g){re
 var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css';document.head.appendChild(css);}
 window.riffanOriginalHandle=window.RiffanOriginals.mount(scr,gameId,closeTvGame,true);
 tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);};tvGameKeyUpHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,false);};return;}
-
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
 window.startTvMotionArenaGame(scr); return;
 }
@@ -658,18 +657,14 @@ function showTvGameLoadError(scr, gameId) {
   scr.innerHTML = '<div class="tv-game-load-error" role="dialog" aria-modal="true"><h2>' + escapeHtml(tvEpgCopy('No se pudo abrir el juego','No s’ha pogut obrir el joc','Could not open game')) + '</h2><p>' + escapeHtml(tvEpgCopy('Comprueba la conexión o vuelve a la biblioteca.','Comprova la connexió o torna a la biblioteca.','Check your connection or return to the library.')) + '</p><div class="tv-game-error-actions"><button type="button" class="tv-btn-primary" id="tv-game-retry">' + escapeHtml(tvEpgCopy('Reintentar','Reintentar','Retry')) + '</button><button type="button" class="tv-btn" id="tv-game-error-back">' + escapeHtml(tvEpgCopy('Volver','Tornar','Back')) + '</button></div></div>';
   var retry = scr.querySelector('#tv-game-retry');
   var back = scr.querySelector('#tv-game-error-back');
-  retry.onclick = function(){ openTvGame(gameId); };
-  back.onclick = closeTvGame;
-  retry.focus();
+  retry.onclick = function(){ openTvGame(gameId); }; back.onclick = closeTvGame; retry.focus();
 }
 function launchTvGameSafely(gameId, scr) {
   try {
     launchLoadedTvGame(gameId, scr);
     rememberTvGame(gameId);
   } catch (e) {
-    var previousFocus = lastHubFocusedEl;
-    closeTvGame();
-    lastHubFocusedEl = previousFocus;
+    var previousFocus = lastHubFocusedEl; closeTvGame(); lastHubFocusedEl = previousFocus;
     TV_GAME_ACTIVE = gameId;
     scr.style.display = 'flex';
     showTvGameLoadError(scr, gameId);
@@ -684,16 +679,14 @@ function openTvGame(gameId) {
   TV_GAME_ACTIVE = gameId;
   scr.setAttribute('data-game', gameId);
   var token = TV_GAME_OPEN_TOKEN;
-  scr.style.display = '-webkit-flex';
-  scr.style.display = 'flex';
+  scr.style.display = '-webkit-flex'; scr.style.display = 'flex';
   var deps = TV_GAME_SCRIPT_DEPS[gameId];
   var allLoaded = true;
   for (var d = 0; d < deps.length; d++) {
     if (!TV_GAME_LOADED_SCRIPTS[deps[d]]) { allLoaded = false; break; }
   }
   if (allLoaded) {
-    launchTvGameSafely(gameId, scr);
-    return;
+    launchTvGameSafely(gameId, scr); return;
   }
   scr.innerHTML = '<div class="tv-game-load-status" role="status"><div class="tv-spinner"></div><p>' + escapeHtml(tvEpgCopy('Cargando motor del juego…','Carregant motor del joc…','Loading game engine…')) + '</p></div>';
   loadTvGameScriptsSequential(deps, function (err) {
