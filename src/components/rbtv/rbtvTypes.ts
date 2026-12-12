@@ -103,6 +103,8 @@ export interface RbtvDecodeResult {
 export interface RbtvLiveOverviewResponse {
   success: boolean;
   coreStatuses: RbtvProbeResult[];
+  authorizedSignalCount?: number;
+  authorizedFeedConfigured?: boolean;
   liveMatches: SportsMatch[];
   sports247Channels: SportsMatch[];
   curatedChannels?: SpanishTdtChannel[];
