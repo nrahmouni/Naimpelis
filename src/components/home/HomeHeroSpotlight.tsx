@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
-import { CalendarClock, Info, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
+import { CalendarClock, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -610,38 +610,17 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               </button>
 
               {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  if (activeSlide.kind === 'match') {
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
                     onPlayMatch(activeSlide.match, activeSlide.preferredChannelIndex);
-                  } else if (activeSlide.kind === 'series') {
-                    onOpenSeries(activeSlide.item);
-                  } else {
-                    onPlayMovie(activeSlide.item);
-                  }
-                }}
-                className="min-h-12 px-3.5 sm:px-4 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all backdrop-blur-md whitespace-nowrap"
-              >
-                {activeSlide.kind === 'match' ? (
-                  <>
-                    <Play className="w-3.5 h-3.5 fill-current shrink-0 text-emerald-300" />
-                    <span>
-                      {pickLang(lang, {
-                        es: 'Ver directo',
-                        ca: 'Veure directe',
-                        en: 'Watch live',
-                      })}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Info className="w-4 h-4 shrink-0 text-zinc-300" />
-                    <span>{pickLang(lang, { es: 'Info', ca: 'Info', en: 'Info' })}</span>
-                  </>
-                )}
-              </button>
+                  }}
+                  className="min-h-12 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-semibold text-white inline-flex items-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-current" aria-hidden="true"/>
+                  {pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}
+                </button>
               )}
             </div>
 
