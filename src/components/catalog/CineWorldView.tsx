@@ -310,9 +310,9 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   );
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-8">
-      {/* 1. MOVIES / SERIES SEGMENTED CONTROL & CALM GLASS TOOLBAR */}
-      <div className="space-y-2">
+    <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-7 sm:space-y-10 pb-12">
+      {/* Movies / series and a single advanced-filter entry point. */}
+      <div className="rtv-discovery-toolbar space-y-2">
         <div className="flex items-center justify-between gap-2">
           <SegmentedControl
             compact
@@ -372,7 +372,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 ca: isSeriesTab ? 'Veure sèries en 4K Ultra HD' : 'Veure pel·lícules en 4K Ultra HD',
                 en: isSeriesTab ? 'View 4K Ultra HD series' : 'View 4K Ultra HD movies',
               })}
-              className={`min-h-10 px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
+              className={`min-h-11 px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
                 (isSeriesTab ? seriesSort === '4k' : movieSort === '4k')
                   ? 'bg-[#9146FF] border-[#9146FF] text-white'
                   : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
@@ -388,7 +388,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 triggerHaptic('light');
                 onChangeCineFiltersOpen(true);
               }}
-              className={`min-h-10 px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+              className={`min-h-11 px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
                 activeFilterCount > 0
                   ? 'bg-[#9146FF] border-[#9146FF] text-white'
                   : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
@@ -594,7 +594,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 className="space-y-3"
               >
                 <div className="flex items-baseline justify-between gap-2 px-0.5">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+                  <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
                     {pickLang(lang, {
                       es: isSeriesTab ? 'Series en tendencia' : 'Películas en tendencia',
                       ca: isSeriesTab ? 'Sèries en tendència' : 'Pel·lícules en tendència',

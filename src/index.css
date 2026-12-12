@@ -908,3 +908,16 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 @media (min-width:1000px) and (pointer:fine) {
  .rtv-race-toolbar { justify-content:center; }
 }
+
+/* Riffan editorial system: quiet surfaces, content-led hierarchy and input-aware controls. */
+.rtv-world-destinations .rtv-world-tile { min-height:82px; }
+.rtv-discovery-toolbar { background:#0b0b0e; border:1px solid rgba(255,255,255,.09); border-radius:18px; padding:8px; }
+.rtv-broadcast-feature { background:linear-gradient(115deg,#101a25,#0b0b0e 70%); }
+.rtv-match-card:focus-within { border-color:#a78bfa; }
+.rtv-match-scoreboard { background:linear-gradient(150deg,#171b23,#0b0c10); border:1px solid rgba(255,255,255,.07); }
+.rtv-music-spotlight { background:radial-gradient(ellipse at 85% 20%,#284b7e 0%,#111f37 42%,#08090d 85%); }
+.rtv-media-details { scrollbar-color:#3e3b48 #08080b; }
+.rtv-player-dock-actions > button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+@media (min-width:640px) { .rtv-world-destinations .rtv-world-tile { min-height:124px; } .rtv-discovery-toolbar { padding:12px; } }
+@media (max-width:380px) { .rtv-world-destinations { gap:4px; } .rtv-world-destinations .rtv-world-tile { padding:6px 3px; } }
+@media (prefers-reduced-motion:reduce) { .rtv-match-card *, .rtv-music-spotlight * { animation-duration:0.01ms!important; transition-duration:0.01ms!important; } }

@@ -236,7 +236,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   );
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="space-y-4">
+    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-live-world space-y-6 sm:space-y-8">
       {pull.pullDistance > 10 && (
         <div className="text-center text-xs text-[#A78BFA] font-semibold py-1">
           {pull.isRefreshing
@@ -253,8 +253,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </div>
       )}
 
-      {/* CLEAN SINGLE TOOLBAR: [Todos | España | Favoritos] + [Filtros · N] */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Single scope toolbar and advanced filters. */}
+      <div className="rtv-discovery-toolbar flex items-center justify-between gap-2">
         <div className="flex-1 min-w-0">
           <SegmentedControl
             layoutId="tv-main-tabs"
@@ -448,11 +448,11 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         <section className="space-y-2">
           <div className="flex items-center gap-1.5 px-1">
             <Clock className="w-3.5 h-3.5 text-[#A78BFA]" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+            <h3 className="font-display text-lg sm:text-xl font-bold text-white">
               {pickLang(lang, { es: 'Vistos recientemente', ca: 'Vistos recentment', en: 'Recently watched' })}
             </h3>
           </div>
-          <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+          <div className="rtv-editorial-rail flex items-center gap-3 overflow-x-auto snap-x no-scrollbar py-1">
             {recentChannels.map((ch) => {
               const chEpg = getChannelLiveEpg(ch.id);
               const isPlaying = Boolean(
@@ -463,7 +463,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   key={`recent-${ch.id}`}
                   type="button"
                   onClick={() => handlePlayAndRecord(ch, chEpg?.now?.title)}
-                  className={`min-h-12 px-3 py-2 rounded-2xl border shrink-0 flex items-center gap-2.5 cursor-pointer active:scale-95 transition-all ${
+                  className={`min-h-[76px] min-w-[164px] px-4 py-3 rounded-2xl border shrink-0 snap-start flex items-center gap-3 cursor-pointer active:scale-95 transition-all ${
                     isPlaying
                       ? 'bg-[#9146FF]/20 border-[#9146FF] text-white'
                       : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20 text-zinc-200'
@@ -557,7 +557,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           {displayedRemaining.length > 0 && (
             <section className="space-y-3">
               {pinnedFavorites.length > 0 && (
-                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-white">
                   {pickLang(lang, {
                     es: 'Todos los canales',
                     ca: 'Tots els canals',

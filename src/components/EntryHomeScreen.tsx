@@ -229,8 +229,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
   return (
-    <div className="w-full bg-[#000000] overflow-x-clip">
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-4 pb-16 space-y-9 sm:space-y-12">
+    <div className="rtv-home-editorial w-full bg-[#000000] overflow-x-clip">
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-7 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <div
@@ -269,13 +269,13 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </button>
         )}
 
-        <section className="space-y-4">
-          <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <section className="space-y-3">
+          <h2 className="sr-only">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
+          <div className="rtv-world-destinations grid grid-cols-5 gap-1.5 sm:gap-3">
             {worldTiles.map(({ id, icon: Icon, label, tone }) => (
-              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 sm:p-5 text-left flex flex-col justify-between gap-4 text-white">
-                <Icon aria-hidden="true" className="w-7 h-7" />
-                <span className="flex items-center justify-between gap-2 text-sm sm:text-base font-display font-bold">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-white/60" /></span>
+              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-2 sm:p-5 text-left flex flex-col items-center sm:items-start justify-center sm:justify-between gap-2 sm:gap-4 text-white">
+                <Icon aria-hidden="true" className="w-6 h-6 sm:w-8 sm:h-8" />
+                <span className="flex items-center justify-between gap-2 text-[10px] sm:text-base font-display font-bold leading-tight text-center sm:text-left">{label}<ChevronRight aria-hidden="true" className="hidden sm:block w-4 h-4 shrink-0 text-white/60" /></span>
               </button>
             ))}
           </div>
@@ -309,8 +309,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               {watchHistory.slice(0, 12).map((item) => {
                 const pct =
                   item.durationSec && item.durationSec > 0 && item.resumeTimeSec
-                    ? Math.min(96, Math.max(8, Math.round((item.resumeTimeSec / item.durationSec) * 100)))
-                    : 24;
+                    ? Math.min(100, Math.max(0, Math.round((item.resumeTimeSec / item.durationSec) * 100)))
+                    : null;
                 const epMeta =
                   item.mediaType === 'tv' && item.season && item.episode
                     ? `T${item.season}·E${item.episode}`
@@ -337,7 +337,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       onResumeHistoryItem(item);
                     }}
-                    className="scroll-snap-item w-[184px] sm:w-[210px] shrink-0 rounded-xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/65 overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
+                    className="scroll-snap-item w-[224px] sm:w-[280px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/65 overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
                   >
                     <div className="relative aspect-video w-full bg-[#060609]">
                       <PosterImage
@@ -354,9 +354,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                           <Play className="w-4 h-4 fill-current ml-0.5" />
                         </span>
                       </span>
-                      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
-                        <div className="h-full bg-[#9146FF]" style={{ width: `${pct}%` }} />
-                      </div>
+                      {pct !== null && <div role="progressbar" aria-label={item.title} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
+                        <div className="h-full bg-[#C4B5FD]" style={{ width: `${pct}%` }} />
+                      </div>}
                     </div>
                     <div className="p-2.5">
                       <p className="text-xs font-semibold text-white truncate">{item.title}</p>
@@ -405,26 +405,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         handlePlayChannelWithSync(matched);
                         return;
                       }
-                      onPlayChannel({
-                        id: recent.channelId,
-                        dial: recent.dial ?? 0,
-                        name: recent.channelName,
-                        shortMark: recent.channelName.slice(0, 5).toUpperCase(),
-                        brandTone: '#38bdf8',
-                        network: 'TV Directo',
-                        category: 'generalistas',
-                        quality: 'HD',
-                        description: recent.channelName,
-                        logoUrl: recent.logoUrl ?? undefined,
-                        channels: [
-                          {
-                            id: `${recent.channelId}-recent`,
-                            name: recent.channelName,
-                            sourceUrl: recent.sourceUrl,
-                            quality: 'HD',
-                          },
-                        ],
-                      });
+                      handleWorldNavigate('tv');
                     }}
                     className="scroll-snap-item min-h-[60px] min-w-[180px] sm:min-w-[205px] px-3 py-2.5 rounded-xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0"
                   >

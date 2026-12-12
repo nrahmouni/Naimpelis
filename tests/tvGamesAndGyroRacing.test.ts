@@ -223,7 +223,8 @@ describe('Smart TV Games, Mobile Gyro 3D Racing & Spanish Kids Hub', () => {
       expect(slot2Route.systemType).toBe('controller');
     }
 
-    expect(PENALTY_COUNTRIES).toHaveLength(10);
+    expect(PENALTY_COUNTRIES.map(c => c.code).sort()).toEqual(['ARG','BRA','COL','ENG','ESP','FRA','GER','ITA','MAR','MEX','NED','POR']);
+    expect(new Set(PENALTY_COUNTRIES.map(c => c.code)).size).toBe(PENALTY_COUNTRIES.length);
     expect(PENALTY_COUNTRIES.map((c) => c.code)).toContain('ESP');
     expect(PENALTY_COUNTRIES.map((c) => c.code)).toContain('ARG');
     expect(PENALTY_COUNTRIES.map((c) => c.code)).toContain('MAR');
@@ -330,8 +331,15 @@ describe('Smart TV Games, Mobile Gyro 3D Racing & Spanish Kids Hub', () => {
     expect(html).toContain('id="tv-games-screen"');
     expect(html).toContain('id="btn-tv-force-update"');
     expect(html).toContain('id="btn-hub-force-update"');
-    expect(html).toContain('/vendor/riffan-racing-3d.iife.js');
-    expect(html).toContain('/tv/tv-games-gyroplus.js');
+    // Game bundles are intentionally loaded on demand, not on TV startup.
+    const gameLoader = fs.readFileSync(path.join(ROOT, 'public/tv/tv-games.js'), 'utf8');
+    const racingLoader = fs.readFileSync(path.join(ROOT, 'public/tv/tv-games-racing.js'), 'utf8');
+    expect(html).toContain('/tv/tv-games.js');
+    expect(gameLoader).toContain('/tv/tv-games-gyroplus.js');
+    expect(gameLoader).toContain('/tv/tv-games-racing.js');
+    expect(racingLoader).toContain("loadTvGameScriptOnce('/vendor/riffan-racing-3d.iife.js'");
+    expect(racingLoader).toContain('startCompatibleEngine()');
+    expect(html).not.toContain('src="/vendor/riffan-racing-3d.iife.js');
 
     const tvState = fs.readFileSync(path.join(ROOT, 'public/tv/tv-state.js'), 'utf8');
     expect(tvState).toContain('forceHardTvAppUpdate');

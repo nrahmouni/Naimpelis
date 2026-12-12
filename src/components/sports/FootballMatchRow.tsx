@@ -206,7 +206,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
     <article
       onMouseEnter={() => prewarmStreamHead(primaryCh?.sourceUrl)}
       onTouchStart={() => prewarmStreamHead(primaryCh?.sourceUrl)}
-      className={`cv-row-auto relative rounded-lg p-4 space-y-3 border transition-colors ${
+      className={`rtv-match-card cv-row-auto relative rounded-2xl p-4 sm:p-5 space-y-4 border transition-colors ${
         isPlayingThisMatch
           ? 'bg-white/[0.08] border-white/50 shadow-[0_8px_28px_rgba(255,255,255,0.1)]'
           : isFeaturedClub
@@ -218,7 +218,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
         type="button"
         onClick={() => onOpenMatchSheet(item)}
         aria-label={`${item.homeTeam} vs ${item.awayTeam} (${localKickoffTime})`}
-        className="absolute inset-0 z-0 rounded-lg cursor-pointer"
+        className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-[#C4B5FD]"
       />
 
       {/* NIVEL 1: Cabecera (Horario / Vivo pulsante + Estrella Favorito con pop spring) */}
@@ -227,7 +227,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
           {item.statusState === 'live' ? (
             <span className="inline-flex items-center gap-1.5 text-[var(--semantic-live)] font-bold tracking-wide">
               <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75" />
+                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--semantic-live)]" />
               </span>
               <span>
@@ -303,7 +303,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       </div>
 
       {/* NIVEL 2: Cuerpo Central al 100% de ancho (Local arriba, Visitante abajo, cero truncate) */}
-      <div className="relative z-[1] pointer-events-none w-full space-y-2.5">
+      <div className="rtv-match-scoreboard relative z-[1] pointer-events-none w-full space-y-3 rounded-xl px-3 py-4">
         <div className="flex items-center justify-between gap-3 w-full">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <TeamCrestImg
@@ -311,7 +311,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               shortCode={item.homeShort}
               alt={item.homeTeam}
             />
-            <span className="text-[15px] font-semibold text-white leading-snug break-words">
+            <span className="text-base sm:text-lg font-bold text-white leading-snug break-words">
               {item.homeTeam}
             </span>
             {hasZhChannel && (
@@ -323,19 +323,19 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
           {maskMatchScore ? (
             <span
               aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })}
-              className="font-mono text-base font-extrabold tabular-nums text-zinc-500 shrink-0"
+              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-500 shrink-0"
             >
               •
             </span>
           ) : isLiveScoreStale && item.statusState === 'live' ? (
             <span
               aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })}
-              className="font-mono text-base font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
+              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
             >
               ·
             </span>
           ) : showNumericScore ? (
-            <span className="font-mono text-base font-extrabold tabular-nums text-white shrink-0">
+            <span className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-white shrink-0">
               {item.homeScore}
             </span>
           ) : null}
@@ -348,26 +348,26 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               shortCode={item.awayShort}
               alt={item.awayTeam}
             />
-            <span className="text-[15px] font-semibold text-white leading-snug break-words">
+            <span className="text-base sm:text-lg font-bold text-white leading-snug break-words">
               {item.awayTeam}
             </span>
           </div>
           {maskMatchScore ? (
             <span
               aria-hidden="true"
-              className="font-mono text-base font-extrabold tabular-nums text-zinc-500 shrink-0"
+              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-500 shrink-0"
             >
               •
             </span>
           ) : isLiveScoreStale && item.statusState === 'live' ? (
             <span
               aria-hidden="true"
-              className="font-mono text-base font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
+              className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
             >
               ·
             </span>
           ) : showNumericScore ? (
-            <span className="font-mono text-base font-extrabold tabular-nums text-white shrink-0">
+            <span className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-white shrink-0">
               {item.awayScore}
             </span>
           ) : null}

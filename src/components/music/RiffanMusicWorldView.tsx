@@ -1277,20 +1277,20 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 triggerHaptic('light');
                 playTrack(t, tracks);
               }}
-              className="group shrink-0 w-[144px] sm:w-[168px] text-left cursor-pointer snap-start focus-visible:outline-none"
+              className="group shrink-0 w-[148px] sm:w-[190px] text-left cursor-pointer snap-start rounded-2xl focus-visible:outline-2 focus-visible:outline-[#93C5FD]"
             >
               <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--bg-surface)] mb-2">
                 <CoverArt
                   src={t.album.cover}
                   alt={t.title}
                   fallbackLabel={t.artist.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300"
                 />
                 <span
                   className={`absolute right-2 bottom-2 w-10 h-10 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shadow-[0_8px_20px_rgba(37,99,235,0.45)] transition-all ${
                     active
                       ? 'opacity-100 translate-y-0'
-                      : 'opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0'
+                      : 'opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0'
                   }`}
                 >
                   {active && isPlaying ? (
@@ -1354,7 +1354,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       />
                     </div>
                   )}
-                  <div className="relative z-10 w-16 h-16 sm:w-18 sm:h-18 rounded-full overflow-hidden border-2 border-[#60A5FA]/75 shadow-xl bg-[#0C0C0F] group-hover:scale-105 transition-transform">
+                  <div className="relative z-10 w-16 h-16 sm:w-18 sm:h-18 rounded-full overflow-hidden border-2 border-[#60A5FA]/75 shadow-xl bg-[#0C0C0F] motion-safe:group-hover:scale-105 transition-transform">
                     <CoverArt
                       src={art.picture}
                       alt={art.name}
@@ -1402,7 +1402,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 src={art.picture}
                 alt={art.name}
                 fallbackLabel={art.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300"
               />
             </div>
             <p className="text-sm font-bold text-white truncate">{art.name}</p>
@@ -1429,9 +1429,9 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 src={alb.cover}
                 alt={alb.title}
                 fallbackLabel={alb.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300"
               />
-              <span className="absolute right-2 bottom-2 w-10 h-10 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all">
+              <span className="absolute right-2 bottom-2 w-10 h-10 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all">
                 <Play className="w-4 h-4 fill-current ml-0.5" />
               </span>
             </div>
@@ -1462,9 +1462,9 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 src={pl.cover}
                 alt={pl.title}
                 fallbackLabel={pl.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300"
               />
-              <span className="absolute right-2 bottom-2 w-10 h-10 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all">
+              <span className="absolute right-2 bottom-2 w-10 h-10 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all">
                 <Play className="w-4 h-4 fill-current ml-0.5" />
               </span>
             </div>
@@ -2341,8 +2341,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
         {detail ? (
           renderDetailView()
         ) : navTab === 'home' ? (
-          <div className="space-y-6 animate-fade-in">
-            {/* Clean Top Row: Avatar + 6 Concise Primary Pills */}
+          <div className="rtv-music-home space-y-7 sm:space-y-10 animate-fade-in">
+            {/* Primary filters */}
             <div className="space-y-2.5">
               <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
                 <button
@@ -2421,11 +2421,12 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     <button
                       key={pill.id}
                       type="button"
+                      aria-pressed={pill.selected}
                       onClick={() => {
                         triggerHaptic('light');
                         pill.onClick();
                       }}
-                      className={`min-h-9 px-4 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                      className={`min-h-11 px-4 rounded-full text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                         pill.selected
                           ? 'rtv-cta-primary'
                           : 'bg-white/[0.05] hover:bg-white/[0.11] text-zinc-200 border border-white/[0.08]'
@@ -2643,6 +2644,22 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 </section>
               ) : (
                 <>
+                  {(() => {
+                    const tracks = forYouTracks.length ? forYouTracks : homeData.topTracks;
+                    const featured = tracks[0];
+                    if (!featured) return null;
+                    return (
+                      <section className="rtv-music-spotlight rounded-3xl overflow-hidden relative isolate border border-white/10 p-5 sm:p-9 grid grid-cols-[1fr_auto] items-center gap-4 sm:gap-8">
+                        <div className="relative z-10 min-w-0 space-y-3 sm:space-y-5">
+                          <p className="text-[11px] font-bold tracking-widest uppercase text-[#BFDBFE]">Riffan Music</p>
+                          <h2 className="font-display text-2xl sm:text-5xl font-black tracking-tight leading-tight text-white line-clamp-3">{featured.title}</h2>
+                          <p className="text-sm sm:text-lg text-zinc-300 truncate">{featured.artist.name}</p>
+                          <button type="button" onClick={() => playTrack(featured, tracks)} className="min-h-12 px-5 rounded-full bg-white text-black inline-flex items-center gap-2 font-bold text-sm hover:bg-[#DBEAFE]"><Play aria-hidden="true" className="w-4 h-4 fill-current" />{m.playAll}</button>
+                        </div>
+                        <div className="relative z-10 w-[112px] sm:w-[200px] lg:w-[260px] aspect-square rounded-2xl overflow-hidden shadow-2xl"><CoverArt src={featured.album.coverXl || featured.album.cover} alt={featured.title} fallbackLabel={featured.artist.name} className="w-full h-full object-cover" /></div>
+                      </section>
+                    );
+                  })()}
                   {renderQuickMixes()}
                   {renderEmisorasPopulares(homeData.topArtists)}
                   {forYouTracks.length > 0 &&
@@ -2851,7 +2868,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                                   <p className="text-sm text-zinc-300 mt-1 truncate">
                                     {m.songSingular} · {searchResults.tracks[0].artist.name}
                                   </p>
-                                  <span className="absolute right-5 bottom-5 w-12 h-12 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform">
+                                  <span className="absolute right-5 bottom-5 w-12 h-12 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shadow-lg motion-safe:group-hover:scale-105 transition-transform">
                                     <Play className="w-5 h-5 fill-current ml-0.5" />
                                   </span>
                                 </button>
@@ -3077,7 +3094,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                             onError={(e) => {
                               e.currentTarget.style.display = 'none';
                             }}
-                            className="absolute -right-3 -bottom-2 w-20 h-20 rounded-xl object-cover rotate-[22deg] shadow-2xl group-hover:scale-105 transition-transform"
+                            className="absolute -right-3 -bottom-2 w-20 h-20 rounded-xl object-cover rotate-[22deg] shadow-2xl motion-safe:group-hover:scale-105 transition-transform"
                           />
                         )}
                       </button>

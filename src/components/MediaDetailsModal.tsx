@@ -456,14 +456,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       aria-modal="true"
       aria-label={title}
       onClick={onClose}
-      className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[65] bg-black/85 flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ ['--ambient-poster-glow' as string]: ambientGlow }}
-        className="w-full sm:max-w-[860px] max-h-[92dvh] sm:max-h-[88dvh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] nc-specular-surface border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden ambient-poster-aura animate-sheet-up outline-none"
+        className="rtv-media-details w-full sm:max-w-[1040px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#08080B] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden ambient-poster-aura animate-sheet-up outline-none"
       >
         <MediaDetailsHero
           lang={lang}
@@ -486,13 +486,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         />
 
         {/* Scrollable Details Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="flex-1 overflow-y-auto px-5 sm:px-9 py-5 sm:py-7 space-y-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
               <span className="font-semibold uppercase tracking-wider text-[#A78BFA]">
                 {isSeries
                   ? pickLang(lang, { es: 'Serie TV', ca: 'Sèrie TV', en: 'TV Series' })
-                  : pickLang(lang, { es: 'Película HD', ca: 'Pel·lícula HD', en: 'HD Movie' })}
+                  : pickLang(lang, { es: 'Película', ca: 'Pel·lícula', en: 'Movie' })}
               </span>
               {(details?.watchProviders?.length || item.platform) ? (
                 <>
@@ -543,7 +543,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 <h2 className="sr-only">{title}</h2>
               </div>
             ) : (
-              <h2 className="font-display font-bold text-xl sm:text-3xl text-white leading-tight">
+              <h2 className="font-display font-black text-3xl sm:text-5xl tracking-tight text-white leading-tight">
                 {title}
               </h2>
             )}

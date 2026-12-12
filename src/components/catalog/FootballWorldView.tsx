@@ -12,7 +12,6 @@ import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
 import {
   PRIORITY_ONE_CHANNEL_ID,
-  PRIORITY_ONE_TRACK_URL,
   prewarmZappingNeighbors,
 } from '../../utils/streamPrewarm';
 import { recordRecentChannelSync } from '../../utils/recentChannelsClient';
@@ -95,32 +94,10 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
 
-  const laLigaDial54Channel = React.useMemo<SpanishTdtChannel>(() => {
-    const match = footballSectionLiveChannels.find(
-      (ch) => ch.id === PRIORITY_ONE_CHANNEL_ID || ch.dial === 54
-    );
-    if (match) return match;
-    return {
-      id: PRIORITY_ONE_CHANNEL_ID,
-      dial: 54,
-      name: 'Movistar LaLiga TV',
-      shortMark: 'MLIGA',
-      brandTone: '#00a8e8',
-      network: 'Movistar Plus+',
-      category: 'movistar',
-      quality: '1080p FHD',
-      description: 'Señal 2 M+ LaLiga FHD · VOD 4K',
-      channels: [
-        {
-          id: 'mlaliga-vod4k',
-          name: 'Señal 2 M+ LaLiga FHD · VOD 4K',
-          sourceUrl: PRIORITY_ONE_TRACK_URL,
-          quality: '1080p FHD',
-          language: 'ES',
-        },
-      ],
-    };
-  }, [footballSectionLiveChannels]);
+  const laLigaDial54Channel = React.useMemo(
+    () => footballSectionLiveChannels.find(ch => (ch.id === PRIORITY_ONE_CHANNEL_ID || ch.dial === 54) && ch.channels.length > 0),
+    [footballSectionLiveChannels]
+  );
 
   const handleLaunchChannel = React.useCallback(
     (ch: SpanishTdtChannel) => {
@@ -256,7 +233,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   };
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="space-y-3">
+    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-broadcast-world space-y-5 sm:space-y-7">
       {pull.pullDistance > 10 && (
         <div className="text-center text-xs text-[#A78BFA] font-semibold py-1">
           {pull.isRefreshing
@@ -310,11 +287,11 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         )}
       </div>
 
-      {/* Priority #1 Direct Launch: Movistar LaLiga TV · DIAL 54 */}
-      <button
+      {/* Direct launch uses the existing catalog only. */}
+      {laLigaDial54Channel && <button
         type="button"
         onClick={() => handleLaunchChannel(laLigaDial54Channel)}
-        className="w-full min-h-[64px] px-4 py-3 rounded-2xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.12] hover:border-[#38BDF8]/60 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer active:scale-[0.99]"
+        className="rtv-broadcast-feature w-full min-h-[84px] px-4 sm:px-6 py-4 rounded-2xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.12] hover:border-[#38BDF8]/60 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer active:scale-[0.99]"
       >
         <div className="flex items-center gap-3 min-w-0">
           <span className="w-11 h-11 rounded-xl bg-[#00a8e8]/15 border border-[#00a8e8]/40 text-[#38BDF8] font-mono font-bold text-sm flex items-center justify-center shrink-0">
@@ -323,17 +300,17 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="font-display font-bold text-sm sm:text-[15px] text-white truncate">
-                Movistar LaLiga TV
+                {laLigaDial54Channel.name}
               </p>
               <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[10px] font-mono font-semibold text-[#38BDF8] shrink-0">
-                DIAL 54 · FHD
+                DIAL {laLigaDial54Channel.dial}
               </span>
             </div>
             <p className="text-xs text-zinc-400 truncate mt-0.5">
               {pickLang(lang, {
-                es: 'Señal Principal · Acceso instantáneo 1 toque',
-                ca: 'Senyal Principal · Accés instantani 1 toc',
-                en: 'Primary Feed · Instant 1-tap launch',
+                es: 'Ver canal en directo',
+                ca: 'Veure canal en directe',
+                en: 'Watch live channel',
               })}
             </p>
           </div>
@@ -345,7 +322,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           </span>
           <Tv className="w-3.5 h-3.5 sm:hidden" />
         </span>
-      </button>
+      </button>}
 
       {effectiveFutbolTab === 'matches' ? (
         <FootballMatchboard

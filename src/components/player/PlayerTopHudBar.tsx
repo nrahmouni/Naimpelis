@@ -92,7 +92,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
         (videoState.mode === 'hls' || videoState.mode === 'direct') && (
           <div
             data-player-top-hud="true"
-            className={`pointer-events-none absolute top-0 inset-x-0 z-30 flex justify-between bg-gradient-to-b from-black/85 via-black/35 to-transparent transition-opacity duration-300 ${
+            className={`rtv-player-osd pointer-events-none absolute top-0 inset-x-0 z-30 flex justify-between bg-gradient-to-b from-black/90 via-black/40 to-transparent transition-opacity duration-300 ${
               shouldRotate90
                 ? 'pl-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5 pb-3 items-center gap-1.5'
                 : 'px-3 sm:px-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-10 items-start gap-3'
@@ -117,7 +117,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   </p>
                 )}
                 {!localPlaying && !videoState.isLive && duration > 60 && duration > currentTime && (
-                  <span className="px-2 py-0.5 rounded-full bg-white/12 backdrop-blur-md text-[10px] font-mono font-semibold text-zinc-200 whitespace-nowrap shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-white/12 text-[10px] font-mono font-semibold text-zinc-200 whitespace-nowrap shrink-0">
                     Termina a las{' '}
                     {new Date(
                       Date.now() + ((duration - currentTime) / (playbackSpeed || 1)) * 1000
@@ -144,7 +144,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   aria-label={isTouchLocked ? 'Desbloquear pantalla' : 'Bloquear pantalla'}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2 rounded-xl' : 'min-h-[44px] min-w-[44px] px-3 rounded-2xl'
-                  } backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                  } border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                     isTouchLocked
                       ? 'bg-[#9146FF] border-[#A78BFA] text-white shadow-[0_8px_24px_rgba(145,70,255,0.45)]'
                       : 'bg-[#0D0D12]/80 hover:bg-[#0D0D12]/95 border-white/15 text-white'
@@ -163,7 +163,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   aria-label="Cast Directo a TV"
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2 rounded-xl' : 'min-h-[44px] min-w-[44px] px-3 rounded-2xl'
-                  } backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                  } border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                     isCastingToTv || hasConnectedSmartTv
                       ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_8px_20px_rgba(16,185,129,0.35)]'
                       : 'bg-[#0D0D12]/80 hover:bg-[#9146FF] border-white/20 text-white'
@@ -193,7 +193,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   aria-expanded={showProMenu}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2 rounded-xl' : 'min-h-[44px] min-w-[44px] px-3 rounded-2xl'
-                  } backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all tv-focus-ring ${
+                  } border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all tv-focus-ring ${
                     showProMenu ||
                     isCinemaMode ||
                     isInPiP ||
@@ -216,7 +216,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   aria-label={isInPiP ? 'Salir de Picture-in-Picture' : 'Activar Picture-in-Picture'}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] rounded-xl' : 'min-h-[44px] min-w-[44px] rounded-2xl'
-                  } backdrop-blur-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+                  } border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
                     isInPiP
                       ? 'bg-[#9146FF]/30 border-[#A78BFA] text-white shadow-[0_0_16px_rgba(145,70,255,0.4)]'
                       : 'bg-[#0D0D12]/75 hover:bg-[#0D0D12]/95 border-white/15 text-zinc-100'
@@ -239,7 +239,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                     }}
                     title="Mini-Player flotante arrastrable (16:9)"
                     aria-label="Activar Mini-Player flotante"
-                    className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#0D0D12]/75 hover:bg-[#0D0D12]/95 backdrop-blur-xl border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
+                    className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#0D0D12]/75 hover:bg-[#0D0D12]/95 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                   >
                     <Minimize2 className="w-4 h-4" />
                   </button>
@@ -289,7 +289,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   aria-label="Salir de pantalla completa"
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2.5 rounded-xl' : 'min-h-[44px] px-3.5 rounded-2xl'
-                  } bg-black/70 hover:bg-rose-600/90 backdrop-blur-xl border border-white/20 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all`}
+                  } bg-black/70 hover:bg-rose-600/90 border border-white/20 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all`}
                 >
                   <RiffanExitFullscreenIcon size={16} tone="current" />
                   <span className={shouldRotate90 ? 'hidden' : ''}>Salir</span>
@@ -306,7 +306,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                     }}
                     title="Cerrar reproductor"
                     aria-label="Cerrar reproductor"
-                    className="min-h-[44px] min-w-[44px] rounded-2xl bg-black/60 hover:bg-rose-600/90 backdrop-blur-xl border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
+                    className="min-h-[44px] min-w-[44px] rounded-2xl bg-black/60 hover:bg-rose-600/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                   >
                     <RiffanCloseIcon size={16} tone="current" />
                   </button>
@@ -333,7 +333,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   }}
                   title="Mini-Player flotante"
                   aria-label="Activar Mini-Player flotante"
-                  className="pointer-events-auto min-h-[40px] min-w-[40px] rounded-xl bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
+                  className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/70 hover:bg-black/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                 >
                   <Minimize2 className="w-4 h-4" />
                 </button>
@@ -348,7 +348,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   : 'Pantalla completa'
               }
               aria-label="Pantalla completa"
-              className="pointer-events-auto min-h-[40px] min-w-[40px] rounded-xl bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
+              className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/70 hover:bg-black/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
             >
               {isFullscreen || isHorizontalFullscreen ? (
                 <RiffanExitFullscreenIcon size={16} tone="current" />
@@ -370,7 +370,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   }}
                   title="Cerrar reproductor"
                   aria-label="Cerrar reproductor"
-                  className="pointer-events-auto min-h-[40px] min-w-[40px] rounded-xl bg-black/70 hover:bg-rose-600/90 backdrop-blur-md border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
+                  className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/70 hover:bg-rose-600/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                 >
                   <RiffanCloseIcon size={16} tone="current" />
                 </button>

@@ -159,8 +159,8 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   };
 
   return (
-    <div className="bg-[#000000]/96 backdrop-blur-2xl border-t border-white/[0.08] px-2.5 sm:px-4 py-1.5">
-      <div className="flex items-center justify-between gap-1.5 min-w-0">
+    <div className="rtv-player-control-dock bg-black border-t border-white/[0.1] px-3 sm:px-5 py-2">
+      <div className="flex items-center justify-between gap-2 min-w-0 flex-wrap">
         {/* Left: Compact single-pill Signal/Server Dropdown Selector */}
         <div className="flex items-center min-w-0 flex-1">
           {!videoState.isLive && (videoState.tracks || []).length > 0 ? (
@@ -208,7 +208,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
         </div>
 
         {/* Right: Single-line Compact Action Group — [HDR+] [Resumir 10m] [Sala] [···] [Ajustes] */}
-        <div className="flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
+        <div className="rtv-player-dock-actions flex items-center justify-end gap-1 sm:gap-2 max-w-full flex-wrap">
           <ImageEnhancerQuickControl
             lang={lang}
             category={enhancerCategory}
@@ -224,7 +224,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                 ca: 'Crear resum de 10 min per parts i desar a Drive',
                 en: 'Create 10-min recap by parts & save to Drive',
               })}
-              className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#A78BFA]/45 text-[11px] sm:text-xs font-bold text-[#E9D5FF] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="min-h-11 px-3 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#A78BFA]/45 text-[11px] sm:text-xs font-bold text-[#E9D5FF] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               <Clapperboard className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
               <span className="hidden min-[420px]:inline">
@@ -242,7 +242,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               }}
               aria-pressed={floatingChatOpen}
               aria-label={`Sala (${Math.max(1, participantCount)})`}
-              className={`relative h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
+              className={`relative min-h-11 px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
                 floatingChatOpen
                   ? 'bg-[#9146FF] text-white border-[#A78BFA]/60 shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
                   : 'bg-[#0D0D12] hover:bg-[#14141C] text-zinc-100 border-white/[0.1]'
@@ -267,7 +267,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               aria-expanded={moreOpen}
               aria-haspopup="menu"
               aria-label={pickLang(lang, { es: 'Más acciones', ca: 'Més accions', en: 'More actions' })}
-              className={`h-9 sm:h-10 min-w-[38px] px-2.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-11 min-w-11 px-2.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                 moreOpen || isCastingToTv || batterySaverTvMode
                   ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-white'
                   : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.1] text-zinc-200'
@@ -504,7 +504,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               onOpenProMenu();
             }}
             aria-label={pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
-            className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.1] text-[11px] sm:text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+            className="min-h-11 px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.1] text-[11px] sm:text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
           >
             <RiffanSlidersIcon size={14} tone="current" />
             <span className="hidden min-[380px]:inline">
