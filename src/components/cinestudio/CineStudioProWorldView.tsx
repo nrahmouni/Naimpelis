@@ -791,11 +791,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const activePartCard = viralPartCards[activePartTab] || viralPartCards[0] || null;
 
   return (
-    <div className="rtv-creator max-w-7xl mx-auto space-y-5 pb-12 font-sans">
+    <div className="rtv-creator max-w-[1600px] mx-auto space-y-7 pb-12 font-sans">
       <audio ref={audioRef} className="hidden" />
 
       {/* COMPACT MOBILE-FIRST HEADER + 3-STEP WORKFLOW TABS */}
-      <header className="rtv-creator-header rounded-3xl bg-[#101014] border border-white/[0.08] p-4 sm:p-6 space-y-5">
+      <header className="rtv-creator-header rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 flex items-center justify-center shrink-0">
@@ -835,6 +835,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   type="button"
                   onClick={() => void deleteProject(activeProject.id)}
                   title="Eliminar este lote"
+                  aria-label="Eliminar este lote"
                   className="min-h-[44px] min-w-[44px] rounded-xl bg-[#07080D] hover:bg-rose-500/20 border border-white/[0.08] text-zinc-400 hover:text-rose-300 flex items-center justify-center cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -845,13 +846,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </div>
 
         {/* 3 SIMPLE MOBILE-FIRST STEPS (48px Touch Targets) */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#07080D] border border-white/[0.07]">
+        <div className="rtv-creator-steps grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#07080D] border border-white/[0.07]">
           <button
             type="button"
             onClick={() => {
               triggerHaptic('light');
               setMobileStep('create');
             }}
+            aria-pressed={mobileStep === 'create'}
             className={`min-h-[46px] px-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               mobileStep === 'create'
                 ? 'bg-rose-600 text-white shadow'
@@ -869,6 +871,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               triggerHaptic('light');
               setMobileStep('parts');
             }}
+            aria-pressed={mobileStep === 'parts'}
             className={`min-h-[46px] px-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap ${
               mobileStep === 'parts'
                 ? 'bg-rose-600 text-white shadow'
@@ -888,6 +891,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               triggerHaptic('light');
               setMobileStep('edit');
             }}
+            aria-pressed={mobileStep === 'edit'}
             className={`min-h-[46px] px-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap ${
               mobileStep === 'edit'
                 ? 'bg-rose-600 text-white shadow'
@@ -1071,9 +1075,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               {activeProject.progressPct}%
             </span>
           </div>
-          <div className="w-full h-3 rounded-full bg-white/[0.07] overflow-hidden">
+          <div role="progressbar" aria-label="Progreso del análisis" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, activeProject.progressPct))} className="w-full h-3 rounded-full bg-white/[0.07] overflow-hidden">
             <div
-              style={{ width: `${Math.max(10, activeProject.progressPct)}%` }}
+              style={{ width: `${Math.max(0, Math.min(100, activeProject.progressPct))}%` }}
               className="h-full bg-gradient-to-r from-rose-500 via-[#9146FF] to-[#38BDF8] transition-all duration-300"
             />
           </div>
