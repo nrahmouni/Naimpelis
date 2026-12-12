@@ -513,22 +513,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       const rawEstSec = Math.round(
         partScenes.reduce((acc, s) => acc + computeEffectiveSceneDuration(s, activeProject), 0)
       );
-      // Enforce display & target minimum of 54s+ (~1 min)
-      const estSec = Math.max(54, rawEstSec);
-      const renderedPart = activeProject.outputs.parts.find((rp) => rp.partIndex === p);
+      // Display the actual planned duration, never pad the estimate to a marketing target.
+      const estSec = Math.max(0, rawEstSec);
+      const renderedPart = hasUnrenderedChanges || activeProject.status !== 'completed' ? undefined : activeProject.outputs.parts.find((rp) => rp.partIndex === p);
       const copyItem = activeProject.outputs.partSocialCopy?.find((pc) => pc.partIndex === p);
       const hasNext = p + 1 < totalParts;
       const baseHook =
         renderedPart?.tiktokHook ||
         copyItem?.tiktokHook ||
-        (hasNext
+        (activeProject.editorialEvidence ? `${activeProject.title} · Parte ${p+1}/${totalParts}` : hasNext
           ? `Nadie esperaba lo que pasa en "${activeProject.title}" 😱 (PARTE ${p + 1}/${totalParts}) · Sigue para la Parte ${p + 2}`
           : `El desenlace de "${activeProject.title}" que dejó a todos en shock 🔥 (PARTE FINAL ${p + 1}/${totalParts})`);
       const baseCaption =
         renderedPart?.tiktokCaption ||
         copyItem?.tiktokCaption ||
         `${activeProject.title} — Parte ${p + 1} de ${totalParts}. ${
-          hasNext ? `La Parte ${p + 2} ya está en el perfil.` : '¿Qué película resumimos ahora?'
+          activeProject.editorialEvidence ? '' : hasNext ? `La Parte ${p + 2} ya está en el perfil.` : '¿Qué película resumimos ahora?'
         }`;
       const mysteryCaption =
         copyItem?.mysteryCaption ||
@@ -546,7 +546,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           '#fyp',
           '#parati',
         ];
-      const finalHashtags = activeProject.globalGeoHashtagsMode
+      const finalHashtags = !activeProject.editorialEvidence && activeProject.globalGeoHashtagsMode
         ? Array.from(
             new Set([
               ...baseHashtags.filter(
@@ -579,7 +579,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       });
     }
     return cards;
-  }, [activeProject]);
+  }, [activeProject, hasUnrenderedChanges]);
 
   const handleCopyPartViralText = async (
     partKey: string,
@@ -680,6 +680,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   // 3) On Desktop: downloads the MP4 + offers 1-tap TikTok Studio Web Upload launcher.
   const handleShareDirectToTikTok = async (card: (typeof viralPartCards)[number]) => {
     if (!activeProject) return;
+    if (!card.renderedPart || hasUnrenderedChanges || activeProject.status !== 'completed') { notify('Exporta y revisa el MP4 actualizado antes de compartir.'); return; }
     const pKey = `part-${card.partNumber}`;
     const fullText = `${card.hook}\n\n${card.caption}\n\n${card.hashtags.join(' ')}`;
 
@@ -687,15 +688,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       await navigator.clipboard.writeText(fullText);
     } catch {
       // ignore clipboard permissions if blocked
-    }
-
-    if (!card.renderedPart) {
-      triggerHaptic('medium');
-      notify(
-        `Texto copiado. Renderizando las ${activeProject.partCount} Partes MP4 ahora para poder enviarlas a TikTok...`
-      );
-      void startRender();
-      return;
     }
 
     setSharingPartKey(pKey);
@@ -721,7 +713,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           title: card.hook,
           text: fullText,
         });
-        notify(`¡Vídeo enviado a TikTok! El texto y hashtags ya están copiados para pegar.`);
+        notify('Archivo compartido mediante el menú del dispositivo. Comprueba el destino y confirma la publicación en la app elegida.');
         return;
       }
 
@@ -1254,7 +1246,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   Vista previa 9:16 · {activeProject.title}
                 </span>
                 <span className="font-mono text-xs text-emerald-300 tabular-nums shrink-0">
-                  {activePartCard ? `~${formatSecClock(activePartCard.estimatedSec)} min` : ''}
+                  {activePartCard ? `${activePartCard.renderedPart ? '' : '~'}${formatSecClock(activePartCard.renderedPart?.durationSec ?? activePartCard.estimatedSec)}` : ''}
                 </span>
               </div>
 
@@ -1280,7 +1272,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
 
             {/* 9:16 Phone Preview Frame */}
-            <div className="p-2.5 rounded-xl bg-[#05060A] flex items-center justify-center">
+            <div className="rtv-creator-monitor p-3 sm:p-5 rounded-2xl bg-[#05060A] flex items-center justify-center">
               {monitorMode === 'clip_preview' && selectedScene ? (
                 <div className="relative rounded-xl overflow-hidden bg-black aspect-[9/16] h-[360px] sm:h-[390px]">
                   <video
@@ -1303,7 +1295,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <div className="absolute inset-0 bg-black/65 flex flex-col items-center justify-center gap-2 px-4 text-center pointer-events-none">
                       <Loader2 className="w-6 h-6 animate-spin text-rose-400" />
                       <span className="text-xs font-semibold text-white">
-                        Generando muestra de vídeo + audio intercalado...
+                        Preparando la muestra de vídeo y audio…
                       </span>
                     </div>
                   )}
@@ -1421,10 +1413,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <button
                 type="button"
                 onClick={handleOpenClipPreview}
+                disabled={!selectedScene || clipPreviewLoading}
                 className="min-h-[44px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Probar Toma + Audio</span>
+                <span>Reproducir toma real</span>
               </button>
 
               <button
@@ -1451,7 +1444,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
                 <div className="w-full h-3 rounded-full bg-white/[0.08] overflow-hidden">
                   <div
-                    style={{ width: `${Math.max(6, activeProject.progressPct)}%` }}
+                    style={{ width: `${Math.min(100, Math.max(0, activeProject.progressPct))}%` }}
                     className="h-full bg-gradient-to-r from-rose-500 via-[#9146FF] to-[#38BDF8] transition-all duration-300"
                   />
                 </div>
@@ -1475,8 +1468,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 )}
                 <button
                   type="button"
+                  disabled={!activeProject.scenes.length}
                   onClick={() => void startRender()}
-                  className={`w-full min-h-[52px] px-4 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-colors ${
+                  className={`w-full min-h-[52px] px-4 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                     hasUnrenderedChanges && activeProject.status === 'completed'
                       ? 'bg-amber-600 hover:bg-amber-500'
                       : 'bg-rose-600 hover:bg-rose-500'
@@ -1501,14 +1495,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display font-bold text-base text-white">
-                    Tus {activeProject.partCount} Partes de TikTok (~1 Minuto por Parte)
+                    {activeProject.partCount} partes · Proyecto vertical
                   </h3>
                   <p className="text-xs text-zinc-400">
-                    Pulsa "Compartir en TikTok" en tu móvil: copia el texto viral automáticamente y abre la app de TikTok con el vídeo listo.
+                    Revisa las tomas, exporta los archivos MP4 y comprueba el vídeo final. Después podrás compartirlo desde el menú del dispositivo o descargarlo.
                   </p>
                 </div>
 
-                {activeProject.outputs.zipUrl && activeProject.status === 'completed' && (
+                {activeProject.outputs.zipUrl && activeProject.status === 'completed' && !hasUnrenderedChanges && (
                   <button
                     type="button"
                     disabled={downloadingKey === 'zip'}
@@ -1557,7 +1551,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           </span>
                           <span className="text-zinc-600">·</span>
                           <span className="font-mono text-xs text-emerald-300 font-semibold tabular-nums">
-                            {formatSecClock(durationSec)} min
+                            {card.renderedPart ? '' : '~'}{formatSecClock(durationSec)}
                           </span>
                           {card.renderedPart && (
                             <>
@@ -1604,7 +1598,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                         <button
                           type="button"
-                          disabled={isSharing || isRendering}
+                          disabled={isSharing || isRendering || !isReadyMp4}
                           onClick={() => void handleShareDirectToTikTok(card)}
                           className="sm:col-span-6 min-h-[48px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow transition-colors"
                         >
@@ -1615,8 +1609,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           )}
                           <span>
                             {isReadyMp4
-                              ? `Compartir Parte ${card.partNumber} en TikTok`
-                              : `Renderizar y Compartir en TikTok`}
+                              ? `Compartir parte ${card.partNumber}`
+                              : `Exportación pendiente`}
                           </span>
                         </button>
 

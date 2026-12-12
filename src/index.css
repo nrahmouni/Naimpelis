@@ -935,3 +935,8 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .game-touch-surface canvas, .game-touch-btn { touch-action: none; }
 .game-touch-surface input, .game-touch-surface textarea { -webkit-user-select: text; user-select: text; }
 .game-touch-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* Studio monitor: stable portrait canvas with device-aware height. */
+.rtv-creator-monitor { background:radial-gradient(ellipse at 50% 20%,#20172d,#08080c 68%); border:1px solid rgba(255,255,255,.07); }
+.rtv-creator-monitor video { max-height:min(65vh,560px); }
+.rtv-creator button:disabled { opacity:.5; cursor:not-allowed; }
