@@ -208,7 +208,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       onTouchStart={() => prewarmStreamHead(primaryCh?.sourceUrl)}
       className={`rtv-match-card cv-row-auto relative rounded-2xl p-4 sm:px-5 sm:py-4 border transition-colors ${
         isPlayingThisMatch
-          ? 'bg-white/[0.08] border-white/50 shadow-[0_8px_28px_rgba(255,255,255,0.1)]'
+          ? 'bg-[var(--bg-elevated)] border-[var(--brand-glow)]'
           : isFeaturedClub
           ? 'bg-[var(--bg-surface)] border-white/20 hover:border-white/40'
           : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-white/20'
@@ -224,10 +224,10 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       {/* Responsive Broadcast Band: vertical on mobile, balanced horizontal on md+ */}
       <div className="relative z-[1] flex flex-col lg:flex-row lg:items-center gap-3.5 lg:gap-5">
         {/* LEFT + CENTER ZONE: Match metadata + Teams/Scoreboard */}
-        <div className="flex-1 min-w-0 space-y-3">
+        <div className="flex-1 min-w-0 space-y-4">
           {/* Header Row: Time/Live + League + Matchday + Mobile Favorite */}
           <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="pointer-events-none flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 text-xs leading-snug">
+            <div className="pointer-events-none flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 text-sm leading-snug">
               {item.statusState === 'live' ? (
                 <span className="inline-flex items-center gap-1.5 text-[var(--semantic-live)] font-bold tracking-wide">
                   <span
