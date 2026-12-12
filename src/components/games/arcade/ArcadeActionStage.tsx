@@ -1096,7 +1096,7 @@ export const ArcadeActionStage: React.FC<ArcadeActionStageProps> = ({
           </button>
           <button
             type="button"
-            aria-pressed={crtEnabled} aria-label="CRT effect"
+            aria-pressed={crtEnabled}
             onClick={() => setCrtEnabled((v) => !v)}
             aria-label="CRT"
             title="Filtro CRT retro"
@@ -1111,7 +1111,7 @@ export const ArcadeActionStage: React.FC<ArcadeActionStageProps> = ({
           </button>
           <button
             type="button"
-            aria-pressed={localMuted} aria-label="Mute"
+            aria-pressed={localMuted}
             onClick={() => setLocalMuted((m) => !m)}
             aria-label={pickLang(lang, { es: 'Silenciar', ca: 'Silenciar', en: 'Mute' })}
             className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
@@ -1120,7 +1120,6 @@ export const ArcadeActionStage: React.FC<ArcadeActionStageProps> = ({
           </button>
           <button
             type="button"
-            aria-label="Restart game"
             onClick={() => { triggerHaptic('light'); actionsRef.current.reset(); }}
             aria-label={pickLang(lang, { es: 'Reiniciar', ca: 'Reiniciar', en: 'Restart' })}
             className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
