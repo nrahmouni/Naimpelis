@@ -661,7 +661,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     key={`home-mov-${mov.id}`}
                     item={mov}
                     forcedKind="movie"
-                    priority={idx < 7}
+                    priority={idx === 0}
                     onSelect={onOpenMovieDetails}
                     className="rtv-home-poster-card scroll-snap-item shrink-0"
                   />
@@ -674,7 +674,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     key={`home-ser-${ser.id}`}
                     item={ser}
                     forcedKind="tv"
-                    priority={idx < 7}
+                    priority={idx === 0}
                     onSelect={onOpenSeriesPage}
                     className="rtv-home-poster-card scroll-snap-item shrink-0"
                   />
