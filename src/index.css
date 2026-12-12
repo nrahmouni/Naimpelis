@@ -1156,3 +1156,8 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 @media(min-width:640px) { .rtv-settings-layout { flex-direction:row; align-items:flex-start; } .rtv-settings-nav { flex:0 0 150px; flex-direction:column; } .rtv-settings-nav button[aria-pressed="true"] { box-shadow:inset 3px 0 var(--brand-glow); } }
 .rtv-party-workspace { min-height:0; }
 .rtv-settings-sheet { scrollbar-color:var(--border-strong) transparent; }
+
+/* Chat unread navigation stays above the composer without covering message history. */
+.rtv-chat-unread { display:flex; justify-content:center; flex-shrink:0; padding:6px 12px; background:var(--bg-surface); border-top:1px solid var(--border-subtle); }
+.rtv-party-workspace [role="log"] { overscroll-behavior:contain; min-height:0; }
+.rtv-party-workspace [role="log"] p { overflow-wrap:anywhere; }
