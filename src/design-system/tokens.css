@@ -9,35 +9,15 @@
 
 @theme {
   /* Backgrounds — Pure OLED #000000 default */
-  --color-bg-obsidian: #000000;
-  --color-bg-oled: #000000;
-  --color-bg-surface: #09090b;
-  --color-bg-elevated: #111114;
-  --color-bg-canvas: #000000;
-  --color-bg-subtle: #18181b;
 
   /* Brand & Accents */
-  --color-brand-primary: #9146ff;
-  --color-brand-glow: #a78bfa;
-  --color-accent-cyan: #38bdf8;
-  --color-accent: #9146ff;
   --color-accent-hover: #7c3aed;
 
   /* Text */
-  --color-text-primary: #f4f5f8;
-  --color-text-secondary: #a1a6b8;
-  --color-text-muted: #71768a;
 
   /* Borders */
-  --color-border-subtle: rgba(255, 255, 255, 0.08);
-  --color-border-strong: rgba(255, 255, 255, 0.16);
 
   /* Semantic */
-  --color-semantic-live: #ef4444;
-  --color-semantic-win: #10b981;
-  --color-semantic-warn: #f59e0b;
-  --color-live: #ef4444;
-  --color-connected: #10b981;
 
   /* World Accents */
   --color-world-cine: #9146ff;
@@ -87,6 +67,29 @@
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@theme inline {
+  --color-bg-obsidian: var(--bg-obsidian);
+  --color-bg-oled: var(--bg-oled);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-canvas: var(--bg-obsidian);
+  --color-bg-subtle: var(--nc-bg-subtle);
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-glow: var(--brand-glow);
+  --color-accent-cyan: var(--accent-cyan);
+  --color-accent: var(--brand-primary);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-semantic-live: var(--semantic-live);
+  --color-semantic-win: var(--semantic-win);
+  --color-semantic-warn: var(--semantic-warn);
+  --color-live: var(--semantic-live);
+  --color-connected: var(--semantic-win);
+}
+
 :root {
   --bg-obsidian: #000000;
   --bg-oled: #000000;
@@ -99,7 +102,7 @@
 
   --text-primary: #f4f5f8;
   --text-secondary: #a1a6b8;
-  --text-muted: #71768a;
+  --text-muted: #9298ab;
 
   --semantic-live: #ef4444;
   --semantic-win: #10b981;
@@ -113,7 +116,7 @@
   --world-kids: #f59e0b;
 
   --glass-bg: rgba(8, 8, 12, 0.78);
-  --glass-blur: blur(20px) saturate(160%);
+  --glass-blur: blur(12px) saturate(125%);
   --glass-border: 1px solid rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
