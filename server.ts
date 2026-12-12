@@ -38,6 +38,7 @@ import {
   registerIptvAndTdtRoutes,
   getLiveVoiceChannels,
 } from './server/routes/iptv.ts';
+import { registerOttPlaybackRoutes } from './server/routes/ottPlaybackRoutes.ts';
 import { registerWorldTvRoutes } from './server/routes/worldTvRoutes.ts';
 import { registerEpgRoutes } from './server/services/epgService.ts';
 import { registerCastellanoCatalogRoutes } from './server/routes/castellanoCatalog.ts';
@@ -189,6 +190,7 @@ app.use(
         p.startsWith('/api/iptv/') ||
         p.startsWith('/api/ts-proxy') ||
         p.startsWith('/api/hls-proxy') ||
+        p.startsWith('/api/live-replay') ||
         p.startsWith('/api/dvb-live/') ||
         p.startsWith('/api/belix/stream') ||
         p.startsWith('/api/belix/sub') ||
@@ -418,6 +420,7 @@ registerProxyRoutes(app, { getPublicOrigin });
 registerSportsRoutes(app);
 registerDeepLinkRoutes(app, { getPublicOrigin });
 registerIptvAndTdtRoutes(app, { getPublicOrigin });
+registerOttPlaybackRoutes(app, { getPublicOrigin });
 registerWorldTvRoutes(app);
 registerEpgRoutes(app);
 registerCastellanoCatalogRoutes(app);

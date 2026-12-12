@@ -1,5 +1,5 @@
 import React from 'react';
-import { Loader2, SlidersHorizontal, Star } from 'lucide-react';
+import { Loader2, Play, SlidersHorizontal, Star, Tv } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
@@ -10,6 +10,12 @@ import type {
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
+import {
+  PRIORITY_ONE_CHANNEL_ID,
+  PRIORITY_ONE_TRACK_URL,
+  prewarmZappingNeighbors,
+} from '../../utils/streamPrewarm';
+import { recordRecentChannelSync } from '../../utils/recentChannelsClient';
 import { useAppStore } from '../../store/useAppStore';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
@@ -88,11 +94,51 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
 }) => {
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
-  const futbolStatusTab = useAppStore((s) => s.futbolStatusTab);
-  const setFutbolStatusTab = useAppStore((s) => s.setFutbolStatusTab);
+
+  const laLigaDial54Channel = React.useMemo<SpanishTdtChannel>(() => {
+    const match = footballSectionLiveChannels.find(
+      (ch) => ch.id === PRIORITY_ONE_CHANNEL_ID || ch.dial === 54
+    );
+    if (match) return match;
+    return {
+      id: PRIORITY_ONE_CHANNEL_ID,
+      dial: 54,
+      name: 'Movistar LaLiga TV',
+      shortMark: 'MLIGA',
+      brandTone: '#00a8e8',
+      network: 'Movistar Plus+',
+      category: 'movistar',
+      quality: '1080p FHD',
+      description: 'Señal 2 M+ LaLiga FHD · VOD 4K',
+      channels: [
+        {
+          id: 'mlaliga-vod4k',
+          name: 'Señal 2 M+ LaLiga FHD · VOD 4K',
+          sourceUrl: PRIORITY_ONE_TRACK_URL,
+          quality: '1080p FHD',
+          language: 'ES',
+        },
+      ],
+    };
+  }, [footballSectionLiveChannels]);
+
+  const handleLaunchChannel = React.useCallback(
+    (ch: SpanishTdtChannel) => {
+      triggerHaptic('success');
+      recordRecentChannelSync({
+        channelId: ch.id,
+        channelName: ch.name,
+        sourceUrl: ch.channels[0]?.sourceUrl || '',
+        dial: ch.dial ?? null,
+        logoUrl: ch.logoUrl ?? null,
+      });
+      prewarmZappingNeighbors(footballSectionLiveChannels, ch.id);
+      onPlayTdtChannel(ch, 0);
+    },
+    [footballSectionLiveChannels, onPlayTdtChannel]
+  );
 
   const activeFilterCount =
-    (futbolLeagueFilter ? 1 : 0) +
     (footballLiveBrand !== 'all' ? 1 : 0) +
     (futbolFavOnly ? 1 : 0);
 
@@ -153,10 +199,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
       >
         <button
           type="button"
-          onClick={() => {
-            triggerHaptic('success');
-            onPlayTdtChannel(ch, 0);
-          }}
+          onClick={() => handleLaunchChannel(ch)}
           aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
           className="absolute inset-0 z-0 rounded-2xl cursor-pointer"
         />
@@ -241,59 +284,68 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           }}
           options={[
             { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
-            { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+            { id: 'channels', label: pickLang(lang, { es: 'Canales TV', ca: 'Canals TV', en: 'TV Channels' }) },
           ]}
         />
 
-        <div className="flex items-center gap-2 shrink-0">
-          {effectiveFutbolTab === 'matches' && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setFutbolStatusTab(futbolStatusTab === 'live' ? 'all' : 'live');
-              }}
-              aria-pressed={futbolStatusTab === 'live'}
-              className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
-                futbolStatusTab === 'live'
-                  ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 font-bold shadow-sm'
-                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
-              }`}
-            >
-              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                {futbolStatusTab === 'live' && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                )}
-                <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${
-                    futbolStatusTab === 'live' ? 'bg-rose-500' : 'bg-zinc-500'
-                  }`}
-                />
-              </span>
-              <span>{pickLang(lang, { es: 'En juego', ca: 'En joc', en: 'Live' })}</span>
-            </button>
-          )}
-
+        {effectiveFutbolTab === 'channels' && (
           <button
             type="button"
             onClick={() => {
               triggerHaptic('light');
               setFutbolFiltersOpen(true);
             }}
-            className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+            className={`min-h-11 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
               activeFilterCount > 0
                 ? 'bg-[#9146FF] border-[#9146FF] text-white'
-                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+                : 'bg-[#09090b] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
             }`}
           >
             <SlidersHorizontal
               className={`w-3.5 h-3.5 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
             />
-            <span>{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
+            <span>{pickLang(lang, { es: 'Redes', ca: 'Xarxes', en: 'Networks' })}</span>
             {activeFilterCount > 0 && <span className="opacity-90">· {activeFilterCount}</span>}
           </button>
-        </div>
+        )}
       </div>
+
+      {/* Priority #1 Direct Launch: Movistar LaLiga TV · DIAL 54 */}
+      <button
+        type="button"
+        onClick={() => handleLaunchChannel(laLigaDial54Channel)}
+        className="w-full min-h-[64px] px-4 py-3 rounded-2xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.12] hover:border-[#38BDF8]/60 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer active:scale-[0.99]"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-11 h-11 rounded-xl bg-[#00a8e8]/15 border border-[#00a8e8]/40 text-[#38BDF8] font-mono font-bold text-sm flex items-center justify-center shrink-0">
+            54
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <p className="font-display font-bold text-sm sm:text-[15px] text-white truncate">
+                Movistar LaLiga TV
+              </p>
+              <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[10px] font-mono font-semibold text-[#38BDF8] shrink-0">
+                DIAL 54 · FHD
+              </span>
+            </div>
+            <p className="text-xs text-zinc-400 truncate mt-0.5">
+              {pickLang(lang, {
+                es: 'Señal Principal · Acceso instantáneo 1 toque',
+                ca: 'Senyal Principal · Accés instantani 1 toc',
+                en: 'Primary Feed · Instant 1-tap launch',
+              })}
+            </p>
+          </div>
+        </div>
+        <span className="min-h-11 px-3.5 rounded-xl bg-white text-black font-semibold text-xs inline-flex items-center gap-1.5 shrink-0">
+          <Play className="w-3.5 h-3.5 fill-current" />
+          <span className="hidden sm:inline">
+            {pickLang(lang, { es: 'Ver ahora', ca: 'Veure ara', en: 'Watch now' })}
+          </span>
+          <Tv className="w-3.5 h-3.5 sm:hidden" />
+        </span>
+      </button>
 
       {effectiveFutbolTab === 'matches' ? (
         <FootballMatchboard

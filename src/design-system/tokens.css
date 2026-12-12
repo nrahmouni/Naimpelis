@@ -8,13 +8,13 @@
    ========================================================================== */
 
 @theme {
-  /* Backgrounds */
-  --color-bg-obsidian: #08080c;
+  /* Backgrounds — Pure OLED #000000 default */
+  --color-bg-obsidian: #000000;
   --color-bg-oled: #000000;
-  --color-bg-surface: #111118;
-  --color-bg-elevated: #1a1a24;
-  --color-bg-canvas: #08080c;
-  --color-bg-subtle: #222230;
+  --color-bg-surface: #09090b;
+  --color-bg-elevated: #111114;
+  --color-bg-canvas: #000000;
+  --color-bg-subtle: #18181b;
 
   /* Brand & Accents */
   --color-brand-primary: #9146ff;

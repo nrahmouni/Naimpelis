@@ -22,6 +22,13 @@ import {
   getBarcaMadridHomeMatches,
   hasPendingBarcaMadridMatchToday,
 } from './home/barcaMadridHomeHelper';
+import {
+  fetchSyncedRecentChannels,
+  getLocalRecentChannels,
+  recordRecentChannelSync,
+  type RecentLiveChannel,
+} from '../utils/recentChannelsClient';
+import { prewarmZappingNeighbors } from '../utils/streamPrewarm';
 
 interface EntryHomeScreenProps {
   lang: AppLanguage;
@@ -127,6 +134,19 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 }) => {
   const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
   const [vodSectionTab, setVodSectionTab] = useState<'movies' | 'series'>('movies');
+  const [recentChannels, setRecentChannels] = useState<RecentLiveChannel[]>(() =>
+    getLocalRecentChannels()
+  );
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    void fetchSyncedRecentChannels(10, ctrl.signal).then((list) => {
+      if (!ctrl.signal.aborted && list.length > 0) {
+        setRecentChannels(list);
+      }
+    });
+    return () => ctrl.abort();
+  }, []);
 
   const recommendedTdtChannels = useMemo(() => {
     if (lang !== 'zh' || tdtChannels.length === 0) return tdtChannels;
@@ -137,6 +157,20 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       return rank(ra) - rank(rb);
     });
   }, [lang, tdtChannels]);
+
+  const handlePlayChannelWithSync = (ch: SpanishTdtChannel) => {
+    triggerHaptic('medium');
+    const updated = recordRecentChannelSync({
+      channelId: ch.id,
+      channelName: ch.name,
+      sourceUrl: ch.channels[0]?.sourceUrl || '',
+      dial: ch.dial ?? null,
+      logoUrl: ch.logoUrl ?? null,
+    });
+    setRecentChannels(updated);
+    prewarmZappingNeighbors(recommendedTdtChannels, ch.id);
+    onPlayChannel(ch);
+  };
 
   const featuredFootballMatches = useMemo(() => {
     const clean = liveMatches.filter(
@@ -306,6 +340,81 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
+        {/* 2B. CANALES RECIENTES (synced with PostgreSQL/Redis + localStorage) */}
+        {recentChannels.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+                {pickLang(lang, {
+                  es: 'Canales recientes',
+                  ca: 'Canals recents',
+                  en: 'Recent channels',
+                })}
+              </h2>
+              <button
+                type="button"
+                onClick={(e) => handleWorldNavigate('tv', e)}
+                className="min-h-11 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>{pickLang(lang, { es: 'Guía TV', ca: 'Guia TV', en: 'TV Guide' })}</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="scroll-snap-x flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+              {recentChannels.slice(0, 10).map((recent) => {
+                const matched = recommendedTdtChannels.find((c) => c.id === recent.channelId);
+                return (
+                  <button
+                    key={`recent-ch-${recent.channelId}`}
+                    type="button"
+                    onClick={() => {
+                      if (matched) {
+                        handlePlayChannelWithSync(matched);
+                        return;
+                      }
+                      onPlayChannel({
+                        id: recent.channelId,
+                        dial: recent.dial ?? 0,
+                        name: recent.channelName,
+                        shortMark: recent.channelName.slice(0, 5).toUpperCase(),
+                        brandTone: '#38bdf8',
+                        network: 'TV Directo',
+                        category: 'generalistas',
+                        quality: 'HD',
+                        description: recent.channelName,
+                        logoUrl: recent.logoUrl ?? undefined,
+                        channels: [
+                          {
+                            id: `${recent.channelId}-recent`,
+                            name: recent.channelName,
+                            sourceUrl: recent.sourceUrl,
+                            quality: 'HD',
+                          },
+                        ],
+                      });
+                    }}
+                    className="scroll-snap-item min-h-[60px] min-w-[180px] sm:min-w-[205px] px-3 py-2.5 rounded-xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0"
+                  >
+                    {matched ? (
+                      <ChannelLogoBadge channel={matched} size="sm" />
+                    ) : (
+                      <span className="w-9 h-9 rounded-lg bg-white/[0.06] border border-white/[0.1] text-xs font-mono font-bold text-zinc-200 flex items-center justify-center shrink-0">
+                        {recent.dial ? String(recent.dial) : 'TV'}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-white truncate">{recent.channelName}</p>
+                      <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                        {recent.dial ? `DIAL ${recent.dial}` : 'Directo'}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* 3. EN DIRECTO: TV & FÚTBOL */}
         {(recommendedTdtChannels.length > 0 || featuredFootballMatches.length > 0) && (
           <section className="space-y-3">
@@ -378,11 +487,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   <button
                     key={`home-ch-${ch.id}`}
                     type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onPlayChannel(ch);
-                    }}
-                    className="min-h-[68px] p-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#9146FF]/65 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
+                    onClick={() => handlePlayChannelWithSync(ch)}
+                    className="min-h-[68px] p-3 rounded-xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
                   >
                     <ChannelLogoBadge channel={ch} size="md" />
                     <div className="min-w-0 flex-1">

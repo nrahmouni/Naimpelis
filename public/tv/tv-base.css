@@ -1,10 +1,10 @@
 :root {
   --tv-bg-oled: #000000;
-  --tv-bg-surface: #08080C;
-  --tv-bg-elevated: #14141d;
+  --tv-bg-surface: #09090b;
+  --tv-bg-elevated: #111114;
   --tv-brand-primary: #9146ff;
   --tv-brand-glow: #a78bfa;
-  --tv-text-primary: #fafafa;
+  --tv-text-primary: #ffffff;
   --tv-text-secondary: #d4d4dc;
   --tv-border-subtle: rgba(255, 255, 255, 0.12);
 }
@@ -19,7 +19,7 @@ body {
   width: 100%;
   height: 100%;
   background-color: var(--tv-bg-oled, #000000);
-  color: var(--tv-text-primary, #FAFAFA);
+  color: var(--tv-text-primary, #FFFFFF);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   overflow: hidden;
   -webkit-user-select: none;
@@ -40,9 +40,9 @@ input:focus,
 .ep-tile-btn:focus,
 .mg-ch-row:focus,
 .tv-game-card:focus {
-  outline: 2.5px solid #FFFFFF !important;
+  outline: 3px solid #FFFFFF !important;
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px rgba(145, 70, 255, 0.52) !important;
+  box-shadow: 0 0 0 6px rgba(145, 70, 255, 0.56) !important;
 }
 
 /* Subtle Clipbox OLED Top Stage Wash (zero blur filter) */

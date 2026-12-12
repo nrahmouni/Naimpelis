@@ -676,6 +676,62 @@
     }
   }
 
+  function handleSecondScreenCommand(payload) {
+    if (!payload || !payload.command) return;
+    var cmd = String(payload.command);
+    var vid = document.getElementById('video-el') || (typeof videoEl !== 'undefined' ? videoEl : null);
+    if (cmd === 'play_pause' && vid) {
+      if (vid.paused) {
+        var playPromise = vid.play();
+        if (playPromise && playPromise.catch) playPromise.catch(function () {});
+      } else {
+        vid.pause();
+      }
+      if (typeof showToast === 'function') showToast(vid.paused ? 'Pausado desde móvil' : 'Reproduciendo');
+      return;
+    }
+    if (cmd === 'replay_25s') {
+      if (typeof window.triggerTvInstantReplay25s === 'function') {
+        window.triggerTvInstantReplay25s();
+      } else if (vid && isFinite(vid.currentTime)) {
+        vid.currentTime = Math.max(0, vid.currentTime - 25);
+      }
+      return;
+    }
+    if (cmd === 'seek' && vid && typeof payload.seekSec === 'number' && isFinite(payload.seekSec)) {
+      vid.currentTime = Math.max(0, payload.seekSec);
+      return;
+    }
+    if (cmd === 'volume' && vid && typeof payload.volume === 'number' && isFinite(payload.volume)) {
+      vid.muted = false;
+      vid.volume = Math.max(0, Math.min(1, payload.volume));
+      return;
+    }
+    if (cmd === 'channel_switch') {
+      if (payload.channelId && typeof window.triggerTvStreamWarmup === 'function') {
+        window.triggerTvStreamWarmup('second_screen_switch', payload.channelId, []);
+      }
+      if (payload.sourceUrl && typeof loadVideoStream === 'function') {
+        loadVideoStream(payload.sourceUrl, { title: payload.channelName || payload.channelId || 'Directo' });
+      }
+      if (typeof showToast === 'function') {
+        showToast('Canal: ' + String(payload.channelName || payload.channelId || 'Directo'));
+      }
+      return;
+    }
+    if (cmd === 'subtitle_toggle' && vid && vid.textTracks && vid.textTracks.length > 0) {
+      var enableSub = payload.subtitleEnabled !== false;
+      for (var ti = 0; ti < vid.textTracks.length; ti++) {
+        vid.textTracks[ti].mode = enableSub && ti === 0 ? 'showing' : 'disabled';
+      }
+      if (typeof showToast === 'function') showToast(enableSub ? 'Subtítulos activados' : 'Subtítulos desactivados');
+      return;
+    }
+    if (cmd === 'audio_preset' && payload.audioPreset && typeof showToast === 'function') {
+      showToast('Audio: ' + String(payload.audioPreset));
+    }
+  }
+
   function registerReceiverNow(codeOverride) {
     var code = String(codeOverride || (typeof pairingCode === 'string' ? pairingCode : '')).replace(/\D/g, '').slice(0, 4);
     if (code.length !== 4) return;
@@ -736,6 +792,8 @@
             handleIncomingSignal(p);
           } else if (msg.type === 'CAST_MEDIA_EVENT') {
             handleMediaEvent(p);
+          } else if (msg.type === 'SECOND_SCREEN_COMMAND') {
+            handleSecondScreenCommand(p);
           } else if (msg.type === 'CAST_FRAME_CHUNK') {
             handleIncomingFrameChunk(p);
           }

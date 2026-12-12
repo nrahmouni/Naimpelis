@@ -8,6 +8,7 @@ import {
   wsCastSenderLeaveSchema,
   wsCastSignalSchema,
   wsCastToggleSchema,
+  wsSecondScreenCommandSchema,
 } from '../wsSchemas.ts';
 import type { RoomHubContext, WsMessageHandler } from './types.ts';
 
@@ -419,6 +420,64 @@ export const handleCastMessage: WsMessageHandler = (
         payload: parsed.data,
       });
     }
+    return true;
+  }
+
+  if (type === 'SECOND_SCREEN_COMMAND') {
+    const parsed = wsSecondScreenCommandSchema.safeParse(payload);
+    if (!parsed.success) {
+      safeSend(ws, {
+        type: 'CAST_ERROR',
+        payload: { error: 'Comando Second-Screen inválido.' },
+      });
+      return true;
+    }
+    const data = parsed.data;
+    const session = receiversByCode.get(data.code);
+    if (!session || session.ws.readyState !== WebSocket.OPEN) {
+      safeSend(ws, {
+        type: 'CAST_ERROR',
+        payload: { code: data.code, error: 'El televisor no está conectado.' },
+      });
+      return true;
+    }
+    if (!session.enabled) {
+      safeSend(ws, {
+        type: 'CAST_ERROR',
+        payload: { code: data.code, error: 'El receptor está pausado en la TV.' },
+      });
+      return true;
+    }
+    const bound = senderBindingByWs.get(ws);
+    if (!bound || bound.code !== data.code) {
+      safeSend(ws, {
+        type: 'CAST_ERROR',
+        payload: { code: data.code, error: 'Empareja primero tu dispositivo con el código de 4 dígitos.' },
+      });
+      return true;
+    }
+
+    const senderPeer = session.senders.get(bound.senderId);
+    const enrichedPayload = {
+      ...data,
+      senderId: bound.senderId,
+      senderName: senderPeer?.senderName || 'Mando Móvil',
+      ts: Date.now(),
+    };
+
+    safeSend(session.ws, {
+      type: 'SECOND_SCREEN_COMMAND',
+      payload: enrichedPayload,
+    });
+    safeSend(ws, {
+      type: 'SECOND_SCREEN_ACK',
+      payload: {
+        ok: true,
+        code: data.code,
+        command: data.command,
+        ts: enrichedPayload.ts,
+      },
+    });
     return true;
   }
 

@@ -22587,6 +22587,119 @@ function setCachedLiveTsSegment(url, buf, contentType = "video/mp2t") {
   liveTsTotalBytes += bytes;
 }
 
+// server/services/liveReplayRingBuffer.ts
+var REPLAY_TARGET_WINDOW_SEC = 25;
+var MAX_SEGMENTS_PER_CHANNEL = 12;
+var MAX_ACTIVE_CHANNELS = 16;
+var MAX_SINGLE_SEGMENT_BYTES = 3 * 1024 * 1024;
+var MAX_GLOBAL_REPLAY_BYTES = 24 * 1024 * 1024;
+var STALE_CHANNEL_TTL_MS = 10 * 60 * 1e3;
+var channelRings = /* @__PURE__ */ new Map();
+var globalBufferedBytes = 0;
+function sanitizeReplayChannelId(rawId) {
+  return String(rawId || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 64);
+}
+function evictChannel(channelId) {
+  const existing = channelRings.get(channelId);
+  if (!existing) return;
+  globalBufferedBytes = Math.max(0, globalBufferedBytes - existing.totalBytes);
+  channelRings.delete(channelId);
+}
+function evictStaleAndEnforceGlobalCap(now, protectedChannelId) {
+  for (const [id, state2] of channelRings.entries()) {
+    if (now - state2.lastAccessedAt > STALE_CHANNEL_TTL_MS) {
+      evictChannel(id);
+    }
+  }
+  while (channelRings.size > MAX_ACTIVE_CHANNELS) {
+    let oldestId = null;
+    let oldestTs = Infinity;
+    for (const [id, state2] of channelRings.entries()) {
+      if (id === protectedChannelId) continue;
+      if (state2.lastAccessedAt < oldestTs) {
+        oldestTs = state2.lastAccessedAt;
+        oldestId = id;
+      }
+    }
+    if (!oldestId) break;
+    evictChannel(oldestId);
+  }
+  while (globalBufferedBytes > MAX_GLOBAL_REPLAY_BYTES) {
+    let victimId = null;
+    let oldestTs = Infinity;
+    for (const [id, state2] of channelRings.entries()) {
+      if (state2.segments.length === 0) continue;
+      if (id === protectedChannelId && channelRings.size > 1) continue;
+      if (state2.lastAccessedAt < oldestTs) {
+        oldestTs = state2.lastAccessedAt;
+        victimId = id;
+      }
+    }
+    if (!victimId) break;
+    const victim = channelRings.get(victimId);
+    if (!victim || victim.segments.length === 0) {
+      evictChannel(victimId);
+      continue;
+    }
+    const dropped = victim.segments.shift();
+    if (dropped) {
+      victim.totalBytes = Math.max(0, victim.totalBytes - dropped.buffer.length);
+      globalBufferedBytes = Math.max(0, globalBufferedBytes - dropped.buffer.length);
+    }
+    if (victim.segments.length === 0) {
+      channelRings.delete(victimId);
+    }
+  }
+}
+function ingestReplaySegment(rawChannelId, input) {
+  const channelId = sanitizeReplayChannelId(rawChannelId);
+  if (!channelId) return null;
+  if (!Buffer.isBuffer(input.buffer) || input.buffer.length === 0) return null;
+  if (input.buffer.length > MAX_SINGLE_SEGMENT_BYTES) return null;
+  const now = typeof input.ts === "number" && Number.isFinite(input.ts) ? input.ts : Date.now();
+  const durationSec = typeof input.durationSec === "number" && Number.isFinite(input.durationSec) && input.durationSec > 0.2 ? Math.min(12, Number(input.durationSec.toFixed(3))) : 4;
+  let state2 = channelRings.get(channelId);
+  if (!state2) {
+    state2 = {
+      channelId,
+      segments: [],
+      nextSeq: 1,
+      totalBytes: 0,
+      lastAccessedAt: now
+    };
+    channelRings.set(channelId, state2);
+  }
+  const seq = typeof input.seq === "number" && Number.isInteger(input.seq) && input.seq >= 0 ? input.seq : state2.nextSeq;
+  state2.nextSeq = Math.max(state2.nextSeq + 1, seq + 1);
+  state2.lastAccessedAt = now;
+  const dupIdx = state2.segments.findIndex((s) => s.seq === seq);
+  if (dupIdx !== -1) {
+    const prev = state2.segments[dupIdx];
+    state2.totalBytes = Math.max(0, state2.totalBytes - prev.buffer.length);
+    globalBufferedBytes = Math.max(0, globalBufferedBytes - prev.buffer.length);
+    state2.segments.splice(dupIdx, 1);
+  }
+  const entry = {
+    seq,
+    durationSec,
+    buffer: Buffer.from(input.buffer),
+    contentType: String(input.contentType || "video/mp2t"),
+    ts: now
+  };
+  state2.segments.push(entry);
+  state2.totalBytes += entry.buffer.length;
+  globalBufferedBytes += entry.buffer.length;
+  const calcDuration = (list) => list.reduce((sum, item) => sum + item.durationSec, 0);
+  while (state2.segments.length > MAX_SEGMENTS_PER_CHANNEL || state2.segments.length > 2 && calcDuration(state2.segments) - state2.segments[0].durationSec >= REPLAY_TARGET_WINDOW_SEC + 6) {
+    const removed = state2.segments.shift();
+    if (!removed) break;
+    state2.totalBytes = Math.max(0, state2.totalBytes - removed.buffer.length);
+    globalBufferedBytes = Math.max(0, globalBufferedBytes - removed.buffer.length);
+  }
+  evictStaleAndEnforceGlobalCap(now, channelId);
+  return entry;
+}
+
 // server/routes/proxies/tsProxyHandler.ts
 init_streamStabilityTracker();
 init_domainHeaderProfiles();
@@ -22598,6 +22711,7 @@ var tsUrlFailureCooldown = new LruTtlCache(400, 15e3);
 async function handleTsProxy(req, res) {
   const reqId = getOrCreateRequestId(req);
   const targetUrl = String(req.query.url || "");
+  const replayChannelId = String(req.query.channelId || "").trim();
   const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ""));
   const forceAac = req.query.aac === "1" || isDvbHeadendStream(targetUrl);
   if (!targetUrl) {
@@ -23080,6 +23194,9 @@ async function handleTsProxy(req, res) {
       const cleanBuf = offset > 0 ? fullBuf.subarray(offset) : fullBuf;
       if (cleanBuf.length > 0 && cleanBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
         setCachedLiveTsSegment(targetUrl, cleanBuf, "video/mp2t");
+        if (replayChannelId) {
+          ingestReplaySegment(replayChannelId, { buffer: cleanBuf, contentType: "video/mp2t" });
+        }
       }
     };
     let onDrainResume = null;

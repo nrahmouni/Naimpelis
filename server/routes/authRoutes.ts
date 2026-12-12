@@ -1,4 +1,5 @@
 import type { Express, NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
 import { ENV } from '../config/env.ts';
 import { asyncHandler, createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import {
@@ -24,6 +25,35 @@ import {
   type UserWatchHistoryRecord,
   type VerifiedLocalJwt,
 } from '../services/localAuthService.ts';
+import {
+  loadUserRecentChannels,
+  loadUserVodResume,
+  recordUserRecentChannel,
+  upsertUserVodResume,
+} from '../db/repositories.ts';
+import { triggerPostLoginWarmup } from '../services/streamWarmupService.ts';
+
+const RecentChannelBodySchema = z.object({
+  channelId: z.string().trim().min(1).max(160),
+  channelName: z.string().trim().min(1).max(200),
+  sourceUrl: z.string().trim().min(1).max(2048),
+  dial: z.number().int().min(0).max(99999).nullable().optional(),
+  logoUrl: z.string().trim().max(2048).nullable().optional(),
+});
+
+const VodResumeBodySchema = z.object({
+  itemId: z.string().trim().min(1).max(160),
+  mediaType: z.enum(['movie', 'tv']).default('movie'),
+  tmdbId: z.number().int().min(1).max(999_999_999).nullable().optional(),
+  title: z.string().trim().min(1).max(300),
+  poster: z.string().trim().max(2048).nullable().optional(),
+  backdrop: z.string().trim().max(2048).nullable().optional(),
+  season: z.number().int().min(1).max(200).nullable().optional(),
+  episode: z.number().int().min(1).max(5000).nullable().optional(),
+  resumeTimeSec: z.number().min(0).max(86400),
+  durationSec: z.number().min(0).max(86400).default(0),
+  deviceKind: z.string().trim().max(20).nullable().optional(),
+});
 
 const AUTH_COOKIE_NAME = 'riffan_auth_token';
 const COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60;
@@ -206,6 +236,7 @@ export function registerAuthRoutes(app: Express): void {
       return;
     }
     setAuthCookie(req, res, result.token);
+    triggerPostLoginWarmup(result.user.uid);
     res.status(201).json({ ok: true, user: result.user, token: result.token });
   }));
 
@@ -220,6 +251,7 @@ export function registerAuthRoutes(app: Express): void {
       return;
     }
     setAuthCookie(req, res, result.token);
+    triggerPostLoginWarmup(result.user.uid);
     res.json({ ok: true, user: result.user, token: result.token });
   }));
 
@@ -252,6 +284,7 @@ export function registerAuthRoutes(app: Express): void {
       res.json({ ok: true, authenticated: false, user: null });
       return;
     }
+    triggerPostLoginWarmup(user.uid);
     res.json({ ok: true, authenticated: true, user, token });
   });
 
@@ -304,6 +337,7 @@ export function registerAuthRoutes(app: Express): void {
     }
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
+    triggerPostLoginWarmup(authRes.user.uid);
     res.redirect(302, stateResult.returnTo);
   }));
 
@@ -321,6 +355,7 @@ export function registerAuthRoutes(app: Express): void {
     }
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
+    triggerPostLoginWarmup(authRes.user.uid);
     res.json({ ok: true, user: authRes.user, token: authRes.token });
   }));
 
@@ -643,5 +678,82 @@ export function registerAuthRoutes(app: Express): void {
     doc.musicLibrary = req.body as Record<string, unknown>;
     await saveUserSyncDocument(doc);
     res.json({ ok: true });
+  }));
+
+  // ============================================================================
+  // USER RECENT LIVE CHANNELS & VOD RESUME (PostgreSQL + Redis + LRU fallback)
+  // ============================================================================
+  app.get('/api/user/recent-channels', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: 'Autenticación requerida.' });
+      return;
+    }
+    const limit = clampInt(req.query.limit, 1, 50, 12);
+    const channels = await loadUserRecentChannels(uid, limit);
+    res.json({ ok: true, channels });
+  }));
+
+  app.post('/api/user/recent-channels', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: 'Autenticación requerida.' });
+      return;
+    }
+    const parsed = RecentChannelBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Datos de canal reciente inválidos.' });
+      return;
+    }
+    const saved = await recordUserRecentChannel(uid, {
+      channelId: parsed.data.channelId,
+      channelName: parsed.data.channelName,
+      sourceUrl: parsed.data.sourceUrl,
+      dial: parsed.data.dial ?? null,
+      logoUrl: parsed.data.logoUrl ?? null,
+    });
+    res.status(201).json({ ok: true, channel: saved });
+  }));
+
+  app.get('/api/user/vod-resume', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: 'Autenticación requerida.' });
+      return;
+    }
+    const limit = clampInt(req.query.limit, 1, 60, 24);
+    const items = await loadUserVodResume(uid, limit);
+    res.json({ ok: true, items });
+  }));
+
+  app.post('/api/user/vod-resume', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: 'Autenticación requerida.' });
+      return;
+    }
+    const parsed = VodResumeBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Datos de progreso VOD inválidos.' });
+      return;
+    }
+    const saved = await upsertUserVodResume(uid, {
+      itemId: parsed.data.itemId,
+      mediaType: parsed.data.mediaType,
+      tmdbId: parsed.data.tmdbId ?? null,
+      title: parsed.data.title,
+      poster: parsed.data.poster ?? null,
+      backdrop: parsed.data.backdrop ?? null,
+      season: parsed.data.season ?? null,
+      episode: parsed.data.episode ?? null,
+      resumeTimeSec: Math.floor(parsed.data.resumeTimeSec),
+      durationSec: Math.floor(parsed.data.durationSec),
+      deviceKind: parsed.data.deviceKind ?? 'web',
+    });
+    res.status(201).json({ ok: true, item: saved });
   }));
 }

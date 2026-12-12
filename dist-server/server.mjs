@@ -3340,7 +3340,168 @@ async function prunePostgresTelemetryRows(maxAgeDays = 14) {
     "xtream_catalog_prune"
   );
 }
-var USERS_STATS_REDIS_KEY, USERS_STATS_REDIS_TTL_SEC, USERS_STATS_MEM_TTL_MS, cachedUsersStats, inFlightUsersStats;
+function lruGet(m, uid) {
+  const v = m.get(uid);
+  if (!v) return [];
+  m.delete(uid);
+  m.set(uid, v);
+  return v;
+}
+function lruSet(m, uid, list) {
+  m.delete(uid);
+  m.set(uid, list.slice(0, LRU_MAX_ITEMS_PER_USER));
+  while (m.size > LRU_MAX_USERS) {
+    const oldest = m.keys().next().value;
+    if (oldest === void 0) break;
+    m.delete(oldest);
+  }
+}
+function safeUid(uid) {
+  return String(uid || "").slice(0, 80);
+}
+function nInt(v) {
+  if (v === null || v === void 0) return null;
+  const n = Math.trunc(Number(v));
+  return Number.isFinite(n) ? n : null;
+}
+function mapRecentChannelRow(r) {
+  return {
+    channelId: String(r.channel_id ?? ""),
+    channelName: String(r.channel_name ?? ""),
+    sourceUrl: String(r.source_url ?? ""),
+    dial: nInt(r.dial),
+    logoUrl: r.logo_url ? String(r.logo_url) : null,
+    watchedAt: Number(r.watched_at) || 0
+  };
+}
+function mapVodResumeRow(r) {
+  return {
+    itemId: String(r.item_id ?? ""),
+    mediaType: String(r.media_type ?? "movie"),
+    tmdbId: nInt(r.tmdb_id),
+    title: String(r.title ?? ""),
+    poster: r.poster ? String(r.poster) : null,
+    backdrop: r.backdrop ? String(r.backdrop) : null,
+    season: nInt(r.season),
+    episode: nInt(r.episode),
+    resumeTimeSec: Math.max(0, nInt(r.resume_time_sec) ?? 0),
+    durationSec: Math.max(0, nInt(r.duration_sec) ?? 0),
+    deviceKind: r.device_kind ? String(r.device_kind) : null,
+    updatedAt: Number(r.updated_at) || 0
+  };
+}
+async function recordUserRecentChannel(uid, input) {
+  const u = safeUid(uid);
+  const channel = {
+    channelId: input.channelId.slice(0, 160),
+    channelName: input.channelName.slice(0, 200),
+    sourceUrl: input.sourceUrl.slice(0, 2048),
+    dial: input.dial ?? null,
+    logoUrl: input.logoUrl ? input.logoUrl.slice(0, 2048) : null,
+    watchedAt: input.watchedAt ?? Date.now()
+  };
+  const mem = lruGet(recentChannelsLru, u).filter((c) => c.channelId !== channel.channelId);
+  lruSet(recentChannelsLru, u, [channel, ...mem]);
+  await pgExec(
+    `INSERT INTO user_recent_channels (uid, channel_id, channel_name, source_url, dial, logo_url, watched_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (uid, channel_id) DO UPDATE SET
+       channel_name = EXCLUDED.channel_name,
+       source_url = EXCLUDED.source_url,
+       dial = EXCLUDED.dial,
+       logo_url = EXCLUDED.logo_url,
+       watched_at = EXCLUDED.watched_at`,
+    [u, channel.channelId, channel.channelName, channel.sourceUrl, channel.dial, channel.logoUrl, channel.watchedAt],
+    "user_recent_channel_upsert"
+  ).catch(() => false);
+  await redisDel(`user:recent-channels:${u}`).catch(() => {
+  });
+  return channel;
+}
+async function loadUserRecentChannels(uid, limit = 12) {
+  const u = safeUid(uid);
+  const lim = Math.max(1, Math.min(50, Math.floor(limit) || 12));
+  const key = `user:recent-channels:${u}`;
+  const cached = await redisGetJson(key).catch(() => null);
+  if (Array.isArray(cached)) return cached.slice(0, lim);
+  const res = await pgQuery(
+    `SELECT channel_id, channel_name, source_url, dial, logo_url, watched_at
+       FROM user_recent_channels WHERE uid = $1 ORDER BY watched_at DESC LIMIT 50`,
+    [u],
+    "user_recent_channels_load"
+  ).catch(() => null);
+  if (!res) return lruGet(recentChannelsLru, u).slice(0, lim);
+  const rows = res.rows.map(mapRecentChannelRow);
+  lruSet(recentChannelsLru, u, rows);
+  await redisSetJson(key, rows, USER_LIST_TTL_SEC).catch(() => false);
+  return rows.slice(0, lim);
+}
+async function upsertUserVodResume(uid, input) {
+  const u = safeUid(uid);
+  const item = {
+    ...input,
+    itemId: input.itemId.slice(0, 160),
+    mediaType: input.mediaType.slice(0, 20),
+    title: input.title.slice(0, 300),
+    poster: input.poster ? input.poster.slice(0, 2048) : null,
+    backdrop: input.backdrop ? input.backdrop.slice(0, 2048) : null,
+    deviceKind: input.deviceKind ? input.deviceKind.slice(0, 20) : null,
+    updatedAt: input.updatedAt ?? Date.now()
+  };
+  const mem = lruGet(vodResumeLru, u).filter((c) => c.itemId !== item.itemId);
+  lruSet(vodResumeLru, u, [item, ...mem]);
+  await pgExec(
+    `INSERT INTO user_vod_resume
+       (uid, item_id, media_type, tmdb_id, title, poster, backdrop, season, episode,
+        resume_time_sec, duration_sec, device_kind, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+     ON CONFLICT (uid, item_id) DO UPDATE SET
+       media_type = EXCLUDED.media_type, tmdb_id = EXCLUDED.tmdb_id, title = EXCLUDED.title,
+       poster = EXCLUDED.poster, backdrop = EXCLUDED.backdrop, season = EXCLUDED.season,
+       episode = EXCLUDED.episode, resume_time_sec = EXCLUDED.resume_time_sec,
+       duration_sec = EXCLUDED.duration_sec, device_kind = EXCLUDED.device_kind,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      u,
+      item.itemId,
+      item.mediaType,
+      item.tmdbId,
+      item.title,
+      item.poster,
+      item.backdrop,
+      item.season,
+      item.episode,
+      item.resumeTimeSec,
+      item.durationSec,
+      item.deviceKind,
+      item.updatedAt
+    ],
+    "user_vod_resume_upsert"
+  ).catch(() => false);
+  await redisDel(`user:vod-resume:${u}`).catch(() => {
+  });
+  return item;
+}
+async function loadUserVodResume(uid, limit = 24) {
+  const u = safeUid(uid);
+  const lim = Math.max(1, Math.min(60, Math.floor(limit) || 24));
+  const key = `user:vod-resume:${u}`;
+  const cached = await redisGetJson(key).catch(() => null);
+  if (Array.isArray(cached)) return cached.slice(0, lim);
+  const res = await pgQuery(
+    `SELECT item_id, media_type, tmdb_id, title, poster, backdrop, season, episode,
+            resume_time_sec, duration_sec, device_kind, updated_at
+       FROM user_vod_resume WHERE uid = $1 ORDER BY updated_at DESC LIMIT 60`,
+    [u],
+    "user_vod_resume_load"
+  ).catch(() => null);
+  if (!res) return lruGet(vodResumeLru, u).slice(0, lim);
+  const rows = res.rows.map(mapVodResumeRow);
+  lruSet(vodResumeLru, u, rows);
+  await redisSetJson(key, rows, USER_LIST_TTL_SEC).catch(() => false);
+  return rows.slice(0, lim);
+}
+var USERS_STATS_REDIS_KEY, USERS_STATS_REDIS_TTL_SEC, USERS_STATS_MEM_TTL_MS, cachedUsersStats, inFlightUsersStats, USER_LIST_TTL_SEC, LRU_MAX_USERS, LRU_MAX_ITEMS_PER_USER, recentChannelsLru, vodResumeLru;
 var init_repositories = __esm({
   "server/db/repositories.ts"() {
     init_postgresClient();
@@ -3350,6 +3511,11 @@ var init_repositories = __esm({
     USERS_STATS_MEM_TTL_MS = 15e3;
     cachedUsersStats = null;
     inFlightUsersStats = null;
+    USER_LIST_TTL_SEC = 120;
+    LRU_MAX_USERS = 500;
+    LRU_MAX_ITEMS_PER_USER = 60;
+    recentChannelsLru = /* @__PURE__ */ new Map();
+    vodResumeLru = /* @__PURE__ */ new Map();
   }
 });
 
@@ -41639,6 +41805,16 @@ function evictLiveTsForIncoming(incomingBytes) {
     deleteLiveTsEntry(oldestKey);
   }
 }
+function getCachedLiveManifest(url) {
+  return liveManifestCache.get(url) ?? null;
+}
+function setCachedLiveManifest(url, entry) {
+  liveManifestCache.set(url, {
+    text: entry.text,
+    baseUrl: entry.baseUrl,
+    ts: entry.ts ?? Date.now()
+  });
+}
 function getCachedLiveTsSegment(url) {
   if (!url) return null;
   const record = liveTsEntries.get(url);
@@ -41680,6 +41856,180 @@ function setCachedLiveTsSegment(url, buf, contentType = "video/mp2t") {
   liveTsTotalBytes += bytes;
 }
 
+// server/services/liveReplayRingBuffer.ts
+var REPLAY_TARGET_WINDOW_SEC = 25;
+var MAX_SEGMENTS_PER_CHANNEL = 12;
+var MAX_ACTIVE_CHANNELS = 16;
+var MAX_SINGLE_SEGMENT_BYTES = 3 * 1024 * 1024;
+var MAX_GLOBAL_REPLAY_BYTES = 24 * 1024 * 1024;
+var STALE_CHANNEL_TTL_MS = 10 * 60 * 1e3;
+var channelRings = /* @__PURE__ */ new Map();
+var globalBufferedBytes = 0;
+function sanitizeReplayChannelId(rawId) {
+  return String(rawId || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 64);
+}
+function evictChannel(channelId) {
+  const existing = channelRings.get(channelId);
+  if (!existing) return;
+  globalBufferedBytes = Math.max(0, globalBufferedBytes - existing.totalBytes);
+  channelRings.delete(channelId);
+}
+function evictStaleAndEnforceGlobalCap(now, protectedChannelId) {
+  for (const [id, state2] of channelRings.entries()) {
+    if (now - state2.lastAccessedAt > STALE_CHANNEL_TTL_MS) {
+      evictChannel(id);
+    }
+  }
+  while (channelRings.size > MAX_ACTIVE_CHANNELS) {
+    let oldestId = null;
+    let oldestTs = Infinity;
+    for (const [id, state2] of channelRings.entries()) {
+      if (id === protectedChannelId) continue;
+      if (state2.lastAccessedAt < oldestTs) {
+        oldestTs = state2.lastAccessedAt;
+        oldestId = id;
+      }
+    }
+    if (!oldestId) break;
+    evictChannel(oldestId);
+  }
+  while (globalBufferedBytes > MAX_GLOBAL_REPLAY_BYTES) {
+    let victimId = null;
+    let oldestTs = Infinity;
+    for (const [id, state2] of channelRings.entries()) {
+      if (state2.segments.length === 0) continue;
+      if (id === protectedChannelId && channelRings.size > 1) continue;
+      if (state2.lastAccessedAt < oldestTs) {
+        oldestTs = state2.lastAccessedAt;
+        victimId = id;
+      }
+    }
+    if (!victimId) break;
+    const victim = channelRings.get(victimId);
+    if (!victim || victim.segments.length === 0) {
+      evictChannel(victimId);
+      continue;
+    }
+    const dropped = victim.segments.shift();
+    if (dropped) {
+      victim.totalBytes = Math.max(0, victim.totalBytes - dropped.buffer.length);
+      globalBufferedBytes = Math.max(0, globalBufferedBytes - dropped.buffer.length);
+    }
+    if (victim.segments.length === 0) {
+      channelRings.delete(victimId);
+    }
+  }
+}
+function ingestReplaySegment(rawChannelId, input) {
+  const channelId = sanitizeReplayChannelId(rawChannelId);
+  if (!channelId) return null;
+  if (!Buffer.isBuffer(input.buffer) || input.buffer.length === 0) return null;
+  if (input.buffer.length > MAX_SINGLE_SEGMENT_BYTES) return null;
+  const now = typeof input.ts === "number" && Number.isFinite(input.ts) ? input.ts : Date.now();
+  const durationSec = typeof input.durationSec === "number" && Number.isFinite(input.durationSec) && input.durationSec > 0.2 ? Math.min(12, Number(input.durationSec.toFixed(3))) : 4;
+  let state2 = channelRings.get(channelId);
+  if (!state2) {
+    state2 = {
+      channelId,
+      segments: [],
+      nextSeq: 1,
+      totalBytes: 0,
+      lastAccessedAt: now
+    };
+    channelRings.set(channelId, state2);
+  }
+  const seq = typeof input.seq === "number" && Number.isInteger(input.seq) && input.seq >= 0 ? input.seq : state2.nextSeq;
+  state2.nextSeq = Math.max(state2.nextSeq + 1, seq + 1);
+  state2.lastAccessedAt = now;
+  const dupIdx = state2.segments.findIndex((s) => s.seq === seq);
+  if (dupIdx !== -1) {
+    const prev = state2.segments[dupIdx];
+    state2.totalBytes = Math.max(0, state2.totalBytes - prev.buffer.length);
+    globalBufferedBytes = Math.max(0, globalBufferedBytes - prev.buffer.length);
+    state2.segments.splice(dupIdx, 1);
+  }
+  const entry = {
+    seq,
+    durationSec,
+    buffer: Buffer.from(input.buffer),
+    contentType: String(input.contentType || "video/mp2t"),
+    ts: now
+  };
+  state2.segments.push(entry);
+  state2.totalBytes += entry.buffer.length;
+  globalBufferedBytes += entry.buffer.length;
+  const calcDuration = (list) => list.reduce((sum, item) => sum + item.durationSec, 0);
+  while (state2.segments.length > MAX_SEGMENTS_PER_CHANNEL || state2.segments.length > 2 && calcDuration(state2.segments) - state2.segments[0].durationSec >= REPLAY_TARGET_WINDOW_SEC + 6) {
+    const removed = state2.segments.shift();
+    if (!removed) break;
+    state2.totalBytes = Math.max(0, state2.totalBytes - removed.buffer.length);
+    globalBufferedBytes = Math.max(0, globalBufferedBytes - removed.buffer.length);
+  }
+  evictStaleAndEnforceGlobalCap(now, channelId);
+  return entry;
+}
+function getReplayStatus(rawChannelId) {
+  const channelId = sanitizeReplayChannelId(rawChannelId);
+  const state2 = channelId ? channelRings.get(channelId) : void 0;
+  const segments = state2?.segments ?? [];
+  const bufferedSeconds = Number(
+    segments.reduce((acc, seg) => acc + seg.durationSec, 0).toFixed(2)
+  );
+  return {
+    channelId,
+    available: segments.length > 0,
+    segmentCount: segments.length,
+    bufferedSeconds,
+    targetWindowSec: REPLAY_TARGET_WINDOW_SEC,
+    bytesBuffered: state2?.totalBytes ?? 0,
+    oldestSeq: segments.length > 0 ? segments[0].seq : null,
+    newestSeq: segments.length > 0 ? segments[segments.length - 1].seq : null,
+    playlistUrl: `/api/live-replay/${encodeURIComponent(channelId)}/index.m3u8`
+  };
+}
+function buildReplayPlaylist(rawChannelId, basePath = "/api/live-replay") {
+  const channelId = sanitizeReplayChannelId(rawChannelId);
+  if (!channelId) return null;
+  const state2 = channelRings.get(channelId);
+  if (!state2 || state2.segments.length === 0) return null;
+  state2.lastAccessedAt = Date.now();
+  const segments = state2.segments;
+  const maxDur = Math.max(
+    2,
+    Math.ceil(segments.reduce((m, s) => Math.max(m, s.durationSec), 4))
+  );
+  const mediaSeq = segments[0].seq;
+  const cleanBase = basePath.replace(/\/+$/, "");
+  const lines = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    "#EXT-X-PLAYLIST-TYPE:EVENT",
+    `#EXT-X-TARGETDURATION:${maxDur}`,
+    `#EXT-X-MEDIA-SEQUENCE:${mediaSeq}`
+  ];
+  for (const seg of segments) {
+    lines.push(`#EXTINF:${seg.durationSec.toFixed(3)},`);
+    lines.push(`${cleanBase}/${encodeURIComponent(channelId)}/seg/${seg.seq}.ts`);
+  }
+  return `${lines.join("\n")}
+`;
+}
+function getReplaySegment(rawChannelId, seq) {
+  const channelId = sanitizeReplayChannelId(rawChannelId);
+  if (!channelId || !Number.isInteger(seq) || seq < 0) return null;
+  const state2 = channelRings.get(channelId);
+  if (!state2) return null;
+  state2.lastAccessedAt = Date.now();
+  return state2.segments.find((s) => s.seq === seq) ?? null;
+}
+function getReplayGlobalStats() {
+  return {
+    activeChannels: channelRings.size,
+    totalBytes: globalBufferedBytes,
+    maxGlobalBytes: MAX_GLOBAL_REPLAY_BYTES
+  };
+}
+
 // server/routes/proxies/tsProxyHandler.ts
 init_streamStabilityTracker();
 init_domainHeaderProfiles();
@@ -41691,6 +42041,7 @@ var tsUrlFailureCooldown = new LruTtlCache(400, 15e3);
 async function handleTsProxy(req, res) {
   const reqId = getOrCreateRequestId(req);
   const targetUrl = String(req.query.url || "");
+  const replayChannelId = String(req.query.channelId || "").trim();
   const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ""));
   const forceAac = req.query.aac === "1" || isDvbHeadendStream(targetUrl);
   if (!targetUrl) {
@@ -42173,6 +42524,9 @@ async function handleTsProxy(req, res) {
       const cleanBuf = offset > 0 ? fullBuf.subarray(offset) : fullBuf;
       if (cleanBuf.length > 0 && cleanBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
         setCachedLiveTsSegment(targetUrl, cleanBuf, "video/mp2t");
+        if (replayChannelId) {
+          ingestReplaySegment(replayChannelId, { buffer: cleanBuf, contentType: "video/mp2t" });
+        }
       }
     };
     let onDrainResume = null;
@@ -72807,6 +73161,500 @@ function registerIptvAndTdtRoutes(app2, deps) {
   });
 }
 
+// server/routes/ottPlaybackRoutes.ts
+import { z as z2 } from "zod";
+init_channelHealthMonitor();
+
+// server/services/streamWarmupService.ts
+init_channelHealthMonitor();
+init_repositories();
+init_logger();
+var MOVISTAR_LALIGA_CHANNEL_ID = "mplus-laliga";
+var MOVISTAR_LALIGA_DIAL = 54;
+var MOVISTAR_LALIGA_NAME = "Movistar LaLiga TV";
+var MOVISTAR_LALIGA_PRIMARY_TRACK_ID = "mlaliga-vod4k";
+var MOVISTAR_LALIGA_PRIMARY_TRACK_URL = "/api/providers/live/vod-4k/397519.m3u8";
+var MOVISTAR_LALIGA_PRIMARY_LABEL = "Se\xF1al 2 M+ LaLiga FHD \xB7 VOD 4K";
+var DEFAULT_MAX_WARM_TARGETS = 6;
+var WARM_CONCURRENCY = 3;
+var WARM_MANIFEST_TIMEOUT_MS = 3800;
+var WARM_SEGMENT_TIMEOUT_MS = 3200;
+var POST_LOGIN_DEBOUNCE_MS = 12e3;
+var lastUserWarmupAt = /* @__PURE__ */ new Map();
+function isMovistarLaLigaPrimaryTrack(track) {
+  const id = String(track.id || "").trim().toLowerCase();
+  const url = String(track.sourceUrl || "").trim().toLowerCase();
+  return id === MOVISTAR_LALIGA_PRIMARY_TRACK_ID || url === MOVISTAR_LALIGA_PRIMARY_TRACK_URL.toLowerCase() || url.includes("/api/providers/live/vod-4k/397519");
+}
+function getEffectiveHealthStatus(track, getTrackHealth) {
+  const info = getTrackHealth(String(track.sourceUrl || ""));
+  if (!info) return "unknown";
+  return info.status;
+}
+function getHealthRank(status) {
+  switch (status) {
+    case "up":
+      return 0;
+    case "unknown":
+      return 1;
+    case "degraded":
+      return 2;
+    case "down":
+    default:
+      return 3;
+  }
+}
+function selectBestHealthyTrack(channelId, tracks, getTrackHealth = (u) => channelHealthMonitor.getTrackHealth(u), excludeUrls) {
+  if (!Array.isArray(tracks) || tracks.length === 0) {
+    return { primary: null, ordered: [], primaryStatus: "unknown" };
+  }
+  const normalizedChannelId = String(channelId || "").trim().toLowerCase();
+  const candidates = tracks.filter((t) => {
+    const src = String(t.sourceUrl || "").trim();
+    if (!src) return false;
+    if (excludeUrls && excludeUrls.has(src)) return false;
+    return true;
+  });
+  const pool = candidates.length > 0 ? candidates : [...tracks];
+  const scored = pool.map((track, idx) => {
+    const info = getTrackHealth(String(track.sourceUrl || ""));
+    const status = getEffectiveHealthStatus(track, getTrackHealth);
+    const rank = getHealthRank(status);
+    const isLaLigaPinned = normalizedChannelId === MOVISTAR_LALIGA_CHANNEL_ID && isMovistarLaLigaPrimaryTrack(track) && status !== "down";
+    const latencyMs = typeof info?.latencyMs === "number" ? info.latencyMs : 1200;
+    return { track, status, rank, isLaLigaPinned, latencyMs, idx };
+  });
+  scored.sort((a, b) => {
+    if (a.isLaLigaPinned !== b.isLaLigaPinned) return a.isLaLigaPinned ? -1 : 1;
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.status !== "unknown" && b.status !== "unknown") {
+      const latDiff = a.latencyMs - b.latencyMs;
+      if (Math.abs(latDiff) > 250) return latDiff;
+    }
+    return a.idx - b.idx;
+  });
+  return {
+    primary: scored[0]?.track ?? null,
+    ordered: scored.map((entry) => entry.track),
+    primaryStatus: scored[0]?.status ?? "unknown"
+  };
+}
+function resolveNeighborChannelIds(channels, currentChannelId) {
+  const targetId = String(currentChannelId || "").trim();
+  if (!targetId || channels.length < 2) {
+    return { prevChannelId: null, nextChannelId: null };
+  }
+  const index = channels.findIndex((c) => c.id === targetId);
+  if (index === -1) {
+    return { prevChannelId: null, nextChannelId: null };
+  }
+  const prevIdx = (index - 1 + channels.length) % channels.length;
+  const nextIdx = (index + 1) % channels.length;
+  const prevId = channels[prevIdx]?.id ?? null;
+  const nextId = channels[nextIdx]?.id ?? null;
+  return {
+    prevChannelId: prevId && prevId !== targetId ? prevId : null,
+    nextChannelId: nextId && nextId !== targetId && nextId !== prevId ? nextId : null
+  };
+}
+function buildFallbackLaLigaChannel() {
+  return {
+    id: MOVISTAR_LALIGA_CHANNEL_ID,
+    dial: MOVISTAR_LALIGA_DIAL,
+    name: MOVISTAR_LALIGA_NAME,
+    shortMark: "MLIGA",
+    brandTone: "#00a8e8",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p FHD",
+    description: MOVISTAR_LALIGA_PRIMARY_LABEL,
+    channels: [
+      {
+        id: MOVISTAR_LALIGA_PRIMARY_TRACK_ID,
+        label: MOVISTAR_LALIGA_PRIMARY_LABEL,
+        lang: "ES",
+        sourceUrl: MOVISTAR_LALIGA_PRIMARY_TRACK_URL,
+        quality: "1080p FHD",
+        resolverType: "tdt_hls"
+      }
+    ]
+  };
+}
+function buildWarmupPlan(input = {}) {
+  const catalog = input.channels && input.channels.length > 0 ? input.channels : SPANISH_TDT_CHANNELS;
+  const getHealth = input.getTrackHealth ?? ((url) => channelHealthMonitor.getTrackHealth(url));
+  const maxTargets = Math.max(1, Math.min(12, input.maxTargets ?? DEFAULT_MAX_WARM_TARGETS));
+  const byId = /* @__PURE__ */ new Map();
+  for (const ch of catalog) {
+    if (ch && ch.id) byId.set(ch.id, ch);
+  }
+  const laLigaChannel = byId.get(MOVISTAR_LALIGA_CHANNEL_ID) ?? catalog.find((ch) => ch.dial === MOVISTAR_LALIGA_DIAL) ?? buildFallbackLaLigaChannel();
+  const resolvedNeighbors = resolveNeighborChannelIds(catalog, input.currentChannelId);
+  const explicitNeighbors = (input.neighborChannelIds ?? []).filter(Boolean);
+  const prevNeighborId = explicitNeighbors[0] ?? resolvedNeighbors.prevChannelId;
+  const nextNeighborId = explicitNeighbors[1] ?? resolvedNeighbors.nextChannelId;
+  const toTarget = (channel, priority, reason) => {
+    const selection = selectBestHealthyTrack(channel.id, channel.channels || [], getHealth);
+    const primary = selection.primary;
+    const primarySourceUrl = String(
+      primary?.sourceUrl || (channel.id === MOVISTAR_LALIGA_CHANNEL_ID ? MOVISTAR_LALIGA_PRIMARY_TRACK_URL : "")
+    );
+    const backupTrackUrls = selection.ordered.slice(1, 4).map((t) => String(t.sourceUrl || "").trim()).filter(Boolean);
+    return {
+      channelId: channel.id,
+      dial: channel.dial,
+      name: channel.name,
+      priority,
+      reason,
+      primaryTrackId: String(
+        primary?.id || (channel.id === MOVISTAR_LALIGA_CHANNEL_ID ? MOVISTAR_LALIGA_PRIMARY_TRACK_ID : `${channel.id}-0`)
+      ),
+      primaryTrackName: String(
+        primary?.label || (channel.id === MOVISTAR_LALIGA_CHANNEL_ID ? MOVISTAR_LALIGA_PRIMARY_LABEL : channel.name)
+      ),
+      primarySourceUrl,
+      backupTrackUrls,
+      healthStatus: selection.primaryStatus
+    };
+  };
+  const targets = [];
+  const seen = /* @__PURE__ */ new Set();
+  const pushChannel = (channel, reason) => {
+    if (!channel || !channel.id || seen.has(channel.id)) return;
+    if (targets.length >= maxTargets) return;
+    seen.add(channel.id);
+    targets.push(toTarget(channel, targets.length + 1, reason));
+  };
+  pushChannel(laLigaChannel, "priority_1_dial54");
+  if (input.currentChannelId) {
+    pushChannel(byId.get(input.currentChannelId), "current");
+  }
+  if (prevNeighborId) pushChannel(byId.get(prevNeighborId), "neighbor_prev");
+  if (nextNeighborId) pushChannel(byId.get(nextNeighborId), "neighbor_next");
+  for (const recentId of input.recentChannelIds ?? []) {
+    pushChannel(byId.get(recentId), "recent");
+  }
+  for (const reqId of input.requestedIds ?? []) {
+    pushChannel(byId.get(reqId), "requested");
+  }
+  return {
+    priorityOne: targets[0],
+    neighbors: {
+      prevChannelId: prevNeighborId ?? null,
+      nextChannelId: nextNeighborId ?? null
+    },
+    targets
+  };
+}
+function resolveWarmableUrl(sourceUrl, localOrigin) {
+  const trimmed = String(sourceUrl || "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/")) {
+    return `${localOrigin.replace(/\/+$/, "")}${trimmed}`;
+  }
+  return "";
+}
+function extractFirstMediaOrSegmentUrl(manifestText, baseUrl) {
+  const lines = manifestText.split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    try {
+      return new URL(line, baseUrl).toString();
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+async function fetchWithTimeout(url, timeoutMs, fetchImpl) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  timer.unref?.();
+  try {
+    return await fetchImpl(url, {
+      method: "GET",
+      signal: ctrl.signal,
+      headers: {
+        Accept: "application/vnd.apple.mpegurl, application/x-mpegURL, video/mp2t, */*",
+        "User-Agent": "RiffanTV-Warmup/5.0"
+      }
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function preheatSingleTarget(target, localOrigin, fetchImpl) {
+  const candidateUrls = [target.primarySourceUrl, ...target.backupTrackUrls].filter(Boolean);
+  for (const rawUrl of candidateUrls.slice(0, 2)) {
+    const resolvedUrl = resolveWarmableUrl(rawUrl, localOrigin);
+    if (!resolvedUrl) continue;
+    const alreadyCached = getCachedLiveManifest(resolvedUrl);
+    if (alreadyCached && alreadyCached.text.includes("#EXTM3U")) {
+      return { warmed: true, segmentPrefetched: false };
+    }
+    const res = await fetchWithTimeout(resolvedUrl, WARM_MANIFEST_TIMEOUT_MS, fetchImpl);
+    if (!res || !res.ok) continue;
+    const text2 = await res.text().catch(() => "");
+    if (!text2 || !text2.includes("#EXTM3U")) continue;
+    const finalBaseUrl = res.url || resolvedUrl;
+    setWarmRawManifest(resolvedUrl, { text: text2, baseUrl: finalBaseUrl, referer: "" });
+    setCachedLiveManifest(resolvedUrl, { text: text2, baseUrl: finalBaseUrl });
+    const firstChildUrl = extractFirstMediaOrSegmentUrl(text2, finalBaseUrl);
+    if (!firstChildUrl) {
+      return { warmed: true, segmentPrefetched: false };
+    }
+    if (/\.m3u8(?:$|\?)/i.test(firstChildUrl)) {
+      const varRes = await fetchWithTimeout(firstChildUrl, WARM_MANIFEST_TIMEOUT_MS, fetchImpl);
+      if (varRes && varRes.ok) {
+        const varText = await varRes.text().catch(() => "");
+        if (varText.includes("#EXTM3U")) {
+          const varBaseUrl = varRes.url || firstChildUrl;
+          setWarmRawManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl, referer: "" });
+          setCachedLiveManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl });
+          const firstSegUrl = extractFirstMediaOrSegmentUrl(varText, varBaseUrl);
+          if (firstSegUrl) {
+            const segOk2 = await warmSingleSegment(firstSegUrl, fetchImpl);
+            return { warmed: true, segmentPrefetched: segOk2 };
+          }
+        }
+      }
+      return { warmed: true, segmentPrefetched: false };
+    }
+    const segOk = await warmSingleSegment(firstChildUrl, fetchImpl);
+    return { warmed: true, segmentPrefetched: segOk };
+  }
+  return { warmed: false, segmentPrefetched: false };
+}
+async function warmSingleSegment(segUrl, fetchImpl) {
+  const segRes = await fetchWithTimeout(segUrl, WARM_SEGMENT_TIMEOUT_MS, fetchImpl);
+  if (!segRes || !segRes.ok) return false;
+  try {
+    const ab = await segRes.arrayBuffer();
+    const buf = Buffer.from(ab);
+    if (buf.length === 0 || buf.length > 6 * 1024 * 1024) return false;
+    setCachedLiveTsSegment(segUrl, buf, segRes.headers.get("content-type") || "video/mp2t");
+    void prefetchSegmentToWarmCache(segUrl, "").catch(() => {
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function executeStreamWarmup(options = {}) {
+  const startedAt = Date.now();
+  const plan = buildWarmupPlan(options);
+  const localOrigin = options.localOrigin || `http://127.0.0.1:${process.env.PORT || "3000"}`;
+  const fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
+  const reason = String(options.reason || "manual");
+  const warmedChannelIds = [];
+  let segmentsPrefetched = 0;
+  const runQueue = async () => {
+    const [firstTarget, ...restTargets] = plan.targets;
+    if (firstTarget) {
+      const r1 = await preheatSingleTarget(firstTarget, localOrigin, fetchImpl);
+      if (r1.warmed) warmedChannelIds.push(firstTarget.channelId);
+      if (r1.segmentPrefetched) segmentsPrefetched += 1;
+    }
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(WARM_CONCURRENCY, restTargets.length) }, async () => {
+      while (cursor < restTargets.length) {
+        const idx = cursor++;
+        const item = restTargets[idx];
+        if (!item) break;
+        const r = await preheatSingleTarget(item, localOrigin, fetchImpl);
+        if (r.warmed) warmedChannelIds.push(item.channelId);
+        if (r.segmentPrefetched) segmentsPrefetched += 1;
+      }
+    });
+    await Promise.all(workers);
+  };
+  if (options.awaitNetwork === false) {
+    void runQueue().catch((err) => {
+      logger.debug({ err, reason }, "stream_warmup_background_error");
+    });
+  } else {
+    await runQueue();
+  }
+  return {
+    ok: true,
+    reason,
+    durationMs: Date.now() - startedAt,
+    priorityOne: plan.priorityOne,
+    neighbors: plan.neighbors,
+    targets: plan.targets,
+    warmedCount: warmedChannelIds.length,
+    warmedChannelIds,
+    segmentsPrefetched
+  };
+}
+function triggerPostLoginWarmup(uid, localOrigin) {
+  const safeUid2 = String(uid || "").trim();
+  if (!safeUid2) return;
+  const now = Date.now();
+  const prev = lastUserWarmupAt.get(safeUid2) || 0;
+  if (now - prev < POST_LOGIN_DEBOUNCE_MS) return;
+  lastUserWarmupAt.set(safeUid2, now);
+  if (lastUserWarmupAt.size > 500) {
+    const oldestKey = lastUserWarmupAt.keys().next().value;
+    if (oldestKey) lastUserWarmupAt.delete(oldestKey);
+  }
+  void (async () => {
+    try {
+      const recents = await loadUserRecentChannels(safeUid2, 4).catch(() => []);
+      const recentChannelIds = recents.map((item) => item.channelId).filter(Boolean);
+      await executeStreamWarmup({
+        reason: "post_login",
+        recentChannelIds,
+        localOrigin,
+        awaitNetwork: true
+      });
+    } catch (err) {
+      logger.debug({ err, uid: safeUid2 }, "post_login_warmup_failed");
+    }
+  })();
+}
+
+// server/routes/ottPlaybackRoutes.ts
+var WarmupBodySchema = z2.object({
+  reason: z2.string().trim().max(48).optional(),
+  currentChannelId: z2.string().trim().max(80).optional(),
+  channelIds: z2.array(z2.string().trim().min(1).max(80)).max(12).optional(),
+  recentChannelIds: z2.array(z2.string().trim().min(1).max(80)).max(12).optional(),
+  neighborChannelIds: z2.array(z2.string().trim().min(1).max(80)).max(4).optional(),
+  awaitNetwork: z2.boolean().optional()
+});
+var FailoverBodySchema = z2.object({
+  channelId: z2.string().trim().min(1).max(80),
+  failedUrl: z2.string().trim().max(1024).optional()
+});
+function registerOttPlaybackRoutes(app2, deps) {
+  const warmupRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 45,
+    windowMs: 6e4,
+    keyPrefix: "stream-warmup"
+  });
+  app2.post("/api/stream/warmup", warmupRateLimit, async (req, res) => {
+    const parsed = WarmupBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: "Invalid warmup payload" });
+      return;
+    }
+    const body = parsed.data;
+    const localOrigin = `http://127.0.0.1:${process.env.PORT || "3000"}`;
+    try {
+      const result = await executeStreamWarmup({
+        reason: body.reason || "client_warmup",
+        currentChannelId: body.currentChannelId,
+        requestedIds: body.channelIds,
+        recentChannelIds: body.recentChannelIds,
+        neighborChannelIds: body.neighborChannelIds,
+        localOrigin,
+        // Non-blocking by default so login/zapping UI gets instant priority plan without waiting on upstream probes
+        awaitNetwork: body.awaitNetwork === true
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        ...result,
+        fixedPriorityOne: {
+          channelId: MOVISTAR_LALIGA_CHANNEL_ID,
+          dial: MOVISTAR_LALIGA_DIAL
+        },
+        publicOrigin: deps.getPublicOrigin(req)
+      });
+    } catch {
+      res.status(500).json({ ok: false, error: "Warmup execution failed" });
+    }
+  });
+  app2.post("/api/stream/failover", warmupRateLimit, (req, res) => {
+    const parsed = FailoverBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: "Invalid failover payload" });
+      return;
+    }
+    const { channelId, failedUrl } = parsed.data;
+    if (failedUrl) {
+      channelHealthMonitor.markLiveFailover(failedUrl);
+    }
+    const channel = SPANISH_TDT_CHANNELS.find((c) => c.id === channelId);
+    if (!channel) {
+      res.status(404).json({ ok: false, error: "Channel not found" });
+      return;
+    }
+    const excludeSet = failedUrl ? /* @__PURE__ */ new Set([failedUrl]) : void 0;
+    const selection = selectBestHealthyTrack(
+      channel.id,
+      channel.channels || [],
+      (url) => channelHealthMonitor.getTrackHealth(url),
+      excludeSet
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      channelId: channel.id,
+      dial: channel.dial,
+      nextTrack: selection.primary,
+      healthStatus: selection.primaryStatus,
+      remainingBackups: selection.ordered.slice(1, 5).map((t) => ({
+        id: t.id,
+        label: t.label,
+        sourceUrl: t.sourceUrl
+      }))
+    });
+  });
+  app2.get("/api/live-replay/:channelId/status", (req, res) => {
+    const channelId = sanitizeReplayChannelId(String(req.params.channelId || ""));
+    if (!channelId) {
+      res.status(400).json({ ok: false, error: "Invalid channelId" });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      ...getReplayStatus(channelId),
+      global: getReplayGlobalStats()
+    });
+  });
+  app2.get("/api/live-replay/:channelId/index.m3u8", (req, res) => {
+    const channelId = sanitizeReplayChannelId(String(req.params.channelId || ""));
+    if (!channelId) {
+      res.status(400).json({ ok: false, error: "Invalid channelId" });
+      return;
+    }
+    const playlist = buildReplayPlaylist(channelId, "/api/live-replay");
+    if (!playlist) {
+      res.status(404).json({ ok: false, error: "Replay window not buffered yet for this channel" });
+      return;
+    }
+    res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.status(200).send(playlist);
+  });
+  app2.get("/api/live-replay/:channelId/seg/:seq.ts", (req, res) => {
+    const channelId = sanitizeReplayChannelId(String(req.params.channelId || ""));
+    const seq = Number.parseInt(String(req.params.seq || ""), 10);
+    if (!channelId || !Number.isInteger(seq) || seq < 0) {
+      res.status(400).json({ ok: false, error: "Invalid replay segment parameters" });
+      return;
+    }
+    const seg = getReplaySegment(channelId, seq);
+    if (!seg) {
+      res.status(404).json({ ok: false, error: "Replay segment evicted or unavailable" });
+      return;
+    }
+    res.setHeader("Content-Type", seg.contentType || "video/mp2t");
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Cache-Control", "public, max-age=30");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Content-Length", String(seg.buffer.length));
+    res.status(200).end(seg.buffer);
+  });
+}
+
 // server/routes/worldTvRoutes.ts
 init_channelHealthMonitor();
 init_belixXtreamClient();
@@ -90533,7 +91381,7 @@ function registerFutbolVivoRoutes(app2, deps) {
 
 // server/routes/providersRoutes.ts
 init_defaultProviders();
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
@@ -90550,25 +91398,25 @@ var ALLOWED_PROXY_ACTIONS = /* @__PURE__ */ new Set([
   "get_series",
   "get_series_info"
 ]);
-var providerSyncSchema = z2.object({
-  providerId: z2.string().trim().min(1).max(64),
-  forceRefresh: z2.boolean().optional(),
-  lite: z2.boolean().optional()
+var providerSyncSchema = z3.object({
+  providerId: z3.string().trim().min(1).max(64),
+  forceRefresh: z3.boolean().optional(),
+  lite: z3.boolean().optional()
 });
-var providerBrowseQuerySchema = z2.object({
-  scope: z2.string().max(64).optional(),
-  tab: z2.string().max(24).optional(),
-  q: z2.string().max(120).optional(),
-  category: z2.string().max(120).optional(),
-  lang: z2.string().max(16).optional(),
-  sort: z2.string().max(24).optional(),
-  offset: z2.string().max(12).optional(),
-  limit: z2.string().max(12).optional(),
-  grouped: z2.string().max(8).optional()
+var providerBrowseQuerySchema = z3.object({
+  scope: z3.string().max(64).optional(),
+  tab: z3.string().max(24).optional(),
+  q: z3.string().max(120).optional(),
+  category: z3.string().max(120).optional(),
+  lang: z3.string().max(16).optional(),
+  sort: z3.string().max(24).optional(),
+  offset: z3.string().max(12).optional(),
+  limit: z3.string().max(12).optional(),
+  grouped: z3.string().max(8).optional()
 });
-var providerProxyBodySchema = z2.object({
-  providerId: z2.string().trim().min(1).max(64),
-  action: z2.enum([
+var providerProxyBodySchema = z3.object({
+  providerId: z3.string().trim().min(1).max(64),
+  action: z3.enum([
     "get_live_categories",
     "get_live_streams",
     "get_vod_categories",
@@ -90577,10 +91425,10 @@ var providerProxyBodySchema = z2.object({
     "get_series",
     "get_series_info"
   ]),
-  seriesId: z2.union([z2.string().max(64), z2.number()]).optional()
+  seriesId: z3.union([z3.string().max(64), z3.number()]).optional()
 });
-var artworkQuerySchema = z2.object({
-  k: z2.string().trim().min(1).max(4096)
+var artworkQuerySchema = z3.object({
+  k: z3.string().trim().min(1).max(4096)
 });
 function registerProvidersRoutes(app2, opts) {
   const { getPublicOrigin: getPublicOrigin2 } = opts;
@@ -96032,90 +96880,90 @@ import path28 from "path";
 import { WebSocket as WebSocket2 } from "ws";
 
 // server/ws/wsSchemas.ts
-import { z as z3 } from "zod";
-var safeIdSchema = z3.string().trim().min(1).max(128);
-var roomIdSchema = z3.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/);
-var wsParticipantSchema = z3.object({
+import { z as z4 } from "zod";
+var safeIdSchema = z4.string().trim().min(1).max(128);
+var roomIdSchema = z4.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/);
+var wsParticipantSchema = z4.object({
   id: safeIdSchema,
-  name: z3.string().trim().min(1).max(40),
-  avatar: z3.string().trim().min(1).max(16).optional().default("\u{1F37F}"),
-  color: z3.string().trim().min(3).max(24).optional().default("#9147FF"),
-  isHost: z3.boolean().optional(),
-  role: z3.enum(["host", "mod", "viewer"]).optional(),
-  joinedAt: z3.number().optional()
+  name: z4.string().trim().min(1).max(40),
+  avatar: z4.string().trim().min(1).max(16).optional().default("\u{1F37F}"),
+  color: z4.string().trim().min(3).max(24).optional().default("#9147FF"),
+  isHost: z4.boolean().optional(),
+  role: z4.enum(["host", "mod", "viewer"]).optional(),
+  joinedAt: z4.number().optional()
 });
-var wsJoinRoomSchema = z3.object({
+var wsJoinRoomSchema = z4.object({
   roomId: roomIdSchema,
-  roomName: z3.string().trim().max(64).optional(),
+  roomName: z4.string().trim().max(64).optional(),
   user: wsParticipantSchema,
-  pin: z3.string().max(12).optional(),
-  tvAuthToken: z3.string().max(256).optional(),
-  firebaseIdToken: z3.string().max(4096).optional(),
-  restoredBlueprint: z3.object({
-    roomName: z3.string().max(64).optional(),
-    hostOnlyControl: z3.boolean().optional(),
-    pinCode: z3.string().max(8).optional(),
-    queueItems: z3.array(z3.any()).max(25).optional()
+  pin: z4.string().max(12).optional(),
+  tvAuthToken: z4.string().max(256).optional(),
+  firebaseIdToken: z4.string().max(4096).optional(),
+  restoredBlueprint: z4.object({
+    roomName: z4.string().max(64).optional(),
+    hostOnlyControl: z4.boolean().optional(),
+    pinCode: z4.string().max(8).optional(),
+    queueItems: z4.array(z4.any()).max(25).optional()
   }).optional()
 });
-var wsRegisterPresenceSchema = z3.object({
+var wsRegisterPresenceSchema = z4.object({
   user: wsParticipantSchema,
-  roomId: z3.string().max(64).optional(),
-  roomName: z3.string().max(64).optional(),
-  mediaTitle: z3.string().max(200).optional(),
-  firebaseIdToken: z3.string().max(4096).optional()
+  roomId: z4.string().max(64).optional(),
+  roomName: z4.string().max(64).optional(),
+  mediaTitle: z4.string().max(200).optional(),
+  firebaseIdToken: z4.string().max(4096).optional()
 });
-var wsSendChatSchema = z3.object({
+var wsSendChatSchema = z4.object({
   roomId: roomIdSchema,
-  text: z3.string().trim().min(1).max(600),
+  text: z4.string().trim().min(1).max(600),
   user: wsParticipantSchema.optional(),
-  replyTo: z3.object({
-    id: z3.string().trim().min(1).max(120),
-    senderName: z3.string().trim().min(1).max(40),
-    text: z3.string().trim().min(1).max(200)
+  replyTo: z4.object({
+    id: z4.string().trim().min(1).max(120),
+    senderName: z4.string().trim().min(1).max(40),
+    text: z4.string().trim().min(1).max(200)
   }).optional()
 });
-var wsPinChatSchema = z3.object({
+var wsPinChatSchema = z4.object({
   roomId: roomIdSchema,
-  messageId: z3.string().trim().min(1).max(120).optional()
+  messageId: z4.string().trim().min(1).max(120).optional()
 });
-var wsPollStartSchema = z3.object({
+var wsPollStartSchema = z4.object({
   roomId: roomIdSchema,
-  question: z3.string().trim().min(1).max(140),
-  options: z3.array(
-    z3.object({
-      title: z3.string().trim().min(1).max(180),
-      subtitle: z3.string().max(180).optional(),
-      kind: z3.enum(["movie", "tv", "youtube", "direct"]).optional(),
-      poster: z3.string().max(600).optional(),
-      tmdbId: z3.number().optional(),
-      youtubeId: z3.string().max(64).optional(),
-      url: z3.string().max(1e3).optional(),
-      preferLang: z3.enum(["ES", "LAT", "VOSE", "EN"]).optional()
+  question: z4.string().trim().min(1).max(140),
+  options: z4.array(
+    z4.object({
+      title: z4.string().trim().min(1).max(180),
+      subtitle: z4.string().max(180).optional(),
+      kind: z4.enum(["movie", "tv", "youtube", "direct"]).optional(),
+      poster: z4.string().max(600).optional(),
+      tmdbId: z4.number().optional(),
+      youtubeId: z4.string().max(64).optional(),
+      url: z4.string().max(1e3).optional(),
+      preferLang: z4.enum(["ES", "LAT", "VOSE", "EN"]).optional()
     })
   ).min(2).max(6),
-  durationSec: z3.number().min(10).max(120).optional()
+  durationSec: z4.number().min(10).max(120).optional()
 });
-var wsGameMoveSchema = z3.object({
+var wsGameMoveSchema = z4.object({
   roomId: roomIdSchema,
-  from: z3.object({
-    r: z3.number().int().min(0).max(15),
-    c: z3.number().int().min(0).max(15)
+  from: z4.object({
+    r: z4.number().int().min(0).max(15),
+    c: z4.number().int().min(0).max(15)
   }),
-  to: z3.object({
-    r: z3.number().int().min(0).max(15),
-    c: z3.number().int().min(0).max(15)
+  to: z4.object({
+    r: z4.number().int().min(0).max(15),
+    c: z4.number().int().min(0).max(15)
   }),
-  promotionPiece: z3.enum(["q", "r", "b", "n"]).optional()
+  promotionPiece: z4.enum(["q", "r", "b", "n"]).optional()
 });
-var wsPartyGameStartSchema = z3.object({
+var wsPartyGameStartSchema = z4.object({
   roomId: roomIdSchema,
-  gameType: z3.enum(["parchis", "uno"]),
-  humanCount: z3.number().int().min(1).max(4).optional()
+  gameType: z4.enum(["parchis", "uno"]),
+  humanCount: z4.number().int().min(1).max(4).optional()
 });
-var wsPartyGameActionSchema = z3.object({
+var wsPartyGameActionSchema = z4.object({
   roomId: roomIdSchema,
-  action: z3.enum([
+  action: z4.enum([
     "roll_dice",
     "move_piece",
     "play_card",
@@ -96129,111 +96977,111 @@ var wsPartyGameActionSchema = z3.object({
     "start_match",
     "rematch"
   ]),
-  pieceId: z3.number().int().min(0).max(3).optional(),
-  cardId: z3.string().max(64).optional(),
-  chosenColor: z3.enum(["red", "blue", "yellow", "green"]).optional(),
-  seatIndex: z3.number().int().min(0).max(3).optional()
+  pieceId: z4.number().int().min(0).max(3).optional(),
+  cardId: z4.string().max(64).optional(),
+  chosenColor: z4.enum(["red", "blue", "yellow", "green"]).optional(),
+  seatIndex: z4.number().int().min(0).max(3).optional()
 });
-var wsTypingStateSchema = z3.object({
+var wsTypingStateSchema = z4.object({
   roomId: roomIdSchema,
   userId: safeIdSchema.optional(),
-  userName: z3.string().max(40).optional(),
-  isTyping: z3.boolean()
+  userName: z4.string().max(40).optional(),
+  isTyping: z4.boolean()
 });
-var wsQueueReorderSchema = z3.object({
+var wsQueueReorderSchema = z4.object({
   roomId: roomIdSchema,
-  itemId: z3.string().trim().min(1).max(120),
-  direction: z3.enum(["up", "down"]).optional(),
-  targetIndex: z3.number().int().min(0).max(40).optional()
+  itemId: z4.string().trim().min(1).max(120),
+  direction: z4.enum(["up", "down"]).optional(),
+  targetIndex: z4.number().int().min(0).max(40).optional()
 });
-var wsVoiceRoomSchema = z3.object({
+var wsVoiceRoomSchema = z4.object({
   roomId: roomIdSchema
 });
-var wsVoiceStateSchema = z3.object({
+var wsVoiceStateSchema = z4.object({
   roomId: roomIdSchema,
-  isMuted: z3.boolean()
+  isMuted: z4.boolean()
 });
-var wsVoiceSignalSchema = z3.object({
+var wsVoiceSignalSchema = z4.object({
   roomId: roomIdSchema,
   targetUserId: safeIdSchema,
-  signalType: z3.enum(["offer", "answer", "ice"]),
-  sdp: z3.object({
-    type: z3.string().min(1).max(32),
-    sdp: z3.string().max(24e3).optional()
+  signalType: z4.enum(["offer", "answer", "ice"]),
+  sdp: z4.object({
+    type: z4.string().min(1).max(32),
+    sdp: z4.string().max(24e3).optional()
   }).optional(),
-  candidate: z3.object({
-    candidate: z3.string().max(4096),
-    sdpMid: z3.string().max(64).nullable().optional(),
-    sdpMLineIndex: z3.number().int().min(0).max(64).nullable().optional(),
-    usernameFragment: z3.string().max(256).nullable().optional()
+  candidate: z4.object({
+    candidate: z4.string().max(4096),
+    sdpMid: z4.string().max(64).nullable().optional(),
+    sdpMLineIndex: z4.number().int().min(0).max(64).nullable().optional(),
+    usernameFragment: z4.string().max(256).nullable().optional()
   }).optional()
 });
-var wsPinturilloRoomSchema = z3.object({
+var wsPinturilloRoomSchema = z4.object({
   roomId: roomIdSchema
 });
-var wsPinturilloPickWordSchema = z3.object({
+var wsPinturilloPickWordSchema = z4.object({
   roomId: roomIdSchema,
   wordId: safeIdSchema
 });
-var wsPinturilloStrokeSchema = z3.object({
+var wsPinturilloStrokeSchema = z4.object({
   roomId: roomIdSchema,
-  stroke: z3.object({
+  stroke: z4.object({
     id: safeIdSchema,
-    color: z3.string().trim().min(3).max(24),
-    size: z3.number().min(2).max(28),
-    isEraser: z3.boolean().optional(),
-    points: z3.array(
-      z3.object({
-        x: z3.number().min(0).max(1),
-        y: z3.number().min(0).max(1)
+    color: z4.string().trim().min(3).max(24),
+    size: z4.number().min(2).max(28),
+    isEraser: z4.boolean().optional(),
+    points: z4.array(
+      z4.object({
+        x: z4.number().min(0).max(1),
+        y: z4.number().min(0).max(1)
       })
     ).min(1).max(400)
   })
 });
-var wsPinturilloGuessSchema = z3.object({
+var wsPinturilloGuessSchema = z4.object({
   roomId: roomIdSchema,
-  text: z3.string().trim().min(1).max(60)
+  text: z4.string().trim().min(1).max(60)
 });
-var wsPoolRoomSchema = z3.object({
+var wsPoolRoomSchema = z4.object({
   roomId: roomIdSchema
 });
-var wsPoolStartSchema = z3.object({
+var wsPoolStartSchema = z4.object({
   roomId: roomIdSchema,
-  difficulty: z3.enum(["easy", "medium", "hard"]).optional()
+  difficulty: z4.enum(["easy", "medium", "hard"]).optional()
 });
-var wsPoolJoinSeatSchema = z3.object({
+var wsPoolJoinSeatSchema = z4.object({
   roomId: roomIdSchema,
-  seatIndex: z3.union([z3.literal(0), z3.literal(1), z3.literal("spectate")])
+  seatIndex: z4.union([z4.literal(0), z4.literal(1), z4.literal("spectate")])
 });
-var wsPoolCallPocketSchema = z3.object({
+var wsPoolCallPocketSchema = z4.object({
   roomId: roomIdSchema,
-  pocketId: z3.enum(["TL", "TM", "TR", "BL", "BM", "BR"])
+  pocketId: z4.enum(["TL", "TM", "TR", "BL", "BM", "BR"])
 });
-var wsPoolPlaceCueSchema = z3.object({
+var wsPoolPlaceCueSchema = z4.object({
   roomId: roomIdSchema,
-  x: z3.number().min(0).max(1e3),
-  y: z3.number().min(0).max(500)
+  x: z4.number().min(0).max(1e3),
+  y: z4.number().min(0).max(500)
 });
-var wsPoolTakeShotSchema = z3.object({
+var wsPoolTakeShotSchema = z4.object({
   roomId: roomIdSchema,
-  shot: z3.object({
-    angle: z3.number().min(-Math.PI * 4).max(Math.PI * 4),
-    power: z3.number().min(0).max(1),
-    spinX: z3.number().min(-1).max(1),
-    spinY: z3.number().min(-1).max(1),
-    calledPocketId: z3.enum(["TL", "TM", "TR", "BL", "BM", "BR"]).nullable().optional(),
-    cueX: z3.number().min(0).max(1e3).optional(),
-    cueY: z3.number().min(0).max(500).optional()
+  shot: z4.object({
+    angle: z4.number().min(-Math.PI * 4).max(Math.PI * 4),
+    power: z4.number().min(0).max(1),
+    spinX: z4.number().min(-1).max(1),
+    spinY: z4.number().min(-1).max(1),
+    calledPocketId: z4.enum(["TL", "TM", "TR", "BL", "BM", "BR"]).nullable().optional(),
+    cueX: z4.number().min(0).max(1e3).optional(),
+    cueY: z4.number().min(0).max(500).optional()
   })
 });
-var wsPoolSyncChecksumSchema = z3.object({
+var wsPoolSyncChecksumSchema = z4.object({
   roomId: roomIdSchema,
-  turnNumber: z3.number().int().min(0).max(1e4),
-  checksum: z3.number().int().min(0)
+  turnNumber: z4.number().int().min(0).max(1e4),
+  checksum: z4.number().int().min(0)
 });
-var wsGameInviteRespondSchema = z3.object({
+var wsGameInviteRespondSchema = z4.object({
   roomId: roomIdSchema,
-  gameType: z3.enum([
+  gameType: z4.enum([
     "pool",
     "chapas",
     "headsoccer",
@@ -96266,12 +97114,12 @@ var wsGameInviteRespondSchema = z3.object({
     "checkers",
     "connect4"
   ]),
-  inviteId: z3.string().max(128).optional(),
-  response: z3.enum(["accepted", "declined"])
+  inviteId: z4.string().max(128).optional(),
+  response: z4.enum(["accepted", "declined"])
 });
-var wsGameSwitchSchema = z3.object({
+var wsGameSwitchSchema = z4.object({
   roomId: roomIdSchema,
-  targetGame: z3.enum([
+  targetGame: z4.enum([
     "pool",
     "chapas",
     "headsoccer",
@@ -96305,221 +97153,221 @@ var wsGameSwitchSchema = z3.object({
     "connect4"
   ])
 });
-var wsChapasRoomSchema = z3.object({
+var wsChapasRoomSchema = z4.object({
   roomId: roomIdSchema
 });
-var wsChapasJoinSeatSchema = z3.object({
+var wsChapasJoinSeatSchema = z4.object({
   roomId: roomIdSchema,
-  seatIndex: z3.union([z3.literal(0), z3.literal(1), z3.literal(2), z3.literal(3), z3.literal("spectate")])
+  seatIndex: z4.union([z4.literal(0), z4.literal(1), z4.literal(2), z4.literal(3), z4.literal("spectate")])
 });
-var wsChapasUpdateTeamSchema = z3.object({
+var wsChapasUpdateTeamSchema = z4.object({
   roomId: roomIdSchema,
-  team: z3.enum(["A", "B"]),
-  flag: z3.enum(["ar", "es", "br", "fr", "ma", "pt", "it", "de"])
+  team: z4.enum(["A", "B"]),
+  flag: z4.enum(["ar", "es", "br", "fr", "ma", "pt", "it", "de"])
 });
-var wsChapasToggleBotsSchema = z3.object({
+var wsChapasToggleBotsSchema = z4.object({
   roomId: roomIdSchema,
-  botsEnabled: z3.boolean()
+  botsEnabled: z4.boolean()
 });
-var chapasShotDetailsSchema = z3.object({
-  capId: z3.string().trim().min(2).max(12),
-  angle: z3.number().min(-Math.PI * 4).max(Math.PI * 4),
-  power: z3.number().min(0).max(1)
+var chapasShotDetailsSchema = z4.object({
+  capId: z4.string().trim().min(2).max(12),
+  angle: z4.number().min(-Math.PI * 4).max(Math.PI * 4),
+  power: z4.number().min(0).max(1)
 });
-var wsChapasShootSchema = z3.union([
-  z3.object({
+var wsChapasShootSchema = z4.union([
+  z4.object({
     roomId: roomIdSchema,
     shot: chapasShotDetailsSchema
   }),
-  z3.object({
+  z4.object({
     roomId: roomIdSchema,
-    capId: z3.string().trim().min(2).max(12),
-    angle: z3.number().min(-Math.PI * 4).max(Math.PI * 4),
-    power: z3.number().min(0).max(1)
+    capId: z4.string().trim().min(2).max(12),
+    angle: z4.number().min(-Math.PI * 4).max(Math.PI * 4),
+    power: z4.number().min(0).max(1)
   })
 ]);
-var wsHeadSoccerRoomSchema = z3.object({
+var wsHeadSoccerRoomSchema = z4.object({
   roomId: roomIdSchema
 });
-var wsHeadSoccerJoinSeatSchema = z3.object({
+var wsHeadSoccerJoinSeatSchema = z4.object({
   roomId: roomIdSchema,
-  seatIndex: z3.union([z3.literal(0), z3.literal(1), z3.literal("spectate")])
+  seatIndex: z4.union([z4.literal(0), z4.literal(1), z4.literal("spectate")])
 });
-var wsHeadSoccerSelectSkinSchema = z3.object({
+var wsHeadSoccerSelectSkinSchema = z4.object({
   roomId: roomIdSchema,
-  skinId: z3.enum(["striker", "maestro", "furia", "astro", "titan", "ninja"])
+  skinId: z4.enum(["striker", "maestro", "furia", "astro", "titan", "ninja"])
 });
-var wsHeadSoccerInputSchema = z3.object({
+var wsHeadSoccerInputSchema = z4.object({
   roomId: roomIdSchema,
-  side: z3.union([z3.literal(0), z3.literal(1)]),
-  input: z3.object({
-    left: z3.boolean(),
-    right: z3.boolean(),
-    jump: z3.boolean(),
-    kick: z3.boolean()
+  side: z4.union([z4.literal(0), z4.literal(1)]),
+  input: z4.object({
+    left: z4.boolean(),
+    right: z4.boolean(),
+    jump: z4.boolean(),
+    kick: z4.boolean()
   })
 });
-var wsHeadSoccerSyncStateSchema = z3.object({
+var wsHeadSoccerSyncStateSchema = z4.object({
   roomId: roomIdSchema,
-  sim: z3.object({
-    tick: z3.number(),
-    phase: z3.enum(["playing", "goal", "finished"]),
-    timeLeftSec: z3.number(),
-    isGoldenGoal: z3.boolean(),
-    goalPauseTimer: z3.number(),
-    goalBannerSide: z3.union([z3.literal(0), z3.literal(1), z3.null()]),
-    winnerSide: z3.union([z3.literal(0), z3.literal(1), z3.null()]),
-    scores: z3.tuple([z3.number(), z3.number()]),
-    players: z3.array(z3.any()).length(2),
-    ball: z3.any()
+  sim: z4.object({
+    tick: z4.number(),
+    phase: z4.enum(["playing", "goal", "finished"]),
+    timeLeftSec: z4.number(),
+    isGoldenGoal: z4.boolean(),
+    goalPauseTimer: z4.number(),
+    goalBannerSide: z4.union([z4.literal(0), z4.literal(1), z4.null()]),
+    winnerSide: z4.union([z4.literal(0), z4.literal(1), z4.null()]),
+    scores: z4.tuple([z4.number(), z4.number()]),
+    players: z4.array(z4.any()).length(2),
+    ball: z4.any()
   })
 });
-var wsPokerStartSchema = z3.object({
+var wsPokerStartSchema = z4.object({
   roomId: roomIdSchema,
-  botsEnabled: z3.boolean().optional()
+  botsEnabled: z4.boolean().optional()
 });
-var wsPokerJoinSeatSchema = z3.object({
+var wsPokerJoinSeatSchema = z4.object({
   roomId: roomIdSchema,
-  seatIndex: z3.union([z3.number().int().min(0).max(5), z3.literal("spectate")]).optional()
+  seatIndex: z4.union([z4.number().int().min(0).max(5), z4.literal("spectate")]).optional()
 });
-var wsPokerToggleBotsSchema = z3.object({
+var wsPokerToggleBotsSchema = z4.object({
   roomId: roomIdSchema,
-  botsEnabled: z3.boolean()
+  botsEnabled: z4.boolean()
 });
-var wsPokerActionSchema = z3.object({
+var wsPokerActionSchema = z4.object({
   roomId: roomIdSchema,
-  action: z3.enum(["fold", "check", "call", "raise", "all_in"]),
-  raiseTo: z3.number().min(0).max(1e6).optional()
+  action: z4.enum(["fold", "check", "call", "raise", "all_in"]),
+  raiseTo: z4.number().min(0).max(1e6).optional()
 });
-var wsBlackjackJoinSeatSchema = z3.object({
+var wsBlackjackJoinSeatSchema = z4.object({
   roomId: roomIdSchema,
-  seatIndex: z3.union([z3.number().int().min(0).max(3), z3.literal("spectate")]).optional()
+  seatIndex: z4.union([z4.number().int().min(0).max(3), z4.literal("spectate")]).optional()
 });
-var wsBlackjackBetSchema = z3.object({
+var wsBlackjackBetSchema = z4.object({
   roomId: roomIdSchema,
-  op: z3.union([
-    z3.object({ kind: z3.literal("add"), amount: z3.number().int().min(1).max(1e5) }),
-    z3.object({ kind: z3.literal("clear") }),
-    z3.object({ kind: z3.literal("rebet") }),
-    z3.object({ kind: z3.literal("rebuy") })
+  op: z4.union([
+    z4.object({ kind: z4.literal("add"), amount: z4.number().int().min(1).max(1e5) }),
+    z4.object({ kind: z4.literal("clear") }),
+    z4.object({ kind: z4.literal("rebet") }),
+    z4.object({ kind: z4.literal("rebuy") })
   ])
 });
-var wsBlackjackActionSchema = z3.object({
+var wsBlackjackActionSchema = z4.object({
   roomId: roomIdSchema,
-  action: z3.enum(["hit", "stand", "double", "split"])
+  action: z4.enum(["hit", "stand", "double", "split"])
 });
-var wsCinema3dEnterMoveSchema = z3.object({
+var wsCinema3dEnterMoveSchema = z4.object({
   roomId: roomIdSchema,
-  x: z3.number().min(-8).max(8).optional(),
-  y: z3.number().min(0).max(6).optional(),
-  z: z3.number().min(-6).max(10).optional(),
-  yaw: z3.number().min(-Math.PI * 4).max(Math.PI * 4).optional(),
-  seatId: z3.string().trim().max(24).nullable().optional(),
-  hasPopcorn: z3.boolean().optional()
+  x: z4.number().min(-8).max(8).optional(),
+  y: z4.number().min(0).max(6).optional(),
+  z: z4.number().min(-6).max(10).optional(),
+  yaw: z4.number().min(-Math.PI * 4).max(Math.PI * 4).optional(),
+  seatId: z4.string().trim().max(24).nullable().optional(),
+  hasPopcorn: z4.boolean().optional()
 });
-var wsCinema3dActionSchema = z3.object({
+var wsCinema3dActionSchema = z4.object({
   roomId: roomIdSchema,
-  action: z3.enum(["idle", "eat_popcorn", "throw_popcorn", "wave", "clap", "cheer", "say"]),
-  text: z3.string().trim().max(90).optional(),
-  hasPopcorn: z3.boolean().optional()
+  action: z4.enum(["idle", "eat_popcorn", "throw_popcorn", "wave", "clap", "cheer", "say"]),
+  text: z4.string().trim().max(90).optional(),
+  hasPopcorn: z4.boolean().optional()
 });
-var wsCinema3dInteractSchema = z3.object({
+var wsCinema3dInteractSchema = z4.object({
   roomId: roomIdSchema,
   targetUserId: safeIdSchema,
-  kind: z3.enum(["pass_popcorn", "highfive", "wave_at"])
+  kind: z4.enum(["pass_popcorn", "highfive", "wave_at"])
 });
-var wsGyroJoinSchema = z3.object({
+var wsGyroJoinSchema = z4.object({
   roomId: roomIdSchema,
-  deviceName: z3.string().trim().max(40).optional(),
-  role: z3.enum(["controller", "display"]),
-  preferredSlot: z3.union([z3.literal(1), z3.literal(2)]).optional(),
-  gameId: z3.string().trim().max(32).optional()
+  deviceName: z4.string().trim().max(40).optional(),
+  role: z4.enum(["controller", "display"]),
+  preferredSlot: z4.union([z4.literal(1), z4.literal(2)]).optional(),
+  gameId: z4.string().trim().max(32).optional()
 });
-var wsGyroInputSchema = z3.object({
+var wsGyroInputSchema = z4.object({
   roomId: roomIdSchema,
-  playerSlot: z3.union([z3.literal(1), z3.literal(2)]).optional(),
-  steer: z3.number().min(-1).max(1),
-  throttle: z3.number().min(0).max(1),
-  brake: z3.number().min(0).max(1),
-  pitch: z3.number().min(-1).max(1).optional(),
-  swing: z3.number().min(0).max(3).optional(),
-  roll: z3.number().min(-1).max(1).optional(),
-  gameMode: z3.string().trim().max(32).optional(),
-  nitro: z3.boolean().optional(),
-  handbrake: z3.boolean().optional(),
-  cameraCycle: z3.boolean().optional(),
-  horn: z3.boolean().optional(),
-  carSelect: z3.string().trim().max(32).optional(),
-  trackSelect: z3.string().trim().max(32).optional(),
-  autoGasToggle: z3.boolean().optional(),
-  seq: z3.number().int().min(0).max(1e9),
-  ts: z3.number().min(0)
+  playerSlot: z4.union([z4.literal(1), z4.literal(2)]).optional(),
+  steer: z4.number().min(-1).max(1),
+  throttle: z4.number().min(0).max(1),
+  brake: z4.number().min(0).max(1),
+  pitch: z4.number().min(-1).max(1).optional(),
+  swing: z4.number().min(0).max(3).optional(),
+  roll: z4.number().min(-1).max(1).optional(),
+  gameMode: z4.string().trim().max(32).optional(),
+  nitro: z4.boolean().optional(),
+  handbrake: z4.boolean().optional(),
+  cameraCycle: z4.boolean().optional(),
+  horn: z4.boolean().optional(),
+  carSelect: z4.string().trim().max(32).optional(),
+  trackSelect: z4.string().trim().max(32).optional(),
+  autoGasToggle: z4.boolean().optional(),
+  seq: z4.number().int().min(0).max(1e9),
+  ts: z4.number().min(0)
 });
-var wsRacingTelemetrySchema = z3.object({
+var wsRacingTelemetrySchema = z4.object({
   roomId: roomIdSchema,
-  speedKmh: z3.number().min(0).max(600),
-  rpmPct: z3.number().min(0).max(100),
-  gear: z3.number().int().min(0).max(8),
-  lap: z3.number().int().min(1).max(99),
-  totalLaps: z3.number().int().min(1).max(99),
-  position: z3.number().int().min(1).max(16),
-  totalCars: z3.number().int().min(1).max(16),
-  nitroPct: z3.number().min(0).max(100),
-  collisionImpact: z3.number().min(0).max(1).optional(),
-  offroad: z3.boolean().optional(),
-  raceState: z3.enum(["countdown", "racing", "finished"]),
-  lapTimeMs: z3.number().min(0).max(36e5).optional(),
-  bestLapMs: z3.number().min(0).max(36e5).optional(),
-  targetSlot: z3.union([z3.literal(1), z3.literal(2)]).optional(),
-  hapticPulseMs: z3.number().int().min(0).max(500).optional(),
-  scoreP1: z3.number().int().min(0).max(999).optional(),
-  scoreP2: z3.number().int().min(0).max(999).optional(),
-  eventTag: z3.string().trim().max(32).optional(),
-  carId: z3.string().trim().max(32).optional(),
-  trackId: z3.string().trim().max(32).optional(),
-  autoGas: z3.boolean().optional()
+  speedKmh: z4.number().min(0).max(600),
+  rpmPct: z4.number().min(0).max(100),
+  gear: z4.number().int().min(0).max(8),
+  lap: z4.number().int().min(1).max(99),
+  totalLaps: z4.number().int().min(1).max(99),
+  position: z4.number().int().min(1).max(16),
+  totalCars: z4.number().int().min(1).max(16),
+  nitroPct: z4.number().min(0).max(100),
+  collisionImpact: z4.number().min(0).max(1).optional(),
+  offroad: z4.boolean().optional(),
+  raceState: z4.enum(["countdown", "racing", "finished"]),
+  lapTimeMs: z4.number().min(0).max(36e5).optional(),
+  bestLapMs: z4.number().min(0).max(36e5).optional(),
+  targetSlot: z4.union([z4.literal(1), z4.literal(2)]).optional(),
+  hapticPulseMs: z4.number().int().min(0).max(500).optional(),
+  scoreP1: z4.number().int().min(0).max(999).optional(),
+  scoreP2: z4.number().int().min(0).max(999).optional(),
+  eventTag: z4.string().trim().max(32).optional(),
+  carId: z4.string().trim().max(32).optional(),
+  trackId: z4.string().trim().max(32).optional(),
+  autoGas: z4.boolean().optional()
 });
-var wsCastCodeSchema = z3.string().trim().regex(/^\d{4}$/);
-var wsCastRegisterSchema = z3.object({
+var wsCastCodeSchema = z4.string().trim().regex(/^\d{4}$/);
+var wsCastRegisterSchema = z4.object({
   code: wsCastCodeSchema,
-  deviceName: z3.string().trim().min(1).max(60).optional().default("RiffanTV Smart TV"),
-  platform: z3.string().trim().max(32).optional().default("tv"),
-  enabled: z3.boolean().optional().default(true),
-  supportsWebRtc: z3.boolean().optional().default(true)
+  deviceName: z4.string().trim().min(1).max(60).optional().default("RiffanTV Smart TV"),
+  platform: z4.string().trim().max(32).optional().default("tv"),
+  enabled: z4.boolean().optional().default(true),
+  supportsWebRtc: z4.boolean().optional().default(true)
 });
-var wsCastToggleSchema = z3.object({
+var wsCastToggleSchema = z4.object({
   code: wsCastCodeSchema,
-  enabled: z3.boolean()
+  enabled: z4.boolean()
 });
-var wsCastSenderJoinSchema = z3.object({
+var wsCastSenderJoinSchema = z4.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema,
-  senderName: z3.string().trim().min(1).max(50).optional().default("Navegador"),
-  browserInfo: z3.string().trim().max(80).optional()
+  senderName: z4.string().trim().min(1).max(50).optional().default("Navegador"),
+  browserInfo: z4.string().trim().max(80).optional()
 });
-var wsCastSenderLeaveSchema = z3.object({
+var wsCastSenderLeaveSchema = z4.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema.optional()
 });
-var wsCastSignalSchema = z3.object({
+var wsCastSignalSchema = z4.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema,
-  signalType: z3.enum(["offer", "answer", "ice"]),
-  sdp: z3.object({
-    type: z3.string().min(1).max(32),
-    sdp: z3.string().max(48e3).optional()
+  signalType: z4.enum(["offer", "answer", "ice"]),
+  sdp: z4.object({
+    type: z4.string().min(1).max(32),
+    sdp: z4.string().max(48e3).optional()
   }).optional(),
-  candidate: z3.object({
-    candidate: z3.string().max(4096),
-    sdpMid: z3.string().max(64).nullable().optional(),
-    sdpMLineIndex: z3.number().int().min(0).max(64).nullable().optional(),
-    usernameFragment: z3.string().max(256).nullable().optional()
+  candidate: z4.object({
+    candidate: z4.string().max(4096),
+    sdpMid: z4.string().max(64).nullable().optional(),
+    sdpMLineIndex: z4.number().int().min(0).max(64).nullable().optional(),
+    usernameFragment: z4.string().max(256).nullable().optional()
   }).optional()
 });
-var wsCastMediaEventSchema = z3.object({
+var wsCastMediaEventSchema = z4.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema.optional(),
-  action: z3.enum([
+  action: z4.enum([
     "mirror_start",
     "mirror_stop",
     "show_photo",
@@ -96528,98 +97376,125 @@ var wsCastMediaEventSchema = z3.object({
     "control",
     "ping"
   ]),
-  kind: z3.enum(["screen", "camera", "canvas", "photo", "video", "audio", "url"]).optional(),
-  mediaUrl: z3.string().max(1500).optional(),
-  title: z3.string().max(180).optional(),
-  subtitle: z3.string().max(180).optional(),
-  mimeType: z3.string().max(100).optional(),
-  senderName: z3.string().max(50).optional(),
-  index: z3.number().int().min(0).max(500).optional(),
-  total: z3.number().int().min(0).max(500).optional(),
-  rotation: z3.number().int().min(0).max(360).optional(),
-  hasAudio: z3.boolean().optional(),
-  cmd: z3.enum([
+  kind: z4.enum(["screen", "camera", "canvas", "photo", "video", "audio", "url"]).optional(),
+  mediaUrl: z4.string().max(1500).optional(),
+  title: z4.string().max(180).optional(),
+  subtitle: z4.string().max(180).optional(),
+  mimeType: z4.string().max(100).optional(),
+  senderName: z4.string().max(50).optional(),
+  index: z4.number().int().min(0).max(500).optional(),
+  total: z4.number().int().min(0).max(500).optional(),
+  rotation: z4.number().int().min(0).max(360).optional(),
+  hasAudio: z4.boolean().optional(),
+  cmd: z4.enum([
     "play",
     "pause",
     "toggle_play",
+    "play_pause",
     "seek",
     "seek_delta",
+    "replay_25s",
+    "channel_switch",
     "volume",
     "mute",
     "unmute",
+    "subtitle_toggle",
+    "audio_preset",
     "rotate",
     "stop"
   ]).optional(),
-  value: z3.number().min(-3600).max(86400).optional()
+  value: z4.number().min(-3600).max(86400).optional(),
+  channelId: z4.string().trim().max(120).optional(),
+  preset: z4.enum(["flat", "cinema", "stadium", "vocal", "spatial3d"]).optional()
 });
-var wsCastFrameChunkSchema = z3.object({
+var wsSecondScreenCommandSchema = z4.object({
+  code: wsCastCodeSchema,
+  command: z4.enum([
+    "channel_switch",
+    "play_pause",
+    "seek",
+    "replay_25s",
+    "volume",
+    "subtitle_toggle",
+    "audio_preset"
+  ]),
+  channelId: z4.string().trim().max(120).optional(),
+  channelName: z4.string().trim().max(180).optional(),
+  sourceUrl: z4.string().trim().max(1500).optional(),
+  seekSec: z4.number().min(-3600).max(86400).optional(),
+  volume: z4.number().min(0).max(1).optional(),
+  subtitleEnabled: z4.boolean().optional(),
+  subtitleTrackId: z4.string().trim().max(80).optional(),
+  audioPreset: z4.enum(["flat", "cinema", "stadium", "vocal", "spatial3d"]).optional()
+});
+var wsCastFrameChunkSchema = z4.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema,
-  frameData: z3.string().min(32).max(22e4),
-  width: z3.number().int().min(64).max(1920).optional(),
-  height: z3.number().int().min(64).max(1080).optional(),
-  seq: z3.number().int().min(0).max(1e7).optional()
+  frameData: z4.string().min(32).max(22e4),
+  width: z4.number().int().min(64).max(1920).optional(),
+  height: z4.number().int().min(64).max(1080).optional(),
+  seq: z4.number().int().min(0).max(1e7).optional()
 });
-var wsCastPlaybackStatusSchema = z3.object({
+var wsCastPlaybackStatusSchema = z4.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema.optional(),
-  activeKind: z3.enum(["idle", "screen", "camera", "canvas", "photo", "video", "audio", "url"]),
-  state: z3.enum(["idle", "connecting", "playing", "paused", "ended", "error"]),
-  title: z3.string().max(180).optional(),
-  currentTime: z3.number().min(0).max(86400).optional(),
-  duration: z3.number().min(0).max(86400).optional(),
-  paused: z3.boolean().optional(),
-  muted: z3.boolean().optional(),
-  volume: z3.number().min(0).max(1).optional(),
-  rotation: z3.number().int().min(0).max(360).optional(),
-  error: z3.string().max(200).optional()
+  activeKind: z4.enum(["idle", "screen", "camera", "canvas", "photo", "video", "audio", "url"]),
+  state: z4.enum(["idle", "connecting", "playing", "paused", "ended", "error"]),
+  title: z4.string().max(180).optional(),
+  currentTime: z4.number().min(0).max(86400).optional(),
+  duration: z4.number().min(0).max(86400).optional(),
+  paused: z4.boolean().optional(),
+  muted: z4.boolean().optional(),
+  volume: z4.number().min(0).max(1).optional(),
+  rotation: z4.number().int().min(0).max(360).optional(),
+  error: z4.string().max(200).optional()
 });
-var wsMotionCodeSchema = z3.string().trim().regex(/^\d{4}$/);
-var wsMotionTvRegisterSchema = z3.object({
+var wsMotionCodeSchema = z4.string().trim().regex(/^\d{4}$/);
+var wsMotionTvRegisterSchema = z4.object({
   code: wsMotionCodeSchema,
-  deviceName: z3.string().trim().min(1).max(60).optional().default("Pantalla TV")
+  deviceName: z4.string().trim().min(1).max(60).optional().default("Pantalla TV")
 });
-var wsMotionCamJoinSchema = z3.object({
+var wsMotionCamJoinSchema = z4.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  deviceName: z3.string().trim().max(60).optional().default("C\xE1mara M\xF3vil")
+  deviceName: z4.string().trim().max(60).optional().default("C\xE1mara M\xF3vil")
 });
-var wsMotionCamLeaveSchema = z3.object({
+var wsMotionCamLeaveSchema = z4.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema.optional()
 });
-var wsMotionSignalSchema = z3.object({
+var wsMotionSignalSchema = z4.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  signalType: z3.enum(["offer", "answer", "ice", "fallback"]),
-  sdp: z3.object({
-    type: z3.string().min(1).max(32),
-    sdp: z3.string().max(48e3).optional()
+  signalType: z4.enum(["offer", "answer", "ice", "fallback"]),
+  sdp: z4.object({
+    type: z4.string().min(1).max(32),
+    sdp: z4.string().max(48e3).optional()
   }).optional(),
-  candidate: z3.object({
-    candidate: z3.string().max(4e3),
-    sdpMid: z3.string().max(128).nullable().optional(),
-    sdpMLineIndex: z3.number().int().min(0).max(32).nullable().optional(),
-    usernameFragment: z3.string().max(256).nullable().optional()
+  candidate: z4.object({
+    candidate: z4.string().max(4e3),
+    sdpMid: z4.string().max(128).nullable().optional(),
+    sdpMLineIndex: z4.number().int().min(0).max(32).nullable().optional(),
+    usernameFragment: z4.string().max(256).nullable().optional()
   }).optional()
 });
-var wsMotionVideoFrameSchema = z3.object({
+var wsMotionVideoFrameSchema = z4.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  frameData: z3.string().min(32).max(22e4),
-  width: z3.number().int().min(64).max(1920).optional(),
-  height: z3.number().int().min(64).max(1080).optional(),
-  seq: z3.number().int().min(0).max(1e7).optional()
+  frameData: z4.string().min(32).max(22e4),
+  width: z4.number().int().min(64).max(1920).optional(),
+  height: z4.number().int().min(64).max(1080).optional(),
+  seq: z4.number().int().min(0).max(1e7).optional()
 });
-var wsMotionTrackFrameSchema = z3.object({
+var wsMotionTrackFrameSchema = z4.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  frame: z3.record(z3.string(), z3.any())
+  frame: z4.record(z4.string(), z4.any())
 });
-var wsMotionTvCommandSchema = z3.object({
+var wsMotionTvCommandSchema = z4.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema.optional(),
-  cmd: z3.enum([
+  cmd: z4.enum([
     "switch_camera",
     "set_quality",
     "set_mirror",
@@ -96631,11 +97506,11 @@ var wsMotionTvCommandSchema = z3.object({
     "capture_photo",
     "request_offer"
   ]),
-  value: z3.union([z3.string().max(120), z3.number(), z3.boolean()]).optional()
+  value: z4.union([z4.string().max(120), z4.number(), z4.boolean()]).optional()
 });
-var wsEnvelopeSchema = z3.object({
-  type: z3.string().trim().min(1).max(48),
-  payload: z3.record(z3.string(), z3.any()).optional().default({})
+var wsEnvelopeSchema = z4.object({
+  type: z4.string().trim().min(1).max(48),
+  payload: z4.record(z4.string(), z4.any()).optional().default({})
 });
 var WS_EVENT_LIMITS = {
   JOIN_ROOM: { max: 10, windowMs: 1e4 },
@@ -96677,6 +97552,7 @@ var WS_EVENT_LIMITS = {
   CAST_SENDER_LEAVE: { max: 20, windowMs: 1e4 },
   CAST_SIGNAL: { max: 240, windowMs: 1e4 },
   CAST_MEDIA_EVENT: { max: 120, windowMs: 1e4 },
+  SECOND_SCREEN_COMMAND: { max: 90, windowMs: 1e4 },
   CAST_FRAME_CHUNK: { max: 180, windowMs: 5e3 },
   CAST_PLAYBACK_STATUS: { max: 60, windowMs: 5e3 },
   MOTION_TV_REGISTER: { max: 25, windowMs: 1e4 },
@@ -97068,6 +97944,61 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     }
     return true;
   }
+  if (type === "SECOND_SCREEN_COMMAND") {
+    const parsed = wsSecondScreenCommandSchema.safeParse(payload);
+    if (!parsed.success) {
+      safeSend(ws, {
+        type: "CAST_ERROR",
+        payload: { error: "Comando Second-Screen inv\xE1lido." }
+      });
+      return true;
+    }
+    const data = parsed.data;
+    const session = receiversByCode.get(data.code);
+    if (!session || session.ws.readyState !== WebSocket2.OPEN) {
+      safeSend(ws, {
+        type: "CAST_ERROR",
+        payload: { code: data.code, error: "El televisor no est\xE1 conectado." }
+      });
+      return true;
+    }
+    if (!session.enabled) {
+      safeSend(ws, {
+        type: "CAST_ERROR",
+        payload: { code: data.code, error: "El receptor est\xE1 pausado en la TV." }
+      });
+      return true;
+    }
+    const bound = senderBindingByWs.get(ws);
+    if (!bound || bound.code !== data.code) {
+      safeSend(ws, {
+        type: "CAST_ERROR",
+        payload: { code: data.code, error: "Empareja primero tu dispositivo con el c\xF3digo de 4 d\xEDgitos." }
+      });
+      return true;
+    }
+    const senderPeer = session.senders.get(bound.senderId);
+    const enrichedPayload = {
+      ...data,
+      senderId: bound.senderId,
+      senderName: senderPeer?.senderName || "Mando M\xF3vil",
+      ts: Date.now()
+    };
+    safeSend(session.ws, {
+      type: "SECOND_SCREEN_COMMAND",
+      payload: enrichedPayload
+    });
+    safeSend(ws, {
+      type: "SECOND_SCREEN_ACK",
+      payload: {
+        ok: true,
+        code: data.code,
+        command: data.command,
+        ts: enrichedPayload.ts
+      }
+    });
+    return true;
+  }
   return false;
 };
 
@@ -97432,27 +98363,27 @@ function registerCastRoutes(app2) {
 }
 
 // server/routes/pushRoutes.ts
-import { z as z4 } from "zod";
+import { z as z5 } from "zod";
 init_pushNotificationService();
 function normalizePlatform(raw) {
   const val = String(raw || "").trim().toLowerCase();
   if (val === "android" || val === "ios" || val === "desktop") return val;
   return "unknown";
 }
-var pushPrefsSchema = z4.record(z4.string(), z4.unknown()).optional();
-var pushSubscribeSchema = z4.object({
-  subscription: z4.unknown(),
-  userId: z4.string().max(128).optional(),
-  friendCode: z4.string().max(32).optional(),
-  platform: z4.string().max(32).optional(),
-  standalone: z4.boolean().optional(),
-  lang: z4.string().max(10).optional(),
+var pushPrefsSchema = z5.record(z5.string(), z5.unknown()).optional();
+var pushSubscribeSchema = z5.object({
+  subscription: z5.unknown(),
+  userId: z5.string().max(128).optional(),
+  friendCode: z5.string().max(32).optional(),
+  platform: z5.string().max(32).optional(),
+  standalone: z5.boolean().optional(),
+  lang: z5.string().max(10).optional(),
   prefs: pushPrefsSchema
 });
-var pushEndpointSchema = z4.object({
-  endpoint: z4.string().trim().min(1).max(2048),
+var pushEndpointSchema = z5.object({
+  endpoint: z5.string().trim().min(1).max(2048),
   prefs: pushPrefsSchema,
-  lang: z4.string().max(10).optional()
+  lang: z5.string().max(10).optional()
 });
 function registerPushRoutes(app2) {
   const subscribeRateLimit = createSlidingWindowRateLimiter({
@@ -112822,7 +113753,7 @@ var workerBridge = new BackgroundWorkerBridge();
 
 // server/routes/adminRoutes.ts
 init_env();
-import { z as z5 } from "zod";
+import { z as z6 } from "zod";
 init_logger();
 init_dvbTranscoder();
 init_channelHealthMonitor();
@@ -114337,29 +115268,29 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
     });
     res.json({ ok: true, relativePath });
   }));
-  const adminProviderAccountSchema = z5.object({
-    username: z5.string().min(1).max(160),
-    password: z5.string().max(160).optional().default(""),
-    active: z5.boolean().optional().default(true)
+  const adminProviderAccountSchema = z6.object({
+    username: z6.string().min(1).max(160),
+    password: z6.string().max(160).optional().default(""),
+    active: z6.boolean().optional().default(true)
   });
-  const adminProviderCreateSchema = z5.object({
-    id: z5.string().trim().min(2).max(64),
-    kind: z5.enum(["belix", "xtream"]).optional().default("xtream"),
-    name: z5.string().trim().min(1).max(64),
-    baseUrl: z5.string().trim().min(4).max(512),
-    accentColor: z5.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z5.boolean().optional().default(true),
-    accounts: z5.array(adminProviderAccountSchema).min(1).max(24)
+  const adminProviderCreateSchema = z6.object({
+    id: z6.string().trim().min(2).max(64),
+    kind: z6.enum(["belix", "xtream"]).optional().default("xtream"),
+    name: z6.string().trim().min(1).max(64),
+    baseUrl: z6.string().trim().min(4).max(512),
+    accentColor: z6.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z6.boolean().optional().default(true),
+    accounts: z6.array(adminProviderAccountSchema).min(1).max(24)
   });
-  const adminProviderPatchSchema = z5.object({
-    kind: z5.enum(["belix", "xtream"]).optional(),
-    name: z5.string().trim().min(1).max(64).optional(),
-    baseUrl: z5.string().trim().min(4).max(512).optional(),
-    accentColor: z5.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z5.boolean().optional(),
-    accounts: z5.array(adminProviderAccountSchema).min(1).max(24).optional(),
-    toggleAccountIndex: z5.number().int().min(0).max(50).optional(),
-    toggleAccountActive: z5.boolean().optional()
+  const adminProviderPatchSchema = z6.object({
+    kind: z6.enum(["belix", "xtream"]).optional(),
+    name: z6.string().trim().min(1).max(64).optional(),
+    baseUrl: z6.string().trim().min(4).max(512).optional(),
+    accentColor: z6.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z6.boolean().optional(),
+    accounts: z6.array(adminProviderAccountSchema).min(1).max(24).optional(),
+    toggleAccountIndex: z6.number().int().min(0).max(50).optional(),
+    toggleAccountActive: z6.boolean().optional()
   });
   app2.get("/api/admin/providers", requireAdminRequest, asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -114504,30 +115435,30 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
       res.status(500).json({ ok: false, error: message });
     }
   });
-  const adminLiveChannelTrackSchema = z5.object({
-    id: z5.string().min(1).max(96),
-    label: z5.string().min(1).max(120),
-    lang: z5.string().max(10).optional(),
-    quality: z5.string().max(24).optional(),
-    sourceUrl: z5.string().min(1).max(1e3),
-    resolverType: z5.string().max(32).optional(),
-    referer: z5.string().max(500).optional()
+  const adminLiveChannelTrackSchema = z6.object({
+    id: z6.string().min(1).max(96),
+    label: z6.string().min(1).max(120),
+    lang: z6.string().max(10).optional(),
+    quality: z6.string().max(24).optional(),
+    sourceUrl: z6.string().min(1).max(1e3),
+    resolverType: z6.string().max(32).optional(),
+    referer: z6.string().max(500).optional()
   });
-  const adminLiveChannelUpsertSchema = z5.object({
-    id: z5.string().min(2).max(96),
-    dial: z5.number().int().min(1).max(9999).optional(),
-    name: z5.string().min(1).max(140),
-    shortMark: z5.string().max(16).optional(),
-    brandTone: z5.string().max(16).optional(),
-    network: z5.string().max(80).optional(),
-    category: z5.string().max(48).optional(),
-    quality: z5.string().max(32).optional(),
-    description: z5.string().max(360).optional(),
-    logoUrl: z5.string().max(500).nullable().optional(),
-    countryCode: z5.string().max(8).nullable().optional(),
-    sourceHub: z5.string().max(32).nullable().optional(),
-    enabled: z5.boolean().optional(),
-    tracks: z5.array(adminLiveChannelTrackSchema).min(1).max(16)
+  const adminLiveChannelUpsertSchema = z6.object({
+    id: z6.string().min(2).max(96),
+    dial: z6.number().int().min(1).max(9999).optional(),
+    name: z6.string().min(1).max(140),
+    shortMark: z6.string().max(16).optional(),
+    brandTone: z6.string().max(16).optional(),
+    network: z6.string().max(80).optional(),
+    category: z6.string().max(48).optional(),
+    quality: z6.string().max(32).optional(),
+    description: z6.string().max(360).optional(),
+    logoUrl: z6.string().max(500).nullable().optional(),
+    countryCode: z6.string().max(8).nullable().optional(),
+    sourceHub: z6.string().max(32).nullable().optional(),
+    enabled: z6.boolean().optional(),
+    tracks: z6.array(adminLiveChannelTrackSchema).min(1).max(16)
   });
   app2.get("/api/admin/live-channels", requireAdminRequest, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -114594,6 +115525,7 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
 
 // server/routes/authRoutes.ts
 init_env();
+import { z as z7 } from "zod";
 
 // server/services/googleAuthService.ts
 init_env();
@@ -114734,6 +115666,27 @@ async function exchangeGoogleAuthCodeForProfile(params) {
 }
 
 // server/routes/authRoutes.ts
+init_repositories();
+var RecentChannelBodySchema = z7.object({
+  channelId: z7.string().trim().min(1).max(160),
+  channelName: z7.string().trim().min(1).max(200),
+  sourceUrl: z7.string().trim().min(1).max(2048),
+  dial: z7.number().int().min(0).max(99999).nullable().optional(),
+  logoUrl: z7.string().trim().max(2048).nullable().optional()
+});
+var VodResumeBodySchema = z7.object({
+  itemId: z7.string().trim().min(1).max(160),
+  mediaType: z7.enum(["movie", "tv"]).default("movie"),
+  tmdbId: z7.number().int().min(1).max(999999999).nullable().optional(),
+  title: z7.string().trim().min(1).max(300),
+  poster: z7.string().trim().max(2048).nullable().optional(),
+  backdrop: z7.string().trim().max(2048).nullable().optional(),
+  season: z7.number().int().min(1).max(200).nullable().optional(),
+  episode: z7.number().int().min(1).max(5e3).nullable().optional(),
+  resumeTimeSec: z7.number().min(0).max(86400),
+  durationSec: z7.number().min(0).max(86400).default(0),
+  deviceKind: z7.string().trim().max(20).nullable().optional()
+});
 var AUTH_COOKIE_NAME = "riffan_auth_token";
 var COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60;
 function parseCookies(cookieHeader) {
@@ -114886,6 +115839,7 @@ function registerAuthRoutes(app2) {
       return;
     }
     setAuthCookie(req, res, result.token);
+    triggerPostLoginWarmup(result.user.uid);
     res.status(201).json({ ok: true, user: result.user, token: result.token });
   }));
   app2.post("/api/auth/login", authRateLimit, asyncHandler(async (req, res) => {
@@ -114899,6 +115853,7 @@ function registerAuthRoutes(app2) {
       return;
     }
     setAuthCookie(req, res, result.token);
+    triggerPostLoginWarmup(result.user.uid);
     res.json({ ok: true, user: result.user, token: result.token });
   }));
   app2.post("/api/auth/logout", (req, res) => {
@@ -114929,6 +115884,7 @@ function registerAuthRoutes(app2) {
       res.json({ ok: true, authenticated: false, user: null });
       return;
     }
+    triggerPostLoginWarmup(user.uid);
     res.json({ ok: true, authenticated: true, user, token });
   });
   const resolveRequestOrigin = (req) => {
@@ -114975,6 +115931,7 @@ function registerAuthRoutes(app2) {
     }
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
+    triggerPostLoginWarmup(authRes.user.uid);
     res.redirect(302, stateResult.returnTo);
   }));
   app2.post("/api/auth/google", authRateLimit, asyncHandler(async (req, res) => {
@@ -114991,6 +115948,7 @@ function registerAuthRoutes(app2) {
     }
     const authRes = await upsertGoogleUser(profile);
     setAuthCookie(req, res, authRes.token);
+    triggerPostLoginWarmup(authRes.user.uid);
     res.json({ ok: true, user: authRes.user, token: authRes.token });
   }));
   app2.get("/api/user/sync", requireLocalAuth, asyncHandler(async (req, res) => {
@@ -115271,6 +116229,76 @@ function registerAuthRoutes(app2) {
     doc.musicLibrary = req.body;
     await saveUserSyncDocument(doc);
     res.json({ ok: true });
+  }));
+  app2.get("/api/user/recent-channels", requireLocalAuth, asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: "Autenticaci\xF3n requerida." });
+      return;
+    }
+    const limit = clampInt3(req.query.limit, 1, 50, 12);
+    const channels = await loadUserRecentChannels(uid, limit);
+    res.json({ ok: true, channels });
+  }));
+  app2.post("/api/user/recent-channels", requireLocalAuth, asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: "Autenticaci\xF3n requerida." });
+      return;
+    }
+    const parsed = RecentChannelBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: "Datos de canal reciente inv\xE1lidos." });
+      return;
+    }
+    const saved = await recordUserRecentChannel(uid, {
+      channelId: parsed.data.channelId,
+      channelName: parsed.data.channelName,
+      sourceUrl: parsed.data.sourceUrl,
+      dial: parsed.data.dial ?? null,
+      logoUrl: parsed.data.logoUrl ?? null
+    });
+    res.status(201).json({ ok: true, channel: saved });
+  }));
+  app2.get("/api/user/vod-resume", requireLocalAuth, asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: "Autenticaci\xF3n requerida." });
+      return;
+    }
+    const limit = clampInt3(req.query.limit, 1, 60, 24);
+    const items = await loadUserVodResume(uid, limit);
+    res.json({ ok: true, items });
+  }));
+  app2.post("/api/user/vod-resume", requireLocalAuth, asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const uid = req.authUser?.uid;
+    if (!uid) {
+      res.status(401).json({ ok: false, error: "Autenticaci\xF3n requerida." });
+      return;
+    }
+    const parsed = VodResumeBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: "Datos de progreso VOD inv\xE1lidos." });
+      return;
+    }
+    const saved = await upsertUserVodResume(uid, {
+      itemId: parsed.data.itemId,
+      mediaType: parsed.data.mediaType,
+      tmdbId: parsed.data.tmdbId ?? null,
+      title: parsed.data.title,
+      poster: parsed.data.poster ?? null,
+      backdrop: parsed.data.backdrop ?? null,
+      season: parsed.data.season ?? null,
+      episode: parsed.data.episode ?? null,
+      resumeTimeSec: Math.floor(parsed.data.resumeTimeSec),
+      durationSec: Math.floor(parsed.data.durationSec),
+      deviceKind: parsed.data.deviceKind ?? "web"
+    });
+    res.status(201).json({ ok: true, item: saved });
   }));
 }
 
@@ -116674,7 +117702,7 @@ app.use(
     level: 4,
     filter: (req, res) => {
       const p = (req.path || "").toLowerCase();
-      if (p.endsWith(".m3u") || p.endsWith(".m3u8") || p.endsWith(".ts") || p.endsWith(".webp") || p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".avif") || p.endsWith(".mp4") || p.endsWith(".woff2") || p.endsWith(".wasm") || p.startsWith("/api/iptv/") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/hls-proxy") || p.startsWith("/api/dvb-live/") || p.startsWith("/api/belix/stream") || p.startsWith("/api/belix/sub") || p.startsWith("/api/belix/seg") || p.startsWith("/api/futbolvivo/live") || p.startsWith("/api/futbolvivo/sub") || p.startsWith("/api/futbolvivo/seg") || p.startsWith("/api/providers/live") || p.startsWith("/api/providers/sub") || p.startsWith("/api/providers/seg") || p.startsWith("/api/providers/vod") || p.startsWith("/api/providers/series-stream") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/cinestudio/") || p.startsWith("/api/sports/match-events/stream")) {
+      if (p.endsWith(".m3u") || p.endsWith(".m3u8") || p.endsWith(".ts") || p.endsWith(".webp") || p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".avif") || p.endsWith(".mp4") || p.endsWith(".woff2") || p.endsWith(".wasm") || p.startsWith("/api/iptv/") || p.startsWith("/api/ts-proxy") || p.startsWith("/api/hls-proxy") || p.startsWith("/api/live-replay") || p.startsWith("/api/dvb-live/") || p.startsWith("/api/belix/stream") || p.startsWith("/api/belix/sub") || p.startsWith("/api/belix/seg") || p.startsWith("/api/futbolvivo/live") || p.startsWith("/api/futbolvivo/sub") || p.startsWith("/api/futbolvivo/seg") || p.startsWith("/api/providers/live") || p.startsWith("/api/providers/sub") || p.startsWith("/api/providers/seg") || p.startsWith("/api/providers/vod") || p.startsWith("/api/providers/series-stream") || p.startsWith("/api/music/stream-proxy") || p.startsWith("/api/cast/media") || p.startsWith("/api/drive/media/") || p.startsWith("/api/clips/") || p.startsWith("/api/cinestudio/") || p.startsWith("/api/sports/match-events/stream")) {
         return false;
       }
       return compression.filter(req, res);
@@ -116838,6 +117866,7 @@ registerProxyRoutes(app, { getPublicOrigin });
 registerSportsRoutes(app);
 registerDeepLinkRoutes(app, { getPublicOrigin });
 registerIptvAndTdtRoutes(app, { getPublicOrigin });
+registerOttPlaybackRoutes(app, { getPublicOrigin });
 registerWorldTvRoutes(app);
 registerEpgRoutes(app);
 registerCastellanoCatalogRoutes(app);

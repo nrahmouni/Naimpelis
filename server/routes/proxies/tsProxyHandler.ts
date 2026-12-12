@@ -28,6 +28,7 @@ import {
   MAX_LIVE_TS_SEGMENT_BYTES,
   setCachedLiveTsSegment,
 } from './liveSegmentCache.ts';
+import { ingestReplaySegment } from '../../services/liveReplayRingBuffer.ts';
 import {
   markStreamHealthy,
   reportStreamInterruption,
@@ -55,6 +56,7 @@ export function clearTsProxyFailureCooldownForTest(): void {
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
   const reqId = getOrCreateRequestId(req);
   const targetUrl = String(req.query.url || '');
+  const replayChannelId = String(req.query.channelId || '').trim();
   const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ''));
   const forceAac = req.query.aac === '1' || isDvbHeadendStream(targetUrl);
   if (!targetUrl) {
@@ -632,6 +634,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const cleanBuf = offset > 0 ? fullBuf.subarray(offset) : fullBuf;
       if (cleanBuf.length > 0 && cleanBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
         setCachedLiveTsSegment(targetUrl, cleanBuf, 'video/mp2t');
+        if (replayChannelId) {
+          ingestReplaySegment(replayChannelId, { buffer: cleanBuf, contentType: 'video/mp2t' });
+        }
       }
     };
 

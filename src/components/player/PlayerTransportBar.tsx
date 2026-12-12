@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Check, RotateCw, Scissors, Settings2, Subtitles, Upload } from 'lucide-react';
+import { AudioLines, Check, RotateCcw, RotateCw, Scissors, Settings2, Subtitles, Upload } from 'lucide-react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -54,6 +54,7 @@ interface PlayerTransportBarProps {
   liveDvrEnabled?: boolean;
   dvrRange?: { start: number; end: number } | null;
   onJumpToLive?: (e?: React.MouseEvent) => void;
+  onReplay25s?: (e?: React.MouseEvent) => void;
   onOpenInstantClip?: (e?: React.MouseEvent) => void;
   goalTimelinePins?: {
     id: string;
@@ -103,6 +104,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   onToggleLandscapeRotation,
   onToggleFullscreen,
   isTouchLocked = false,
+  onSeekRelative,
   subtitleTracks = [],
   activeSubId = 'off',
   onSelectSubtitleTrack,
@@ -110,6 +112,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   liveDvrEnabled = false,
   dvrRange = null,
   onJumpToLive,
+  onReplay25s,
   onOpenInstantClip,
   goalTimelinePins = [],
 }) => {
@@ -280,32 +283,57 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           </div>
 
           {isLive ? (
-            <button
-              type="button"
-              onClick={onJumpToLive}
-              title={pickLang(lang, {
-                es: 'Ir al borde del directo',
-                ca: 'Anar al directe',
-                en: 'Jump to live edge',
-              })}
-              className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl hover:bg-white/10 text-[11px] sm:text-xs font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  isBehindLive ? 'bg-amber-400' : 'bg-[#EB0400]'
-                }`}
-              />
-              {isBehindLive ? (
-                <span className="font-mono tabular-nums text-amber-300">
-                  -{formatTimecode(dvrBehindSec)} · Ir al directo
-                </span>
-              ) : (
-                <span>
-                  {t.liveNow}
-                  {liveDvrEnabled ? ' · DVR' : ''}
-                </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onJumpToLive}
+                title={pickLang(lang, {
+                  es: 'Ir al borde del directo',
+                  ca: 'Anar al directe',
+                  en: 'Jump to live edge',
+                })}
+                className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl hover:bg-white/10 text-[11px] sm:text-xs font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isBehindLive ? 'bg-amber-400' : 'bg-[#EB0400]'
+                  }`}
+                />
+                {isBehindLive ? (
+                  <span className="font-mono tabular-nums text-amber-300">
+                    -{formatTimecode(dvrBehindSec)} · Ir al directo
+                  </span>
+                ) : (
+                  <span>
+                    {t.liveNow}
+                    {liveDvrEnabled ? ' · DVR' : ''}
+                  </span>
+                )}
+              </button>
+              {(onReplay25s || onSeekRelative) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('light');
+                    if (onReplay25s) {
+                      onReplay25s(e);
+                    } else if (onSeekRelative) {
+                      onSeekRelative(-25, e);
+                    }
+                  }}
+                  title={pickLang(lang, {
+                    es: 'Repetición instantánea -25s',
+                    ca: 'Repetició instantània -25s',
+                    en: 'Instant replay -25s',
+                  })}
+                  className="min-h-[38px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-mono font-bold text-white inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span>-25s</span>
+                </button>
               )}
-            </button>
+            </div>
           ) : (
             <div className="text-[11px] sm:text-xs font-mono tabular-nums text-zinc-200 pl-0.5 whitespace-nowrap shrink-0">
               {formatTimecode(currentTime)}

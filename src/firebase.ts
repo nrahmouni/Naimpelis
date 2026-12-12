@@ -1,3 +1,5 @@
+import { triggerPostLoginStreamWarmup } from './utils/streamPrewarm';
+
 export interface AppAuthProviderInfo {
   providerId: string;
   email: string | null;
@@ -70,6 +72,9 @@ export function setLocalAuthSession(user: ServerUserPayload | null, token: strin
   currentToken = token ? String(token).trim() : '';
   currentUserRef = user ? buildAuthUser(user) : null;
   sessionHydrated = true;
+  if (currentUserRef) {
+    triggerPostLoginStreamWarmup();
+  }
   notifyAuthListeners();
   return currentUserRef;
 }

@@ -594,16 +594,44 @@ export const wsCastMediaEventSchema = z.object({
       'play',
       'pause',
       'toggle_play',
+      'play_pause',
       'seek',
       'seek_delta',
+      'replay_25s',
+      'channel_switch',
       'volume',
       'mute',
       'unmute',
+      'subtitle_toggle',
+      'audio_preset',
       'rotate',
       'stop',
     ])
     .optional(),
   value: z.number().min(-3600).max(86400).optional(),
+  channelId: z.string().trim().max(120).optional(),
+  preset: z.enum(['flat', 'cinema', 'stadium', 'vocal', 'spatial3d']).optional(),
+});
+
+export const wsSecondScreenCommandSchema = z.object({
+  code: wsCastCodeSchema,
+  command: z.enum([
+    'channel_switch',
+    'play_pause',
+    'seek',
+    'replay_25s',
+    'volume',
+    'subtitle_toggle',
+    'audio_preset',
+  ]),
+  channelId: z.string().trim().max(120).optional(),
+  channelName: z.string().trim().max(180).optional(),
+  sourceUrl: z.string().trim().max(1500).optional(),
+  seekSec: z.number().min(-3600).max(86400).optional(),
+  volume: z.number().min(0).max(1).optional(),
+  subtitleEnabled: z.boolean().optional(),
+  subtitleTrackId: z.string().trim().max(80).optional(),
+  audioPreset: z.enum(['flat', 'cinema', 'stadium', 'vocal', 'spatial3d']).optional(),
 });
 
 export const wsCastFrameChunkSchema = z.object({
@@ -754,6 +782,7 @@ const WS_EVENT_LIMITS: Record<string, { max: number; windowMs: number }> = {
   CAST_SENDER_LEAVE: { max: 20, windowMs: 10_000 },
   CAST_SIGNAL: { max: 240, windowMs: 10_000 },
   CAST_MEDIA_EVENT: { max: 120, windowMs: 10_000 },
+  SECOND_SCREEN_COMMAND: { max: 90, windowMs: 10_000 },
   CAST_FRAME_CHUNK: { max: 180, windowMs: 5_000 },
   CAST_PLAYBACK_STATUS: { max: 60, windowMs: 5_000 },
   MOTION_TV_REGISTER: { max: 25, windowMs: 10_000 },

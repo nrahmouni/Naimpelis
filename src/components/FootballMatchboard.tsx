@@ -288,17 +288,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           setMatches(incoming);
           setSnapshotLiveScoreStale(false);
           setFetchError(false);
-          if (
-            !hasAutoSelectedTabRef.current &&
-            !requestedMatchSlugRef.current &&
-            statusTabRef.current === 'all' &&
-            dayOffsetRef.current === 0 &&
-            !searchQueryRef.current.trim() &&
-            !leagueFilterRef.current
-          ) {
-            const liveTotal = incoming.filter((m) => m.statusState === 'live').length;
-            if (liveTotal > 0) {
-              setStatusTab('live');
+          if (!hasAutoSelectedTabRef.current) {
+            // Keep "all" active by default so both live and upcoming matches remain visible
+            if (statusTabRef.current !== 'all') {
+              setStatusTab('all');
             }
             hasAutoSelectedTabRef.current = true;
           }
@@ -646,185 +639,43 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
     [onPlaySportsMatch, lang, handleOpenMatchSheet]
   );
 
-  const statusOptions = useMemo(
+  const selectedSportsMatch = selectedMatchObj ? toSportsMatch(selectedMatchObj, lang) : null;
+  const selectedMatchDetails = selectedMatchObj ? detailsMap[selectedMatchObj.id] || null : null;
+
+  const competitionTabs = useMemo(
     () => [
-      { id: 'live' as StatusTab, label: pickLang(lang, { es: 'En vivo', ca: 'En directe', en: 'Live' }) },
-      { id: 'upcoming' as StatusTab, label: pickLang(lang, { es: 'Próximos', ca: 'Pròxims', en: 'Upcoming' }) },
-      { id: 'all' as StatusTab, label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' }) },
+      { id: '', label: pickLang(lang, { es: 'Todo', ca: 'Tot', en: 'All', zh: '全部', rif: 'Akk' }) },
+      { id: 'laliga', label: 'LaLiga' },
+      { id: 'champions', label: 'Champions' },
+      { id: 'barca_madrid', label: pickLang(lang, { es: 'Barça y Madrid', ca: 'Barça i Madrid', en: 'Barça & Madrid', zh: '巴萨与皇马', rif: 'Barça d Madrid' }) },
+      { id: 'espana', label: pickLang(lang, { es: 'Selección', ca: 'Selecció', en: 'Spain NT', zh: '西班牙队', rif: 'Spanya' }) },
+      { id: 'premier', label: 'Premier' },
+      { id: 'europa', label: 'Europa' },
+      { id: 'serie a', label: 'Serie A' },
+      { id: 'bundesliga', label: 'Bundesliga' },
     ],
     [lang]
   );
 
-  const selectedSportsMatch = selectedMatchObj ? toSportsMatch(selectedMatchObj, lang) : null;
-  const selectedMatchDetails = selectedMatchObj ? detailsMap[selectedMatchObj.id] || null : null;
-
   return (
     <>
       <div className="space-y-3">
-        <div className="space-y-2 border-b border-white/[0.08] pb-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 min-w-0">
-              {statusOptions.map((opt) => {
-                const active = statusTab === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setStatusTab(opt.id);
-                    }}
-                    className={`min-h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors inline-flex items-center gap-1.5 ${
-                      active
-                        ? 'bg-[#9146FF] text-white'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-                    }`}
-                  >
-                    {opt.id === 'live' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--semantic-live)]" aria-hidden="true" />
-                    )}
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {calendarScope ? (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setDayOffset(0);
-                  if (onClearCalendarScope) {
-                    onClearCalendarScope();
-                  } else {
-                    onSearchQueryChange('');
-                  }
-                }}
-                className="min-h-9 px-2.5 rounded-lg text-xs font-semibold text-[#C4B5FD] hover:text-white hover:bg-white/[0.06] whitespace-nowrap cursor-pointer shrink-0 transition-colors"
-              >
-                {pickLang(lang, { es: 'Ver hoy', ca: 'Veure avui', en: 'Today', zh: '今天', rif: 'Assa' })}
-              </button>
-            ) : (
-              <div className="inline-flex items-center rounded-lg bg-[#0D0D12] border border-white/[0.08] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setDayOffset((d) => Math.max(-30, d - 1));
-                    setStatusTab('all');
-                  }}
-                  aria-label={pickLang(lang, {
-                    es: 'Día anterior',
-                    ca: 'Dia anterior',
-                    en: 'Previous day',
-                    zh: '前一天',
-                    rif: 'Ass iɛeddan',
-                  })}
-                  className="min-w-8 min-h-9 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <label className="relative px-1.5 min-h-9 flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer hover:text-[#C4B5FD] transition-colors">
-                  <Calendar className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
-                  <span>{activeDateLabel}</span>
-                  <input
-                    type="date"
-                    value={activeDateInfo.isoDate}
-                    aria-label={pickLang(lang, {
-                      es: 'Elegir fecha del calendario',
-                      ca: 'Triar data del calendari',
-                      en: 'Pick calendar date',
-                      zh: '选择赛季日期',
-                      rif: 'Fren ass deg lbaramij',
-                    })}
-                    onChange={(e) => {
-                      const offset = computeDayOffsetFromIsoDate(e.target.value);
-                      if (offset !== null) {
-                        triggerHaptic('light');
-                        setDayOffset(Math.max(-30, Math.min(365, offset)));
-                        setStatusTab('all');
-                      }
-                    }}
-                    className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setDayOffset((d) => Math.min(365, d + 1));
-                    setStatusTab('all');
-                  }}
-                  aria-label={pickLang(lang, {
-                    es: 'Día siguiente',
-                    ca: 'Dia següent',
-                    en: 'Next day',
-                    zh: '下一天',
-                    rif: 'Ass i d-yegguren',
-                  })}
-                  className="min-w-8 min-h-9 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {(
-              [
-                {
-                  id: '',
-                  label: pickLang(lang, {
-                    es: 'Hoy',
-                    ca: 'Avui',
-                    en: 'Today',
-                    zh: '今日',
-                    rif: 'Assa',
-                  }),
-                },
-                {
-                  id: 'barca_madrid',
-                  label: pickLang(lang, {
-                    es: 'Barça y Madrid',
-                    ca: 'Barça i Madrid',
-                    en: 'Barça & Madrid',
-                    zh: '巴萨与皇马',
-                    rif: 'Barça d Madrid',
-                  }),
-                },
-                {
-                  id: 'espana',
-                  label: pickLang(lang, {
-                    es: 'Selección',
-                    ca: 'Selecció',
-                    en: 'Spain NT',
-                    zh: '西班牙队',
-                    rif: 'Spanya',
-                  }),
-                },
-                {
-                  id: 'laliga',
-                  label: 'LaLiga',
-                },
-                {
-                  id: 'champions',
-                  label: 'Champions',
-                },
-              ] as const
-            ).map((scopeBtn) => {
-              const isScopeActive =
-                scopeBtn.id === ''
-                  ? !calendarScope
-                  : calendarScope === scopeBtn.id;
+        {/* Single unified OLED competition carousel + compact date selector */}
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
+            {competitionTabs.map((comp) => {
+              const isActive =
+                comp.id === ''
+                  ? !leagueFilter && !calendarScope
+                  : leagueFilter === comp.id || calendarScope === comp.id;
               return (
                 <button
-                  key={scopeBtn.id || 'daily-scope'}
+                  key={comp.id || 'all-competitions'}
                   type="button"
                   onClick={() => {
                     triggerHaptic('light');
-                    if (scopeBtn.id === '') {
+                    setStatusTab('all');
+                    if (comp.id === '') {
                       if (onClearCalendarScope) {
                         onClearCalendarScope();
                       } else {
@@ -834,27 +685,108 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       setDayOffset(0);
                     } else {
                       onSearchQueryChange('');
-                      onSelectLeagueFilter?.(scopeBtn.id);
-                      setStatusTab('all');
+                      onSelectLeagueFilter?.(comp.id);
                     }
                   }}
-                  className={`min-h-8.5 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
-                    isScopeActive
-                      ? 'bg-white/[0.12] text-white font-semibold'
-                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+                  className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
+                    isActive
+                      ? 'bg-white text-black'
+                      : 'bg-[#09090b] border border-white/[0.08] text-zinc-300 hover:text-white hover:bg-[#111114]'
                   }`}
                 >
-                  {scopeBtn.label}
+                  {comp.label}
                 </button>
               );
             })}
           </div>
+
+          {calendarScope ? (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setDayOffset(0);
+                setStatusTab('all');
+                if (onClearCalendarScope) {
+                  onClearCalendarScope();
+                } else {
+                  onSearchQueryChange('');
+                }
+              }}
+              className="min-h-11 px-3 rounded-xl bg-[#09090b] border border-white/[0.08] text-xs font-semibold text-white hover:bg-[#111114] whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+            >
+              {pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })}
+            </button>
+          ) : (
+            <div className="inline-flex items-center rounded-xl bg-[#09090b] border border-white/[0.08] shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setDayOffset((d) => Math.max(-30, d - 1));
+                  setStatusTab('all');
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Día anterior',
+                  ca: 'Dia anterior',
+                  en: 'Previous day',
+                  zh: '前一天',
+                  rif: 'Ass iɛeddan',
+                })}
+                className="min-w-9 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <label className="relative px-1.5 min-h-11 flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer hover:text-zinc-200 transition-colors">
+                <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <span>{activeDateLabel}</span>
+                <input
+                  type="date"
+                  value={activeDateInfo.isoDate}
+                  aria-label={pickLang(lang, {
+                    es: 'Elegir fecha del calendario',
+                    ca: 'Triar data del calendari',
+                    en: 'Pick calendar date',
+                    zh: '选择赛季日期',
+                    rif: 'Fren ass deg lbaramij',
+                  })}
+                  onChange={(e) => {
+                    const offset = computeDayOffsetFromIsoDate(e.target.value);
+                    if (offset !== null) {
+                      triggerHaptic('light');
+                      setDayOffset(Math.max(-30, Math.min(365, offset)));
+                      setStatusTab('all');
+                    }
+                  }}
+                  className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setDayOffset((d) => Math.min(365, d + 1));
+                  setStatusTab('all');
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Día siguiente',
+                  ca: 'Dia següent',
+                  en: 'Next day',
+                  zh: '下一天',
+                  rif: 'Ass i d-yegguren',
+                })}
+                className="min-w-9 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {loading && matches.length === 0 ? (
           <div className="space-y-3">
-            <div className="px-4 py-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center gap-2.5 text-xs font-semibold text-[#C4B5FD]">
-              <span className="w-2 h-2 rounded-full bg-[var(--brand-primary)] animate-pulse shrink-0" />
+            <div className="px-4 py-3 rounded-xl bg-[#09090b] border border-white/[0.08] flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
+              <span className="w-2 h-2 rounded-full bg-white shrink-0" />
               <span>
                 {calendarScope
                   ? pickLang(lang, {

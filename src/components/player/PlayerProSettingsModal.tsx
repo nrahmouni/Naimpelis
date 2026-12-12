@@ -37,6 +37,11 @@ import {
   type EnhancerProfileId,
 } from '../../utils/videoImageEnhancer';
 import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
+import {
+  PLAYER_AUDIO_PRESETS,
+  applyPlayerAudioPreset,
+  type PlayerAudioPresetId,
+} from '../../utils/playerAudioPresets';
 
 export interface PlayerProSettingsModalProps {
   isOpen: boolean;
@@ -133,6 +138,16 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   onShareCurrentMedia,
   hasMatchContext = false,
 }) => {
+  const [activeAudioPreset, setActiveAudioPreset] = useState<PlayerAudioPresetId>('flat');
+
+  const handleSelectAudioPreset = (presetId: PlayerAudioPresetId) => {
+    setActiveAudioPreset(presetId);
+    if (typeof document !== 'undefined') {
+      const videoEl = document.querySelector<HTMLVideoElement>('video[data-riffan-primary-video], video');
+      applyPlayerAudioPreset(videoEl, presetId);
+    }
+    triggerHaptic('light');
+  };
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -826,6 +841,40 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                         isActive
                           ? 'bg-emerald-500/25 border-emerald-400/60 text-white'
                           : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.06] text-zinc-300'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-zinc-300 font-semibold flex items-center gap-1">
+                  <Volume2 className="w-3 h-3 text-[#38BDF8]" />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Ecualizador Web Audio / Espacial',
+                      ca: 'Equalitzador Web Audio / Espacial',
+                      en: 'Web Audio EQ / Spatial',
+                    })}
+                  </span>
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PLAYER_AUDIO_PRESETS.map((preset) => {
+                  const selected = activeAudioPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectAudioPreset(preset.id)}
+                      className={`min-h-[34px] px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-white text-black border-white'
+                          : 'bg-[#09090b] hover:bg-white/10 text-zinc-200 border-white/10'
                       }`}
                     >
                       {preset.label}

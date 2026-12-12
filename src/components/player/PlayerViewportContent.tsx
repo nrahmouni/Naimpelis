@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { SecondaryHlsStage } from '../SecondaryHlsStage';
 import type {
@@ -483,6 +483,12 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
             />
           )}
 
+          <ZeroFlashZappingFrameHold
+            videoRef={p.videoRef}
+            streamKey={p.videoState.url || p.videoState.rawSourceUrl || ''}
+            aspectMode={p.tvAspectMode}
+          />
+
           {!canMountWebGl &&
             enhancerParams.enabled &&
             enhancerSplitView &&
@@ -830,3 +836,80 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
     </div>
   );
 };
+
+interface ZeroFlashZappingFrameHoldProps {
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  streamKey: string;
+  aspectMode: 'contain' | 'cover' | 'fill';
+}
+
+const ZeroFlashZappingFrameHold: React.FC<ZeroFlashZappingFrameHoldProps> = ({
+  videoRef,
+  streamKey,
+  aspectMode,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevStreamKeyRef = useRef<string>(streamKey);
+  const [holdingFrame, setHoldingFrame] = useState(false);
+
+  useEffect(() => {
+    const prevKey = prevStreamKeyRef.current;
+    prevStreamKeyRef.current = streamKey;
+    if (!prevKey || !streamKey || prevKey === streamKey) return;
+
+    const videoEl = videoRef.current;
+    const canvasEl = canvasRef.current;
+    if (!videoEl || !canvasEl || videoEl.readyState < 2 || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
+      return;
+    }
+
+    try {
+      canvasEl.width = videoEl.videoWidth;
+      canvasEl.height = videoEl.videoHeight;
+      const ctx = canvasEl.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+      setHoldingFrame(true);
+    } catch {
+      // Cross-origin tainted video canvas is non-fatal
+      return;
+    }
+
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      setHoldingFrame(false);
+    };
+
+    const safetyTimer = window.setTimeout(release, 1800);
+    videoEl.addEventListener('playing', release, { once: true });
+    videoEl.addEventListener('loadeddata', release, { once: true });
+    videoEl.addEventListener('error', release, { once: true });
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      videoEl.removeEventListener('playing', release);
+      videoEl.removeEventListener('loadeddata', release);
+      videoEl.removeEventListener('error', release);
+    };
+  }, [streamKey, videoRef]);
+
+  const objectFitClass =
+    aspectMode === 'cover'
+      ? 'object-cover'
+      : aspectMode === 'fill'
+        ? 'object-fill'
+        : 'object-contain';
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 w-full h-full ${objectFitClass} z-[12] transition-opacity duration-200 ${
+        holdingFrame ? 'opacity-100' : 'opacity-0'
+      }`}
+    />
+  );
+};
+

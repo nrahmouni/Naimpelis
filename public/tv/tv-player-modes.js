@@ -1244,3 +1244,69 @@ function loadTvSeriesSeason(tmdbId, seasonNum) {
     }, 60);
   });
 }
+
+// ===================================================================
+// ES5 OTT POST-BOOT WARMUP (DIAL 54 PRIORITY #1), NEIGHBORS & -25s REPLAY
+// ===================================================================
+function triggerTvStreamWarmup(reasonStr, currentChId, neighborIds) {
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/stream/warmup', true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    var payload = {
+      reason: String(reasonStr || 'tv_boot'),
+      awaitNetwork: false
+    };
+    if (currentChId) payload.currentChannelId = String(currentChId);
+    if (neighborIds && neighborIds.length) payload.neighborChannelIds = neighborIds;
+    xhr.send(JSON.stringify(payload));
+  } catch (e) {}
+}
+
+function triggerTvInstantReplay25s() {
+  try {
+    var vid = document.getElementById('video-el') || (typeof videoEl !== 'undefined' ? videoEl : null);
+    if (vid && isFinite(vid.currentTime) && vid.currentTime > 26 && isFinite(vid.duration) && vid.duration > 30) {
+      vid.currentTime = Math.max(0, vid.currentTime - 25);
+      if (typeof showToast === 'function') showToast('Repetición -25s');
+      return;
+    }
+    var activeChId = '';
+    if (typeof currentLiveChannel !== 'undefined' && currentLiveChannel && currentLiveChannel.id) {
+      activeChId = String(currentLiveChannel.id);
+    }
+    if (activeChId && typeof xhrJson === 'function') {
+      xhrJson('GET', '/api/live-replay/' + encodeURIComponent(activeChId) + '/status', null, function (err, info) {
+        if (!err && info && info.available && info.playlistUrl && typeof loadVideoStream === 'function') {
+          if (typeof showToast === 'function') showToast('Repetición instantánea -25s');
+          loadVideoStream(info.playlistUrl, { isReplay: true });
+        } else if (vid && isFinite(vid.currentTime)) {
+          vid.currentTime = Math.max(0, vid.currentTime - 25);
+          if (typeof showToast === 'function') showToast('Rebobinado -25s');
+        }
+      });
+      return;
+    }
+    if (vid && isFinite(vid.currentTime)) {
+      vid.currentTime = Math.max(0, vid.currentTime - 25);
+      if (typeof showToast === 'function') showToast('Rebobinado -25s');
+    }
+  } catch (e) {}
+}
+
+(function initTvOttWarmupAndReplay() {
+  try {
+    var btnReplay25 = document.getElementById('btn-dock-replay25');
+    if (btnReplay25) {
+      btnReplay25.onclick = function () {
+        triggerTvInstantReplay25s();
+      };
+    }
+    window.triggerTvInstantReplay25s = triggerTvInstantReplay25s;
+    window.triggerTvStreamWarmup = triggerTvStreamWarmup;
+    setTimeout(function () {
+      triggerTvStreamWarmup('tv_boot_dial54', 'mplus-laliga', []);
+    }, 600);
+  } catch (e) {}
+})();
+
