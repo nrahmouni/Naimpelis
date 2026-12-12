@@ -522,7 +522,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
 
           <button
             type="button"
-            aria-pressed={paused} aria-label={paused ? "Play" : "Pause"}
+            aria-pressed={paused}
             onClick={() => setPaused((p) => !p)}
             aria-label={paused ? 'Reanudar' : 'Pausar'}
             className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
@@ -532,7 +532,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
 
           <button
             type="button"
-            aria-pressed={muted} aria-label="Mute"
+            aria-pressed={muted}
             onClick={() => setMuted((m) => !m)}
             aria-label={muted ? 'Activar sonido' : 'Silenciar'}
             className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
@@ -542,7 +542,6 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
 
           <button
             type="button"
-            aria-label="Restart match"
             onClick={() => setResetNonce((n) => n + 1)}
             aria-label="Reiniciar partido"
             className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
