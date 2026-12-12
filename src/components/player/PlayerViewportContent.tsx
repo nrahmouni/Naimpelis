@@ -640,6 +640,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         isBuffering={p.isBuffering}
         streamRefreshPhase={p.streamRefreshPhase}
         streamError={p.streamError}
+        videoRef={p.videoRef}
         extractionLabel={p.extractionLabel}
         extractingTitleCopy={p.extractingTitleCopy}
         extractingSubCopy={p.extractingSubCopy}
