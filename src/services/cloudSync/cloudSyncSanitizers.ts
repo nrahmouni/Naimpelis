@@ -58,7 +58,21 @@ export function toMillis(ts: unknown, fallback = Date.now()): number {
   return fallback;
 }
 
-
+export function shouldSkipStaleCloudWrite(params: {
+  serverUpdatedMs: number;
+  clientUpdatedMs?: number;
+  serverResumeSec?: number;
+  clientResumeSec?: number;
+}): boolean {
+  const { serverUpdatedMs, clientUpdatedMs = 0, serverResumeSec, clientResumeSec } = params;
+  if (!Number.isFinite(serverUpdatedMs) || serverUpdatedMs <= 0) return false;
+  if (!Number.isFinite(clientUpdatedMs) || clientUpdatedMs <= 0) return false;
+  if (serverUpdatedMs <= clientUpdatedMs + 5000) return false;
+  if (typeof serverResumeSec === 'number' && typeof clientResumeSec === 'number') {
+    return serverResumeSec > clientResumeSec;
+  }
+  return true;
+}
 
 export function isNotFoundError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
@@ -113,30 +127,19 @@ export function enqueueDocWrite(docPath: string, task: () => Promise<void>): Pro
   return next;
 }
 
-
-
-
-
-
-
-const recentWrites = new Map<string, number>();
-
-export function shouldSkipStaleCloudWrite(docKey: string, minIntervalMs = 250): boolean {
-  const now = Date.now();
-  const prev = recentWrites.get(docKey) || 0;
-  if (now - prev < minIntervalMs) return true;
-  recentWrites.set(docKey, now);
-  return false;
+export function buildHistoryDocId(uid: string, rawItemId: string): string {
+  return `${uid}_${sanitizeItemKey(rawItemId)}`;
 }
 
-export function buildHistoryDocId(itemId: string): string {
-  return sanitizeItemKey(`hist-${itemId || 'item'}`);
+export function buildFavoriteDocId(uid: string, rawFavId: string): string {
+  return `${uid}_${sanitizeItemKey(rawFavId)}`;
 }
 
-export function buildFavoriteDocId(itemId: string): string {
-  return sanitizeItemKey(`fav-${itemId || 'item'}`);
-}
-
-export function buildSavedRoomDocId(roomCode: string): string {
-  return sanitizeItemKey(`room-${roomCode || 'default'}`);
+export function buildSavedRoomDocId(uid: string, rawRoomCode: string): string {
+  const cleanCode = rawRoomCode
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, 32);
+  return `${uid}_${cleanCode}`;
 }
