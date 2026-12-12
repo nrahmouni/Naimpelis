@@ -376,7 +376,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 ca: isSeriesTab ? 'Veure sèries en 4K Ultra HD' : 'Veure pel·lícules en 4K Ultra HD',
                 en: isSeriesTab ? 'View 4K Ultra HD series' : 'View 4K Ultra HD movies',
               })}
-              className={`min-h-10 px-2.5 sm:px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
+              className={`min-h-11 px-2.5 sm:px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
                 (isSeriesTab ? seriesSort === '4k' : movieSort === '4k')
                   ? 'bg-white border-white text-zinc-950'
                   : 'bg-[#09090D] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
@@ -392,7 +392,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 triggerHaptic('light');
                 onChangeCineFiltersOpen(true);
               }}
-              className={`min-h-10 px-2.5 sm:px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+              className={`min-h-11 px-2.5 sm:px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
                 activeFilterCount > 0
                   ? 'bg-white/[0.11] border-white/25 text-white hover:bg-white/[0.16]'
                   : 'bg-[#09090D] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
@@ -453,7 +453,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onChangeSeriesGenre('');
                 onResetSeriesPage();
               }}
-              className="min-h-8 px-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+              className="min-h-11 px-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
             >
               <X className="w-3.5 h-3.5" />
               <span>{pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Reset' })}</span>
@@ -626,7 +626,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1">
+                <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
                   {(isSeriesTab ? seriesList : movies).slice(0, 14).map((item) => (
                     <CinePosterCard
                       key={item.id}
