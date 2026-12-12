@@ -235,7 +235,7 @@ export function App() {
       setShowWatchlistOnly(false);
       enterWorld('entry');
     }
-  }, [activeWorld, catalogScrollRef, mainScrollRef, setShowWatchlistOnly, enterWorld]);
+  }, [activeWorld, catalogScrollRef, mainScrollRef, setShowWatchlistOnly, enterWorld, reducedMotion]);
 
   const handleSelectDrawerWorld = useCallback(
     (w: Parameters<typeof enterWorld>[0]) => {
@@ -609,7 +609,7 @@ export function App() {
                         !isPlayerFullscreenStage &&
                         !roomState.isInActiveGame &&
                         !(isPlayerActive && !isDockedMini)
-                      ? 'pb-[64px] md:pb-6'
+                      ? 'rtv-nav-content-padding md:pb-6'
                       : ''
                   }
                 >
