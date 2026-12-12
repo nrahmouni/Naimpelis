@@ -62,19 +62,20 @@ export function formatLocalIsoDate(dateInput: Date | string | number, timeZone?:
 }
 
 export function formatLocalDateKey(dateInput: Date | string | number, timeZone?: string): string {
-  return formatLocalIsoDate(dateInput, timeZone);
+  return formatLocalIsoDate(dateInput, timeZone).replace(/-/g, '');
 }
 
 export function formatLocalKickoffTime(
-  kickoffIso?: string | number | Date | null,
-  timeZone?: string,
-  fallbackText?: string
+  kickoffSource?: string | number | Date | null,
+  fallbackText?: string,
+  timeZone?: string
 ): string {
-  if (kickoffIso === null || kickoffIso === undefined || kickoffIso === '') {
-    return fallbackText || '--:--';
+  const cleanFallback = (fallbackText || '').trim();
+  if (kickoffSource === null || kickoffSource === undefined || kickoffSource === '') {
+    return cleanFallback || '--:--';
   }
-  const d = parseDateInput(kickoffIso);
-  if (!d) return fallbackText || '--:--';
+  const d = parseDateInput(kickoffSource);
+  if (!d) return cleanFallback || '--:--';
   const tz = resolveSafeTimeZone(timeZone);
   try {
     return new Intl.DateTimeFormat('es-ES', {
@@ -84,26 +85,31 @@ export function formatLocalKickoffTime(
       hour12: false,
     }).format(d);
   } catch {
-    return fallbackText || '--:--';
+    return cleanFallback || '--:--';
   }
 }
 
 export function formatLocalKickoffDateLabel(
-  kickoffIso?: string | number | Date | null,
-  lang: AppLanguage = 'es',
-  timeZone?: string
+  kickoffSource?: string | number | Date | null,
+  fallbackLabel?: string,
+  nowMs: number = Date.now(),
+  timeZone?: string,
+  lang: AppLanguage = 'es'
 ): string {
-  if (kickoffIso === null || kickoffIso === undefined || kickoffIso === '') return '';
-  const d = parseDateInput(kickoffIso);
-  if (!d) return '';
+  const cleanFallback = (fallbackLabel || '').trim();
+  if (kickoffSource === null || kickoffSource === undefined || kickoffSource === '') {
+    return cleanFallback;
+  }
+  const d = parseDateInput(kickoffSource);
+  if (!d) return cleanFallback;
   const tz = resolveSafeTimeZone(timeZone);
-  const now = new Date();
+  const nowDate = new Date(nowMs);
   const targetKey = formatLocalIsoDate(d, tz);
-  const todayKey = formatLocalIsoDate(now, tz);
-  const tomorrowKey = formatLocalIsoDate(new Date(now.getTime() + 86_400_000), tz);
+  const todayKey = formatLocalIsoDate(nowDate, tz);
+  const tomorrowKey = formatLocalIsoDate(new Date(nowMs + 86_400_000), tz);
 
   if (targetKey === todayKey) {
-    return pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Ass-a' });
+    return 'Hoy';
   }
   if (targetKey === tomorrowKey) {
     return pickLang(lang, { es: 'Mañana', ca: 'Demà', en: 'Tomorrow', zh: '明天', rif: 'Tiwecca' });
@@ -116,25 +122,29 @@ export function formatLocalKickoffDateLabel(
       month: 'short',
     }).format(d);
   } catch {
-    return targetKey;
+    return cleanFallback || targetKey;
   }
 }
 
 export function formatMinutesUntilKickoff(
-  minutesOrIso: number | string | Date,
+  kickoffSource?: number | string | Date | null,
+  nowMs: number = Date.now(),
   lang: AppLanguage = 'es'
 ): string {
+  if (kickoffSource === null || kickoffSource === undefined || kickoffSource === '') {
+    return '';
+  }
   let diffMin: number;
-  if (typeof minutesOrIso === 'number') {
-    diffMin = Math.round(minutesOrIso);
+  if (typeof kickoffSource === 'number' && Math.abs(kickoffSource) < 10_000_000) {
+    diffMin = Math.round(kickoffSource);
   } else {
-    const d = parseDateInput(minutesOrIso);
+    const d = parseDateInput(kickoffSource);
     if (!d) return '';
-    diffMin = Math.round((d.getTime() - Date.now()) / 60_000);
+    diffMin = Math.round((d.getTime() - nowMs) / 60_000);
   }
 
-  if (diffMin <= 0) {
-    return pickLang(lang, { es: 'Ahora', ca: 'Ara', en: 'Now', zh: '即将开始', rif: 'Tura' });
+  if (diffMin <= 0 || diffMin > 24 * 60) {
+    return '';
   }
   if (diffMin < 60) {
     return pickLang(lang, {
