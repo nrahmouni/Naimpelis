@@ -416,7 +416,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   const dailyChallengeGame = gameCatalog[Math.floor(Date.now() / 86_400_000) % gameCatalog.length];
 
   return (
-    <div className="rtv-games-world w-full max-w-[1600px] mx-auto px-2 sm:px-6 pt-2 sm:pt-4 pb-28 sm:pb-12 space-y-5 sm:space-y-7 touch-pan-y">
+    <div className="rtv-games-world w-full max-w-[1600px] mx-auto px-0 sm:px-2 pt-2 sm:pt-4 pb-12 sm:pb-12 space-y-5 sm:space-y-7 touch-pan-y">
       {/* 1. COMPACT CONSOLE STATUS & ONLINE/AI SWITCH (no duplicate title under WorldShell) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-zinc-300">
@@ -538,7 +538,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
           <div className="flex flex-col justify-between gap-4 min-w-0">
             <div className="space-y-1.5">
               <p
-                className={`text-[11px] font-bold uppercase tracking-wider ${
+                className={`text-xs font-semibold uppercase tracking-wider ${
                   activeLiveGame ? 'text-emerald-400' : 'text-zinc-400'
                 }`}
               >
@@ -551,7 +551,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 {featuredGame.title}
               </h3>
 
-              <p className="text-xs sm:text-sm text-zinc-300">{featuredGame.meta}</p>
+              <p className="text-sm sm:text-base text-zinc-300">{featuredGame.meta}</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -650,7 +650,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       )}
 
       {/* 4. RESPONSIVE GAME CARDS GRID */}
-      <div ref={gridRef} className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div ref={gridRef} className="rtv-arcade-library grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
         {filteredGames.map((game) => {
           const live = isLiveGame(game.id);
           return (
@@ -661,7 +661,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 className="w-full flex-1 rounded-2xl overflow-hidden text-left flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] motion-safe:active:scale-[0.98] transition-transform"
               >
               <div
-                className={`relative w-full aspect-[16/10] bg-gradient-to-br ${game.backdropClass} border-b border-white/[0.06] overflow-hidden`}
+                className={`relative w-full aspect-video bg-gradient-to-br ${game.backdropClass} border-b border-white/[0.06] overflow-hidden`}
               >
                 <GameLogoArtwork
                   gameId={game.id}
@@ -685,7 +685,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 <p className="text-xs sm:text-sm text-zinc-400 leading-snug break-words tabular-nums">
                   {game.meta}
                 </p>
-                <span className="text-[11px] font-semibold text-[#A78BFA]">{game.playersHint}</span>
+                <span className="text-xs font-semibold text-[var(--brand-glow)]">{game.playersHint}</span>
               </div>
               </button>
               <button type="button" aria-pressed={library.favorites.includes(game.id)} aria-label={`${pickLang(lang, { es: 'Favorito', ca: 'Preferit', en: 'Favorite' })}: ${game.title}`} onClick={() => { triggerHaptic('light'); setLibrary((previous) => toggleGameFavorite(previous, game.id)); }} className="absolute top-1.5 right-1.5 w-11 h-11 flex items-center justify-center rounded-full bg-black/80 border border-white/20 text-white hover:bg-[#9146FF] focus-visible:outline-2 focus-visible:outline-[#A78BFA]">
