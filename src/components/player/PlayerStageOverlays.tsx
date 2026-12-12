@@ -11,6 +11,7 @@ import {
   RiffanWarningIcon,
 } from '../ui/RiffanIcons';
 import { pickLang } from '../../utils/i18n';
+import { chooseRecoveryTrack } from './playbackRecoveryPolicy';
 import { triggerHaptic } from '../../utils/haptics';
 import { useAppStore } from '../../store/useAppStore';
 import { findActiveSubtitleText, ParsedSubtitleCue } from '../../utils/subtitles';
@@ -129,6 +130,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 }) => {
   const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
   const canSeekStream = !videoState.isLive || liveDvrEnabled;
+  const recoveryTrackIndex = streamError ? chooseRecoveryTrack(videoState.tracks, videoState.activeTrackIndex) : null;
   return (
     <>
       {!isMinimized && !isCompressed && (
@@ -651,22 +653,22 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 })}
               </span>
             </button>
-            {videoState.tracks.length > 1 && (
+            {recoveryTrackIndex !== null && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectTrack(
-                    (videoState.activeTrackIndex + 1) % videoState.tracks.length,
+                    recoveryTrackIndex,
                     currentTime
                   );
                 }}
                 className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
               >
                 {pickLang(lang, {
-                  es: 'Probar siguiente canal',
-                  ca: 'Provar el següent canal',
-                  en: 'Try next channel',
+                  es: 'Probar otra señal',
+                  ca: 'Provar un altre senyal',
+                  en: 'Try another stream',
                 })}
               </button>
             )}
