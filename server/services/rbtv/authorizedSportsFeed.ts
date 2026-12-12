@@ -28,7 +28,7 @@ export function parseAuthorizedSportsFeed(payload: unknown, allowedHosts: Readon
         typeof streamUrl !== 'string' || streamUrl.length > 4096) continue;
     let url: URL;
     try { url = new URL(streamUrl); } catch { continue; }
-    if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash || (url.port && url.port !== '443') ||
         !allowedHosts.has(url.hostname.toLowerCase()) ||
         !/\.m3u8$/i.test(url.pathname)) continue;
     const key = matchId + '\\n' + kickoffMs + '\\n' + url.href;
@@ -52,7 +52,7 @@ export function parseAuthorizedSportsFeed(payload: unknown, allowedHosts: Readon
 export function attachAuthorizedSportsSignals<T extends { id?: string; statusState?: string; isLive?: boolean; is247Channel?: boolean; kickoffMs?: number; matchMeta?: { statusState?: string; kickoffMs?: number }; channels?: TrackRecord[] }>(
   match: T, signals: readonly AuthorizedSportsSignal[], now = Date.now(),
 ): TrackRecord[] {
-  const existing = (match.channels || []).filter(t => !t.id.startsWith('authorized-rbtv-'));
+  const existing = (match.channels || []).filter(t => !String(t.id || '').startsWith('authorized-rbtv-'));
   const state = match.statusState || match.matchMeta?.statusState;
   if (!match.id || match.is247Channel || (state ? state !== 'live' : match.isLive !== true)) return existing;
   const kickoff = match.kickoffMs ?? match.matchMeta?.kickoffMs;
@@ -93,7 +93,8 @@ export function getAuthorizedSportsSignals(): Promise<AuthorizedSportsSignal[]> 
   const endpoint = process.env.RBTV_AUTHORIZED_FEED_URL?.trim() || '';
   const hosts = (process.env.RBTV_AUTHORIZED_STREAM_HOSTS || '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
   if (!endpoint || !hosts.length) return Promise.resolve([]);
-  const key = endpoint + '|' + hosts.join(',');
+  const token = process.env.RBTV_AUTHORIZED_FEED_TOKEN?.trim() || '';
+  const key = endpoint + '|' + hosts.join(',') + '|' + token;
   if (key !== configuration) { configuration = key; snapshot = []; lastAttempt = 0; flight = null; }
   if (flight) return flight;
   if (Date.now() - lastAttempt < CACHE_MS) return Promise.resolve(snapshot.filter(s => s.expiresAt > Date.now()));
@@ -102,7 +103,7 @@ export function getAuthorizedSportsSignals(): Promise<AuthorizedSportsSignal[]> 
     try {
       const url = await assertSafeProxyUrl(endpoint);
       if (url.protocol !== 'https:' || url.username || url.password) return [];
-      const response = await fetch(url.href, { redirect: 'error', signal: AbortSignal.timeout(2500), headers: { Accept: 'application/json' } });
+      const response = await fetch(url.href, { redirect: 'error', signal: AbortSignal.timeout(2500), headers: { Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
       if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) { await response.body?.cancel(); return []; }
       const parsed = parseAuthorizedSportsFeed(await boundedJson(response), new Set(hosts));
       // Check outbound URL safety before passing any link to the playback system.
