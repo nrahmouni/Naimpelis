@@ -310,9 +310,9 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   );
 
   return (
-    <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-7 sm:space-y-10 pb-12">
+    <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-8 sm:space-y-12 pb-12">
       {/* Movies / series and a single advanced-filter entry point. */}
-      <div className="rtv-discovery-toolbar space-y-2">
+      <div className="rtv-discovery-toolbar space-y-3">
         <div className="flex items-center justify-between gap-2">
           <SegmentedControl
             compact
