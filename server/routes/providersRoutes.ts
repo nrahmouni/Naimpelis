@@ -401,10 +401,20 @@ export function registerProvidersRoutes(
         forceTranscode,
         skipReplacements: isManualReq,
         manualSelection: isManualReq,
-        maxBudgetMs: isProbeReq ? 4_200 : isManualReq ? 12_000 : 14_000,
+        isBackgroundProbe: isProbeReq,
+        maxBudgetMs: isProbeReq ? 5_200 : isManualReq ? 12_000 : 14_000,
       });
       const elapsedMs = Date.now() - probeStarted;
-      recordProviderModeOutcome(providerId, 'live', Boolean(manifest), elapsedMs);
+      if (!isProbeReq || Boolean(manifest)) {
+        recordProviderModeOutcome(
+          providerId,
+          'live',
+          Boolean(manifest),
+          elapsedMs,
+          Date.now(),
+          { skipCircuitUpdate: !manifest }
+        );
+      }
       if (!manifest) {
         logger.warn(
           { reqId, providerId, streamId, isProbeReq, isManualReq, preferAac, forceTranscode, elapsedMs },
@@ -453,9 +463,15 @@ export function registerProvidersRoutes(
     }
     const token = String(req.params.token || '').trim();
     const absOrigin = req.query.abs === '1' ? getPublicOrigin(req) : '';
+    const isProbeReq =
+      req.query.probe === '1' || req.headers['x-riffan-probe'] === '1';
     const startedAt = Date.now();
-    runtimeMetrics.recordMediaRequest('hls');
-    const manifest = await resolveProviderSubPlaylist(token, absOrigin);
+    if (!isProbeReq) {
+      runtimeMetrics.recordMediaRequest('hls');
+    }
+    const manifest = await resolveProviderSubPlaylist(token, absOrigin, {
+      markViewerActive: !isProbeReq,
+    });
     if (!manifest) {
       logger.warn(
         { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
@@ -466,7 +482,9 @@ export function registerProvidersRoutes(
       res.status(424).end();
       return;
     }
-    runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
+    if (!isProbeReq) {
+      runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
+    }
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
@@ -481,11 +499,17 @@ export function registerProvidersRoutes(
       return;
     }
     const token = String(req.params.token || '').trim();
+    const isProbeReq =
+      req.query.probe === '1' || req.headers['x-riffan-probe'] === '1';
     const startedAt = Date.now();
-    runtimeMetrics.recordMediaRequest('ts');
-    runtimeMetrics.adjustActiveMediaStreams(1);
+    if (!isProbeReq) {
+      runtimeMetrics.recordMediaRequest('ts');
+      runtimeMetrics.adjustActiveMediaStreams(1);
+    }
     try {
-      const streamed = await streamProviderOpaqueSegment(req, res, token, reqId);
+      const streamed = await streamProviderOpaqueSegment(req, res, token, reqId, {
+        markViewerActive: !isProbeReq,
+      });
       if (!streamed && !res.headersSent) {
         logger.warn(
           { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
@@ -496,7 +520,9 @@ export function registerProvidersRoutes(
         res.status(424).end();
       }
     } finally {
-      runtimeMetrics.adjustActiveMediaStreams(-1);
+      if (!isProbeReq) {
+        runtimeMetrics.adjustActiveMediaStreams(-1);
+      }
     }
   });
 

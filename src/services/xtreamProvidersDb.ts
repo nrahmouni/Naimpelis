@@ -1,177 +1,132 @@
 import type { ProviderCatalogData } from '../types/providers';
 
-export const XTREAM_IDB_NAME = 'riffantv_xtream_catalog_v2';
-export const XTREAM_IDB_STORE = 'provider_catalogs';
-export const XTREAM_IDB_VERSION = 1;
-export const XTREAM_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 horas
+const DB_NAME = 'riffantv_xtream_providers_v1';
+const DB_VERSION = 1;
+const STORE_NAME = 'catalogs';
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
-export interface CachedProviderRecord {
+interface CachedCatalogRecord {
   providerId: string;
-  syncedAt: number;
-  data: ProviderCatalogData;
+  cachedAt: number;
+  catalog: ProviderCatalogData;
 }
 
-const memoryFallbackStore = new Map<string, CachedProviderRecord>();
+const memoryFallback = new Map<string, CachedCatalogRecord>();
+let dbPromise: Promise<IDBDatabase | null> | null = null;
 
-function hasIndexedDb(): boolean {
-  return typeof indexedDB !== 'undefined' && indexedDB !== null;
-}
+function openProvidersDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (dbPromise) return dbPromise;
 
-function openCatalogDb(): Promise<IDBDatabase | null> {
-  if (!hasIndexedDb()) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (db: IDBDatabase | null) => {
-      if (settled) {
-        if (db) {
-          try {
-            db.close();
-          } catch {
-            // ignore
-          }
-        }
-        return;
-      }
-      settled = true;
-      resolve(db);
-    };
-    const timer = setTimeout(() => finish(null), 900);
+  dbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
-      const req = indexedDB.open(XTREAM_IDB_NAME, XTREAM_IDB_VERSION);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(XTREAM_IDB_STORE)) {
-          db.createObjectStore(XTREAM_IDB_STORE, { keyPath: 'providerId' });
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: 'providerId' });
         }
       };
-      req.onsuccess = () => {
-        clearTimeout(timer);
-        finish(req.result);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => {
+        dbPromise = null;
+        resolve(null);
       };
-      req.onerror = () => {
-        clearTimeout(timer);
-        finish(null);
-      };
-      req.onblocked = () => {
-        clearTimeout(timer);
-        finish(null);
-      };
+      request.onblocked = () => resolve(null);
     } catch {
-      clearTimeout(timer);
-      finish(null);
+      dbPromise = null;
+      resolve(null);
     }
   });
+
+  return dbPromise;
 }
 
-export function isCachedProviderFresh(syncedAt: number, now = Date.now()): boolean {
-  return Number.isFinite(syncedAt) && syncedAt > 0 && now - syncedAt < XTREAM_CACHE_TTL_MS;
+function isFreshRecord(record: CachedCatalogRecord | undefined): record is CachedCatalogRecord {
+  if (!record || !record.catalog) return false;
+  return Date.now() - record.cachedAt < CACHE_TTL_MS;
 }
 
 export async function readCachedProviderCatalog(
-  providerId: string,
-  now = Date.now()
+  providerId: string
 ): Promise<ProviderCatalogData | null> {
-  const mem = memoryFallbackStore.get(providerId);
-  if (mem && isCachedProviderFresh(mem.syncedAt, now)) {
-    return mem.data;
+  const key = String(providerId || '').trim();
+  if (!key) return null;
+
+  const memRecord = memoryFallback.get(key);
+  if (isFreshRecord(memRecord)) {
+    return memRecord.catalog;
   }
 
-  const db = await openCatalogDb();
+  const db = await openProvidersDb();
   if (!db) return null;
 
-  return new Promise((resolve) => {
+  return new Promise<ProviderCatalogData | null>((resolve) => {
     try {
-      const tx = db.transaction(XTREAM_IDB_STORE, 'readonly');
-      const store = tx.objectStore(XTREAM_IDB_STORE);
-      const req = store.get(providerId);
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(key);
       req.onsuccess = () => {
-        const record = req.result as CachedProviderRecord | undefined;
-        db.close();
-        if (record && record.data && isCachedProviderFresh(record.syncedAt, now)) {
-          memoryFallbackStore.set(providerId, record);
-          resolve(record.data);
+        const record = req.result as CachedCatalogRecord | undefined;
+        if (isFreshRecord(record)) {
+          memoryFallback.set(key, record);
+          resolve(record.catalog);
           return;
         }
         resolve(null);
       };
-      req.onerror = () => {
-        db.close();
-        resolve(null);
-      };
+      req.onerror = () => resolve(null);
     } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
       resolve(null);
     }
   });
 }
 
-export async function writeCachedProviderCatalog(data: ProviderCatalogData): Promise<void> {
-  const record: CachedProviderRecord = {
-    providerId: data.providerId,
-    syncedAt: data.syncedAt || Date.now(),
-    data,
-  };
-  memoryFallbackStore.set(data.providerId, record);
+export async function writeCachedProviderCatalog(
+  catalog: ProviderCatalogData
+): Promise<void> {
+  const key = String(catalog?.providerId || '').trim();
+  if (!key) return;
 
-  const db = await openCatalogDb();
+  const record: CachedCatalogRecord = {
+    providerId: key,
+    cachedAt: Date.now(),
+    catalog,
+  };
+  memoryFallback.set(key, record);
+
+  const db = await openProvidersDb();
   if (!db) return;
 
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction(XTREAM_IDB_STORE, 'readwrite');
-      const store = tx.objectStore(XTREAM_IDB_STORE);
-      store.put(record);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-      tx.onabort = () => {
-        db.close();
-        resolve();
-      };
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
       resolve();
     }
   });
 }
 
 export async function clearCachedProviderCatalogs(): Promise<void> {
-  memoryFallbackStore.clear();
-  const db = await openCatalogDb();
+  memoryFallback.clear();
+
+  const db = await openProvidersDb();
   if (!db) return;
 
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction(XTREAM_IDB_STORE, 'readwrite');
-      const store = tx.objectStore(XTREAM_IDB_STORE);
-      store.clear();
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
       resolve();
     }
   });

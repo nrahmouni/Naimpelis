@@ -14,6 +14,30 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Telediario, cine, entretenimiento, selección española y grandes eventos en directo',
     channels: [
       {
+        id: 'la1-vod4k-fhd',
+        label: 'VOD 4K · 1080p FHD (La 1)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/vod-4k/397609.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'la1-vod4k-uhd',
+        label: 'VOD 4K · UHD 4K (La 1)',
+        lang: 'ES',
+        quality: '4K UHD',
+        sourceUrl: '/api/providers/live/vod-4k/423829.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'la1-vod4k-hd',
+        label: 'VOD 4K · 720p HD (La 1)',
+        lang: 'ES',
+        quality: '720p HD',
+        sourceUrl: '/api/providers/live/vod-4k/397610.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'la1-ottera',
         label: 'Señal Oficial FHD 1080p (La 1)',
         lang: 'ES',
@@ -83,6 +107,14 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Documentales, cultura, cine clásico e independiente y Saber y Ganar',
     channels: [
       {
+        id: 'la2-vod4k-fhd',
+        label: 'VOD 4K · 1080p FHD (La 2)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/vod-4k/397607.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'la2-ottera',
         label: 'Señal Oficial FHD 1080p (La 2)',
         lang: 'ES',
@@ -151,6 +183,14 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     quality: '1080p HD',
     description: 'El Hormiguero, Pasapalabra, Antena 3 Noticias y series estelares',
     channels: [
+      {
+        id: 'a3-vod4k-hd',
+        label: 'VOD 4K · 1080p HD (Antena 3)',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397606.m3u8',
+        resolverType: 'tdt_hls',
+      },
       {
         id: 'a3-octopus-fhd',
         label: 'Octopus TV · 1080p FHD (Antena 3)',
@@ -237,6 +277,22 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'First Dates, Horizonte, Cuarto Milenio, actualidad y cine de acción',
     channels: [
       {
+        id: 'cuatro-vod4k-fhd',
+        label: 'VOD 4K · 1080p FHD (Cuatro)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/vod-4k/397603.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'cuatro-vod4k-hd',
+        label: 'VOD 4K · 720p HD (Cuatro)',
+        lang: 'ES',
+        quality: '720p HD',
+        sourceUrl: '/api/providers/live/vod-4k/397604.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'cuatro-dvb',
         label: 'Señal Respaldo Belix FHD (Cuatro)',
         lang: 'ES',
@@ -281,6 +337,14 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     quality: '1080p HD',
     description: 'Realities en directo, Informativos Telecinco, entretenimiento y cine',
     channels: [
+      {
+        id: 't5-vod4k-fhd',
+        label: 'VOD 4K · 1080p FHD (Telecinco)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/vod-4k/397601.m3u8',
+        resolverType: 'tdt_hls',
+      },
       {
         id: 't5-dvb',
         label: 'Señal Respaldo Belix FHD (Telecinco)',
@@ -344,10 +408,10 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     channels: [
       {
         id: 'lasexta-vod4k-hd',
-        label: 'VOD 4K · HD (laSexta)',
+        label: 'VOD 4K · 1080p FHD (laSexta)',
         lang: 'ES',
-        quality: '1080p HD',
-        sourceUrl: '/api/providers/live/vod-4k/397604.m3u8',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/vod-4k/397599.m3u8',
         resolverType: 'tdt_hls',
       },
       {
@@ -432,8 +496,24 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Canal principal de Movistar Plus+ (#0): partido de la jornada, cine, series y programas propios',
     channels: [
       {
+        id: 'mplus-vod4k-fhd',
+        label: 'Señal Principal M+ (#0) FHD · VOD 4K',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397611.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'mplus-vod4k-hd',
+        label: 'Señal 2 M+ (#0) HD · VOD 4K',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397561.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'mplus-sharkpro-1',
-        label: 'Señal Principal M+ (#0) FHD · Belix',
+        label: 'Señal 3 M+ (#0) FHD · Belix',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/743042.m3u8',
@@ -441,7 +521,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mplus-sharkpro-2',
-        label: 'Señal 2 M+ Directo FHD [BK] · Belix',
+        label: 'Señal 4 M+ Directo FHD [BK] · Belix',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/743041.m3u8',
@@ -449,7 +529,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mplus-octopus-1',
-        label: 'Señal 3 M+ (#0) FHD · Octopus TV',
+        label: 'Señal 5 M+ (#0) FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/743042.m3u8',
@@ -514,19 +594,19 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
-        id: 'mlaliga-24tv',
-        label: 'Señal 2 M+ LaLiga FHD · 24TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/24tv/182848.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'mlaliga-octopus',
-        label: 'Señal 3 M+ LaLiga FHD · Octopus TV',
+        label: 'Señal 2 M+ LaLiga FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'mlaliga-24tv',
+        label: 'Señal 3 M+ LaLiga FHD · 24TV',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/24tv/182848.m3u8',
         resolverType: 'tdt_hls',
       },
     ],
@@ -543,16 +623,8 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Toda LaLiga Hypermotion, Copa del Rey y fútbol español en directo 24/7',
     channels: [
       {
-        id: 'mhyper-vod4k',
-        label: 'Señal Principal Hypermotion FHD · VOD 4K',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'mhyper-octopus',
-        label: 'Señal 2 Hypermotion FHD · Octopus TV',
+        label: 'Señal Principal Hypermotion FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
@@ -560,10 +632,18 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mhyper-sharkpro-alt',
-        label: 'Señal 3 LaLiga / Hypermotion FHD · Shark Pro',
+        label: 'Señal 2 LaLiga / Hypermotion FHD · Shark Pro',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'mhyper-vod4k',
+        label: 'Señal 3 Hypermotion FHD · VOD 4K',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
         resolverType: 'tdt_hls',
       },
     ],
@@ -648,6 +728,14 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         sourceUrl: '/api/providers/live/shark-pro/742686.m3u8',
         resolverType: 'tdt_hls',
       },
+      {
+        id: 'mdep1-vod4k',
+        label: 'Señal 4 Movistar Deportes 1 HD · VOD 4K',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397493.m3u8',
+        resolverType: 'tdt_hls',
+      },
     ],
   },
   {
@@ -707,8 +795,24 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'PGA Tour, DP World Tour, Ryder Cup, Masters de Augusta y LIV Golf 24 horas en vivo',
     channels: [
       {
+        id: 'mgolf-vod4k-hd',
+        label: 'Señal Principal Movistar Golf HD · VOD 4K',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397496.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'mgolf-vod4k',
+        label: 'Señal 2 Movistar Golf FHD · VOD 4K',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397495.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'mgolf-sharkpro',
-        label: 'Señal Principal Movistar Golf FHD · Belix',
+        label: 'Señal 3 Movistar Golf FHD · Belix',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742723.m3u8',
@@ -716,7 +820,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mgolf-octopus',
-        label: 'Señal 2 Movistar Golf FHD · Octopus TV',
+        label: 'Señal 4 Movistar Golf FHD · Octopus TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/octopus-tv/742723.m3u8',
@@ -724,7 +828,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mgolf-sharkpro-2',
-        label: 'Señal 3 Movistar Golf 2 FHD · Belix',
+        label: 'Señal 5 Movistar Golf 2 FHD · Belix',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742722.m3u8',
@@ -781,19 +885,19 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Ciclismo mundial, WEC 24h Le Mans, tenis, snooker y deportes de invierno en vivo',
     channels: [
       {
-        id: 'euro2-sharkpro',
-        label: 'Señal Principal Eurosport 2 FHD · Belix',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/shark-pro/742666.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'euro2-vod4k',
-        label: 'Señal 2 Eurosport 2 HD · VOD 4K',
+        label: 'Señal Principal Eurosport 2 HD · VOD 4K',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/vod-4k/397522.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'euro2-sharkpro',
+        label: 'Señal 2 Eurosport 2 FHD · Belix',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/shark-pro/742666.m3u8',
         resolverType: 'tdt_hls',
       },
       {

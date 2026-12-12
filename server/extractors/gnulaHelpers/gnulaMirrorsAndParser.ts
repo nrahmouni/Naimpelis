@@ -277,11 +277,13 @@ export function gnrdUnpack(base64Payload: string): {
 export function parseGnulaCardsFromHtml(html: string, origin = activeGnulaOrigin): GnulaCatalogCardItem[] {
   const items: GnulaCatalogCardItem[] = [];
   const seenUrls = new Set<string>();
-  const cardRe = /<a\s+class="gnrd-card"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const cardRe = /<a\b([^>]*\bclass="[^"]*\bgnrd-card\b[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
 
   while ((m = cardRe.exec(html)) !== null) {
-    const rawHref = String(m[1] || '').trim();
+    const attrs = m[1] || '';
+    const hrefMatch = attrs.match(/\bhref="([^"]+)"/i);
+    const rawHref = String(hrefMatch?.[1] || '').trim();
     const block = m[2] || '';
     if (!rawHref || !/\/ver\//i.test(rawHref)) continue;
 
@@ -295,7 +297,8 @@ export function parseGnulaCardsFromHtml(html: string, origin = activeGnulaOrigin
     const altTitle = imgAltMatch?.[1] ? imgAltMatch[1].trim() : '';
 
     const titleSpanMatch = block.match(/<span\s+class="gnrd-card-title">([^<]+)<\/span>/i);
-    const title = (titleSpanMatch?.[1] || altTitle || '').trim();
+    const titleAttrMatch = attrs.match(/\btitle="([^"]+)"/i);
+    const title = (titleSpanMatch?.[1] || titleAttrMatch?.[1] || altTitle || '').trim();
     if (!title || title.length < 2) continue;
 
     const ratingMatch = block.match(/class="gnrd-(?:cm-)?rating"[^>]*>★?\s*([\d.]+)/i);
@@ -314,7 +317,7 @@ export function parseGnulaCardsFromHtml(html: string, origin = activeGnulaOrigin
 
     const langs = [...block.matchAll(/<span\s+class="gnrd-lang">([^<]+)<\/span>/gi)].map((lm) => {
       const code = String(lm[1] || '').trim().toUpperCase();
-      if (code === 'CAS' || code === 'ES' || code === 'ESP') return 'Castellano';
+      if (code === 'CAS' || code === 'CAST' || code === 'ES' || code === 'ESP') return 'Castellano';
       if (code === 'LAT') return 'Latino';
       if (code === 'SUB' || code === 'VOSE') return 'VOSE';
       return code;

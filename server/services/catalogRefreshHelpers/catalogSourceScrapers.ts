@@ -379,61 +379,132 @@ export async function refreshGnulaAndSeriesKao(): Promise<SourceRefreshMetric[]>
   return Promise.all([refreshGnulaSource(), refreshSeriesKaoSource()]);
 }
 
+export interface ParsedSeriesMetroCard {
+  slug: string;
+  href: string;
+  title: string;
+  poster: string;
+  year: string;
+  rating: string;
+}
+
+export function parseSeriesMetroCardsFromHtml(
+  html: string,
+  activeOrigin: string,
+  limit = 40
+): ParsedSeriesMetroCard[] {
+  const results: ParsedSeriesMetroCard[] = [];
+  const seenSlugs = new Set<string>();
+
+  const normalizePoster = (rawPoster: string): string => {
+    const trimmed = rawPoster.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('//')) return `https:${trimmed}`;
+    if (trimmed.startsWith('http')) return trimmed;
+    return `${activeOrigin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+  };
+
+  const titleFromSlug = (slug: string): string =>
+    slug
+      .split('-')
+      .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+      .join(' ');
+
+  const articleRe = /<article\b[^>]*>([\s\S]*?)<\/article>/gi;
+  let am: RegExpExecArray | null;
+  while ((am = articleRe.exec(html)) !== null && results.length < limit) {
+    const block = am[1] || '';
+    const hrefMatch = block.match(/href="(https?:\/\/[^"]+\/serie\/([a-z0-9-]+)\/?)"/i);
+    if (!hrefMatch) continue;
+    const href = String(hrefMatch[1] || '').trim();
+    const slug = String(hrefMatch[2] || '').trim().toLowerCase();
+    if (!href || !slug || seenSlugs.has(slug)) continue;
+
+    const imgMatch = block.match(/<img[^>]+(?:data-src|src)="([^"]+)"/i);
+    const absPoster = normalizePoster(String(imgMatch?.[1] || ''));
+    if (!absPoster) continue;
+
+    const titleMatch =
+      block.match(/<h[23][^>]*class="[^"]*entry-title[^"]*"[^>]*>([^<]{2,140})<\/h[23]>/i) ||
+      block.match(/<h[23][^>]*>([^<]{2,140})<\/h[23]>/i) ||
+      block.match(/<img[^>]+alt="(?:Image\s+)?([^"]{2,140})"/i);
+    const title = String(titleMatch?.[1] || '')
+      .replace(/\s+/g, ' ')
+      .trim() || titleFromSlug(slug);
+    const yearMatch = block.match(/<span[^>]*class="[^"]*year[^"]*"[^>]*>((?:19|20)\d{2})<\/span>/i);
+    const voteMatch = block.match(/class="vote"[^>]*>[\s\S]{0,80}?(\d+(?:\.\d+)?)\s*<\/span>/i);
+
+    seenSlugs.add(slug);
+    results.push({
+      slug,
+      href,
+      title,
+      poster: absPoster,
+      year: yearMatch?.[1]?.trim() || 'HD',
+      rating: voteMatch?.[1] ? Number(voteMatch[1]).toFixed(1) : '',
+    });
+  }
+
+  if (results.length > 0) return results;
+
+  const cardRe =
+    /<a[^>]+href="(https?:\/\/[^"]+\/serie\/([a-z0-9-]+)\/?)"[^>]*>[\s\S]{0,650}?(?:<img[^>]+(?:data-src|src)="([^"]+)"[^>]*>[\s\S]{0,250}?)?(?:<h[23][^>]*>([^<]{2,120})<\/h[23]>|alt="([^"]{2,120})")/gi;
+  let m: RegExpExecArray | null;
+  while ((m = cardRe.exec(html)) !== null && results.length < limit) {
+    const href = String(m[1] || '').trim();
+    const slug = String(m[2] || '').trim().toLowerCase();
+    const absPoster = normalizePoster(String(m[3] || ''));
+    const rawTitle = String(m[4] || m[5] || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!href || !slug || !absPoster || seenSlugs.has(slug)) continue;
+    seenSlugs.add(slug);
+    results.push({
+      slug,
+      href,
+      title: rawTitle || titleFromSlug(slug),
+      poster: absPoster,
+      year: 'HD',
+      rating: '',
+    });
+  }
+
+  return results;
+}
+
+const SERIES_METRO_CATALOG_PATHS = ['/cartelera-series/', '/series/', '/'];
+
 export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
   const started = Date.now();
   let count = 0;
   try {
     let html = '';
     let activeOrigin = SERIES_METRO_MIRRORS[0] || 'https://www3.seriesmetro.net';
-    for (const origin of SERIES_METRO_MIRRORS) {
-      const fetched = await fetchHtmlSafe(`${origin}/series/`, `${origin}/`);
-      if (fetched && fetched.length > 500 && /\/serie\/[a-z0-9-]+/i.test(fetched)) {
-        html = fetched;
-        activeOrigin = origin;
-        break;
+    outer: for (const origin of SERIES_METRO_MIRRORS) {
+      for (const catalogPath of SERIES_METRO_CATALOG_PATHS) {
+        const fetched = await fetchHtmlSafe(`${origin}${catalogPath}`, `${origin}/`);
+        if (fetched && fetched.length > 500 && /\/serie\/[a-z0-9-]+/i.test(fetched)) {
+          html = fetched;
+          activeOrigin = origin;
+          break outer;
+        }
       }
     }
 
     if (html) {
-      const seenSlugs = new Set<string>();
-      const cardRe =
-        /<a[^>]+href="(https?:\/\/[^"]+\/serie\/([a-z0-9-]+)\/?)"[^>]*>[\s\S]{0,650}?(?:<img[^>]+(?:data-src|src)="([^"]+)"[^>]*>[\s\S]{0,250}?)?(?:<h[23][^>]*>([^<]{2,120})<\/h[23]>|alt="([^"]{2,120})")/gi;
-      let m: RegExpExecArray | null;
-      while ((m = cardRe.exec(html)) !== null && count < 40) {
-        const href = String(m[1] || '').trim();
-        const slug = String(m[2] || '').trim().toLowerCase();
-        const rawPoster = String(m[3] || '').trim();
-        const rawTitle = String(m[4] || m[5] || '')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (!href || !slug || seenSlugs.has(slug)) continue;
-        seenSlugs.add(slug);
-        const title =
-          rawTitle ||
-          slug
-            .split('-')
-            .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
-            .join(' ');
-        const absPoster = rawPoster
-          ? rawPoster.startsWith('//')
-            ? `https:${rawPoster}`
-            : rawPoster.startsWith('http')
-            ? rawPoster
-            : `${activeOrigin}${rawPoster.startsWith('/') ? '' : '/'}${rawPoster}`
-          : '';
-        if (!absPoster) continue;
-
+      const cards = parseSeriesMetroCardsFromHtml(html, activeOrigin, 40);
+      for (const card of cards) {
         upsertIndexedEntry({
-          id: `seriesmetro-${slug}`,
+          id: `seriesmetro-${card.slug}`,
           mediaType: 'tv',
-          title,
-          originalTitle: title,
-          year: 'HD',
-          rating: '',
+          title: card.title,
+          originalTitle: card.title,
+          year: card.year || 'HD',
+          rating: card.rating || '',
           overview: 'Series en Castellano, Latino y VOSE vía SeriesMetro.',
-          poster: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
-          backdrop: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
-          seriesMetroUrl: href,
+          poster: `/api/img-proxy?url=${encodeURIComponent(card.poster)}`,
+          backdrop: `/api/img-proxy?url=${encodeURIComponent(card.poster)}`,
+          seriesMetroUrl: card.href,
           languages: ['Castellano', 'Latino', 'VOSE'],
           sources: ['seriesmetro'],
           popularity: 18,

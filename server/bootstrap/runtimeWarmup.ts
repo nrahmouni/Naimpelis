@@ -1,5 +1,7 @@
 import { logger } from '../utils/logger.ts';
 import { ENV } from '../config/env.ts';
+import { hydrateChannelBenchmarksFromStore } from '../services/channelBenchmarkService.ts';
+import { hydrateChannelPrioritiesFromStore } from '../services/channelPriorityStore.ts';
 import { initializeTelemetryStore, pruneOldTelemetryRecords } from '../services/telemetryStore.ts';
 import { onPostgresReady } from '../db/postgresClient.ts';
 import { ensureSeededXtreamProviders } from '../services/providers/xtreamProvidersRepository.ts';
@@ -115,6 +117,8 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             if (hydratedProviders > 0) {
               logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
             }
+            await hydrateChannelPrioritiesFromStore().catch(() => {});
+            await hydrateChannelBenchmarksFromStore().catch(() => {});
             await pruneOldTelemetryRecords(14).catch(() => {});
           })
           .catch(() => {})

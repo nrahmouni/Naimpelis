@@ -107,7 +107,11 @@ import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
 import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
 import { stopTeamAutoGoalDvrService } from './server/services/teamAutoGoalDvrService.ts';
 import { registerSystemMiscRoutes } from './server/routes/systemMiscRoutes.ts';
-import { startRuntimeWarmupAndSchedulers, type WarmupSchedulerHandle } from './server/bootstrap/runtimeWarmup.ts';
+import { type WarmupSchedulerHandle } from './server/bootstrap/runtimeWarmup.ts';
+import {
+  bindHttpServerWithRetry,
+  installServerProcessLifecycle,
+} from './server/bootstrap/serverLifecycle.ts';
 
 // Prefer IPv4 to avoid transient container IPv6 socket resets with upstream CDNs
 dns.setDefaultResultOrder('ipv4first');
@@ -648,83 +652,25 @@ async function startServer() {
     sendSmartTvReceiverHtml,
   });
 
-  let listenAttempts = 0;
-  const maxListenAttempts = 10;
-
-  function bindHttpServer() {
-    httpServer.listen(PORT, '0.0.0.0', () => {
-      logger.info({ port: PORT, env: ENV.nodeEnv }, 'naim_cine_engine_started');
-      warmupHandle = startRuntimeWarmupAndSchedulers();
-    });
-  }
-
-  httpServer.on('error', (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EADDRINUSE' && listenAttempts < maxListenAttempts) {
-      listenAttempts += 1;
-      logger.warn({ port: PORT, attempt: listenAttempts }, 'port_in_use_retrying_listen');
-      setTimeout(() => {
-        try {
-          httpServer.close();
-        } catch {}
-        bindHttpServer();
-      }, 350);
-      return;
-    }
-    logger.error({ err, port: PORT }, 'http_server_listen_error');
-    process.exit(1);
+  bindHttpServerWithRetry({
+    httpServer,
+    port: PORT,
+    nodeEnv: ENV.nodeEnv,
+    onStarted: (handle) => {
+      warmupHandle = handle;
+    },
   });
-
-  bindHttpServer();
 }
 
 startServer().catch((err) => {
   logger.error({ err }, 'fatal_start_server_error');
 });
 
-const shutdownHandler = createGracefulShutdownHandler({
+installServerProcessLifecycle({
   httpServer,
   wss,
-  stopTimers: [
-    () => {
-      warmupHandle?.stop();
-      warmupHandle = null;
-      serverMetricsCollector.stop();
-    },
-    () => channelHealthMonitor.stopScheduler(),
-    () => stopCatalogRefreshScheduler(),
-    () => livePushHub.stop(),
-    () => workerBridge.stop(),
-    () => roomPubSubBridge.stopSyncLoop(),
-  ],
-  cleanupSessions: [
-    () => {
-      destroyAllLiveDvbSessions();
-      shutdownAllMatchEventWatchers();
-      stopTeamAutoGoalDvrService();
-    },
-    () => closeTelemetryStore(),
-  ],
-});
-
-process.on('uncaughtException', (err) => {
-  emitStructuredLog({
-    level: 'error',
-    component: 'http',
-    message: `uncaught_exception: ${err instanceof Error ? err.message : String(err)}`,
-    context: { stack: err instanceof Error ? err.stack?.slice(0, 600) : undefined },
-  });
-});
-process.on('unhandledRejection', (reason) => {
-  emitStructuredLog({
-    level: 'error',
-    component: 'http',
-    message: `unhandled_rejection: ${reason instanceof Error ? reason.message : String(reason)}`,
-    context: { stack: reason instanceof Error ? reason.stack?.slice(0, 600) : undefined },
-  });
-});
-process.on('SIGTERM', () => {
-  void shutdownHandler('SIGTERM');
-});
-process.on('SIGINT', () => {
-  void shutdownHandler('SIGINT');
+  getWarmupHandle: () => warmupHandle,
+  clearWarmupHandle: () => {
+    warmupHandle = null;
+  },
 });

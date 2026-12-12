@@ -299,17 +299,22 @@ export function resolveSafePublicOrigin(
   const configuredBaseUrl = String(process.env.PUBLIC_BASE_URL || ENV.publicBaseUrl || '')
     .trim()
     .replace(/\/+$/, '');
-  const cleanFallbackDomain = String(fallbackDomain || ENV.publicDomain || '')
+  const cleanFallbackDomain = String(fallbackDomain || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+  const effectiveFallbackDomain = cleanFallbackDomain || String(ENV.publicDomain || '')
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\//i, '')
     .replace(/\/+$/, '');
 
-  const rawProto = String(params.forwardedProto || params.protocol || 'http')
+  const rawProtoInput = String(params.forwardedProto || params.protocol || '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  const safeProto = rawProto === 'https' ? 'https' : 'http';
+  const safeProto = rawProtoInput === 'https' ? 'https' : 'http';
   const rawHost = String(params.forwardedHost || params.hostHeader || '')
     .split(',')[0]
     .trim();
@@ -344,11 +349,11 @@ export function resolveSafePublicOrigin(
       if (
         safeProto === 'https' &&
         (hostWithoutPort === '127.0.0.1' || hostWithoutPort === 'localhost') &&
-        cleanFallbackDomain &&
-        !cleanFallbackDomain.includes('localhost') &&
-        !cleanFallbackDomain.includes('127.0.0.1')
+        effectiveFallbackDomain &&
+        !effectiveFallbackDomain.includes('localhost') &&
+        !effectiveFallbackDomain.includes('127.0.0.1')
       ) {
-        return `https://${cleanFallbackDomain}`;
+        return `https://${effectiveFallbackDomain}`;
       }
       return `${safeProto}://${validRawHost}`;
     }
@@ -361,15 +366,16 @@ export function resolveSafePublicOrigin(
       return `${fallbackProto}://${cleanFallbackDomain}`;
     }
 
-    return `${safeProto}://${validRawHost}`;
+    const publicProto = rawProtoInput ? safeProto : 'https';
+    return `${publicProto}://${validRawHost}`;
   }
 
-  if (cleanFallbackDomain) {
+  if (effectiveFallbackDomain) {
     const fallbackProto =
-      cleanFallbackDomain.startsWith('localhost') || cleanFallbackDomain.startsWith('127.0.0.1')
+      effectiveFallbackDomain.startsWith('localhost') || effectiveFallbackDomain.startsWith('127.0.0.1')
         ? 'http'
         : 'https';
-    return `${fallbackProto}://${cleanFallbackDomain}`;
+    return `${fallbackProto}://${effectiveFallbackDomain}`;
   }
 
   return `http://127.0.0.1:${ENV.port}`;

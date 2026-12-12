@@ -2,12 +2,15 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   chooseLiveStreamProtocol,
+  computeLiveCandidateBudget,
   decideVodPlaybackStrategy,
   getProviderReliabilityScore,
+  isIndependentFallbackProvider,
   matchPrioritySpanishChannelKey,
   parseVodLanguageAndQuality,
   rankProviderAccounts,
   scorePriorityLiveTrack,
+  shouldSkipOriginAfterTimeouts,
   type AccountRuntimeMeta,
 } from './xtreamSignalSelector.ts';
 import { inferProviderTrackLang } from './xtreamMetadataHelpers.ts';
@@ -244,4 +247,52 @@ test('inferProviderTrackLang strictSpanish prevents Arabic-subbed and untagged s
   assert.equal(inferProviderTrackLang('SERIES ESPAÑA CASTELLANO', 'Nocturno', { strictSpanish: true }), 'ES');
   assert.equal(inferProviderTrackLang('SERIES', 'ES | Nocturno', { strictSpanish: true }), 'ES');
 });
+
+test('shouldSkipOriginAfterTimeouts stops retrying after repeated timeouts on the same origin', () => {
+  const timeouts = new Map<string, number>([['http://1.sharkpro.ink:80', 1]]);
+  assert.equal(shouldSkipOriginAfterTimeouts(timeouts, 'http://1.sharkpro.ink:80/', false), false);
+  assert.equal(shouldSkipOriginAfterTimeouts(timeouts, 'http://1.sharkpro.ink:80/', true), true);
+  timeouts.set('http://1.sharkpro.ink:80', 2);
+  assert.equal(shouldSkipOriginAfterTimeouts(timeouts, 'http://1.sharkpro.ink:80/', false), true);
+});
+
+test('computeLiveCandidateBudget reserves cross-provider fallback budget instead of starving mirrors', () => {
+  const startedAt = 100_000;
+  const resolveDeadline = startedAt + 14_000;
+  const first = computeLiveCandidateBudget({
+    startedAt,
+    resolveDeadline,
+    now: startedAt,
+    candidatesLeft: 4,
+    attemptIdx: 0,
+    isTestEnv: false,
+    allowDvbTranscode: true,
+    reserveForCrossProviderFallback: true,
+  });
+  assert.equal(first.exhausted, false);
+  assert.equal(first.primaryDeadline, startedAt + 9_500);
+  assert.ok(first.m3u8Timeout <= 3_400);
+
+  const afterPrimaryExhausted = computeLiveCandidateBudget({
+    startedAt,
+    resolveDeadline,
+    now: startedAt + 9_200,
+    candidatesLeft: 1,
+    attemptIdx: 3,
+    isTestEnv: false,
+    allowDvbTranscode: true,
+    reserveForCrossProviderFallback: true,
+  });
+  assert.equal(afterPrimaryExhausted.exhausted, true);
+  assert.ok(resolveDeadline - (startedAt + 9_200) >= 4_500);
+});
+
+test('isIndependentFallbackProvider excludes same-origin panels like belix for shark-pro and allows vod-4k', () => {
+  const excludedIds = new Set(['shark-pro', 'octopus-tv']);
+  const excludedOrigins = new Set(['http://1.sharkpro.ink:80', 'http://octopustv.xyz:80']);
+  assert.equal(isIndependentFallbackProvider('belix', 'http://1.sharkpro.ink:80/', excludedIds, excludedOrigins), false);
+  assert.equal(isIndependentFallbackProvider('octopus-tv', 'http://octopustv.xyz:80', excludedIds, excludedOrigins), false);
+  assert.equal(isIndependentFallbackProvider('vod-4k', 'http://vod4k.cc:80', excludedIds, excludedOrigins), true);
+});
+
 

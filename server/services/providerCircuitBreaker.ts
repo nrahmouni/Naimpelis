@@ -223,7 +223,8 @@ export function recordProviderModeOutcome(
   mode: ProviderStreamMode,
   success: boolean,
   latencyMs = 150,
-  now = Date.now()
+  now = Date.now(),
+  options?: { skipCircuitUpdate?: boolean }
 ): ProviderTimeSlotBucket {
   const normId = String(providerId || 'default').trim().toLowerCase();
   const hourSlot = getThreeHourSlot(now);
@@ -250,7 +251,9 @@ export function recordProviderModeOutcome(
   } else {
     entry.failureCount += 1;
   }
-  recordProviderOutcome(`${normId}:${mode}`, success, latencyMs, undefined, now);
+  if (!options?.skipCircuitUpdate) {
+    recordProviderOutcome(`${normId}:${mode}`, success, latencyMs, undefined, now);
+  }
   return { ...entry };
 }
 

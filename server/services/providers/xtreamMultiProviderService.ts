@@ -57,11 +57,15 @@ import {
 import {
   buildAccountMetaKey,
   chooseLiveStreamProtocol,
+  computeLiveCandidateBudget,
   decideVodPlaybackStrategy,
   getProviderReliabilityScore,
+  isIndependentFallbackProvider,
   matchPrioritySpanishChannelKey,
+  normalizeProviderOrigin,
   rankProviderAccounts,
   scorePriorityLiveTrack,
+  shouldSkipOriginAfterTimeouts,
   type AccountRuntimeMeta,
   type ProbedVodCodec,
 } from './xtreamSignalSelector.ts';
@@ -201,11 +205,8 @@ const DEAD_XTREAM_STREAM_IDS = new Set<string>([
   'vod-4k:397500',
   'vod-4k:397501',
   'vod-4k:397502',
-  'vod-4k:397503',
   'vod-4k:397504',
   'vod-4k:397505',
-  'vod-4k:397506',
-  'vod-4k:397508',
   'vod-4k:397520',
   'vod-4k:397521',
   'vod-4k:397523',
@@ -2785,7 +2786,7 @@ export function injectPriorityXtreamTracksIntoChannels(
         }
         const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
         if (!targetId) continue;
-        if (targetId === 'mplus-laliga' && streamKey === 'shark-pro:729724') {
+        if ((targetId === 'mplus-laliga' || targetId === 'dazn-laliga') && streamKey === 'shark-pro:729724') {
           continue;
         }
 
@@ -3809,6 +3810,24 @@ const DEAD_STREAM_LIVE_REPLACEMENTS: Record<string, readonly LiveStreamReplaceme
   'shark-pro:771637': [{ providerId: 'vod-4k', streamId: '397640' }, { providerId: 'octopus-tv', streamId: '772145' }],
 };
 
+// Post-failure cross-provider fallbacks (consulted ONLY after primary attempts fail, also works on cold boot before warm catalogs populate)
+const LIVE_FAILOVER_FALLBACK_TARGETS: Record<string, readonly LiveStreamReplacementTarget[]> = {
+  'shark-pro:729724': [{ providerId: 'vod-4k', streamId: '397509' }],
+  'octopus-tv:729724': [{ providerId: 'vod-4k', streamId: '397509' }],
+  'shark-pro:742788': [{ providerId: 'vod-4k', streamId: '397508' }, { providerId: 'vod-4k', streamId: '397506' }],
+  'octopus-tv:742788': [{ providerId: 'vod-4k', streamId: '397508' }, { providerId: 'vod-4k', streamId: '397506' }],
+  'shark-pro:742787': [{ providerId: 'vod-4k', streamId: '397503' }],
+  'octopus-tv:742787': [{ providerId: 'vod-4k', streamId: '397503' }],
+  'shark-pro:742765': [{ providerId: 'vod-4k', streamId: '397489' }],
+  'octopus-tv:742765': [{ providerId: 'vod-4k', streamId: '397489' }],
+  'shark-pro:742723': [{ providerId: 'vod-4k', streamId: '397468' }],
+  'octopus-tv:742723': [{ providerId: 'vod-4k', streamId: '397468' }],
+  'shark-pro:742666': [{ providerId: 'vod-4k', streamId: '397522' }],
+};
+
+// Short-lived sticky mirror cache so HLS playlist polls every 2-4s stay on a healthy fallback without re-timing out
+const activeLiveMirrorOverrideCache = new LruTtlCache<string, LiveStreamReplacementTarget>(128, 90_000);
+
 const liveStreamRelookupCooldown = new LruTtlCache<string, number>(64, 15_000);
 
 function normalizeChannelRelookupName(val: string): string {
@@ -3949,6 +3968,7 @@ export async function resolveProviderLiveManifest(
   if (manualSelection) {
     brokenLiveStreamCache.delete(streamKey);
     liveManifestResponseCache.delete(cacheKey);
+    activeLiveMirrorOverrideCache.delete(streamKey);
   }
   const cachedManifest = manualSelection
     ? null
@@ -4093,22 +4113,63 @@ export async function resolveProviderLiveManifest(
       return null;
     }
 
+    if (allowDvbTranscode && !isTestEnv && !skipReplacements && !manualSelection) {
+      const stickyMirror = activeLiveMirrorOverrideCache.get(streamKey);
+      if (stickyMirror) {
+        const stickyManifest = await resolveProviderLiveManifest(
+          stickyMirror.providerId,
+          stickyMirror.streamId,
+          originPrefix,
+          {
+            ...options,
+            skipReplacements: true,
+            maxBudgetMs: Math.min(maxBudgetMs, 4_500),
+          }
+        ).catch(() => null);
+        if (stickyManifest) {
+          liveManifestResponseCache.set(cacheKey, stickyManifest);
+          return recordSuccess(stickyManifest, stickyMirror.providerId);
+        }
+        activeLiveMirrorOverrideCache.delete(streamKey);
+      }
+    }
+
     let skippedForActiveViewer = false;
     let sawConfirmedOfflineStatus = false;
     let sawGlobalProvider512 = false;
     let lastHttpStatus = 0;
     let lastFailureReason = 'upstream_unavailable';
     let accountsTried = 0;
+    const originTimeouts = new Map<string, number>();
+    const triedOrigins = new Set<string>([normalizeProviderOrigin(provider.baseUrl)]);
+    const triedProviderIds = new Set<string>([provider.id.toLowerCase(), ...siblingIds.map((s) => s.toLowerCase())]);
+    const reserveForCrossProviderFallback = allowDvbTranscode && !isTestEnv && !skipReplacements;
 
     for (let attemptIdx = 0; attemptIdx < candidates.length; attemptIdx++) {
       const { targetProvider, account, index, isSiblingMirror, overrideOrigin } = candidates[attemptIdx];
-      if (Date.now() > resolveDeadline - 350) {
+      const cleanOrigin = (overrideOrigin || targetProvider.baseUrl).replace(/\/+$/, '');
+      const normOrigin = normalizeProviderOrigin(cleanOrigin);
+      triedOrigins.add(normOrigin);
+      triedProviderIds.add(targetProvider.id.toLowerCase());
+      if (shouldSkipOriginAfterTimeouts(originTimeouts, normOrigin, isSiblingMirror)) {
+        continue;
+      }
+      const budget = computeLiveCandidateBudget({
+        startedAt,
+        resolveDeadline,
+        now: Date.now(),
+        candidatesLeft: candidates.length - attemptIdx,
+        attemptIdx,
+        isTestEnv,
+        allowDvbTranscode,
+        reserveForCrossProviderFallback,
+      });
+      if (budget.exhausted) {
         lastFailureReason =
           accountsTried > 0 && lastFailureReason === 'timeout' ? 'timeout' : 'budget_timeout';
         break;
       }
       accountsTried += 1;
-      const cleanOrigin = (overrideOrigin || targetProvider.baseUrl).replace(/\/+$/, '');
       const referer = `${cleanOrigin}/`;
       const u = encodeURIComponent(account.username);
       const p = encodeURIComponent(account.password);
@@ -4169,20 +4230,7 @@ export async function resolveProviderLiveManifest(
 
       // Always prefer fast native .m3u8 first (0.3-3.5s vs 11.5s libx264 FFmpeg startup on VPS CPUs).
       // Per-segment remuxMpegTsBufferToAacIfNeeded automatically upgrades MP2/AC-3 audio to AAC-LC with -c:v copy.
-      const remainingMs = Math.max(700, resolveDeadline - Date.now());
-      const candidatesLeft = Math.max(1, candidates.length - attemptIdx);
-      const fairSliceMs =
-        candidatesLeft > 1
-          ? Math.max(1_250, Math.floor(remainingMs / candidatesLeft) + 200)
-          : remainingMs;
-      const baseTimeout = isTestEnv
-        ? 1_800
-        : !allowDvbTranscode
-        ? 2_400
-        : attemptIdx === 0
-        ? 4_800
-        : 3_400;
-      const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, remainingMs));
+      const m3u8Timeout = budget.m3u8Timeout;
       const loaded = await fetchProviderPlaylistText(m3u8Url, referer, m3u8Timeout).catch(() => null);
       if (loaded) {
         lastHttpStatus = typeof loaded.status === 'number' ? loaded.status : 0;
@@ -4306,7 +4354,9 @@ export async function resolveProviderLiveManifest(
       }
 
       if (loaded?.status === 502 || loaded?.status === 503) {
-        applyRejectedCooldown(targetProvider, account, loaded.status);
+        if (!isBackgroundProbe || targetProvider.accounts.length > 1) {
+          applyRejectedCooldown(targetProvider, account, loaded.status);
+        }
         continue;
       }
 
@@ -4317,7 +4367,8 @@ export async function resolveProviderLiveManifest(
 
       const isLastCandidate = attemptIdx === candidates.length - 1;
       if (!loaded || (!loaded.text && (loaded.reason === 'timeout' || loaded.reason === 'network_error'))) {
-        if (targetProvider.accounts.length > 1) {
+        originTimeouts.set(normOrigin, (originTimeouts.get(normOrigin) || 0) + 1);
+        if (!isBackgroundProbe && targetProvider.accounts.length > 1) {
           markAccountCooldown(targetProvider.id, account, 90_000);
         }
         if (!isLastCandidate) {
@@ -4373,7 +4424,10 @@ export async function resolveProviderLiveManifest(
     // Never substitute another provider behind the user's back when manualSelection / skipReplacements is active.
     if (allowDvbTranscode && !isTestEnv && !skipReplacements) {
       const remainingDynamicBudget = resolveDeadline - Date.now();
-      if (remainingDynamicBudget >= 2_500) {
+      if (remainingDynamicBudget >= 1_800) {
+        const dynamicMirrors: Array<{ providerId: string; streamId: string; score: number }> = [];
+        const triedMirrorKeys = new Set<string>([streamKey]);
+
         const sourceCatalog = serverCatalogCache.get(provider.id)?.data;
         const sourceEntry = sourceCatalog?.liveStreams.find((s) => String(s.streamId) === cleanId);
         const sourceSpanishKey = sourceEntry
@@ -4381,10 +4435,18 @@ export async function resolveProviderLiveManifest(
           : null;
         const sourceNorm = sourceEntry?.name ? normalizeAsianChannelGroupingKey(sourceEntry.name) : '';
         if (sourceSpanishKey || (sourceNorm && sourceNorm.length >= 4)) {
-          const dynamicMirrors: Array<{ providerId: string; streamId: string; score: number }> = [];
-          const triedMirrorKeys = new Set<string>([streamKey]);
           for (const [otherProvId, otherEntry] of serverCatalogCache.entries()) {
-            if (otherProvId === provider.id) continue;
+            const otherProvConfig = getDefaultProviderById(otherProvId);
+            if (
+              !isIndependentFallbackProvider(
+                otherProvId,
+                otherProvConfig?.baseUrl,
+                triedProviderIds,
+                triedOrigins
+              )
+            ) {
+              continue;
+            }
             if (isProviderCircuitOpen(otherProvId) || isProviderCircuitOpen(`${otherProvId}:live`)) continue;
             const otherCat = otherEntry.data;
             const hit = otherCat.liveStreams.find((s) => {
@@ -4414,23 +4476,60 @@ export async function resolveProviderLiveManifest(
               });
             }
           }
-          dynamicMirrors.sort((a, b) => b.score - a.score);
-          for (const mirror of dynamicMirrors.slice(0, 2)) {
-            const perMirrorBudget = Math.min(4_500, Math.max(2_200, resolveDeadline - Date.now()));
-            if (perMirrorBudget < 1_800) break;
-            const mirrorManifest = await resolveProviderLiveManifest(
-              mirror.providerId,
-              mirror.streamId,
-              originPrefix,
-              {
-                ...options,
-                skipReplacements: true,
-                maxBudgetMs: perMirrorBudget,
-              }
-            ).catch(() => null);
-            if (mirrorManifest) {
-              return recordSuccess(mirrorManifest, mirror.providerId);
+        }
+
+        const staticFallbacks = LIVE_FAILOVER_FALLBACK_TARGETS[streamKey] || [];
+        for (const fb of staticFallbacks) {
+          const fbProv = getDefaultProviderById(fb.providerId);
+          if (
+            !isIndependentFallbackProvider(
+              fb.providerId,
+              fbProv?.baseUrl,
+              triedProviderIds,
+              triedOrigins
+            )
+          ) {
+            continue;
+          }
+          const k = `${fb.providerId}:${fb.streamId}`;
+          if (
+            triedMirrorKeys.has(k) ||
+            DEAD_XTREAM_STREAM_IDS.has(k) ||
+            brokenLiveStreamCache.get(k) ||
+            isPromoTrapStream(k)
+          ) {
+            continue;
+          }
+          if (isProviderCircuitOpen(fb.providerId) || isProviderCircuitOpen(`${fb.providerId}:live`)) continue;
+          triedMirrorKeys.add(k);
+          dynamicMirrors.push({
+            providerId: fb.providerId,
+            streamId: fb.streamId,
+            score: getProviderReliabilityScore(fb.providerId),
+          });
+        }
+
+        dynamicMirrors.sort((a, b) => b.score - a.score);
+        for (const mirror of dynamicMirrors.slice(0, 3)) {
+          const perMirrorBudget = Math.min(4_500, Math.max(1_800, resolveDeadline - Date.now()));
+          if (perMirrorBudget < 1_500) break;
+          const mirrorManifest = await resolveProviderLiveManifest(
+            mirror.providerId,
+            mirror.streamId,
+            originPrefix,
+            {
+              ...options,
+              skipReplacements: true,
+              maxBudgetMs: perMirrorBudget,
             }
+          ).catch(() => null);
+          if (mirrorManifest) {
+            activeLiveMirrorOverrideCache.set(streamKey, {
+              providerId: mirror.providerId,
+              streamId: mirror.streamId,
+            });
+            liveManifestResponseCache.set(cacheKey, mirrorManifest);
+            return recordSuccess(mirrorManifest, mirror.providerId);
           }
         }
       }
@@ -4442,7 +4541,7 @@ export async function resolveProviderLiveManifest(
       if (!isBackgroundProbe && allowDvbTranscode) {
         brokenLiveStreamCache.set(streamKey, true);
       }
-      if (!isBackgroundProbe && !sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
+      if (!isBackgroundProbe && !manualSelection && !sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
         const distinctFailCount = recordDistinctLiveStreamFailure(provider.id, cleanId);
         if (sawGlobalProvider512 || distinctFailCount >= DISTINCT_FAIL_THRESHOLD) {
           recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
@@ -4515,12 +4614,13 @@ export async function resolveProviderLiveManifest(
 
 export async function resolveProviderSubPlaylist(
   tokenWithExt: string,
-  originPrefix = ''
+  originPrefix = '',
+  options?: { markViewerActive?: boolean }
 ): Promise<string | null> {
   const token = String(tokenWithExt || '').replace(/\.m3u8$/i, '').trim();
   const entry = opaqueSubPlaylistCache.get(token);
   if (!entry) return null;
-  if (entry.providerId) {
+  if (entry.providerId && options?.markViewerActive !== false) {
     markProviderViewerActive(entry.providerId, 45_000);
   }
   const startedAt = Date.now();
@@ -4602,7 +4702,8 @@ export async function streamProviderOpaqueSegment(
   req: express.Request,
   res: express.Response,
   tokenWithExt: string,
-  reqId: string
+  reqId: string,
+  options?: { markViewerActive?: boolean }
 ): Promise<boolean> {
   const token = String(tokenWithExt || '').replace(/\.[a-z0-9]+$/i, '').trim();
   const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
@@ -4630,7 +4731,7 @@ export async function streamProviderOpaqueSegment(
 
   const entry = opaqueSegmentCache.get(token);
   if (!entry) return false;
-  if (entry.providerId) {
+  if (entry.providerId && options?.markViewerActive !== false) {
     markProviderViewerActive(entry.providerId, 45_000);
   }
 

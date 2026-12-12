@@ -502,6 +502,22 @@ export const TDT_THEMATIC_AND_REGIONAL_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Tenis, ciclismo, fútbol, atletismo, motor y Estudio Estadio en vivo',
     channels: [
       {
+        id: 'tdp-vod4k-fhd',
+        label: 'VOD 4K · 1080p FHD (Teledeporte)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/vod-4k/397527.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'tdp-vod4k-hd',
+        label: 'VOD 4K · 720p HD (Teledeporte)',
+        lang: 'ES',
+        quality: '720p HD',
+        sourceUrl: '/api/providers/live/vod-4k/397526.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'tdp-ottera',
         label: 'Señal Oficial FHD 1080p (Teledeporte)',
         lang: 'ES',

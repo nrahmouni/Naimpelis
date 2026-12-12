@@ -479,14 +479,25 @@ describe('Dokploy & Live TV production hardening', () => {
       expect(sortedUcl[1].sourceUrl).toBe('/api/providers/live/24tv/182817.m3u8');
     }
 
+    const daznLaLiga = SPANISH_TDT_CHANNELS.find((ch) => ch.id === 'dazn-laliga');
+    expect(daznLaLiga).toBeDefined();
+    expect(
+      (daznLaLiga?.channels || []).some(
+        (tr) => tr.id === 'daznll-sharkpro' || tr.sourceUrl.includes('/shark-pro/729724')
+      )
+    ).toBe(false);
+
     const daznLaLigaTracks = [
-      { id: 'shark', label: 'Shark Pro FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/729724.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'daznll-sharkpro', label: 'Señal 3 LaLiga Directo FHD · Shark Pro', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/729724.m3u8', resolverType: 'tdt_hls' as const },
       { id: 'vod4k', label: 'VOD 4K FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397509.m3u8', resolverType: 'tdt_hls' as const },
       { id: '24tv', label: '24TV HD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182838.m3u8', resolverType: 'tdt_hls' as const },
     ];
-    const sortedDazn = sortTdtTracksForProfile(daznLaLigaTracks, 'dazn-laliga', { isTvClient: false });
-    expect(sortedDazn[0].sourceUrl).toBe('/api/providers/live/24tv/182838.m3u8');
-    expect(sortedDazn[1].sourceUrl).toBe('/api/providers/live/vod-4k/397509.m3u8');
+    for (const isTvClient of [false, true]) {
+      const sortedDazn = sortTdtTracksForProfile(daznLaLigaTracks, 'dazn-laliga', { isTvClient });
+      expect(sortedDazn[0].sourceUrl).toBe('/api/providers/live/vod-4k/397509.m3u8');
+      expect(sortedDazn[1].sourceUrl).toBe('/api/providers/live/24tv/182838.m3u8');
+      expect(sortedDazn[sortedDazn.length - 1].sourceUrl).toBe('/api/providers/live/shark-pro/729724.m3u8');
+    }
 
     const mplusLaLiga = SPANISH_TDT_CHANNELS.find((ch) => ch.id === 'mplus-laliga');
     expect(mplusLaLiga).toBeDefined();
@@ -524,4 +535,62 @@ describe('Dokploy & Live TV production hardening', () => {
     expect(providersRouteSrc).toContain("req.query.manual === '1'");
     expect(providersRouteSrc).toContain('manualSelection: isManualReq');
   });
+
+  it('keeps provider circuit closed when recordProviderModeOutcome uses skipCircuitUpdate', async () => {
+    const {
+      clearProviderCircuits,
+      isProviderCircuitOpen,
+      recordProviderModeOutcome,
+    } = await import('../services/providerCircuitBreaker.ts');
+
+    clearProviderCircuits();
+    for (let i = 0; i < 5; i += 1) {
+      recordProviderModeOutcome('vod-4k', 'live', false, 1500, Date.now(), {
+        skipCircuitUpdate: true,
+      });
+    }
+    expect(isProviderCircuitOpen('vod-4k:live')).toBe(false);
+    expect(isProviderCircuitOpen('vod-4k')).toBe(false);
+
+    for (let i = 0; i < 3; i += 1) {
+      recordProviderModeOutcome('vod-4k', 'live', false, 1500, Date.now());
+    }
+    expect(isProviderCircuitOpen('vod-4k:live')).toBe(true);
+    clearProviderCircuits();
+  });
+
+  it('prioritizes verified vod-4k TDT feeds and Octopus TV Hypermotion while blocking swapped Cuatro ID on laSexta', async () => {
+    const { sortTdtTracksForProfile } = await import('../routes/iptv.ts');
+    const { clearProviderCircuits } = await import('../services/providerCircuitBreaker.ts');
+    clearProviderCircuits();
+
+    const hypermotionTracks = [
+      { id: 'hm-vod4k', label: 'VOD 4K Hypermotion', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397468.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'hm-shark', label: 'Shark Pro Hypermotion', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/shark-pro/729724.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'hm-oct', label: 'Octopus TV Hypermotion', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8', resolverType: 'tdt_hls' as const },
+    ];
+    for (const isTvClient of [false, true]) {
+      const sortedHm = sortTdtTracksForProfile(hypermotionTracks, 'mplus-hypermotion', { isTvClient });
+      expect(sortedHm[0].sourceUrl).toBe('/api/providers/live/octopus-tv/729724.m3u8');
+      expect(sortedHm[1].sourceUrl).toBe('/api/providers/live/shark-pro/729724.m3u8');
+    }
+
+    const laSextaTracks = [
+      { id: 'sexta-swapped', label: 'VOD 4K Wrong Cuatro HD', lang: 'ES', quality: '720p', sourceUrl: '/api/providers/live/vod-4k/397604.m3u8', resolverType: 'tdt_hls' as const },
+      { id: 'sexta-dvb', label: 'DVB Directo', lang: 'ES', quality: '1080p', sourceUrl: '/api/hls-proxy?url=http%3A%2F%2F90.163.85.113%3A8093%2Fstream%2F60%2Findex.m3u8', resolverType: 'direct_hls' as const },
+      { id: 'sexta-vod4k', label: 'VOD 4K laSexta FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397599.m3u8', resolverType: 'tdt_hls' as const },
+    ];
+    const sortedWeb = sortTdtTracksForProfile(laSextaTracks, 'tdt-lasexta', { isTvClient: false });
+    expect(sortedWeb[0].sourceUrl).toBe('/api/providers/live/vod-4k/397599.m3u8');
+    expect(sortedWeb[sortedWeb.length - 1].sourceUrl).toBe('/api/providers/live/vod-4k/397604.m3u8');
+
+    const laUnoTracks = [
+      { id: 'la1-dvb', label: 'DVB Directo', lang: 'ES', quality: '1080p', sourceUrl: 'http://90.163.85.113:8093/stream/1/index.m3u8', resolverType: 'tdt_hls' as const, health: { status: 'up' as const, latencyMs: 140, lastCheckedAt: Date.now() } },
+      { id: 'la1-vod4k', label: 'VOD 4K La 1 FHD', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/vod-4k/397609.m3u8', resolverType: 'tdt_hls' as const, health: { status: 'up' as const, latencyMs: 650, lastCheckedAt: Date.now() } },
+    ];
+    expect(sortTdtTracksForProfile(laUnoTracks, 'tdt-la1', { isTvClient: false })[0].sourceUrl).toBe(
+      '/api/providers/live/vod-4k/397609.m3u8'
+    );
+  });
 });
+

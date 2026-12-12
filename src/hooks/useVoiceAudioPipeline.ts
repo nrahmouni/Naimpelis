@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type React from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from 'react';
 import type { VoicePeerState } from '../shared/protocol';
-
-const SILENT_WAV_DATA_URI =
-  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 export interface PeerConnectionEntry {
   pc: RTCPeerConnection;
@@ -22,298 +24,256 @@ export interface PeerConnectionEntry {
 export interface AudioMeterEntry {
   source: MediaStreamAudioSourceNode;
   analyser: AnalyserNode;
-  buffer: Uint8Array<ArrayBuffer>;
-  fallbackGain: GainNode | null;
+  data: Uint8Array<ArrayBuffer>;
+}
+
+const SPEAKING_THRESHOLD = 0.045;
+const SPEAKING_HOLD_MS = 450;
+const METER_INTERVAL_MS = 100;
+const AUDIO_POOL_SIZE = 4;
+
+type AudioContextCtor = typeof AudioContext;
+
+function getAudioContextConstructor(): AudioContextCtor | null {
+  if (typeof AudioContext !== 'undefined') return AudioContext;
+  if (typeof window === 'undefined') return null;
+  const win = window as Window & { webkitAudioContext?: AudioContextCtor };
+  return win.webkitAudioContext ?? null;
 }
 
 export function createHiddenAudioElement(): HTMLAudioElement {
-  const el = document.createElement('audio');
-  el.autoplay = true;
-  el.muted = false;
-  el.volume = 1;
-  el.setAttribute('playsinline', 'true');
-  el.setAttribute('webkit-playsinline', 'true');
-  el.style.position = 'fixed';
-  el.style.bottom = '0';
-  el.style.left = '0';
-  el.style.width = '1px';
-  el.style.height = '1px';
-  el.style.opacity = '0.001';
-  el.style.pointerEvents = 'none';
-  el.style.zIndex = '-1';
-  document.body.appendChild(el);
-  return el;
+  const audio = document.createElement('audio');
+  audio.autoplay = true;
+  audio.setAttribute('playsinline', 'true');
+  audio.setAttribute('webkit-playsinline', 'true');
+  audio.volume = 1;
+  audio.muted = false;
+  audio.style.display = 'none';
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.appendChild(audio);
+  }
+  return audio;
 }
 
 export function useVoiceAudioPipeline(params: {
   isJoined: boolean;
-  currentUserIdRef: React.MutableRefObject<string>;
-  isMutedRef: React.MutableRefObject<boolean>;
-  peerEntriesRef: React.MutableRefObject<Map<string, PeerConnectionEntry>>;
-  voicePeersRef: React.MutableRefObject<VoicePeerState[]>;
+  currentUserIdRef: MutableRefObject<string>;
+  isMutedRef: MutableRefObject<boolean>;
+  peerEntriesRef: MutableRefObject<Map<string, PeerConnectionEntry>>;
+  voicePeersRef: MutableRefObject<VoicePeerState[]>;
 }) {
   const { isJoined, currentUserIdRef, isMutedRef, peerEntriesRef, voicePeersRef } = params;
 
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const [speakingUserIds, setSpeakingUserIds] = useState<string[]>([]);
-  const [localAudioLevel, setLocalAudioLevel] = useState<number>(0);
+  const [localAudioLevel, setLocalAudioLevel] = useState(0);
   const [audioLevels, setAudioLevels] = useState<Record<string, number>>({});
 
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const unlockedAudioPoolRef = useRef<HTMLAudioElement[]>([]);
-  const audioContextRef = useRef<AudioContext | null>(null);
   const metersRef = useRef<Map<string, AudioMeterEntry>>(new Map());
   const lastSpokenAtRef = useRef<Map<string, number>>(new Map());
-  const meterIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const ensureAudioContext = useCallback((): AudioContext | null => {
     if (typeof window === 'undefined') return null;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!audioContextRef.current) {
-      try {
-        audioContextRef.current = new AudioCtx();
-      } catch {
-        return null;
+    try {
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        const Ctor = getAudioContextConstructor();
+        if (!Ctor) return null;
+        audioCtxRef.current = new Ctor();
       }
+      if (audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+      return audioCtxRef.current;
+    } catch {
+      return null;
     }
-    if (audioContextRef.current.state === 'suspended') {
-      audioContextRef.current.resume().catch(() => {});
-    }
-    return audioContextRef.current;
   }, []);
 
   const primeAudioPoolOnGesture = useCallback(() => {
     if (typeof document === 'undefined') return;
-    while (unlockedAudioPoolRef.current.length < 4) {
+    while (unlockedAudioPoolRef.current.length < AUDIO_POOL_SIZE) {
       const el = createHiddenAudioElement();
+      el.muted = true;
+      void el.play().catch(() => {});
+      el.pause();
+      el.muted = false;
       unlockedAudioPoolRef.current.push(el);
-    }
-    for (const el of unlockedAudioPoolRef.current) {
-      if (el.srcObject) continue;
-      try {
-        el.src = SILENT_WAV_DATA_URI;
-        el.muted = false;
-        el.volume = 1;
-        const p = el.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            if (!el.srcObject) {
-              el.pause();
-              el.removeAttribute('src');
-              el.load();
-            }
-          }).catch(() => {});
-        }
-      } catch {
-        // ignore priming error
-      }
     }
   }, []);
 
-  const detachFallbackGain = useCallback((entry: PeerConnectionEntry, meter?: AudioMeterEntry) => {
-    const gain = entry.fallbackGain || meter?.fallbackGain;
-    if (gain) {
+  const detachFallbackGain = useCallback(
+    (entry: PeerConnectionEntry, meter?: AudioMeterEntry) => {
+      if (!entry.fallbackGain) return;
       try {
-        gain.disconnect();
+        if (meter) {
+          meter.source.disconnect(entry.fallbackGain);
+        }
+      } catch {
+        // ignore disconnect race
+      }
+      try {
+        entry.fallbackGain.disconnect();
       } catch {
         // ignore
       }
       entry.fallbackGain = null;
-      if (meter) meter.fallbackGain = null;
-    }
-  }, []);
+    },
+    []
+  );
+
+  const attachFallbackGain = useCallback(
+    (peerUserId: string, entry: PeerConnectionEntry) => {
+      const ctx = ensureAudioContext();
+      const meter = metersRef.current.get(peerUserId);
+      if (!ctx || !meter || entry.fallbackGain) return;
+      try {
+        const gain = ctx.createGain();
+        gain.gain.value = 1;
+        meter.source.connect(gain);
+        gain.connect(ctx.destination);
+        entry.fallbackGain = gain;
+      } catch {
+        entry.fallbackGain = null;
+      }
+    },
+    [ensureAudioContext]
+  );
 
   const tryPlayRemoteAudio = useCallback(
-    async (peerUserId: string) => {
+    async (peerUserId: string): Promise<void> => {
       const entry = peerEntriesRef.current.get(peerUserId);
       if (!entry || !entry.remoteStream) return;
-
-      const el = entry.audioEl;
-      if (el.srcObject !== entry.remoteStream) {
-        el.srcObject = entry.remoteStream;
-      }
-      el.muted = false;
-      el.volume = 1;
-
       try {
-        await el.play();
-        const meter = metersRef.current.get(peerUserId);
-        detachFallbackGain(entry, meter);
+        if (entry.audioEl.srcObject !== entry.remoteStream) {
+          entry.audioEl.srcObject = entry.remoteStream;
+        }
+        entry.audioEl.muted = false;
+        entry.audioEl.volume = 1;
+        await entry.audioEl.play();
+        detachFallbackGain(entry, metersRef.current.get(peerUserId));
         setAudioPlaybackBlocked(false);
       } catch {
-        const ctx = ensureAudioContext();
-        const meter = metersRef.current.get(peerUserId);
-        if (ctx && ctx.state === 'running' && meter && !entry.fallbackGain) {
-          try {
-            const gain = ctx.createGain();
-            gain.gain.value = 1;
-            meter.source.connect(gain);
-            gain.connect(ctx.destination);
-            entry.fallbackGain = gain;
-            meter.fallbackGain = gain;
-            setAudioPlaybackBlocked(false);
-            return;
-          } catch {
-            // ignore fallback failure
-          }
-        }
+        attachFallbackGain(peerUserId, entry);
         setAudioPlaybackBlocked(true);
       }
     },
-    [detachFallbackGain, ensureAudioContext, peerEntriesRef]
+    [attachFallbackGain, detachFallbackGain, peerEntriesRef]
   );
 
   const resumeRemoteAudio = useCallback(() => {
     ensureAudioContext();
-    peerEntriesRef.current.forEach((_, peerId) => {
-      void tryPlayRemoteAudio(peerId);
-    });
+    setAudioPlaybackBlocked(false);
+    for (const peerUserId of peerEntriesRef.current.keys()) {
+      void tryPlayRemoteAudio(peerUserId);
+    }
   }, [ensureAudioContext, peerEntriesRef, tryPlayRemoteAudio]);
 
+  const detachMeter = useCallback((userId: string) => {
+    const existing = metersRef.current.get(userId);
+    if (!existing) return;
+    metersRef.current.delete(userId);
+    lastSpokenAtRef.current.delete(userId);
+    try {
+      existing.source.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      existing.analyser.disconnect();
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const attachMeter = useCallback(
-    (userId: string, stream: MediaStream, routeToDestinationFallback = false) => {
-      if (metersRef.current.has(userId)) {
-        const prev = metersRef.current.get(userId);
-        try {
-          prev?.fallbackGain?.disconnect();
-          prev?.source.disconnect();
-        } catch {
-          // ignore
-        }
-        metersRef.current.delete(userId);
-      }
+    (userId: string, stream: MediaStream) => {
+      detachMeter(userId);
       const ctx = ensureAudioContext();
       if (!ctx || stream.getAudioTracks().length === 0) return;
       try {
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
-        analyser.smoothingTimeConstant = 0.55;
+        analyser.smoothingTimeConstant = 0.65;
         source.connect(analyser);
-        let fallbackGain: GainNode | null = null;
-        if (routeToDestinationFallback && ctx.state === 'running') {
-          fallbackGain = ctx.createGain();
-          fallbackGain.gain.value = 1;
-          source.connect(fallbackGain);
-          fallbackGain.connect(ctx.destination);
-        }
-        const buffer = new Uint8Array(new ArrayBuffer(analyser.fftSize));
-        metersRef.current.set(userId, { source, analyser, buffer, fallbackGain });
+        const data = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+        metersRef.current.set(userId, { source, analyser, data });
       } catch {
-        // ignore Web Audio failure on restricted browsers
+        // ignore meter failure on restricted webviews
       }
     },
-    [ensureAudioContext]
+    [detachMeter, ensureAudioContext]
   );
 
-  const detachMeter = useCallback((userId: string) => {
-    const entry = metersRef.current.get(userId);
-    if (entry) {
-      try {
-        entry.fallbackGain?.disconnect();
-        entry.source.disconnect();
-      } catch {
-        // ignore
-      }
-      metersRef.current.delete(userId);
-    }
-    lastSpokenAtRef.current.delete(userId);
-  }, []);
-
-  useEffect(() => {
-    if (!audioPlaybackBlocked || !isJoined || typeof window === 'undefined') return;
-    const handleGesture = () => {
-      resumeRemoteAudio();
-    };
-    window.addEventListener('pointerdown', handleGesture, { capture: true });
-    window.addEventListener('keydown', handleGesture, { capture: true });
-    return () => {
-      window.removeEventListener('pointerdown', handleGesture, { capture: true });
-      window.removeEventListener('keydown', handleGesture, { capture: true });
-    };
-  }, [audioPlaybackBlocked, isJoined, resumeRemoteAudio]);
-
+  // Sample audio levels periodically while joined
   useEffect(() => {
     if (!isJoined) {
-      if (meterIntervalRef.current) {
-        clearInterval(meterIntervalRef.current);
-        meterIntervalRef.current = null;
-      }
+      setSpeakingUserIds([]);
+      setLocalAudioLevel(0);
+      setAudioLevels({});
       return;
     }
 
-    meterIntervalRef.current = setInterval(() => {
+    const timer = setInterval(() => {
       const now = Date.now();
-      const activeSpeakers: string[] = [];
       const nextLevels: Record<string, number> = {};
-      const mutedIds = new Set(
+      const nextSpeaking: string[] = [];
+      const localId = currentUserIdRef.current;
+      const mutedPeerIds = new Set(
         voicePeersRef.current.filter((p) => p.isMuted).map((p) => p.userId)
       );
 
-      if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
-        audioContextRef.current.resume().catch(() => {});
-      }
-
-      metersRef.current.forEach((meter, uid) => {
-        if (uid === currentUserIdRef.current && isMutedRef.current) {
-          nextLevels[uid] = 0;
+      metersRef.current.forEach((meter, userId) => {
+        const isSelf = userId === localId;
+        if ((isSelf && isMutedRef.current) || (!isSelf && mutedPeerIds.has(userId))) {
+          nextLevels[userId] = 0;
+          lastSpokenAtRef.current.delete(userId);
           return;
         }
-        if (uid !== currentUserIdRef.current && mutedIds.has(uid)) {
-          nextLevels[uid] = 0;
-          return;
-        }
-
-        meter.analyser.getByteTimeDomainData(meter.buffer);
+        meter.analyser.getByteTimeDomainData(meter.data);
         let sumSq = 0;
-        for (let i = 0; i < meter.buffer.length; i += 1) {
-          const norm = (meter.buffer[i] - 128) / 128;
-          sumSq += norm * norm;
+        for (let i = 0; i < meter.data.length; i += 1) {
+          const normalized = (meter.data[i] - 128) / 128;
+          sumSq += normalized * normalized;
         }
-        const rms = Math.sqrt(sumSq / meter.buffer.length);
-        const level = rms > 0.008 ? Math.min(1, Number(((rms - 0.006) * 14).toFixed(2))) : 0;
-        nextLevels[uid] = level;
+        const rms = Math.sqrt(sumSq / Math.max(1, meter.data.length));
+        const level = Math.min(1, Math.round(rms * 320) / 100);
+        nextLevels[userId] = level;
 
-        if (rms > 0.012) {
-          lastSpokenAtRef.current.set(uid, now);
-        }
-      });
-
-      lastSpokenAtRef.current.forEach((ts, uid) => {
-        if (uid === currentUserIdRef.current && isMutedRef.current) return;
-        if (uid !== currentUserIdRef.current && mutedIds.has(uid)) return;
-        if (now - ts < 360) {
-          activeSpeakers.push(uid);
+        if (rms >= SPEAKING_THRESHOLD) {
+          lastSpokenAtRef.current.set(userId, now);
+          nextSpeaking.push(userId);
+        } else {
+          const lastAt = lastSpokenAtRef.current.get(userId) ?? 0;
+          if (now - lastAt < SPEAKING_HOLD_MS) {
+            nextSpeaking.push(userId);
+          }
         }
       });
 
-      const selfLevel = isMutedRef.current ? 0 : nextLevels[currentUserIdRef.current] ?? 0;
-      setLocalAudioLevel(selfLevel);
+      setLocalAudioLevel(nextLevels[localId] ?? 0);
       setAudioLevels(nextLevels);
-
       setSpeakingUserIds((prev) => {
-        if (
-          prev.length === activeSpeakers.length &&
-          prev.every((id, idx) => id === activeSpeakers[idx])
-        ) {
+        if (prev.length === nextSpeaking.length && prev.every((id, idx) => id === nextSpeaking[idx])) {
           return prev;
         }
-        return activeSpeakers;
+        return nextSpeaking;
       });
-    }, 65);
+    }, METER_INTERVAL_MS);
 
     return () => {
-      if (meterIntervalRef.current) {
-        clearInterval(meterIntervalRef.current);
-        meterIntervalRef.current = null;
-      }
+      clearInterval(timer);
     };
   }, [currentUserIdRef, isJoined, isMutedRef, voicePeersRef]);
 
+  // Clean up pooled audio elements and AudioContext on unmount
   useEffect(() => {
     return () => {
+      for (const userId of Array.from(metersRef.current.keys())) {
+        detachMeter(userId);
+      }
       for (const el of unlockedAudioPoolRef.current) {
         try {
           el.pause();
@@ -324,8 +284,12 @@ export function useVoiceAudioPipeline(params: {
         }
       }
       unlockedAudioPoolRef.current = [];
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close().catch(() => {});
+      }
+      audioCtxRef.current = null;
     };
-  }, []);
+  }, [detachMeter]);
 
   return {
     audioPlaybackBlocked,

@@ -945,8 +945,10 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   const rawTrackParam = params.get('track')?.trim();
   const parsedTrackIndex =
     rawTrackParam && /^\d+$/.test(rawTrackParam) ? Number.parseInt(rawTrackParam, 10) : undefined;
-  const queryChannelParam = params.get('channel')?.trim() || undefined;
-  const querySignalParam = params.get('signal')?.trim() || undefined;
+  const queryChannelParam =
+    params.get('channel')?.trim() || params.get('canal')?.trim() || undefined;
+  const querySignalParam =
+    params.get('signal')?.trim() || params.get('senal')?.trim() || undefined;
   const musicTrackParam = rawTrackParam || undefined;
   const musicQuery = params.get('musicq')?.trim() || undefined;
 
@@ -1420,13 +1422,13 @@ export function buildCanonicalRoute(
   if (typeof opts?.tSec === 'number' && Number.isFinite(opts.tSec) && opts.tSec > 0) {
     extraParams.set('t', String(Math.floor(opts.tSec)));
   }
-  if (opts?.channel?.trim()) {
-    extraParams.set('canal', opts.channel.trim());
-  } else if (opts?.channelId?.trim()) {
-    extraParams.set('canal', opts.channelId.trim());
+  if (opts?.channelId?.trim()) {
+    extraParams.set('channel', opts.channelId.trim());
+  } else if (opts?.channel?.trim()) {
+    extraParams.set('channel', opts.channel.trim());
   }
   if (opts?.signal?.trim()) {
-    extraParams.set('senal', opts.signal.trim());
+    extraParams.set('signal', opts.signal.trim());
   }
   if (typeof opts?.trackIndex === 'number' && Number.isFinite(opts.trackIndex) && opts.trackIndex >= 0) {
     extraParams.set('track', String(Math.floor(opts.trackIndex)));

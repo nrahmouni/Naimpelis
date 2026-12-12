@@ -24,7 +24,7 @@ import {
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { logger } from '../utils/logger.ts';
 
-export const CURRENT_LIVE_CHANNELS_SEED_VERSION = 3;
+export const CURRENT_LIVE_CHANNELS_SEED_VERSION = 5;
 
 const VALID_CHANNEL_CATEGORIES = new Set<SpanishTdtChannelDef['category']>([
   'movistar',
@@ -122,6 +122,20 @@ function sanitizeChannelTracks(
       (tr.id === 'mlaliga-sharkpro' ||
         /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(sourceUrl) ||
         /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(String(tr.label || '')))
+    ) {
+      continue;
+    }
+    if (
+      channelId === 'dazn-laliga' &&
+      (tr.id === 'daznll-sharkpro' ||
+        /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(sourceUrl) ||
+        /Señal 3 LaLiga Directo FHD\s*·\s*Shark Pro/i.test(String(tr.label || '')))
+    ) {
+      continue;
+    }
+    if (
+      channelId === 'tdt-lasexta' &&
+      /\/api\/providers\/live\/vod-4k\/397604(?:\.m3u8)?$/i.test(sourceUrl)
     ) {
       continue;
     }

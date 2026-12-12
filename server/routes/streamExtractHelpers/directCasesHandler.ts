@@ -48,6 +48,131 @@ import { ensureEpgScheduleReady } from '../../services/tvScheduleVerifier.ts';
 import { SPANISH_TDT_CHANNELS } from '../../data/tdtChannels.ts';
 import { applySyncedStreamsToChannels } from '../../services/iptvPlaylistService.ts';
 import { resolveProviderLiveManifest } from '../../services/providers/xtreamMultiProviderService.ts';
+import type { TrackRecord } from '../../extractors/httpHelpers.ts';
+
+export function extractCleanTitleAndYear(rawTitle: string): {
+  cleanTitle: string;
+  year: string;
+} {
+  const input = String(rawTitle || '').trim();
+  if (!input) return { cleanTitle: '', year: '' };
+
+  let year = '';
+  const yearParenMatch = input.match(/\((19\d{2}|20\d{2})\)/);
+  if (yearParenMatch) {
+    year = yearParenMatch[1];
+  } else {
+    const yearBareMatch = input.match(/\b(19\d{2}|20\d{2})\b/);
+    if (yearBareMatch) {
+      year = yearBareMatch[1];
+    }
+  }
+
+  let clean = input
+    // Strip episode suffixes like "- S01E01 Lazarus", "S01E01 ...", "14x03 ...", "T1 E2 ..."
+    .replace(/\s*[-–—|:]?\s*\bS\d{1,2}\s*E\d{1,3}\b.*$/i, '')
+    .replace(/\s*[-–—|:]?\s*\b\d{1,2}x\d{1,3}\b.*$/i, '')
+    .replace(/\s*[-–—|:]?\s*\bT\d{1,2}\s*E\d{1,3}\b.*$/i, '')
+    // Strip parenthesized / bracketed year
+    .replace(/\s*[\(\[]\s*(?:19\d{2}|20\d{2})\s*[\)\]]\s*/g, ' ')
+    // Clean trailing separators & extra whitespace
+    .replace(/[\s\-–—|:]+$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  if (!clean) {
+    clean = input.replace(/\s{2,}/g, ' ').trim();
+  }
+
+  return { cleanTitle: clean, year };
+}
+
+export interface ProviderVodFailoverResult {
+  chosenTrack: (TrackRecord & { resolvedStreamUrl: string }) | null;
+  tracks: Array<TrackRecord & { resolvedStreamUrl: string }>;
+}
+
+function appendTranscodeQuery(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  if (/[?&]transcode=1(?:&|$)/i.test(rawUrl)) return rawUrl;
+  return `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}transcode=1`;
+}
+
+export function buildProviderVodFailoverTracks(params: {
+  rawInput: string;
+  preferLang: string;
+  primaryAlive: boolean;
+  aliveMirrorUrls: Set<string>;
+  warmMirrors: TrackRecord[];
+  primaryLabel?: string;
+  primaryQuality?: string;
+}): ProviderVodFailoverResult {
+  const {
+    rawInput,
+    preferLang,
+    primaryAlive,
+    aliveMirrorUrls,
+    warmMirrors,
+    primaryLabel,
+    primaryQuality,
+  } = params;
+
+  const lang = String(preferLang || 'ES').toUpperCase();
+  const tracks: Array<TrackRecord & { resolvedStreamUrl: string }> = [];
+  const seenUrls = new Set<string>();
+
+  const pushUnique = (tr: TrackRecord & { resolvedStreamUrl: string }) => {
+    const key = tr.sourceUrl.trim();
+    if (!key || seenUrls.has(key)) return;
+    seenUrls.add(key);
+    tracks.push(tr);
+  };
+
+  if (primaryAlive && rawInput) {
+    pushUnique({
+      id: 'provider-primary',
+      label: primaryLabel || 'Señal Principal · HD',
+      lang,
+      quality: primaryQuality || '1080p',
+      sourceUrl: rawInput,
+      resolvedStreamUrl: rawInput,
+      resolverType: /\.m3u8(\?|$)/i.test(rawInput) ? 'direct_hls' : 'direct_mp4',
+    });
+  }
+
+  const orderedMirrors = [...(warmMirrors || [])].sort((a, b) => {
+    const aAlive = aliveMirrorUrls.has(a.sourceUrl) ? 0 : 1;
+    const bAlive = aliveMirrorUrls.has(b.sourceUrl) ? 0 : 1;
+    return aAlive - bAlive;
+  });
+
+  for (const mirror of orderedMirrors) {
+    const url = String(mirror.sourceUrl || '').trim();
+    if (!url || !aliveMirrorUrls.has(url)) continue;
+    pushUnique({
+      ...mirror,
+      sourceUrl: url,
+      resolvedStreamUrl: mirror.resolvedStreamUrl || url,
+    });
+  }
+
+  const chosenTrack = tracks[0] ?? null;
+
+  if (chosenTrack && !/\.m3u8(\?|$)/i.test(chosenTrack.sourceUrl)) {
+    const transcodeUrl = appendTranscodeQuery(chosenTrack.sourceUrl);
+    pushUnique({
+      id: `${chosenTrack.id}-h264-compat`,
+      label: `${chosenTrack.label} · H.264 Compat`,
+      lang: chosenTrack.lang || lang,
+      quality: chosenTrack.quality || '1080p',
+      sourceUrl: transcodeUrl,
+      resolvedStreamUrl: transcodeUrl,
+      resolverType: 'direct_mp4',
+    });
+  }
+
+  return { chosenTrack, tracks };
+}
 
 export async function handleDirectExtractCases(params: {
   rawInput: string;

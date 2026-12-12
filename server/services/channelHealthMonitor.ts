@@ -26,7 +26,6 @@ import {
   unwrapProxyTargetUrl,
 } from './channelHealthProbe.ts';
 import { isPromoTrapStream } from './streamStabilityTracker.ts';
-import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 import { getDefaultProviderById } from '../config/defaultProviders.ts';
 import { acquireHostTrafficSlot } from './hostTrafficController.ts';
 import { getSpainGatewayPublicConfig } from './spainVpnGatewayService.ts';
@@ -380,9 +379,7 @@ export class ChannelHealthMonitor {
         (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
       );
       const status = health?.status ?? ('unknown' as ChannelHealthStatus);
-      const belixConnected = isAnyBelixConnected();
-      const isNativePrimary =
-        (isBelix && belixConnected) || isFutbolVivo || isResidentialDvb;
+      const isNativePrimary = isFutbolVivo || isResidentialDvb;
       const effectiveStatusRank =
         status === 'unknown' && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
       return {

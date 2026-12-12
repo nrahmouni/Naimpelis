@@ -89,6 +89,6 @@ describe('Cross-Platform Version Control & Google TV 10-Foot UI', () => {
     expect(combined).toContain('is-smart-tv');
     expect(combined).toContain('createDocumentFragment');
     expect(combined).toContain('updateTdtEpgCardsInPlace');
-    expect(combined).toContain('liveSyncDurationCount: isLive ? (isDvbLive ? 1 : 2) : 3');
+    expect(combined).toContain('liveSyncDurationCount: isLive ? (smartTv ? 3 : (isDvbLive ? 2 : 3)) : 3');
   });
 });

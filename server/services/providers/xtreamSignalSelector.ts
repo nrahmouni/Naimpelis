@@ -15,7 +15,7 @@ export interface RankedAccountEntry {
   cooling: boolean;
 }
 
-export const TS_FIRST_PROVIDER_IDS = new Set<string>(['octopus-tv']);
+export const TS_FIRST_PROVIDER_IDS = new Set<string>();
 
 export function chooseLiveStreamProtocol(
   providerId: string,
@@ -390,3 +390,72 @@ export function parseVodLanguageAndQuality(
 
   return { langCode, langBadge, qualityLabel };
 }
+
+export function normalizeProviderOrigin(url: string | undefined): string {
+  return String(url || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .toLowerCase();
+}
+
+export function shouldSkipOriginAfterTimeouts(
+  originTimeouts: ReadonlyMap<string, number>,
+  cleanOrigin: string,
+  isSiblingMirror: boolean
+): boolean {
+  const count = originTimeouts.get(normalizeProviderOrigin(cleanOrigin)) || 0;
+  return isSiblingMirror ? count >= 1 : count >= 2;
+}
+
+export function computeLiveCandidateBudget(opts: {
+  startedAt: number;
+  resolveDeadline: number;
+  now: number;
+  candidatesLeft: number;
+  attemptIdx: number;
+  isTestEnv: boolean;
+  allowDvbTranscode: boolean;
+  reserveForCrossProviderFallback: boolean;
+}): { exhausted: boolean; primaryDeadline: number; m3u8Timeout: number } {
+  const totalBudgetMs = Math.max(1_000, opts.resolveDeadline - opts.startedAt);
+  const reserveMs =
+    opts.reserveForCrossProviderFallback && totalBudgetMs >= 7_000 ? 4_500 : 0;
+  const primaryDeadline = opts.resolveDeadline - reserveMs;
+  const remainingForPrimary = primaryDeadline - opts.now;
+  if (remainingForPrimary <= 350) {
+    return { exhausted: true, primaryDeadline, m3u8Timeout: 0 };
+  }
+  const safeRemaining = Math.max(700, remainingForPrimary);
+  const candidatesLeft = Math.max(1, opts.candidatesLeft);
+  const fairSliceMs =
+    candidatesLeft > 1
+      ? Math.max(1_250, Math.floor(safeRemaining / candidatesLeft) + 200)
+      : safeRemaining;
+  const baseTimeout = opts.isTestEnv
+    ? 1_800
+    : !opts.allowDvbTranscode
+    ? 3_400
+    : reserveMs > 0
+    ? opts.attemptIdx === 0
+      ? 3_400
+      : 2_500
+    : opts.attemptIdx === 0
+    ? 4_800
+    : 3_400;
+  const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, safeRemaining));
+  return { exhausted: false, primaryDeadline, m3u8Timeout };
+}
+
+export function isIndependentFallbackProvider(
+  otherProviderId: string,
+  otherBaseUrl: string | undefined,
+  excludedProviderIds: ReadonlySet<string>,
+  excludedOrigins: ReadonlySet<string>
+): boolean {
+  const normId = String(otherProviderId || '').trim().toLowerCase();
+  if (!normId || excludedProviderIds.has(normId)) return false;
+  const normOrigin = normalizeProviderOrigin(otherBaseUrl);
+  if (normOrigin && excludedOrigins.has(normOrigin)) return false;
+  return true;
+}
+

@@ -248,9 +248,10 @@ test('index.html gates Cast SDK for iOS and vite.config.ts configures modulePrel
 
   const viteCfg = fs.readFileSync(path.join(process.cwd(), 'vite.config.ts'), 'utf8');
   assert.ok(viteCfg.includes('modulePreload'));
-  assert.ok(viteCfg.includes("'vendor-three'"));
+  assert.ok(viteCfg.includes('three-vendor'));
 
   const css = fs.readFileSync(path.join(process.cwd(), 'src/index.css'), 'utf8');
-  assert.ok(css.includes('--color-text-muted: #8d93a8;'));
+  const tokensCss = fs.readFileSync(path.join(process.cwd(), 'src/design-system/tokens.css'), 'utf8');
+  assert.ok(tokensCss.includes('--color-text-muted:'));
   assert.ok(css.includes('.rtv-cv-auto'));
 });

@@ -68,7 +68,7 @@ function parseOllamaKeepAlive(raw) {
   }
   return clean;
 }
-var __filename, __dirname, ROOT_DIR, isProdEnv, resolvedPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
+var __filename, __dirname, ROOT_DIR, isProdEnv, resolvedPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, isTestEnv, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
 var init_env = __esm({
   "server/config/env.ts"() {
     __filename = fileURLToPath(import.meta.url);
@@ -79,23 +79,24 @@ var init_env = __esm({
     parsedOllamaTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
     rawProxyScope = String(process.env.RIFFAN_SPAIN_PROXY_SCOPE || "auto_spanish").trim().toLowerCase();
     resolvedProxyScope = rawProxyScope === "all_streaming" || rawProxyScope === "off" ? rawProxyScope : "auto_spanish";
+    isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
     DEFAULT_PUBLIC_DOMAIN = "riffantv.duckdns.org";
     DEFAULT_PUBLIC_BASE_URL = `https://${DEFAULT_PUBLIC_DOMAIN}`;
     resolvedPublicBaseUrl = normalizePublicBaseUrl(
       String(
-        process.env.PUBLIC_BASE_URL || (process.env.NODE_ENV === "test" ? "" : DEFAULT_PUBLIC_BASE_URL)
+        process.env.PUBLIC_BASE_URL || (isTestEnv ? "" : DEFAULT_PUBLIC_BASE_URL)
       )
     );
     resolvedLegacyAppUrl = normalizePublicBaseUrl(
       String(
-        process.env.APP_URL || (process.env.NODE_ENV === "test" ? "" : DEFAULT_PUBLIC_BASE_URL)
+        process.env.APP_URL || (isTestEnv ? "" : DEFAULT_PUBLIC_BASE_URL)
       )
     );
     resolvedPublicDomain = String(process.env.PUBLIC_APP_DOMAIN || "").trim() || deriveHostFromUrl(resolvedPublicBaseUrl) || DEFAULT_PUBLIC_DOMAIN;
     defaultVapidHost = resolvedPublicDomain ? resolvedPublicDomain.replace(/:\d+$/, "") : "localhost";
     rawDataDir = String(process.env.DATA_DIR || "./data").trim() || "./data";
     resolvedDataDir = path.isAbsolute(rawDataDir) ? path.resolve(rawDataDir) : path.resolve(ROOT_DIR, rawDataDir);
-    resolvedOllamaBaseUrl = normalizePublicBaseUrl(String(process.env.OLLAMA_BASE_URL || "http://riffan-ollama-gmmovx:11434")) || "http://riffan-ollama-gmmovx:11434";
+    resolvedOllamaBaseUrl = normalizePublicBaseUrl(String(process.env.OLLAMA_BASE_URL || ""));
     resolvedOllamaModel = String(process.env.OLLAMA_MODEL || "qwen2.5:1.5b").trim() || "qwen2.5:1.5b";
     resolvedOllamaTimeoutMs = Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1e3 ? Math.min(6e4, Math.round(parsedOllamaTimeout)) : 22e3;
     resolvedOllamaKeepAlive = parseOllamaKeepAlive(process.env.OLLAMA_KEEP_ALIVE);
@@ -1056,9 +1057,10 @@ function isAllowedPublicOriginHostname(hostname, extraDomain) {
 }
 function resolveSafePublicOrigin(params, fallbackDomain) {
   const configuredBaseUrl = String(process.env.PUBLIC_BASE_URL || ENV.publicBaseUrl || "").trim().replace(/\/+$/, "");
-  const cleanFallbackDomain = String(fallbackDomain || ENV.publicDomain || "").trim().toLowerCase().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-  const rawProto = String(params.forwardedProto || params.protocol || "http").split(",")[0].trim().toLowerCase();
-  const safeProto = rawProto === "https" ? "https" : "http";
+  const cleanFallbackDomain = String(fallbackDomain || "").trim().toLowerCase().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  const effectiveFallbackDomain = cleanFallbackDomain || String(ENV.publicDomain || "").trim().toLowerCase().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  const rawProtoInput = String(params.forwardedProto || params.protocol || "").split(",")[0].trim().toLowerCase();
+  const safeProto = rawProtoInput === "https" ? "https" : "http";
   const rawHost = String(params.forwardedHost || params.hostHeader || "").split(",")[0].trim();
   const validRawHost = VALID_HOST_WITH_PORT_RE.test(rawHost) ? rawHost : "";
   const hostWithoutPort = validRawHost.split(":")[0].toLowerCase();
@@ -1079,8 +1081,8 @@ function resolveSafePublicOrigin(params, fallbackDomain) {
   if (validRawHost) {
     const isLocalHost = hostWithoutPort === "localhost" || hostWithoutPort === "127.0.0.1" || hostWithoutPort.startsWith("192.168.");
     if (isLocalHost) {
-      if (safeProto === "https" && (hostWithoutPort === "127.0.0.1" || hostWithoutPort === "localhost") && cleanFallbackDomain && !cleanFallbackDomain.includes("localhost") && !cleanFallbackDomain.includes("127.0.0.1")) {
-        return `https://${cleanFallbackDomain}`;
+      if (safeProto === "https" && (hostWithoutPort === "127.0.0.1" || hostWithoutPort === "localhost") && effectiveFallbackDomain && !effectiveFallbackDomain.includes("localhost") && !effectiveFallbackDomain.includes("127.0.0.1")) {
+        return `https://${effectiveFallbackDomain}`;
       }
       return `${safeProto}://${validRawHost}`;
     }
@@ -1088,11 +1090,12 @@ function resolveSafePublicOrigin(params, fallbackDomain) {
       const fallbackProto = cleanFallbackDomain.startsWith("localhost") || cleanFallbackDomain.startsWith("127.0.0.1") ? "http" : "https";
       return `${fallbackProto}://${cleanFallbackDomain}`;
     }
-    return `${safeProto}://${validRawHost}`;
+    const publicProto = rawProtoInput ? safeProto : "https";
+    return `${publicProto}://${validRawHost}`;
   }
-  if (cleanFallbackDomain) {
-    const fallbackProto = cleanFallbackDomain.startsWith("localhost") || cleanFallbackDomain.startsWith("127.0.0.1") ? "http" : "https";
-    return `${fallbackProto}://${cleanFallbackDomain}`;
+  if (effectiveFallbackDomain) {
+    const fallbackProto = effectiveFallbackDomain.startsWith("localhost") || effectiveFallbackDomain.startsWith("127.0.0.1") ? "http" : "https";
+    return `${fallbackProto}://${effectiveFallbackDomain}`;
   }
   return `http://127.0.0.1:${ENV.port}`;
 }
@@ -1108,114 +1111,143 @@ var init_ssrfGuard = __esm({
   }
 });
 
-// src/db/schema.ts
-import {
-  bigint,
-  boolean,
-  integer,
-  jsonb,
-  pgTable,
-  serial,
-  text,
-  timestamp
-} from "drizzle-orm/pg-core";
-var qoeMetrics, channelHealthSnapshots, catalogIndexEntries, adminAuditEvents, xtreamProviders, xtreamCatalogCache, liveChannelsRegistry;
-var init_schema = __esm({
-  "src/db/schema.ts"() {
-    qoeMetrics = pgTable("qoe_metrics", {
-      id: serial("id").primaryKey(),
-      sampleId: text("sample_id").notNull(),
-      platform: text("platform").notNull(),
-      // web | pwa | android-mobile | android-tv | smart-tv | music-app
-      vertical: text("vertical").notNull().default("tv"),
-      // cine | futbol | tv | music | kids | juegos | iptv
-      startupMs: integer("startup_ms").notNull(),
-      rebufferCount: integer("rebuffer_count").notNull().default(0),
-      rebufferMs: integer("rebuffer_ms").notNull().default(0),
-      resolution: text("resolution"),
-      stallFailoverUsed: boolean("stall_failover_used").notNull().default(false),
-      failed: boolean("failed").notNull().default(false),
-      sourceUrl: text("source_url"),
-      createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
-    });
-    channelHealthSnapshots = pgTable("channel_health_snapshots", {
-      trackKey: text("track_key").primaryKey(),
-      status: text("status").notNull(),
-      // up | degraded | down | unknown
-      latencyMs: integer("latency_ms"),
-      failCount: integer("fail_count").notNull().default(0),
-      hasVideo: boolean("has_video").notNull().default(true),
-      audioOnly: boolean("audio_only").notNull().default(false),
-      videoCodec: text("video_codec"),
-      audioCodec: text("audio_codec"),
-      checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull()
-    });
-    catalogIndexEntries = pgTable("catalog_index_entries", {
-      entryKey: text("entry_key").primaryKey(),
-      mediaType: text("media_type").notNull(),
-      title: text("title").notNull(),
-      tmdbId: integer("tmdb_id"),
-      year: text("year"),
-      sources: jsonb("sources").$type().notNull().default([]),
-      indexedAt: timestamp("indexed_at", { withTimezone: true }).defaultNow().notNull()
-    });
-    adminAuditEvents = pgTable("admin_audit_events", {
-      id: serial("id").primaryKey(),
-      eventId: text("event_id").notNull(),
-      actor: text("actor").notNull(),
-      action: text("action").notNull(),
-      target: text("target").notNull(),
-      severity: text("severity").notNull().default("info"),
-      // info | warn | error
-      details: jsonb("details").$type().notNull().default({}),
-      createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
-    });
-    xtreamProviders = pgTable("xtream_providers", {
-      id: text("id").primaryKey(),
-      kind: text("kind").notNull().default("xtream"),
-      name: text("name").notNull(),
-      baseUrl: text("base_url").notNull(),
-      accentColor: text("accent_color").notNull().default("#8B5CF6"),
-      enabled: boolean("enabled").notNull().default(true),
-      accounts: jsonb("accounts").$type().notNull().default([]),
-      seedVersion: integer("seed_version").notNull().default(1),
-      manualOverride: boolean("manual_override").notNull().default(false),
-      createdAt: bigint("created_at", { mode: "number" }).notNull(),
-      updatedAt: bigint("updated_at", { mode: "number" }).notNull()
-    });
-    xtreamCatalogCache = pgTable("xtream_catalog_cache", {
-      providerId: text("provider_id").primaryKey(),
-      syncedAt: bigint("synced_at", { mode: "number" }).notNull(),
-      expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
-      counts: jsonb("counts").$type().notNull().default({}),
-      payload: jsonb("payload").$type().notNull()
-    });
-    liveChannelsRegistry = pgTable("live_channels_registry", {
-      id: text("id").primaryKey(),
-      dial: integer("dial").notNull().default(999),
-      name: text("name").notNull(),
-      shortMark: text("short_mark").notNull().default("TV"),
-      brandTone: text("brand_tone").notNull().default("#8B5CF6"),
-      network: text("network").notNull().default("RiffanTV"),
-      category: text("category").notNull().default("generalistas"),
-      quality: text("quality").notNull().default("1080p HD"),
-      description: text("description").notNull().default(""),
-      logoUrl: text("logo_url"),
-      countryCode: text("country_code"),
-      sourceHub: text("source_hub"),
-      tracks: jsonb("tracks").$type().notNull().default([]),
-      enabled: boolean("enabled").notNull().default(true),
-      manualOverride: boolean("manual_override").notNull().default(false),
-      seedVersion: integer("seed_version").notNull().default(1),
-      createdAt: bigint("created_at", { mode: "number" }).notNull(),
-      updatedAt: bigint("updated_at", { mode: "number" }).notNull()
-    });
+// src/shared/lruCache.ts
+var LruTtlCache;
+var init_lruCache = __esm({
+  "src/shared/lruCache.ts"() {
+    LruTtlCache = class {
+      cache = /* @__PURE__ */ new Map();
+      maxSize;
+      defaultTtlMs;
+      hits = 0;
+      misses = 0;
+      constructor(maxSize = 250, defaultTtlMs = 5 * 60 * 1e3) {
+        this.maxSize = Math.max(1, maxSize);
+        this.defaultTtlMs = Math.max(1e3, defaultTtlMs);
+      }
+      get(key) {
+        const entry = this.cache.get(key);
+        if (!entry) {
+          this.misses += 1;
+          return void 0;
+        }
+        if (Date.now() > entry.expiresAt) {
+          this.cache.delete(key);
+          this.misses += 1;
+          return void 0;
+        }
+        this.hits += 1;
+        this.cache.delete(key);
+        this.cache.set(key, entry);
+        return entry.value;
+      }
+      set(key, value, ttlMs) {
+        if (this.cache.has(key)) {
+          this.cache.delete(key);
+        } else if (this.cache.size >= this.maxSize) {
+          const pruned = this.pruneExpired();
+          if (pruned === 0) {
+            const oldestKey = this.cache.keys().next().value;
+            if (oldestKey !== void 0) {
+              this.cache.delete(oldestKey);
+            }
+          }
+        }
+        this.cache.set(key, {
+          value,
+          expiresAt: Date.now() + (ttlMs ?? this.defaultTtlMs)
+        });
+      }
+      pruneExpired(now = Date.now()) {
+        let removed = 0;
+        for (const [k, entry] of this.cache.entries()) {
+          if (now > entry.expiresAt) {
+            this.cache.delete(k);
+            removed += 1;
+          }
+        }
+        return removed;
+      }
+      peek(key) {
+        const entry = this.cache.get(key);
+        if (!entry) return void 0;
+        if (Date.now() > entry.expiresAt) {
+          this.cache.delete(key);
+          return void 0;
+        }
+        return entry.value;
+      }
+      getOrSet(key, factory, ttlMs) {
+        const existing = this.get(key);
+        if (existing !== void 0) return existing;
+        const computed = factory();
+        this.set(key, computed, ttlMs);
+        return computed;
+      }
+      has(key) {
+        return this.peek(key) !== void 0;
+      }
+      delete(key) {
+        return this.cache.delete(key);
+      }
+      clear() {
+        this.cache.clear();
+        this.hits = 0;
+        this.misses = 0;
+      }
+      *entries() {
+        const now = Date.now();
+        for (const [k, entry] of this.cache.entries()) {
+          if (now > entry.expiresAt) {
+            this.cache.delete(k);
+            continue;
+          }
+          yield [k, entry.value];
+        }
+      }
+      getStats() {
+        const total = this.hits + this.misses;
+        return {
+          size: this.cache.size,
+          maxSize: this.maxSize,
+          hits: this.hits,
+          misses: this.misses,
+          hitRate: total > 0 ? Number((this.hits / total).toFixed(3)) : 0
+        };
+      }
+      get size() {
+        return this.cache.size;
+      }
+    };
+  }
+});
+
+// server/utils/lruCache.ts
+var SingleFlightRegistry;
+var init_lruCache2 = __esm({
+  "server/utils/lruCache.ts"() {
+    init_lruCache();
+    SingleFlightRegistry = class {
+      inflight = /* @__PURE__ */ new Map();
+      async run(key, fn) {
+        const existing = this.inflight.get(key);
+        if (existing) return existing;
+        const promise = fn().finally(() => {
+          this.inflight.delete(key);
+        });
+        this.inflight.set(key, promise);
+        return promise;
+      }
+      get size() {
+        return this.inflight.size;
+      }
+    };
   }
 });
 
 // server/db/postgresClient.ts
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 import pg from "pg";
 function resolveUnixSocketHost(rawHost, port) {
   if (!rawHost.startsWith("/")) {
@@ -1223,7 +1255,7 @@ function resolveUnixSocketHost(rawHost, port) {
   }
   const socketFilename = `.s.PGSQL.${port}`;
   try {
-    if (fs3.existsSync(path3.join(rawHost, socketFilename))) {
+    if (fs5.existsSync(path5.join(rawHost, socketFilename))) {
       return { host: rawHost, socketMissing: false, discoveredSocketFallback: false };
     }
   } catch {
@@ -1231,13 +1263,13 @@ function resolveUnixSocketHost(rawHost, port) {
   if (rawHost.startsWith("/app/cloudsql/")) {
     try {
       const parentDir = "/app/cloudsql";
-      const configuredBase = path3.basename(rawHost);
+      const configuredBase = path5.basename(rawHost);
       const colonIdx = configuredBase.indexOf(":");
       const regionInstanceSuffix = colonIdx >= 0 ? configuredBase.slice(colonIdx) : "";
-      const entries = fs3.existsSync(parentDir) ? fs3.readdirSync(parentDir) : [];
+      const entries = fs5.existsSync(parentDir) ? fs5.readdirSync(parentDir) : [];
       const liveDirs = entries.filter((entry) => {
         try {
-          return fs3.existsSync(path3.join(parentDir, entry, socketFilename));
+          return fs5.existsSync(path5.join(parentDir, entry, socketFilename));
         } catch {
           return false;
         }
@@ -1246,7 +1278,7 @@ function resolveUnixSocketHost(rawHost, port) {
       const chosen = suffixMatch || (liveDirs.length === 1 ? liveDirs[0] : void 0);
       if (chosen) {
         return {
-          host: path3.join(parentDir, chosen),
+          host: path5.join(parentDir, chosen),
           socketMissing: false,
           discoveredSocketFallback: true
         };
@@ -2170,7 +2202,7 @@ var init_postgresClient = __esm({
 });
 
 // server/db/redisClient.ts
-import crypto3 from "crypto";
+import crypto5 from "crypto";
 import Redis from "ioredis";
 function clampInt2(raw, fallback, min, max) {
   const n = Number(raw);
@@ -2754,7 +2786,7 @@ async function redisLrangeJson(key, start = -40, stop = -1) {
 async function redisAcquireLock(lockKey, ttlMs) {
   const fullKey = buildRedisKey(lockKey);
   const safeTtlMs = Math.max(2e3, Math.round(ttlMs));
-  const token = `${process.pid}-${Date.now()}-${crypto3.randomBytes(6).toString("hex")}`;
+  const token = `${process.pid}-${Date.now()}-${crypto5.randomBytes(6).toString("hex")}`;
   const client = getRedisClient();
   if (client) {
     const t0 = Date.now();
@@ -3520,30 +3552,30 @@ var init_repositories = __esm({
 });
 
 // server/services/localDataStore.ts
-import crypto4 from "crypto";
-import fs4 from "fs";
-import path4 from "path";
+import crypto6 from "crypto";
+import fs6 from "fs";
+import path6 from "path";
 function getDataDir() {
   return ENV.dataDir;
 }
 function resolveDataPath(...segments) {
-  const baseDir = path4.resolve(getDataDir());
-  const target = path4.resolve(baseDir, ...segments);
-  if (target !== baseDir && !target.startsWith(baseDir + path4.sep)) {
+  const baseDir = path6.resolve(getDataDir());
+  const target = path6.resolve(baseDir, ...segments);
+  if (target !== baseDir && !target.startsWith(baseDir + path6.sep)) {
     throw new Error("Path traversal outside DATA_DIR is forbidden");
   }
   return target;
 }
 async function ensureDataDir(...segments) {
-  const dir = segments.length > 0 ? resolveDataPath(...segments) : path4.resolve(getDataDir());
-  await fs4.promises.mkdir(dir, { recursive: true, mode: 488 });
+  const dir = segments.length > 0 ? resolveDataPath(...segments) : path6.resolve(getDataDir());
+  await fs6.promises.mkdir(dir, { recursive: true, mode: 488 });
   return dir;
 }
 function readJsonFileSync(relativePath, fallback) {
   try {
     const fullPath = resolveDataPath(relativePath);
-    if (!fs4.existsSync(fullPath)) return fallback;
-    const raw = fs4.readFileSync(fullPath, "utf8");
+    if (!fs6.existsSync(fullPath)) return fallback;
+    const raw = fs6.readFileSync(fullPath, "utf8");
     if (!raw.trim()) return fallback;
     return JSON.parse(raw);
   } catch (err) {
@@ -3565,8 +3597,8 @@ function readJsonFileSync(relativePath, fallback) {
 async function readJsonFile(relativePath, fallback) {
   try {
     const fullPath = resolveDataPath(relativePath);
-    if (!fs4.existsSync(fullPath)) return fallback;
-    const raw = await fs4.promises.readFile(fullPath, "utf8");
+    if (!fs6.existsSync(fullPath)) return fallback;
+    const raw = await fs6.promises.readFile(fullPath, "utf8");
     if (!raw.trim()) return fallback;
     return JSON.parse(raw);
   } catch (err) {
@@ -3593,11 +3625,11 @@ function writeJsonFileAtomic(relativePath, value, options) {
   const next = prev.catch(() => {
   }).then(async () => {
     try {
-      const parentDir = path4.dirname(fullPath);
-      await fs4.promises.mkdir(parentDir, { recursive: true, mode: 488 });
-      const tmpPath = `${fullPath}.${process.pid}.${crypto4.randomBytes(4).toString("hex")}.tmp`;
-      await fs4.promises.writeFile(tmpPath, serialized, { encoding: "utf8", mode });
-      await fs4.promises.rename(tmpPath, fullPath);
+      const parentDir = path6.dirname(fullPath);
+      await fs6.promises.mkdir(parentDir, { recursive: true, mode: 488 });
+      const tmpPath = `${fullPath}.${process.pid}.${crypto6.randomBytes(4).toString("hex")}.tmp`;
+      await fs6.promises.writeFile(tmpPath, serialized, { encoding: "utf8", mode });
+      await fs6.promises.rename(tmpPath, fullPath);
     } catch (err) {
       logger.error(
         {
@@ -3620,12 +3652,12 @@ function writeJsonFileAtomic(relativePath, value, options) {
 async function deleteDataFile(relativePath) {
   try {
     const fullPath = resolveDataPath(relativePath);
-    await fs4.promises.rm(fullPath, { force: true });
+    await fs6.promises.rm(fullPath, { force: true });
   } catch {
   }
 }
 function safeFileKey(raw) {
-  return crypto4.createHash("sha256").update(String(raw || "")).digest("hex").slice(0, 40);
+  return crypto6.createHash("sha256").update(String(raw || "")).digest("hex").slice(0, 40);
 }
 var writeChains;
 var init_localDataStore = __esm({
@@ -3840,154 +3872,20 @@ var init_distributedStore = __esm({
   }
 });
 
-// src/shared/lruCache.ts
-var LruTtlCache;
-var init_lruCache = __esm({
-  "src/shared/lruCache.ts"() {
-    LruTtlCache = class {
-      cache = /* @__PURE__ */ new Map();
-      maxSize;
-      defaultTtlMs;
-      hits = 0;
-      misses = 0;
-      constructor(maxSize = 250, defaultTtlMs = 5 * 60 * 1e3) {
-        this.maxSize = Math.max(1, maxSize);
-        this.defaultTtlMs = Math.max(1e3, defaultTtlMs);
-      }
-      get(key) {
-        const entry = this.cache.get(key);
-        if (!entry) {
-          this.misses += 1;
-          return void 0;
-        }
-        if (Date.now() > entry.expiresAt) {
-          this.cache.delete(key);
-          this.misses += 1;
-          return void 0;
-        }
-        this.hits += 1;
-        this.cache.delete(key);
-        this.cache.set(key, entry);
-        return entry.value;
-      }
-      set(key, value, ttlMs) {
-        if (this.cache.has(key)) {
-          this.cache.delete(key);
-        } else if (this.cache.size >= this.maxSize) {
-          const pruned = this.pruneExpired();
-          if (pruned === 0) {
-            const oldestKey = this.cache.keys().next().value;
-            if (oldestKey !== void 0) {
-              this.cache.delete(oldestKey);
-            }
-          }
-        }
-        this.cache.set(key, {
-          value,
-          expiresAt: Date.now() + (ttlMs ?? this.defaultTtlMs)
-        });
-      }
-      pruneExpired(now = Date.now()) {
-        let removed = 0;
-        for (const [k, entry] of this.cache.entries()) {
-          if (now > entry.expiresAt) {
-            this.cache.delete(k);
-            removed += 1;
-          }
-        }
-        return removed;
-      }
-      peek(key) {
-        const entry = this.cache.get(key);
-        if (!entry) return void 0;
-        if (Date.now() > entry.expiresAt) {
-          this.cache.delete(key);
-          return void 0;
-        }
-        return entry.value;
-      }
-      getOrSet(key, factory, ttlMs) {
-        const existing = this.get(key);
-        if (existing !== void 0) return existing;
-        const computed = factory();
-        this.set(key, computed, ttlMs);
-        return computed;
-      }
-      has(key) {
-        return this.peek(key) !== void 0;
-      }
-      delete(key) {
-        return this.cache.delete(key);
-      }
-      clear() {
-        this.cache.clear();
-        this.hits = 0;
-        this.misses = 0;
-      }
-      *entries() {
-        const now = Date.now();
-        for (const [k, entry] of this.cache.entries()) {
-          if (now > entry.expiresAt) {
-            this.cache.delete(k);
-            continue;
-          }
-          yield [k, entry.value];
-        }
-      }
-      getStats() {
-        const total = this.hits + this.misses;
-        return {
-          size: this.cache.size,
-          maxSize: this.maxSize,
-          hits: this.hits,
-          misses: this.misses,
-          hitRate: total > 0 ? Number((this.hits / total).toFixed(3)) : 0
-        };
-      }
-      get size() {
-        return this.cache.size;
-      }
-    };
-  }
-});
-
-// server/utils/lruCache.ts
-var SingleFlightRegistry;
-var init_lruCache2 = __esm({
-  "server/utils/lruCache.ts"() {
-    init_lruCache();
-    SingleFlightRegistry = class {
-      inflight = /* @__PURE__ */ new Map();
-      async run(key, fn) {
-        const existing = this.inflight.get(key);
-        if (existing) return existing;
-        const promise = fn().finally(() => {
-          this.inflight.delete(key);
-        });
-        this.inflight.set(key, promise);
-        return promise;
-      }
-      get size() {
-        return this.inflight.size;
-      }
-    };
-  }
-});
-
 // server/routes/proxies/proxyUtils.ts
 import { spawn } from "child_process";
-import crypto5 from "crypto";
-import fs5 from "fs";
+import crypto7 from "crypto";
+import fs7 from "fs";
 import { createRequire } from "module";
 function ensureExecutableFile(candidate) {
   const clean = String(candidate || "").trim();
   if (!clean) return null;
   try {
-    if (!fs5.existsSync(clean)) return null;
+    if (!fs7.existsSync(clean)) return null;
     try {
-      fs5.accessSync(clean, fs5.constants.X_OK);
+      fs7.accessSync(clean, fs7.constants.X_OK);
     } catch {
-      fs5.chmodSync(clean, 493);
+      fs7.chmodSync(clean, 493);
     }
     return clean;
   } catch {
@@ -4145,7 +4043,7 @@ function probeMediaViaFfmpeg(inputPathOrUrl, opts) {
 function getOrCreateRequestId(req) {
   const existing = String(req.headers["x-naim-request-id"] || "").trim();
   if (existing && existing.length <= 64) return existing;
-  return crypto5.randomUUID();
+  return crypto7.randomUUID();
 }
 function applyProxyCorsHeaders(res, reqId) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -4742,9 +4640,9 @@ var init_urbanVpnService = __esm({
 
 // server/services/spainVpnGatewayService.ts
 import dns2 from "node:dns/promises";
-import fs6 from "node:fs";
+import fs8 from "node:fs";
 import net3 from "node:net";
-import path5 from "node:path";
+import path7 from "node:path";
 import {
   ProxyAgent,
   Socks5ProxyAgent,
@@ -4761,14 +4659,14 @@ function isTrustedSidecarProxyHost(rawHost) {
   return envAllowed.includes(host);
 }
 function getPersistedProxyConfigPath() {
-  return path5.join(ENV.dataDir, "spain-vpn-config.json");
+  return path7.join(ENV.dataDir, "spain-vpn-config.json");
 }
 function loadPersistedProxyConfig() {
   if (process.env.VITEST || ENV.nodeEnv === "test") return null;
   try {
     const filePath = getPersistedProxyConfigPath();
-    if (!fs6.existsSync(filePath)) return null;
-    const raw = fs6.readFileSync(filePath, "utf8");
+    if (!fs8.existsSync(filePath)) return null;
+    const raw = fs8.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return null;
     return parsed;
@@ -4780,9 +4678,9 @@ function savePersistedProxyConfig() {
   if (process.env.VITEST || ENV.nodeEnv === "test") return;
   try {
     const filePath = getPersistedProxyConfigPath();
-    fs6.mkdirSync(path5.dirname(filePath), { recursive: true });
+    fs8.mkdirSync(path7.dirname(filePath), { recursive: true });
     if (!state.proxyUrl && !state.streamEgressProxyUrl) {
-      if (fs6.existsSync(filePath)) fs6.unlinkSync(filePath);
+      if (fs8.existsSync(filePath)) fs8.unlinkSync(filePath);
       return;
     }
     const payload = {
@@ -4794,8 +4692,8 @@ function savePersistedProxyConfig() {
       updatedAt: state.updatedAt
     };
     const tmpPath = `${filePath}.${process.pid}.tmp`;
-    fs6.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: "utf8", mode: 384 });
-    fs6.renameSync(tmpPath, filePath);
+    fs8.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: "utf8", mode: 384 });
+    fs8.renameSync(tmpPath, filePath);
   } catch (err) {
     logger.warn({ err }, "spain_vpn_config_persist_failed");
   }
@@ -6455,7 +6353,7 @@ __export(tlsFetch_exports, {
 import dns3 from "dns";
 import http from "http";
 import https from "https";
-import zlib from "zlib";
+import zlib3 from "zlib";
 import { fetch as undiciFetch2 } from "undici";
 function createPrivateIpDnsError(hostname) {
   const err = new Error(
@@ -6552,15 +6450,15 @@ function createDecompressedWebStream(res, contentEncoding, onAbortCleanup, signa
   let decompressor = null;
   let stream = res;
   if (contentEncoding === "gzip") {
-    decompressor = zlib.createGunzip();
+    decompressor = zlib3.createGunzip();
     res.pipe(decompressor);
     stream = decompressor;
   } else if (contentEncoding === "deflate") {
-    decompressor = zlib.createInflate();
+    decompressor = zlib3.createInflate();
     res.pipe(decompressor);
     stream = decompressor;
   } else if (contentEncoding === "br") {
-    decompressor = zlib.createBrotliDecompress();
+    decompressor = zlib3.createBrotliDecompress();
     res.pipe(decompressor);
     stream = decompressor;
   }
@@ -7363,7 +7261,7 @@ var init_tlsFetch = __esm({
 import { execFile } from "child_process";
 import http2 from "http2";
 import { promisify } from "util";
-import zlib2 from "zlib";
+import zlib4 from "zlib";
 function isDvbHeadendStream(urlStr) {
   return urlStr.includes("90.163.85.113:8093");
 }
@@ -7918,9 +7816,9 @@ var init_curlAndH2Client = __esm({
     init_spainVpnGatewayService();
     MAX_H2_RESPONSE_BYTES = 25 * 1024 * 1024;
     CURL_SAFE_PROTO_ARGS = ["--proto", "=http,https", "--proto-redir", "=http,https", "--max-redirs", "5"];
-    gunzipAsync = promisify(zlib2.gunzip);
-    inflateAsync = promisify(zlib2.inflate);
-    brotliDecompressAsync = promisify(zlib2.brotliDecompress);
+    gunzipAsync = promisify(zlib4.gunzip);
+    inflateAsync = promisify(zlib4.inflate);
+    brotliDecompressAsync = promisify(zlib4.brotliDecompress);
     CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     TDT_DVB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
     CN_IPTV_UA = "okhttp/4.12.0";
@@ -7944,22 +7842,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path39 = u.pathname.toLowerCase();
+    const path40 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path39);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path40);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path39
+        path40
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path39
+        path40
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path39);
+      return /^\/jquery-/i.test(path40);
     }
     if (/(?:^|\.)(?:example\.com|jwplayer\.com)$/i.test(host)) {
       return true;
@@ -9420,12 +9318,12 @@ var init_dvbCodecProbe = __esm({
 });
 
 // server/services/runtimeMetricsCollector.ts
-import fs7 from "fs";
+import fs9 from "fs";
 import os2 from "os";
 import { monitorEventLoopDelay } from "perf_hooks";
 function refreshProcMemInfoAsync() {
   if (process.platform !== "linux" || procMemInfoInFlight) return;
-  procMemInfoInFlight = fs7.promises.readFile("/proc/meminfo", "utf8").then((raw) => {
+  procMemInfoInFlight = fs9.promises.readFile("/proc/meminfo", "utf8").then((raw) => {
     const parseKb = (key) => {
       const match = raw.match(new RegExp(`^${key}:\\s+(\\d+)\\s+kB`, "m"));
       return match ? Number.parseInt(match[1], 10) : 0;
@@ -9585,9 +9483,9 @@ var init_runtimeMetricsCollector = __esm({
         }
         this.lastDiskProbeAt = now;
         try {
-          await fs7.promises.mkdir(ENV.dataDir, { recursive: true }).catch(() => {
+          await fs9.promises.mkdir(ENV.dataDir, { recursive: true }).catch(() => {
           });
-          const stat = await fs7.promises.statfs(ENV.dataDir);
+          const stat = await fs9.promises.statfs(ENV.dataDir);
           const bsize = Number(stat.bsize || 4096);
           const totalBytes = Number(stat.blocks || 0) * bsize;
           const freeBytes = Number(stat.bfree || 0) * bsize;
@@ -10180,9 +10078,9 @@ var init_dvbSegmentRemuxer = __esm({
 });
 
 // server/routes/proxies/dvbUpstreamHelpers.ts
-import crypto6 from "crypto";
-import fs8 from "fs";
-import path6 from "path";
+import crypto8 from "crypto";
+import fs10 from "fs";
+import path8 from "path";
 function isXtreamLiveStreamUrl(rawUrl) {
   return /\/live\/[^/]+\/[^/]+\//i.test(String(rawUrl || ""));
 }
@@ -10211,7 +10109,7 @@ function getXtreamSlotKey(urlStr) {
 }
 function buildDvbSessionKey(rawUpstreamUrl, profile = "hd") {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
-  const hash = crypto6.createHash("sha1").update(`${cleanUpstream}|${profile}`).digest("hex").slice(0, 14);
+  const hash = crypto8.createHash("sha1").update(`${cleanUpstream}|${profile}`).digest("hex").slice(0, 14);
   return `dvb_${hash}`;
 }
 function isDvbUpstreamCoolingDown(rawUrl) {
@@ -10289,10 +10187,10 @@ async function probeDvbUpstreamReachable(cleanUpstream, referer, timeoutMs = 340
   }
 }
 function rewriteLiveDvbPlaylistFromDisk(sessionKey, sessionDir, publicOrigin = "") {
-  const playlistPath = path6.join(sessionDir, "index.m3u8");
-  if (!fs8.existsSync(playlistPath)) return null;
+  const playlistPath = path8.join(sessionDir, "index.m3u8");
+  if (!fs10.existsSync(playlistPath)) return null;
   try {
-    const raw = fs8.readFileSync(playlistPath, "utf8");
+    const raw = fs10.readFileSync(playlistPath, "utf8");
     if (!raw.includes("#EXTM3U")) return null;
     const prefix = publicOrigin ? publicOrigin.replace(/\/+$/, "") : "";
     return raw.split(/\r?\n/).map((line) => {
@@ -10401,6 +10299,124 @@ var init_videoTranscodeGuard = __esm({
   }
 });
 
+// server/routes/proxies/dvbLiveHandler.ts
+import fs11 from "fs";
+import path9 from "path";
+function createDvbLiveHandlers(deps) {
+  const { liveDvbSessions: liveDvbSessions2, dvbSessionUpstreamMeta: dvbSessionUpstreamMeta2, ensureLiveDvbCleanHlsSession: ensureLiveDvbCleanHlsSession2 } = deps;
+  const readLiveDvbPlaylistForIptv2 = (sessionPath, publicOrigin = "", options) => {
+    const m = String(sessionPath || "").match(/\/api\/dvb-live\/([^/]+)\/index\.m3u8/i);
+    if (!m) return null;
+    const sessionKey = m[1].replace(/[^a-zA-Z0-9_-]/g, "");
+    const sess = liveDvbSessions2.get(sessionKey);
+    if (!sess || sess.dead) return null;
+    if (options?.touchSession !== false) {
+      sess.lastAccessAt = Date.now();
+    }
+    return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
+  };
+  const handleDvbLive2 = async (req, res) => {
+    runtimeMetrics.recordMediaRequest("dvb");
+    const reqId = getOrCreateRequestId(req);
+    const sessionKey = String(req.params.sessionKey || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const filename = String(req.params.filename || "").replace(/[^a-zA-Z0-9_.-]/g, "");
+    const isProbeReq = req.method === "HEAD" || req.query.probe === "1" || req.headers["x-riffan-probe"] === "1";
+    if (!filename || filename.includes("..")) {
+      res.status(404).send("Invalid filename");
+      return;
+    }
+    let sess = liveDvbSessions2.get(sessionKey);
+    if ((!sess || sess.dead) && filename === "index.m3u8" && !isProbeReq) {
+      const remembered = dvbSessionUpstreamMeta2.get(sessionKey);
+      if (remembered) {
+        await ensureLiveDvbCleanHlsSession2(
+          remembered.upstreamUrl,
+          remembered.profile,
+          remembered.referer
+        ).catch(() => null);
+        sess = liveDvbSessions2.get(sessionKey);
+      }
+    }
+    if (!sess || sess.dead) {
+      res.status(404).send("Live session expired");
+      return;
+    }
+    if (!isProbeReq) {
+      sess.lastAccessAt = Date.now();
+      videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
+    }
+    const filePath = path9.join(sess.dir, filename);
+    let fileStat = await fs11.promises.stat(filePath).catch(() => null);
+    if (!fileStat && filename === "index.m3u8") {
+      await sess.readyPromise.catch(() => false);
+      fileStat = await fs11.promises.stat(filePath).catch(() => null);
+    }
+    if (!fileStat) {
+      res.status(404).send("Segment not ready");
+      return;
+    }
+    applyProxyCorsHeaders(res, reqId);
+    if (filename.endsWith(".m3u8")) {
+      res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      if (req.query.abs === "1") {
+        const origin = resolveSafePublicOrigin(
+          {
+            queryOrigin: String(req.query.origin || ""),
+            forwardedProto: String(req.headers["x-forwarded-proto"] || ""),
+            forwardedHost: String(req.headers["x-forwarded-host"] || ""),
+            hostHeader: String(req.get("host") || ""),
+            protocol: req.protocol
+          },
+          ENV.publicDomain || void 0
+        );
+        const absPlaylist = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, origin);
+        if (absPlaylist) {
+          if (req.method === "HEAD") {
+            res.setHeader("Content-Length", String(Buffer.byteLength(absPlaylist, "utf8")));
+            res.status(200).end();
+            return;
+          }
+          res.setHeader("Content-Length", String(Buffer.byteLength(absPlaylist, "utf8")));
+          res.send(absPlaylist);
+          return;
+        }
+      }
+    } else {
+      res.setHeader("Content-Type", "video/mp2t");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Cache-Control", "public, max-age=15");
+    }
+    if (req.method === "HEAD") {
+      res.setHeader("Content-Length", String(fileStat.size));
+      res.status(200).end();
+      return;
+    }
+    if (!filename.endsWith(".m3u8")) {
+      runtimeMetrics.recordUpstreamTransport(false, fileStat.size);
+    }
+    res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) {
+        const code = err.code;
+        res.status(code === "ENOENT" ? 404 : 500).send(
+          code === "ENOENT" ? "Segment rotated" : "Segment send error"
+        );
+      }
+    });
+  };
+  return { readLiveDvbPlaylistForIptv: readLiveDvbPlaylistForIptv2, handleDvbLive: handleDvbLive2 };
+}
+var init_dvbLiveHandler = __esm({
+  "server/routes/proxies/dvbLiveHandler.ts"() {
+    init_env();
+    init_ssrfGuard();
+    init_proxyUtils();
+    init_dvbUpstreamHelpers();
+    init_runtimeMetricsCollector();
+    init_videoTranscodeGuard();
+  }
+});
+
 // server/services/streamStabilityTracker.ts
 function normalizeSessionKey(rawKey) {
   return String(rawKey || "").trim().slice(0, 220);
@@ -10478,7 +10494,7 @@ function reportStreamInterruption(rawSessionKey, input) {
   recentInterruptionAlertMap.set(throttleKey, now);
   const urlDiag = input.url ? sanitizeUrlForDiagnosticLog(input.url) : void 0;
   const host = urlDiag?.host || prev?.host;
-  const path39 = urlDiag?.path || prev?.path;
+  const path40 = urlDiag?.path || prev?.path;
   const component = input.component || prev?.component || "stream";
   const defaultMsg = wasHealthy ? "stream_sudden_stop_after_healthy" : "stream_playback_interrupted";
   if (ENV.nodeEnv !== "test" || Boolean(process.env.VITEST)) {
@@ -10502,7 +10518,7 @@ function reportStreamInterruption(rawSessionKey, input) {
         ...input.channelId || prev?.channelId ? { channelId: input.channelId || prev?.channelId } : {},
         ...input.channelName || prev?.channelName ? { channelName: input.channelName || prev?.channelName } : {},
         ...host ? { host } : {},
-        ...path39 ? { path: path39 } : {},
+        ...path40 ? { path: path40 } : {},
         ...input.extraContext || {}
       }
     });
@@ -10572,9 +10588,9 @@ var init_streamStabilityTracker = __esm({
 });
 
 // server/routes/proxies/dvbTranscoder.ts
-import fs9 from "fs";
+import fs12 from "fs";
 import os4 from "os";
-import path7 from "path";
+import path10 from "path";
 import { spawn as spawn4 } from "child_process";
 function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
   return remuxDvbTsToAacWithHealth({
@@ -10611,10 +10627,10 @@ function getActiveDvbSessionPath(rawUpstreamUrl, profile = "hd", touchSession = 
   const sessionKey = buildDvbSessionKey(rawUpstreamUrl, profile);
   const existing = liveDvbSessions.get(sessionKey);
   if (!existing || existing.dead) return null;
-  const plFile = path7.join(existing.dir, "index.m3u8");
-  if (!fs9.existsSync(plFile)) return null;
+  const plFile = path10.join(existing.dir, "index.m3u8");
+  if (!fs12.existsSync(plFile)) return null;
   try {
-    const st = fs9.statSync(plFile);
+    const st = fs12.statSync(plFile);
     if (Date.now() - st.mtimeMs < 28e3) {
       if (touchSession) {
         existing.lastAccessAt = Date.now();
@@ -10629,10 +10645,10 @@ function hasLiveDvbSessionReady(sessionKey) {
   const cleanKey = String(sessionKey || "").replace(/[^a-zA-Z0-9_-]/g, "");
   const existing = liveDvbSessions.get(cleanKey);
   if (!existing || existing.dead) return false;
-  const plFile = path7.join(existing.dir, "index.m3u8");
-  if (!fs9.existsSync(plFile)) return false;
+  const plFile = path10.join(existing.dir, "index.m3u8");
+  if (!fs12.existsSync(plFile)) return false;
   try {
-    const st = fs9.statSync(plFile);
+    const st = fs12.statSync(plFile);
     return Date.now() - st.mtimeMs < 32e3;
   } catch {
     return false;
@@ -10653,7 +10669,7 @@ function destroyLiveDvbSession(key) {
     sess.proc.kill("SIGKILL");
   } catch {
   }
-  void fs9.promises.rm(sess.dir, { recursive: true, force: true }).catch(() => {
+  void fs12.promises.rm(sess.dir, { recursive: true, force: true }).catch(() => {
   });
 }
 function destroyAllLiveDvbSessions() {
@@ -10697,11 +10713,11 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();
     const ok = await existing.readyPromise;
-    const plFile = path7.join(existing.dir, "index.m3u8");
+    const plFile = path10.join(existing.dir, "index.m3u8");
     let fresh = false;
     if (ok) {
       try {
-        const st = await fs9.promises.stat(plFile);
+        const st = await fs12.promises.stat(plFile);
         fresh = Date.now() - st.mtimeMs < 1e4;
       } catch {
         fresh = false;
@@ -10749,18 +10765,18 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     if (!oldestKey) break;
     destroyLiveDvbSession(oldestKey);
   }
-  const sessionDir = path7.join(DVB_LIVE_ROOT, sessionKey);
+  const sessionDir = path10.join(DVB_LIVE_ROOT, sessionKey);
   try {
-    await fs9.promises.rm(sessionDir, { recursive: true, force: true });
-    await fs9.promises.mkdir(sessionDir, { recursive: true });
+    await fs12.promises.rm(sessionDir, { recursive: true, force: true });
+    await fs12.promises.mkdir(sessionDir, { recursive: true });
   } catch {
     return null;
   }
-  const playlistPath = path7.join(sessionDir, "index.m3u8");
-  const segmentPattern = path7.join(sessionDir, "seg_%05d.ts");
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const playlistPath = path10.join(sessionDir, "index.m3u8");
+  const segmentPattern = path10.join(sessionDir, "seg_%05d.ts");
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   let mpegTsPipe = null;
-  if (!isTestEnv && !isM3u8Input) {
+  if (!isTestEnv2 && !isM3u8Input) {
     const connectBudget = Math.max(2e3, Math.min(4200, Math.floor(totalBudgetMs * 0.5)));
     mpegTsPipe = await openSingleSocketMpegTsStream({
       cleanUpstream,
@@ -10774,7 +10790,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
     probe = mpegTsPipe.probe;
-  } else if (!probe && !isTestEnv) {
+  } else if (!probe && !isTestEnv2) {
     probe = await probeDvbStreamCodec(cleanUpstream, referer, isXtreamLive, (reason) => {
       markDvbUpstreamDown(cleanUpstream, reason, 25e3);
     });
@@ -10782,7 +10798,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
   }
-  if (!isTestEnv && probe && !probe.hasAudio) {
+  if (!isTestEnv2 && probe && !probe.hasAudio) {
     try {
       mpegTsPipe?.abortController.abort();
     } catch {
@@ -10933,7 +10949,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     if (liveDvbSessions.get(sessionKey) === session) {
       liveDvbSessions.delete(sessionKey);
     }
-    void fs9.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
+    void fs12.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
     });
   });
   proc.on("error", (err) => {
@@ -10950,7 +10966,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     if (liveDvbSessions.get(sessionKey) === session) {
       liveDvbSessions.delete(sessionKey);
     }
-    void fs9.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
+    void fs12.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
     });
   });
   session.readyPromise = new Promise((resolve) => {
@@ -10987,11 +11003,11 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       if (inTick) return;
       inTick = true;
       try {
-        const content = await fs9.promises.readFile(playlistPath, "utf8");
+        const content = await fs12.promises.readFile(playlistPath, "utf8");
         const segMatches = content.match(/seg_\d+\.ts/g);
         if (segMatches && segMatches.length >= 1) {
-          const firstSegPath = path7.join(sessionDir, segMatches[0]);
-          const st = await fs9.promises.stat(firstSegPath);
+          const firstSegPath = path10.join(sessionDir, segMatches[0]);
+          const st = await fs12.promises.stat(firstSegPath);
           if (st.size > 512) {
             clearInterval(poll);
             resolve(true);
@@ -11058,36 +11074,23 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   return null;
 }
-function readLiveDvbPlaylistForIptv(sessionPath, publicOrigin = "", options) {
-  const m = String(sessionPath || "").match(/\/api\/dvb-live\/([^/]+)\/index\.m3u8/i);
-  if (!m) return null;
-  const sessionKey = m[1].replace(/[^a-zA-Z0-9_-]/g, "");
-  const sess = liveDvbSessions.get(sessionKey);
-  if (!sess || sess.dead) return null;
-  if (options?.touchSession !== false) {
-    sess.lastAccessAt = Date.now();
-  }
-  return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
-}
-var DVB_LIVE_ROOT, MAX_LIVE_DVB_SESSIONS, DVB_SESSION_IDLE_MS, liveDvbSessions, inflightDvbSessionStarts, dvbSessionUpstreamMeta, handleDvbLive;
+var DVB_LIVE_ROOT, MAX_LIVE_DVB_SESSIONS, DVB_SESSION_IDLE_MS, liveDvbSessions, inflightDvbSessionStarts, dvbSessionUpstreamMeta, readLiveDvbPlaylistForIptv, handleDvbLive;
 var init_dvbTranscoder = __esm({
   "server/routes/proxies/dvbTranscoder.ts"() {
-    init_env();
     init_lruCache2();
     init_logger();
-    init_ssrfGuard();
     init_proxyUtils();
     init_dvbCodecProbe();
     init_dvbSegmentRemuxer();
     init_dvbUpstreamHelpers();
-    init_runtimeMetricsCollector();
+    init_dvbLiveHandler();
     init_videoTranscodeGuard();
     init_hostTrafficController();
     init_streamStabilityTracker();
     DVB_LIVE_ROOT = "/tmp/naim-dvb-live";
     try {
-      if (fs9.existsSync(DVB_LIVE_ROOT)) {
-        fs9.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
+      if (fs12.existsSync(DVB_LIVE_ROOT)) {
+        fs12.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
       }
     } catch {
     }
@@ -11105,8 +11108,8 @@ var init_dvbTranscoder = __esm({
           continue;
         }
         if (now - sess.startedAt > 15e3) {
-          const plFile = path7.join(sess.dir, "index.m3u8");
-          void fs9.promises.stat(plFile).then((st) => {
+          const plFile = path10.join(sess.dir, "index.m3u8");
+          void fs12.promises.stat(plFile).then((st) => {
             if (!sess.dead && Date.now() - st.mtimeMs > 35e3) {
               reportStreamInterruption(`dvb:${key}`, {
                 cutReason: "dvb_playlist_stalled",
@@ -11123,95 +11126,11 @@ var init_dvbTranscoder = __esm({
         }
       }
     }, 5e3).unref();
-    handleDvbLive = async (req, res) => {
-      runtimeMetrics.recordMediaRequest("dvb");
-      const reqId = getOrCreateRequestId(req);
-      const sessionKey = String(req.params.sessionKey || "").replace(/[^a-zA-Z0-9_-]/g, "");
-      const filename = String(req.params.filename || "").replace(/[^a-zA-Z0-9_.-]/g, "");
-      const isProbeReq = req.method === "HEAD" || req.query.probe === "1" || req.headers["x-riffan-probe"] === "1";
-      if (!filename || filename.includes("..")) {
-        res.status(404).send("Invalid filename");
-        return;
-      }
-      let sess = liveDvbSessions.get(sessionKey);
-      if ((!sess || sess.dead) && filename === "index.m3u8" && !isProbeReq) {
-        const remembered = dvbSessionUpstreamMeta.get(sessionKey);
-        if (remembered) {
-          await ensureLiveDvbCleanHlsSession(
-            remembered.upstreamUrl,
-            remembered.profile,
-            remembered.referer
-          ).catch(() => null);
-          sess = liveDvbSessions.get(sessionKey);
-        }
-      }
-      if (!sess || sess.dead) {
-        res.status(404).send("Live session expired");
-        return;
-      }
-      if (!isProbeReq) {
-        sess.lastAccessAt = Date.now();
-        videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
-      }
-      const filePath = path7.join(sess.dir, filename);
-      let fileStat = await fs9.promises.stat(filePath).catch(() => null);
-      if (!fileStat && filename === "index.m3u8") {
-        await sess.readyPromise.catch(() => false);
-        fileStat = await fs9.promises.stat(filePath).catch(() => null);
-      }
-      if (!fileStat) {
-        res.status(404).send("Segment not ready");
-        return;
-      }
-      applyProxyCorsHeaders(res, reqId);
-      if (filename.endsWith(".m3u8")) {
-        res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
-        res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-        if (req.query.abs === "1") {
-          const origin = resolveSafePublicOrigin(
-            {
-              queryOrigin: String(req.query.origin || ""),
-              forwardedProto: String(req.headers["x-forwarded-proto"] || ""),
-              forwardedHost: String(req.headers["x-forwarded-host"] || ""),
-              hostHeader: String(req.get("host") || ""),
-              protocol: req.protocol
-            },
-            ENV.publicDomain || void 0
-          );
-          const absPlaylist = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, origin);
-          if (absPlaylist) {
-            if (req.method === "HEAD") {
-              res.setHeader("Content-Length", String(Buffer.byteLength(absPlaylist, "utf8")));
-              res.status(200).end();
-              return;
-            }
-            res.setHeader("Content-Length", String(Buffer.byteLength(absPlaylist, "utf8")));
-            res.send(absPlaylist);
-            return;
-          }
-        }
-      } else {
-        res.setHeader("Content-Type", "video/mp2t");
-        res.setHeader("Accept-Ranges", "bytes");
-        res.setHeader("Cache-Control", "public, max-age=15");
-      }
-      if (req.method === "HEAD") {
-        res.setHeader("Content-Length", String(fileStat.size));
-        res.status(200).end();
-        return;
-      }
-      if (!filename.endsWith(".m3u8")) {
-        runtimeMetrics.recordUpstreamTransport(false, fileStat.size);
-      }
-      res.sendFile(filePath, (err) => {
-        if (err && !res.headersSent) {
-          const code = err.code;
-          res.status(code === "ENOENT" ? 404 : 500).send(
-            code === "ENOENT" ? "Segment rotated" : "Segment send error"
-          );
-        }
-      });
-    };
+    ({ readLiveDvbPlaylistForIptv, handleDvbLive } = createDvbLiveHandlers({
+      liveDvbSessions,
+      dvbSessionUpstreamMeta,
+      ensureLiveDvbCleanHlsSession
+    }));
   }
 });
 
@@ -11455,7 +11374,7 @@ var init_defaultProviders = __esm({
 });
 
 // server/services/belix/belixProxyHelpers.ts
-import crypto7 from "crypto";
+import crypto9 from "crypto";
 function setBoundedBelixSegmentBuffer(token, entry) {
   const bytes = entry.buffer.length;
   if (bytes <= 0 || bytes > BELIX_SEG_MAX_SINGLE_BYTES) return;
@@ -11478,7 +11397,7 @@ function setBoundedBelixSegmentBuffer(token, entry) {
   belixSegmentBufferTotalBytes += bytes;
 }
 function createOpaqueToken(rawUrl) {
-  return crypto7.createHash("sha1").update(rawUrl).digest("hex").slice(0, 20);
+  return crypto9.createHash("sha1").update(rawUrl).digest("hex").slice(0, 20);
 }
 function clearBelixOpaqueCaches() {
   opaqueSubPlaylistCache.clear();
@@ -11673,9 +11592,9 @@ ${loaded.text}`)) {
     belixLiveManifestCache.set(manifestCacheKey, rewritten);
     return { manifest: rewritten, status: 200 };
   }
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   const remainingForDvbMs = deadline - Date.now();
-  if (!isTestEnv && allowDvbTranscode && loaded.status !== 404 && loaded.status !== 410 && loaded.status !== 401 && remainingForDvbMs >= 3800) {
+  if (!isTestEnv2 && allowDvbTranscode && loaded.status !== 404 && loaded.status !== 410 && loaded.status !== 401 && remainingForDvbMs >= 3800) {
     const dvbPath = await ensureLiveDvbCleanHlsSession(
       tsUrl,
       "hd",
@@ -11970,7 +11889,7 @@ function isProviderCircuitOpen(bucketName, now = Date.now()) {
 function getThreeHourSlot(now = Date.now()) {
   return Math.floor(new Date(now).getUTCHours() / 3);
 }
-function recordProviderModeOutcome(providerId, mode, success, latencyMs = 150, now = Date.now()) {
+function recordProviderModeOutcome(providerId, mode, success, latencyMs = 150, now = Date.now(), options) {
   const normId = String(providerId || "default").trim().toLowerCase();
   const hourSlot = getThreeHourSlot(now);
   const key = `${normId}:${mode}:h${hourSlot}`;
@@ -11996,7 +11915,9 @@ function recordProviderModeOutcome(providerId, mode, success, latencyMs = 150, n
   } else {
     entry.failureCount += 1;
   }
-  recordProviderOutcome(`${normId}:${mode}`, success, latencyMs, void 0, now);
+  if (!options?.skipCircuitUpdate) {
+    recordProviderOutcome(`${normId}:${mode}`, success, latencyMs, void 0, now);
+  }
   return { ...entry };
 }
 function getProviderHistoricalScore(providerId, mode, now = Date.now()) {
@@ -12237,10 +12158,39 @@ function scorePriorityLiveTrack(opts) {
   }
   return score;
 }
+function normalizeProviderOrigin(url) {
+  return String(url || "").trim().replace(/\/+$/, "").toLowerCase();
+}
+function shouldSkipOriginAfterTimeouts(originTimeouts, cleanOrigin, isSiblingMirror) {
+  const count = originTimeouts.get(normalizeProviderOrigin(cleanOrigin)) || 0;
+  return isSiblingMirror ? count >= 1 : count >= 2;
+}
+function computeLiveCandidateBudget(opts) {
+  const totalBudgetMs = Math.max(1e3, opts.resolveDeadline - opts.startedAt);
+  const reserveMs = opts.reserveForCrossProviderFallback && totalBudgetMs >= 7e3 ? 4500 : 0;
+  const primaryDeadline = opts.resolveDeadline - reserveMs;
+  const remainingForPrimary = primaryDeadline - opts.now;
+  if (remainingForPrimary <= 350) {
+    return { exhausted: true, primaryDeadline, m3u8Timeout: 0 };
+  }
+  const safeRemaining = Math.max(700, remainingForPrimary);
+  const candidatesLeft = Math.max(1, opts.candidatesLeft);
+  const fairSliceMs = candidatesLeft > 1 ? Math.max(1250, Math.floor(safeRemaining / candidatesLeft) + 200) : safeRemaining;
+  const baseTimeout = opts.isTestEnv ? 1800 : !opts.allowDvbTranscode ? 3400 : reserveMs > 0 ? opts.attemptIdx === 0 ? 3400 : 2500 : opts.attemptIdx === 0 ? 4800 : 3400;
+  const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, safeRemaining));
+  return { exhausted: false, primaryDeadline, m3u8Timeout };
+}
+function isIndependentFallbackProvider(otherProviderId, otherBaseUrl, excludedProviderIds, excludedOrigins) {
+  const normId = String(otherProviderId || "").trim().toLowerCase();
+  if (!normId || excludedProviderIds.has(normId)) return false;
+  const normOrigin = normalizeProviderOrigin(otherBaseUrl);
+  if (normOrigin && excludedOrigins.has(normOrigin)) return false;
+  return true;
+}
 var TS_FIRST_PROVIDER_IDS, DIRECT_COMPAT_CONTAINERS, DIRECT_COMPAT_VIDEO, DIRECT_COMPAT_AUDIO, FOREIGN_CHANNEL_PREFIX_RE, FOREIGN_CATEGORY_RE, FOREIGN_BROADCAST_BRAND_RE, SPANISH_ORIGIN_NAME_PREFIX_RE, SPANISH_ORIGIN_CATEGORY_RE, PROVIDER_RELIABILITY_SCORE;
 var init_xtreamSignalSelector = __esm({
   "server/services/providers/xtreamSignalSelector.ts"() {
-    TS_FIRST_PROVIDER_IDS = /* @__PURE__ */ new Set(["octopus-tv"]);
+    TS_FIRST_PROVIDER_IDS = /* @__PURE__ */ new Set();
     DIRECT_COMPAT_CONTAINERS = /* @__PURE__ */ new Set(["mp4", "m4v", "webm", "mov"]);
     DIRECT_COMPAT_VIDEO = /* @__PURE__ */ new Set(["h264", "avc1", "vp8", "vp9", "av1", ""]);
     DIRECT_COMPAT_AUDIO = /* @__PURE__ */ new Set(["aac", "mp3", "mp4a", "opus", "vorbis", ""]);
@@ -12263,28 +12213,28 @@ var init_xtreamSignalSelector = __esm({
 });
 
 // server/services/providers/xtreamArtworkSeal.ts
-import crypto8 from "node:crypto";
-import fs10 from "node:fs";
-import path8 from "node:path";
+import crypto10 from "node:crypto";
+import fs13 from "node:fs";
+import path11 from "node:path";
 function resolvePersistentArtworkSecret() {
   const fromEnv = String(process.env.PROVIDER_ARTWORK_SECRET || "").trim();
   if (fromEnv) return fromEnv;
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) {
     return "test-artwork-seal-secret-key";
   }
-  const keyDir = path8.resolve(process.cwd(), ".cache");
-  const keyFile = path8.join(keyDir, "artwork-seal.key");
+  const keyDir = path11.resolve(process.cwd(), ".cache");
+  const keyFile = path11.join(keyDir, "artwork-seal.key");
   try {
-    if (fs10.existsSync(keyFile)) {
-      const existing = fs10.readFileSync(keyFile, "utf8").trim();
+    if (fs13.existsSync(keyFile)) {
+      const existing = fs13.readFileSync(keyFile, "utf8").trim();
       if (existing.length >= 32) return existing;
     }
-    if (!fs10.existsSync(keyDir)) fs10.mkdirSync(keyDir, { recursive: true });
-    const generated = crypto8.randomBytes(32).toString("hex");
-    fs10.writeFileSync(keyFile, generated, { mode: 384 });
+    if (!fs13.existsSync(keyDir)) fs13.mkdirSync(keyDir, { recursive: true });
+    const generated = crypto10.randomBytes(32).toString("hex");
+    fs13.writeFileSync(keyFile, generated, { mode: 384 });
     return generated;
   } catch {
-    return crypto8.randomBytes(32).toString("hex");
+    return crypto10.randomBytes(32).toString("hex");
   }
 }
 function isKnownProviderHostname(hostname) {
@@ -12298,11 +12248,11 @@ function isKnownProviderHostname(hostname) {
   });
 }
 function createOpaqueToken2(rawUrl) {
-  return crypto8.createHash("sha1").update(rawUrl).digest("hex").slice(0, 20);
+  return crypto10.createHash("sha1").update(rawUrl).digest("hex").slice(0, 20);
 }
 function encryptOpaqueArtworkToken(rawUrl) {
-  const iv = crypto8.randomBytes(12);
-  const cipher = crypto8.createCipheriv("aes-256-gcm", ARTWORK_SEAL_KEY, iv);
+  const iv = crypto10.randomBytes(12);
+  const cipher = crypto10.createCipheriv("aes-256-gcm", ARTWORK_SEAL_KEY, iv);
   const encrypted = Buffer.concat([cipher.update(rawUrl, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, encrypted]).toString("base64url");
@@ -12314,7 +12264,7 @@ function decryptOpaqueArtworkToken(token) {
     const iv = raw.subarray(0, 12);
     const tag = raw.subarray(12, 28);
     const ciphertext = raw.subarray(28);
-    const decipher = crypto8.createDecipheriv("aes-256-gcm", ARTWORK_SEAL_KEY, iv);
+    const decipher = crypto10.createDecipheriv("aes-256-gcm", ARTWORK_SEAL_KEY, iv);
     decipher.setAuthTag(tag);
     const decoded = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
     const parsed = new URL(decoded);
@@ -12345,7 +12295,7 @@ var ARTWORK_SEAL_KEY;
 var init_xtreamArtworkSeal = __esm({
   "server/services/providers/xtreamArtworkSeal.ts"() {
     init_defaultProviders();
-    ARTWORK_SEAL_KEY = crypto8.createHash("sha256").update(resolvePersistentArtworkSecret()).digest();
+    ARTWORK_SEAL_KEY = crypto10.createHash("sha256").update(resolvePersistentArtworkSecret()).digest();
   }
 });
 
@@ -12608,15 +12558,120 @@ var init_xtreamMetadataHelpers = __esm({
   }
 });
 
+// src/db/schema.ts
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  serial,
+  text,
+  timestamp
+} from "drizzle-orm/pg-core";
+var qoeMetrics, channelHealthSnapshots, catalogIndexEntries, adminAuditEvents, xtreamProviders, xtreamCatalogCache, liveChannelsRegistry;
+var init_schema = __esm({
+  "src/db/schema.ts"() {
+    qoeMetrics = pgTable("qoe_metrics", {
+      id: serial("id").primaryKey(),
+      sampleId: text("sample_id").notNull(),
+      platform: text("platform").notNull(),
+      // web | pwa | android-mobile | android-tv | smart-tv | music-app
+      vertical: text("vertical").notNull().default("tv"),
+      // cine | futbol | tv | music | kids | juegos | iptv
+      startupMs: integer("startup_ms").notNull(),
+      rebufferCount: integer("rebuffer_count").notNull().default(0),
+      rebufferMs: integer("rebuffer_ms").notNull().default(0),
+      resolution: text("resolution"),
+      stallFailoverUsed: boolean("stall_failover_used").notNull().default(false),
+      failed: boolean("failed").notNull().default(false),
+      sourceUrl: text("source_url"),
+      createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+    });
+    channelHealthSnapshots = pgTable("channel_health_snapshots", {
+      trackKey: text("track_key").primaryKey(),
+      status: text("status").notNull(),
+      // up | degraded | down | unknown
+      latencyMs: integer("latency_ms"),
+      failCount: integer("fail_count").notNull().default(0),
+      hasVideo: boolean("has_video").notNull().default(true),
+      audioOnly: boolean("audio_only").notNull().default(false),
+      videoCodec: text("video_codec"),
+      audioCodec: text("audio_codec"),
+      checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull()
+    });
+    catalogIndexEntries = pgTable("catalog_index_entries", {
+      entryKey: text("entry_key").primaryKey(),
+      mediaType: text("media_type").notNull(),
+      title: text("title").notNull(),
+      tmdbId: integer("tmdb_id"),
+      year: text("year"),
+      sources: jsonb("sources").$type().notNull().default([]),
+      indexedAt: timestamp("indexed_at", { withTimezone: true }).defaultNow().notNull()
+    });
+    adminAuditEvents = pgTable("admin_audit_events", {
+      id: serial("id").primaryKey(),
+      eventId: text("event_id").notNull(),
+      actor: text("actor").notNull(),
+      action: text("action").notNull(),
+      target: text("target").notNull(),
+      severity: text("severity").notNull().default("info"),
+      // info | warn | error
+      details: jsonb("details").$type().notNull().default({}),
+      createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+    });
+    xtreamProviders = pgTable("xtream_providers", {
+      id: text("id").primaryKey(),
+      kind: text("kind").notNull().default("xtream"),
+      name: text("name").notNull(),
+      baseUrl: text("base_url").notNull(),
+      accentColor: text("accent_color").notNull().default("#8B5CF6"),
+      enabled: boolean("enabled").notNull().default(true),
+      accounts: jsonb("accounts").$type().notNull().default([]),
+      seedVersion: integer("seed_version").notNull().default(1),
+      manualOverride: boolean("manual_override").notNull().default(false),
+      createdAt: bigint("created_at", { mode: "number" }).notNull(),
+      updatedAt: bigint("updated_at", { mode: "number" }).notNull()
+    });
+    xtreamCatalogCache = pgTable("xtream_catalog_cache", {
+      providerId: text("provider_id").primaryKey(),
+      syncedAt: bigint("synced_at", { mode: "number" }).notNull(),
+      expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+      counts: jsonb("counts").$type().notNull().default({}),
+      payload: jsonb("payload").$type().notNull()
+    });
+    liveChannelsRegistry = pgTable("live_channels_registry", {
+      id: text("id").primaryKey(),
+      dial: integer("dial").notNull().default(999),
+      name: text("name").notNull(),
+      shortMark: text("short_mark").notNull().default("TV"),
+      brandTone: text("brand_tone").notNull().default("#8B5CF6"),
+      network: text("network").notNull().default("RiffanTV"),
+      category: text("category").notNull().default("generalistas"),
+      quality: text("quality").notNull().default("1080p HD"),
+      description: text("description").notNull().default(""),
+      logoUrl: text("logo_url"),
+      countryCode: text("country_code"),
+      sourceHub: text("source_hub"),
+      tracks: jsonb("tracks").$type().notNull().default([]),
+      enabled: boolean("enabled").notNull().default(true),
+      manualOverride: boolean("manual_override").notNull().default(false),
+      seedVersion: integer("seed_version").notNull().default(1),
+      createdAt: bigint("created_at", { mode: "number" }).notNull(),
+      updatedAt: bigint("updated_at", { mode: "number" }).notNull()
+    });
+  }
+});
+
 // server/services/providers/xtreamProvidersRepository.ts
-import fs11 from "node:fs/promises";
-import path9 from "node:path";
+import fs14 from "node:fs/promises";
+import path12 from "node:path";
 import { asc, eq } from "drizzle-orm";
-import { drizzle as drizzle2 } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
 function getLocalFallbackFilePath() {
-  const dataRoot = path9.resolve(ENV.dataDir);
-  const resolved = path9.resolve(dataRoot, LOCAL_FALLBACK_FILENAME);
-  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path9.sep)) {
+  const dataRoot = path12.resolve(ENV.dataDir);
+  const resolved = path12.resolve(dataRoot, LOCAL_FALLBACK_FILENAME);
+  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path12.sep)) {
     throw new Error("Invalid local providers path");
   }
   return resolved;
@@ -12624,7 +12679,7 @@ function getLocalFallbackFilePath() {
 function getDrizzleDb() {
   const pool = getPostgresPool();
   if (!pool) return null;
-  return drizzle2(pool);
+  return drizzle(pool);
 }
 function normalizeAccounts(rawAccounts) {
   const seen = /* @__PURE__ */ new Set();
@@ -12659,9 +12714,9 @@ async function writeLocalFallbackProvidersFile(list) {
   if (ENV.nodeEnv === "test" || process.env.VITEST) return;
   try {
     const filePath = getLocalFallbackFilePath();
-    await fs11.mkdir(path9.dirname(filePath), { recursive: true });
-    await fs11.writeFile(filePath, JSON.stringify(list, null, 2), { encoding: "utf8", mode: 384 });
-    await fs11.chmod(filePath, 384).catch(() => {
+    await fs14.mkdir(path12.dirname(filePath), { recursive: true });
+    await fs14.writeFile(filePath, JSON.stringify(list, null, 2), { encoding: "utf8", mode: 384 });
+    await fs14.chmod(filePath, 384).catch(() => {
     });
   } catch {
   }
@@ -12670,7 +12725,7 @@ async function readLocalFallbackProvidersFile() {
   if (ENV.nodeEnv === "test" || process.env.VITEST) return null;
   try {
     const filePath = getLocalFallbackFilePath();
-    const raw = await fs11.readFile(filePath, "utf8");
+    const raw = await fs14.readFile(filePath, "utf8");
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return null;
     return parsed.filter(
@@ -13057,10 +13112,10 @@ var init_xtreamProvidersRepository = __esm({
 });
 
 // server/services/providers/xtreamWarmDiskCache.ts
-import fs12 from "node:fs";
-import path10 from "node:path";
+import fs15 from "node:fs";
+import path13 from "node:path";
 import { promisify as promisify2 } from "node:util";
-import zlib3 from "node:zlib";
+import zlib5 from "node:zlib";
 async function writeCatalogToRedisChunkedOrDirect(catalog, serialized) {
   const bytes = Buffer.byteLength(serialized, "utf8");
   if (bytes <= XTREAM_MAX_DIRECT_REDIS_BYTES) {
@@ -13162,25 +13217,25 @@ function hydrateWarmProviderCachesFromDiskSync(serverCatalogCache2, syncTtlMs) {
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) return 0;
   let hydrated2 = 0;
   try {
-    if (!fs12.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
+    if (!fs15.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
     const activeProviders = getAllActiveProviders({ includeBelix: true });
     const validProviderIds = new Set(activeProviders.map((p) => p.id));
-    for (const fileName of fs12.readdirSync(XTREAM_DISK_CACHE_DIR)) {
+    for (const fileName of fs15.readdirSync(XTREAM_DISK_CACHE_DIR)) {
       if (!fileName.endsWith(".json")) continue;
       const diskId = fileName.slice(0, -5);
       if (!validProviderIds.has(diskId)) {
         try {
-          fs12.unlinkSync(path10.join(XTREAM_DISK_CACHE_DIR, fileName));
+          fs15.unlinkSync(path13.join(XTREAM_DISK_CACHE_DIR, fileName));
         } catch {
         }
       }
     }
     const now = Date.now();
     for (const provider of activeProviders) {
-      const filePath = path10.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
-      if (!fs12.existsSync(filePath)) continue;
+      const filePath = path13.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
+      if (!fs15.existsSync(filePath)) continue;
       try {
-        const raw = JSON.parse(fs12.readFileSync(filePath, "utf8"));
+        const raw = JSON.parse(fs15.readFileSync(filePath, "utf8"));
         if (!raw || raw.providerId !== provider.id || raw.status !== "ready" || now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS) {
           continue;
         }
@@ -13202,14 +13257,14 @@ async function hydrateWarmProviderCachesFromDiskAsync(serverCatalogCache2, syncT
   try {
     const activeProviders = getAllActiveProviders({ includeBelix: true });
     const validProviderIds = new Set(activeProviders.map((p) => p.id));
-    const diskDirExists = fs12.existsSync(XTREAM_DISK_CACHE_DIR);
+    const diskDirExists = fs15.existsSync(XTREAM_DISK_CACHE_DIR);
     if (diskDirExists) {
-      const entries = await fs12.promises.readdir(XTREAM_DISK_CACHE_DIR).catch(() => []);
+      const entries = await fs15.promises.readdir(XTREAM_DISK_CACHE_DIR).catch(() => []);
       for (const fileName of entries) {
         if (!fileName.endsWith(".json")) continue;
         const diskId = fileName.slice(0, -5);
         if (!validProviderIds.has(diskId)) {
-          await fs12.promises.unlink(path10.join(XTREAM_DISK_CACHE_DIR, fileName)).catch(() => {
+          await fs15.promises.unlink(path13.join(XTREAM_DISK_CACHE_DIR, fileName)).catch(() => {
           });
         }
       }
@@ -13245,9 +13300,9 @@ async function hydrateWarmProviderCachesFromDiskAsync(serverCatalogCache2, syncT
         await yieldLoop();
         continue;
       }
-      const filePath = path10.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
+      const filePath = path13.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
       try {
-        const rawText = await fs12.promises.readFile(filePath, "utf8");
+        const rawText = await fs15.promises.readFile(filePath, "utf8");
         await yieldLoop();
         const raw = JSON.parse(rawText);
         if (!raw || raw.providerId !== provider.id || raw.status !== "ready" || now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS) {
@@ -13295,11 +13350,11 @@ async function drainPersistQueue() {
           payload: catalog
         }).catch(() => false);
         await yieldLoop();
-        await fs12.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
-        const targetPath = path10.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
+        await fs15.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
+        const targetPath = path13.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
         const tmpPath = `${targetPath}.${process.pid}.tmp`;
-        await fs12.promises.writeFile(tmpPath, serialized, "utf8");
-        await fs12.promises.rename(tmpPath, targetPath);
+        await fs15.promises.writeFile(tmpPath, serialized, "utf8");
+        await fs15.promises.rename(tmpPath, targetPath);
       } catch {
       }
       await yieldLoop();
@@ -13325,8 +13380,8 @@ var init_xtreamWarmDiskCache = __esm({
     init_defaultProviders();
     init_redisClient();
     init_xtreamProvidersRepository();
-    gzipAsync = promisify2(zlib3.gzip);
-    gunzipAsync2 = promisify2(zlib3.gunzip);
+    gzipAsync = promisify2(zlib5.gzip);
+    gunzipAsync2 = promisify2(zlib5.gunzip);
     XTREAM_DISK_CACHE_DIR = "/tmp/riffan-xtream-cache";
     XTREAM_DISK_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
     XTREAM_REDIS_TTL_SEC = 6 * 3600;
@@ -14116,9 +14171,9 @@ async function prewarmAllLiveProviders() {
 }
 async function waitForWarmLiveCatalogs(timeoutMs = 2800) {
   let catalogs = getAllWarmProviderCatalogs().filter((c) => c.liveStreams.length > 0);
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   const targetMin = Math.min(4, getAllActiveProviders({ includeBelix: true }).length);
-  if (catalogs.length < targetMin && !isTestEnv) {
+  if (catalogs.length < targetMin && !isTestEnv2) {
     await Promise.race([
       prewarmAllLiveProviders().catch(() => {
       }),
@@ -14144,8 +14199,8 @@ async function prewarmAllDefaultProviders() {
 }
 async function waitForWarmCatalogs(timeoutMs = 2600) {
   let catalogs = getAllWarmProviderCatalogs();
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (catalogs.length < Math.min(4, getAllActiveProviders({ includeBelix: true }).length) && !isTestEnv) {
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  if (catalogs.length < Math.min(4, getAllActiveProviders({ includeBelix: true }).length) && !isTestEnv2) {
     await Promise.race([
       prewarmAllLiveProviders().catch(() => {
       }),
@@ -15068,8 +15123,8 @@ function findWarmMatchEventTracks(opts) {
 }
 async function findBestWarmProviderStreams(opts) {
   let catalogs = getAllWarmProviderCatalogs();
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (catalogs.length === 0 && !isTestEnv) {
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  if (catalogs.length === 0 && !isTestEnv2) {
     await Promise.race([
       prewarmAllDefaultProviders().catch(() => {
       }),
@@ -15223,7 +15278,7 @@ function injectPriorityXtreamTracksIntoChannels(channels) {
         }
         const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
         if (!targetId) continue;
-        if (targetId === "mplus-laliga" && streamKey === "shark-pro:729724") {
+        if ((targetId === "mplus-laliga" || targetId === "dazn-laliga") && streamKey === "shark-pro:729724") {
           continue;
         }
         const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
@@ -15678,8 +15733,8 @@ function detectMpegTsStreamTypes(buf) {
   return Array.from(types);
 }
 function needsMpegTsAudioRemux(rawBuf) {
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (isTestEnv || !rawBuf || rawBuf.length < 376) return false;
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  if (isTestEnv2 || !rawBuf || rawBuf.length < 376) return false;
   const types = detectMpegTsStreamTypes(rawBuf);
   if (types.length === 0) return false;
   return types.includes(27) && !types.includes(15);
@@ -16086,8 +16141,8 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
   if (!provider || provider.enabled === false || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   const streamKey = `${provider.id}:${cleanId}`;
   if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || !manualSelection && isPromoTrapStream(streamKey)) return null;
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  const replacementTargets = !skipReplacements && !isTestEnv ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : void 0;
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const replacementTargets = !skipReplacements && !isTestEnv2 ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : void 0;
   if (replacementTargets && replacementTargets.length > 0) {
     if (!allowDvbTranscode) {
       return null;
@@ -16103,7 +16158,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       }
     }
   }
-  if (!allowDvbTranscode && !manualSelection && !isTestEnv && (isProviderCircuitOpen(provider.id) || isProviderCircuitOpen(`${provider.id}:live`))) {
+  if (!allowDvbTranscode && !manualSelection && !isTestEnv2 && (isProviderCircuitOpen(provider.id) || isProviderCircuitOpen(`${provider.id}:live`))) {
     return null;
   }
   if (allowDvbTranscode) {
@@ -16114,6 +16169,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
   if (manualSelection) {
     brokenLiveStreamCache.delete(streamKey);
     liveManifestResponseCache.delete(cacheKey);
+    activeLiveMirrorOverrideCache.delete(streamKey);
   }
   const cachedManifest = manualSelection ? null : liveManifestResponseCache.get(cacheKey) || (!allowDvbTranscode ? getAnyCachedLiveManifestForStream(provider.id, cleanId, originPrefix, cacheVariant) : null);
   if (cachedManifest) return cachedManifest;
@@ -16131,7 +16187,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     );
     const recordSuccess = (manifest, resolvedProviderId) => {
       brokenLiveStreamCache.delete(streamKey);
-      if (!isTestEnv) {
+      if (!isTestEnv2) {
         const elapsedMs = Math.max(1, Date.now() - startedAt);
         recordProviderOutcome(resolvedProviderId, true, elapsedMs);
         recordProviderOutcome(`${resolvedProviderId}:live`, true, elapsedMs);
@@ -16162,7 +16218,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     };
     const candidates = [];
     const rotatedPrimary = getRotatedAccountOrder(provider);
-    const siblingIds = allowDvbTranscode && !isTestEnv && !skipReplacements ? SIBLING_PROVIDER_MIRRORS[provider.id] || [] : [];
+    const siblingIds = allowDvbTranscode && !isTestEnv2 && !skipReplacements ? SIBLING_PROVIDER_MIRRORS[provider.id] || [] : [];
     const maxPrimaryAccounts = siblingIds.length > 0 ? Math.min(3, rotatedPrimary.length) : Math.min(6, rotatedPrimary.length);
     const altServerInfoOrigin = providerServerInfoOriginMap.get(provider.id);
     for (const entry of rotatedPrimary.slice(0, maxPrimaryAccounts)) {
@@ -16205,7 +16261,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         }
       }
     }
-    if (!allowDvbTranscode && !isTestEnv && isProviderViewerActive(provider.id)) {
+    if (!allowDvbTranscode && !isTestEnv2 && isProviderViewerActive(provider.id)) {
       const activeCached = getAnyCachedLiveManifestForStream(
         provider.id,
         cleanId,
@@ -16218,20 +16274,60 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       probeSkippedActiveViewerSet.set(streamKey, true);
       return null;
     }
+    if (allowDvbTranscode && !isTestEnv2 && !skipReplacements && !manualSelection) {
+      const stickyMirror = activeLiveMirrorOverrideCache.get(streamKey);
+      if (stickyMirror) {
+        const stickyManifest = await resolveProviderLiveManifest(
+          stickyMirror.providerId,
+          stickyMirror.streamId,
+          originPrefix,
+          {
+            ...options,
+            skipReplacements: true,
+            maxBudgetMs: Math.min(maxBudgetMs, 4500)
+          }
+        ).catch(() => null);
+        if (stickyManifest) {
+          liveManifestResponseCache.set(cacheKey, stickyManifest);
+          return recordSuccess(stickyManifest, stickyMirror.providerId);
+        }
+        activeLiveMirrorOverrideCache.delete(streamKey);
+      }
+    }
     let skippedForActiveViewer = false;
     let sawConfirmedOfflineStatus = false;
     let sawGlobalProvider512 = false;
     let lastHttpStatus = 0;
     let lastFailureReason = "upstream_unavailable";
     let accountsTried = 0;
+    const originTimeouts = /* @__PURE__ */ new Map();
+    const triedOrigins = /* @__PURE__ */ new Set([normalizeProviderOrigin(provider.baseUrl)]);
+    const triedProviderIds = /* @__PURE__ */ new Set([provider.id.toLowerCase(), ...siblingIds.map((s) => s.toLowerCase())]);
+    const reserveForCrossProviderFallback = allowDvbTranscode && !isTestEnv2 && !skipReplacements;
     for (let attemptIdx = 0; attemptIdx < candidates.length; attemptIdx++) {
       const { targetProvider, account, index, isSiblingMirror, overrideOrigin } = candidates[attemptIdx];
-      if (Date.now() > resolveDeadline - 350) {
+      const cleanOrigin = (overrideOrigin || targetProvider.baseUrl).replace(/\/+$/, "");
+      const normOrigin = normalizeProviderOrigin(cleanOrigin);
+      triedOrigins.add(normOrigin);
+      triedProviderIds.add(targetProvider.id.toLowerCase());
+      if (shouldSkipOriginAfterTimeouts(originTimeouts, normOrigin, isSiblingMirror)) {
+        continue;
+      }
+      const budget = computeLiveCandidateBudget({
+        startedAt,
+        resolveDeadline,
+        now: Date.now(),
+        candidatesLeft: candidates.length - attemptIdx,
+        attemptIdx,
+        isTestEnv: isTestEnv2,
+        allowDvbTranscode,
+        reserveForCrossProviderFallback
+      });
+      if (budget.exhausted) {
         lastFailureReason = accountsTried > 0 && lastFailureReason === "timeout" ? "timeout" : "budget_timeout";
         break;
       }
       accountsTried += 1;
-      const cleanOrigin = (overrideOrigin || targetProvider.baseUrl).replace(/\/+$/, "");
       const referer = `${cleanOrigin}/`;
       const u = encodeURIComponent(account.username);
       const p = encodeURIComponent(account.password);
@@ -16248,7 +16344,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           return recordSuccess(warmManifest, targetProvider.id);
         }
       }
-      if (!allowDvbTranscode && !isTestEnv) {
+      if (!allowDvbTranscode && !isTestEnv2) {
         if (hasActiveDvbSessionForAccount(tsUrl)) {
           skippedForActiveViewer = true;
           continue;
@@ -16269,7 +16365,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       }
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
       const allowSegmentPrefetch = false;
-      if (forceTranscode && allowDvbTranscode && !isTestEnv) {
+      if (forceTranscode && allowDvbTranscode && !isTestEnv2) {
         const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, dvbBudgetMs).catch(() => null);
         if (dvbPath) {
@@ -16282,11 +16378,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           }
         }
       }
-      const remainingMs = Math.max(700, resolveDeadline - Date.now());
-      const candidatesLeft = Math.max(1, candidates.length - attemptIdx);
-      const fairSliceMs = candidatesLeft > 1 ? Math.max(1250, Math.floor(remainingMs / candidatesLeft) + 200) : remainingMs;
-      const baseTimeout = isTestEnv ? 1800 : !allowDvbTranscode ? 2400 : attemptIdx === 0 ? 4800 : 3400;
-      const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, remainingMs));
+      const m3u8Timeout = budget.m3u8Timeout;
       const loaded = await fetchProviderPlaylistText(m3u8Url, referer, m3u8Timeout).catch(() => null);
       if (loaded) {
         lastHttpStatus = typeof loaded.status === "number" ? loaded.status : 0;
@@ -16305,13 +16397,13 @@ ${loaded.text}`)) {
             streamId: cleanId,
             sourceUrl: feedbackTrackUrl
           });
-          if (!isTestEnv) {
+          if (!isTestEnv2) {
             channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
           }
           continue;
         }
         const isMasterManifest = loaded.text.includes("#EXT-X-STREAM-INF");
-        if (preferAac && baseIncompatibleCodec && allowDvbTranscode && !isTestEnv && !isMasterManifest && Date.now() <= resolveDeadline - 3500) {
+        if (preferAac && baseIncompatibleCodec && allowDvbTranscode && !isTestEnv2 && !isMasterManifest && Date.now() <= resolveDeadline - 3500) {
           const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
           const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, dvbBudgetMs).catch(() => null);
           if (dvbM3u8Path) {
@@ -16340,7 +16432,7 @@ ${loaded.text}`)) {
       if (loaded?.status === 512 || loaded?.status === 451 || loaded?.status === 458) {
         sawGlobalProvider512 = true;
         applyRejectedCooldown(targetProvider, account, loaded.status);
-        if (!isTestEnv && !isSiblingMirror && !isBackgroundProbe) {
+        if (!isTestEnv2 && !isSiblingMirror && !isBackgroundProbe) {
           recordProviderOutcome(
             targetProvider.id,
             false,
@@ -16395,7 +16487,9 @@ ${loaded.text}`)) {
         continue;
       }
       if (loaded?.status === 502 || loaded?.status === 503) {
-        applyRejectedCooldown(targetProvider, account, loaded.status);
+        if (!isBackgroundProbe || targetProvider.accounts.length > 1) {
+          applyRejectedCooldown(targetProvider, account, loaded.status);
+        }
         continue;
       }
       if (loaded?.rejectedAuth) {
@@ -16404,7 +16498,8 @@ ${loaded.text}`)) {
       }
       const isLastCandidate = attemptIdx === candidates.length - 1;
       if (!loaded || !loaded.text && (loaded.reason === "timeout" || loaded.reason === "network_error")) {
-        if (targetProvider.accounts.length > 1) {
+        originTimeouts.set(normOrigin, (originTimeouts.get(normOrigin) || 0) + 1);
+        if (!isBackgroundProbe && targetProvider.accounts.length > 1) {
           markAccountCooldown(targetProvider.id, account, 9e4);
         }
         if (!isLastCandidate) {
@@ -16415,7 +16510,7 @@ ${loaded.text}`)) {
         targetProvider.id,
         providerLiveProtoPreference.get(targetProvider.id)
       );
-      if ((isLastCandidate || chosenProto === "ts") && allowDvbTranscode && !isTestEnv && !sawGlobalProvider512 && lastFailureReason !== "timeout" && Date.now() <= resolveDeadline - 3500) {
+      if ((isLastCandidate || chosenProto === "ts") && allowDvbTranscode && !isTestEnv2 && !sawGlobalProvider512 && lastFailureReason !== "timeout" && Date.now() <= resolveDeadline - 3500) {
         const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, dvbBudgetMs).catch(() => null);
         if (dvbPath) {
@@ -16445,18 +16540,26 @@ ${loaded.text}`)) {
         }
       }
     }
-    if (allowDvbTranscode && !isTestEnv && !skipReplacements) {
+    if (allowDvbTranscode && !isTestEnv2 && !skipReplacements) {
       const remainingDynamicBudget = resolveDeadline - Date.now();
-      if (remainingDynamicBudget >= 2500) {
+      if (remainingDynamicBudget >= 1800) {
+        const dynamicMirrors = [];
+        const triedMirrorKeys = /* @__PURE__ */ new Set([streamKey]);
         const sourceCatalog = serverCatalogCache.get(provider.id)?.data;
         const sourceEntry = sourceCatalog?.liveStreams.find((s) => String(s.streamId) === cleanId);
         const sourceSpanishKey = sourceEntry ? matchPrioritySpanishChannelKey(sourceEntry.name || "", sourceEntry.categoryName || "") : null;
         const sourceNorm = sourceEntry?.name ? normalizeAsianChannelGroupingKey(sourceEntry.name) : "";
         if (sourceSpanishKey || sourceNorm && sourceNorm.length >= 4) {
-          const dynamicMirrors = [];
-          const triedMirrorKeys = /* @__PURE__ */ new Set([streamKey]);
           for (const [otherProvId, otherEntry] of serverCatalogCache.entries()) {
-            if (otherProvId === provider.id) continue;
+            const otherProvConfig = getDefaultProviderById(otherProvId);
+            if (!isIndependentFallbackProvider(
+              otherProvId,
+              otherProvConfig?.baseUrl,
+              triedProviderIds,
+              triedOrigins
+            )) {
+              continue;
+            }
             if (isProviderCircuitOpen(otherProvId) || isProviderCircuitOpen(`${otherProvId}:live`)) continue;
             const otherCat = otherEntry.data;
             const hit = otherCat.liveStreams.find((s) => {
@@ -16481,33 +16584,61 @@ ${loaded.text}`)) {
               });
             }
           }
-          dynamicMirrors.sort((a, b) => b.score - a.score);
-          for (const mirror of dynamicMirrors.slice(0, 2)) {
-            const perMirrorBudget = Math.min(4500, Math.max(2200, resolveDeadline - Date.now()));
-            if (perMirrorBudget < 1800) break;
-            const mirrorManifest = await resolveProviderLiveManifest(
-              mirror.providerId,
-              mirror.streamId,
-              originPrefix,
-              {
-                ...options,
-                skipReplacements: true,
-                maxBudgetMs: perMirrorBudget
-              }
-            ).catch(() => null);
-            if (mirrorManifest) {
-              return recordSuccess(mirrorManifest, mirror.providerId);
+        }
+        const staticFallbacks = LIVE_FAILOVER_FALLBACK_TARGETS[streamKey] || [];
+        for (const fb of staticFallbacks) {
+          const fbProv = getDefaultProviderById(fb.providerId);
+          if (!isIndependentFallbackProvider(
+            fb.providerId,
+            fbProv?.baseUrl,
+            triedProviderIds,
+            triedOrigins
+          )) {
+            continue;
+          }
+          const k = `${fb.providerId}:${fb.streamId}`;
+          if (triedMirrorKeys.has(k) || DEAD_XTREAM_STREAM_IDS.has(k) || brokenLiveStreamCache.get(k) || isPromoTrapStream(k)) {
+            continue;
+          }
+          if (isProviderCircuitOpen(fb.providerId) || isProviderCircuitOpen(`${fb.providerId}:live`)) continue;
+          triedMirrorKeys.add(k);
+          dynamicMirrors.push({
+            providerId: fb.providerId,
+            streamId: fb.streamId,
+            score: getProviderReliabilityScore(fb.providerId)
+          });
+        }
+        dynamicMirrors.sort((a, b) => b.score - a.score);
+        for (const mirror of dynamicMirrors.slice(0, 3)) {
+          const perMirrorBudget = Math.min(4500, Math.max(1800, resolveDeadline - Date.now()));
+          if (perMirrorBudget < 1500) break;
+          const mirrorManifest = await resolveProviderLiveManifest(
+            mirror.providerId,
+            mirror.streamId,
+            originPrefix,
+            {
+              ...options,
+              skipReplacements: true,
+              maxBudgetMs: perMirrorBudget
             }
+          ).catch(() => null);
+          if (mirrorManifest) {
+            activeLiveMirrorOverrideCache.set(streamKey, {
+              providerId: mirror.providerId,
+              streamId: mirror.streamId
+            });
+            liveManifestResponseCache.set(cacheKey, mirrorManifest);
+            return recordSuccess(mirrorManifest, mirror.providerId);
           }
         }
       }
     }
-    if (!isTestEnv) {
+    if (!isTestEnv2) {
       const elapsedMs = Math.max(1, Date.now() - startedAt);
       if (!isBackgroundProbe && allowDvbTranscode) {
         brokenLiveStreamCache.set(streamKey, true);
       }
-      if (!isBackgroundProbe && !sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
+      if (!isBackgroundProbe && !manualSelection && !sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
         const distinctFailCount = recordDistinctLiveStreamFailure(provider.id, cleanId);
         if (sawGlobalProvider512 || distinctFailCount >= DISTINCT_FAIL_THRESHOLD) {
           recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
@@ -16560,10 +16691,10 @@ ${loaded.text}`)) {
     }
     if (sawConfirmedOfflineStatus) {
       brokenLiveStreamCache.set(streamKey, true);
-      if (!isTestEnv) {
+      if (!isTestEnv2) {
         channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
       }
-    } else if (sawGlobalProvider512 && !isTestEnv) {
+    } else if (sawGlobalProvider512 && !isTestEnv2) {
       channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
     }
     return null;
@@ -16575,11 +16706,11 @@ ${loaded.text}`)) {
     inFlightLiveManifestMap.delete(cacheKey);
   }
 }
-async function resolveProviderSubPlaylist(tokenWithExt, originPrefix = "") {
+async function resolveProviderSubPlaylist(tokenWithExt, originPrefix = "", options) {
   const token = String(tokenWithExt || "").replace(/\.m3u8$/i, "").trim();
   const entry = opaqueSubPlaylistCache2.get(token);
   if (!entry) return null;
-  if (entry.providerId) {
+  if (entry.providerId && options?.markViewerActive !== false) {
     markProviderViewerActive(entry.providerId, 45e3);
   }
   const startedAt = Date.now();
@@ -16647,7 +16778,7 @@ function waitForExpressDrain(res, signal) {
     signal.addEventListener("abort", done, { once: true });
   });
 }
-async function streamProviderOpaqueSegment(req, res, tokenWithExt, reqId) {
+async function streamProviderOpaqueSegment(req, res, tokenWithExt, reqId, options) {
   const token = String(tokenWithExt || "").replace(/\.[a-z0-9]+$/i, "").trim();
   const rangeHeader = typeof req.headers.range === "string" ? req.headers.range : void 0;
   if (!rangeHeader) {
@@ -16673,7 +16804,7 @@ async function streamProviderOpaqueSegment(req, res, tokenWithExt, reqId) {
   }
   const entry = opaqueSegmentCache2.get(token);
   if (!entry) return false;
-  if (entry.providerId) {
+  if (entry.providerId && options?.markViewerActive !== false) {
     markProviderViewerActive(entry.providerId, 45e3);
   }
   await assertSafeProxyUrl(entry.rawUrl);
@@ -17877,7 +18008,7 @@ async function probeProviderLiveHealth(providerId, streamId) {
     };
   }
 }
-var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, liveStreamRelookupCooldown, activeSegmentFetchLocks;
+var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, activeSegmentFetchLocks;
 var init_xtreamMultiProviderService = __esm({
   "server/services/providers/xtreamMultiProviderService.ts"() {
     init_defaultProviders();
@@ -17969,11 +18100,8 @@ var init_xtreamMultiProviderService = __esm({
       "vod-4k:397500",
       "vod-4k:397501",
       "vod-4k:397502",
-      "vod-4k:397503",
       "vod-4k:397504",
       "vod-4k:397505",
-      "vod-4k:397506",
-      "vod-4k:397508",
       "vod-4k:397520",
       "vod-4k:397521",
       "vod-4k:397523",
@@ -18114,6 +18242,20 @@ var init_xtreamMultiProviderService = __esm({
       "octopus-tv:771637": [{ providerId: "vod-4k", streamId: "397640" }, { providerId: "shark-pro", streamId: "772145" }],
       "shark-pro:771637": [{ providerId: "vod-4k", streamId: "397640" }, { providerId: "octopus-tv", streamId: "772145" }]
     };
+    LIVE_FAILOVER_FALLBACK_TARGETS = {
+      "shark-pro:729724": [{ providerId: "vod-4k", streamId: "397509" }],
+      "octopus-tv:729724": [{ providerId: "vod-4k", streamId: "397509" }],
+      "shark-pro:742788": [{ providerId: "vod-4k", streamId: "397508" }, { providerId: "vod-4k", streamId: "397506" }],
+      "octopus-tv:742788": [{ providerId: "vod-4k", streamId: "397508" }, { providerId: "vod-4k", streamId: "397506" }],
+      "shark-pro:742787": [{ providerId: "vod-4k", streamId: "397503" }],
+      "octopus-tv:742787": [{ providerId: "vod-4k", streamId: "397503" }],
+      "shark-pro:742765": [{ providerId: "vod-4k", streamId: "397489" }],
+      "octopus-tv:742765": [{ providerId: "vod-4k", streamId: "397489" }],
+      "shark-pro:742723": [{ providerId: "vod-4k", streamId: "397468" }],
+      "octopus-tv:742723": [{ providerId: "vod-4k", streamId: "397468" }],
+      "shark-pro:742666": [{ providerId: "vod-4k", streamId: "397522" }]
+    };
+    activeLiveMirrorOverrideCache = new LruTtlCache(128, 9e4);
     liveStreamRelookupCooldown = new LruTtlCache(64, 15e3);
     activeSegmentFetchLocks = /* @__PURE__ */ new Map();
   }
@@ -19128,8 +19270,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
     ).catch(() => ({ manifest: null, status: 0 }));
     if (backupRes.manifest) return backupRes.manifest;
   }
-  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (options?.allowDvbTranscode !== false && !isTestEnv && resolveDeadline - Date.now() >= 2200) {
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  if (options?.allowDvbTranscode !== false && !isTestEnv2 && resolveDeadline - Date.now() >= 2200) {
     const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
     const BELIX_CROSS_PROVIDER_FALLBACK = {
       "531071": [{ providerId: "octopus-tv", streamId: "743023" }, { providerId: "shark-pro", streamId: "743023" }],
@@ -19137,9 +19279,10 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
       "743056": [{ providerId: "octopus-tv", streamId: "743023" }, { providerId: "octopus-tv", streamId: "743056" }],
       "742765": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "octopus-tv", streamId: "742765" }],
       "729724": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "octopus-tv", streamId: "729724" }],
-      "743022": [{ providerId: "vod-4k", streamId: "397607" }, { providerId: "octopus-tv", streamId: "743022" }],
-      "743021": [{ providerId: "vod-4k", streamId: "397606" }, { providerId: "octopus-tv", streamId: "743021" }],
-      "743002": [{ providerId: "vod-4k", streamId: "397604" }, { providerId: "octopus-tv", streamId: "743002" }]
+      "743037": [{ providerId: "vod-4k", streamId: "397609" }, { providerId: "octopus-tv", streamId: "743037" }],
+      "743022": [{ providerId: "vod-4k", streamId: "397603" }, { providerId: "octopus-tv", streamId: "743022" }],
+      "743021": [{ providerId: "vod-4k", streamId: "397601" }, { providerId: "octopus-tv", streamId: "743021" }],
+      "743002": [{ providerId: "vod-4k", streamId: "397599" }, { providerId: "octopus-tv", streamId: "743002" }]
     };
     const crossTargets = BELIX_CROSS_PROVIDER_FALLBACK[cleanId] || [];
     if (crossTargets.length > 0) {
@@ -19239,8 +19382,8 @@ var init_belixXtreamClient = __esm({
 });
 
 // server/services/futbolVivoService.ts
-import crypto9 from "crypto";
-import zlib4 from "zlib";
+import crypto11 from "crypto";
+import zlib6 from "zlib";
 function isValidFutbolVivoToken(rawToken) {
   const clean = String(rawToken || "").replace(/\.(m3u8|ts|bin|m4s|mp4|key)$/i, "").trim();
   return VALID_TOKEN_RE.test(clean);
@@ -19280,7 +19423,7 @@ function decryptFutbolVivoPayload(rawText) {
   const iv = buf.subarray(0, 12);
   const tag = buf.subarray(buf.length - 16);
   const ciphertext = buf.subarray(12, buf.length - 16);
-  const decipher = crypto9.createDecipheriv("aes-256-gcm", FUTBOLVIVO_TRANSPORT_KEY, iv);
+  const decipher = crypto11.createDecipheriv("aes-256-gcm", FUTBOLVIVO_TRANSPORT_KEY, iv);
   decipher.setAuthTag(tag);
   const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
   return JSON.parse(plain);
@@ -19315,7 +19458,7 @@ async function decodePngWrappedTsAsync(buf) {
   }
   try {
     const raw = await new Promise((resolve, reject) => {
-      zlib4.inflate(Buffer.concat(idatChunks), (err, result) => {
+      zlib6.inflate(Buffer.concat(idatChunks), (err, result) => {
         if (err) reject(err);
         else resolve(result);
       });
@@ -19403,7 +19546,7 @@ function recordEdgeOutcome(edgeHost, ok) {
   });
 }
 function makeStableToken(seed) {
-  return crypto9.createHash("sha256").update(seed).digest("base64url").slice(0, 22);
+  return crypto11.createHash("sha256").update(seed).digest("base64url").slice(0, 22);
 }
 function extractEmbedReferer(rawUrl) {
   const clean = String(rawUrl || "").trim();
@@ -19565,9 +19708,9 @@ function buildSignalRecord(params) {
     priorityScore
   };
 }
-async function fetchStrmApiJson(path39, timeoutMs = 4500) {
-  const sep = path39.includes("?") ? "&" : "?";
-  const url = `${STRM_API_BASE}/${path39}${sep}t=${buildCacheBusterTs()}`;
+async function fetchStrmApiJson(path40, timeoutMs = 4500) {
+  const sep = path40.includes("?") ? "&" : "?";
+  const url = `${STRM_API_BASE}/${path40}${sep}t=${buildCacheBusterTs()}`;
   const reqHeaders = {
     "User-Agent": CHROME_UA2,
     Origin: "https://futbolvivo.tv",
@@ -19586,7 +19729,7 @@ async function fetchStrmApiJson(path39, timeoutMs = 4500) {
       raw = await res.text();
     }
   } catch (err) {
-    logger.debug({ path: path39, err: err?.message }, "futbolvivo_api_native_fetch_error");
+    logger.debug({ path: path40, err: err?.message }, "futbolvivo_api_native_fetch_error");
   }
   if (!raw) {
     try {
@@ -19594,20 +19737,20 @@ async function fetchStrmApiJson(path39, timeoutMs = 4500) {
       raw = curlRes.text;
     } catch (curlErr) {
       logger.warn(
-        { path: path39, httpStatus: lastStatus, err: curlErr?.message },
+        { path: path40, httpStatus: lastStatus, err: curlErr?.message },
         "futbolvivo_api_fetch_failed"
       );
       return null;
     }
   }
   if (!raw || !raw.trim()) {
-    logger.warn({ path: path39, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
+    logger.warn({ path: path40, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
     return null;
   }
   const parsed = decryptFutbolVivoPayload(raw.trim());
   if (!parsed) {
     logger.warn(
-      { path: path39, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
+      { path: path40, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
       "futbolvivo_api_decrypt_failed"
     );
   }
@@ -20199,7 +20342,7 @@ async function resolveUpstreamPlaylistForTarget(target, forceRefresh = false, op
         pageUrl = `${baseOrigin}/framecenter.php?ch=${encodeURIComponent(target.chId)}`;
       } else {
         const kt = Math.floor(Date.now() / 1e3);
-        pageUrl = `${baseOrigin}/frame.php?ch=${encodeURIComponent(target.chId)}&p=12&token=${crypto9.randomUUID()}&kt=${kt}`;
+        pageUrl = `${baseOrigin}/frame.php?ch=${encodeURIComponent(target.chId)}&p=12&token=${crypto11.randomUUID()}&kt=${kt}`;
       }
       if (!isSafePublicHttpUrl(pageUrl)) continue;
       const pageCheck = await validateSafeOutboundUrl(pageUrl);
@@ -20638,38 +20781,46 @@ async function probeChannelTrack(track, options) {
       return { status: "down", statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
     }
     const streamId = belixId;
-    if (options?.previous && (options.previous.status === "down" || options.previous.status === "degraded") && now - (options.previous.checkedAt || 0) < 45e3) {
+    const belixCacheWindowMs = options?.previous?.status === "up" ? 9e4 : 45e3;
+    if (options?.previous?.checkedAt && now - options.previous.checkedAt < belixCacheWindowMs && typeof options.previous.latencyMs === "number") {
       return {
         ...options.previous,
         checkedAt: now
       };
     }
-    if (options?.previous && (options.previous.status === "down" || options.previous.status === "degraded")) {
-      try {
-        const probeStart = Date.now();
-        const res = await resolveBelixManifest(streamId, "", "health_probe", "", {
-          allowDvbTranscode: false,
-          maxBudgetMs: Math.min(3200, options?.timeoutMs ?? 3200)
-        });
-        const probeLat = Date.now() - probeStart;
-        if (res && res.length > 20) {
-          return {
-            status: "up",
-            latencyMs: probeLat,
-            checkedAt: now,
-            failCount: 0,
-            qoeFailures: 0
-          };
-        }
-      } catch {
-      }
-      return {
-        ...options.previous,
-        checkedAt: now,
-        failCount: (options.previous.failCount || 0) + 1
-      };
+    if (options?.fetchImpl) {
+      return { status: "up", latencyMs: options?.previous?.latencyMs ?? 650, checkedAt: now, failCount: 0 };
     }
-    return { status: "up", latencyMs: options?.previous?.latencyMs ?? 650, checkedAt: now, failCount: 0 };
+    if (isProviderViewerActive("belix")) {
+      return options?.previous ? { ...options.previous, checkedAt: now } : { status: "unknown", checkedAt: now, failCount: prevFails };
+    }
+    const probeStart = Date.now();
+    try {
+      const res = await resolveBelixManifest(streamId, "", "health_probe", "", {
+        allowDvbTranscode: false,
+        maxBudgetMs: Math.min(3200, options?.timeoutMs ?? 3200)
+      });
+      const probeLat = Math.max(1, Date.now() - probeStart);
+      if (res && res.length > 20) {
+        return {
+          status: probeLat <= DEGRADED_LATENCY_MS ? "up" : "degraded",
+          latencyMs: probeLat,
+          statusCode: 200,
+          checkedAt: now,
+          failCount: 0,
+          qoeFailures: 0
+        };
+      }
+    } catch {
+    }
+    return {
+      status: "down",
+      statusCode: 503,
+      failureReason: "belix_manifest_unavailable",
+      latencyMs: Math.max(1, Date.now() - probeStart),
+      checkedAt: now,
+      failCount: prevFails + 1
+    };
   }
   const fvMatch = cleanUrl.match(/^\/api\/futbolvivo\/live\/([a-zA-Z0-9_-]{8,64})(?:\.m3u8)?/i);
   if (fvMatch) {
@@ -20796,7 +20947,7 @@ async function probeChannelTrack(track, options) {
         const subMatch = mediaManifest.match(/\/api\/providers\/sub\/([a-f0-9]+)\.m3u8/i);
         if (subMatch?.[1]) {
           const subManifest = await raceWithTimeout(
-            resolveProviderSubPlaylist(subMatch[1]).catch(() => null),
+            resolveProviderSubPlaylist(subMatch[1], "", { markViewerActive: false }).catch(() => null),
             Math.min(2500, segTimeoutMs),
             null
           );
@@ -21298,7 +21449,6 @@ var init_channelHealthMonitor = __esm({
     init_dvbTranscoder();
     init_channelHealthProbe();
     init_streamStabilityTracker();
-    init_belixXtreamClient();
     init_defaultProviders();
     init_hostTrafficController();
     init_spainVpnGatewayService();
@@ -21539,8 +21689,7 @@ var init_channelHealthMonitor = __esm({
             (health?.latencyMs ?? (health?.status === "unknown" ? 1200 : 800)) + penaltyMs
           );
           const status = health?.status ?? "unknown";
-          const belixConnected = isAnyBelixConnected();
-          const isNativePrimary = isBelix && belixConnected || isFutbolVivo || isResidentialDvb;
+          const isNativePrimary = isFutbolVivo || isResidentialDvb;
           const effectiveStatusRank = status === "unknown" && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
           return {
             track: health ? { ...track, health } : { ...track },
@@ -22402,7 +22551,7 @@ __export(geminiKeyState_exports, {
   markGeminiKeyUnavailableIfAuthError: () => markGeminiKeyUnavailableIfAuthError,
   resetGeminiKeyCircuitForTests: () => resetGeminiKeyCircuitForTests
 });
-import crypto10 from "crypto";
+import crypto12 from "crypto";
 import { GoogleGenAI } from "@google/genai";
 function getSanitizedGeminiApiKey() {
   let raw = String(process.env.GEMINI_API_KEY || "").trim();
@@ -22412,7 +22561,7 @@ function getSanitizedGeminiApiKey() {
   return raw;
 }
 function hashKey(key) {
-  return crypto10.createHash("sha256").update(key).digest("hex").slice(0, 12);
+  return crypto12.createHash("sha256").update(key).digest("hex").slice(0, 12);
 }
 function isGeminiKeyCircuitOpen() {
   const key = getSanitizedGeminiApiKey();
@@ -26060,12 +26209,12 @@ var init_tizenWgtBuilder = __esm({
 init_env();
 import crypto42 from "crypto";
 import dns4 from "dns";
-import fs43 from "fs";
+import fs44 from "fs";
 import express6 from "express";
 import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
-import path38 from "path";
+import path39 from "path";
 import { fileURLToPath as fileURLToPath3 } from "url";
 
 // src/shared/channelLogos.ts
@@ -26604,6 +26753,1837 @@ function serviceMeshGatewayMiddleware(req, res, next) {
 // server.ts
 init_ssrfGuard();
 
+// server/routes/health.ts
+init_env();
+import fs21 from "fs";
+import path19 from "path";
+import { z } from "zod";
+init_lruCache2();
+init_logger();
+
+// server/services/apkBuilderService.ts
+init_env();
+init_lruCache2();
+import fs4 from "fs";
+import path4 from "path";
+import zlib2 from "zlib";
+
+// server/services/apkHelpers/androidBinaryXmlAndArsc.ts
+init_env();
+var CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(buf) {
+  let c = 4294967295;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC_TABLE[(c ^ buf[i]) & 255] ^ c >>> 8;
+  }
+  return (c ^ 4294967295) >>> 0;
+}
+function adler32(buf) {
+  let s1 = 1;
+  let s2 = 0;
+  const MOD = 65521;
+  for (let i = 0; i < buf.length; i++) {
+    s1 = (s1 + buf[i]) % MOD;
+    s2 = (s2 + s1) % MOD;
+  }
+  return (s2 << 16 | s1) >>> 0;
+}
+function pad4(buf) {
+  const rem = buf.length % 4;
+  if (rem === 0) return buf;
+  return Buffer.concat([buf, Buffer.alloc(4 - rem, 0)]);
+}
+function writeUleb128(val) {
+  const bytes = [];
+  let v = val >>> 0;
+  do {
+    let b = v & 127;
+    v >>>= 7;
+    if (v !== 0) b |= 128;
+    bytes.push(b);
+  } while (v !== 0);
+  return Buffer.from(bytes);
+}
+function buildResStringPoolUtf16(strings) {
+  const count = strings.length;
+  const offsets = [];
+  const dataChunks = [];
+  let cursor = 0;
+  for (const s of strings) {
+    offsets.push(cursor);
+    const utf16 = Buffer.from(s, "utf16le");
+    const charLen = s.length;
+    const lenPrefix = charLen > 32767 ? Buffer.from([
+      charLen >> 16 & 127 | 128,
+      charLen >> 8 & 255,
+      charLen & 255,
+      0
+    ]) : (() => {
+      const b = Buffer.alloc(2);
+      b.writeUInt16LE(charLen, 0);
+      return b;
+    })();
+    const entry = Buffer.concat([lenPrefix, utf16, Buffer.from([0, 0])]);
+    dataChunks.push(entry);
+    cursor += entry.length;
+  }
+  const rawStringsData = pad4(Buffer.concat(dataChunks));
+  const headerSize = 28;
+  const offsetsSize = count * 4;
+  const stringsStart = headerSize + offsetsSize;
+  const totalSize = stringsStart + rawStringsData.length;
+  const out = Buffer.alloc(totalSize);
+  out.writeUInt16LE(1, 0);
+  out.writeUInt16LE(headerSize, 2);
+  out.writeUInt32LE(totalSize, 4);
+  out.writeUInt32LE(count, 8);
+  out.writeUInt32LE(0, 12);
+  out.writeUInt32LE(0, 16);
+  out.writeUInt32LE(stringsStart, 20);
+  out.writeUInt32LE(0, 24);
+  for (let i = 0; i < count; i++) {
+    out.writeUInt32LE(offsets[i], headerSize + i * 4);
+  }
+  rawStringsData.copy(out, stringsStart);
+  return out;
+}
+var ANDROID_NS = "http://schemas.android.com/apk/res/android";
+function buildBinaryAndroidManifest(flavor) {
+  const isTv = flavor === "tv";
+  const pkgName = flavor === "tv" ? ENV.androidTvPkg : flavor === "music" ? ENV.androidMusicPkg : ENV.androidMobilePkg;
+  const versionCode = isTv ? ENV.appVersionCodeTv : flavor === "music" ? ENV.appVersionCodeMusic : ENV.appVersionCodeMobile;
+  const versionName = ENV.appVersionName;
+  const manifestChildren = [
+    {
+      tag: "uses-sdk",
+      attrs: [
+        { ns: ANDROID_NS, name: "minSdkVersion", resourceId: 16843276, type: "int_dec", value: 24 },
+        { ns: ANDROID_NS, name: "targetSdkVersion", resourceId: 16843376, type: "int_dec", value: 34 }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.INTERNET"
+        }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.ACCESS_NETWORK_STATE"
+        }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.RECORD_AUDIO"
+        }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.MODIFY_AUDIO_SETTINGS"
+        }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.BLUETOOTH"
+        }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.WAKE_LOCK"
+        }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.POST_NOTIFICATIONS"
+        }
+      ]
+    },
+    {
+      tag: "uses-permission",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.permission.VIBRATE"
+        }
+      ]
+    },
+    {
+      tag: "uses-feature",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.hardware.touchscreen"
+        },
+        { ns: ANDROID_NS, name: "required", resourceId: 16843406, type: "bool", value: false }
+      ]
+    },
+    {
+      tag: "uses-feature",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.hardware.microphone"
+        },
+        { ns: ANDROID_NS, name: "required", resourceId: 16843406, type: "bool", value: false }
+      ]
+    }
+  ];
+  if (isTv) {
+    manifestChildren.push({
+      tag: "uses-feature",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.software.leanback"
+        },
+        { ns: ANDROID_NS, name: "required", resourceId: 16843406, type: "bool", value: false }
+      ]
+    });
+  }
+  const launcherCategories = [
+    {
+      tag: "action",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.intent.action.MAIN"
+        }
+      ]
+    },
+    {
+      tag: "category",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.intent.category.LAUNCHER"
+        }
+      ]
+    }
+  ];
+  if (isTv) {
+    launcherCategories.push({
+      tag: "category",
+      attrs: [
+        {
+          ns: ANDROID_NS,
+          name: "name",
+          resourceId: 16842755,
+          type: "string",
+          value: "android.intent.category.LEANBACK_LAUNCHER"
+        }
+      ]
+    });
+  }
+  const appAttrs = [
+    {
+      ns: ANDROID_NS,
+      name: "theme",
+      resourceId: 16842752,
+      type: "ref",
+      value: 16973831
+    },
+    { ns: ANDROID_NS, name: "label", resourceId: 16842753, type: "ref", value: 2130771968 },
+    { ns: ANDROID_NS, name: "icon", resourceId: 16842754, type: "ref", value: 2130837504 },
+    { ns: ANDROID_NS, name: "hardwareAccelerated", resourceId: 16843475, type: "bool", value: true },
+    { ns: ANDROID_NS, name: "usesCleartextTraffic", resourceId: 16844012, type: "bool", value: true },
+    { ns: ANDROID_NS, name: "enableOnBackInvokedCallback", resourceId: 16844332, type: "bool", value: false }
+  ];
+  if (isTv) {
+    appAttrs.push({
+      ns: ANDROID_NS,
+      name: "banner",
+      resourceId: 16843762,
+      type: "ref",
+      value: 2130903040
+    });
+  }
+  manifestChildren.push({
+    tag: "application",
+    attrs: appAttrs,
+    children: [
+      {
+        tag: "activity",
+        attrs: [
+          {
+            ns: ANDROID_NS,
+            name: "name",
+            resourceId: 16842755,
+            type: "string",
+            value: "com.naimcine.app.MainActivity"
+          },
+          { ns: ANDROID_NS, name: "exported", resourceId: 16842768, type: "bool", value: true },
+          { ns: ANDROID_NS, name: "launchMode", resourceId: 16842781, type: "int_dec", value: 2 },
+          {
+            ns: ANDROID_NS,
+            name: "configChanges",
+            resourceId: 16842783,
+            type: "int_hex",
+            value: 4080
+          },
+          {
+            ns: ANDROID_NS,
+            name: "resizeableActivity",
+            resourceId: 16844022,
+            type: "bool",
+            value: true
+          },
+          {
+            ns: ANDROID_NS,
+            name: "supportsPictureInPicture",
+            resourceId: 16844023,
+            type: "bool",
+            value: true
+          }
+        ],
+        children: [
+          {
+            tag: "intent-filter",
+            attrs: [],
+            children: launcherCategories
+          }
+        ]
+      }
+    ]
+  });
+  const root = {
+    tag: "manifest",
+    attrs: [
+      { ns: ANDROID_NS, name: "versionCode", resourceId: 16843291, type: "int_dec", value: versionCode },
+      { ns: ANDROID_NS, name: "versionName", resourceId: 16843292, type: "string", value: versionName },
+      { ns: null, name: "package", type: "string", value: pkgName }
+    ],
+    children: manifestChildren
+  };
+  const attrResourceMap = /* @__PURE__ */ new Map();
+  const otherStrings = /* @__PURE__ */ new Set(["android", ANDROID_NS]);
+  const walkCollect = (node) => {
+    otherStrings.add(node.tag);
+    for (const a of node.attrs) {
+      if (a.resourceId !== void 0) {
+        attrResourceMap.set(a.name, a.resourceId);
+      } else {
+        otherStrings.add(a.name);
+      }
+      if (a.type === "string") {
+        otherStrings.add(String(a.value));
+      }
+      if (a.ns) otherStrings.add(a.ns);
+    }
+    for (const child of node.children || []) walkCollect(child);
+  };
+  walkCollect(root);
+  const sortedResAttrs = Array.from(attrResourceMap.entries()).sort((a, b) => a[1] - b[1]);
+  const resAttrNames = sortedResAttrs.map(([name]) => name);
+  const resAttrIds = sortedResAttrs.map(([, id]) => id);
+  const remaining = Array.from(otherStrings).filter((s) => !attrResourceMap.has(s));
+  const allStrings = [...resAttrNames, ...remaining];
+  const strIndex = /* @__PURE__ */ new Map();
+  allStrings.forEach((s, i) => strIndex.set(s, i));
+  const poolChunk = buildResStringPoolUtf16(allStrings);
+  const resMapChunk = Buffer.alloc(8 + resAttrIds.length * 4);
+  resMapChunk.writeUInt16LE(384, 0);
+  resMapChunk.writeUInt16LE(8, 2);
+  resMapChunk.writeUInt32LE(resMapChunk.length, 4);
+  resAttrIds.forEach((id, i) => resMapChunk.writeUInt32LE(id, 8 + i * 4));
+  const chunks = [poolChunk, resMapChunk];
+  const makeNsChunk = (type) => {
+    const b = Buffer.alloc(24);
+    b.writeUInt16LE(type, 0);
+    b.writeUInt16LE(16, 2);
+    b.writeUInt32LE(24, 4);
+    b.writeUInt32LE(1, 8);
+    b.writeInt32LE(-1, 12);
+    b.writeUInt32LE(strIndex.get("android"), 16);
+    b.writeUInt32LE(strIndex.get(ANDROID_NS), 20);
+    return b;
+  };
+  chunks.push(makeNsChunk(256));
+  let lineNo = 2;
+  const emitNode = (node) => {
+    const sortedAttrs = [...node.attrs].sort((a, b) => {
+      const ra = a.resourceId ?? 4294967295;
+      const rb = b.resourceId ?? 4294967295;
+      return ra - rb;
+    });
+    const startSize = 36 + sortedAttrs.length * 20;
+    const sb = Buffer.alloc(startSize);
+    sb.writeUInt16LE(258, 0);
+    sb.writeUInt16LE(16, 2);
+    sb.writeUInt32LE(startSize, 4);
+    sb.writeUInt32LE(lineNo++, 8);
+    sb.writeInt32LE(-1, 12);
+    sb.writeInt32LE(-1, 16);
+    sb.writeUInt32LE(strIndex.get(node.tag), 20);
+    sb.writeUInt16LE(20, 24);
+    sb.writeUInt16LE(20, 26);
+    sb.writeUInt16LE(sortedAttrs.length, 28);
+    sb.writeUInt16LE(0, 30);
+    sb.writeUInt16LE(0, 32);
+    sb.writeUInt16LE(0, 34);
+    sortedAttrs.forEach((a, idx) => {
+      const off = 36 + idx * 20;
+      sb.writeInt32LE(a.ns ? strIndex.get(a.ns) : -1, off);
+      sb.writeUInt32LE(strIndex.get(a.name), off + 4);
+      let rawVal = -1;
+      let dataType = 3;
+      let dataVal = 0;
+      if (a.type === "string") {
+        const sIdx = strIndex.get(String(a.value));
+        rawVal = sIdx;
+        dataType = 3;
+        dataVal = sIdx;
+      } else if (a.type === "ref") {
+        dataType = 1;
+        dataVal = Number(a.value) >>> 0;
+      } else if (a.type === "int_dec") {
+        dataType = 16;
+        dataVal = Number(a.value) >>> 0;
+      } else if (a.type === "int_hex") {
+        dataType = 17;
+        dataVal = Number(a.value) >>> 0;
+      } else if (a.type === "bool") {
+        dataType = 18;
+        dataVal = a.value ? 4294967295 : 0;
+      }
+      sb.writeInt32LE(rawVal, off + 8);
+      sb.writeUInt16LE(8, off + 12);
+      sb.writeUInt8(0, off + 14);
+      sb.writeUInt8(dataType, off + 15);
+      sb.writeUInt32LE(dataVal >>> 0, off + 16);
+    });
+    chunks.push(sb);
+    for (const child of node.children || []) emitNode(child);
+    const eb = Buffer.alloc(24);
+    eb.writeUInt16LE(259, 0);
+    eb.writeUInt16LE(16, 2);
+    eb.writeUInt32LE(24, 4);
+    eb.writeUInt32LE(lineNo++, 8);
+    eb.writeInt32LE(-1, 12);
+    eb.writeInt32LE(-1, 16);
+    eb.writeUInt32LE(strIndex.get(node.tag), 20);
+    chunks.push(eb);
+  };
+  emitNode(root);
+  chunks.push(makeNsChunk(257));
+  const body = Buffer.concat(chunks);
+  const header = Buffer.alloc(8);
+  header.writeUInt16LE(3, 0);
+  header.writeUInt16LE(8, 2);
+  header.writeUInt32LE(8 + body.length, 4);
+  return Buffer.concat([header, body]);
+}
+function buildResourcesArsc(flavor) {
+  const pkgName = flavor === "tv" ? ENV.androidTvPkg : flavor === "music" ? ENV.androidMusicPkg : ENV.androidMobilePkg;
+  const appLabel = flavor === "tv" ? "RiffanTV TV" : flavor === "music" ? "Riffan Music" : "RiffanTV";
+  const isTv = flavor === "tv";
+  const iconResPath = "res/mipmap-xxxhdpi-v4/ic_launcher.png";
+  const bannerResPath = "res/drawable-xhdpi-v4/tv_banner.png";
+  const globalPool = buildResStringPoolUtf16(
+    isTv ? [iconResPath, appLabel, bannerResPath] : [iconResPath, appLabel]
+  );
+  const typeStrings = buildResStringPoolUtf16(
+    isTv ? ["string", "mipmap", "drawable"] : ["string", "mipmap"]
+  );
+  const keyStrings = buildResStringPoolUtf16(
+    isTv ? ["app_name", "ic_launcher", "tv_banner"] : ["app_name", "ic_launcher"]
+  );
+  const buildSingleEntryTypePair = (typeId, keyIdx, globalStrIdx) => {
+    const spec = Buffer.alloc(20);
+    spec.writeUInt16LE(514, 0);
+    spec.writeUInt16LE(16, 2);
+    spec.writeUInt32LE(20, 4);
+    spec.writeUInt8(typeId, 8);
+    spec.writeUInt8(0, 9);
+    spec.writeUInt16LE(0, 10);
+    spec.writeUInt32LE(1, 12);
+    spec.writeUInt32LE(0, 16);
+    const configSize = 64;
+    const typeHeaderSize = 20 + configSize;
+    const entriesStart = typeHeaderSize + 4;
+    const entrySize = 16;
+    const typeTotalSize = entriesStart + entrySize;
+    const rtype = Buffer.alloc(typeTotalSize);
+    rtype.writeUInt16LE(513, 0);
+    rtype.writeUInt16LE(typeHeaderSize, 2);
+    rtype.writeUInt32LE(typeTotalSize, 4);
+    rtype.writeUInt8(typeId, 8);
+    rtype.writeUInt8(0, 9);
+    rtype.writeUInt16LE(0, 10);
+    rtype.writeUInt32LE(1, 12);
+    rtype.writeUInt32LE(entriesStart, 16);
+    rtype.writeUInt32LE(configSize, 20);
+    rtype.writeUInt32LE(0, typeHeaderSize);
+    rtype.writeUInt16LE(8, entriesStart);
+    rtype.writeUInt16LE(0, entriesStart + 2);
+    rtype.writeUInt32LE(keyIdx, entriesStart + 4);
+    rtype.writeUInt16LE(8, entriesStart + 8);
+    rtype.writeUInt8(0, entriesStart + 10);
+    rtype.writeUInt8(3, entriesStart + 11);
+    rtype.writeUInt32LE(globalStrIdx, entriesStart + 12);
+    return Buffer.concat([spec, rtype]);
+  };
+  const stringTypeBlock = buildSingleEntryTypePair(1, 0, 1);
+  const mipmapTypeBlock = buildSingleEntryTypePair(2, 1, 0);
+  const typeBlocks = isTv ? [stringTypeBlock, mipmapTypeBlock, buildSingleEntryTypePair(3, 2, 2)] : [stringTypeBlock, mipmapTypeBlock];
+  const pkgHeaderSize = 288;
+  const typeStringsOff = pkgHeaderSize;
+  const keyStringsOff = typeStringsOff + typeStrings.length;
+  const pkgBody = Buffer.concat([typeStrings, keyStrings, ...typeBlocks]);
+  const pkgTotalSize = pkgHeaderSize + pkgBody.length;
+  const pkgHeader = Buffer.alloc(pkgHeaderSize);
+  pkgHeader.writeUInt16LE(512, 0);
+  pkgHeader.writeUInt16LE(pkgHeaderSize, 2);
+  pkgHeader.writeUInt32LE(pkgTotalSize, 4);
+  pkgHeader.writeUInt32LE(127, 8);
+  Buffer.from(pkgName.slice(0, 127), "utf16le").copy(pkgHeader, 12);
+  pkgHeader.writeUInt32LE(typeStringsOff, 268);
+  pkgHeader.writeUInt32LE(isTv ? 3 : 2, 272);
+  pkgHeader.writeUInt32LE(keyStringsOff, 276);
+  pkgHeader.writeUInt32LE(isTv ? 3 : 2, 280);
+  pkgHeader.writeUInt32LE(0, 284);
+  const pkgChunk = Buffer.concat([pkgHeader, pkgBody]);
+  const tableHeaderSize = 12;
+  const tableTotalSize = tableHeaderSize + globalPool.length + pkgChunk.length;
+  const tableHeader = Buffer.alloc(tableHeaderSize);
+  tableHeader.writeUInt16LE(2, 0);
+  tableHeader.writeUInt16LE(tableHeaderSize, 2);
+  tableHeader.writeUInt32LE(tableTotalSize, 4);
+  tableHeader.writeUInt32LE(1, 8);
+  return Buffer.concat([tableHeader, globalPool, pkgChunk]);
+}
+
+// server/services/apkHelpers/dexWebViewBuilder.ts
+import crypto3 from "crypto";
+function buildWebViewMainActivityDex(launchUrl) {
+  const MAIN_CLS = "Lcom/naimcine/app/MainActivity;";
+  const SUPER_CLS = "Landroid/app/Activity;";
+  const CHROME_CLS = "Lcom/naimcine/app/NaimWebChromeClient;";
+  const CHROME_SUPER_CLS = "Landroid/webkit/WebChromeClient;";
+  const WEBVIEW_CLS = "Landroid/webkit/WebView;";
+  const WEBSETTINGS_CLS = "Landroid/webkit/WebSettings;";
+  const WEBVIEW_CLIENT_CLS = "Landroid/webkit/WebViewClient;";
+  const COOKIE_MGR_CLS = "Landroid/webkit/CookieManager;";
+  const DIALOG_CLS = "Landroid/app/Dialog;";
+  const MESSAGE_CLS = "Landroid/os/Message;";
+  const TRANSPORT_CLS = "Landroid/webkit/WebView$WebViewTransport;";
+  const PERM_REQ_CLS = "Landroid/webkit/PermissionRequest;";
+  const PROMPT_RES_CLS = "Landroid/webkit/JsPromptResult;";
+  const BUILD_VER_CLS = "Landroid/os/Build$VERSION;";
+  const STR_ARR_CLS = "[Ljava/lang/String;";
+  const BACK_JS_URL = "javascript:window.__riffanAndroidBackPress&&window.__riffanAndroidBackPress()";
+  const methodSpecs = [
+    { cls: SUPER_CLS, name: "<init>", ret: "V", params: [] },
+    { cls: SUPER_CLS, name: "onCreate", ret: "V", params: ["Landroid/os/Bundle;"] },
+    { cls: SUPER_CLS, name: "getWindow", ret: "Landroid/view/Window;", params: [] },
+    { cls: SUPER_CLS, name: "setContentView", ret: "V", params: ["Landroid/view/View;"] },
+    { cls: SUPER_CLS, name: "checkSelfPermission", ret: "I", params: ["Ljava/lang/String;"] },
+    { cls: SUPER_CLS, name: "requestPermissions", ret: "V", params: [STR_ARR_CLS, "I"] },
+    { cls: SUPER_CLS, name: "onBackPressed", ret: "V", params: [] },
+    { cls: SUPER_CLS, name: "enterPictureInPictureMode", ret: "V", params: [] },
+    { cls: SUPER_CLS, name: "finish", ret: "V", params: [] },
+    { cls: "Landroid/view/Window;", name: "setStatusBarColor", ret: "V", params: ["I"] },
+    { cls: "Landroid/view/Window;", name: "setNavigationBarColor", ret: "V", params: ["I"] },
+    { cls: "Landroid/view/Window;", name: "setLayout", ret: "V", params: ["I", "I"] },
+    { cls: DIALOG_CLS, name: "<init>", ret: "V", params: ["Landroid/content/Context;"] },
+    { cls: DIALOG_CLS, name: "setContentView", ret: "V", params: ["Landroid/view/View;"] },
+    { cls: DIALOG_CLS, name: "show", ret: "V", params: [] },
+    { cls: DIALOG_CLS, name: "dismiss", ret: "V", params: [] },
+    { cls: DIALOG_CLS, name: "getWindow", ret: "Landroid/view/Window;", params: [] },
+    { cls: WEBVIEW_CLS, name: "<init>", ret: "V", params: ["Landroid/content/Context;"] },
+    { cls: WEBVIEW_CLS, name: "setBackgroundColor", ret: "V", params: ["I"] },
+    { cls: WEBVIEW_CLS, name: "getSettings", ret: WEBSETTINGS_CLS, params: [] },
+    { cls: WEBVIEW_CLS, name: "setWebViewClient", ret: "V", params: [WEBVIEW_CLIENT_CLS] },
+    { cls: WEBVIEW_CLS, name: "setWebChromeClient", ret: "V", params: [CHROME_SUPER_CLS] },
+    { cls: WEBVIEW_CLS, name: "loadUrl", ret: "V", params: ["Ljava/lang/String;"] },
+    { cls: WEBVIEW_CLS, name: "destroy", ret: "V", params: [] },
+    { cls: WEBSETTINGS_CLS, name: "setJavaScriptEnabled", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "setDomStorageEnabled", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "setDatabaseEnabled", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "setUseWideViewPort", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "setLoadWithOverviewMode", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "setMediaPlaybackRequiresUserGesture", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "setMixedContentMode", ret: "V", params: ["I"] },
+    { cls: WEBSETTINGS_CLS, name: "setJavaScriptCanOpenWindowsAutomatically", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "setSupportMultipleWindows", ret: "V", params: ["Z"] },
+    { cls: WEBSETTINGS_CLS, name: "getUserAgentString", ret: "Ljava/lang/String;", params: [] },
+    { cls: WEBSETTINGS_CLS, name: "setUserAgentString", ret: "V", params: ["Ljava/lang/String;"] },
+    { cls: COOKIE_MGR_CLS, name: "getInstance", ret: COOKIE_MGR_CLS, params: [] },
+    { cls: COOKIE_MGR_CLS, name: "setAcceptCookie", ret: "V", params: ["Z"] },
+    { cls: COOKIE_MGR_CLS, name: "setAcceptThirdPartyCookies", ret: "V", params: [WEBVIEW_CLS, "Z"] },
+    { cls: WEBVIEW_CLIENT_CLS, name: "<init>", ret: "V", params: [] },
+    { cls: CHROME_SUPER_CLS, name: "<init>", ret: "V", params: [] },
+    { cls: TRANSPORT_CLS, name: "setWebView", ret: "V", params: [WEBVIEW_CLS] },
+    { cls: MESSAGE_CLS, name: "sendToTarget", ret: "V", params: [] },
+    { cls: PERM_REQ_CLS, name: "getResources", ret: STR_ARR_CLS, params: [] },
+    { cls: PERM_REQ_CLS, name: "grant", ret: "V", params: [STR_ARR_CLS] },
+    { cls: PROMPT_RES_CLS, name: "confirm", ret: "V", params: ["Ljava/lang/String;"] },
+    { cls: "Ljava/lang/String;", name: "equals", ret: "Z", params: ["Ljava/lang/Object;"] },
+    {
+      cls: "Ljava/lang/String;",
+      name: "replace",
+      ret: "Ljava/lang/String;",
+      params: ["Ljava/lang/CharSequence;", "Ljava/lang/CharSequence;"]
+    },
+    { cls: CHROME_CLS, name: "<init>", ret: "V", params: [MAIN_CLS] },
+    {
+      cls: CHROME_CLS,
+      name: "onCreateWindow",
+      ret: "Z",
+      params: [WEBVIEW_CLS, "Z", "Z", MESSAGE_CLS]
+    },
+    { cls: CHROME_CLS, name: "onCloseWindow", ret: "V", params: [WEBVIEW_CLS] },
+    { cls: CHROME_CLS, name: "onPermissionRequest", ret: "V", params: [PERM_REQ_CLS] },
+    {
+      cls: CHROME_CLS,
+      name: "onJsPrompt",
+      ret: "Z",
+      params: [
+        WEBVIEW_CLS,
+        "Ljava/lang/String;",
+        "Ljava/lang/String;",
+        "Ljava/lang/String;",
+        PROMPT_RES_CLS
+      ]
+    },
+    { cls: MAIN_CLS, name: "<init>", ret: "V", params: [] },
+    {
+      cls: MAIN_CLS,
+      name: "configureWebView",
+      ret: "V",
+      params: [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]
+    },
+    { cls: MAIN_CLS, name: "onBackPressed", ret: "V", params: [] },
+    { cls: MAIN_CLS, name: "onCreate", ret: "V", params: ["Landroid/os/Bundle;"] }
+  ];
+  const rawFieldSpecs = [
+    { cls: MAIN_CLS, type: WEBVIEW_CLS, name: "webView" },
+    { cls: CHROME_CLS, type: MAIN_CLS, name: "activity" },
+    { cls: CHROME_CLS, type: DIALOG_CLS, name: "popupDialog" },
+    { cls: BUILD_VER_CLS, type: "I", name: "SDK_INT" },
+    { cls: MESSAGE_CLS, type: "Ljava/lang/Object;", name: "obj" }
+  ];
+  const typeSet = /* @__PURE__ */ new Set([
+    MAIN_CLS,
+    SUPER_CLS,
+    CHROME_CLS,
+    CHROME_SUPER_CLS,
+    WEBVIEW_CLS,
+    WEBSETTINGS_CLS,
+    WEBVIEW_CLIENT_CLS,
+    COOKIE_MGR_CLS,
+    DIALOG_CLS,
+    MESSAGE_CLS,
+    TRANSPORT_CLS,
+    BUILD_VER_CLS,
+    STR_ARR_CLS,
+    "Ljava/lang/Object;",
+    "Ljava/lang/CharSequence;"
+  ]);
+  const stringSet = /* @__PURE__ */ new Set([
+    launchUrl,
+    BACK_JS_URL,
+    "__riffan_pip__",
+    "__riffan_exit__",
+    "ok",
+    "android.permission.RECORD_AUDIO",
+    "; wv",
+    ""
+  ]);
+  const protoShorty = (ret, params) => {
+    const ch = (t) => t.length === 1 ? t : "L";
+    return ch(ret) + params.map(ch).join("");
+  };
+  for (const f of rawFieldSpecs) {
+    typeSet.add(f.cls);
+    typeSet.add(f.type);
+    stringSet.add(f.cls);
+    stringSet.add(f.type);
+    stringSet.add(f.name);
+  }
+  for (const m of methodSpecs) {
+    typeSet.add(m.cls);
+    typeSet.add(m.ret);
+    stringSet.add(m.cls);
+    stringSet.add(m.ret);
+    stringSet.add(m.name);
+    stringSet.add(protoShorty(m.ret, m.params));
+    for (const p of m.params) {
+      typeSet.add(p);
+      stringSet.add(p);
+    }
+  }
+  typeSet.forEach((t) => stringSet.add(t));
+  const strings = Array.from(stringSet).sort(
+    (a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"))
+  );
+  const strIdx = /* @__PURE__ */ new Map();
+  strings.forEach((s, i) => strIdx.set(s, i));
+  const types = Array.from(typeSet).sort((a, b) => strIdx.get(a) - strIdx.get(b));
+  const typeIdx = /* @__PURE__ */ new Map();
+  types.forEach((t, i) => typeIdx.set(t, i));
+  const fieldSpecs = [...rawFieldSpecs].sort((a, b) => {
+    const cDiff = typeIdx.get(a.cls) - typeIdx.get(b.cls);
+    if (cDiff !== 0) return cDiff;
+    const nDiff = strIdx.get(a.name) - strIdx.get(b.name);
+    if (nDiff !== 0) return nDiff;
+    return typeIdx.get(a.type) - typeIdx.get(b.type);
+  });
+  const fId = (cls, name) => {
+    const found = fieldSpecs.findIndex((f) => f.cls === cls && f.name === name);
+    if (found < 0) throw new Error(`Missing DEX field ${cls}.${name}`);
+    return found;
+  };
+  const protoMap = /* @__PURE__ */ new Map();
+  for (const m of methodSpecs) {
+    const key = `${m.ret}(${m.params.join(",")})`;
+    if (!protoMap.has(key)) {
+      protoMap.set(key, { shorty: protoShorty(m.ret, m.params), ret: m.ret, params: m.params });
+    }
+  }
+  const protos = Array.from(protoMap.entries()).sort(([, a], [, b]) => {
+    const rDiff = typeIdx.get(a.ret) - typeIdx.get(b.ret);
+    if (rDiff !== 0) return rDiff;
+    const minLen = Math.min(a.params.length, b.params.length);
+    for (let i = 0; i < minLen; i++) {
+      const pDiff = typeIdx.get(a.params[i]) - typeIdx.get(b.params[i]);
+      if (pDiff !== 0) return pDiff;
+    }
+    return a.params.length - b.params.length;
+  }).map(([key, val]) => ({ key, ...val }));
+  const protoIdx = /* @__PURE__ */ new Map();
+  protos.forEach((p, i) => protoIdx.set(p.key, i));
+  const methods = [...methodSpecs].sort((a, b) => {
+    const cDiff = typeIdx.get(a.cls) - typeIdx.get(b.cls);
+    if (cDiff !== 0) return cDiff;
+    const nDiff = strIdx.get(a.name) - strIdx.get(b.name);
+    if (nDiff !== 0) return nDiff;
+    const pa = protoIdx.get(`${a.ret}(${a.params.join(",")})`);
+    const pb = protoIdx.get(`${b.ret}(${b.params.join(",")})`);
+    return pa - pb;
+  });
+  const mId = (cls, name, ret, params = []) => {
+    const pKey = `${ret}(${params.join(",")})`;
+    const found = methods.findIndex(
+      (m) => m.cls === cls && m.name === name && `${m.ret}(${m.params.join(",")})` === pKey
+    );
+    if (found < 0) throw new Error(`Missing DEX method ${cls}.${name}${pKey}`);
+    return found;
+  };
+  const emitU16 = (arr, val) => {
+    arr.push(val & 65535);
+  };
+  const invoke35c = (arr, opcode, methodIndex, regs) => {
+    const count = regs.length;
+    const reg4 = regs[4] ?? 0;
+    emitU16(arr, opcode & 255 | count << 12 | reg4 << 8);
+    emitU16(arr, methodIndex);
+    const r0 = regs[0] ?? 0;
+    const r1 = regs[1] ?? 0;
+    const r2 = regs[2] ?? 0;
+    const r3 = regs[3] ?? 0;
+    emitU16(arr, r0 | r1 << 4 | r2 << 8 | r3 << 12);
+  };
+  const mainWebViewFieldIdx = fId(MAIN_CLS, "webView");
+  const chromeActivityFieldIdx = fId(CHROME_CLS, "activity");
+  const chromePopupDialogFieldIdx = fId(CHROME_CLS, "popupDialog");
+  const sdkIntFieldIdx = fId(BUILD_VER_CLS, "SDK_INT");
+  const messageObjFieldIdx = fId(MESSAGE_CLS, "obj");
+  const initInsns = [];
+  invoke35c(initInsns, 112, mId(SUPER_CLS, "<init>", "V"), [0]);
+  emitU16(initInsns, 14);
+  const configInsns = [];
+  emitU16(configInsns, 20);
+  emitU16(configInsns, 0);
+  emitU16(configInsns, 65280);
+  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "setBackgroundColor", "V", ["I"]), [4, 0]);
+  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "getSettings", WEBSETTINGS_CLS), [4]);
+  emitU16(configInsns, 12);
+  emitU16(configInsns, 4370);
+  emitU16(configInsns, 530);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setJavaScriptEnabled", "V", ["Z"]), [0, 1]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setDomStorageEnabled", "V", ["Z"]), [0, 1]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setDatabaseEnabled", "V", ["Z"]), [0, 1]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setUseWideViewPort", "V", ["Z"]), [0, 1]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setLoadWithOverviewMode", "V", ["Z"]), [0, 2]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setMediaPlaybackRequiresUserGesture", "V", ["Z"]), [0, 2]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setMixedContentMode", "V", ["I"]), [0, 2]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setJavaScriptCanOpenWindowsAutomatically", "V", ["Z"]), [0, 1]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setSupportMultipleWindows", "V", ["Z"]), [0, 6]);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "getUserAgentString", "Ljava/lang/String;"), [0]);
+  emitU16(configInsns, 268);
+  const ifNullUaIdx = configInsns.length;
+  emitU16(configInsns, 312);
+  emitU16(configInsns, 0);
+  emitU16(configInsns, 538);
+  emitU16(configInsns, strIdx.get("; wv"));
+  emitU16(configInsns, 794);
+  emitU16(configInsns, strIdx.get(""));
+  invoke35c(
+    configInsns,
+    110,
+    mId("Ljava/lang/String;", "replace", "Ljava/lang/String;", [
+      "Ljava/lang/CharSequence;",
+      "Ljava/lang/CharSequence;"
+    ]),
+    [1, 2, 3]
+  );
+  emitU16(configInsns, 268);
+  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setUserAgentString", "V", ["Ljava/lang/String;"]), [0, 1]);
+  const skipUaTargetIdx = configInsns.length;
+  configInsns[ifNullUaIdx + 1] = skipUaTargetIdx - ifNullUaIdx & 65535;
+  invoke35c(configInsns, 113, mId(COOKIE_MGR_CLS, "getInstance", COOKIE_MGR_CLS), []);
+  emitU16(configInsns, 12);
+  const ifNullCookieIdx = configInsns.length;
+  emitU16(configInsns, 56);
+  emitU16(configInsns, 0);
+  emitU16(configInsns, 4370);
+  invoke35c(configInsns, 110, mId(COOKIE_MGR_CLS, "setAcceptCookie", "V", ["Z"]), [0, 1]);
+  emitU16(configInsns, 608);
+  emitU16(configInsns, sdkIntFieldIdx);
+  emitU16(configInsns, 787);
+  emitU16(configInsns, 21);
+  const ifOldCookieSdkIdx = configInsns.length;
+  emitU16(configInsns, 12852);
+  emitU16(configInsns, 0);
+  invoke35c(configInsns, 110, mId(COOKIE_MGR_CLS, "setAcceptThirdPartyCookies", "V", [WEBVIEW_CLS, "Z"]), [0, 4, 1]);
+  const skipCookieTargetIdx = configInsns.length;
+  configInsns[ifNullCookieIdx + 1] = skipCookieTargetIdx - ifNullCookieIdx & 65535;
+  configInsns[ifOldCookieSdkIdx + 1] = skipCookieTargetIdx - ifOldCookieSdkIdx & 65535;
+  emitU16(configInsns, 34);
+  emitU16(configInsns, typeIdx.get(WEBVIEW_CLIENT_CLS));
+  invoke35c(configInsns, 112, mId(WEBVIEW_CLIENT_CLS, "<init>", "V"), [0]);
+  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "setWebViewClient", "V", [WEBVIEW_CLIENT_CLS]), [4, 0]);
+  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "setWebChromeClient", "V", [CHROME_SUPER_CLS]), [4, 5]);
+  emitU16(configInsns, 14);
+  const onCreateInsns = [];
+  invoke35c(onCreateInsns, 111, mId(SUPER_CLS, "onCreate", "V", ["Landroid/os/Bundle;"]), [4, 5]);
+  emitU16(onCreateInsns, 34);
+  emitU16(onCreateInsns, typeIdx.get(WEBVIEW_CLS));
+  invoke35c(onCreateInsns, 112, mId(WEBVIEW_CLS, "<init>", "V", ["Landroid/content/Context;"]), [0, 4]);
+  emitU16(onCreateInsns, 16475);
+  emitU16(onCreateInsns, mainWebViewFieldIdx);
+  emitU16(onCreateInsns, 276);
+  emitU16(onCreateInsns, 0);
+  emitU16(onCreateInsns, 65280);
+  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "getWindow", "Landroid/view/Window;"), [4]);
+  emitU16(onCreateInsns, 524);
+  invoke35c(onCreateInsns, 110, mId("Landroid/view/Window;", "setStatusBarColor", "V", ["I"]), [2, 1]);
+  invoke35c(onCreateInsns, 110, mId("Landroid/view/Window;", "setNavigationBarColor", "V", ["I"]), [2, 1]);
+  emitU16(onCreateInsns, 546);
+  emitU16(onCreateInsns, typeIdx.get(CHROME_CLS));
+  invoke35c(onCreateInsns, 112, mId(CHROME_CLS, "<init>", "V", [MAIN_CLS]), [2, 4]);
+  emitU16(onCreateInsns, 4882);
+  invoke35c(onCreateInsns, 113, mId(MAIN_CLS, "configureWebView", "V", [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]), [0, 2, 3]);
+  emitU16(onCreateInsns, 538);
+  emitU16(onCreateInsns, strIdx.get(launchUrl));
+  invoke35c(onCreateInsns, 110, mId(WEBVIEW_CLS, "loadUrl", "V", ["Ljava/lang/String;"]), [0, 2]);
+  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "setContentView", "V", ["Landroid/view/View;"]), [4, 0]);
+  emitU16(onCreateInsns, 282);
+  emitU16(onCreateInsns, strIdx.get("android.permission.RECORD_AUDIO"));
+  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "checkSelfPermission", "I", ["Ljava/lang/String;"]), [4, 1]);
+  emitU16(onCreateInsns, 10);
+  const ifGrantedIdx = onCreateInsns.length;
+  emitU16(onCreateInsns, 56);
+  emitU16(onCreateInsns, 0);
+  emitU16(onCreateInsns, 4114);
+  emitU16(onCreateInsns, 530);
+  emitU16(onCreateInsns, 803);
+  emitU16(onCreateInsns, typeIdx.get(STR_ARR_CLS));
+  emitU16(onCreateInsns, 333);
+  emitU16(onCreateInsns, 515);
+  emitU16(onCreateInsns, 19);
+  emitU16(onCreateInsns, 101);
+  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "requestPermissions", "V", [STR_ARR_CLS, "I"]), [4, 3, 0]);
+  const grantedTargetIdx = onCreateInsns.length;
+  onCreateInsns[ifGrantedIdx + 1] = grantedTargetIdx - ifGrantedIdx & 65535;
+  emitU16(onCreateInsns, 14);
+  const onBackPressedInsns = [];
+  emitU16(onBackPressedInsns, 8276);
+  emitU16(onBackPressedInsns, mainWebViewFieldIdx);
+  const ifNullWvIdx = onBackPressedInsns.length;
+  emitU16(onBackPressedInsns, 56);
+  emitU16(onBackPressedInsns, 0);
+  emitU16(onBackPressedInsns, 282);
+  emitU16(onBackPressedInsns, strIdx.get(BACK_JS_URL));
+  invoke35c(onBackPressedInsns, 110, mId(WEBVIEW_CLS, "loadUrl", "V", ["Ljava/lang/String;"]), [0, 1]);
+  emitU16(onBackPressedInsns, 14);
+  const superBackTargetIdx = onBackPressedInsns.length;
+  onBackPressedInsns[ifNullWvIdx + 1] = superBackTargetIdx - ifNullWvIdx & 65535;
+  invoke35c(onBackPressedInsns, 111, mId(SUPER_CLS, "onBackPressed", "V"), [2]);
+  emitU16(onBackPressedInsns, 14);
+  const chromeInitInsns = [];
+  invoke35c(chromeInitInsns, 112, mId(CHROME_SUPER_CLS, "<init>", "V"), [0]);
+  emitU16(chromeInitInsns, 347);
+  emitU16(chromeInitInsns, chromeActivityFieldIdx);
+  emitU16(chromeInitInsns, 14);
+  const chromeCreateWinInsns = [];
+  const ifNullMsgCreateIdx = chromeCreateWinInsns.length;
+  emitU16(chromeCreateWinInsns, 2104);
+  emitU16(chromeCreateWinInsns, 0);
+  emitU16(chromeCreateWinInsns, 16468);
+  emitU16(chromeCreateWinInsns, chromeActivityFieldIdx);
+  const ifNullActCreateIdx = chromeCreateWinInsns.length;
+  emitU16(chromeCreateWinInsns, 56);
+  emitU16(chromeCreateWinInsns, 0);
+  emitU16(chromeCreateWinInsns, 16724);
+  emitU16(chromeCreateWinInsns, chromePopupDialogFieldIdx);
+  const ifNoPrevDialogIdx = chromeCreateWinInsns.length;
+  emitU16(chromeCreateWinInsns, 312);
+  emitU16(chromeCreateWinInsns, 0);
+  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "dismiss", "V"), [1]);
+  emitU16(chromeCreateWinInsns, 274);
+  emitU16(chromeCreateWinInsns, 16731);
+  emitU16(chromeCreateWinInsns, chromePopupDialogFieldIdx);
+  const noPrevTargetIdx = chromeCreateWinInsns.length;
+  chromeCreateWinInsns[ifNoPrevDialogIdx + 1] = noPrevTargetIdx - ifNoPrevDialogIdx & 65535;
+  emitU16(chromeCreateWinInsns, 290);
+  emitU16(chromeCreateWinInsns, typeIdx.get(DIALOG_CLS));
+  invoke35c(chromeCreateWinInsns, 112, mId(DIALOG_CLS, "<init>", "V", ["Landroid/content/Context;"]), [1, 0]);
+  emitU16(chromeCreateWinInsns, 546);
+  emitU16(chromeCreateWinInsns, typeIdx.get(WEBVIEW_CLS));
+  invoke35c(chromeCreateWinInsns, 112, mId(WEBVIEW_CLS, "<init>", "V", ["Landroid/content/Context;"]), [2, 0]);
+  emitU16(chromeCreateWinInsns, 786);
+  invoke35c(chromeCreateWinInsns, 113, mId(MAIN_CLS, "configureWebView", "V", [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]), [2, 4, 3]);
+  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "setContentView", "V", ["Landroid/view/View;"]), [1, 2]);
+  emitU16(chromeCreateWinInsns, 16731);
+  emitU16(chromeCreateWinInsns, chromePopupDialogFieldIdx);
+  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "show", "V"), [1]);
+  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "getWindow", "Landroid/view/Window;"), [1]);
+  emitU16(chromeCreateWinInsns, 12);
+  const ifNullDlgWinIdx = chromeCreateWinInsns.length;
+  emitU16(chromeCreateWinInsns, 56);
+  emitU16(chromeCreateWinInsns, 0);
+  emitU16(chromeCreateWinInsns, 787);
+  emitU16(chromeCreateWinInsns, 65535);
+  invoke35c(chromeCreateWinInsns, 110, mId("Landroid/view/Window;", "setLayout", "V", ["I", "I"]), [0, 3, 3]);
+  const afterResizeIdx = chromeCreateWinInsns.length;
+  chromeCreateWinInsns[ifNullDlgWinIdx + 1] = afterResizeIdx - ifNullDlgWinIdx & 65535;
+  emitU16(chromeCreateWinInsns, 32852);
+  emitU16(chromeCreateWinInsns, messageObjFieldIdx);
+  emitU16(chromeCreateWinInsns, 31);
+  emitU16(chromeCreateWinInsns, typeIdx.get(TRANSPORT_CLS));
+  invoke35c(chromeCreateWinInsns, 110, mId(TRANSPORT_CLS, "setWebView", "V", [WEBVIEW_CLS]), [0, 2]);
+  invoke35c(chromeCreateWinInsns, 110, mId(MESSAGE_CLS, "sendToTarget", "V"), [8]);
+  emitU16(chromeCreateWinInsns, 4114);
+  emitU16(chromeCreateWinInsns, 15);
+  const createWinRetFalseIdx = chromeCreateWinInsns.length;
+  chromeCreateWinInsns[ifNullMsgCreateIdx + 1] = createWinRetFalseIdx - ifNullMsgCreateIdx & 65535;
+  chromeCreateWinInsns[ifNullActCreateIdx + 1] = createWinRetFalseIdx - ifNullActCreateIdx & 65535;
+  emitU16(chromeCreateWinInsns, 18);
+  emitU16(chromeCreateWinInsns, 15);
+  const chromeCloseWinInsns = [];
+  emitU16(chromeCloseWinInsns, 8276);
+  emitU16(chromeCloseWinInsns, chromePopupDialogFieldIdx);
+  const ifNullDlgCloseIdx = chromeCloseWinInsns.length;
+  emitU16(chromeCloseWinInsns, 56);
+  emitU16(chromeCloseWinInsns, 0);
+  invoke35c(chromeCloseWinInsns, 110, mId(DIALOG_CLS, "dismiss", "V"), [0]);
+  emitU16(chromeCloseWinInsns, 274);
+  emitU16(chromeCloseWinInsns, 8539);
+  emitU16(chromeCloseWinInsns, chromePopupDialogFieldIdx);
+  const afterDismissIdx = chromeCloseWinInsns.length;
+  chromeCloseWinInsns[ifNullDlgCloseIdx + 1] = afterDismissIdx - ifNullDlgCloseIdx & 65535;
+  const ifNullCloseWvIdx = chromeCloseWinInsns.length;
+  emitU16(chromeCloseWinInsns, 824);
+  emitU16(chromeCloseWinInsns, 0);
+  invoke35c(chromeCloseWinInsns, 110, mId(WEBVIEW_CLS, "destroy", "V"), [3]);
+  const afterDestroyIdx = chromeCloseWinInsns.length;
+  chromeCloseWinInsns[ifNullCloseWvIdx + 1] = afterDestroyIdx - ifNullCloseWvIdx & 65535;
+  emitU16(chromeCloseWinInsns, 14);
+  const chromePermInsns = [];
+  const ifNullReqIdx = chromePermInsns.length;
+  emitU16(chromePermInsns, 568);
+  emitU16(chromePermInsns, 0);
+  invoke35c(chromePermInsns, 110, mId(PERM_REQ_CLS, "getResources", STR_ARR_CLS), [2]);
+  emitU16(chromePermInsns, 12);
+  const ifNullResIdx = chromePermInsns.length;
+  emitU16(chromePermInsns, 56);
+  emitU16(chromePermInsns, 0);
+  invoke35c(chromePermInsns, 110, mId(PERM_REQ_CLS, "grant", "V", [STR_ARR_CLS]), [2, 0]);
+  const permRetIdx = chromePermInsns.length;
+  chromePermInsns[ifNullReqIdx + 1] = permRetIdx - ifNullReqIdx & 65535;
+  chromePermInsns[ifNullResIdx + 1] = permRetIdx - ifNullResIdx & 65535;
+  emitU16(chromePermInsns, 14);
+  const chromePromptInsns = [];
+  const ifNullMsgIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 1336);
+  emitU16(chromePromptInsns, 0);
+  emitU16(chromePromptInsns, 26);
+  emitU16(chromePromptInsns, strIdx.get("__riffan_pip__"));
+  invoke35c(chromePromptInsns, 110, mId("Ljava/lang/String;", "equals", "Z", ["Ljava/lang/Object;"]), [0, 5]);
+  emitU16(chromePromptInsns, 10);
+  const ifNotPipIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 56);
+  emitU16(chromePromptInsns, 0);
+  emitU16(chromePromptInsns, 96);
+  emitU16(chromePromptInsns, sdkIntFieldIdx);
+  emitU16(chromePromptInsns, 275);
+  emitU16(chromePromptInsns, 24);
+  const ifOldSdkIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 4148);
+  emitU16(chromePromptInsns, 0);
+  emitU16(chromePromptInsns, 8276);
+  emitU16(chromePromptInsns, chromeActivityFieldIdx);
+  const ifNullActPipIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 56);
+  emitU16(chromePromptInsns, 0);
+  invoke35c(chromePromptInsns, 110, mId(SUPER_CLS, "enterPictureInPictureMode", "V"), [0]);
+  const afterPipIdx = chromePromptInsns.length;
+  chromePromptInsns[ifOldSdkIdx + 1] = afterPipIdx - ifOldSdkIdx & 65535;
+  chromePromptInsns[ifNullActPipIdx + 1] = afterPipIdx - ifNullActPipIdx & 65535;
+  emitU16(chromePromptInsns, 26);
+  emitU16(chromePromptInsns, strIdx.get("ok"));
+  invoke35c(chromePromptInsns, 110, mId(PROMPT_RES_CLS, "confirm", "V", ["Ljava/lang/String;"]), [7, 0]);
+  emitU16(chromePromptInsns, 4114);
+  emitU16(chromePromptInsns, 15);
+  const checkExitIdx = chromePromptInsns.length;
+  chromePromptInsns[ifNotPipIdx + 1] = checkExitIdx - ifNotPipIdx & 65535;
+  emitU16(chromePromptInsns, 26);
+  emitU16(chromePromptInsns, strIdx.get("__riffan_exit__"));
+  invoke35c(chromePromptInsns, 110, mId("Ljava/lang/String;", "equals", "Z", ["Ljava/lang/Object;"]), [0, 5]);
+  emitU16(chromePromptInsns, 10);
+  const ifNotExitIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 56);
+  emitU16(chromePromptInsns, 0);
+  emitU16(chromePromptInsns, 8276);
+  emitU16(chromePromptInsns, chromeActivityFieldIdx);
+  const ifNullActExitIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 56);
+  emitU16(chromePromptInsns, 0);
+  invoke35c(chromePromptInsns, 110, mId(SUPER_CLS, "finish", "V"), [0]);
+  const afterExitIdx = chromePromptInsns.length;
+  chromePromptInsns[ifNullActExitIdx + 1] = afterExitIdx - ifNullActExitIdx & 65535;
+  emitU16(chromePromptInsns, 26);
+  emitU16(chromePromptInsns, strIdx.get("ok"));
+  invoke35c(chromePromptInsns, 110, mId(PROMPT_RES_CLS, "confirm", "V", ["Ljava/lang/String;"]), [7, 0]);
+  emitU16(chromePromptInsns, 4114);
+  emitU16(chromePromptInsns, 15);
+  const retFalseIdx = chromePromptInsns.length;
+  chromePromptInsns[ifNullMsgIdx + 1] = retFalseIdx - ifNullMsgIdx & 65535;
+  chromePromptInsns[ifNotExitIdx + 1] = retFalseIdx - ifNotExitIdx & 65535;
+  emitU16(chromePromptInsns, 18);
+  emitU16(chromePromptInsns, 15);
+  const makeCodeItem = (regs, ins, outs, insns) => {
+    const b = Buffer.alloc(16 + insns.length * 2);
+    b.writeUInt16LE(regs, 0);
+    b.writeUInt16LE(ins, 2);
+    b.writeUInt16LE(outs, 4);
+    b.writeUInt16LE(0, 6);
+    b.writeUInt32LE(0, 8);
+    b.writeUInt32LE(insns.length, 12);
+    insns.forEach((u, i) => b.writeUInt16LE(u, 16 + i * 2));
+    return pad4(b);
+  };
+  const initCodeItem = makeCodeItem(1, 1, 1, initInsns);
+  const configCodeItem = makeCodeItem(7, 3, 3, configInsns);
+  const onCreateCodeItem = makeCodeItem(6, 2, 3, onCreateInsns);
+  const onBackPressedCodeItem = makeCodeItem(3, 1, 2, onBackPressedInsns);
+  const chromeInitCodeItem = makeCodeItem(2, 2, 1, chromeInitInsns);
+  const chromeCreateWinCodeItem = makeCodeItem(9, 5, 3, chromeCreateWinInsns);
+  const chromeCloseWinCodeItem = makeCodeItem(4, 2, 1, chromeCloseWinInsns);
+  const chromePermCodeItem = makeCodeItem(3, 2, 2, chromePermInsns);
+  const chromePromptCodeItem = makeCodeItem(8, 6, 2, chromePromptInsns);
+  const HEADER_SIZE = 112;
+  const stringIdsOff = HEADER_SIZE;
+  const stringIdsSize = strings.length * 4;
+  const typeIdsOff = stringIdsOff + stringIdsSize;
+  const typeIdsSize = types.length * 4;
+  const protoIdsOff = typeIdsOff + typeIdsSize;
+  const protoIdsSize = protos.length * 12;
+  const fieldIdsOff = protoIdsOff + protoIdsSize;
+  const fieldIdsSize = fieldSpecs.length * 8;
+  const methodIdsOff = fieldIdsOff + fieldIdsSize;
+  const methodIdsSize = methods.length * 8;
+  const classDefsOff = methodIdsOff + methodIdsSize;
+  const classDefsSize = 64;
+  let cursor = classDefsOff + classDefsSize;
+  const protoParamListOff = /* @__PURE__ */ new Map();
+  const dataChunks = [];
+  const pushDataAligned4 = (buf) => {
+    const off = cursor;
+    const padded = pad4(buf);
+    dataChunks.push(padded);
+    cursor += padded.length;
+    return off;
+  };
+  const pushDataRaw = (buf) => {
+    const off = cursor;
+    dataChunks.push(buf);
+    cursor += buf.length;
+    return off;
+  };
+  for (const p of protos) {
+    if (p.params.length === 0) {
+      protoParamListOff.set(p.key, 0);
+      continue;
+    }
+    const tl = Buffer.alloc(4 + p.params.length * 2);
+    tl.writeUInt32LE(p.params.length, 0);
+    p.params.forEach((pt, idx) => tl.writeUInt16LE(typeIdx.get(pt), 4 + idx * 2));
+    protoParamListOff.set(p.key, pushDataAligned4(tl));
+  }
+  const allCodeItems = [
+    initCodeItem,
+    configCodeItem,
+    onCreateCodeItem,
+    onBackPressedCodeItem,
+    chromeInitCodeItem,
+    chromeCreateWinCodeItem,
+    chromeCloseWinCodeItem,
+    chromePermCodeItem,
+    chromePromptCodeItem
+  ];
+  const initCodeOff = pushDataAligned4(initCodeItem);
+  const configCodeOff = pushDataAligned4(configCodeItem);
+  const onCreateCodeOff = pushDataAligned4(onCreateCodeItem);
+  const onBackPressedCodeOff = pushDataAligned4(onBackPressedCodeItem);
+  const chromeInitCodeOff = pushDataAligned4(chromeInitCodeItem);
+  const chromeCreateWinCodeOff = pushDataAligned4(chromeCreateWinCodeItem);
+  const chromeCloseWinCodeOff = pushDataAligned4(chromeCloseWinCodeItem);
+  const chromePermCodeOff = pushDataAligned4(chromePermCodeItem);
+  const chromePromptCodeOff = pushDataAligned4(chromePromptCodeItem);
+  const stringDataOffsets = [];
+  for (const s of strings) {
+    const utf8 = Buffer.from(s, "utf8");
+    const item = Buffer.concat([writeUleb128(s.length), utf8, Buffer.from([0])]);
+    stringDataOffsets.push(pushDataRaw(item));
+  }
+  const mInitIdx = mId(MAIN_CLS, "<init>", "V");
+  const mConfigWvIdx = mId(MAIN_CLS, "configureWebView", "V", [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]);
+  const mOnCreateIdx = mId(MAIN_CLS, "onCreate", "V", ["Landroid/os/Bundle;"]);
+  const mOnBackPressedIdx = mId(MAIN_CLS, "onBackPressed", "V");
+  const mChromeInitIdx = mId(CHROME_CLS, "<init>", "V", [MAIN_CLS]);
+  const mChromeCreateWinIdx = mId(CHROME_CLS, "onCreateWindow", "Z", [WEBVIEW_CLS, "Z", "Z", MESSAGE_CLS]);
+  const mChromeCloseWinIdx = mId(CHROME_CLS, "onCloseWindow", "V", [WEBVIEW_CLS]);
+  const mChromePermIdx = mId(CHROME_CLS, "onPermissionRequest", "V", [PERM_REQ_CLS]);
+  const mChromePromptIdx = mId(CHROME_CLS, "onJsPrompt", "Z", [
+    WEBVIEW_CLS,
+    "Ljava/lang/String;",
+    "Ljava/lang/String;",
+    "Ljava/lang/String;",
+    PROMPT_RES_CLS
+  ]);
+  const encodeFieldEntries = (entries) => {
+    const sorted = [...entries].sort((a, b) => a.idx - b.idx);
+    const bufs = [];
+    let prev = 0;
+    for (const e of sorted) {
+      bufs.push(writeUleb128(e.idx - prev), writeUleb128(e.flags));
+      prev = e.idx;
+    }
+    return bufs;
+  };
+  const encodeMethodEntries = (entries) => {
+    const sorted = [...entries].sort((a, b) => a.idx - b.idx);
+    const bufs = [];
+    let prev = 0;
+    for (const e of sorted) {
+      bufs.push(writeUleb128(e.idx - prev), writeUleb128(e.flags), writeUleb128(e.off));
+      prev = e.idx;
+    }
+    return bufs;
+  };
+  const mainInstanceFields = [{ idx: mainWebViewFieldIdx, flags: 2 }];
+  const mainDirectMethods = [
+    { idx: mInitIdx, flags: 65537, off: initCodeOff },
+    { idx: mConfigWvIdx, flags: 9, off: configCodeOff }
+  ];
+  const mainVirtualMethods = [
+    { idx: mOnCreateIdx, flags: 4, off: onCreateCodeOff },
+    { idx: mOnBackPressedIdx, flags: 1, off: onBackPressedCodeOff }
+  ];
+  const mainClassDataFixed = Buffer.concat([
+    writeUleb128(0),
+    writeUleb128(mainInstanceFields.length),
+    writeUleb128(mainDirectMethods.length),
+    writeUleb128(mainVirtualMethods.length),
+    ...encodeFieldEntries(mainInstanceFields),
+    ...encodeMethodEntries(mainDirectMethods),
+    ...encodeMethodEntries(mainVirtualMethods)
+  ]);
+  const mainClassDataOff = pushDataRaw(mainClassDataFixed);
+  const chromeInstanceFields = [
+    { idx: chromeActivityFieldIdx, flags: 2 },
+    { idx: chromePopupDialogFieldIdx, flags: 2 }
+  ];
+  const chromeDirectMethods = [{ idx: mChromeInitIdx, flags: 65537, off: chromeInitCodeOff }];
+  const chromeVirtualMethods = [
+    { idx: mChromeCreateWinIdx, flags: 1, off: chromeCreateWinCodeOff },
+    { idx: mChromeCloseWinIdx, flags: 1, off: chromeCloseWinCodeOff },
+    { idx: mChromePermIdx, flags: 1, off: chromePermCodeOff },
+    { idx: mChromePromptIdx, flags: 1, off: chromePromptCodeOff }
+  ];
+  const chromeClassDataFixed = Buffer.concat([
+    writeUleb128(0),
+    writeUleb128(chromeInstanceFields.length),
+    writeUleb128(chromeDirectMethods.length),
+    writeUleb128(chromeVirtualMethods.length),
+    ...encodeFieldEntries(chromeInstanceFields),
+    ...encodeMethodEntries(chromeDirectMethods),
+    ...encodeMethodEntries(chromeVirtualMethods)
+  ]);
+  const chromeClassDataOff = pushDataRaw(chromeClassDataFixed);
+  const preMapRem = cursor % 4;
+  if (preMapRem !== 0) {
+    const pad = Buffer.alloc(4 - preMapRem, 0);
+    dataChunks.push(pad);
+    cursor += pad.length;
+  }
+  const mapOff = cursor;
+  const mapItems = [
+    { type: 0, size: 1, off: 0 },
+    { type: 1, size: strings.length, off: stringIdsOff },
+    { type: 2, size: types.length, off: typeIdsOff },
+    { type: 3, size: protos.length, off: protoIdsOff },
+    { type: 4, size: fieldSpecs.length, off: fieldIdsOff },
+    { type: 5, size: methods.length, off: methodIdsOff },
+    { type: 6, size: 2, off: classDefsOff },
+    {
+      type: 4097,
+      size: Array.from(protoParamListOff.values()).filter((v) => v > 0).length,
+      off: Array.from(protoParamListOff.values()).find((v) => v > 0) || 0
+    },
+    { type: 8192, size: 2, off: mainClassDataOff },
+    { type: 8193, size: allCodeItems.length, off: initCodeOff },
+    { type: 8194, size: strings.length, off: stringDataOffsets[0] },
+    { type: 4096, size: 1, off: mapOff }
+  ].filter((it) => it.size > 0).sort((a, b) => a.off - b.off);
+  const mapBuf = Buffer.alloc(4 + mapItems.length * 12);
+  mapBuf.writeUInt32LE(mapItems.length, 0);
+  mapItems.forEach((it, idx) => {
+    const o = 4 + idx * 12;
+    mapBuf.writeUInt16LE(it.type, o);
+    mapBuf.writeUInt16LE(0, o + 2);
+    mapBuf.writeUInt32LE(it.size, o + 4);
+    mapBuf.writeUInt32LE(it.off, o + 8);
+  });
+  dataChunks.push(mapBuf);
+  cursor += mapBuf.length;
+  const fileSize = cursor;
+  const dataOff = classDefsOff + classDefsSize;
+  const dataSize = fileSize - dataOff;
+  const dex = Buffer.alloc(fileSize);
+  Buffer.from("dex\n035\0", "ascii").copy(dex, 0);
+  dex.writeUInt32LE(fileSize, 32);
+  dex.writeUInt32LE(HEADER_SIZE, 36);
+  dex.writeUInt32LE(305419896, 40);
+  dex.writeUInt32LE(0, 44);
+  dex.writeUInt32LE(0, 48);
+  dex.writeUInt32LE(mapOff, 52);
+  dex.writeUInt32LE(strings.length, 56);
+  dex.writeUInt32LE(stringIdsOff, 60);
+  dex.writeUInt32LE(types.length, 64);
+  dex.writeUInt32LE(typeIdsOff, 68);
+  dex.writeUInt32LE(protos.length, 72);
+  dex.writeUInt32LE(protoIdsOff, 76);
+  dex.writeUInt32LE(fieldSpecs.length, 80);
+  dex.writeUInt32LE(fieldIdsOff, 84);
+  dex.writeUInt32LE(methods.length, 88);
+  dex.writeUInt32LE(methodIdsOff, 92);
+  dex.writeUInt32LE(2, 96);
+  dex.writeUInt32LE(classDefsOff, 100);
+  dex.writeUInt32LE(dataSize, 104);
+  dex.writeUInt32LE(dataOff, 108);
+  stringDataOffsets.forEach((off, i) => dex.writeUInt32LE(off, stringIdsOff + i * 4));
+  types.forEach((t, i) => dex.writeUInt32LE(strIdx.get(t), typeIdsOff + i * 4));
+  protos.forEach((p, i) => {
+    const o = protoIdsOff + i * 12;
+    dex.writeUInt32LE(strIdx.get(p.shorty), o);
+    dex.writeUInt32LE(typeIdx.get(p.ret), o + 4);
+    dex.writeUInt32LE(protoParamListOff.get(p.key) || 0, o + 8);
+  });
+  fieldSpecs.forEach((f, i) => {
+    const o = fieldIdsOff + i * 8;
+    dex.writeUInt16LE(typeIdx.get(f.cls), o);
+    dex.writeUInt16LE(typeIdx.get(f.type), o + 2);
+    dex.writeUInt32LE(strIdx.get(f.name), o + 4);
+  });
+  methods.forEach((m, i) => {
+    const o = methodIdsOff + i * 8;
+    dex.writeUInt16LE(typeIdx.get(m.cls), o);
+    dex.writeUInt16LE(protoIdx.get(`${m.ret}(${m.params.join(",")})`), o + 2);
+    dex.writeUInt32LE(strIdx.get(m.name), o + 4);
+  });
+  dex.writeUInt32LE(typeIdx.get(MAIN_CLS), classDefsOff);
+  dex.writeUInt32LE(1, classDefsOff + 4);
+  dex.writeUInt32LE(typeIdx.get(SUPER_CLS), classDefsOff + 8);
+  dex.writeUInt32LE(0, classDefsOff + 12);
+  dex.writeUInt32LE(4294967295, classDefsOff + 16);
+  dex.writeUInt32LE(0, classDefsOff + 20);
+  dex.writeUInt32LE(mainClassDataOff, classDefsOff + 24);
+  dex.writeUInt32LE(0, classDefsOff + 28);
+  const cDef1 = classDefsOff + 32;
+  dex.writeUInt32LE(typeIdx.get(CHROME_CLS), cDef1);
+  dex.writeUInt32LE(1, cDef1 + 4);
+  dex.writeUInt32LE(typeIdx.get(CHROME_SUPER_CLS), cDef1 + 8);
+  dex.writeUInt32LE(0, cDef1 + 12);
+  dex.writeUInt32LE(4294967295, cDef1 + 16);
+  dex.writeUInt32LE(0, cDef1 + 20);
+  dex.writeUInt32LE(chromeClassDataOff, cDef1 + 24);
+  dex.writeUInt32LE(0, cDef1 + 28);
+  Buffer.concat(dataChunks).copy(dex, dataOff);
+  const sha1 = crypto3.createHash("sha1").update(dex.subarray(32)).digest();
+  sha1.copy(dex, 12);
+  dex.writeUInt32LE(adler32(dex.subarray(12)), 8);
+  return dex;
+}
+
+// server/services/apkHelpers/apkSignerAndZip.ts
+init_env();
+import crypto4 from "crypto";
+import { execFileSync } from "child_process";
+import fs3 from "fs";
+import path3 from "path";
+import zlib from "zlib";
+var cachedCertMaterial = null;
+function ensureSigningCert() {
+  if (cachedCertMaterial) return cachedCertMaterial;
+  const certDir = "/tmp/naimcine-apk-signing";
+  fs3.mkdirSync(certDir, { recursive: true });
+  const keyPemPath = path3.join(certDir, "naimcine-release.key.pem");
+  const certPemPath = path3.join(certDir, "naimcine-release.cert.pem");
+  const certDerPath = path3.join(certDir, "naimcine-release.cert.der");
+  if (!fs3.existsSync(keyPemPath) || !fs3.existsSync(certPemPath) || !fs3.existsSync(certDerPath)) {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        keyPemPath,
+        "-out",
+        certPemPath,
+        "-days",
+        "9125",
+        "-sha256",
+        "-subj",
+        "/CN=NAIMCINE/O=NAIMCINE Media/C=ES"
+      ],
+      { stdio: "ignore" }
+    );
+    execFileSync(
+      "openssl",
+      [
+        "x509",
+        "-in",
+        certPemPath,
+        "-outform",
+        "DER",
+        "-out",
+        certDerPath
+      ],
+      { stdio: "ignore" }
+    );
+  }
+  cachedCertMaterial = {
+    keyPem: fs3.readFileSync(keyPemPath, "utf8"),
+    certDer: fs3.readFileSync(certDerPath),
+    certPemPath,
+    keyPemPath
+  };
+  return cachedCertMaterial;
+}
+function getApkSigningCertSha256() {
+  try {
+    const cert = ensureSigningCert();
+    const hex = crypto4.createHash("sha256").update(cert.certDer).digest("hex").toUpperCase();
+    return hex.match(/.{2}/g)?.join(":") || ENV.androidCertSha256;
+  } catch {
+    return ENV.androidCertSha256;
+  }
+}
+function sha256Base64(buf) {
+  return crypto4.createHash("sha256").update(buf).digest("base64");
+}
+function buildManifestAndCertSf(files) {
+  const mfLines = [
+    "Manifest-Version: 1.0",
+    "Created-By: NAIMCINE Build Engine 3.1",
+    ""
+  ];
+  const sectionStrings = [];
+  for (const f of files) {
+    const sec = `Name: ${f.name}\r
+SHA-256-Digest: ${sha256Base64(f.data)}\r
+\r
+`;
+    sectionStrings.push(sec);
+    mfLines.push(`Name: ${f.name}`);
+    mfLines.push(`SHA-256-Digest: ${sha256Base64(f.data)}`);
+    mfLines.push("");
+  }
+  const manifestStr = mfLines.join("\r\n");
+  const manifestMf = Buffer.from(manifestStr, "utf8");
+  const sfLines = [
+    "Signature-Version: 1.0",
+    `SHA-256-Digest-Manifest: ${sha256Base64(manifestMf)}`,
+    "X-Android-APK-Signed: 2",
+    "Created-By: NAIMCINE Build Engine 3.1",
+    ""
+  ];
+  for (const sec of sectionStrings) {
+    const secBuf = Buffer.from(sec, "utf8");
+    const nameMatch = sec.match(/^Name: ([^\r\n]+)/);
+    sfLines.push(`Name: ${nameMatch?.[1] || ""}`);
+    sfLines.push(`SHA-256-Digest: ${sha256Base64(secBuf)}`);
+    sfLines.push("");
+  }
+  const certSf = Buffer.from(sfLines.join("\r\n"), "utf8");
+  return { manifestMf, certSf };
+}
+function buildPkcs7CertRsa(certSf, cert) {
+  const tmpSf = `/tmp/naimcine-cert-${process.pid}-${Date.now()}.sf`;
+  const tmpOut = `${tmpSf}.rsa`;
+  try {
+    fs3.writeFileSync(tmpSf, certSf);
+    execFileSync("openssl", [
+      "cms",
+      "-sign",
+      "-in",
+      tmpSf,
+      "-signer",
+      cert.certPemPath,
+      "-inkey",
+      cert.keyPemPath,
+      "-outform",
+      "DER",
+      "-out",
+      tmpOut,
+      "-binary",
+      "-noattr",
+      "-md",
+      "sha256"
+    ]);
+    return fs3.readFileSync(tmpOut);
+  } finally {
+    try {
+      if (fs3.existsSync(tmpSf)) fs3.unlinkSync(tmpSf);
+      if (fs3.existsSync(tmpOut)) fs3.unlinkSync(tmpOut);
+    } catch {
+    }
+  }
+}
+function u64LE(n) {
+  const b = Buffer.alloc(8);
+  b.writeBigUInt64LE(BigInt(n), 0);
+  return b;
+}
+function u32LE(n) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n >>> 0, 0);
+  return b;
+}
+function lenPrefixed32(inner) {
+  return Buffer.concat([u32LE(inner.length), inner]);
+}
+function computeApkV2ContentDigest(sections) {
+  const ONE_MB = 1024 * 1024;
+  const chunkDigests = [];
+  for (const sec of sections) {
+    let offset = 0;
+    if (sec.length === 0) {
+      const hdr = Buffer.alloc(5);
+      hdr[0] = 165;
+      hdr.writeUInt32LE(0, 1);
+      chunkDigests.push(crypto4.createHash("sha256").update(hdr).digest());
+      continue;
+    }
+    while (offset < sec.length) {
+      const slice = sec.subarray(offset, Math.min(sec.length, offset + ONE_MB));
+      const hdr = Buffer.alloc(5);
+      hdr[0] = 165;
+      hdr.writeUInt32LE(slice.length, 1);
+      const d = crypto4.createHash("sha256").update(hdr).update(slice).digest();
+      chunkDigests.push(d);
+      offset += slice.length;
+    }
+  }
+  const topHdr = Buffer.alloc(5);
+  topHdr[0] = 90;
+  topHdr.writeUInt32LE(chunkDigests.length, 1);
+  const hasher = crypto4.createHash("sha256").update(topHdr);
+  for (const cd of chunkDigests) hasher.update(cd);
+  return hasher.digest();
+}
+function buildApkSigningBlockV2(zipContentsBeforeCd, centralDirectory, eocdOriginal, cert) {
+  const SIG_ALG_RSA_PKCS1_SHA256 = 259;
+  const APK_SIGNATURE_SCHEME_V2_BLOCK_ID = 1896449818;
+  const contentDigest = computeApkV2ContentDigest([
+    zipContentsBeforeCd,
+    centralDirectory,
+    eocdOriginal
+  ]);
+  const digestEntry = lenPrefixed32(
+    Buffer.concat([u32LE(SIG_ALG_RSA_PKCS1_SHA256), lenPrefixed32(contentDigest)])
+  );
+  const digestsSeq = lenPrefixed32(digestEntry);
+  const certificatesSeq = lenPrefixed32(lenPrefixed32(cert.certDer));
+  const additionalAttrsSeq = Buffer.alloc(0);
+  const signedData = Buffer.concat([digestsSeq, certificatesSeq, lenPrefixed32(additionalAttrsSeq)]);
+  const signatureBytes = crypto4.sign("sha256", signedData, {
+    key: cert.keyPem,
+    padding: crypto4.constants.RSA_PKCS1_PADDING
+  });
+  const signatureEntry = lenPrefixed32(
+    Buffer.concat([u32LE(SIG_ALG_RSA_PKCS1_SHA256), lenPrefixed32(signatureBytes)])
+  );
+  const signaturesSeq = lenPrefixed32(signatureEntry);
+  const spkiDer = crypto4.createPublicKey(cert.keyPem).export({ type: "spki", format: "der" });
+  const signerBlock = lenPrefixed32(
+    Buffer.concat([lenPrefixed32(signedData), signaturesSeq, lenPrefixed32(spkiDer)])
+  );
+  const signersSeq = lenPrefixed32(signerBlock);
+  const v2PairValue = signersSeq;
+  const pairPayload = Buffer.concat([u32LE(APK_SIGNATURE_SCHEME_V2_BLOCK_ID), v2PairValue]);
+  const pairBlock = Buffer.concat([u64LE(pairPayload.length), pairPayload]);
+  const sizeOfBlockValue = pairBlock.length + 8 + 16;
+  const signingBlock = Buffer.concat([
+    u64LE(sizeOfBlockValue),
+    pairBlock,
+    u64LE(sizeOfBlockValue),
+    Buffer.from("APK Sig Block 42", "ascii")
+  ]);
+  const updatedEocd = Buffer.from(eocdOriginal);
+  const newCdOffset = zipContentsBeforeCd.length + signingBlock.length;
+  updatedEocd.writeUInt32LE(newCdOffset, 16);
+  return { signingBlock, updatedEocd };
+}
+function assembleSignedApk(files, cert) {
+  const localParts = [];
+  const cdRecords = [];
+  let cursor = 0;
+  for (const f of files) {
+    const nameBuf = Buffer.from(f.name, "utf8");
+    const isStore = Boolean(f.store);
+    const compData = isStore ? f.data : zlib.deflateRawSync(f.data, { level: 6 });
+    const method = isStore ? 0 : 8;
+    const crc = crc32(f.data);
+    let extraLen = 0;
+    if (f.align4) {
+      const dataStart = cursor + 30 + nameBuf.length;
+      if (dataStart % 4 !== 0) {
+        extraLen = (4 - (dataStart + 4) % 4) % 4 + 4;
+      }
+    }
+    const lfh = Buffer.alloc(30 + nameBuf.length + extraLen);
+    lfh.writeUInt32LE(67324752, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(0, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt16LE(0, 10);
+    lfh.writeUInt16LE(21537, 12);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(compData.length, 18);
+    lfh.writeUInt32LE(f.data.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    lfh.writeUInt16LE(extraLen, 28);
+    nameBuf.copy(lfh, 30);
+    if (extraLen >= 4) {
+      const extraOff = 30 + nameBuf.length;
+      lfh.writeUInt16LE(55605, extraOff);
+      lfh.writeUInt16LE(extraLen - 4, extraOff + 2);
+    }
+    const localOffset = cursor;
+    localParts.push(lfh, compData);
+    cursor += lfh.length + compData.length;
+    const cdh = Buffer.alloc(46 + nameBuf.length);
+    cdh.writeUInt32LE(33639248, 0);
+    cdh.writeUInt16LE(20, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(0, 8);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt16LE(0, 12);
+    cdh.writeUInt16LE(21537, 14);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(compData.length, 20);
+    cdh.writeUInt32LE(f.data.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt16LE(0, 30);
+    cdh.writeUInt16LE(0, 32);
+    cdh.writeUInt16LE(0, 34);
+    cdh.writeUInt16LE(0, 36);
+    cdh.writeUInt32LE(0, 38);
+    cdh.writeUInt32LE(localOffset, 42);
+    nameBuf.copy(cdh, 46);
+    cdRecords.push(cdh);
+  }
+  const zipContentsBeforeCd = Buffer.concat(localParts);
+  const centralDirectory = Buffer.concat(cdRecords);
+  const eocdOriginal = Buffer.alloc(22);
+  eocdOriginal.writeUInt32LE(101010256, 0);
+  eocdOriginal.writeUInt16LE(0, 4);
+  eocdOriginal.writeUInt16LE(0, 6);
+  eocdOriginal.writeUInt16LE(files.length, 8);
+  eocdOriginal.writeUInt16LE(files.length, 10);
+  eocdOriginal.writeUInt32LE(centralDirectory.length, 12);
+  eocdOriginal.writeUInt32LE(zipContentsBeforeCd.length, 16);
+  eocdOriginal.writeUInt16LE(0, 20);
+  const { signingBlock, updatedEocd } = buildApkSigningBlockV2(
+    zipContentsBeforeCd,
+    centralDirectory,
+    eocdOriginal,
+    cert
+  );
+  return Buffer.concat([zipContentsBeforeCd, signingBlock, centralDirectory, updatedEocd]);
+}
+
+// server/services/apkBuilderService.ts
+var APK_CACHE_TTL_MS = 30 * 60 * 1e3;
+var generatedApkCache = new LruTtlCache(16, APK_CACHE_TTL_MS);
+function encodeRgbaPng(width, height, drawPixel) {
+  const rowSize = 1 + width * 4;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * rowSize;
+    raw[rowOff] = 0;
+    for (let x = 0; x < width; x++) {
+      const [r, g, b, a] = drawPixel(x, y);
+      const pxOff = rowOff + 1 + x * 4;
+      raw[pxOff] = r & 255;
+      raw[pxOff + 1] = g & 255;
+      raw[pxOff + 2] = b & 255;
+      raw[pxOff + 3] = a & 255;
+    }
+  }
+  const makeChunk = (type, data) => {
+    const typeBuf = Buffer.from(type, "ascii");
+    const lenBuf = Buffer.alloc(4);
+    lenBuf.writeUInt32BE(data.length, 0);
+    const crcInput = Buffer.concat([typeBuf, data]);
+    const crcBuf = Buffer.alloc(4);
+    crcBuf.writeUInt32BE(crc32(crcInput) >>> 0, 0);
+    return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const compressed = zlib2.deflateSync(raw, { level: 6 });
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    makeChunk("IHDR", ihdr),
+    makeChunk("IDAT", compressed),
+    makeChunk("IEND", Buffer.alloc(0))
+  ]);
+}
+function buildMusicIconPng() {
+  const size = 192;
+  return encodeRgbaPng(size, size, (x, y) => {
+    const t = (x + y) / (size * 2);
+    let r = Math.round(12 + 25 * t);
+    let g = Math.round(18 + 75 * t);
+    let b = Math.round(38 + 185 * t);
+    const cx = size / 2;
+    const cy = size / 2;
+    const dx = x - cx;
+    const dy = y - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 68 && dist > 60) {
+      return [255, 255, 255, 235];
+    }
+    const barOffsets = [-34, -17, 0, 17, 34];
+    const barHeights = [22, 38, 50, 34, 20];
+    for (let i = 0; i < barOffsets.length; i++) {
+      if (Math.abs(dx - barOffsets[i]) <= 5 && Math.abs(dy) <= barHeights[i] / 2) {
+        r = 255;
+        g = 255;
+        b = 255;
+      }
+    }
+    return [r, g, b, 255];
+  });
+}
+function buildTvBannerPng() {
+  const w = 320;
+  const h = 180;
+  return encodeRgbaPng(w, h, (x, y) => {
+    const nx = x / w;
+    const ny = y / h;
+    const spot = Math.max(0, 1 - Math.hypot((nx - 0.5) * 1.4, (ny - 0.5) * 1.4));
+    let r = Math.round(10 + spot * 36);
+    let g = Math.round(12 + spot * 28);
+    let b = Math.round(22 + spot * 92);
+    if (x >= 4 && x < w - 4 && y >= 4 && y < h - 4 && (x < 7 || x >= w - 7 || y < 7 || y >= h - 7)) {
+      return [96, 165, 250, 220];
+    }
+    const dy = y - 90;
+    const badgeDist = Math.hypot(x - 104, dy);
+    if (badgeDist <= 34) {
+      const tx = x - 97;
+      if (tx >= -8 && tx <= 18 && Math.abs(dy) <= (18 - tx) * 0.72) {
+        return [255, 255, 255, 255];
+      }
+      return [59, 130, 246, 255];
+    }
+    const bars = [
+      [154, 162, 68, 112, [255, 255, 255]],
+      [162, 184, 68, 76, [255, 255, 255]],
+      [162, 182, 86, 94, [255, 255, 255]],
+      [178, 186, 76, 86, [255, 255, 255]],
+      [174, 186, 94, 112, [255, 255, 255]],
+      // T bar
+      [198, 232, 68, 76, [96, 165, 250]],
+      [211, 219, 76, 112, [96, 165, 250]],
+      // V stroke blocks
+      [240, 248, 68, 96, [167, 139, 250]],
+      [248, 256, 96, 112, [167, 139, 250]],
+      [256, 264, 68, 96, [167, 139, 250]]
+    ];
+    for (const [x0, x1, y0, y1, col] of bars) {
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) {
+        r = col[0];
+        g = col[1];
+        b = col[2];
+        break;
+      }
+    }
+    return [r, g, b, 255];
+  });
+}
+function loadAppIconPng(flavor) {
+  if (flavor === "music") {
+    for (const p of [
+      path4.join(ROOT_DIR, "public", "music-pwa-512x512.png"),
+      path4.join(ROOT_DIR, "public", "music-pwa-192x192.png"),
+      path4.join(ROOT_DIR, "public", "music-apple-touch-icon.png")
+    ]) {
+      if (fs4.existsSync(p)) {
+        return fs4.readFileSync(p);
+      }
+    }
+    return buildMusicIconPng();
+  }
+  for (const p of [
+    path4.join(ROOT_DIR, "public", "pwa-512x512.png"),
+    path4.join(ROOT_DIR, "public", "pwa-192x192.png"),
+    path4.join(ROOT_DIR, "public", "apple-touch-icon.png")
+  ]) {
+    if (fs4.existsSync(p)) {
+      return fs4.readFileSync(p);
+    }
+  }
+  return buildMusicIconPng();
+}
+function buildSignedApkBuffer(flavor, origin) {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  const apkVersionCode = flavor === "tv" ? ENV.appVersionCodeTv : flavor === "music" ? ENV.appVersionCodeMusic : ENV.appVersionCodeMobile;
+  const launchUrl = flavor === "tv" ? `${cleanOrigin}/tv?platform=googletv&apkv=${apkVersionCode}` : flavor === "music" ? `${cleanOrigin}/musica?platform=android-music&web=1&apkv=${apkVersionCode}` : `${cleanOrigin}/?platform=android&web=1&apkv=${apkVersionCode}`;
+  const cacheKey = `${flavor}|${launchUrl}|v3`;
+  const cached = generatedApkCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+  const cert = ensureSigningCert();
+  const manifestBin = buildBinaryAndroidManifest(flavor);
+  const dexBin = buildWebViewMainActivityDex(launchUrl);
+  const arscBin = buildResourcesArsc(flavor);
+  const iconPng = loadAppIconPng(flavor);
+  const baseFiles = [
+    { name: "AndroidManifest.xml", data: manifestBin },
+    { name: "classes.dex", data: dexBin },
+    { name: "res/mipmap-xxxhdpi-v4/ic_launcher.png", data: iconPng, store: true, align4: true },
+    ...flavor === "tv" ? [{ name: "res/drawable-xhdpi-v4/tv_banner.png", data: buildTvBannerPng(), store: true, align4: true }] : [],
+    { name: "resources.arsc", data: arscBin, store: true, align4: true }
+  ];
+  const { manifestMf, certSf } = buildManifestAndCertSf(baseFiles);
+  const certRsa = buildPkcs7CertRsa(certSf, cert);
+  const allFiles = [
+    ...baseFiles,
+    { name: "META-INF/MANIFEST.MF", data: manifestMf },
+    { name: "META-INF/CERT.SF", data: certSf },
+    { name: "META-INF/CERT.RSA", data: certRsa }
+  ];
+  const apkBuffer = assembleSignedApk(allFiles, cert);
+  generatedApkCache.set(cacheKey, apkBuffer);
+  return apkBuffer;
+}
+
+// server/routes/health.ts
+init_channelHealthMonitor();
+init_runtimeMetricsCollector();
+
 // server/services/telemetryStore.ts
 init_schema();
 init_postgresClient();
@@ -26613,7 +28593,7 @@ init_logger();
 init_distributedStore();
 init_localDataStore();
 import { desc, lt } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle as drizzle2 } from "drizzle-orm/node-postgres";
 var AUDIT_DISK_REL_PATH = "admin-audit.json";
 var QOE_BATCH_MAX_QUEUE = 200;
 var QOE_BATCH_FLUSH_SIZE = 25;
@@ -26675,7 +28655,7 @@ function bindDrizzleToSharedPool() {
     return null;
   }
   if (!drizzleDb || drizzlePoolRef !== pool) {
-    drizzleDb = drizzle(pool);
+    drizzleDb = drizzle2(pool);
     drizzlePoolRef = pool;
   }
   return drizzleDb;
@@ -26895,15 +28875,8 @@ async function pruneOldTelemetryRecords(maxAgeDays = 14) {
   return { removedMemory };
 }
 
-// server/services/serverMetricsService.ts
-init_postgresClient();
-init_redisClient();
-init_repositories();
-init_channelHealthMonitor();
-import os8 from "os";
-
 // server/services/cineStudioProjectService.ts
-import crypto13 from "crypto";
+import crypto15 from "crypto";
 
 // server/services/cineStudioEditorialPlan.ts
 function editorialCandidates(input) {
@@ -26949,9 +28922,9 @@ function editorialClipDuration(start, requested, sourceLimit, nextStart) {
 }
 
 // server/services/cineStudioProjectService.ts
-import fs16 from "fs";
+import fs19 from "fs";
 import os7 from "os";
-import path14 from "path";
+import path17 from "path";
 
 // server/services/cineStudioOllamaService.ts
 init_env();
@@ -26962,20 +28935,20 @@ init_env();
 init_redisClient();
 init_proxyUtils();
 import { execFile as execFile3, spawn as spawn6 } from "child_process";
-import fs13 from "fs";
+import fs16 from "fs";
 import os5 from "os";
-import path11 from "path";
-var LOGO_MARK_PATH = path11.resolve(ROOT_DIR, "public", "logo-mark.png");
-var BUNDLED_FONT_DIR = path11.resolve(ROOT_DIR, "server", "assets", "fonts");
-var BUNDLED_FONTCONFIG_PATH = path11.resolve(BUNDLED_FONT_DIR, "fonts.conf");
+import path14 from "path";
+var LOGO_MARK_PATH = path14.resolve(ROOT_DIR, "public", "logo-mark.png");
+var BUNDLED_FONT_DIR = path14.resolve(ROOT_DIR, "server", "assets", "fonts");
+var BUNDLED_FONTCONFIG_PATH = path14.resolve(BUNDLED_FONT_DIR, "fonts.conf");
 var FONT_CANDIDATES_REGULAR = [
-  path11.resolve(BUNDLED_FONT_DIR, "DejaVuSans.ttf"),
+  path14.resolve(BUNDLED_FONT_DIR, "DejaVuSans.ttf"),
   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
   "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
   "/usr/share/fonts/TTF/DejaVuSans.ttf"
 ];
 var FONT_CANDIDATES_BOLD = [
-  path11.resolve(BUNDLED_FONT_DIR, "DejaVuSans-Bold.ttf"),
+  path14.resolve(BUNDLED_FONT_DIR, "DejaVuSans-Bold.ttf"),
   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
   "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
   "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
@@ -27047,7 +29020,7 @@ function resolveClipFontFile(bold = false) {
   const candidates = bold ? FONT_CANDIDATES_BOLD : FONT_CANDIDATES_REGULAR;
   for (const candidate of candidates) {
     try {
-      if (fs13.existsSync(candidate)) {
+      if (fs16.existsSync(candidate)) {
         return candidate;
       }
     } catch {
@@ -27056,17 +29029,17 @@ function resolveClipFontFile(bold = false) {
   return null;
 }
 function resolveFontconfigEnv() {
-  if (cachedRuntimeFontconfigPath && fs13.existsSync(cachedRuntimeFontconfigPath)) {
+  if (cachedRuntimeFontconfigPath && fs16.existsSync(cachedRuntimeFontconfigPath)) {
     return {
       FONTCONFIG_FILE: cachedRuntimeFontconfigPath,
-      FONTCONFIG_PATH: path11.dirname(cachedRuntimeFontconfigPath)
+      FONTCONFIG_PATH: path14.dirname(cachedRuntimeFontconfigPath)
     };
   }
   try {
-    const tmpConf = path11.join(os5.tmpdir(), "riffan-runtime-fonts.conf");
-    const dirs = [BUNDLED_FONT_DIR, "/usr/share/fonts"].filter((d) => fs13.existsSync(d)).map((d) => `  <dir>${d}</dir>`).join("\n");
-    const cacheDir = path11.join(os5.tmpdir(), "riffan-fontconfig-cache");
-    fs13.mkdirSync(cacheDir, { recursive: true });
+    const tmpConf = path14.join(os5.tmpdir(), "riffan-runtime-fonts.conf");
+    const dirs = [BUNDLED_FONT_DIR, "/usr/share/fonts"].filter((d) => fs16.existsSync(d)).map((d) => `  <dir>${d}</dir>`).join("\n");
+    const cacheDir = path14.join(os5.tmpdir(), "riffan-fontconfig-cache");
+    fs16.mkdirSync(cacheDir, { recursive: true });
     const xml = [
       '<?xml version="1.0"?>',
       '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">',
@@ -27078,14 +29051,14 @@ function resolveFontconfigEnv() {
       "</fontconfig>",
       ""
     ].join("\n");
-    fs13.writeFileSync(tmpConf, xml, "utf8");
+    fs16.writeFileSync(tmpConf, xml, "utf8");
     cachedRuntimeFontconfigPath = tmpConf;
     return {
       FONTCONFIG_FILE: tmpConf,
       FONTCONFIG_PATH: BUNDLED_FONT_DIR
     };
   } catch {
-    if (fs13.existsSync(BUNDLED_FONTCONFIG_PATH)) {
+    if (fs16.existsSync(BUNDLED_FONTCONFIG_PATH)) {
       cachedRuntimeFontconfigPath = BUNDLED_FONTCONFIG_PATH;
       return {
         FONTCONFIG_FILE: BUNDLED_FONTCONFIG_PATH,
@@ -27518,7 +29491,7 @@ async function extractClipFilmstripAndPeaks(inputPath, workDir, thumbCount = 7) 
   const safeDur = Math.max(2, probedDur);
   const count = Math.max(3, Math.min(10, thumbCount));
   const fpsVal = Math.max(0.08, count / safeDur).toFixed(4);
-  const thumbPattern = path11.join(workDir, "thumb_%02d.jpg");
+  const thumbPattern = path14.join(workDir, "thumb_%02d.jpg");
   const [, audioAnalysis] = await Promise.all([
     runFfmpegClipRender(
       [
@@ -27545,11 +29518,11 @@ async function extractClipFilmstripAndPeaks(inputPath, workDir, thumbCount = 7) 
       durationSec: Math.round(safeDur)
     }))
   ]);
-  const files = await fs13.promises.readdir(workDir).catch(() => []);
+  const files = await fs16.promises.readdir(workDir).catch(() => []);
   const thumbFiles = files.filter((f) => /^thumb_\d+\.jpg$/i.test(f)).sort();
   const thumbnails = [];
   for (const fname of thumbFiles) {
-    const bytes = await fs13.promises.readFile(path11.join(workDir, fname)).catch(() => null);
+    const bytes = await fs16.promises.readFile(path14.join(workDir, fname)).catch(() => null);
     if (bytes && bytes.length > 64) {
       thumbnails.push(`data:image/jpeg;base64,${bytes.toString("base64")}`);
     }
@@ -27739,22 +29712,22 @@ async function compileHighlightsConcatTurbo(inputPaths, outputPath, clipTitle, w
       (s) => s !== null && s.codec === first.codec && s.width === first.width && s.height === first.height && s.audioCodec === first.audioCodec
     );
     if (canStreamCopy) {
-      const listFile = path11.join(workDir, `turbo_concat_${Date.now()}.txt`);
+      const listFile = path14.join(workDir, `turbo_concat_${Date.now()}.txt`);
       const content = safeList.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n");
-      await fs13.promises.writeFile(listFile, content, "utf8");
+      await fs16.promises.writeFile(listFile, content, "utf8");
       try {
         await runFfmpegClipRender(
           ["-y", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", outputPath],
           45e3,
           { signal: options?.signal }
         );
-        if (fs13.existsSync(outputPath) && fs13.statSync(outputPath).size > 16384) {
+        if (fs16.existsSync(outputPath) && fs16.statSync(outputPath).size > 16384) {
           return;
         }
       } catch (copyErr) {
         if (options?.signal?.aborted) throw copyErr;
       } finally {
-        await fs13.promises.rm(listFile, { force: true }).catch(() => {
+        await fs16.promises.rm(listFile, { force: true }).catch(() => {
         });
       }
     }
@@ -27795,7 +29768,7 @@ async function extractClipPosterBuffer(outputPath, posterPath, durationHintSec, 
       ],
       1e4
     );
-    const jpg = await fs13.promises.readFile(posterPath);
+    const jpg = await fs16.promises.readFile(posterPath);
     if (!jpg || jpg.length < 256) return null;
     return jpg;
   } catch {
@@ -28188,12 +30161,15 @@ var OllamaService = class {
       return false;
     } catch (err) {
       const elapsed = Date.now() - t0;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.healthy = false;
+      this.lastError = errMsg;
       emitStructuredLog({
-        level: "warn",
+        level: "info",
         component: "ollama",
         durationMs: elapsed,
         message: "ollama_prewarm_skipped",
-        context: { error: err instanceof Error ? err.message : String(err) }
+        context: { error: errMsg }
       });
       return false;
     }
@@ -29539,12 +31515,12 @@ init_ssrfGuard();
 init_geminiKeyState();
 
 // server/services/cineStudioEngine.ts
-import crypto12 from "crypto";
+import crypto14 from "crypto";
 init_logger();
 init_geminiKeyState();
 import { execFile as execFile5 } from "child_process";
-import fs15 from "fs";
-import path13 from "path";
+import fs18 from "fs";
+import path16 from "path";
 import { Type as Type2 } from "@google/genai";
 import { Communicate } from "edge-tts-universal";
 import JSZip from "jszip";
@@ -29557,16 +31533,16 @@ init_logger();
 init_geminiKeyState();
 init_ssrfGuard();
 init_tlsFetch();
-import crypto11 from "crypto";
+import crypto13 from "crypto";
 import { EventEmitter } from "events";
 import { execFile as execFile4 } from "child_process";
-import fs14 from "fs";
+import fs17 from "fs";
 import os6 from "os";
-import path12 from "path";
+import path15 from "path";
 import { Type } from "@google/genai";
 init_proxyUtils();
-var STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR ? path12.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path12.join(os6.tmpdir(), "riffantv-movie-recaps");
-var INDEX_FILE = path12.resolve(STORAGE_ROOT, "index.json");
+var STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR ? path15.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path15.join(os6.tmpdir(), "riffantv-movie-recaps");
+var INDEX_FILE = path15.resolve(STORAGE_ROOT, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
 var MAX_STORED_JOBS = 12;
@@ -29712,17 +31688,17 @@ function normalizeAspectRatio(raw) {
 }
 function getJobDir(jobId) {
   if (!isValidMovieRecapJobId(jobId)) return null;
-  const resolved = path12.resolve(STORAGE_ROOT, jobId);
-  if (!resolved.startsWith(STORAGE_ROOT + path12.sep)) return null;
+  const resolved = path15.resolve(STORAGE_ROOT, jobId);
+  if (!resolved.startsWith(STORAGE_ROOT + path15.sep)) return null;
   return resolved;
 }
 async function ensureStorageReady() {
   if (storageInitialized) return;
   storageInitialized = true;
   try {
-    await fs14.promises.mkdir(STORAGE_ROOT, { recursive: true });
-    if (fs14.existsSync(INDEX_FILE)) {
-      const raw = await fs14.promises.readFile(INDEX_FILE, "utf8");
+    await fs17.promises.mkdir(STORAGE_ROOT, { recursive: true });
+    if (fs17.existsSync(INDEX_FILE)) {
+      const raw = await fs17.promises.readFile(INDEX_FILE, "utf8");
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const now = Date.now();
@@ -29747,7 +31723,7 @@ async function ensureStorageReady() {
   }
 }
 async function persistJobsAndPrune() {
-  await fs14.promises.mkdir(STORAGE_ROOT, { recursive: true });
+  await fs17.promises.mkdir(STORAGE_ROOT, { recursive: true });
   const now = Date.now();
   const sorted = [...jobsCache].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -29763,13 +31739,13 @@ async function persistJobsAndPrune() {
   for (const old of evicted) {
     const dir = getJobDir(old.id);
     if (dir) {
-      await fs14.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+      await fs17.promises.rm(dir, { recursive: true, force: true }).catch(() => {
       });
     }
   }
   const tmpFile = `${INDEX_FILE}.tmp`;
-  await fs14.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
-  await fs14.promises.rename(tmpFile, INDEX_FILE);
+  await fs17.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
+  await fs17.promises.rename(tmpFile, INDEX_FILE);
 }
 function getLocalOrigin() {
   return `http://127.0.0.1:${Number(ENV.port) || 3e3}`;
@@ -30436,9 +32412,9 @@ async function snapStartToKeyframeAndSceneCut(opts) {
 }
 async function synthesizeAndMixPartNarration(opts) {
   if (!opts.narrationText || opts.signal?.aborted) return;
-  const wavPath = path12.join(opts.workDir, `nar_${opts.partKey}.wav`);
-  const mp3Path = path12.join(opts.workDir, `nar_${opts.partKey}.mp3`);
-  const mixedPath = path12.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
+  const wavPath = path15.join(opts.workDir, `nar_${opts.partKey}.wav`);
+  const mp3Path = path15.join(opts.workDir, `nar_${opts.partKey}.mp3`);
+  const mixedPath = path15.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
   try {
     let audioInputPath = null;
     const ttsAi = createGeminiClientSafe({ apiVersion: "v1beta" });
@@ -30470,7 +32446,7 @@ async function synthesizeAndMixPartNarration(opts) {
         });
         const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
         if (b64) {
-          await fs14.promises.writeFile(wavPath, Buffer.from(b64, "base64"));
+          await fs17.promises.writeFile(wavPath, Buffer.from(b64, "base64"));
           audioInputPath = wavPath;
         }
       } catch (ttsErr) {
@@ -30499,7 +32475,7 @@ async function synthesizeAndMixPartNarration(opts) {
           new Promise((resolve) => setTimeout(() => resolve(null), 4500))
         ]);
         if (edgeBuf) {
-          await fs14.promises.writeFile(mp3Path, edgeBuf);
+          await fs17.promises.writeFile(mp3Path, edgeBuf);
           audioInputPath = mp3Path;
         }
       } catch {
@@ -30551,17 +32527,17 @@ async function synthesizeAndMixPartNarration(opts) {
       );
     }
     await runFfmpegClipRender(args, 45e3, { signal: opts.signal });
-    if (fs14.existsSync(mixedPath) && fs14.statSync(mixedPath).size > 16384) {
-      await fs14.promises.rename(mixedPath, opts.partPath);
+    if (fs17.existsSync(mixedPath) && fs17.statSync(mixedPath).size > 16384) {
+      await fs17.promises.rename(mixedPath, opts.partPath);
     }
   } catch (err) {
     logger.warn({ partKey: opts.partKey, err: err?.message }, "movie_recap_tts_mix_skipped");
   } finally {
-    await fs14.promises.rm(wavPath, { force: true }).catch(() => {
+    await fs17.promises.rm(wavPath, { force: true }).catch(() => {
     });
-    await fs14.promises.rm(mp3Path, { force: true }).catch(() => {
+    await fs17.promises.rm(mp3Path, { force: true }).catch(() => {
     });
-    await fs14.promises.rm(mixedPath, { force: true }).catch(() => {
+    await fs17.promises.rm(mixedPath, { force: true }).catch(() => {
     });
   }
 }
@@ -30579,7 +32555,7 @@ async function runSceneTranscodeFfmpeg(opts) {
     signal
   } = opts;
   const safeBadge = sanitizeClipText(badgeText, 46);
-  const hasLogo = fs14.existsSync(LOGO_MARK_PATH);
+  const hasLogo = fs17.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === "9:16";
   const args = [
     "-y",
@@ -30773,11 +32749,11 @@ async function renderSceneSegmentFast(opts) {
         if (bufs.length > 0) {
           const joined = Buffer.concat(bufs);
           const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
-          const rawPath = path12.join(
+          const rawPath = path15.join(
             workDir,
-            `hls_raw_${crypto11.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
+            `hls_raw_${crypto13.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
           );
-          await fs14.promises.writeFile(rawPath, joined);
+          await fs17.promises.writeFile(rawPath, joined);
           try {
             if (allowStreamCopy) {
               const muxArgs = [
@@ -30803,7 +32779,7 @@ async function renderSceneSegmentFast(opts) {
               ];
               await runFfmpegClipRender(muxArgs, 25e3, { signal });
               const spec = await probeClipVideoSpec(outputPath);
-              if (fs14.existsSync(outputPath) && fs14.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+              if (fs17.existsSync(outputPath) && fs17.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
                 return;
               }
             } else {
@@ -30820,12 +32796,12 @@ async function renderSceneSegmentFast(opts) {
                 outputPath,
                 signal
               });
-              if (fs14.existsSync(outputPath) && fs14.statSync(outputPath).size > 16384) {
+              if (fs17.existsSync(outputPath) && fs17.statSync(outputPath).size > 16384) {
                 return;
               }
             }
           } finally {
-            await fs14.promises.rm(rawPath, { force: true }).catch(() => {
+            await fs17.promises.rm(rawPath, { force: true }).catch(() => {
             });
           }
         }
@@ -30870,7 +32846,7 @@ async function renderSceneSegmentFast(opts) {
         { signal }
       );
       const spec = await probeClipVideoSpec(outputPath);
-      if (fs14.existsSync(outputPath) && fs14.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+      if (fs17.existsSync(outputPath) && fs17.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
         return;
       }
     } catch (err) {
@@ -30919,7 +32895,7 @@ async function renderSceneWithSourceFailover(opts) {
 }
 async function concatMp4FilesSafe(inputFiles, outputPath, workDir, fallbackTitle, opts) {
   if (inputFiles.length === 1) {
-    await fs14.promises.copyFile(inputFiles[0], outputPath);
+    await fs17.promises.copyFile(inputFiles[0], outputPath);
     return;
   }
   const fastCopy = Boolean(opts?.fastCopy);
@@ -30948,14 +32924,14 @@ async function processMovieRecapJob(jobId, params) {
     await persistJobsAndPrune().catch(() => {
     });
   };
-  const workDir = path12.join(os6.tmpdir(), `riffan-recap-${jobId}`);
+  const workDir = path15.join(os6.tmpdir(), `riffan-recap-${jobId}`);
   const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
   const aspectRatio = normalizeAspectRatio(params.aspectRatio);
   const spoilerFree = Boolean(params.spoilerFree);
   const narrationEnabled = Boolean(params.narrationEnabled);
   try {
-    await fs14.promises.mkdir(jobDir, { recursive: true });
-    await fs14.promises.mkdir(workDir, { recursive: true });
+    await fs17.promises.mkdir(jobDir, { recursive: true });
+    await fs17.promises.mkdir(workDir, { recursive: true });
     await updateJob2((j) => {
       j.status = "resolving";
       j.stageKey = "narrative_analysis";
@@ -31072,7 +33048,7 @@ async function processMovieRecapJob(jobId, params) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path12.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path15.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const cues = buildSceneSubtitleCues(
           partSubtitlePool,
           sIdx,
@@ -31100,8 +33076,8 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-      const partOutPath = path12.resolve(jobDir, `${partPlan.partKey}.mp4`);
-      if (!partOutPath.startsWith(jobDir + path12.sep)) {
+      const partOutPath = path15.resolve(jobDir, `${partPlan.partKey}.mp4`);
+      if (!partOutPath.startsWith(jobDir + path15.sep)) {
         throw new Error("Ruta de archivo inv\xE1lida");
       }
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
@@ -31113,7 +33089,7 @@ async function processMovieRecapJob(jobId, params) {
         signal: ctrl.abortController.signal
       });
       for (const sf of sceneFiles) {
-        await fs14.promises.rm(sf, { force: true }).catch(() => {
+        await fs17.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       if (narrationEnabled && narrationScripts[partPlan.partKey]) {
@@ -31126,15 +33102,15 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs14.promises.stat(partOutPath),
+        fs17.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       const plannedDur = partPlan.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
       partActualDurations[partPlan.partKey] = Math.round(partDur || plannedDur);
       let posterSaved = false;
       if (partPlan.partNumber === 1) {
-        const posterPath = path12.resolve(jobDir, "poster.jpg");
-        if (posterPath.startsWith(jobDir + path12.sep)) {
+        const posterPath = path15.resolve(jobDir, "poster.jpg");
+        if (posterPath.startsWith(jobDir + path15.sep)) {
           await runFfmpegClipRender(
             [
               "-y",
@@ -31154,7 +33130,7 @@ async function processMovieRecapJob(jobId, params) {
             { signal: ctrl.abortController.signal }
           ).catch(() => {
           });
-          posterSaved = fs14.existsSync(posterPath);
+          posterSaved = fs17.existsSync(posterPath);
         }
       }
       readyPartFiles.push(partOutPath);
@@ -31181,8 +33157,8 @@ async function processMovieRecapJob(jobId, params) {
       j.progressPct = 92;
       j.statusMessage = `4. Uniendo actos en Resumen Completo Guiado (${targetDurationMin} min)...`;
     });
-    const masterOutPath = path12.resolve(jobDir, "master.mp4");
-    if (masterOutPath.startsWith(jobDir + path12.sep) && readyPartFiles.length > 0) {
+    const masterOutPath = path15.resolve(jobDir, "master.mp4");
+    if (masterOutPath.startsWith(jobDir + path15.sep) && readyPartFiles.length > 0) {
       const useFastMasterCopy = aspectRatio === "16:9" && speedMode === "turbo";
       const cardDur = 1.5;
       const xfadeDur = 0.4;
@@ -31207,7 +33183,7 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [masterStat, masterDur] = await Promise.all([
-        fs14.promises.stat(masterOutPath),
+        fs17.promises.stat(masterOutPath),
         probeClipDurationSec(masterOutPath)
       ]);
       const chapters = [];
@@ -31263,7 +33239,7 @@ async function processMovieRecapJob(jobId, params) {
     });
   } finally {
     activeControllers.delete(jobId);
-    await fs14.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+    await fs17.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -31288,7 +33264,7 @@ async function startMovieRecapJob(params) {
       }
       if (j.status === "completed" && j.masterUrl) {
         const dir = getJobDir(j.id);
-        return Boolean(dir && fs14.existsSync(path12.join(dir, "master.mp4")));
+        return Boolean(dir && fs17.existsSync(path15.join(dir, "master.mp4")));
       }
       return false;
     });
@@ -31300,7 +33276,7 @@ async function startMovieRecapJob(params) {
   const totalTargetSec = targetDurationMin * 60;
   const partTargetSec = Math.round(totalTargetSec / labels.length);
   const safeBaseName = cleanTitle.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "pelicula";
-  const jobId = `mrecap_${Date.now()}_${crypto11.randomUUID().slice(0, 6)}`;
+  const jobId = `mrecap_${Date.now()}_${crypto13.randomUUID().slice(0, 6)}`;
   const parts = labels.map((actTitle, idx) => {
     const partNum = idx + 1;
     const partKey = `part-${partNum}`;
@@ -31407,12 +33383,12 @@ async function retryMovieRecapPart(jobId, partKey) {
     j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
   enqueueRecapTask(async () => {
-    const workDir = path12.join(os6.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const workDir = path15.join(os6.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
     try {
-      await fs14.promises.mkdir(jobDir, { recursive: true });
-      await fs14.promises.mkdir(workDir, { recursive: true });
+      await fs17.promises.mkdir(jobDir, { recursive: true });
+      await fs17.promises.mkdir(workDir, { recursive: true });
       const resolved = await resolveMovieStreamForRecap(
         {
           tmdbId: target.tmdbId,
@@ -31452,7 +33428,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (sig?.aborted) throw new Error("Operaci\xF3n cancelada");
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path12.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path15.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const snappedStart = await snapStartToKeyframeAndSceneCut({
           targetStartSec: sc.startSec,
           hlsTimeline,
@@ -31485,7 +33461,7 @@ async function retryMovieRecapPart(jobId, partKey) {
         });
         sceneFiles.push(sceneOut);
       }
-      const partOutPath = path12.resolve(jobDir, `${partKey}.mp4`);
+      const partOutPath = path15.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
         resolution: aspectRatio === "9:16" ? "576p" : "720p",
@@ -31495,11 +33471,11 @@ async function retryMovieRecapPart(jobId, partKey) {
         signal: sig
       });
       for (const sf of sceneFiles) {
-        await fs14.promises.rm(sf, { force: true }).catch(() => {
+        await fs17.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs14.promises.stat(partOutPath),
+        fs17.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       await updateJob2((j) => {
@@ -31514,15 +33490,15 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
       const currentJob = jobsCache.find((x) => x.id === jobId);
       if (currentJob && currentJob.parts.every((p) => p.status === "ready")) {
-        const partPaths = currentJob.parts.map((p) => path12.resolve(jobDir, `${p.partKey}.mp4`));
-        if (partPaths.every((p) => fs14.existsSync(p))) {
+        const partPaths = currentJob.parts.map((p) => path15.resolve(jobDir, `${p.partKey}.mp4`));
+        if (partPaths.every((p) => fs17.existsSync(p))) {
           await updateJob2((j) => {
             j.status = "stitching";
             j.stageKey = "rendering_mp4";
             j.masterStatus = "rendering";
             j.statusMessage = "Uniendo todos los actos...";
           });
-          const masterOutPath = path12.resolve(jobDir, "master.mp4");
+          const masterOutPath = path15.resolve(jobDir, "master.mp4");
           const cardDur = 1.5;
           const xfadeDur = 0.4;
           await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
@@ -31538,7 +33514,7 @@ async function retryMovieRecapPart(jobId, partKey) {
             signal: sig
           });
           const [mStat, mDur] = await Promise.all([
-            fs14.promises.stat(masterOutPath),
+            fs17.promises.stat(masterOutPath),
             probeClipDurationSec(masterOutPath)
           ]);
           const chapters = [];
@@ -31588,7 +33564,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
     } finally {
       activeControllers.delete(jobId);
-      await fs14.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+      await fs17.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -31609,14 +33585,14 @@ async function getMovieRecapFile(jobId, fileKeyRaw) {
   const dir = getJobDir(jobId);
   if (!dir) return null;
   if (fileKeyRaw === "poster.jpg") {
-    const p = path12.resolve(dir, "poster.jpg");
-    if (!p.startsWith(dir + path12.sep) || !fs14.existsSync(p)) return null;
+    const p = path15.resolve(dir, "poster.jpg");
+    if (!p.startsWith(dir + path15.sep) || !fs17.existsSync(p)) return null;
     return { filePath: p, fileName: "poster.jpg" };
   }
   const fileKey = String(fileKeyRaw || "").replace(/\.mp4$/i, "");
   if (!isValidMovieRecapPartKey(fileKey)) return null;
-  const filePath = path12.resolve(dir, `${fileKey}.mp4`);
-  if (!filePath.startsWith(dir + path12.sep) || !fs14.existsSync(filePath)) return null;
+  const filePath = path15.resolve(dir, `${fileKey}.mp4`);
+  if (!filePath.startsWith(dir + path15.sep) || !fs17.existsSync(filePath)) return null;
   if (fileKey === "master") {
     return { filePath, fileName: job.masterFileName };
   }
@@ -31637,7 +33613,7 @@ async function deleteMovieRecapJob(jobId) {
   }
   const dir = getJobDir(jobId);
   if (dir) {
-    await fs14.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+    await fs17.promises.rm(dir, { recursive: true, force: true }).catch(() => {
     });
   }
   await persistJobsAndPrune();
@@ -31762,7 +33738,7 @@ function parseSrtOrVttText(raw) {
   return cues;
 }
 async function extractEmbeddedSubtitlesFromSource(opts) {
-  const srtPath = path13.join(opts.workDir, `extracted_sub_${opts.subtitleStreamIndex}.srt`);
+  const srtPath = path16.join(opts.workDir, `extracted_sub_${opts.subtitleStreamIndex}.srt`);
   try {
     await runFfmpegClipRender(
       [
@@ -31781,13 +33757,13 @@ async function extractEmbeddedSubtitlesFromSource(opts) {
       18e3,
       { signal: opts.signal }
     );
-    if (!fs15.existsSync(srtPath)) return [];
-    const content = await fs15.promises.readFile(srtPath, "utf8");
+    if (!fs18.existsSync(srtPath)) return [];
+    const content = await fs18.promises.readFile(srtPath, "utf8");
     return parseSrtOrVttText(content);
   } catch {
     return [];
   } finally {
-    await fs15.promises.rm(srtPath, { force: true }).catch(() => {
+    await fs18.promises.rm(srtPath, { force: true }).catch(() => {
     });
   }
 }
@@ -31890,7 +33866,7 @@ async function synthesizeNarrationWithTimestamps(opts) {
     }
     const runStream = async () => {
       try {
-        const mp3Path = path13.join(opts.outputDir, `${opts.fileStem}.mp3`);
+        const mp3Path = path16.join(opts.outputDir, `${opts.fileStem}.mp3`);
         const comm = new Communicate(cleanText, {
           voice: resolvedVoiceId,
           rate: rateStr,
@@ -31913,7 +33889,7 @@ async function synthesizeNarrationWithTimestamps(opts) {
           }
         }
         if (audioChunks.length === 0) return null;
-        await fs15.promises.writeFile(mp3Path, Buffer.concat(audioChunks));
+        await fs18.promises.writeFile(mp3Path, Buffer.concat(audioChunks));
         const probed = await probeClipDurationSec(mp3Path) || (wordTimestamps.length > 0 ? wordTimestamps[wordTimestamps.length - 1].endSec + 0.25 : 4);
         return {
           ok: true,
@@ -31963,8 +33939,8 @@ async function synthesizeNarrationWithTimestamps(opts) {
         if (opts.signal?.aborted) return null;
         const b64 = resp.candidates?.[0]?.content?.parts?.find((p) => Boolean(p?.inlineData?.data))?.inlineData?.data;
         if (!b64) return null;
-        const wavPath = path13.join(opts.outputDir, `${opts.fileStem}.wav`);
-        await fs15.promises.writeFile(wavPath, Buffer.from(b64, "base64"));
+        const wavPath = path16.join(opts.outputDir, `${opts.fileStem}.wav`);
+        await fs18.promises.writeFile(wavPath, Buffer.from(b64, "base64"));
         const probed = await probeClipDurationSec(wavPath) || Math.max(2, cleanText.split(/\s+/).length * 0.36);
         return {
           ok: true,
@@ -32007,11 +33983,11 @@ async function synthesizeNarrationWithTimestamps(opts) {
       );
       const valid = segBuffers.filter((b) => Boolean(b));
       if (valid.length === 0) return null;
-      const mp3Path = path13.join(opts.outputDir, `${opts.fileStem}.mp3`);
-      await fs15.promises.writeFile(mp3Path, Buffer.concat(valid));
+      const mp3Path = path16.join(opts.outputDir, `${opts.fileStem}.mp3`);
+      await fs18.promises.writeFile(mp3Path, Buffer.concat(valid));
       const probed = await probeClipDurationSec(mp3Path);
       if (!probed || probed <= 0.1) {
-        await fs15.promises.rm(mp3Path, { force: true }).catch(() => {
+        await fs18.promises.rm(mp3Path, { force: true }).catch(() => {
         });
         return null;
       }
@@ -32251,7 +34227,7 @@ async function generateAdaptiveMusicBed(opts) {
       25e3,
       { signal: opts.signal }
     );
-    return fs15.existsSync(opts.outputPath) && fs15.statSync(opts.outputPath).size > 1024;
+    return fs18.existsSync(opts.outputPath) && fs18.statSync(opts.outputPath).size > 1024;
   } catch {
     return false;
   }
@@ -32274,8 +34250,8 @@ async function detectSceneBoundariesAndSampleFrames(opts) {
     const probeStart = Math.round(minSec + span * frac);
     const probeDur = Math.min(8, Math.max(4, opts.sourceDurationSec - probeStart));
     if (probeDur < 4) return null;
-    const samplePath = path13.join(opts.workDir, `probe_win_${idx}.mp4`);
-    const thumbPath = path13.join(opts.workDir, `probe_thumb_${idx}.jpg`);
+    const samplePath = path16.join(opts.workDir, `probe_win_${idx}.mp4`);
+    const thumbPath = path16.join(opts.workDir, `probe_thumb_${idx}.jpg`);
     let extractedLocal = false;
     if (opts.hlsTimeline && opts.hlsTimeline.segments.length > 0) {
       const segs = opts.hlsTimeline.segments.filter(
@@ -32301,18 +34277,18 @@ async function detectSceneBoundariesAndSampleFrames(opts) {
         const cleanSegs = segBufs.map((b) => sanitizeFetchedMediaSegment(b, Boolean(cleanInit))).filter((b) => Boolean(b));
         const bufs = [...cleanInit ? [cleanInit] : [], ...cleanSegs];
         if (cleanSegs.length > 0 && bufs.length > 0) {
-          const rawTs = path13.join(
+          const rawTs = path16.join(
             opts.workDir,
             cleanInit ? `probe_raw_${idx}.mp4` : `probe_raw_${idx}.ts`
           );
-          await fs15.promises.writeFile(rawTs, Buffer.concat(bufs));
+          await fs18.promises.writeFile(rawTs, Buffer.concat(bufs));
           await runFfmpegClipRender(
             ["-y", "-threads", "1", "-i", rawTs, "-t", "5", "-c", "copy", samplePath],
             1e4,
             { signal: opts.signal }
           ).catch(() => {
           });
-          if (!fs15.existsSync(samplePath) || fs15.statSync(samplePath).size <= 4096) {
+          if (!fs18.existsSync(samplePath) || fs18.statSync(samplePath).size <= 4096) {
             await runFfmpegClipRender(
               [
                 "-y",
@@ -32338,9 +34314,9 @@ async function detectSceneBoundariesAndSampleFrames(opts) {
             ).catch(() => {
             });
           }
-          await fs15.promises.rm(rawTs, { force: true }).catch(() => {
+          await fs18.promises.rm(rawTs, { force: true }).catch(() => {
           });
-          extractedLocal = fs15.existsSync(samplePath) && fs15.statSync(samplePath).size > 2048;
+          extractedLocal = fs18.existsSync(samplePath) && fs18.statSync(samplePath).size > 2048;
         }
       }
     }
@@ -32375,7 +34351,7 @@ async function detectSceneBoundariesAndSampleFrames(opts) {
         { signal: opts.signal }
       ).catch(() => {
       });
-      extractedLocal = fs15.existsSync(samplePath) && fs15.statSync(samplePath).size > 2048;
+      extractedLocal = fs18.existsSync(samplePath) && fs18.statSync(samplePath).size > 2048;
       if (!extractedLocal) {
         await runFfmpegClipRender(
           [
@@ -32404,7 +34380,7 @@ async function detectSceneBoundariesAndSampleFrames(opts) {
           { signal: opts.signal }
         ).catch(() => {
         });
-        extractedLocal = fs15.existsSync(samplePath) && fs15.statSync(samplePath).size > 2048;
+        extractedLocal = fs18.existsSync(samplePath) && fs18.statSync(samplePath).size > 2048;
       }
     }
     if (!extractedLocal) return null;
@@ -32446,8 +34422,8 @@ async function detectSceneBoundariesAndSampleFrames(opts) {
     }
     let thumbnailDataUrl;
     let isDarkOrStatic = false;
-    if (fs15.existsSync(thumbPath)) {
-      const thumbBytes = await fs15.promises.readFile(thumbPath).catch(() => null);
+    if (fs18.existsSync(thumbPath)) {
+      const thumbBytes = await fs18.promises.readFile(thumbPath).catch(() => null);
       if (thumbBytes && thumbBytes.length > 128) {
         if (thumbBytes.length < 1800) {
           isDarkOrStatic = true;
@@ -32455,9 +34431,9 @@ async function detectSceneBoundariesAndSampleFrames(opts) {
         thumbnailDataUrl = `data:image/jpeg;base64,${thumbBytes.toString("base64")}`;
       }
     }
-    await fs15.promises.rm(samplePath, { force: true }).catch(() => {
+    await fs18.promises.rm(samplePath, { force: true }).catch(() => {
     });
-    await fs15.promises.rm(thumbPath, { force: true }).catch(() => {
+    await fs18.promises.rm(thumbPath, { force: true }).catch(() => {
     });
     const partHint = Math.min(opts.partCount - 1, Math.floor(frac * opts.partCount));
     return {
@@ -32895,7 +34871,7 @@ async function renderCineStudioSceneClip(opts) {
       opts.hlsTimeline.totalDurationSec - Math.min(opts.hlsTimeline.totalDurationSec * 0.75, Math.max(sourceExtractDur, 5))
     );
   }
-  const rawInputPath = path13.join(
+  const rawInputPath = path16.join(
     opts.workDir,
     opts.hlsTimeline?.initUrl ? `scene_src_${opts.scene.id}.mp4` : `scene_src_${opts.scene.id}.ts`
   );
@@ -32944,11 +34920,11 @@ async function renderCineStudioSceneClip(opts) {
         }
         const bufs = [...initBuf ? [initBuf] : [], ...contiguousSegs];
         if (contiguousSegs.length > 0 && bufs.length > 0 && localAvailableDur >= 2) {
-          await fs15.promises.writeFile(rawInputPath, Buffer.concat(bufs));
+          await fs18.promises.writeFile(rawInputPath, Buffer.concat(bufs));
           const rawSeek = Math.max(0, effectiveStart - matchingSegs[firstValidIdx].startSec);
           const minRemainingNeeded = Math.min(localAvailableDur * 0.65, Math.max(2.5, Math.min(sourceExtractDur, 6)));
           localSeekOffsetSec = Math.max(0, Math.min(rawSeek, Math.max(0, localAvailableDur - minRemainingNeeded)));
-          preparedLocal = fs15.existsSync(rawInputPath) && fs15.statSync(rawInputPath).size > 4096;
+          preparedLocal = fs18.existsSync(rawInputPath) && fs18.statSync(rawInputPath).size > 4096;
         }
       }
     }
@@ -32975,7 +34951,7 @@ async function renderCineStudioSceneClip(opts) {
     }
   }
   if (preparedLocal && !srcSpec) {
-    await fs15.promises.rm(rawInputPath, { force: true }).catch(() => {
+    await fs18.promises.rm(rawInputPath, { force: true }).catch(() => {
     });
     preparedLocal = false;
     localSeekOffsetSec = 0;
@@ -33000,7 +34976,7 @@ async function renderCineStudioSceneClip(opts) {
   const srcHasAudio = srcSpec ? Boolean(srcSpec.hasAudio) : Boolean(opts.hlsTimeline || !isLocal);
   let narAudioPath = null;
   let narProbedDurSec = 0;
-  if (opts.project.narrationEnabled && effectiveAudioMode !== "original_only" && !opts.scene.keepOriginalDialogue && opts.scene.narrationAudioFile && fs15.existsSync(opts.scene.narrationAudioFile)) {
+  if (opts.project.narrationEnabled && effectiveAudioMode !== "original_only" && !opts.scene.keepOriginalDialogue && opts.scene.narrationAudioFile && fs18.existsSync(opts.scene.narrationAudioFile)) {
     const narDur = await probeClipDurationSec(opts.scene.narrationAudioFile).catch(() => null);
     if (narDur && narDur > 0.1) {
       narAudioPath = opts.scene.narrationAudioFile;
@@ -33020,7 +34996,7 @@ async function renderCineStudioSceneClip(opts) {
       Math.max(0, finalTargetDur - Math.min(narProbedDurSec, finalTargetDur * 0.65) - 0.35)
     )
   ) : 0;
-  const assPath = path13.join(opts.workDir, `sub_${opts.scene.id}.ass`);
+  const assPath = path16.join(opts.workDir, `sub_${opts.scene.id}.ass`);
   let hasAss = false;
   if (opts.project.subtitlePreset !== "none") {
     const rawUncensoredText = (opts.scene.subtitleText || opts.scene.narrationText || (opts.project.editorialEvidence ? "" : opts.scene.actTitle) || "").trim();
@@ -33068,8 +35044,8 @@ async function renderCineStudioSceneClip(opts) {
       height: targetH
     });
     if (assDoc) {
-      await fs15.promises.writeFile(assPath, assDoc, "utf8");
-      hasAss = fs15.existsSync(assPath);
+      await fs18.promises.writeFile(assPath, assDoc, "utf8");
+      hasAss = fs18.existsSync(assPath);
     }
   }
   const preset = opts.project.resolution === "1080p" ? "superfast" : "ultrafast";
@@ -33359,7 +35335,7 @@ async function renderCineStudioSceneClip(opts) {
   let lastIntegrity = null;
   const tryAttempt = async (label, attempt) => {
     if (opts.signal?.aborted) return false;
-    await fs15.promises.rm(opts.outputPath, { force: true }).catch(() => {
+    await fs18.promises.rm(opts.outputPath, { force: true }).catch(() => {
     });
     try {
       await runFfmpegClipRenderWithTextFallback(buildRenderArgs(attempt), 12e4, { signal: opts.signal });
@@ -33528,9 +35504,9 @@ async function renderCineStudioSceneClip(opts) {
       };
     }
   } finally {
-    await fs15.promises.rm(rawInputPath, { force: true }).catch(() => {
+    await fs18.promises.rm(rawInputPath, { force: true }).catch(() => {
     });
-    await fs15.promises.rm(assPath, { force: true }).catch(() => {
+    await fs18.promises.rm(assPath, { force: true }).catch(() => {
     });
   }
   const finalIntegrity = await verifyRenderedMp4Integrity(opts.outputPath, 1.5);
@@ -33590,10 +35566,10 @@ async function probeRawFfprobeStreams(filePath) {
   });
 }
 async function verifyRenderedMp4Integrity(filePath, expectedMinDurSec = 1.5) {
-  if (!fs15.existsSync(filePath)) {
+  if (!fs18.existsSync(filePath)) {
     return { ok: false, spec: null, durationSec: 0, hasFastStart: false, sizeBytes: 0, reason: "missing_file" };
   }
-  const stat = await fs15.promises.stat(filePath);
+  const stat = await fs18.promises.stat(filePath);
   if (stat.size < 4096) {
     return {
       ok: false,
@@ -33666,7 +35642,7 @@ async function verifyRenderedMp4Integrity(filePath, expectedMinDurSec = 1.5) {
       reason: "duration_too_short"
     };
   }
-  const fh = await fs15.promises.open(filePath, "r");
+  const fh = await fs18.promises.open(filePath, "r");
   let hasFastStart = false;
   try {
     const headBuf = Buffer.alloc(Math.min(stat.size, 512 * 1024));
@@ -33716,7 +35692,7 @@ async function renderIntroCardMp4(opts) {
     fontcolor: "#A78BFA@0.95",
     bold: false
   });
-  const hasLogo = fs15.existsSync(LOGO_MARK_PATH);
+  const hasLogo = fs18.existsSync(LOGO_MARK_PATH);
   const vf = `[0:v]fade=t=in:st=0:d=0.4,fade=t=out:st=1.9:d=0.4,${drawTitle},${drawSub}[vout]`;
   const maxRate = opts.resolution === "1080p" ? "2600k" : "1800k";
   const bufSize = opts.resolution === "1080p" ? "5200k" : "3600k";
@@ -33780,21 +35756,21 @@ async function renderIntroCardMp4(opts) {
   ];
   try {
     await runFfmpegClipRenderWithTextFallback(args, 2e4, { signal: opts.signal });
-    return fs15.existsSync(opts.outputPath) && fs15.statSync(opts.outputPath).size > 4096;
+    return fs18.existsSync(opts.outputPath) && fs18.statSync(opts.outputPath).size > 4096;
   } catch {
     return false;
   }
 }
 async function concatNormalizedClipsWithMusicAndChapters(opts) {
-  const validClips = opts.clipPaths.filter((p) => fs15.existsSync(p));
+  const validClips = opts.clipPaths.filter((p) => fs18.existsSync(p));
   if (validClips.length === 0) throw new Error("No hay escenas v\xE1lidas para unir");
-  const rawJoined = path13.join(opts.workDir, `joined_${Date.now()}.mp4`);
+  const rawJoined = path16.join(opts.workDir, `joined_${Date.now()}.mp4`);
   if (validClips.length === 1) {
-    await fs15.promises.copyFile(validClips[0], rawJoined);
+    await fs18.promises.copyFile(validClips[0], rawJoined);
   } else {
-    const listFile = path13.join(opts.workDir, `concat_${Date.now()}.txt`);
+    const listFile = path16.join(opts.workDir, `concat_${Date.now()}.txt`);
     const listBody = validClips.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n");
-    await fs15.promises.writeFile(listFile, listBody, "utf8");
+    await fs18.promises.writeFile(listFile, listBody, "utf8");
     try {
       await runFfmpegClipRender(
         ["-y", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", rawJoined],
@@ -33802,13 +35778,13 @@ async function concatNormalizedClipsWithMusicAndChapters(opts) {
         { signal: opts.signal }
       );
     } finally {
-      await fs15.promises.rm(listFile, { force: true }).catch(() => {
+      await fs18.promises.rm(listFile, { force: true }).catch(() => {
       });
     }
   }
   let currentFile = rawJoined;
-  if (opts.musicBedPath && fs15.existsSync(opts.musicBedPath)) {
-    const withMusic = path13.join(opts.workDir, `music_${Date.now()}.mp4`);
+  if (opts.musicBedPath && fs18.existsSync(opts.musicBedPath)) {
+    const withMusic = path16.join(opts.workDir, `music_${Date.now()}.mp4`);
     const mv = Math.max(0.08, Math.min(0.65, opts.musicVolume ?? 0.22));
     try {
       await runFfmpegClipRender(
@@ -33845,19 +35821,19 @@ async function concatNormalizedClipsWithMusicAndChapters(opts) {
         6e4,
         { signal: opts.signal }
       );
-      if (fs15.existsSync(withMusic) && fs15.statSync(withMusic).size > 8192) {
-        await fs15.promises.rm(currentFile, { force: true }).catch(() => {
+      if (fs18.existsSync(withMusic) && fs18.statSync(withMusic).size > 8192) {
+        await fs18.promises.rm(currentFile, { force: true }).catch(() => {
         });
         currentFile = withMusic;
       }
     } catch {
-      await fs15.promises.rm(withMusic, { force: true }).catch(() => {
+      await fs18.promises.rm(withMusic, { force: true }).catch(() => {
       });
     }
   }
   if (opts.chapters && opts.chapters.length > 0) {
-    const metaPath = path13.join(opts.workDir, `chapters_${Date.now()}.txt`);
-    const withMeta = path13.join(opts.workDir, `meta_${Date.now()}.mp4`);
+    const metaPath = path16.join(opts.workDir, `chapters_${Date.now()}.txt`);
+    const withMeta = path16.join(opts.workDir, `meta_${Date.now()}.mp4`);
     const lines = [";FFMETADATA1"];
     for (const ch of opts.chapters) {
       lines.push(
@@ -33868,7 +35844,7 @@ async function concatNormalizedClipsWithMusicAndChapters(opts) {
         `title=${sanitizeClipText(ch.title, 48)}`
       );
     }
-    await fs15.promises.writeFile(metaPath, lines.join("\n") + "\n", "utf8");
+    await fs18.promises.writeFile(metaPath, lines.join("\n") + "\n", "utf8");
     try {
       await runFfmpegClipRender(
         [
@@ -33896,24 +35872,24 @@ async function concatNormalizedClipsWithMusicAndChapters(opts) {
         25e3,
         { signal: opts.signal }
       );
-      if (fs15.existsSync(withMeta) && fs15.statSync(withMeta).size > 8192) {
-        await fs15.promises.rm(currentFile, { force: true }).catch(() => {
+      if (fs18.existsSync(withMeta) && fs18.statSync(withMeta).size > 8192) {
+        await fs18.promises.rm(currentFile, { force: true }).catch(() => {
         });
         currentFile = withMeta;
       }
     } catch {
-      await fs15.promises.rm(withMeta, { force: true }).catch(() => {
+      await fs18.promises.rm(withMeta, { force: true }).catch(() => {
       });
     } finally {
-      await fs15.promises.rm(metaPath, { force: true }).catch(() => {
+      await fs18.promises.rm(metaPath, { force: true }).catch(() => {
       });
     }
   }
-  await fs15.promises.rename(currentFile, opts.outputPath);
+  await fs18.promises.rename(currentFile, opts.outputPath);
 }
 async function computeFileSha256(filePath) {
-  const hash = crypto12.createHash("sha256");
-  const stream = fs15.createReadStream(filePath);
+  const hash = crypto14.createHash("sha256");
+  const stream = fs18.createReadStream(filePath);
   for await (const chunk of stream) {
     hash.update(chunk);
   }
@@ -33924,34 +35900,34 @@ function createCineStudioZipStream(opts) {
   const safeBase = opts.project.title.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").slice(0, 32) || "pelicula";
   const folder = zip.folder(`RiffanCineStudio_${safeBase}`) || zip;
   let hasAnyFile = false;
-  const masterPath = path13.join(opts.projectDir, "master.mp4");
-  if (fs15.existsSync(masterPath)) {
+  const masterPath = path16.join(opts.projectDir, "master.mp4");
+  if (fs18.existsSync(masterPath)) {
     hasAnyFile = true;
     folder.file(
       opts.project.outputs.masterFileName || `${safeBase}_master.mp4`,
-      fs15.createReadStream(masterPath)
+      fs18.createReadStream(masterPath)
     );
   }
-  const verticalPath = path13.join(opts.projectDir, "vertical_9_16.mp4");
-  if (fs15.existsSync(verticalPath)) {
+  const verticalPath = path16.join(opts.projectDir, "vertical_9_16.mp4");
+  if (fs18.existsSync(verticalPath)) {
     hasAnyFile = true;
     folder.file(
       opts.project.outputs.verticalFileName || `${safeBase}_9_16.mp4`,
-      fs15.createReadStream(verticalPath)
+      fs18.createReadStream(verticalPath)
     );
   }
   for (const part of opts.project.outputs.parts) {
-    const pFile = path13.join(opts.projectDir, `${part.partKey}.mp4`);
-    if (fs15.existsSync(pFile)) {
+    const pFile = path16.join(opts.projectDir, `${part.partKey}.mp4`);
+    if (fs18.existsSync(pFile)) {
       hasAnyFile = true;
-      folder.file(part.fileName, fs15.createReadStream(pFile));
+      folder.file(part.fileName, fs18.createReadStream(pFile));
     }
   }
   for (const extra of ["subtitles.srt", "subtitles.ass", "thumbnail.jpg"]) {
-    const ePath = path13.join(opts.projectDir, extra);
-    if (fs15.existsSync(ePath)) {
+    const ePath = path16.join(opts.projectDir, extra);
+    if (fs18.existsSync(ePath)) {
       hasAnyFile = true;
-      folder.file(extra, fs15.createReadStream(ePath));
+      folder.file(extra, fs18.createReadStream(ePath));
     }
   }
   const partCopySection = Array.isArray(opts.project.outputs.partSocialCopy) && opts.project.outputs.partSocialCopy.length > 0 ? "\n\n=== COPY VIRAL TIKTOK POR PARTE ===\n" + opts.project.outputs.partSocialCopy.map(
@@ -34012,7 +35988,7 @@ async function generateThumbnailFromMp4(opts) {
       12e3,
       { signal: opts.signal }
     );
-    return fs15.existsSync(opts.outputJpgPath) && fs15.statSync(opts.outputJpgPath).size > 2048;
+    return fs18.existsSync(opts.outputJpgPath) && fs18.statSync(opts.outputJpgPath).size > 2048;
   } catch {
     return false;
   }
@@ -34204,7 +36180,7 @@ Reescribe narrationText y subtitleText de las escenas adaptando el tono/longitud
 init_postgresClient();
 init_redisClient();
 init_repositories();
-var CINE_STUDIO_ROOT = process.env.VITEST ? path14.resolve(os7.tmpdir(), "riffantv-cinestudio") : path14.resolve(ENV.dataDir, "cinestudio");
+var CINE_STUDIO_ROOT = process.env.VITEST ? path17.resolve(os7.tmpdir(), "riffantv-cinestudio") : path17.resolve(ENV.dataDir, "cinestudio");
 var MAX_PROJECTS = 16;
 var CINE_RENDER_LOCK_KEY = "lock:cinepro:render";
 var CINE_RENDER_QUEUE_STATE_KEY = "cinepro:render-queue:state";
@@ -34239,8 +36215,8 @@ function getCineStudioProjectDir(projectId) {
   if (!isValidCineStudioProjectId(projectId)) {
     throw new Error("Invalid CineStudio project ID");
   }
-  const resolved = path14.resolve(CINE_STUDIO_ROOT, projectId);
-  if (!resolved.startsWith(CINE_STUDIO_ROOT + path14.sep)) {
+  const resolved = path17.resolve(CINE_STUDIO_ROOT, projectId);
+  if (!resolved.startsWith(CINE_STUDIO_ROOT + path17.sep)) {
     throw new Error("Unsafe CineStudio project path");
   }
   return resolved;
@@ -34250,20 +36226,20 @@ function resolveSafeProjectFilePath(projectId, fileKey) {
     return null;
   }
   const dir = getCineStudioProjectDir(projectId);
-  const resolved = path14.resolve(dir, fileKey);
-  if (!resolved.startsWith(dir + path14.sep)) {
+  const resolved = path17.resolve(dir, fileKey);
+  if (!resolved.startsWith(dir + path17.sep)) {
     return null;
   }
-  return fs16.existsSync(resolved) ? resolved : null;
+  return fs19.existsSync(resolved) ? resolved : null;
 }
 async function ensureRootDir() {
-  await fs16.promises.mkdir(CINE_STUDIO_ROOT, { recursive: true });
+  await fs19.promises.mkdir(CINE_STUDIO_ROOT, { recursive: true });
 }
 async function persistProjectToDisk(project) {
   const dir = getCineStudioProjectDir(project.id);
-  await fs16.promises.mkdir(dir, { recursive: true });
-  const jsonPath = path14.join(dir, "project.json");
-  await fs16.promises.writeFile(jsonPath, JSON.stringify(project, null, 2), "utf8");
+  await fs19.promises.mkdir(dir, { recursive: true });
+  const jsonPath = path17.join(dir, "project.json");
+  await fs19.promises.writeFile(jsonPath, JSON.stringify(project, null, 2), "utf8");
   if (!process.env.VITEST) {
     void upsertCineStudioProjectInPostgres(project, dir).catch((err) => {
       logger.warn({ projectId: project.id, err: err?.message }, "cinestudio_pg_upsert_failed");
@@ -34312,9 +36288,9 @@ function getCineStudioRuntimeSummary() {
   };
 }
 function broadcastProjectUpdate(project) {
-  const listeners = streamSubscribers.get(project.id);
-  if (!listeners || listeners.size === 0) return;
-  for (const fn of listeners) {
+  const listeners2 = streamSubscribers.get(project.id);
+  if (!listeners2 || listeners2.size === 0) return;
+  for (const fn of listeners2) {
     try {
       fn(project);
     } catch {
@@ -34371,15 +36347,15 @@ async function loadProjectsFromDiskOnce() {
   if (!postgresProjectsHydrated) {
     await hydrateProjectsFromPostgresOnce();
   }
-  if (!fs16.existsSync(CINE_STUDIO_ROOT)) return;
-  const entries = await fs16.promises.readdir(CINE_STUDIO_ROOT, { withFileTypes: true }).catch(() => []);
+  if (!fs19.existsSync(CINE_STUDIO_ROOT)) return;
+  const entries = await fs19.promises.readdir(CINE_STUDIO_ROOT, { withFileTypes: true }).catch(() => []);
   for (const ent of entries) {
     if (!ent.isDirectory() || !isValidCineStudioProjectId(ent.name)) continue;
     if (projectsMap.has(ent.name)) continue;
-    const pJson = path14.join(CINE_STUDIO_ROOT, ent.name, "project.json");
-    if (!fs16.existsSync(pJson)) continue;
+    const pJson = path17.join(CINE_STUDIO_ROOT, ent.name, "project.json");
+    if (!fs19.existsSync(pJson)) continue;
     try {
-      const raw = await fs16.promises.readFile(pJson, "utf8");
+      const raw = await fs19.promises.readFile(pJson, "utf8");
       const parsed = JSON.parse(raw);
       if (parsed && parsed.id === ent.name) {
         if (parsed.status === "rendering" || parsed.status === "analyzing") {
@@ -34479,7 +36455,7 @@ function isHlsCandidateUrl(url) {
 }
 async function resolveWorkingSourceCandidate(opts) {
   const localPath = opts.internalLocalFilePath || internalSourcePaths.get(opts.project.id);
-  if (localPath && fs16.existsSync(localPath)) {
+  if (localPath && fs19.existsSync(localPath)) {
     return {
       candidate: {
         streamUrl: localPath,
@@ -34697,8 +36673,8 @@ function reconcileProjectOutputsOnDisk(project) {
   if (project.status !== "completed" || !project.outputs?.masterUrl) return;
   try {
     const dir = getCineStudioProjectDir(project.id);
-    const masterPath = path14.join(dir, "master.mp4");
-    if (!fs16.existsSync(masterPath) || fs16.statSync(masterPath).size < 4096) {
+    const masterPath = path17.join(dir, "master.mp4");
+    if (!fs19.existsSync(masterPath) || fs19.statSync(masterPath).size < 4096) {
       project.status = "ready";
       project.statusMessage = "El MP4 temporal ya no est\xE1 en el servidor. Pulsa Renderizar para generarlo de nuevo.";
       project.outputs = {
@@ -34728,9 +36704,9 @@ async function buildInitialAnalyzingProject(input, internalOpts) {
   await loadProjectsFromDiskOnce();
   const title = sanitizeClipText(String(input.title || "").trim(), 80) || "Pel\xEDcula Sin T\xEDtulo";
   const preferLang = String(input.preferLang || "ES").toUpperCase().slice(0, 4);
-  const id = `csp_${Date.now().toString(36)}_${crypto13.randomBytes(3).toString("hex")}`;
+  const id = `csp_${Date.now().toString(36)}_${crypto15.randomBytes(3).toString("hex")}`;
   const projectDir = getCineStudioProjectDir(id);
-  await fs16.promises.mkdir(projectDir, { recursive: true });
+  await fs19.promises.mkdir(projectDir, { recursive: true });
   if (internalOpts?.internalLocalFilePath) {
     internalSourcePaths.set(id, internalOpts.internalLocalFilePath);
   }
@@ -35024,7 +37000,7 @@ async function executeAnalyzePipeline(project, projectDir, input, internalOpts) 
               fileStem: stem
             }).catch(() => null);
             if (tts?.ok && tts.audioPath) {
-              const fileName = path14.basename(tts.audioPath);
+              const fileName = path17.basename(tts.audioPath);
               sc.narrationAudioFile = tts.audioPath;
               sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileName)}`;
               sc.narrationDurationSec = tts.durationSec;
@@ -35307,7 +37283,7 @@ async function patchCineStudioProject(projectId, patch) {
       const textChanged = Boolean(
         existing && String(s.narrationText || "").trim() !== String(existing.narrationText || "").trim()
       );
-      const safeAudioFile = !textChanged && !voiceSettingsChanged && existing?.narrationAudioFile && path14.resolve(existing.narrationAudioFile).startsWith(projDir + path14.sep) ? existing.narrationAudioFile : void 0;
+      const safeAudioFile = !textChanged && !voiceSettingsChanged && existing?.narrationAudioFile && path17.resolve(existing.narrationAudioFile).startsWith(projDir + path17.sep) ? existing.narrationAudioFile : void 0;
       const narrationDelaySec = Number.isFinite(Number(s.narrationDelaySec)) ? Math.max(0, Math.min(8, Number(Number(s.narrationDelaySec).toFixed(1)))) : existing?.narrationDelaySec;
       return {
         ...s,
@@ -35330,12 +37306,12 @@ async function patchCineStudioProject(projectId, patch) {
     const maxSec = Math.round(project.analysis.sourceDurationSec * 0.68);
     project.scenes = project.scenes.filter((sc) => sc.sourceStartSec <= maxSec);
   }
-  if (project.narrationEnabled && (project.viralAudioMode || "interleaved_hybrid") !== "original_only" && project.scenes.some((sc) => !sc.keepOriginalDialogue && (!sc.narrationAudioFile || !fs16.existsSync(sc.narrationAudioFile)))) {
+  if (project.narrationEnabled && (project.viralAudioMode || "interleaved_hybrid") !== "original_only" && project.scenes.some((sc) => !sc.keepOriginalDialogue && (!sc.narrationAudioFile || !fs19.existsSync(sc.narrationAudioFile)))) {
     const projDir = getCineStudioProjectDir(project.id);
     await Promise.all(
       project.scenes.map(async (sc) => {
         if (sc.keepOriginalDialogue) return;
-        if (sc.narrationAudioFile && fs16.existsSync(sc.narrationAudioFile)) return;
+        if (sc.narrationAudioFile && fs19.existsSync(sc.narrationAudioFile)) return;
         const tts = await synthesizeNarrationWithTimestamps({
           text: sc.narrationText,
           voiceId: project.voiceId,
@@ -35346,7 +37322,7 @@ async function patchCineStudioProject(projectId, patch) {
           fileStem: `tts_${sc.id}_${Date.now().toString(36)}`
         }).catch(() => null);
         if (tts?.ok && tts.audioPath) {
-          const fname = path14.basename(tts.audioPath);
+          const fname = path17.basename(tts.audioPath);
           sc.narrationAudioFile = tts.audioPath;
           sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
           sc.narrationDurationSec = tts.durationSec;
@@ -35386,7 +37362,7 @@ async function regenerateSceneSpeech(projectId, sceneId, opts) {
     fileStem: stem
   });
   if (tts.ok && tts.audioPath) {
-    const fileName = path14.basename(tts.audioPath);
+    const fileName = path17.basename(tts.audioPath);
     scene.narrationAudioFile = tts.audioPath;
     scene.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileName)}`;
     scene.narrationDurationSec = tts.durationSec;
@@ -35471,9 +37447,9 @@ async function deleteCineStudioProject(projectId) {
   internalSourcePaths.delete(projectId);
   const existed = projectsMap.delete(projectId);
   const dir = getCineStudioProjectDir(projectId);
-  const dirExisted = fs16.existsSync(dir);
+  const dirExisted = fs19.existsSync(dir);
   await Promise.all([
-    fs16.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+    fs19.promises.rm(dir, { recursive: true, force: true }).catch(() => {
     }),
     process.env.VITEST ? Promise.resolve(false) : deleteCineStudioProjectFromPostgres(projectId).catch(() => false)
   ]);
@@ -35593,8 +37569,8 @@ async function startCineStudioProjectRender(projectId) {
 }
 async function executeRenderPipeline(project, signal) {
   const dir = getCineStudioProjectDir(project.id);
-  const workDir = path14.join(dir, `work_${Date.now()}`);
-  await fs16.promises.mkdir(workDir, { recursive: true });
+  const workDir = path17.join(dir, `work_${Date.now()}`);
+  await fs19.promises.mkdir(workDir, { recursive: true });
   try {
     const resolved = await resolveWorkingSourceCandidate({ project });
     if (!resolved.candidate) {
@@ -35608,12 +37584,12 @@ async function executeRenderPipeline(project, signal) {
         if (signal.aborted) throw new Error("Cancelado");
         if (sc.keepOriginalDialogue) continue;
         let hasValidCachedTts = false;
-        if (sc.narrationAudioFile && fs16.existsSync(sc.narrationAudioFile)) {
+        if (sc.narrationAudioFile && fs19.existsSync(sc.narrationAudioFile)) {
           const cachedDur = await probeClipDurationSec(sc.narrationAudioFile).catch(() => null);
           if (cachedDur && cachedDur > 0.1) {
             hasValidCachedTts = true;
           } else {
-            await fs16.promises.rm(sc.narrationAudioFile, { force: true }).catch(() => {
+            await fs19.promises.rm(sc.narrationAudioFile, { force: true }).catch(() => {
             });
             sc.narrationAudioFile = void 0;
             sc.narrationAudioUrl = void 0;
@@ -35632,7 +37608,7 @@ async function executeRenderPipeline(project, signal) {
             signal
           }).catch(() => null);
           if (tts?.ok && tts.audioPath) {
-            const fname = path14.basename(tts.audioPath);
+            const fname = path17.basename(tts.audioPath);
             sc.narrationAudioFile = tts.audioPath;
             sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
             sc.narrationDurationSec = tts.durationSec;
@@ -35647,7 +37623,7 @@ async function executeRenderPipeline(project, signal) {
     let introMp4Path = null;
     let introDurationSec = 0;
     if (project.introCardEnabled) {
-      const candidateIntro = path14.join(workDir, "intro_card.mp4");
+      const candidateIntro = path17.join(workDir, "intro_card.mp4");
       const okIntro = await renderIntroCardMp4({
         title: project.title,
         year: project.year,
@@ -35668,7 +37644,7 @@ async function executeRenderPipeline(project, signal) {
     for (let i = 0; i < project.scenes.length; i += 1) {
       if (signal.aborted) throw new Error("Cancelado");
       const sc = project.scenes[i];
-      const outPath = path14.join(workDir, `rendered_${sc.id}_${i}.mp4`);
+      const outPath = path17.join(workDir, `rendered_${sc.id}_${i}.mp4`);
       project.progressPct = 18 + Math.round((i + 0.3) / project.scenes.length * 44);
       project.statusMessage = `Renderizando escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
       broadcastProjectUpdate(project);
@@ -35789,16 +37765,16 @@ async function executeRenderPipeline(project, signal) {
       height: project.aspectRatio === "9:16" ? 1280 : 720
     });
     if (srtContent) {
-      await fs16.promises.writeFile(path14.join(dir, "subtitles.srt"), srtContent, "utf8");
+      await fs19.promises.writeFile(path17.join(dir, "subtitles.srt"), srtContent, "utf8");
     }
     if (assContent) {
-      await fs16.promises.writeFile(path14.join(dir, "subtitles.ass"), assContent, "utf8");
+      await fs19.promises.writeFile(path17.join(dir, "subtitles.ass"), assContent, "utf8");
     }
     project.progressPct = 70;
     project.statusMessage = "Mezclando banda sonora adaptativa y cap\xEDtulos MP4...";
     broadcastProjectUpdate(project);
     const totalMasterDur = Math.max(5, timelineCursor);
-    const musicPath = path14.join(workDir, "music_bed.m4a");
+    const musicPath = path17.join(workDir, "music_bed.m4a");
     const hasMusic = await generateAdaptiveMusicBed({
       mood: project.musicMood,
       durationSec: totalMasterDur + 2,
@@ -35809,7 +37785,7 @@ async function executeRenderPipeline(project, signal) {
       ...introMp4Path ? [introMp4Path] : [],
       ...renderedScenePaths.map((r) => r.mp4Path)
     ];
-    const masterPath = path14.join(dir, "master.mp4");
+    const masterPath = path17.join(dir, "master.mp4");
     await concatNormalizedClipsWithMusicAndChapters({
       clipPaths: masterClips,
       outputPath: masterPath,
@@ -35833,7 +37809,7 @@ async function executeRenderPipeline(project, signal) {
       const partScenes = renderedScenePaths.filter((r) => r.scene.partIndex === p);
       if (partScenes.length === 0) continue;
       const partKey = `part-${p + 1}`;
-      const partPath = path14.join(dir, `${partKey}.mp4`);
+      const partPath = path17.join(dir, `${partKey}.mp4`);
       await concatNormalizedClipsWithMusicAndChapters({
         clipPaths: partScenes.map((s) => s.mp4Path),
         outputPath: partPath,
@@ -35868,13 +37844,13 @@ async function executeRenderPipeline(project, signal) {
       }
     }
     for (let staleIdx = project.partCount + 1; staleIdx <= 6; staleIdx += 1) {
-      const stalePath = path14.join(dir, `part-${staleIdx}.mp4`);
-      if (fs16.existsSync(stalePath)) {
-        await fs16.promises.rm(stalePath, { force: true }).catch(() => {
+      const stalePath = path17.join(dir, `part-${staleIdx}.mp4`);
+      if (fs19.existsSync(stalePath)) {
+        await fs19.promises.rm(stalePath, { force: true }).catch(() => {
         });
       }
     }
-    const thumbPath = path14.join(dir, "thumbnail.jpg");
+    const thumbPath = path17.join(dir, "thumbnail.jpg");
     const hasThumb = await generateThumbnailFromMp4({
       mp4Path: masterPath,
       outputJpgPath: thumbPath,
@@ -35889,7 +37865,7 @@ async function executeRenderPipeline(project, signal) {
       project.statusMessage = "Generando versi\xF3n vertical 9:16 (TikTok / Reels)...";
       await persistProjectToDisk(project);
       broadcastProjectUpdate(project);
-      const vertMasterPath = path14.join(dir, "vertical_9_16.mp4");
+      const vertMasterPath = path17.join(dir, "vertical_9_16.mp4");
       const vf = project.reframeMode === "smart_pan" ? `[0:v]scale=720:1280:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:1280:(iw-720)*0.5:(ih-1280)/2,setsar=1[vout]` : `[0:v]split=2[bg][fg];[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.22,scale=720:1280:flags=fast_bilinear,setsar=1[bgblur];[fg]scale=720:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,setsar=1[fgsc];[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]`;
       await runFfmpegClipRender(
         [
@@ -35966,7 +37942,7 @@ async function executeRenderPipeline(project, signal) {
     });
     broadcastProjectUpdate(project);
   } finally {
-    await fs16.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+    await fs19.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -35977,7 +37953,7 @@ async function generateScenePreviewClip(projectId, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) return null;
   const dir = getCineStudioProjectDir(project.id);
-  if (project.narrationEnabled && (project.viralAudioMode || "interleaved_hybrid") !== "original_only" && !scene.keepOriginalDialogue && (!scene.narrationAudioFile || !fs16.existsSync(scene.narrationAudioFile))) {
+  if (project.narrationEnabled && (project.viralAudioMode || "interleaved_hybrid") !== "original_only" && !scene.keepOriginalDialogue && (!scene.narrationAudioFile || !fs19.existsSync(scene.narrationAudioFile))) {
     const tts = await synthesizeNarrationWithTimestamps({
       text: scene.narrationText,
       voiceId: project.voiceId,
@@ -35988,7 +37964,7 @@ async function generateScenePreviewClip(projectId, sceneId) {
       fileStem: `tts_${scene.id}_${Date.now().toString(36)}`
     }).catch(() => null);
     if (tts?.ok && tts.audioPath) {
-      const fname = path14.basename(tts.audioPath);
+      const fname = path17.basename(tts.audioPath);
       scene.narrationAudioFile = tts.audioPath;
       scene.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
       scene.narrationDurationSec = tts.durationSec;
@@ -35997,7 +37973,7 @@ async function generateScenePreviewClip(projectId, sceneId) {
       });
     }
   }
-  const sigHash = crypto13.createHash("sha1").update(
+  const sigHash = crypto15.createHash("sha1").update(
     JSON.stringify({
       s: scene.sourceStartSec,
       d: scene.sourceDurationSec,
@@ -36035,8 +38011,8 @@ async function generateScenePreviewClip(projectId, sceneId) {
     })
   ).digest("hex").slice(0, 10);
   const fileName = `preview_${scene.id}_${sigHash}.mp4`;
-  const previewPath = path14.join(dir, fileName);
-  if (fs16.existsSync(previewPath) && fs16.statSync(previewPath).size > 4096) {
+  const previewPath = path17.join(dir, fileName);
+  if (fs19.existsSync(previewPath) && fs19.statSync(previewPath).size > 4096) {
     return { filePath: previewPath, fileName };
   }
   const inflightKey = `${project.id}:${fileName}`;
@@ -36046,14 +38022,14 @@ async function generateScenePreviewClip(projectId, sceneId) {
     return out ? { filePath: out, fileName } : null;
   }
   const job = (async () => {
-    const workDir = path14.join(dir, `prev_${Date.now()}`);
-    await fs16.promises.mkdir(workDir, { recursive: true });
+    const workDir = path17.join(dir, `prev_${Date.now()}`);
+    await fs19.promises.mkdir(workDir, { recursive: true });
     try {
       const resolved = await resolveWorkingSourceCandidate({ project });
       if (!resolved.candidate) return null;
-      const existingFiles = await fs16.promises.readdir(dir).catch(() => []);
+      const existingFiles = await fs19.promises.readdir(dir).catch(() => []);
       await Promise.all(
-        existingFiles.filter((f) => f.startsWith(`preview_${scene.id}_`) && f !== fileName).map((f) => fs16.promises.rm(path14.join(dir, f), { force: true }).catch(() => {
+        existingFiles.filter((f) => f.startsWith(`preview_${scene.id}_`) && f !== fileName).map((f) => fs19.promises.rm(path17.join(dir, f), { force: true }).catch(() => {
         }))
       );
       const previewScene = {
@@ -36073,13 +38049,13 @@ async function generateScenePreviewClip(projectId, sceneId) {
         workDir,
         outputPath: previewPath
       });
-      return res.ok && fs16.existsSync(previewPath) ? previewPath : null;
+      return res.ok && fs19.existsSync(previewPath) ? previewPath : null;
     } catch {
-      await fs16.promises.rm(previewPath, { force: true }).catch(() => {
+      await fs19.promises.rm(previewPath, { force: true }).catch(() => {
       });
       return null;
     } finally {
-      await fs16.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+      await fs19.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
       });
       inFlightScenePreviews.delete(inflightKey);
     }
@@ -36094,6 +38070,9 @@ async function createCineStudioProjectZipStream(projectId) {
   const dir = getCineStudioProjectDir(projectId);
   return createCineStudioZipStream({ project, projectDir: dir });
 }
+
+// server/routes/health.ts
+init_livePushHub();
 
 // server/services/mediaPlaneRouter.ts
 init_httpHelpers();
@@ -36176,2069 +38155,11 @@ function getMediaPlaneSnapshot() {
   };
 }
 
-// server/services/serverMetricsService.ts
-init_runtimeMetricsCollector();
-init_dvbTranscoder();
-var SAMPLE_INTERVAL_MS = 5e3;
-var PG_PERSIST_INTERVAL_MS = 6e4;
-var MAX_RING_POINTS = 360;
-function readSystemCpuTotals() {
-  const cpus = os8.cpus();
-  let idle = 0;
-  let total = 0;
-  for (const cpu of cpus) {
-    idle += cpu.times.idle;
-    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.idle + cpu.times.irq;
-  }
-  return { idle, total };
-}
-var ServerMetricsCollector = class {
-  ring = [];
-  timer = null;
-  prevCpuTotals = readSystemCpuTotals();
-  lastSystemCpuPct = 0;
-  lastPgPersistAt = 0;
-  hydratedFromPg = false;
-  constructor() {
-    onPostgresReady(() => {
-      if (!this.hydratedFromPg) {
-        void this.hydrateFromPostgres();
-      }
-    });
-  }
-  async hydrateFromPostgres() {
-    if (this.hydratedFromPg || process.env.VITEST) return;
-    const rows = await loadRecentServerMetricsSamples(60, 120).catch(() => null);
-    if (!rows || rows.length === 0) return;
-    this.hydratedFromPg = true;
-    const existingTs = new Set(this.ring.map((p) => p.ts));
-    const redisSnap = getRedisHealthSnapshot();
-    const merged = [];
-    for (const r of rows) {
-      if (!existingTs.has(r.ts)) {
-        merged.push({
-          ...r,
-          redisReady: redisSnap.ready,
-          redisLatencyMs: redisSnap.lastLatencyMs,
-          redisMemoryMb: redisSnap.usedMemoryMb,
-          cineQueued: 0
-        });
-      }
-    }
-    const combined = [...merged, ...this.ring].sort((a, b) => a.ts - b.ts).slice(-MAX_RING_POINTS);
-    this.ring.length = 0;
-    this.ring.push(...combined);
-  }
-  computeSystemCpuPercent() {
-    const current = readSystemCpuTotals();
-    const totalDelta = current.total - this.prevCpuTotals.total;
-    const idleDelta = current.idle - this.prevCpuTotals.idle;
-    this.prevCpuTotals = current;
-    if (totalDelta <= 0) return this.lastSystemCpuPct;
-    const busyPct = (totalDelta - idleDelta) / totalDelta * 100;
-    this.lastSystemCpuPct = Number(Math.max(0, Math.min(100, busyPct)).toFixed(1));
-    return this.lastSystemCpuPct;
-  }
-  sampleNow() {
-    runtimeMetrics.sampleSystemTick();
-    const runtime = runtimeMetrics.getSnapshot();
-    const pg2 = getPostgresHealthSnapshot();
-    const redis = getRedisHealthSnapshot();
-    const ollama = ollamaService.getStatusSnapshot();
-    const cine = getCineStudioRuntimeSummary();
-    const clips = getClipRenderQueueStats();
-    const media = getMediaPlaneSnapshot();
-    const channels = channelHealthMonitor.getSummary();
-    const [load1m, load5m, load15m] = os8.loadavg();
-    const systemCpuPercent = this.computeSystemCpuPercent();
-    const pgPoolActive = Math.max(0, pg2.pool.totalCount - pg2.pool.idleCount);
-    const point = {
-      ts: Date.now(),
-      cpuPercent: Number(runtime.cpuPercent.toFixed(1)),
-      systemCpuPercent,
-      load1m: Number(load1m.toFixed(2)),
-      load5m: Number(load5m.toFixed(2)),
-      load15m: Number(load15m.toFixed(2)),
-      rssMb: runtime.memory.rssMb,
-      heapUsedMb: runtime.memory.heapUsedMb,
-      heapTotalMb: runtime.memory.heapTotalMb,
-      systemUsedMb: runtime.memory.systemUsedMb,
-      systemTotalMb: runtime.memory.systemTotalMb,
-      systemUsedPct: runtime.memory.systemUsedPct,
-      eventLoopP95Ms: runtime.eventLoop.p95Ms,
-      httpAvgMs: runtime.http.avgLatencyMs,
-      pgLatencyMs: pg2.lastQueryLatencyMs,
-      pgPoolActive,
-      pgPoolIdle: pg2.pool.idleCount,
-      ollamaHealthy: ollama.healthy,
-      ollamaLatencyMs: ollama.lastLatencyMs ?? ollama.lastHealthLatencyMs,
-      activeStreams: media.metrics.activeMediaStreams + getActiveDvbSessionCount(),
-      cineRendering: cine.rendering + clips.active,
-      cineQueued: cine.queued + clips.queued,
-      quarantinesActive: channels.counts.down,
-      redisReady: redis.ready,
-      redisLatencyMs: redis.lastLatencyMs,
-      redisMemoryMb: redis.usedMemoryMb
-    };
-    this.ring.push(point);
-    if (this.ring.length > MAX_RING_POINTS) {
-      this.ring.shift();
-    }
-    if (!process.env.VITEST && point.ts - this.lastPgPersistAt >= PG_PERSIST_INTERVAL_MS) {
-      this.lastPgPersistAt = point.ts;
-      void insertServerMetricsSample(point).catch(() => {
-      });
-    }
-    return point;
-  }
-  start() {
-    if (this.timer) return;
-    this.sampleNow();
-    this.timer = setInterval(() => {
-      this.sampleNow();
-    }, SAMPLE_INTERVAL_MS);
-    this.timer.unref();
-  }
-  stop() {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-  }
-  async getMetricsSnapshot(windowMinutes = 30) {
-    const clampedWindow = Math.max(5, Math.min(360, Math.round(windowMinutes) || 30));
-    if (!process.env.VITEST) {
-      await pingRedisAndRefreshInfo(false).catch(() => null);
-    }
-    if (this.ring.length === 0) {
-      this.sampleNow();
-    }
-    const latest = this.ring[this.ring.length - 1] ?? this.sampleNow();
-    const cutoff = Date.now() - clampedWindow * 6e4;
-    let history = this.ring.filter((p) => p.ts >= cutoff);
-    if (clampedWindow > 30 && !process.env.VITEST) {
-      const pgHistory = await loadRecentServerMetricsSamples(clampedWindow, 240).catch(() => null);
-      if (pgHistory && pgHistory.length > 0) {
-        const redisSnap = getRedisHealthSnapshot();
-        const mapByTs = /* @__PURE__ */ new Map();
-        for (const r of pgHistory) {
-          mapByTs.set(r.ts, {
-            ...r,
-            redisReady: redisSnap.ready,
-            redisLatencyMs: redisSnap.lastLatencyMs,
-            redisMemoryMb: redisSnap.usedMemoryMb,
-            cineQueued: 0
-          });
-        }
-        for (const memPt of history) {
-          mapByTs.set(memPt.ts, memPt);
-        }
-        history = Array.from(mapByTs.values()).sort((a, b) => a.ts - b.ts).slice(-240);
-      }
-    }
-    const runtime = runtimeMetrics.getSnapshot();
-    const pg2 = getPostgresHealthSnapshot();
-    const redis = getRedisHealthSnapshot();
-    const ollama = ollamaService.getStatusSnapshot();
-    const cine = getCineStudioRuntimeSummary();
-    const clips = getClipRenderQueueStats();
-    const media = getMediaPlaneSnapshot();
-    const channels = channelHealthMonitor.getSummary();
-    const [load1m, load5m, load15m] = os8.loadavg();
-    return {
-      ok: true,
-      ts: Date.now(),
-      windowMinutes: clampedWindow,
-      sampleIntervalSec: SAMPLE_INTERVAL_MS / 1e3,
-      current: {
-        cpuPercent: latest.cpuPercent,
-        systemCpuPercent: latest.systemCpuPercent,
-        cpuCores: runtime.cpuCores,
-        loadAvg: {
-          m1: Number(load1m.toFixed(2)),
-          m5: Number(load5m.toFixed(2)),
-          m15: Number(load15m.toFixed(2))
-        },
-        memory: {
-          rssMb: runtime.memory.rssMb,
-          heapUsedMb: runtime.memory.heapUsedMb,
-          heapTotalMb: runtime.memory.heapTotalMb,
-          systemUsedMb: runtime.memory.systemUsedMb,
-          systemTotalMb: runtime.memory.systemTotalMb,
-          systemAvailableMb: runtime.memory.systemAvailableMb,
-          systemUsedPct: runtime.memory.systemUsedPct
-        },
-        eventLoopP95Ms: runtime.eventLoop.p95Ms,
-        httpAvgMs: runtime.http.avgLatencyMs,
-        postgres: pg2,
-        redis,
-        ollama: {
-          configured: ollama.configured,
-          healthy: ollama.healthy,
-          model: ollama.model,
-          baseUrl: ollama.baseUrl,
-          latencyMs: ollama.lastLatencyMs ?? ollama.lastHealthLatencyMs,
-          activeRequests: ollama.activeRequests,
-          queuedRequests: ollama.queuedRequests,
-          lastError: ollama.lastError
-        },
-        cineStudio: {
-          ...cine,
-          clipQueueActive: clips.active,
-          clipQueuePending: clips.queued,
-          clipLockBackend: clips.lockBackend
-        },
-        streaming: {
-          activeStreams: media.metrics.activeMediaStreams,
-          activeDvbSessions: getActiveDvbSessionCount(),
-          channelsUp: channels.counts.up,
-          channelsDegraded: channels.counts.degraded,
-          channelsDown: channels.counts.down
-        }
-      },
-      history
-    };
-  }
-};
-var serverMetricsCollector = new ServerMetricsCollector();
-
-// server/routes/health.ts
-init_env();
-import fs20 from "fs";
-import path18 from "path";
-import { z } from "zod";
-init_lruCache2();
-init_logger();
-
-// server/services/apkBuilderService.ts
-init_env();
-init_lruCache2();
-import fs18 from "fs";
-import path16 from "path";
-import zlib6 from "zlib";
-
-// server/services/apkHelpers/androidBinaryXmlAndArsc.ts
-init_env();
-var CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) {
-      c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-    }
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-function crc32(buf) {
-  let c = 4294967295;
-  for (let i = 0; i < buf.length; i++) {
-    c = CRC_TABLE[(c ^ buf[i]) & 255] ^ c >>> 8;
-  }
-  return (c ^ 4294967295) >>> 0;
-}
-function adler32(buf) {
-  let s1 = 1;
-  let s2 = 0;
-  const MOD = 65521;
-  for (let i = 0; i < buf.length; i++) {
-    s1 = (s1 + buf[i]) % MOD;
-    s2 = (s2 + s1) % MOD;
-  }
-  return (s2 << 16 | s1) >>> 0;
-}
-function pad4(buf) {
-  const rem = buf.length % 4;
-  if (rem === 0) return buf;
-  return Buffer.concat([buf, Buffer.alloc(4 - rem, 0)]);
-}
-function writeUleb128(val) {
-  const bytes = [];
-  let v = val >>> 0;
-  do {
-    let b = v & 127;
-    v >>>= 7;
-    if (v !== 0) b |= 128;
-    bytes.push(b);
-  } while (v !== 0);
-  return Buffer.from(bytes);
-}
-function buildResStringPoolUtf16(strings) {
-  const count = strings.length;
-  const offsets = [];
-  const dataChunks = [];
-  let cursor = 0;
-  for (const s of strings) {
-    offsets.push(cursor);
-    const utf16 = Buffer.from(s, "utf16le");
-    const charLen = s.length;
-    const lenPrefix = charLen > 32767 ? Buffer.from([
-      charLen >> 16 & 127 | 128,
-      charLen >> 8 & 255,
-      charLen & 255,
-      0
-    ]) : (() => {
-      const b = Buffer.alloc(2);
-      b.writeUInt16LE(charLen, 0);
-      return b;
-    })();
-    const entry = Buffer.concat([lenPrefix, utf16, Buffer.from([0, 0])]);
-    dataChunks.push(entry);
-    cursor += entry.length;
-  }
-  const rawStringsData = pad4(Buffer.concat(dataChunks));
-  const headerSize = 28;
-  const offsetsSize = count * 4;
-  const stringsStart = headerSize + offsetsSize;
-  const totalSize = stringsStart + rawStringsData.length;
-  const out = Buffer.alloc(totalSize);
-  out.writeUInt16LE(1, 0);
-  out.writeUInt16LE(headerSize, 2);
-  out.writeUInt32LE(totalSize, 4);
-  out.writeUInt32LE(count, 8);
-  out.writeUInt32LE(0, 12);
-  out.writeUInt32LE(0, 16);
-  out.writeUInt32LE(stringsStart, 20);
-  out.writeUInt32LE(0, 24);
-  for (let i = 0; i < count; i++) {
-    out.writeUInt32LE(offsets[i], headerSize + i * 4);
-  }
-  rawStringsData.copy(out, stringsStart);
-  return out;
-}
-var ANDROID_NS = "http://schemas.android.com/apk/res/android";
-function buildBinaryAndroidManifest(flavor) {
-  const isTv = flavor === "tv";
-  const pkgName = flavor === "tv" ? ENV.androidTvPkg : flavor === "music" ? ENV.androidMusicPkg : ENV.androidMobilePkg;
-  const versionCode = isTv ? ENV.appVersionCodeTv : flavor === "music" ? ENV.appVersionCodeMusic : ENV.appVersionCodeMobile;
-  const versionName = ENV.appVersionName;
-  const manifestChildren = [
-    {
-      tag: "uses-sdk",
-      attrs: [
-        { ns: ANDROID_NS, name: "minSdkVersion", resourceId: 16843276, type: "int_dec", value: 24 },
-        { ns: ANDROID_NS, name: "targetSdkVersion", resourceId: 16843376, type: "int_dec", value: 34 }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.INTERNET"
-        }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.ACCESS_NETWORK_STATE"
-        }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.RECORD_AUDIO"
-        }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.MODIFY_AUDIO_SETTINGS"
-        }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.BLUETOOTH"
-        }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.WAKE_LOCK"
-        }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.POST_NOTIFICATIONS"
-        }
-      ]
-    },
-    {
-      tag: "uses-permission",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.permission.VIBRATE"
-        }
-      ]
-    },
-    {
-      tag: "uses-feature",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.hardware.touchscreen"
-        },
-        { ns: ANDROID_NS, name: "required", resourceId: 16843406, type: "bool", value: false }
-      ]
-    },
-    {
-      tag: "uses-feature",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.hardware.microphone"
-        },
-        { ns: ANDROID_NS, name: "required", resourceId: 16843406, type: "bool", value: false }
-      ]
-    }
-  ];
-  if (isTv) {
-    manifestChildren.push({
-      tag: "uses-feature",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.software.leanback"
-        },
-        { ns: ANDROID_NS, name: "required", resourceId: 16843406, type: "bool", value: false }
-      ]
-    });
-  }
-  const launcherCategories = [
-    {
-      tag: "action",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.intent.action.MAIN"
-        }
-      ]
-    },
-    {
-      tag: "category",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.intent.category.LAUNCHER"
-        }
-      ]
-    }
-  ];
-  if (isTv) {
-    launcherCategories.push({
-      tag: "category",
-      attrs: [
-        {
-          ns: ANDROID_NS,
-          name: "name",
-          resourceId: 16842755,
-          type: "string",
-          value: "android.intent.category.LEANBACK_LAUNCHER"
-        }
-      ]
-    });
-  }
-  const appAttrs = [
-    {
-      ns: ANDROID_NS,
-      name: "theme",
-      resourceId: 16842752,
-      type: "ref",
-      value: 16973831
-    },
-    { ns: ANDROID_NS, name: "label", resourceId: 16842753, type: "ref", value: 2130771968 },
-    { ns: ANDROID_NS, name: "icon", resourceId: 16842754, type: "ref", value: 2130837504 },
-    { ns: ANDROID_NS, name: "hardwareAccelerated", resourceId: 16843475, type: "bool", value: true },
-    { ns: ANDROID_NS, name: "usesCleartextTraffic", resourceId: 16844012, type: "bool", value: true },
-    { ns: ANDROID_NS, name: "enableOnBackInvokedCallback", resourceId: 16844332, type: "bool", value: false }
-  ];
-  if (isTv) {
-    appAttrs.push({
-      ns: ANDROID_NS,
-      name: "banner",
-      resourceId: 16843762,
-      type: "ref",
-      value: 2130903040
-    });
-  }
-  manifestChildren.push({
-    tag: "application",
-    attrs: appAttrs,
-    children: [
-      {
-        tag: "activity",
-        attrs: [
-          {
-            ns: ANDROID_NS,
-            name: "name",
-            resourceId: 16842755,
-            type: "string",
-            value: "com.naimcine.app.MainActivity"
-          },
-          { ns: ANDROID_NS, name: "exported", resourceId: 16842768, type: "bool", value: true },
-          { ns: ANDROID_NS, name: "launchMode", resourceId: 16842781, type: "int_dec", value: 2 },
-          {
-            ns: ANDROID_NS,
-            name: "configChanges",
-            resourceId: 16842783,
-            type: "int_hex",
-            value: 4080
-          },
-          {
-            ns: ANDROID_NS,
-            name: "resizeableActivity",
-            resourceId: 16844022,
-            type: "bool",
-            value: true
-          },
-          {
-            ns: ANDROID_NS,
-            name: "supportsPictureInPicture",
-            resourceId: 16844023,
-            type: "bool",
-            value: true
-          }
-        ],
-        children: [
-          {
-            tag: "intent-filter",
-            attrs: [],
-            children: launcherCategories
-          }
-        ]
-      }
-    ]
-  });
-  const root = {
-    tag: "manifest",
-    attrs: [
-      { ns: ANDROID_NS, name: "versionCode", resourceId: 16843291, type: "int_dec", value: versionCode },
-      { ns: ANDROID_NS, name: "versionName", resourceId: 16843292, type: "string", value: versionName },
-      { ns: null, name: "package", type: "string", value: pkgName }
-    ],
-    children: manifestChildren
-  };
-  const attrResourceMap = /* @__PURE__ */ new Map();
-  const otherStrings = /* @__PURE__ */ new Set(["android", ANDROID_NS]);
-  const walkCollect = (node) => {
-    otherStrings.add(node.tag);
-    for (const a of node.attrs) {
-      if (a.resourceId !== void 0) {
-        attrResourceMap.set(a.name, a.resourceId);
-      } else {
-        otherStrings.add(a.name);
-      }
-      if (a.type === "string") {
-        otherStrings.add(String(a.value));
-      }
-      if (a.ns) otherStrings.add(a.ns);
-    }
-    for (const child of node.children || []) walkCollect(child);
-  };
-  walkCollect(root);
-  const sortedResAttrs = Array.from(attrResourceMap.entries()).sort((a, b) => a[1] - b[1]);
-  const resAttrNames = sortedResAttrs.map(([name]) => name);
-  const resAttrIds = sortedResAttrs.map(([, id]) => id);
-  const remaining = Array.from(otherStrings).filter((s) => !attrResourceMap.has(s));
-  const allStrings = [...resAttrNames, ...remaining];
-  const strIndex = /* @__PURE__ */ new Map();
-  allStrings.forEach((s, i) => strIndex.set(s, i));
-  const poolChunk = buildResStringPoolUtf16(allStrings);
-  const resMapChunk = Buffer.alloc(8 + resAttrIds.length * 4);
-  resMapChunk.writeUInt16LE(384, 0);
-  resMapChunk.writeUInt16LE(8, 2);
-  resMapChunk.writeUInt32LE(resMapChunk.length, 4);
-  resAttrIds.forEach((id, i) => resMapChunk.writeUInt32LE(id, 8 + i * 4));
-  const chunks = [poolChunk, resMapChunk];
-  const makeNsChunk = (type) => {
-    const b = Buffer.alloc(24);
-    b.writeUInt16LE(type, 0);
-    b.writeUInt16LE(16, 2);
-    b.writeUInt32LE(24, 4);
-    b.writeUInt32LE(1, 8);
-    b.writeInt32LE(-1, 12);
-    b.writeUInt32LE(strIndex.get("android"), 16);
-    b.writeUInt32LE(strIndex.get(ANDROID_NS), 20);
-    return b;
-  };
-  chunks.push(makeNsChunk(256));
-  let lineNo = 2;
-  const emitNode = (node) => {
-    const sortedAttrs = [...node.attrs].sort((a, b) => {
-      const ra = a.resourceId ?? 4294967295;
-      const rb = b.resourceId ?? 4294967295;
-      return ra - rb;
-    });
-    const startSize = 36 + sortedAttrs.length * 20;
-    const sb = Buffer.alloc(startSize);
-    sb.writeUInt16LE(258, 0);
-    sb.writeUInt16LE(16, 2);
-    sb.writeUInt32LE(startSize, 4);
-    sb.writeUInt32LE(lineNo++, 8);
-    sb.writeInt32LE(-1, 12);
-    sb.writeInt32LE(-1, 16);
-    sb.writeUInt32LE(strIndex.get(node.tag), 20);
-    sb.writeUInt16LE(20, 24);
-    sb.writeUInt16LE(20, 26);
-    sb.writeUInt16LE(sortedAttrs.length, 28);
-    sb.writeUInt16LE(0, 30);
-    sb.writeUInt16LE(0, 32);
-    sb.writeUInt16LE(0, 34);
-    sortedAttrs.forEach((a, idx) => {
-      const off = 36 + idx * 20;
-      sb.writeInt32LE(a.ns ? strIndex.get(a.ns) : -1, off);
-      sb.writeUInt32LE(strIndex.get(a.name), off + 4);
-      let rawVal = -1;
-      let dataType = 3;
-      let dataVal = 0;
-      if (a.type === "string") {
-        const sIdx = strIndex.get(String(a.value));
-        rawVal = sIdx;
-        dataType = 3;
-        dataVal = sIdx;
-      } else if (a.type === "ref") {
-        dataType = 1;
-        dataVal = Number(a.value) >>> 0;
-      } else if (a.type === "int_dec") {
-        dataType = 16;
-        dataVal = Number(a.value) >>> 0;
-      } else if (a.type === "int_hex") {
-        dataType = 17;
-        dataVal = Number(a.value) >>> 0;
-      } else if (a.type === "bool") {
-        dataType = 18;
-        dataVal = a.value ? 4294967295 : 0;
-      }
-      sb.writeInt32LE(rawVal, off + 8);
-      sb.writeUInt16LE(8, off + 12);
-      sb.writeUInt8(0, off + 14);
-      sb.writeUInt8(dataType, off + 15);
-      sb.writeUInt32LE(dataVal >>> 0, off + 16);
-    });
-    chunks.push(sb);
-    for (const child of node.children || []) emitNode(child);
-    const eb = Buffer.alloc(24);
-    eb.writeUInt16LE(259, 0);
-    eb.writeUInt16LE(16, 2);
-    eb.writeUInt32LE(24, 4);
-    eb.writeUInt32LE(lineNo++, 8);
-    eb.writeInt32LE(-1, 12);
-    eb.writeInt32LE(-1, 16);
-    eb.writeUInt32LE(strIndex.get(node.tag), 20);
-    chunks.push(eb);
-  };
-  emitNode(root);
-  chunks.push(makeNsChunk(257));
-  const body = Buffer.concat(chunks);
-  const header = Buffer.alloc(8);
-  header.writeUInt16LE(3, 0);
-  header.writeUInt16LE(8, 2);
-  header.writeUInt32LE(8 + body.length, 4);
-  return Buffer.concat([header, body]);
-}
-function buildResourcesArsc(flavor) {
-  const pkgName = flavor === "tv" ? ENV.androidTvPkg : flavor === "music" ? ENV.androidMusicPkg : ENV.androidMobilePkg;
-  const appLabel = flavor === "tv" ? "RiffanTV TV" : flavor === "music" ? "Riffan Music" : "RiffanTV";
-  const isTv = flavor === "tv";
-  const iconResPath = "res/mipmap-xxxhdpi-v4/ic_launcher.png";
-  const bannerResPath = "res/drawable-xhdpi-v4/tv_banner.png";
-  const globalPool = buildResStringPoolUtf16(
-    isTv ? [iconResPath, appLabel, bannerResPath] : [iconResPath, appLabel]
-  );
-  const typeStrings = buildResStringPoolUtf16(
-    isTv ? ["string", "mipmap", "drawable"] : ["string", "mipmap"]
-  );
-  const keyStrings = buildResStringPoolUtf16(
-    isTv ? ["app_name", "ic_launcher", "tv_banner"] : ["app_name", "ic_launcher"]
-  );
-  const buildSingleEntryTypePair = (typeId, keyIdx, globalStrIdx) => {
-    const spec = Buffer.alloc(20);
-    spec.writeUInt16LE(514, 0);
-    spec.writeUInt16LE(16, 2);
-    spec.writeUInt32LE(20, 4);
-    spec.writeUInt8(typeId, 8);
-    spec.writeUInt8(0, 9);
-    spec.writeUInt16LE(0, 10);
-    spec.writeUInt32LE(1, 12);
-    spec.writeUInt32LE(0, 16);
-    const configSize = 64;
-    const typeHeaderSize = 20 + configSize;
-    const entriesStart = typeHeaderSize + 4;
-    const entrySize = 16;
-    const typeTotalSize = entriesStart + entrySize;
-    const rtype = Buffer.alloc(typeTotalSize);
-    rtype.writeUInt16LE(513, 0);
-    rtype.writeUInt16LE(typeHeaderSize, 2);
-    rtype.writeUInt32LE(typeTotalSize, 4);
-    rtype.writeUInt8(typeId, 8);
-    rtype.writeUInt8(0, 9);
-    rtype.writeUInt16LE(0, 10);
-    rtype.writeUInt32LE(1, 12);
-    rtype.writeUInt32LE(entriesStart, 16);
-    rtype.writeUInt32LE(configSize, 20);
-    rtype.writeUInt32LE(0, typeHeaderSize);
-    rtype.writeUInt16LE(8, entriesStart);
-    rtype.writeUInt16LE(0, entriesStart + 2);
-    rtype.writeUInt32LE(keyIdx, entriesStart + 4);
-    rtype.writeUInt16LE(8, entriesStart + 8);
-    rtype.writeUInt8(0, entriesStart + 10);
-    rtype.writeUInt8(3, entriesStart + 11);
-    rtype.writeUInt32LE(globalStrIdx, entriesStart + 12);
-    return Buffer.concat([spec, rtype]);
-  };
-  const stringTypeBlock = buildSingleEntryTypePair(1, 0, 1);
-  const mipmapTypeBlock = buildSingleEntryTypePair(2, 1, 0);
-  const typeBlocks = isTv ? [stringTypeBlock, mipmapTypeBlock, buildSingleEntryTypePair(3, 2, 2)] : [stringTypeBlock, mipmapTypeBlock];
-  const pkgHeaderSize = 288;
-  const typeStringsOff = pkgHeaderSize;
-  const keyStringsOff = typeStringsOff + typeStrings.length;
-  const pkgBody = Buffer.concat([typeStrings, keyStrings, ...typeBlocks]);
-  const pkgTotalSize = pkgHeaderSize + pkgBody.length;
-  const pkgHeader = Buffer.alloc(pkgHeaderSize);
-  pkgHeader.writeUInt16LE(512, 0);
-  pkgHeader.writeUInt16LE(pkgHeaderSize, 2);
-  pkgHeader.writeUInt32LE(pkgTotalSize, 4);
-  pkgHeader.writeUInt32LE(127, 8);
-  Buffer.from(pkgName.slice(0, 127), "utf16le").copy(pkgHeader, 12);
-  pkgHeader.writeUInt32LE(typeStringsOff, 268);
-  pkgHeader.writeUInt32LE(isTv ? 3 : 2, 272);
-  pkgHeader.writeUInt32LE(keyStringsOff, 276);
-  pkgHeader.writeUInt32LE(isTv ? 3 : 2, 280);
-  pkgHeader.writeUInt32LE(0, 284);
-  const pkgChunk = Buffer.concat([pkgHeader, pkgBody]);
-  const tableHeaderSize = 12;
-  const tableTotalSize = tableHeaderSize + globalPool.length + pkgChunk.length;
-  const tableHeader = Buffer.alloc(tableHeaderSize);
-  tableHeader.writeUInt16LE(2, 0);
-  tableHeader.writeUInt16LE(tableHeaderSize, 2);
-  tableHeader.writeUInt32LE(tableTotalSize, 4);
-  tableHeader.writeUInt32LE(1, 8);
-  return Buffer.concat([tableHeader, globalPool, pkgChunk]);
-}
-
-// server/services/apkHelpers/dexWebViewBuilder.ts
-import crypto14 from "crypto";
-function buildWebViewMainActivityDex(launchUrl) {
-  const MAIN_CLS = "Lcom/naimcine/app/MainActivity;";
-  const SUPER_CLS = "Landroid/app/Activity;";
-  const CHROME_CLS = "Lcom/naimcine/app/NaimWebChromeClient;";
-  const CHROME_SUPER_CLS = "Landroid/webkit/WebChromeClient;";
-  const WEBVIEW_CLS = "Landroid/webkit/WebView;";
-  const WEBSETTINGS_CLS = "Landroid/webkit/WebSettings;";
-  const WEBVIEW_CLIENT_CLS = "Landroid/webkit/WebViewClient;";
-  const COOKIE_MGR_CLS = "Landroid/webkit/CookieManager;";
-  const DIALOG_CLS = "Landroid/app/Dialog;";
-  const MESSAGE_CLS = "Landroid/os/Message;";
-  const TRANSPORT_CLS = "Landroid/webkit/WebView$WebViewTransport;";
-  const PERM_REQ_CLS = "Landroid/webkit/PermissionRequest;";
-  const PROMPT_RES_CLS = "Landroid/webkit/JsPromptResult;";
-  const BUILD_VER_CLS = "Landroid/os/Build$VERSION;";
-  const STR_ARR_CLS = "[Ljava/lang/String;";
-  const BACK_JS_URL = "javascript:window.__riffanAndroidBackPress&&window.__riffanAndroidBackPress()";
-  const methodSpecs = [
-    { cls: SUPER_CLS, name: "<init>", ret: "V", params: [] },
-    { cls: SUPER_CLS, name: "onCreate", ret: "V", params: ["Landroid/os/Bundle;"] },
-    { cls: SUPER_CLS, name: "getWindow", ret: "Landroid/view/Window;", params: [] },
-    { cls: SUPER_CLS, name: "setContentView", ret: "V", params: ["Landroid/view/View;"] },
-    { cls: SUPER_CLS, name: "checkSelfPermission", ret: "I", params: ["Ljava/lang/String;"] },
-    { cls: SUPER_CLS, name: "requestPermissions", ret: "V", params: [STR_ARR_CLS, "I"] },
-    { cls: SUPER_CLS, name: "onBackPressed", ret: "V", params: [] },
-    { cls: SUPER_CLS, name: "enterPictureInPictureMode", ret: "V", params: [] },
-    { cls: SUPER_CLS, name: "finish", ret: "V", params: [] },
-    { cls: "Landroid/view/Window;", name: "setStatusBarColor", ret: "V", params: ["I"] },
-    { cls: "Landroid/view/Window;", name: "setNavigationBarColor", ret: "V", params: ["I"] },
-    { cls: "Landroid/view/Window;", name: "setLayout", ret: "V", params: ["I", "I"] },
-    { cls: DIALOG_CLS, name: "<init>", ret: "V", params: ["Landroid/content/Context;"] },
-    { cls: DIALOG_CLS, name: "setContentView", ret: "V", params: ["Landroid/view/View;"] },
-    { cls: DIALOG_CLS, name: "show", ret: "V", params: [] },
-    { cls: DIALOG_CLS, name: "dismiss", ret: "V", params: [] },
-    { cls: DIALOG_CLS, name: "getWindow", ret: "Landroid/view/Window;", params: [] },
-    { cls: WEBVIEW_CLS, name: "<init>", ret: "V", params: ["Landroid/content/Context;"] },
-    { cls: WEBVIEW_CLS, name: "setBackgroundColor", ret: "V", params: ["I"] },
-    { cls: WEBVIEW_CLS, name: "getSettings", ret: WEBSETTINGS_CLS, params: [] },
-    { cls: WEBVIEW_CLS, name: "setWebViewClient", ret: "V", params: [WEBVIEW_CLIENT_CLS] },
-    { cls: WEBVIEW_CLS, name: "setWebChromeClient", ret: "V", params: [CHROME_SUPER_CLS] },
-    { cls: WEBVIEW_CLS, name: "loadUrl", ret: "V", params: ["Ljava/lang/String;"] },
-    { cls: WEBVIEW_CLS, name: "destroy", ret: "V", params: [] },
-    { cls: WEBSETTINGS_CLS, name: "setJavaScriptEnabled", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "setDomStorageEnabled", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "setDatabaseEnabled", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "setUseWideViewPort", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "setLoadWithOverviewMode", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "setMediaPlaybackRequiresUserGesture", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "setMixedContentMode", ret: "V", params: ["I"] },
-    { cls: WEBSETTINGS_CLS, name: "setJavaScriptCanOpenWindowsAutomatically", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "setSupportMultipleWindows", ret: "V", params: ["Z"] },
-    { cls: WEBSETTINGS_CLS, name: "getUserAgentString", ret: "Ljava/lang/String;", params: [] },
-    { cls: WEBSETTINGS_CLS, name: "setUserAgentString", ret: "V", params: ["Ljava/lang/String;"] },
-    { cls: COOKIE_MGR_CLS, name: "getInstance", ret: COOKIE_MGR_CLS, params: [] },
-    { cls: COOKIE_MGR_CLS, name: "setAcceptCookie", ret: "V", params: ["Z"] },
-    { cls: COOKIE_MGR_CLS, name: "setAcceptThirdPartyCookies", ret: "V", params: [WEBVIEW_CLS, "Z"] },
-    { cls: WEBVIEW_CLIENT_CLS, name: "<init>", ret: "V", params: [] },
-    { cls: CHROME_SUPER_CLS, name: "<init>", ret: "V", params: [] },
-    { cls: TRANSPORT_CLS, name: "setWebView", ret: "V", params: [WEBVIEW_CLS] },
-    { cls: MESSAGE_CLS, name: "sendToTarget", ret: "V", params: [] },
-    { cls: PERM_REQ_CLS, name: "getResources", ret: STR_ARR_CLS, params: [] },
-    { cls: PERM_REQ_CLS, name: "grant", ret: "V", params: [STR_ARR_CLS] },
-    { cls: PROMPT_RES_CLS, name: "confirm", ret: "V", params: ["Ljava/lang/String;"] },
-    { cls: "Ljava/lang/String;", name: "equals", ret: "Z", params: ["Ljava/lang/Object;"] },
-    {
-      cls: "Ljava/lang/String;",
-      name: "replace",
-      ret: "Ljava/lang/String;",
-      params: ["Ljava/lang/CharSequence;", "Ljava/lang/CharSequence;"]
-    },
-    { cls: CHROME_CLS, name: "<init>", ret: "V", params: [MAIN_CLS] },
-    {
-      cls: CHROME_CLS,
-      name: "onCreateWindow",
-      ret: "Z",
-      params: [WEBVIEW_CLS, "Z", "Z", MESSAGE_CLS]
-    },
-    { cls: CHROME_CLS, name: "onCloseWindow", ret: "V", params: [WEBVIEW_CLS] },
-    { cls: CHROME_CLS, name: "onPermissionRequest", ret: "V", params: [PERM_REQ_CLS] },
-    {
-      cls: CHROME_CLS,
-      name: "onJsPrompt",
-      ret: "Z",
-      params: [
-        WEBVIEW_CLS,
-        "Ljava/lang/String;",
-        "Ljava/lang/String;",
-        "Ljava/lang/String;",
-        PROMPT_RES_CLS
-      ]
-    },
-    { cls: MAIN_CLS, name: "<init>", ret: "V", params: [] },
-    {
-      cls: MAIN_CLS,
-      name: "configureWebView",
-      ret: "V",
-      params: [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]
-    },
-    { cls: MAIN_CLS, name: "onBackPressed", ret: "V", params: [] },
-    { cls: MAIN_CLS, name: "onCreate", ret: "V", params: ["Landroid/os/Bundle;"] }
-  ];
-  const rawFieldSpecs = [
-    { cls: MAIN_CLS, type: WEBVIEW_CLS, name: "webView" },
-    { cls: CHROME_CLS, type: MAIN_CLS, name: "activity" },
-    { cls: CHROME_CLS, type: DIALOG_CLS, name: "popupDialog" },
-    { cls: BUILD_VER_CLS, type: "I", name: "SDK_INT" },
-    { cls: MESSAGE_CLS, type: "Ljava/lang/Object;", name: "obj" }
-  ];
-  const typeSet = /* @__PURE__ */ new Set([
-    MAIN_CLS,
-    SUPER_CLS,
-    CHROME_CLS,
-    CHROME_SUPER_CLS,
-    WEBVIEW_CLS,
-    WEBSETTINGS_CLS,
-    WEBVIEW_CLIENT_CLS,
-    COOKIE_MGR_CLS,
-    DIALOG_CLS,
-    MESSAGE_CLS,
-    TRANSPORT_CLS,
-    BUILD_VER_CLS,
-    STR_ARR_CLS,
-    "Ljava/lang/Object;",
-    "Ljava/lang/CharSequence;"
-  ]);
-  const stringSet = /* @__PURE__ */ new Set([
-    launchUrl,
-    BACK_JS_URL,
-    "__riffan_pip__",
-    "__riffan_exit__",
-    "ok",
-    "android.permission.RECORD_AUDIO",
-    "; wv",
-    ""
-  ]);
-  const protoShorty = (ret, params) => {
-    const ch = (t) => t.length === 1 ? t : "L";
-    return ch(ret) + params.map(ch).join("");
-  };
-  for (const f of rawFieldSpecs) {
-    typeSet.add(f.cls);
-    typeSet.add(f.type);
-    stringSet.add(f.cls);
-    stringSet.add(f.type);
-    stringSet.add(f.name);
-  }
-  for (const m of methodSpecs) {
-    typeSet.add(m.cls);
-    typeSet.add(m.ret);
-    stringSet.add(m.cls);
-    stringSet.add(m.ret);
-    stringSet.add(m.name);
-    stringSet.add(protoShorty(m.ret, m.params));
-    for (const p of m.params) {
-      typeSet.add(p);
-      stringSet.add(p);
-    }
-  }
-  typeSet.forEach((t) => stringSet.add(t));
-  const strings = Array.from(stringSet).sort(
-    (a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"))
-  );
-  const strIdx = /* @__PURE__ */ new Map();
-  strings.forEach((s, i) => strIdx.set(s, i));
-  const types = Array.from(typeSet).sort((a, b) => strIdx.get(a) - strIdx.get(b));
-  const typeIdx = /* @__PURE__ */ new Map();
-  types.forEach((t, i) => typeIdx.set(t, i));
-  const fieldSpecs = [...rawFieldSpecs].sort((a, b) => {
-    const cDiff = typeIdx.get(a.cls) - typeIdx.get(b.cls);
-    if (cDiff !== 0) return cDiff;
-    const nDiff = strIdx.get(a.name) - strIdx.get(b.name);
-    if (nDiff !== 0) return nDiff;
-    return typeIdx.get(a.type) - typeIdx.get(b.type);
-  });
-  const fId = (cls, name) => {
-    const found = fieldSpecs.findIndex((f) => f.cls === cls && f.name === name);
-    if (found < 0) throw new Error(`Missing DEX field ${cls}.${name}`);
-    return found;
-  };
-  const protoMap = /* @__PURE__ */ new Map();
-  for (const m of methodSpecs) {
-    const key = `${m.ret}(${m.params.join(",")})`;
-    if (!protoMap.has(key)) {
-      protoMap.set(key, { shorty: protoShorty(m.ret, m.params), ret: m.ret, params: m.params });
-    }
-  }
-  const protos = Array.from(protoMap.entries()).sort(([, a], [, b]) => {
-    const rDiff = typeIdx.get(a.ret) - typeIdx.get(b.ret);
-    if (rDiff !== 0) return rDiff;
-    const minLen = Math.min(a.params.length, b.params.length);
-    for (let i = 0; i < minLen; i++) {
-      const pDiff = typeIdx.get(a.params[i]) - typeIdx.get(b.params[i]);
-      if (pDiff !== 0) return pDiff;
-    }
-    return a.params.length - b.params.length;
-  }).map(([key, val]) => ({ key, ...val }));
-  const protoIdx = /* @__PURE__ */ new Map();
-  protos.forEach((p, i) => protoIdx.set(p.key, i));
-  const methods = [...methodSpecs].sort((a, b) => {
-    const cDiff = typeIdx.get(a.cls) - typeIdx.get(b.cls);
-    if (cDiff !== 0) return cDiff;
-    const nDiff = strIdx.get(a.name) - strIdx.get(b.name);
-    if (nDiff !== 0) return nDiff;
-    const pa = protoIdx.get(`${a.ret}(${a.params.join(",")})`);
-    const pb = protoIdx.get(`${b.ret}(${b.params.join(",")})`);
-    return pa - pb;
-  });
-  const mId = (cls, name, ret, params = []) => {
-    const pKey = `${ret}(${params.join(",")})`;
-    const found = methods.findIndex(
-      (m) => m.cls === cls && m.name === name && `${m.ret}(${m.params.join(",")})` === pKey
-    );
-    if (found < 0) throw new Error(`Missing DEX method ${cls}.${name}${pKey}`);
-    return found;
-  };
-  const emitU16 = (arr, val) => {
-    arr.push(val & 65535);
-  };
-  const invoke35c = (arr, opcode, methodIndex, regs) => {
-    const count = regs.length;
-    const reg4 = regs[4] ?? 0;
-    emitU16(arr, opcode & 255 | count << 12 | reg4 << 8);
-    emitU16(arr, methodIndex);
-    const r0 = regs[0] ?? 0;
-    const r1 = regs[1] ?? 0;
-    const r2 = regs[2] ?? 0;
-    const r3 = regs[3] ?? 0;
-    emitU16(arr, r0 | r1 << 4 | r2 << 8 | r3 << 12);
-  };
-  const mainWebViewFieldIdx = fId(MAIN_CLS, "webView");
-  const chromeActivityFieldIdx = fId(CHROME_CLS, "activity");
-  const chromePopupDialogFieldIdx = fId(CHROME_CLS, "popupDialog");
-  const sdkIntFieldIdx = fId(BUILD_VER_CLS, "SDK_INT");
-  const messageObjFieldIdx = fId(MESSAGE_CLS, "obj");
-  const initInsns = [];
-  invoke35c(initInsns, 112, mId(SUPER_CLS, "<init>", "V"), [0]);
-  emitU16(initInsns, 14);
-  const configInsns = [];
-  emitU16(configInsns, 20);
-  emitU16(configInsns, 0);
-  emitU16(configInsns, 65280);
-  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "setBackgroundColor", "V", ["I"]), [4, 0]);
-  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "getSettings", WEBSETTINGS_CLS), [4]);
-  emitU16(configInsns, 12);
-  emitU16(configInsns, 4370);
-  emitU16(configInsns, 530);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setJavaScriptEnabled", "V", ["Z"]), [0, 1]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setDomStorageEnabled", "V", ["Z"]), [0, 1]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setDatabaseEnabled", "V", ["Z"]), [0, 1]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setUseWideViewPort", "V", ["Z"]), [0, 1]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setLoadWithOverviewMode", "V", ["Z"]), [0, 2]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setMediaPlaybackRequiresUserGesture", "V", ["Z"]), [0, 2]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setMixedContentMode", "V", ["I"]), [0, 2]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setJavaScriptCanOpenWindowsAutomatically", "V", ["Z"]), [0, 1]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setSupportMultipleWindows", "V", ["Z"]), [0, 6]);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "getUserAgentString", "Ljava/lang/String;"), [0]);
-  emitU16(configInsns, 268);
-  const ifNullUaIdx = configInsns.length;
-  emitU16(configInsns, 312);
-  emitU16(configInsns, 0);
-  emitU16(configInsns, 538);
-  emitU16(configInsns, strIdx.get("; wv"));
-  emitU16(configInsns, 794);
-  emitU16(configInsns, strIdx.get(""));
-  invoke35c(
-    configInsns,
-    110,
-    mId("Ljava/lang/String;", "replace", "Ljava/lang/String;", [
-      "Ljava/lang/CharSequence;",
-      "Ljava/lang/CharSequence;"
-    ]),
-    [1, 2, 3]
-  );
-  emitU16(configInsns, 268);
-  invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setUserAgentString", "V", ["Ljava/lang/String;"]), [0, 1]);
-  const skipUaTargetIdx = configInsns.length;
-  configInsns[ifNullUaIdx + 1] = skipUaTargetIdx - ifNullUaIdx & 65535;
-  invoke35c(configInsns, 113, mId(COOKIE_MGR_CLS, "getInstance", COOKIE_MGR_CLS), []);
-  emitU16(configInsns, 12);
-  const ifNullCookieIdx = configInsns.length;
-  emitU16(configInsns, 56);
-  emitU16(configInsns, 0);
-  emitU16(configInsns, 4370);
-  invoke35c(configInsns, 110, mId(COOKIE_MGR_CLS, "setAcceptCookie", "V", ["Z"]), [0, 1]);
-  emitU16(configInsns, 608);
-  emitU16(configInsns, sdkIntFieldIdx);
-  emitU16(configInsns, 787);
-  emitU16(configInsns, 21);
-  const ifOldCookieSdkIdx = configInsns.length;
-  emitU16(configInsns, 12852);
-  emitU16(configInsns, 0);
-  invoke35c(configInsns, 110, mId(COOKIE_MGR_CLS, "setAcceptThirdPartyCookies", "V", [WEBVIEW_CLS, "Z"]), [0, 4, 1]);
-  const skipCookieTargetIdx = configInsns.length;
-  configInsns[ifNullCookieIdx + 1] = skipCookieTargetIdx - ifNullCookieIdx & 65535;
-  configInsns[ifOldCookieSdkIdx + 1] = skipCookieTargetIdx - ifOldCookieSdkIdx & 65535;
-  emitU16(configInsns, 34);
-  emitU16(configInsns, typeIdx.get(WEBVIEW_CLIENT_CLS));
-  invoke35c(configInsns, 112, mId(WEBVIEW_CLIENT_CLS, "<init>", "V"), [0]);
-  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "setWebViewClient", "V", [WEBVIEW_CLIENT_CLS]), [4, 0]);
-  invoke35c(configInsns, 110, mId(WEBVIEW_CLS, "setWebChromeClient", "V", [CHROME_SUPER_CLS]), [4, 5]);
-  emitU16(configInsns, 14);
-  const onCreateInsns = [];
-  invoke35c(onCreateInsns, 111, mId(SUPER_CLS, "onCreate", "V", ["Landroid/os/Bundle;"]), [4, 5]);
-  emitU16(onCreateInsns, 34);
-  emitU16(onCreateInsns, typeIdx.get(WEBVIEW_CLS));
-  invoke35c(onCreateInsns, 112, mId(WEBVIEW_CLS, "<init>", "V", ["Landroid/content/Context;"]), [0, 4]);
-  emitU16(onCreateInsns, 16475);
-  emitU16(onCreateInsns, mainWebViewFieldIdx);
-  emitU16(onCreateInsns, 276);
-  emitU16(onCreateInsns, 0);
-  emitU16(onCreateInsns, 65280);
-  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "getWindow", "Landroid/view/Window;"), [4]);
-  emitU16(onCreateInsns, 524);
-  invoke35c(onCreateInsns, 110, mId("Landroid/view/Window;", "setStatusBarColor", "V", ["I"]), [2, 1]);
-  invoke35c(onCreateInsns, 110, mId("Landroid/view/Window;", "setNavigationBarColor", "V", ["I"]), [2, 1]);
-  emitU16(onCreateInsns, 546);
-  emitU16(onCreateInsns, typeIdx.get(CHROME_CLS));
-  invoke35c(onCreateInsns, 112, mId(CHROME_CLS, "<init>", "V", [MAIN_CLS]), [2, 4]);
-  emitU16(onCreateInsns, 4882);
-  invoke35c(onCreateInsns, 113, mId(MAIN_CLS, "configureWebView", "V", [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]), [0, 2, 3]);
-  emitU16(onCreateInsns, 538);
-  emitU16(onCreateInsns, strIdx.get(launchUrl));
-  invoke35c(onCreateInsns, 110, mId(WEBVIEW_CLS, "loadUrl", "V", ["Ljava/lang/String;"]), [0, 2]);
-  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "setContentView", "V", ["Landroid/view/View;"]), [4, 0]);
-  emitU16(onCreateInsns, 282);
-  emitU16(onCreateInsns, strIdx.get("android.permission.RECORD_AUDIO"));
-  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "checkSelfPermission", "I", ["Ljava/lang/String;"]), [4, 1]);
-  emitU16(onCreateInsns, 10);
-  const ifGrantedIdx = onCreateInsns.length;
-  emitU16(onCreateInsns, 56);
-  emitU16(onCreateInsns, 0);
-  emitU16(onCreateInsns, 4114);
-  emitU16(onCreateInsns, 530);
-  emitU16(onCreateInsns, 803);
-  emitU16(onCreateInsns, typeIdx.get(STR_ARR_CLS));
-  emitU16(onCreateInsns, 333);
-  emitU16(onCreateInsns, 515);
-  emitU16(onCreateInsns, 19);
-  emitU16(onCreateInsns, 101);
-  invoke35c(onCreateInsns, 110, mId(SUPER_CLS, "requestPermissions", "V", [STR_ARR_CLS, "I"]), [4, 3, 0]);
-  const grantedTargetIdx = onCreateInsns.length;
-  onCreateInsns[ifGrantedIdx + 1] = grantedTargetIdx - ifGrantedIdx & 65535;
-  emitU16(onCreateInsns, 14);
-  const onBackPressedInsns = [];
-  emitU16(onBackPressedInsns, 8276);
-  emitU16(onBackPressedInsns, mainWebViewFieldIdx);
-  const ifNullWvIdx = onBackPressedInsns.length;
-  emitU16(onBackPressedInsns, 56);
-  emitU16(onBackPressedInsns, 0);
-  emitU16(onBackPressedInsns, 282);
-  emitU16(onBackPressedInsns, strIdx.get(BACK_JS_URL));
-  invoke35c(onBackPressedInsns, 110, mId(WEBVIEW_CLS, "loadUrl", "V", ["Ljava/lang/String;"]), [0, 1]);
-  emitU16(onBackPressedInsns, 14);
-  const superBackTargetIdx = onBackPressedInsns.length;
-  onBackPressedInsns[ifNullWvIdx + 1] = superBackTargetIdx - ifNullWvIdx & 65535;
-  invoke35c(onBackPressedInsns, 111, mId(SUPER_CLS, "onBackPressed", "V"), [2]);
-  emitU16(onBackPressedInsns, 14);
-  const chromeInitInsns = [];
-  invoke35c(chromeInitInsns, 112, mId(CHROME_SUPER_CLS, "<init>", "V"), [0]);
-  emitU16(chromeInitInsns, 347);
-  emitU16(chromeInitInsns, chromeActivityFieldIdx);
-  emitU16(chromeInitInsns, 14);
-  const chromeCreateWinInsns = [];
-  const ifNullMsgCreateIdx = chromeCreateWinInsns.length;
-  emitU16(chromeCreateWinInsns, 2104);
-  emitU16(chromeCreateWinInsns, 0);
-  emitU16(chromeCreateWinInsns, 16468);
-  emitU16(chromeCreateWinInsns, chromeActivityFieldIdx);
-  const ifNullActCreateIdx = chromeCreateWinInsns.length;
-  emitU16(chromeCreateWinInsns, 56);
-  emitU16(chromeCreateWinInsns, 0);
-  emitU16(chromeCreateWinInsns, 16724);
-  emitU16(chromeCreateWinInsns, chromePopupDialogFieldIdx);
-  const ifNoPrevDialogIdx = chromeCreateWinInsns.length;
-  emitU16(chromeCreateWinInsns, 312);
-  emitU16(chromeCreateWinInsns, 0);
-  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "dismiss", "V"), [1]);
-  emitU16(chromeCreateWinInsns, 274);
-  emitU16(chromeCreateWinInsns, 16731);
-  emitU16(chromeCreateWinInsns, chromePopupDialogFieldIdx);
-  const noPrevTargetIdx = chromeCreateWinInsns.length;
-  chromeCreateWinInsns[ifNoPrevDialogIdx + 1] = noPrevTargetIdx - ifNoPrevDialogIdx & 65535;
-  emitU16(chromeCreateWinInsns, 290);
-  emitU16(chromeCreateWinInsns, typeIdx.get(DIALOG_CLS));
-  invoke35c(chromeCreateWinInsns, 112, mId(DIALOG_CLS, "<init>", "V", ["Landroid/content/Context;"]), [1, 0]);
-  emitU16(chromeCreateWinInsns, 546);
-  emitU16(chromeCreateWinInsns, typeIdx.get(WEBVIEW_CLS));
-  invoke35c(chromeCreateWinInsns, 112, mId(WEBVIEW_CLS, "<init>", "V", ["Landroid/content/Context;"]), [2, 0]);
-  emitU16(chromeCreateWinInsns, 786);
-  invoke35c(chromeCreateWinInsns, 113, mId(MAIN_CLS, "configureWebView", "V", [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]), [2, 4, 3]);
-  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "setContentView", "V", ["Landroid/view/View;"]), [1, 2]);
-  emitU16(chromeCreateWinInsns, 16731);
-  emitU16(chromeCreateWinInsns, chromePopupDialogFieldIdx);
-  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "show", "V"), [1]);
-  invoke35c(chromeCreateWinInsns, 110, mId(DIALOG_CLS, "getWindow", "Landroid/view/Window;"), [1]);
-  emitU16(chromeCreateWinInsns, 12);
-  const ifNullDlgWinIdx = chromeCreateWinInsns.length;
-  emitU16(chromeCreateWinInsns, 56);
-  emitU16(chromeCreateWinInsns, 0);
-  emitU16(chromeCreateWinInsns, 787);
-  emitU16(chromeCreateWinInsns, 65535);
-  invoke35c(chromeCreateWinInsns, 110, mId("Landroid/view/Window;", "setLayout", "V", ["I", "I"]), [0, 3, 3]);
-  const afterResizeIdx = chromeCreateWinInsns.length;
-  chromeCreateWinInsns[ifNullDlgWinIdx + 1] = afterResizeIdx - ifNullDlgWinIdx & 65535;
-  emitU16(chromeCreateWinInsns, 32852);
-  emitU16(chromeCreateWinInsns, messageObjFieldIdx);
-  emitU16(chromeCreateWinInsns, 31);
-  emitU16(chromeCreateWinInsns, typeIdx.get(TRANSPORT_CLS));
-  invoke35c(chromeCreateWinInsns, 110, mId(TRANSPORT_CLS, "setWebView", "V", [WEBVIEW_CLS]), [0, 2]);
-  invoke35c(chromeCreateWinInsns, 110, mId(MESSAGE_CLS, "sendToTarget", "V"), [8]);
-  emitU16(chromeCreateWinInsns, 4114);
-  emitU16(chromeCreateWinInsns, 15);
-  const createWinRetFalseIdx = chromeCreateWinInsns.length;
-  chromeCreateWinInsns[ifNullMsgCreateIdx + 1] = createWinRetFalseIdx - ifNullMsgCreateIdx & 65535;
-  chromeCreateWinInsns[ifNullActCreateIdx + 1] = createWinRetFalseIdx - ifNullActCreateIdx & 65535;
-  emitU16(chromeCreateWinInsns, 18);
-  emitU16(chromeCreateWinInsns, 15);
-  const chromeCloseWinInsns = [];
-  emitU16(chromeCloseWinInsns, 8276);
-  emitU16(chromeCloseWinInsns, chromePopupDialogFieldIdx);
-  const ifNullDlgCloseIdx = chromeCloseWinInsns.length;
-  emitU16(chromeCloseWinInsns, 56);
-  emitU16(chromeCloseWinInsns, 0);
-  invoke35c(chromeCloseWinInsns, 110, mId(DIALOG_CLS, "dismiss", "V"), [0]);
-  emitU16(chromeCloseWinInsns, 274);
-  emitU16(chromeCloseWinInsns, 8539);
-  emitU16(chromeCloseWinInsns, chromePopupDialogFieldIdx);
-  const afterDismissIdx = chromeCloseWinInsns.length;
-  chromeCloseWinInsns[ifNullDlgCloseIdx + 1] = afterDismissIdx - ifNullDlgCloseIdx & 65535;
-  const ifNullCloseWvIdx = chromeCloseWinInsns.length;
-  emitU16(chromeCloseWinInsns, 824);
-  emitU16(chromeCloseWinInsns, 0);
-  invoke35c(chromeCloseWinInsns, 110, mId(WEBVIEW_CLS, "destroy", "V"), [3]);
-  const afterDestroyIdx = chromeCloseWinInsns.length;
-  chromeCloseWinInsns[ifNullCloseWvIdx + 1] = afterDestroyIdx - ifNullCloseWvIdx & 65535;
-  emitU16(chromeCloseWinInsns, 14);
-  const chromePermInsns = [];
-  const ifNullReqIdx = chromePermInsns.length;
-  emitU16(chromePermInsns, 568);
-  emitU16(chromePermInsns, 0);
-  invoke35c(chromePermInsns, 110, mId(PERM_REQ_CLS, "getResources", STR_ARR_CLS), [2]);
-  emitU16(chromePermInsns, 12);
-  const ifNullResIdx = chromePermInsns.length;
-  emitU16(chromePermInsns, 56);
-  emitU16(chromePermInsns, 0);
-  invoke35c(chromePermInsns, 110, mId(PERM_REQ_CLS, "grant", "V", [STR_ARR_CLS]), [2, 0]);
-  const permRetIdx = chromePermInsns.length;
-  chromePermInsns[ifNullReqIdx + 1] = permRetIdx - ifNullReqIdx & 65535;
-  chromePermInsns[ifNullResIdx + 1] = permRetIdx - ifNullResIdx & 65535;
-  emitU16(chromePermInsns, 14);
-  const chromePromptInsns = [];
-  const ifNullMsgIdx = chromePromptInsns.length;
-  emitU16(chromePromptInsns, 1336);
-  emitU16(chromePromptInsns, 0);
-  emitU16(chromePromptInsns, 26);
-  emitU16(chromePromptInsns, strIdx.get("__riffan_pip__"));
-  invoke35c(chromePromptInsns, 110, mId("Ljava/lang/String;", "equals", "Z", ["Ljava/lang/Object;"]), [0, 5]);
-  emitU16(chromePromptInsns, 10);
-  const ifNotPipIdx = chromePromptInsns.length;
-  emitU16(chromePromptInsns, 56);
-  emitU16(chromePromptInsns, 0);
-  emitU16(chromePromptInsns, 96);
-  emitU16(chromePromptInsns, sdkIntFieldIdx);
-  emitU16(chromePromptInsns, 275);
-  emitU16(chromePromptInsns, 24);
-  const ifOldSdkIdx = chromePromptInsns.length;
-  emitU16(chromePromptInsns, 4148);
-  emitU16(chromePromptInsns, 0);
-  emitU16(chromePromptInsns, 8276);
-  emitU16(chromePromptInsns, chromeActivityFieldIdx);
-  const ifNullActPipIdx = chromePromptInsns.length;
-  emitU16(chromePromptInsns, 56);
-  emitU16(chromePromptInsns, 0);
-  invoke35c(chromePromptInsns, 110, mId(SUPER_CLS, "enterPictureInPictureMode", "V"), [0]);
-  const afterPipIdx = chromePromptInsns.length;
-  chromePromptInsns[ifOldSdkIdx + 1] = afterPipIdx - ifOldSdkIdx & 65535;
-  chromePromptInsns[ifNullActPipIdx + 1] = afterPipIdx - ifNullActPipIdx & 65535;
-  emitU16(chromePromptInsns, 26);
-  emitU16(chromePromptInsns, strIdx.get("ok"));
-  invoke35c(chromePromptInsns, 110, mId(PROMPT_RES_CLS, "confirm", "V", ["Ljava/lang/String;"]), [7, 0]);
-  emitU16(chromePromptInsns, 4114);
-  emitU16(chromePromptInsns, 15);
-  const checkExitIdx = chromePromptInsns.length;
-  chromePromptInsns[ifNotPipIdx + 1] = checkExitIdx - ifNotPipIdx & 65535;
-  emitU16(chromePromptInsns, 26);
-  emitU16(chromePromptInsns, strIdx.get("__riffan_exit__"));
-  invoke35c(chromePromptInsns, 110, mId("Ljava/lang/String;", "equals", "Z", ["Ljava/lang/Object;"]), [0, 5]);
-  emitU16(chromePromptInsns, 10);
-  const ifNotExitIdx = chromePromptInsns.length;
-  emitU16(chromePromptInsns, 56);
-  emitU16(chromePromptInsns, 0);
-  emitU16(chromePromptInsns, 8276);
-  emitU16(chromePromptInsns, chromeActivityFieldIdx);
-  const ifNullActExitIdx = chromePromptInsns.length;
-  emitU16(chromePromptInsns, 56);
-  emitU16(chromePromptInsns, 0);
-  invoke35c(chromePromptInsns, 110, mId(SUPER_CLS, "finish", "V"), [0]);
-  const afterExitIdx = chromePromptInsns.length;
-  chromePromptInsns[ifNullActExitIdx + 1] = afterExitIdx - ifNullActExitIdx & 65535;
-  emitU16(chromePromptInsns, 26);
-  emitU16(chromePromptInsns, strIdx.get("ok"));
-  invoke35c(chromePromptInsns, 110, mId(PROMPT_RES_CLS, "confirm", "V", ["Ljava/lang/String;"]), [7, 0]);
-  emitU16(chromePromptInsns, 4114);
-  emitU16(chromePromptInsns, 15);
-  const retFalseIdx = chromePromptInsns.length;
-  chromePromptInsns[ifNullMsgIdx + 1] = retFalseIdx - ifNullMsgIdx & 65535;
-  chromePromptInsns[ifNotExitIdx + 1] = retFalseIdx - ifNotExitIdx & 65535;
-  emitU16(chromePromptInsns, 18);
-  emitU16(chromePromptInsns, 15);
-  const makeCodeItem = (regs, ins, outs, insns) => {
-    const b = Buffer.alloc(16 + insns.length * 2);
-    b.writeUInt16LE(regs, 0);
-    b.writeUInt16LE(ins, 2);
-    b.writeUInt16LE(outs, 4);
-    b.writeUInt16LE(0, 6);
-    b.writeUInt32LE(0, 8);
-    b.writeUInt32LE(insns.length, 12);
-    insns.forEach((u, i) => b.writeUInt16LE(u, 16 + i * 2));
-    return pad4(b);
-  };
-  const initCodeItem = makeCodeItem(1, 1, 1, initInsns);
-  const configCodeItem = makeCodeItem(7, 3, 3, configInsns);
-  const onCreateCodeItem = makeCodeItem(6, 2, 3, onCreateInsns);
-  const onBackPressedCodeItem = makeCodeItem(3, 1, 2, onBackPressedInsns);
-  const chromeInitCodeItem = makeCodeItem(2, 2, 1, chromeInitInsns);
-  const chromeCreateWinCodeItem = makeCodeItem(9, 5, 3, chromeCreateWinInsns);
-  const chromeCloseWinCodeItem = makeCodeItem(4, 2, 1, chromeCloseWinInsns);
-  const chromePermCodeItem = makeCodeItem(3, 2, 2, chromePermInsns);
-  const chromePromptCodeItem = makeCodeItem(8, 6, 2, chromePromptInsns);
-  const HEADER_SIZE = 112;
-  const stringIdsOff = HEADER_SIZE;
-  const stringIdsSize = strings.length * 4;
-  const typeIdsOff = stringIdsOff + stringIdsSize;
-  const typeIdsSize = types.length * 4;
-  const protoIdsOff = typeIdsOff + typeIdsSize;
-  const protoIdsSize = protos.length * 12;
-  const fieldIdsOff = protoIdsOff + protoIdsSize;
-  const fieldIdsSize = fieldSpecs.length * 8;
-  const methodIdsOff = fieldIdsOff + fieldIdsSize;
-  const methodIdsSize = methods.length * 8;
-  const classDefsOff = methodIdsOff + methodIdsSize;
-  const classDefsSize = 64;
-  let cursor = classDefsOff + classDefsSize;
-  const protoParamListOff = /* @__PURE__ */ new Map();
-  const dataChunks = [];
-  const pushDataAligned4 = (buf) => {
-    const off = cursor;
-    const padded = pad4(buf);
-    dataChunks.push(padded);
-    cursor += padded.length;
-    return off;
-  };
-  const pushDataRaw = (buf) => {
-    const off = cursor;
-    dataChunks.push(buf);
-    cursor += buf.length;
-    return off;
-  };
-  for (const p of protos) {
-    if (p.params.length === 0) {
-      protoParamListOff.set(p.key, 0);
-      continue;
-    }
-    const tl = Buffer.alloc(4 + p.params.length * 2);
-    tl.writeUInt32LE(p.params.length, 0);
-    p.params.forEach((pt, idx) => tl.writeUInt16LE(typeIdx.get(pt), 4 + idx * 2));
-    protoParamListOff.set(p.key, pushDataAligned4(tl));
-  }
-  const allCodeItems = [
-    initCodeItem,
-    configCodeItem,
-    onCreateCodeItem,
-    onBackPressedCodeItem,
-    chromeInitCodeItem,
-    chromeCreateWinCodeItem,
-    chromeCloseWinCodeItem,
-    chromePermCodeItem,
-    chromePromptCodeItem
-  ];
-  const initCodeOff = pushDataAligned4(initCodeItem);
-  const configCodeOff = pushDataAligned4(configCodeItem);
-  const onCreateCodeOff = pushDataAligned4(onCreateCodeItem);
-  const onBackPressedCodeOff = pushDataAligned4(onBackPressedCodeItem);
-  const chromeInitCodeOff = pushDataAligned4(chromeInitCodeItem);
-  const chromeCreateWinCodeOff = pushDataAligned4(chromeCreateWinCodeItem);
-  const chromeCloseWinCodeOff = pushDataAligned4(chromeCloseWinCodeItem);
-  const chromePermCodeOff = pushDataAligned4(chromePermCodeItem);
-  const chromePromptCodeOff = pushDataAligned4(chromePromptCodeItem);
-  const stringDataOffsets = [];
-  for (const s of strings) {
-    const utf8 = Buffer.from(s, "utf8");
-    const item = Buffer.concat([writeUleb128(s.length), utf8, Buffer.from([0])]);
-    stringDataOffsets.push(pushDataRaw(item));
-  }
-  const mInitIdx = mId(MAIN_CLS, "<init>", "V");
-  const mConfigWvIdx = mId(MAIN_CLS, "configureWebView", "V", [WEBVIEW_CLS, CHROME_SUPER_CLS, "Z"]);
-  const mOnCreateIdx = mId(MAIN_CLS, "onCreate", "V", ["Landroid/os/Bundle;"]);
-  const mOnBackPressedIdx = mId(MAIN_CLS, "onBackPressed", "V");
-  const mChromeInitIdx = mId(CHROME_CLS, "<init>", "V", [MAIN_CLS]);
-  const mChromeCreateWinIdx = mId(CHROME_CLS, "onCreateWindow", "Z", [WEBVIEW_CLS, "Z", "Z", MESSAGE_CLS]);
-  const mChromeCloseWinIdx = mId(CHROME_CLS, "onCloseWindow", "V", [WEBVIEW_CLS]);
-  const mChromePermIdx = mId(CHROME_CLS, "onPermissionRequest", "V", [PERM_REQ_CLS]);
-  const mChromePromptIdx = mId(CHROME_CLS, "onJsPrompt", "Z", [
-    WEBVIEW_CLS,
-    "Ljava/lang/String;",
-    "Ljava/lang/String;",
-    "Ljava/lang/String;",
-    PROMPT_RES_CLS
-  ]);
-  const encodeFieldEntries = (entries) => {
-    const sorted = [...entries].sort((a, b) => a.idx - b.idx);
-    const bufs = [];
-    let prev = 0;
-    for (const e of sorted) {
-      bufs.push(writeUleb128(e.idx - prev), writeUleb128(e.flags));
-      prev = e.idx;
-    }
-    return bufs;
-  };
-  const encodeMethodEntries = (entries) => {
-    const sorted = [...entries].sort((a, b) => a.idx - b.idx);
-    const bufs = [];
-    let prev = 0;
-    for (const e of sorted) {
-      bufs.push(writeUleb128(e.idx - prev), writeUleb128(e.flags), writeUleb128(e.off));
-      prev = e.idx;
-    }
-    return bufs;
-  };
-  const mainInstanceFields = [{ idx: mainWebViewFieldIdx, flags: 2 }];
-  const mainDirectMethods = [
-    { idx: mInitIdx, flags: 65537, off: initCodeOff },
-    { idx: mConfigWvIdx, flags: 9, off: configCodeOff }
-  ];
-  const mainVirtualMethods = [
-    { idx: mOnCreateIdx, flags: 4, off: onCreateCodeOff },
-    { idx: mOnBackPressedIdx, flags: 1, off: onBackPressedCodeOff }
-  ];
-  const mainClassDataFixed = Buffer.concat([
-    writeUleb128(0),
-    writeUleb128(mainInstanceFields.length),
-    writeUleb128(mainDirectMethods.length),
-    writeUleb128(mainVirtualMethods.length),
-    ...encodeFieldEntries(mainInstanceFields),
-    ...encodeMethodEntries(mainDirectMethods),
-    ...encodeMethodEntries(mainVirtualMethods)
-  ]);
-  const mainClassDataOff = pushDataRaw(mainClassDataFixed);
-  const chromeInstanceFields = [
-    { idx: chromeActivityFieldIdx, flags: 2 },
-    { idx: chromePopupDialogFieldIdx, flags: 2 }
-  ];
-  const chromeDirectMethods = [{ idx: mChromeInitIdx, flags: 65537, off: chromeInitCodeOff }];
-  const chromeVirtualMethods = [
-    { idx: mChromeCreateWinIdx, flags: 1, off: chromeCreateWinCodeOff },
-    { idx: mChromeCloseWinIdx, flags: 1, off: chromeCloseWinCodeOff },
-    { idx: mChromePermIdx, flags: 1, off: chromePermCodeOff },
-    { idx: mChromePromptIdx, flags: 1, off: chromePromptCodeOff }
-  ];
-  const chromeClassDataFixed = Buffer.concat([
-    writeUleb128(0),
-    writeUleb128(chromeInstanceFields.length),
-    writeUleb128(chromeDirectMethods.length),
-    writeUleb128(chromeVirtualMethods.length),
-    ...encodeFieldEntries(chromeInstanceFields),
-    ...encodeMethodEntries(chromeDirectMethods),
-    ...encodeMethodEntries(chromeVirtualMethods)
-  ]);
-  const chromeClassDataOff = pushDataRaw(chromeClassDataFixed);
-  const preMapRem = cursor % 4;
-  if (preMapRem !== 0) {
-    const pad = Buffer.alloc(4 - preMapRem, 0);
-    dataChunks.push(pad);
-    cursor += pad.length;
-  }
-  const mapOff = cursor;
-  const mapItems = [
-    { type: 0, size: 1, off: 0 },
-    { type: 1, size: strings.length, off: stringIdsOff },
-    { type: 2, size: types.length, off: typeIdsOff },
-    { type: 3, size: protos.length, off: protoIdsOff },
-    { type: 4, size: fieldSpecs.length, off: fieldIdsOff },
-    { type: 5, size: methods.length, off: methodIdsOff },
-    { type: 6, size: 2, off: classDefsOff },
-    {
-      type: 4097,
-      size: Array.from(protoParamListOff.values()).filter((v) => v > 0).length,
-      off: Array.from(protoParamListOff.values()).find((v) => v > 0) || 0
-    },
-    { type: 8192, size: 2, off: mainClassDataOff },
-    { type: 8193, size: allCodeItems.length, off: initCodeOff },
-    { type: 8194, size: strings.length, off: stringDataOffsets[0] },
-    { type: 4096, size: 1, off: mapOff }
-  ].filter((it) => it.size > 0).sort((a, b) => a.off - b.off);
-  const mapBuf = Buffer.alloc(4 + mapItems.length * 12);
-  mapBuf.writeUInt32LE(mapItems.length, 0);
-  mapItems.forEach((it, idx) => {
-    const o = 4 + idx * 12;
-    mapBuf.writeUInt16LE(it.type, o);
-    mapBuf.writeUInt16LE(0, o + 2);
-    mapBuf.writeUInt32LE(it.size, o + 4);
-    mapBuf.writeUInt32LE(it.off, o + 8);
-  });
-  dataChunks.push(mapBuf);
-  cursor += mapBuf.length;
-  const fileSize = cursor;
-  const dataOff = classDefsOff + classDefsSize;
-  const dataSize = fileSize - dataOff;
-  const dex = Buffer.alloc(fileSize);
-  Buffer.from("dex\n035\0", "ascii").copy(dex, 0);
-  dex.writeUInt32LE(fileSize, 32);
-  dex.writeUInt32LE(HEADER_SIZE, 36);
-  dex.writeUInt32LE(305419896, 40);
-  dex.writeUInt32LE(0, 44);
-  dex.writeUInt32LE(0, 48);
-  dex.writeUInt32LE(mapOff, 52);
-  dex.writeUInt32LE(strings.length, 56);
-  dex.writeUInt32LE(stringIdsOff, 60);
-  dex.writeUInt32LE(types.length, 64);
-  dex.writeUInt32LE(typeIdsOff, 68);
-  dex.writeUInt32LE(protos.length, 72);
-  dex.writeUInt32LE(protoIdsOff, 76);
-  dex.writeUInt32LE(fieldSpecs.length, 80);
-  dex.writeUInt32LE(fieldIdsOff, 84);
-  dex.writeUInt32LE(methods.length, 88);
-  dex.writeUInt32LE(methodIdsOff, 92);
-  dex.writeUInt32LE(2, 96);
-  dex.writeUInt32LE(classDefsOff, 100);
-  dex.writeUInt32LE(dataSize, 104);
-  dex.writeUInt32LE(dataOff, 108);
-  stringDataOffsets.forEach((off, i) => dex.writeUInt32LE(off, stringIdsOff + i * 4));
-  types.forEach((t, i) => dex.writeUInt32LE(strIdx.get(t), typeIdsOff + i * 4));
-  protos.forEach((p, i) => {
-    const o = protoIdsOff + i * 12;
-    dex.writeUInt32LE(strIdx.get(p.shorty), o);
-    dex.writeUInt32LE(typeIdx.get(p.ret), o + 4);
-    dex.writeUInt32LE(protoParamListOff.get(p.key) || 0, o + 8);
-  });
-  fieldSpecs.forEach((f, i) => {
-    const o = fieldIdsOff + i * 8;
-    dex.writeUInt16LE(typeIdx.get(f.cls), o);
-    dex.writeUInt16LE(typeIdx.get(f.type), o + 2);
-    dex.writeUInt32LE(strIdx.get(f.name), o + 4);
-  });
-  methods.forEach((m, i) => {
-    const o = methodIdsOff + i * 8;
-    dex.writeUInt16LE(typeIdx.get(m.cls), o);
-    dex.writeUInt16LE(protoIdx.get(`${m.ret}(${m.params.join(",")})`), o + 2);
-    dex.writeUInt32LE(strIdx.get(m.name), o + 4);
-  });
-  dex.writeUInt32LE(typeIdx.get(MAIN_CLS), classDefsOff);
-  dex.writeUInt32LE(1, classDefsOff + 4);
-  dex.writeUInt32LE(typeIdx.get(SUPER_CLS), classDefsOff + 8);
-  dex.writeUInt32LE(0, classDefsOff + 12);
-  dex.writeUInt32LE(4294967295, classDefsOff + 16);
-  dex.writeUInt32LE(0, classDefsOff + 20);
-  dex.writeUInt32LE(mainClassDataOff, classDefsOff + 24);
-  dex.writeUInt32LE(0, classDefsOff + 28);
-  const cDef1 = classDefsOff + 32;
-  dex.writeUInt32LE(typeIdx.get(CHROME_CLS), cDef1);
-  dex.writeUInt32LE(1, cDef1 + 4);
-  dex.writeUInt32LE(typeIdx.get(CHROME_SUPER_CLS), cDef1 + 8);
-  dex.writeUInt32LE(0, cDef1 + 12);
-  dex.writeUInt32LE(4294967295, cDef1 + 16);
-  dex.writeUInt32LE(0, cDef1 + 20);
-  dex.writeUInt32LE(chromeClassDataOff, cDef1 + 24);
-  dex.writeUInt32LE(0, cDef1 + 28);
-  Buffer.concat(dataChunks).copy(dex, dataOff);
-  const sha1 = crypto14.createHash("sha1").update(dex.subarray(32)).digest();
-  sha1.copy(dex, 12);
-  dex.writeUInt32LE(adler32(dex.subarray(12)), 8);
-  return dex;
-}
-
-// server/services/apkHelpers/apkSignerAndZip.ts
-init_env();
-import crypto15 from "crypto";
-import { execFileSync } from "child_process";
-import fs17 from "fs";
-import path15 from "path";
-import zlib5 from "zlib";
-var cachedCertMaterial = null;
-function ensureSigningCert() {
-  if (cachedCertMaterial) return cachedCertMaterial;
-  const certDir = "/tmp/naimcine-apk-signing";
-  fs17.mkdirSync(certDir, { recursive: true });
-  const keyPemPath = path15.join(certDir, "naimcine-release.key.pem");
-  const certPemPath = path15.join(certDir, "naimcine-release.cert.pem");
-  const certDerPath = path15.join(certDir, "naimcine-release.cert.der");
-  if (!fs17.existsSync(keyPemPath) || !fs17.existsSync(certPemPath) || !fs17.existsSync(certDerPath)) {
-    execFileSync(
-      "openssl",
-      [
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-keyout",
-        keyPemPath,
-        "-out",
-        certPemPath,
-        "-days",
-        "9125",
-        "-sha256",
-        "-subj",
-        "/CN=NAIMCINE/O=NAIMCINE Media/C=ES"
-      ],
-      { stdio: "ignore" }
-    );
-    execFileSync(
-      "openssl",
-      [
-        "x509",
-        "-in",
-        certPemPath,
-        "-outform",
-        "DER",
-        "-out",
-        certDerPath
-      ],
-      { stdio: "ignore" }
-    );
-  }
-  cachedCertMaterial = {
-    keyPem: fs17.readFileSync(keyPemPath, "utf8"),
-    certDer: fs17.readFileSync(certDerPath),
-    certPemPath,
-    keyPemPath
-  };
-  return cachedCertMaterial;
-}
-function getApkSigningCertSha256() {
-  try {
-    const cert = ensureSigningCert();
-    const hex = crypto15.createHash("sha256").update(cert.certDer).digest("hex").toUpperCase();
-    return hex.match(/.{2}/g)?.join(":") || ENV.androidCertSha256;
-  } catch {
-    return ENV.androidCertSha256;
-  }
-}
-function sha256Base64(buf) {
-  return crypto15.createHash("sha256").update(buf).digest("base64");
-}
-function buildManifestAndCertSf(files) {
-  const mfLines = [
-    "Manifest-Version: 1.0",
-    "Created-By: NAIMCINE Build Engine 3.1",
-    ""
-  ];
-  const sectionStrings = [];
-  for (const f of files) {
-    const sec = `Name: ${f.name}\r
-SHA-256-Digest: ${sha256Base64(f.data)}\r
-\r
-`;
-    sectionStrings.push(sec);
-    mfLines.push(`Name: ${f.name}`);
-    mfLines.push(`SHA-256-Digest: ${sha256Base64(f.data)}`);
-    mfLines.push("");
-  }
-  const manifestStr = mfLines.join("\r\n");
-  const manifestMf = Buffer.from(manifestStr, "utf8");
-  const sfLines = [
-    "Signature-Version: 1.0",
-    `SHA-256-Digest-Manifest: ${sha256Base64(manifestMf)}`,
-    "X-Android-APK-Signed: 2",
-    "Created-By: NAIMCINE Build Engine 3.1",
-    ""
-  ];
-  for (const sec of sectionStrings) {
-    const secBuf = Buffer.from(sec, "utf8");
-    const nameMatch = sec.match(/^Name: ([^\r\n]+)/);
-    sfLines.push(`Name: ${nameMatch?.[1] || ""}`);
-    sfLines.push(`SHA-256-Digest: ${sha256Base64(secBuf)}`);
-    sfLines.push("");
-  }
-  const certSf = Buffer.from(sfLines.join("\r\n"), "utf8");
-  return { manifestMf, certSf };
-}
-function buildPkcs7CertRsa(certSf, cert) {
-  const tmpSf = `/tmp/naimcine-cert-${process.pid}-${Date.now()}.sf`;
-  const tmpOut = `${tmpSf}.rsa`;
-  try {
-    fs17.writeFileSync(tmpSf, certSf);
-    execFileSync("openssl", [
-      "cms",
-      "-sign",
-      "-in",
-      tmpSf,
-      "-signer",
-      cert.certPemPath,
-      "-inkey",
-      cert.keyPemPath,
-      "-outform",
-      "DER",
-      "-out",
-      tmpOut,
-      "-binary",
-      "-noattr",
-      "-md",
-      "sha256"
-    ]);
-    return fs17.readFileSync(tmpOut);
-  } finally {
-    try {
-      if (fs17.existsSync(tmpSf)) fs17.unlinkSync(tmpSf);
-      if (fs17.existsSync(tmpOut)) fs17.unlinkSync(tmpOut);
-    } catch {
-    }
-  }
-}
-function u64LE(n) {
-  const b = Buffer.alloc(8);
-  b.writeBigUInt64LE(BigInt(n), 0);
-  return b;
-}
-function u32LE(n) {
-  const b = Buffer.alloc(4);
-  b.writeUInt32LE(n >>> 0, 0);
-  return b;
-}
-function lenPrefixed32(inner) {
-  return Buffer.concat([u32LE(inner.length), inner]);
-}
-function computeApkV2ContentDigest(sections) {
-  const ONE_MB = 1024 * 1024;
-  const chunkDigests = [];
-  for (const sec of sections) {
-    let offset = 0;
-    if (sec.length === 0) {
-      const hdr = Buffer.alloc(5);
-      hdr[0] = 165;
-      hdr.writeUInt32LE(0, 1);
-      chunkDigests.push(crypto15.createHash("sha256").update(hdr).digest());
-      continue;
-    }
-    while (offset < sec.length) {
-      const slice = sec.subarray(offset, Math.min(sec.length, offset + ONE_MB));
-      const hdr = Buffer.alloc(5);
-      hdr[0] = 165;
-      hdr.writeUInt32LE(slice.length, 1);
-      const d = crypto15.createHash("sha256").update(hdr).update(slice).digest();
-      chunkDigests.push(d);
-      offset += slice.length;
-    }
-  }
-  const topHdr = Buffer.alloc(5);
-  topHdr[0] = 90;
-  topHdr.writeUInt32LE(chunkDigests.length, 1);
-  const hasher = crypto15.createHash("sha256").update(topHdr);
-  for (const cd of chunkDigests) hasher.update(cd);
-  return hasher.digest();
-}
-function buildApkSigningBlockV2(zipContentsBeforeCd, centralDirectory, eocdOriginal, cert) {
-  const SIG_ALG_RSA_PKCS1_SHA256 = 259;
-  const APK_SIGNATURE_SCHEME_V2_BLOCK_ID = 1896449818;
-  const contentDigest = computeApkV2ContentDigest([
-    zipContentsBeforeCd,
-    centralDirectory,
-    eocdOriginal
-  ]);
-  const digestEntry = lenPrefixed32(
-    Buffer.concat([u32LE(SIG_ALG_RSA_PKCS1_SHA256), lenPrefixed32(contentDigest)])
-  );
-  const digestsSeq = lenPrefixed32(digestEntry);
-  const certificatesSeq = lenPrefixed32(lenPrefixed32(cert.certDer));
-  const additionalAttrsSeq = Buffer.alloc(0);
-  const signedData = Buffer.concat([digestsSeq, certificatesSeq, lenPrefixed32(additionalAttrsSeq)]);
-  const signatureBytes = crypto15.sign("sha256", signedData, {
-    key: cert.keyPem,
-    padding: crypto15.constants.RSA_PKCS1_PADDING
-  });
-  const signatureEntry = lenPrefixed32(
-    Buffer.concat([u32LE(SIG_ALG_RSA_PKCS1_SHA256), lenPrefixed32(signatureBytes)])
-  );
-  const signaturesSeq = lenPrefixed32(signatureEntry);
-  const spkiDer = crypto15.createPublicKey(cert.keyPem).export({ type: "spki", format: "der" });
-  const signerBlock = lenPrefixed32(
-    Buffer.concat([lenPrefixed32(signedData), signaturesSeq, lenPrefixed32(spkiDer)])
-  );
-  const signersSeq = lenPrefixed32(signerBlock);
-  const v2PairValue = signersSeq;
-  const pairPayload = Buffer.concat([u32LE(APK_SIGNATURE_SCHEME_V2_BLOCK_ID), v2PairValue]);
-  const pairBlock = Buffer.concat([u64LE(pairPayload.length), pairPayload]);
-  const sizeOfBlockValue = pairBlock.length + 8 + 16;
-  const signingBlock = Buffer.concat([
-    u64LE(sizeOfBlockValue),
-    pairBlock,
-    u64LE(sizeOfBlockValue),
-    Buffer.from("APK Sig Block 42", "ascii")
-  ]);
-  const updatedEocd = Buffer.from(eocdOriginal);
-  const newCdOffset = zipContentsBeforeCd.length + signingBlock.length;
-  updatedEocd.writeUInt32LE(newCdOffset, 16);
-  return { signingBlock, updatedEocd };
-}
-function assembleSignedApk(files, cert) {
-  const localParts = [];
-  const cdRecords = [];
-  let cursor = 0;
-  for (const f of files) {
-    const nameBuf = Buffer.from(f.name, "utf8");
-    const isStore = Boolean(f.store);
-    const compData = isStore ? f.data : zlib5.deflateRawSync(f.data, { level: 6 });
-    const method = isStore ? 0 : 8;
-    const crc = crc32(f.data);
-    let extraLen = 0;
-    if (f.align4) {
-      const dataStart = cursor + 30 + nameBuf.length;
-      if (dataStart % 4 !== 0) {
-        extraLen = (4 - (dataStart + 4) % 4) % 4 + 4;
-      }
-    }
-    const lfh = Buffer.alloc(30 + nameBuf.length + extraLen);
-    lfh.writeUInt32LE(67324752, 0);
-    lfh.writeUInt16LE(20, 4);
-    lfh.writeUInt16LE(0, 6);
-    lfh.writeUInt16LE(method, 8);
-    lfh.writeUInt16LE(0, 10);
-    lfh.writeUInt16LE(21537, 12);
-    lfh.writeUInt32LE(crc, 14);
-    lfh.writeUInt32LE(compData.length, 18);
-    lfh.writeUInt32LE(f.data.length, 22);
-    lfh.writeUInt16LE(nameBuf.length, 26);
-    lfh.writeUInt16LE(extraLen, 28);
-    nameBuf.copy(lfh, 30);
-    if (extraLen >= 4) {
-      const extraOff = 30 + nameBuf.length;
-      lfh.writeUInt16LE(55605, extraOff);
-      lfh.writeUInt16LE(extraLen - 4, extraOff + 2);
-    }
-    const localOffset = cursor;
-    localParts.push(lfh, compData);
-    cursor += lfh.length + compData.length;
-    const cdh = Buffer.alloc(46 + nameBuf.length);
-    cdh.writeUInt32LE(33639248, 0);
-    cdh.writeUInt16LE(20, 4);
-    cdh.writeUInt16LE(20, 6);
-    cdh.writeUInt16LE(0, 8);
-    cdh.writeUInt16LE(method, 10);
-    cdh.writeUInt16LE(0, 12);
-    cdh.writeUInt16LE(21537, 14);
-    cdh.writeUInt32LE(crc, 16);
-    cdh.writeUInt32LE(compData.length, 20);
-    cdh.writeUInt32LE(f.data.length, 24);
-    cdh.writeUInt16LE(nameBuf.length, 28);
-    cdh.writeUInt16LE(0, 30);
-    cdh.writeUInt16LE(0, 32);
-    cdh.writeUInt16LE(0, 34);
-    cdh.writeUInt16LE(0, 36);
-    cdh.writeUInt32LE(0, 38);
-    cdh.writeUInt32LE(localOffset, 42);
-    nameBuf.copy(cdh, 46);
-    cdRecords.push(cdh);
-  }
-  const zipContentsBeforeCd = Buffer.concat(localParts);
-  const centralDirectory = Buffer.concat(cdRecords);
-  const eocdOriginal = Buffer.alloc(22);
-  eocdOriginal.writeUInt32LE(101010256, 0);
-  eocdOriginal.writeUInt16LE(0, 4);
-  eocdOriginal.writeUInt16LE(0, 6);
-  eocdOriginal.writeUInt16LE(files.length, 8);
-  eocdOriginal.writeUInt16LE(files.length, 10);
-  eocdOriginal.writeUInt32LE(centralDirectory.length, 12);
-  eocdOriginal.writeUInt32LE(zipContentsBeforeCd.length, 16);
-  eocdOriginal.writeUInt16LE(0, 20);
-  const { signingBlock, updatedEocd } = buildApkSigningBlockV2(
-    zipContentsBeforeCd,
-    centralDirectory,
-    eocdOriginal,
-    cert
-  );
-  return Buffer.concat([zipContentsBeforeCd, signingBlock, centralDirectory, updatedEocd]);
-}
-
-// server/services/apkBuilderService.ts
-var APK_CACHE_TTL_MS = 30 * 60 * 1e3;
-var generatedApkCache = new LruTtlCache(16, APK_CACHE_TTL_MS);
-function encodeRgbaPng(width, height, drawPixel) {
-  const rowSize = 1 + width * 4;
-  const raw = Buffer.alloc(rowSize * height);
-  for (let y = 0; y < height; y++) {
-    const rowOff = y * rowSize;
-    raw[rowOff] = 0;
-    for (let x = 0; x < width; x++) {
-      const [r, g, b, a] = drawPixel(x, y);
-      const pxOff = rowOff + 1 + x * 4;
-      raw[pxOff] = r & 255;
-      raw[pxOff + 1] = g & 255;
-      raw[pxOff + 2] = b & 255;
-      raw[pxOff + 3] = a & 255;
-    }
-  }
-  const makeChunk = (type, data) => {
-    const typeBuf = Buffer.from(type, "ascii");
-    const lenBuf = Buffer.alloc(4);
-    lenBuf.writeUInt32BE(data.length, 0);
-    const crcInput = Buffer.concat([typeBuf, data]);
-    const crcBuf = Buffer.alloc(4);
-    crcBuf.writeUInt32BE(crc32(crcInput) >>> 0, 0);
-    return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-  const compressed = zlib6.deflateSync(raw, { level: 6 });
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    makeChunk("IHDR", ihdr),
-    makeChunk("IDAT", compressed),
-    makeChunk("IEND", Buffer.alloc(0))
-  ]);
-}
-function buildMusicIconPng() {
-  const size = 192;
-  return encodeRgbaPng(size, size, (x, y) => {
-    const t = (x + y) / (size * 2);
-    let r = Math.round(12 + 25 * t);
-    let g = Math.round(18 + 75 * t);
-    let b = Math.round(38 + 185 * t);
-    const cx = size / 2;
-    const cy = size / 2;
-    const dx = x - cx;
-    const dy = y - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 68 && dist > 60) {
-      return [255, 255, 255, 235];
-    }
-    const barOffsets = [-34, -17, 0, 17, 34];
-    const barHeights = [22, 38, 50, 34, 20];
-    for (let i = 0; i < barOffsets.length; i++) {
-      if (Math.abs(dx - barOffsets[i]) <= 5 && Math.abs(dy) <= barHeights[i] / 2) {
-        r = 255;
-        g = 255;
-        b = 255;
-      }
-    }
-    return [r, g, b, 255];
-  });
-}
-function buildTvBannerPng() {
-  const w = 320;
-  const h = 180;
-  return encodeRgbaPng(w, h, (x, y) => {
-    const nx = x / w;
-    const ny = y / h;
-    const spot = Math.max(0, 1 - Math.hypot((nx - 0.5) * 1.4, (ny - 0.5) * 1.4));
-    let r = Math.round(10 + spot * 36);
-    let g = Math.round(12 + spot * 28);
-    let b = Math.round(22 + spot * 92);
-    if (x >= 4 && x < w - 4 && y >= 4 && y < h - 4 && (x < 7 || x >= w - 7 || y < 7 || y >= h - 7)) {
-      return [96, 165, 250, 220];
-    }
-    const dy = y - 90;
-    const badgeDist = Math.hypot(x - 104, dy);
-    if (badgeDist <= 34) {
-      const tx = x - 97;
-      if (tx >= -8 && tx <= 18 && Math.abs(dy) <= (18 - tx) * 0.72) {
-        return [255, 255, 255, 255];
-      }
-      return [59, 130, 246, 255];
-    }
-    const bars = [
-      [154, 162, 68, 112, [255, 255, 255]],
-      [162, 184, 68, 76, [255, 255, 255]],
-      [162, 182, 86, 94, [255, 255, 255]],
-      [178, 186, 76, 86, [255, 255, 255]],
-      [174, 186, 94, 112, [255, 255, 255]],
-      // T bar
-      [198, 232, 68, 76, [96, 165, 250]],
-      [211, 219, 76, 112, [96, 165, 250]],
-      // V stroke blocks
-      [240, 248, 68, 96, [167, 139, 250]],
-      [248, 256, 96, 112, [167, 139, 250]],
-      [256, 264, 68, 96, [167, 139, 250]]
-    ];
-    for (const [x0, x1, y0, y1, col] of bars) {
-      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) {
-        r = col[0];
-        g = col[1];
-        b = col[2];
-        break;
-      }
-    }
-    return [r, g, b, 255];
-  });
-}
-function loadAppIconPng(flavor) {
-  if (flavor === "music") {
-    for (const p of [
-      path16.join(ROOT_DIR, "public", "music-pwa-512x512.png"),
-      path16.join(ROOT_DIR, "public", "music-pwa-192x192.png"),
-      path16.join(ROOT_DIR, "public", "music-apple-touch-icon.png")
-    ]) {
-      if (fs18.existsSync(p)) {
-        return fs18.readFileSync(p);
-      }
-    }
-    return buildMusicIconPng();
-  }
-  for (const p of [
-    path16.join(ROOT_DIR, "public", "pwa-512x512.png"),
-    path16.join(ROOT_DIR, "public", "pwa-192x192.png"),
-    path16.join(ROOT_DIR, "public", "apple-touch-icon.png")
-  ]) {
-    if (fs18.existsSync(p)) {
-      return fs18.readFileSync(p);
-    }
-  }
-  return buildMusicIconPng();
-}
-function buildSignedApkBuffer(flavor, origin) {
-  const cleanOrigin = origin.replace(/\/+$/, "");
-  const apkVersionCode = flavor === "tv" ? ENV.appVersionCodeTv : flavor === "music" ? ENV.appVersionCodeMusic : ENV.appVersionCodeMobile;
-  const launchUrl = flavor === "tv" ? `${cleanOrigin}/tv?platform=googletv&apkv=${apkVersionCode}` : flavor === "music" ? `${cleanOrigin}/musica?platform=android-music&web=1&apkv=${apkVersionCode}` : `${cleanOrigin}/?platform=android&web=1&apkv=${apkVersionCode}`;
-  const cacheKey = `${flavor}|${launchUrl}|v3`;
-  const cached = generatedApkCache.get(cacheKey);
-  if (cached) {
-    return cached;
-  }
-  const cert = ensureSigningCert();
-  const manifestBin = buildBinaryAndroidManifest(flavor);
-  const dexBin = buildWebViewMainActivityDex(launchUrl);
-  const arscBin = buildResourcesArsc(flavor);
-  const iconPng = loadAppIconPng(flavor);
-  const baseFiles = [
-    { name: "AndroidManifest.xml", data: manifestBin },
-    { name: "classes.dex", data: dexBin },
-    { name: "res/mipmap-xxxhdpi-v4/ic_launcher.png", data: iconPng, store: true, align4: true },
-    ...flavor === "tv" ? [{ name: "res/drawable-xhdpi-v4/tv_banner.png", data: buildTvBannerPng(), store: true, align4: true }] : [],
-    { name: "resources.arsc", data: arscBin, store: true, align4: true }
-  ];
-  const { manifestMf, certSf } = buildManifestAndCertSf(baseFiles);
-  const certRsa = buildPkcs7CertRsa(certSf, cert);
-  const allFiles = [
-    ...baseFiles,
-    { name: "META-INF/MANIFEST.MF", data: manifestMf },
-    { name: "META-INF/CERT.SF", data: certSf },
-    { name: "META-INF/CERT.RSA", data: certRsa }
-  ];
-  const apkBuffer = assembleSignedApk(allFiles, cert);
-  generatedApkCache.set(cacheKey, apkBuffer);
-  return apkBuffer;
-}
-
-// server/routes/health.ts
-init_channelHealthMonitor();
-init_runtimeMetricsCollector();
-init_livePushHub();
-
 // server/utils/tvBuildSignature.ts
 init_env();
 import crypto17 from "crypto";
-import fs19 from "fs";
-import path17 from "path";
+import fs20 from "fs";
+import path18 from "path";
 var DEV_CACHE_TTL_MS = 2e3;
 var prodSignatureByRoot = /* @__PURE__ */ new Map();
 var devSignatureByRoot = /* @__PURE__ */ new Map();
@@ -38249,59 +38170,59 @@ function computeTvBuildSignature(resolvedRoot, isProd) {
   const hash = crypto17.createHash("sha1");
   hash.update(String(ENV.appVersionName || "3.3.0"));
   const candidatePaths = [];
-  const publicDir = path17.resolve(resolvedRoot, "public");
-  const distDir = path17.resolve(resolvedRoot, "dist");
-  const baseDir = fs19.existsSync(path17.join(publicDir, "tv-receiver.html")) ? publicDir : distDir;
-  const htmlFile = path17.join(baseDir, "tv-receiver.html");
-  if (fs19.existsSync(htmlFile)) {
+  const publicDir = path18.resolve(resolvedRoot, "public");
+  const distDir = path18.resolve(resolvedRoot, "dist");
+  const baseDir = fs20.existsSync(path18.join(publicDir, "tv-receiver.html")) ? publicDir : distDir;
+  const htmlFile = path18.join(baseDir, "tv-receiver.html");
+  if (fs20.existsSync(htmlFile)) {
     candidatePaths.push(htmlFile);
   }
-  const tvDir = path17.join(baseDir, "tv");
-  if (fs19.existsSync(tvDir)) {
+  const tvDir = path18.join(baseDir, "tv");
+  if (fs20.existsSync(tvDir)) {
     try {
-      const files = fs19.readdirSync(tvDir).sort();
+      const files = fs20.readdirSync(tvDir).sort();
       for (const f of files) {
-        candidatePaths.push(path17.join(tvDir, f));
+        candidatePaths.push(path18.join(tvDir, f));
       }
     } catch {
     }
   }
-  const vendorRacingBundle = path17.join(baseDir, "vendor", "riffan-racing-3d.iife.js");
-  if (fs19.existsSync(vendorRacingBundle)) {
+  const vendorRacingBundle = path18.join(baseDir, "vendor", "riffan-racing-3d.iife.js");
+  if (fs20.existsSync(vendorRacingBundle)) {
     candidatePaths.push(vendorRacingBundle);
   }
   const distFingerprints = [
-    path17.resolve(resolvedRoot, "dist", "index.html"),
-    path17.resolve(resolvedRoot, "dist", "sw.js"),
-    path17.resolve(resolvedRoot, "dist", "manifest.webmanifest")
+    path18.resolve(resolvedRoot, "dist", "index.html"),
+    path18.resolve(resolvedRoot, "dist", "sw.js"),
+    path18.resolve(resolvedRoot, "dist", "manifest.webmanifest")
   ];
   const devOnlyFingerprints = isProd ? [] : [
-    path17.resolve(resolvedRoot, "server", "routes", "proxies", "dvbCodecProbe.ts"),
-    path17.resolve(resolvedRoot, "server", "routes", "proxies", "dvbTranscoder.ts"),
-    path17.resolve(resolvedRoot, "server", "services", "belix", "belixProxyHelpers.ts"),
-    path17.resolve(resolvedRoot, "server", "data", "tdtNationalAndPayChannels.ts"),
-    path17.resolve(resolvedRoot, "server", "routes", "streamExtractHelpers", "directCasesHandler.ts"),
-    path17.resolve(resolvedRoot, "server", "services", "spainVpnGatewayService.ts"),
-    path17.resolve(resolvedRoot, "server", "services", "urbanVpnService.ts"),
-    path17.resolve(resolvedRoot, "src", "App.tsx"),
-    path17.resolve(resolvedRoot, "src", "main.tsx")
+    path18.resolve(resolvedRoot, "server", "routes", "proxies", "dvbCodecProbe.ts"),
+    path18.resolve(resolvedRoot, "server", "routes", "proxies", "dvbTranscoder.ts"),
+    path18.resolve(resolvedRoot, "server", "services", "belix", "belixProxyHelpers.ts"),
+    path18.resolve(resolvedRoot, "server", "data", "tdtNationalAndPayChannels.ts"),
+    path18.resolve(resolvedRoot, "server", "routes", "streamExtractHelpers", "directCasesHandler.ts"),
+    path18.resolve(resolvedRoot, "server", "services", "spainVpnGatewayService.ts"),
+    path18.resolve(resolvedRoot, "server", "services", "urbanVpnService.ts"),
+    path18.resolve(resolvedRoot, "src", "App.tsx"),
+    path18.resolve(resolvedRoot, "src", "main.tsx")
   ];
   for (const extraFile of [...distFingerprints, ...devOnlyFingerprints]) {
-    if (fs19.existsSync(extraFile)) {
+    if (fs20.existsSync(extraFile)) {
       candidatePaths.push(extraFile);
     }
   }
   for (const fp of candidatePaths) {
     try {
-      const st = fs19.statSync(fp);
-      hash.update(`|${path17.basename(fp)}:${st.size}:${Math.round(st.mtimeMs)}`);
+      const st = fs20.statSync(fp);
+      hash.update(`|${path18.basename(fp)}:${st.size}:${Math.round(st.mtimeMs)}`);
     } catch {
     }
   }
   return hash.digest("hex").slice(0, 12);
 }
 function getTvBuildSignature(rootDir) {
-  const resolvedRoot = path17.resolve(rootDir);
+  const resolvedRoot = path18.resolve(rootDir);
   const isProd = isProductionRuntime();
   if (isProd) {
     const memoized = prodSignatureByRoot.get(resolvedRoot);
@@ -38606,10 +38527,10 @@ function registerOperationalRoutes(app2, deps) {
     if (cached) {
       return res.json(cached);
     }
-    const mobileApkPath = path18.join(ROOT_DIR, "public", "RIFFAN-TV.apk");
-    const tvApkPath = path18.join(ROOT_DIR, "public", "RIFFAN-TV-TV.apk");
-    const musicApkPath = path18.join(ROOT_DIR, "public", "RIFFAN-MUSIC.apk");
-    const getStatBytes = async (p) => fs20.promises.stat(p).then((s) => s.size).catch(() => 0);
+    const mobileApkPath = path19.join(ROOT_DIR, "public", "RIFFAN-TV.apk");
+    const tvApkPath = path19.join(ROOT_DIR, "public", "RIFFAN-TV-TV.apk");
+    const musicApkPath = path19.join(ROOT_DIR, "public", "RIFFAN-MUSIC.apk");
+    const getStatBytes = async (p) => fs21.promises.stat(p).then((s) => s.size).catch(() => 0);
     let [mobileBytes, tvBytes, musicBytes] = await Promise.all([
       getStatBytes(mobileApkPath),
       getStatBytes(tvApkPath),
@@ -50338,14 +50259,6 @@ var CHINESE_FOOTBALL_CHANNELS = [
         quality: "720p/1080p",
         sourceUrl: "http://74.91.26.218:82/live/cctv1hd.m3u8",
         resolverType: "tdt_hls"
-      },
-      {
-        id: "cn-cctv5-2",
-        label: "CCTV-5 HD \xB7 Respaldo (\u4E2D\u6587)",
-        lang: "ZH",
-        quality: "720p",
-        sourceUrl: "http://120.76.248.139/live/bfgd/cctv5.m3u8",
-        resolverType: "tdt_hls"
       }
     ]
   },
@@ -50950,27 +50863,11 @@ function getPermanent247SportsMatches() {
       is247Channel: true,
       channels: [
         {
-          id: "ch-laliga-24tv",
-          label: "DAZN LaLiga HD \xB7 24TV",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/24tv/182838.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
           id: "ch-mlaliga-vod4k",
           label: "M+ LaLiga FHD \xB7 VOD 4K",
           lang: "ES",
           quality: "1080p",
           sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-mlaliga-24tv",
-          label: "M+ LaLiga FHD \xB7 24TV",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/24tv/182848.m3u8",
           resolverType: "tdt_hls"
         },
         {
@@ -50987,6 +50884,22 @@ function getPermanent247SportsMatches() {
           lang: "ES",
           quality: "1080p",
           sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
+          resolverType: "tdt_hls"
+        },
+        {
+          id: "ch-laliga-24tv",
+          label: "DAZN LaLiga HD \xB7 24TV",
+          lang: "ES",
+          quality: "1080p",
+          sourceUrl: "/api/providers/live/24tv/182838.m3u8",
+          resolverType: "tdt_hls"
+        },
+        {
+          id: "ch-mlaliga-24tv",
+          label: "M+ LaLiga FHD \xB7 24TV",
+          lang: "ES",
+          quality: "1080p",
+          sourceUrl: "/api/providers/live/24tv/182848.m3u8",
           resolverType: "tdt_hls"
         }
       ]
@@ -51505,35 +51418,27 @@ var TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS = [
     description: "Partidos exclusivos de LaLiga EA Sports en directo, previas a pie de campo y El Post",
     channels: [
       {
-        id: "daznll-24tv",
-        label: "Se\xF1al Principal DAZN LaLiga HD \xB7 24TV",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/24tv/182838.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "daznll-vod4k",
-        label: "Se\xF1al 2 DAZN LaLiga FHD \xB7 VOD 4K",
+        label: "Se\xF1al Principal DAZN LaLiga FHD \xB7 VOD 4K",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/vod-4k/397509.m3u8",
         resolverType: "tdt_hls"
       },
       {
-        id: "daznll-sharkpro",
-        label: "Se\xF1al 3 LaLiga Directo FHD \xB7 Shark Pro",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "daznll-octopus",
-        label: "Se\xF1al 4 LaLiga Directo FHD \xB7 Octopus TV",
+        label: "Se\xF1al 2 LaLiga Directo FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "daznll-24tv",
+        label: "Se\xF1al 3 DAZN LaLiga HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182838.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -51595,8 +51500,16 @@ var TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS = [
     description: "Segundo canal lineal DAZN Espa\xF1a: Premier League, Champions, Moto2/Moto3 y ciclismo",
     channels: [
       {
+        id: "dazn2-vod4k",
+        label: "Se\xF1al Principal DAZN 2 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397506.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
         id: "dazn2-24tv",
-        label: "Se\xF1al Principal DAZN 2 FHD \xB7 24TV",
+        label: "Se\xF1al 2 DAZN 2 FHD \xB7 24TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/24tv/182837.m3u8",
@@ -51604,7 +51517,7 @@ var TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS = [
       },
       {
         id: "dazn2-sharkpro",
-        label: "Se\xF1al 2 DAZN 2 FHD \xB7 Shark Pro",
+        label: "Se\xF1al 3 DAZN 2 FHD \xB7 Shark Pro",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/742788.m3u8",
@@ -51612,18 +51525,10 @@ var TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS = [
       },
       {
         id: "dazn2-octopus",
-        label: "Se\xF1al 3 DAZN 2 FHD \xB7 Octopus TV",
+        label: "Se\xF1al 4 DAZN 2 FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/octopus-tv/742788.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
-        id: "dazn2-vod4k",
-        label: "Se\xF1al 4 DAZN 2 FHD \xB7 VOD 4K",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/vod-4k/397509.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -51784,6 +51689,30 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Telediario, cine, entretenimiento, selecci\xF3n espa\xF1ola y grandes eventos en directo",
     channels: [
       {
+        id: "la1-vod4k-fhd",
+        label: "VOD 4K \xB7 1080p FHD (La 1)",
+        lang: "ES",
+        quality: "1080p FHD",
+        sourceUrl: "/api/providers/live/vod-4k/397609.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "la1-vod4k-uhd",
+        label: "VOD 4K \xB7 UHD 4K (La 1)",
+        lang: "ES",
+        quality: "4K UHD",
+        sourceUrl: "/api/providers/live/vod-4k/423829.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "la1-vod4k-hd",
+        label: "VOD 4K \xB7 720p HD (La 1)",
+        lang: "ES",
+        quality: "720p HD",
+        sourceUrl: "/api/providers/live/vod-4k/397610.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
         id: "la1-ottera",
         label: "Se\xF1al Oficial FHD 1080p (La 1)",
         lang: "ES",
@@ -51853,6 +51782,14 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Documentales, cultura, cine cl\xE1sico e independiente y Saber y Ganar",
     channels: [
       {
+        id: "la2-vod4k-fhd",
+        label: "VOD 4K \xB7 1080p FHD (La 2)",
+        lang: "ES",
+        quality: "1080p FHD",
+        sourceUrl: "/api/providers/live/vod-4k/397607.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
         id: "la2-ottera",
         label: "Se\xF1al Oficial FHD 1080p (La 2)",
         lang: "ES",
@@ -51921,6 +51858,14 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     quality: "1080p HD",
     description: "El Hormiguero, Pasapalabra, Antena 3 Noticias y series estelares",
     channels: [
+      {
+        id: "a3-vod4k-hd",
+        label: "VOD 4K \xB7 1080p HD (Antena 3)",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397606.m3u8",
+        resolverType: "tdt_hls"
+      },
       {
         id: "a3-octopus-fhd",
         label: "Octopus TV \xB7 1080p FHD (Antena 3)",
@@ -52007,6 +51952,22 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "First Dates, Horizonte, Cuarto Milenio, actualidad y cine de acci\xF3n",
     channels: [
       {
+        id: "cuatro-vod4k-fhd",
+        label: "VOD 4K \xB7 1080p FHD (Cuatro)",
+        lang: "ES",
+        quality: "1080p FHD",
+        sourceUrl: "/api/providers/live/vod-4k/397603.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "cuatro-vod4k-hd",
+        label: "VOD 4K \xB7 720p HD (Cuatro)",
+        lang: "ES",
+        quality: "720p HD",
+        sourceUrl: "/api/providers/live/vod-4k/397604.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
         id: "cuatro-dvb",
         label: "Se\xF1al Respaldo Belix FHD (Cuatro)",
         lang: "ES",
@@ -52051,6 +52012,14 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     quality: "1080p HD",
     description: "Realities en directo, Informativos Telecinco, entretenimiento y cine",
     channels: [
+      {
+        id: "t5-vod4k-fhd",
+        label: "VOD 4K \xB7 1080p FHD (Telecinco)",
+        lang: "ES",
+        quality: "1080p FHD",
+        sourceUrl: "/api/providers/live/vod-4k/397601.m3u8",
+        resolverType: "tdt_hls"
+      },
       {
         id: "t5-dvb",
         label: "Se\xF1al Respaldo Belix FHD (Telecinco)",
@@ -52114,10 +52083,10 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     channels: [
       {
         id: "lasexta-vod4k-hd",
-        label: "VOD 4K \xB7 HD (laSexta)",
+        label: "VOD 4K \xB7 1080p FHD (laSexta)",
         lang: "ES",
-        quality: "1080p HD",
-        sourceUrl: "/api/providers/live/vod-4k/397604.m3u8",
+        quality: "1080p FHD",
+        sourceUrl: "/api/providers/live/vod-4k/397599.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -52202,8 +52171,24 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Canal principal de Movistar Plus+ (#0): partido de la jornada, cine, series y programas propios",
     channels: [
       {
+        id: "mplus-vod4k-fhd",
+        label: "Se\xF1al Principal M+ (#0) FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397611.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mplus-vod4k-hd",
+        label: "Se\xF1al 2 M+ (#0) HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397561.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
         id: "mplus-sharkpro-1",
-        label: "Se\xF1al Principal M+ (#0) FHD \xB7 Belix",
+        label: "Se\xF1al 3 M+ (#0) FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/743042.m3u8",
@@ -52211,7 +52196,7 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
       },
       {
         id: "mplus-sharkpro-2",
-        label: "Se\xF1al 2 M+ Directo FHD [BK] \xB7 Belix",
+        label: "Se\xF1al 4 M+ Directo FHD [BK] \xB7 Belix",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/743041.m3u8",
@@ -52219,7 +52204,7 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
       },
       {
         id: "mplus-octopus-1",
-        label: "Se\xF1al 3 M+ (#0) FHD \xB7 Octopus TV",
+        label: "Se\xF1al 5 M+ (#0) FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/octopus-tv/743042.m3u8",
@@ -52284,19 +52269,19 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         resolverType: "tdt_hls"
       },
       {
-        id: "mlaliga-24tv",
-        label: "Se\xF1al 2 M+ LaLiga FHD \xB7 24TV",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/24tv/182848.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "mlaliga-octopus",
-        label: "Se\xF1al 3 M+ LaLiga FHD \xB7 Octopus TV",
+        label: "Se\xF1al 2 M+ LaLiga FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mlaliga-24tv",
+        label: "Se\xF1al 3 M+ LaLiga FHD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182848.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -52313,16 +52298,8 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Toda LaLiga Hypermotion, Copa del Rey y f\xFAtbol espa\xF1ol en directo 24/7",
     channels: [
       {
-        id: "mhyper-vod4k",
-        label: "Se\xF1al Principal Hypermotion FHD \xB7 VOD 4K",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/vod-4k/397468.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "mhyper-octopus",
-        label: "Se\xF1al 2 Hypermotion FHD \xB7 Octopus TV",
+        label: "Se\xF1al Principal Hypermotion FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
@@ -52330,10 +52307,18 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
       },
       {
         id: "mhyper-sharkpro-alt",
-        label: "Se\xF1al 3 LaLiga / Hypermotion FHD \xB7 Shark Pro",
+        label: "Se\xF1al 2 LaLiga / Hypermotion FHD \xB7 Shark Pro",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mhyper-vod4k",
+        label: "Se\xF1al 3 Hypermotion FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397468.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -52417,6 +52402,14 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/742686.m3u8",
         resolverType: "tdt_hls"
+      },
+      {
+        id: "mdep1-vod4k",
+        label: "Se\xF1al 4 Movistar Deportes 1 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397493.m3u8",
+        resolverType: "tdt_hls"
       }
     ]
   },
@@ -52477,8 +52470,24 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "PGA Tour, DP World Tour, Ryder Cup, Masters de Augusta y LIV Golf 24 horas en vivo",
     channels: [
       {
+        id: "mgolf-vod4k-hd",
+        label: "Se\xF1al Principal Movistar Golf HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397496.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mgolf-vod4k",
+        label: "Se\xF1al 2 Movistar Golf FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397495.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
         id: "mgolf-sharkpro",
-        label: "Se\xF1al Principal Movistar Golf FHD \xB7 Belix",
+        label: "Se\xF1al 3 Movistar Golf FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/742723.m3u8",
@@ -52486,7 +52495,7 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
       },
       {
         id: "mgolf-octopus",
-        label: "Se\xF1al 2 Movistar Golf FHD \xB7 Octopus TV",
+        label: "Se\xF1al 4 Movistar Golf FHD \xB7 Octopus TV",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/octopus-tv/742723.m3u8",
@@ -52494,7 +52503,7 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
       },
       {
         id: "mgolf-sharkpro-2",
-        label: "Se\xF1al 3 Movistar Golf 2 FHD \xB7 Belix",
+        label: "Se\xF1al 5 Movistar Golf 2 FHD \xB7 Belix",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/742722.m3u8",
@@ -52551,19 +52560,19 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
     description: "Ciclismo mundial, WEC 24h Le Mans, tenis, snooker y deportes de invierno en vivo",
     channels: [
       {
-        id: "euro2-sharkpro",
-        label: "Se\xF1al Principal Eurosport 2 FHD \xB7 Belix",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/shark-pro/742666.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "euro2-vod4k",
-        label: "Se\xF1al 2 Eurosport 2 HD \xB7 VOD 4K",
+        label: "Se\xF1al Principal Eurosport 2 HD \xB7 VOD 4K",
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/vod-4k/397522.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "euro2-sharkpro",
+        label: "Se\xF1al 2 Eurosport 2 FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742666.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -54215,6 +54224,22 @@ var TDT_THEMATIC_AND_REGIONAL_CHANNELS = [
     quality: "1080p HD",
     description: "Tenis, ciclismo, f\xFAtbol, atletismo, motor y Estudio Estadio en vivo",
     channels: [
+      {
+        id: "tdp-vod4k-fhd",
+        label: "VOD 4K \xB7 1080p FHD (Teledeporte)",
+        lang: "ES",
+        quality: "1080p FHD",
+        sourceUrl: "/api/providers/live/vod-4k/397527.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "tdp-vod4k-hd",
+        label: "VOD 4K \xB7 720p HD (Teledeporte)",
+        lang: "ES",
+        quality: "720p HD",
+        sourceUrl: "/api/providers/live/vod-4k/397526.m3u8",
+        resolverType: "tdt_hls"
+      },
       {
         id: "tdp-ottera",
         label: "Se\xF1al Oficial FHD 1080p (Teledeporte)",
@@ -57145,7 +57170,7 @@ var SPANISH_TDT_CHANNELS = [
 init_postgresClient();
 init_ssrfGuard();
 init_logger();
-var CURRENT_LIVE_CHANNELS_SEED_VERSION = 3;
+var CURRENT_LIVE_CHANNELS_SEED_VERSION = 5;
 var VALID_CHANNEL_CATEGORIES = /* @__PURE__ */ new Set([
   "movistar",
   "dazn",
@@ -57196,6 +57221,12 @@ function sanitizeChannelTracks(tracks, channelId) {
     const sourceUrl = String(tr.sourceUrl || "").trim();
     if (!sourceUrl) continue;
     if (channelId === "mplus-laliga" && (tr.id === "mlaliga-sharkpro" || /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(sourceUrl) || /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(String(tr.label || "")))) {
+      continue;
+    }
+    if (channelId === "dazn-laliga" && (tr.id === "daznll-sharkpro" || /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(sourceUrl) || /Señal 3 LaLiga Directo FHD\s*·\s*Shark Pro/i.test(String(tr.label || "")))) {
+      continue;
+    }
+    if (channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397604(?:\.m3u8)?$/i.test(sourceUrl)) {
       continue;
     }
     if (!isTrackProviderActive(sourceUrl)) continue;
@@ -60032,14 +60063,6 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
       resolverType: "tdt_hls"
     });
     pushTrack({
-      id: `${matchId}-es-daznll-sharkpro`,
-      label: "DAZN LaLiga / DAZN 1 FHD \xB7 Shark Pro",
-      lang: "ES",
-      quality: "1080p",
-      sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
-      resolverType: "tdt_hls"
-    });
-    pushTrack({
       id: `${matchId}-es-daznll-octopus`,
       label: "DAZN LaLiga FHD \xB7 Octopus TV",
       lang: "ES",
@@ -61681,7 +61704,7 @@ init_lruCache2();
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
-import os9 from "os";
+import os8 from "os";
 import { spawn as spawn8 } from "child_process";
 init_channelHealthMonitor();
 init_xtreamMultiProviderService();
@@ -62105,7 +62128,7 @@ function decodeTwoSmallRgbFrames(inputUrl, headers) {
     );
     const child = spawn8(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
     try {
-      if (child.pid) os9.setPriority(child.pid, 15);
+      if (child.pid) os8.setPriority(child.pid, 15);
     } catch {
     }
     const chunks = [];
@@ -62170,7 +62193,7 @@ function decodeTwoSmallRgbFramesFromBuffer(mpegTsBuf) {
     ];
     const child = spawn8(FFMPEG_BIN, args, { stdio: ["pipe", "pipe", "pipe"] });
     try {
-      if (child.pid) os9.setPriority(child.pid, 15);
+      if (child.pid) os8.setPriority(child.pid, 15);
     } catch {
     }
     const chunks = [];
@@ -66680,8 +66703,8 @@ init_logger();
 init_tlsFetch();
 init_ssrfGuard();
 init_domainHeaderProfiles();
-import fs21 from "node:fs/promises";
-import path19 from "node:path";
+import fs22 from "node:fs/promises";
+import path20 from "node:path";
 var CURATED_IPTV_SOURCES = [
   {
     id: "tdtchannels",
@@ -66815,14 +66838,14 @@ function applyShrinkGuardToSourceCache(sourceId, nextEntries) {
 async function loadExtraIptvSourcesFromDataDir() {
   const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || "").trim();
   if (!rawRelPath) return [];
-  const dataRoot = path19.resolve(ENV.dataDir);
-  const resolved = path19.resolve(dataRoot, rawRelPath);
-  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path19.sep)) {
+  const dataRoot = path20.resolve(ENV.dataDir);
+  const resolved = path20.resolve(dataRoot, rawRelPath);
+  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path20.sep)) {
     logger.warn({ rawRelPath }, "iptv_extra_sources_path_escape_blocked");
     return [];
   }
   try {
-    const raw = await fs21.readFile(resolved, "utf8");
+    const raw = await fs22.readFile(resolved, "utf8");
     const trimmed = raw.trim();
     if (!trimmed) return [];
     if (trimmed.startsWith("[")) {
@@ -67509,9 +67532,9 @@ function getAllIptvChannels() {
 init_env();
 import crypto20 from "crypto";
 import { spawn as spawn9 } from "child_process";
-import fs22 from "fs";
-import os10 from "os";
-import path20 from "path";
+import fs23 from "fs";
+import os9 from "os";
+import path21 from "path";
 init_httpHelpers();
 init_proxyUtils();
 init_tlsFetch();
@@ -67521,11 +67544,11 @@ init_distributedStore();
 init_footballLiveService();
 init_liveGoalStreamService();
 init_livePushHub();
-var STORAGE_ROOT2 = process.env.AUTO_GOAL_STORAGE_DIR ? path20.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path20.join(os10.tmpdir(), "riffantv-auto-goals");
-var CLIPS_DIR = path20.resolve(STORAGE_ROOT2, "clips");
-var RECAPS_DIR = path20.resolve(STORAGE_ROOT2, "recaps");
-var INDEX_FILE2 = path20.resolve(STORAGE_ROOT2, "index.json");
-var RECAPS_INDEX_FILE = path20.resolve(STORAGE_ROOT2, "recaps-index.json");
+var STORAGE_ROOT2 = process.env.AUTO_GOAL_STORAGE_DIR ? path21.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path21.join(os9.tmpdir(), "riffantv-auto-goals");
+var CLIPS_DIR = path21.resolve(STORAGE_ROOT2, "clips");
+var RECAPS_DIR = path21.resolve(STORAGE_ROOT2, "recaps");
+var INDEX_FILE2 = path21.resolve(STORAGE_ROOT2, "index.json");
+var RECAPS_INDEX_FILE = path21.resolve(STORAGE_ROOT2, "recaps-index.json");
 var MAX_STORED_CLIPS = 30;
 var MAX_STORED_RECAPS = 20;
 var MAX_CLIP_AGE_MS = 72 * 60 * 60 * 1e3;
@@ -67751,7 +67774,7 @@ function detectRoarOffsetFromAudioFile(mediaPath, inputFormat, totalDurationSec,
     );
     const child = spawn9(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "ignore"] });
     try {
-      if (child.pid) os10.setPriority(child.pid, 15);
+      if (child.pid) os9.setPriority(child.pid, 15);
     } catch {
     }
     let stdout = "";
@@ -67803,16 +67826,16 @@ var serviceStopped = false;
 var boardFetcherFn = null;
 async function cleanupStaleTempDirs() {
   try {
-    const tmpBase = os10.tmpdir();
-    const entries = await fs22.promises.readdir(tmpBase, { withFileTypes: true });
+    const tmpBase = os9.tmpdir();
+    const entries = await fs23.promises.readdir(tmpBase, { withFileTypes: true });
     const cutoff = Date.now() - 10 * 6e4;
     const prefixRe = /^riffan-(?:bg-goal|probe|mrecap|clip|livecap|trim|reel|thumbs|pub)-/;
     for (const entry of entries) {
       if (!prefixRe.test(entry.name)) continue;
-      const full = path20.join(tmpBase, entry.name);
-      const stat = await fs22.promises.stat(full).catch(() => null);
+      const full = path21.join(tmpBase, entry.name);
+      const stat = await fs23.promises.stat(full).catch(() => null);
       if (stat && stat.mtimeMs < cutoff) {
-        await fs22.promises.rm(full, { recursive: true, force: true }).catch(() => {
+        await fs23.promises.rm(full, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -67824,8 +67847,8 @@ async function ensureStorageReady2() {
   indexInitialized = true;
   void cleanupStaleTempDirs();
   try {
-    await fs22.promises.mkdir(CLIPS_DIR, { recursive: true });
-    await fs22.promises.mkdir(RECAPS_DIR, { recursive: true });
+    await fs23.promises.mkdir(CLIPS_DIR, { recursive: true });
+    await fs23.promises.mkdir(RECAPS_DIR, { recursive: true });
     const mergedById = /* @__PURE__ */ new Map();
     const now = Date.now();
     const ingestCandidates = (items) => {
@@ -67833,14 +67856,14 @@ async function ensureStorageReady2() {
       for (const rec of items) {
         if (!rec || !isValidAutoGoalClipId(rec.id)) continue;
         if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) continue;
-        const mp4Path = path20.resolve(CLIPS_DIR, `${rec.id}.mp4`);
-        if (mp4Path.startsWith(CLIPS_DIR + path20.sep) && fs22.existsSync(mp4Path)) {
+        const mp4Path = path21.resolve(CLIPS_DIR, `${rec.id}.mp4`);
+        if (mp4Path.startsWith(CLIPS_DIR + path21.sep) && fs23.existsSync(mp4Path)) {
           mergedById.set(rec.id, rec);
         }
       }
     };
-    if (fs22.existsSync(INDEX_FILE2)) {
-      const raw = await fs22.promises.readFile(INDEX_FILE2, "utf8");
+    if (fs23.existsSync(INDEX_FILE2)) {
+      const raw = await fs23.promises.readFile(INDEX_FILE2, "utf8");
       ingestCandidates(JSON.parse(raw));
     }
     const remoteIndex = await loadDistributedKey("auto-goals:index:v1").catch(() => null);
@@ -67848,15 +67871,15 @@ async function ensureStorageReady2() {
       ingestCandidates(remoteIndex);
     }
     storedRecords = Array.from(mergedById.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_CLIPS);
-    if (fs22.existsSync(RECAPS_INDEX_FILE)) {
-      const rawRecaps = await fs22.promises.readFile(RECAPS_INDEX_FILE, "utf8");
+    if (fs23.existsSync(RECAPS_INDEX_FILE)) {
+      const rawRecaps = await fs23.promises.readFile(RECAPS_INDEX_FILE, "utf8");
       const parsedRecaps = JSON.parse(rawRecaps);
       if (Array.isArray(parsedRecaps)) {
         storedRecaps = parsedRecaps.filter((rec) => {
           if (!rec || !isValidAutoGoalClipId(rec.id)) return false;
           if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) return false;
-          const mp4Path = path20.resolve(RECAPS_DIR, `${rec.id}.mp4`);
-          return mp4Path.startsWith(RECAPS_DIR + path20.sep) && fs22.existsSync(mp4Path);
+          const mp4Path = path21.resolve(RECAPS_DIR, `${rec.id}.mp4`);
+          return mp4Path.startsWith(RECAPS_DIR + path21.sep) && fs23.existsSync(mp4Path);
         }).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_RECAPS);
       }
     }
@@ -67865,7 +67888,7 @@ async function ensureStorageReady2() {
   }
 }
 async function persistIndexAndPrune() {
-  await fs22.promises.mkdir(CLIPS_DIR, { recursive: true });
+  await fs23.promises.mkdir(CLIPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecords].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -67880,25 +67903,25 @@ async function persistIndexAndPrune() {
   storedRecords = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path20.resolve(CLIPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path20.resolve(CLIPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(CLIPS_DIR + path20.sep)) {
-      await fs22.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path21.resolve(CLIPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path21.resolve(CLIPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(CLIPS_DIR + path21.sep)) {
+      await fs23.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(CLIPS_DIR + path20.sep)) {
-      await fs22.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(CLIPS_DIR + path21.sep)) {
+      await fs23.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${INDEX_FILE2}.tmp`;
-  await fs22.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs22.promises.rename(tmpIndex, INDEX_FILE2);
+  await fs23.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs23.promises.rename(tmpIndex, INDEX_FILE2);
   void saveDistributedKey("auto-goals:index:v1", kept, Math.round(MAX_CLIP_AGE_MS / 1e3)).catch(() => {
   });
 }
 async function persistRecapsAndPrune() {
-  await fs22.promises.mkdir(RECAPS_DIR, { recursive: true });
+  await fs23.promises.mkdir(RECAPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecaps].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -67913,20 +67936,20 @@ async function persistRecapsAndPrune() {
   storedRecaps = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path20.resolve(RECAPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path20.resolve(RECAPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(RECAPS_DIR + path20.sep)) {
-      await fs22.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path21.resolve(RECAPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path21.resolve(RECAPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(RECAPS_DIR + path21.sep)) {
+      await fs23.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(RECAPS_DIR + path20.sep)) {
-      await fs22.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(RECAPS_DIR + path21.sep)) {
+      await fs23.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${RECAPS_INDEX_FILE}.tmp`;
-  await fs22.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs22.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
+  await fs23.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs23.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
 }
 function isMpegTsPayload(buf) {
   return buf.length >= 189 && buf[0] === 71 && buf[188] === 71;
@@ -68222,12 +68245,12 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   if (!snap || snap.totalSpanSec < CLIP_DURATION_SEC + 2) {
     return { ready: false, startOffsetSec: 0 };
   }
-  const probeDir = path20.join(os10.tmpdir(), `riffan-probe-${crypto20.randomUUID().slice(0, 8)}`);
+  const probeDir = path21.join(os9.tmpdir(), `riffan-probe-${crypto20.randomUUID().slice(0, 8)}`);
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const probeInput = path20.join(probeDir, `probe.${ext}`);
+  const probeInput = path21.join(probeDir, `probe.${ext}`);
   try {
-    await fs22.promises.mkdir(probeDir, { recursive: true });
-    await fs22.promises.writeFile(probeInput, snap.combinedBuf);
+    await fs23.promises.mkdir(probeDir, { recursive: true });
+    await fs23.promises.writeFile(probeInput, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(probeInput) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -68253,7 +68276,7 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   } catch {
     return { ready: false, startOffsetSec: Math.max(0, snap.totalSpanSec - CLIP_DURATION_SEC) };
   } finally {
-    await fs22.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
+    await fs23.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -68282,10 +68305,10 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
   const enrichedGoal = resolveLatestGoalMetadata(worker, goalInfo);
   const clipId = `bg_${Date.now()}_${crypto20.randomUUID().slice(0, 8)}`;
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const jobDir = path20.join(os10.tmpdir(), `riffan-bg-goal-${clipId}`);
-  const inputPath = path20.join(jobDir, `input.${ext}`);
-  const tempMp4 = path20.join(jobDir, "output.mp4");
-  const tempPoster = path20.join(jobDir, "poster.jpg");
+  const jobDir = path21.join(os9.tmpdir(), `riffan-bg-goal-${clipId}`);
+  const inputPath = path21.join(jobDir, `input.${ext}`);
+  const tempMp4 = path21.join(jobDir, "output.mp4");
+  const tempPoster = path21.join(jobDir, "poster.jpg");
   const hAbbr = worker.match.homeShort || worker.match.homeTeam.slice(0, 3).toUpperCase();
   const aAbbr = worker.match.awayShort || worker.match.awayTeam.slice(0, 3).toUpperCase();
   const scoreLabel = `${enrichedGoal.homeScore}-${enrichedGoal.awayScore}`;
@@ -68299,8 +68322,8 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
   );
   try {
     await ensureStorageReady2();
-    await fs22.promises.mkdir(jobDir, { recursive: true });
-    await fs22.promises.writeFile(inputPath, snap.combinedBuf);
+    await fs23.promises.mkdir(jobDir, { recursive: true });
+    await fs23.promises.writeFile(inputPath, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(inputPath) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -68315,7 +68338,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
     const startOffsetSec = roarAnalysis.offsetSec;
     const fallbackStartOffset = Math.max(0, probedDur - CLIP_DURATION_SEC - 1);
     const resolvedOffset = startOffsetSec > 0.2 ? startOffsetSec : fallbackStartOffset;
-    const hasLogoMark = fs22.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs23.existsSync(LOGO_MARK_PATH);
     await runWithClipRenderQueue(async () => {
       const args = buildClipFfmpegArgs({
         inputPath,
@@ -68351,19 +68374,19 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
         await runFfmpegClipRenderWithTextFallback(retryArgs);
       }
     });
-    const outStat = await fs22.promises.stat(tempMp4).catch(() => null);
+    const outStat = await fs23.promises.stat(tempMp4).catch(() => null);
     const probedOutDuration = await probeClipDurationSec(tempMp4);
     if (!outStat || outStat.size < 32768 || !probedOutDuration || probedOutDuration < 6) {
       throw new Error("Rendered MP4 failed output integrity check");
     }
     const finalDuration = probedOutDuration;
     const posterBuf = await extractClipPosterBuffer(tempMp4, tempPoster, finalDuration, 18);
-    const finalMp4Path = path20.resolve(CLIPS_DIR, `${clipId}.mp4`);
-    const finalJpgPath = path20.resolve(CLIPS_DIR, `${clipId}.jpg`);
-    if (!finalMp4Path.startsWith(CLIPS_DIR + path20.sep)) return;
-    await fs22.promises.copyFile(tempMp4, finalMp4Path);
-    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path20.sep)) {
-      await fs22.promises.writeFile(finalJpgPath, posterBuf);
+    const finalMp4Path = path21.resolve(CLIPS_DIR, `${clipId}.mp4`);
+    const finalJpgPath = path21.resolve(CLIPS_DIR, `${clipId}.jpg`);
+    if (!finalMp4Path.startsWith(CLIPS_DIR + path21.sep)) return;
+    await fs23.promises.copyFile(tempMp4, finalMp4Path);
+    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path21.sep)) {
+      await fs23.promises.writeFile(finalJpgPath, posterBuf);
     }
     const record = {
       id: clipId,
@@ -68406,7 +68429,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
       "server_auto_goal_render_failed"
     );
   } finally {
-    await fs22.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs23.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -68712,16 +68735,16 @@ async function listServerAutoGoals(filter) {
 async function getServerAutoGoalClipFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady2();
-  const filePath = path20.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  if (!filePath.startsWith(CLIPS_DIR + path20.sep)) return null;
-  return fs22.existsSync(filePath) ? filePath : null;
+  const filePath = path21.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  if (!filePath.startsWith(CLIPS_DIR + path21.sep)) return null;
+  return fs23.existsSync(filePath) ? filePath : null;
 }
 async function getServerAutoGoalPosterFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady2();
-  const filePath = path20.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (!filePath.startsWith(CLIPS_DIR + path20.sep)) return null;
-  return fs22.existsSync(filePath) ? filePath : null;
+  const filePath = path21.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (!filePath.startsWith(CLIPS_DIR + path21.sep)) return null;
+  return fs23.existsSync(filePath) ? filePath : null;
 }
 async function deleteServerAutoGoalClip(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return false;
@@ -68729,14 +68752,14 @@ async function deleteServerAutoGoalClip(clipId) {
   const idx = storedRecords.findIndex((r) => r.id === clipId);
   if (idx < 0) return false;
   storedRecords.splice(idx, 1);
-  const mp4Path = path20.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  const jpgPath = path20.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (mp4Path.startsWith(CLIPS_DIR + path20.sep)) {
-    await fs22.promises.rm(mp4Path, { force: true }).catch(() => {
+  const mp4Path = path21.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  const jpgPath = path21.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (mp4Path.startsWith(CLIPS_DIR + path21.sep)) {
+    await fs23.promises.rm(mp4Path, { force: true }).catch(() => {
     });
   }
-  if (jpgPath.startsWith(CLIPS_DIR + path20.sep)) {
-    await fs22.promises.rm(jpgPath, { force: true }).catch(() => {
+  if (jpgPath.startsWith(CLIPS_DIR + path21.sep)) {
+    await fs23.promises.rm(jpgPath, { force: true }).catch(() => {
     });
   }
   await persistIndexAndPrune();
@@ -68802,8 +68825,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
   const clipPaths = [];
   const validGoalClips = [];
   for (const c of orderedClips) {
-    const p = path20.resolve(CLIPS_DIR, `${c.id}.mp4`);
-    if (p.startsWith(CLIPS_DIR + path20.sep) && fs22.existsSync(p)) {
+    const p = path21.resolve(CLIPS_DIR, `${c.id}.mp4`);
+    if (p.startsWith(CLIPS_DIR + path21.sep) && fs23.existsSync(p)) {
       clipPaths.push(p);
       validGoalClips.push(c);
     }
@@ -68813,15 +68836,15 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     orderedClips.length - clipPaths.length
   );
   const recapId = `recap_${Date.now()}_${crypto20.randomUUID().slice(0, 6)}`;
-  const jobDir = path20.join(os10.tmpdir(), `riffan-mrecap-${recapId}`);
-  const tempOut = path20.join(jobDir, "recap.mp4");
-  const tempPoster = path20.join(jobDir, "poster.jpg");
+  const jobDir = path21.join(os9.tmpdir(), `riffan-mrecap-${recapId}`);
+  const tempOut = path21.join(jobDir, "recap.mp4");
+  const tempPoster = path21.join(jobDir, "poster.jpg");
   const bannerTitle = sanitizeClipText(
     recapKind === "full_match" ? `Resumen Partido ${homeTeam} vs ${awayTeam} (${scoreLabel})` : `Goles ${homeTeam} vs ${awayTeam} (${scoreLabel})`,
     48
   );
   try {
-    await fs22.promises.mkdir(jobDir, { recursive: true });
+    await fs23.promises.mkdir(jobDir, { recursive: true });
     const extraHighlightPaths = [];
     const extraHighlightLabels = [];
     if (recapKind === "full_match") {
@@ -68832,8 +68855,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const workerSnap = matchingWorker && remainingNeedSec > 20 ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (workerSnap && workerSnap.combinedBuf.length >= 16384 && workerSnap.totalSpanSec >= 18) {
-        const rawWorkerIn = path20.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs22.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
+        const rawWorkerIn = path21.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs23.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
         const sliceCount = workerSnap.totalSpanSec >= 90 ? 3 : workerSnap.totalSpanSec >= 50 ? 2 : 1;
         const perSliceDur = Math.min(60, Math.max(18, Math.floor(Math.min(remainingNeedSec, workerSnap.totalSpanSec) / sliceCount)));
         for (let idx = 0; idx < sliceCount; idx += 1) {
@@ -68844,7 +68867,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               Math.round(workerSnap.totalSpanSec * idx / Math.max(1, sliceCount))
             )
           );
-          const sliceOut = path20.join(jobDir, `hl_w_${idx}.mp4`);
+          const sliceOut = path21.join(jobDir, `hl_w_${idx}.mp4`);
           const ok = await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
               buildClipFfmpegArgs({
@@ -68853,7 +68876,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 outputPath: sliceOut,
                 aspect: aspectRatio,
                 alreadyWatermarked: false,
-                hasLogoMark: fs22.existsSync(LOGO_MARK_PATH),
+                hasLogoMark: fs23.existsSync(LOGO_MARK_PATH),
                 clipTitle: bannerTitle,
                 scoreLabel,
                 startOffsetSec: offset,
@@ -68863,7 +68886,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               }),
               7e4
             );
-            return fs22.existsSync(sliceOut) && fs22.statSync(sliceOut).size > 16384;
+            return fs23.existsSync(sliceOut) && fs23.statSync(sliceOut).size > 16384;
           }).catch(() => false);
           if (ok) {
             extraHighlightPaths.push(sliceOut);
@@ -68944,12 +68967,12 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const snap = matchingWorker ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (snap && snap.combinedBuf.length >= 16384) {
-        const rawIn = path20.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs22.promises.writeFile(rawIn, snap.combinedBuf);
+        const rawIn = path21.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs23.promises.writeFile(rawIn, snap.combinedBuf);
         const peakData = await detectAudioPeakEnvelope(rawIn, snap.inputFormat).catch(() => null);
         const targetDur = Math.min(45, Math.max(22, Math.round(snap.totalSpanSec)));
         const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > targetDur + 4 ? Math.max(0, Math.min(peakData.durationSec - targetDur, peakData.peakSec - targetDur * 0.55)) : void 0;
-        const hasLogo = fs22.existsSync(LOGO_MARK_PATH);
+        const hasLogo = fs23.existsSync(LOGO_MARK_PATH);
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRenderWithTextFallback(
             buildClipFfmpegArgs({
@@ -69026,8 +69049,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 if (bufs.length > 0) {
                   const joined = Buffer.concat(bufs);
                   hlsFormat = initBuf || !isMpegTsPayload(joined) ? "mp4" : "ts";
-                  hlsSavedPath = path20.join(jobDir, `hls_tail.${hlsFormat}`);
-                  await fs22.promises.writeFile(hlsSavedPath, joined);
+                  hlsSavedPath = path21.join(jobDir, `hls_tail.${hlsFormat}`);
+                  await fs23.promises.writeFile(hlsSavedPath, joined);
                 }
               }
             }
@@ -69037,7 +69060,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         }
         if (hlsSavedPath) {
           const peakData = await detectAudioPeakEnvelope(hlsSavedPath, hlsFormat).catch(() => null);
-          const hasLogo = fs22.existsSync(LOGO_MARK_PATH);
+          const hasLogo = fs23.existsSync(LOGO_MARK_PATH);
           const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > 38 ? Math.max(0, Math.min(peakData.durationSec - 35, peakData.peakSec - 18)) : void 0;
           await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
@@ -69111,20 +69134,20 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         throw new Error("No hay goles guardados ni se\xF1al en directo activa para este partido");
       }
     }
-    const outStat = await fs22.promises.stat(tempOut).catch(() => null);
+    const outStat = await fs23.promises.stat(tempOut).catch(() => null);
     const outDuration = await probeClipDurationSec(tempOut);
     if (!outStat || outStat.size < 16384 || !outDuration || outDuration < 3) {
       throw new Error("El v\xEDdeo resumen del partido no super\xF3 la verificaci\xF3n");
     }
     const posterBuf = await extractClipPosterBuffer(tempOut, tempPoster, outDuration);
-    const finalMp4 = path20.resolve(RECAPS_DIR, `${recapId}.mp4`);
-    const finalJpg = path20.resolve(RECAPS_DIR, `${recapId}.jpg`);
-    if (!finalMp4.startsWith(RECAPS_DIR + path20.sep)) {
+    const finalMp4 = path21.resolve(RECAPS_DIR, `${recapId}.mp4`);
+    const finalJpg = path21.resolve(RECAPS_DIR, `${recapId}.jpg`);
+    if (!finalMp4.startsWith(RECAPS_DIR + path21.sep)) {
       throw new Error("Ruta de archivo inv\xE1lida");
     }
-    await fs22.promises.copyFile(tempOut, finalMp4);
-    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path20.sep)) {
-      await fs22.promises.writeFile(finalJpg, posterBuf);
+    await fs23.promises.copyFile(tempOut, finalMp4);
+    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path21.sep)) {
+      await fs23.promises.writeFile(finalJpg, posterBuf);
     }
     const cleanName = (recapKind === "full_match" ? `RiffanTV_Resumen_Partido_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4` : `RiffanTV_Goles_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4`).replace(/[^a-zA-Z0-9._-]/g, "_");
     const record = {
@@ -69154,7 +69177,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, "match_recap_saved");
     return record;
   } finally {
-    await fs22.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs23.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -69174,16 +69197,16 @@ async function listMatchRecaps(filter) {
 async function getMatchRecapVideoFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady2();
-  const p = path20.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  if (!p.startsWith(RECAPS_DIR + path20.sep)) return null;
-  return fs22.existsSync(p) ? p : null;
+  const p = path21.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  if (!p.startsWith(RECAPS_DIR + path21.sep)) return null;
+  return fs23.existsSync(p) ? p : null;
 }
 async function getMatchRecapPosterFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady2();
-  const p = path20.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (!p.startsWith(RECAPS_DIR + path20.sep)) return null;
-  return fs22.existsSync(p) ? p : null;
+  const p = path21.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (!p.startsWith(RECAPS_DIR + path21.sep)) return null;
+  return fs23.existsSync(p) ? p : null;
 }
 async function deleteMatchRecap(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return false;
@@ -69191,14 +69214,14 @@ async function deleteMatchRecap(recapId) {
   const idx = storedRecaps.findIndex((r) => r.id === recapId);
   if (idx < 0) return false;
   storedRecaps.splice(idx, 1);
-  const mp4 = path20.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  const jpg = path20.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (mp4.startsWith(RECAPS_DIR + path20.sep)) {
-    await fs22.promises.rm(mp4, { force: true }).catch(() => {
+  const mp4 = path21.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  const jpg = path21.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (mp4.startsWith(RECAPS_DIR + path21.sep)) {
+    await fs23.promises.rm(mp4, { force: true }).catch(() => {
     });
   }
-  if (jpg.startsWith(RECAPS_DIR + path20.sep)) {
-    await fs22.promises.rm(jpg, { force: true }).catch(() => {
+  if (jpg.startsWith(RECAPS_DIR + path21.sep)) {
+    await fs23.promises.rm(jpg, { force: true }).catch(() => {
     });
   }
   await persistRecapsAndPrune();
@@ -69209,32 +69232,32 @@ async function deleteMatchRecap(recapId) {
 init_logger();
 init_localDataStore();
 import crypto21 from "crypto";
-import fs23 from "fs";
-import path21 from "path";
-var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path21.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
-var CLIPS_DIR2 = path21.resolve(SHARED_ROOT, "clips");
-var INDEX_FILE3 = path21.resolve(SHARED_ROOT, "index.json");
+import fs24 from "fs";
+import path22 from "path";
+var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path22.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
+var CLIPS_DIR2 = path22.resolve(SHARED_ROOT, "clips");
+var INDEX_FILE3 = path22.resolve(SHARED_ROOT, "index.json");
 var CLIP_ID_RE2 = /^[a-zA-Z0-9_-]{4,80}$/;
 var MAX_SHARED_CLIPS = 100;
 var MAX_AGE_MS = 48 * 60 * 60 * 1e3;
 var inMemoryIndex = null;
 function isPathInsideDir(targetPath, baseDir) {
-  const resolvedBase = path21.resolve(baseDir);
-  const resolvedTarget = path21.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path21.sep);
+  const resolvedBase = path22.resolve(baseDir);
+  const resolvedTarget = path22.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path22.sep);
 }
 async function ensureStorage() {
-  await fs23.promises.mkdir(CLIPS_DIR2, { recursive: true });
+  await fs24.promises.mkdir(CLIPS_DIR2, { recursive: true });
 }
 async function readIndex() {
   if (inMemoryIndex) return inMemoryIndex;
   try {
     await ensureStorage();
-    if (!fs23.existsSync(INDEX_FILE3)) {
+    if (!fs24.existsSync(INDEX_FILE3)) {
       inMemoryIndex = [];
       return [];
     }
-    const raw = await fs23.promises.readFile(INDEX_FILE3, "utf8");
+    const raw = await fs24.promises.readFile(INDEX_FILE3, "utf8");
     const parsed = JSON.parse(raw);
     inMemoryIndex = Array.isArray(parsed) ? parsed : [];
     return inMemoryIndex;
@@ -69251,16 +69274,16 @@ async function writeIndex(records) {
   inMemoryIndex = kept;
   try {
     await ensureStorage();
-    await fs23.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
+    await fs24.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
     for (const old of pruned) {
-      const mp4 = path21.resolve(CLIPS_DIR2, `${old.id}.mp4`);
-      const jpg = path21.resolve(CLIPS_DIR2, `${old.id}.jpg`);
+      const mp4 = path22.resolve(CLIPS_DIR2, `${old.id}.mp4`);
+      const jpg = path22.resolve(CLIPS_DIR2, `${old.id}.jpg`);
       if (isPathInsideDir(mp4, CLIPS_DIR2)) {
-        await fs23.promises.rm(mp4, { force: true }).catch(() => {
+        await fs24.promises.rm(mp4, { force: true }).catch(() => {
         });
       }
       if (isPathInsideDir(jpg, CLIPS_DIR2)) {
-        await fs23.promises.rm(jpg, { force: true }).catch(() => {
+        await fs24.promises.rm(jpg, { force: true }).catch(() => {
         });
       }
     }
@@ -69276,16 +69299,16 @@ function normalizeSafeClipId(raw) {
 async function publishSharedGoalClip(opts) {
   await ensureStorage();
   const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto21.randomBytes(3).toString("hex")}`;
-  const mp4Path = path21.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const mp4Path = path22.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(mp4Path, CLIPS_DIR2)) {
     throw new Error("Invalid shared clip path");
   }
-  await fs23.promises.writeFile(mp4Path, opts.mp4Buffer);
+  await fs24.promises.writeFile(mp4Path, opts.mp4Buffer);
   let hasPoster = false;
   if (opts.posterBuffer && opts.posterBuffer.length > 128) {
-    const posterPath = path21.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+    const posterPath = path22.resolve(CLIPS_DIR2, `${safeId}.jpg`);
     if (isPathInsideDir(posterPath, CLIPS_DIR2)) {
-      await fs23.promises.writeFile(posterPath, opts.posterBuffer);
+      await fs24.promises.writeFile(posterPath, opts.posterBuffer);
       hasPoster = true;
     }
   }
@@ -69316,16 +69339,16 @@ async function getSharedGoalRecord(clipId) {
 async function getSharedGoalVideoFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path21.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const filePath = path22.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs23.existsSync(filePath) ? filePath : null;
+  return fs24.existsSync(filePath) ? filePath : null;
 }
 async function getSharedGoalPosterFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path21.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+  const filePath = path22.resolve(CLIPS_DIR2, `${safeId}.jpg`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs23.existsSync(filePath) ? filePath : null;
+  return fs24.existsSync(filePath) ? filePath : null;
 }
 
 // src/shared/dedicatedRoutes.ts
@@ -70051,8 +70074,8 @@ function parseAppRoute(pathname, search = "") {
   const isTvMode = params.get("tv") === "1";
   const rawTrackParam = params.get("track")?.trim();
   const parsedTrackIndex = rawTrackParam && /^\d+$/.test(rawTrackParam) ? Number.parseInt(rawTrackParam, 10) : void 0;
-  const queryChannelParam = params.get("channel")?.trim() || void 0;
-  const querySignalParam = params.get("signal")?.trim() || void 0;
+  const queryChannelParam = params.get("channel")?.trim() || params.get("canal")?.trim() || void 0;
+  const querySignalParam = params.get("signal")?.trim() || params.get("senal")?.trim() || void 0;
   const musicTrackParam = rawTrackParam || void 0;
   const musicQuery = params.get("musicq")?.trim() || void 0;
   const segments = String(pathname || "/").split("/").map((s) => decodeURIComponent(s).trim()).filter(Boolean);
@@ -70477,13 +70500,13 @@ function buildCanonicalRoute(input, opts) {
   if (typeof opts?.tSec === "number" && Number.isFinite(opts.tSec) && opts.tSec > 0) {
     extraParams.set("t", String(Math.floor(opts.tSec)));
   }
-  if (opts?.channel?.trim()) {
-    extraParams.set("canal", opts.channel.trim());
-  } else if (opts?.channelId?.trim()) {
-    extraParams.set("canal", opts.channelId.trim());
+  if (opts?.channelId?.trim()) {
+    extraParams.set("channel", opts.channelId.trim());
+  } else if (opts?.channel?.trim()) {
+    extraParams.set("channel", opts.channel.trim());
   }
   if (opts?.signal?.trim()) {
-    extraParams.set("senal", opts.signal.trim());
+    extraParams.set("signal", opts.signal.trim());
   }
   if (typeof opts?.trackIndex === "number" && Number.isFinite(opts.trackIndex) && opts.trackIndex >= 0) {
     extraParams.set("track", String(Math.floor(opts.trackIndex)));
@@ -71426,6 +71449,134 @@ async function fetchElahmadCategoryDirectory(category) {
 
 // server/routes/iptv.ts
 init_channelHealthMonitor();
+init_channelHealthProbe();
+
+// server/services/channelPriorityStore.ts
+init_repositories();
+init_postgresClient();
+init_localDataStore();
+init_channelHealthProbe();
+init_logger();
+var PRIORITY_FILE_REL_PATH = "channel-track-priorities.json";
+var PRIORITY_PG_KV_KEY = "channel_track_priorities_v1";
+var priorityMap = loadInitialPrioritiesFromDisk();
+var listeners = /* @__PURE__ */ new Set();
+function sanitizeRule(channelId, raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw;
+  const trackUrl = normalizeTrackUrl(String(obj.trackUrl || ""));
+  if (!trackUrl) return null;
+  return {
+    channelId: String(obj.channelId || channelId).trim().toLowerCase(),
+    trackUrl,
+    trackLabel: String(obj.trackLabel || "").trim().slice(0, 140) || trackUrl,
+    providerId: String(obj.providerId || "external").trim().toLowerCase() || "external",
+    updatedAt: typeof obj.updatedAt === "number" && Number.isFinite(obj.updatedAt) ? obj.updatedAt : Date.now(),
+    updatedBy: String(obj.updatedBy || "admin").trim().slice(0, 80) || "admin"
+  };
+}
+function sanitizePriorityRecord(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const clean = {};
+  for (const [k, val] of Object.entries(raw)) {
+    const chId = String(k || "").trim().toLowerCase();
+    if (!chId) continue;
+    const rule = sanitizeRule(chId, val);
+    if (rule) {
+      clean[chId] = rule;
+    }
+  }
+  return clean;
+}
+function loadInitialPrioritiesFromDisk() {
+  try {
+    const raw = readJsonFileSync(PRIORITY_FILE_REL_PATH, {});
+    return sanitizePriorityRecord(raw);
+  } catch {
+    return {};
+  }
+}
+function notifyPriorityChange() {
+  for (const cb of listeners) {
+    try {
+      cb();
+    } catch {
+    }
+  }
+}
+function onChannelPrioritiesChanged(cb) {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+async function hydrateChannelPrioritiesFromStore() {
+  if (!isPostgresReady()) return;
+  try {
+    const remote = await loadAppKvFromPostgres(PRIORITY_PG_KV_KEY);
+    if (remote) {
+      const clean = sanitizePriorityRecord(remote);
+      priorityMap = clean;
+      await writeJsonFileAtomic(PRIORITY_FILE_REL_PATH, clean, { pretty: true }).catch(() => {
+      });
+      notifyPriorityChange();
+    }
+  } catch (err) {
+    logger.warn({ err }, "channel_priorities_pg_hydrate_failed");
+  }
+}
+function getChannelTrackPriorities() {
+  return { ...priorityMap };
+}
+function getChannelTrackPriority(channelId) {
+  const cleanId = String(channelId || "").trim().toLowerCase();
+  return cleanId ? priorityMap[cleanId] : void 0;
+}
+function isManualPriorityChannelTrack(channelId, trackSourceUrl) {
+  const rule = getChannelTrackPriority(channelId);
+  if (!rule) return false;
+  return normalizeTrackUrl(trackSourceUrl) === rule.trackUrl;
+}
+async function persistPriorityMap(next) {
+  priorityMap = next;
+  await writeJsonFileAtomic(PRIORITY_FILE_REL_PATH, next, { pretty: true });
+  if (isPostgresReady()) {
+    await upsertAppKvInPostgres(PRIORITY_PG_KV_KEY, next).catch((err) => {
+      logger.warn({ err }, "channel_priorities_pg_persist_failed");
+    });
+  }
+  notifyPriorityChange();
+}
+async function setChannelTrackPriority(input) {
+  const chId = String(input.channelId || "").trim().toLowerCase();
+  const trackUrl = normalizeTrackUrl(input.trackUrl);
+  if (!chId || !trackUrl) {
+    throw new Error("Canal o URL de se\xF1al inv\xE1lidos.");
+  }
+  const next = {
+    ...priorityMap,
+    [chId]: {
+      channelId: chId,
+      trackUrl,
+      trackLabel: String(input.trackLabel || "").trim().slice(0, 140) || trackUrl,
+      providerId: String(input.providerId || "external").trim().toLowerCase() || "external",
+      updatedAt: input.updatedAt ?? Date.now(),
+      updatedBy: String(input.updatedBy || "admin").trim().slice(0, 80) || "admin"
+    }
+  };
+  await persistPriorityMap(next);
+  return getChannelTrackPriorities();
+}
+async function clearChannelTrackPriority(channelId) {
+  const chId = String(channelId || "").trim().toLowerCase();
+  if (!chId) return getChannelTrackPriorities();
+  const next = { ...priorityMap };
+  delete next[chId];
+  await persistPriorityMap(next);
+  return getChannelTrackPriorities();
+}
+
+// server/routes/iptv.ts
 init_defaultProviders();
 init_providerCircuitBreaker();
 init_streamStabilityTracker();
@@ -72151,13 +72302,31 @@ function isExplicitPriorityChannelTrack(channelId, tr, options) {
   const lbl = `${tr.label || ""} ${tr.quality || ""}`;
   if (src === `/api/iptv/live/${channelId}.m3u8`) return false;
   if (channelId === "tdt-la1") {
-    return /\/api\/providers\/live\/(?:shark-pro\/743037|octopus-tv\/743037)/i.test(src);
+    const isUhd = /\b(?:hevc|h\.?265|x265|4k(?:\s*uhd)?|2160)\b/i.test(`${lbl} ${tr.quality || ""}`);
+    return /\/api\/providers\/live\/(?:vod-4k\/(?:397609|397610)|shark-pro\/743037|octopus-tv\/743037)(?:\.m3u8)?$/i.test(
+      src
+    ) || !options?.isTvClient && !isUhd && /\/api\/providers\/live\/vod-4k\/423829(?:\.m3u8)?$/i.test(src);
   }
   if (channelId === "tdt-antena3") {
-    return /\/api\/providers\/live\/(?:octopus-tv\/743023|shark-pro\/743023)/i.test(src) && !/646564|397605/.test(src) && /1080|fhd/i.test(`${lbl} ${tr.quality || ""}`);
+    return (/\/api\/providers\/live\/vod-4k\/397606(?:\.m3u8)?$/i.test(src) || /\/api\/providers\/live\/(?:octopus-tv\/743023|shark-pro\/743023)/i.test(src) && /1080|fhd/i.test(`${lbl} ${tr.quality || ""}`)) && !/646564|397605/.test(src);
+  }
+  if (channelId === "tdt-cuatro") {
+    return /\/api\/providers\/live\/vod-4k\/397603(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === "tdt-telecinco") {
+    return /\/api\/providers\/live\/vod-4k\/397601(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === "tdt-teledeporte") {
+    return /\/api\/providers\/live\/vod-4k\/(?:397527|397526)(?:\.m3u8)?$/i.test(src);
   }
   if (channelId === "tdt-lasexta") {
-    return /\/api\/providers\/live\/vod-4k\//i.test(src) && !/\b(?:hevc|h\.?265|x265|4k\s*uhd|2160)\b/i.test(String(tr.quality || ""));
+    if (options?.isTvClient) {
+      return /\/api\/providers\/live\/vod-4k\//i.test(src) && !/397604(?:\.m3u8)?$/i.test(src) && !/\b(?:hevc|h\.?265|x265|4k(?:\s*uhd)?|2160)\b/i.test(`${lbl} ${tr.quality || ""}`);
+    }
+    return /\/api\/providers\/live\/vod-4k\//i.test(src) && !/397604(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === "mplus-canal") {
+    return /\/api\/providers\/live\/vod-4k\/(?:397611|397561)(?:\.m3u8)?$/i.test(src);
   }
   if (channelId === "mplus-champions") {
     return /\/api\/providers\/live\/(?:vod-4k\/397489|24tv\/182817)(?:\.m3u8)?$/i.test(src);
@@ -72165,11 +72334,25 @@ function isExplicitPriorityChannelTrack(channelId, tr, options) {
   if (channelId === "mplus-laliga") {
     return /\/api\/providers\/live\/(?:24tv\/182848|vod-4k\/397519)(?:\.m3u8)?$/i.test(src);
   }
+  if (channelId === "mplus-hypermotion") {
+    return /\/api\/providers\/live\/(?:octopus-tv\/729724|shark-pro\/729724)(?:\.m3u8)?$/i.test(
+      src
+    );
+  }
+  if (channelId === "mplus-golf") {
+    return /\/api\/providers\/live\/vod-4k\/(?:397496|397495)(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === "mplus-eurosport2") {
+    return /\/api\/providers\/live\/vod-4k\/397522(?:\.m3u8)?$/i.test(src);
+  }
   if (channelId === "dazn-laliga") {
-    return /\/api\/providers\/live\/(?:24tv\/182838|vod-4k\/397509)(?:\.m3u8)?$/i.test(src);
+    return /\/api\/providers\/live\/(?:vod-4k\/397509|24tv\/182838)(?:\.m3u8)?$/i.test(src);
   }
   if (channelId === "dazn-1") {
     return /\/api\/providers\/live\/(?:vod-4k\/397509|24tv\/182835)(?:\.m3u8)?$/i.test(src);
+  }
+  if (channelId === "dazn-2") {
+    return /\/api\/providers\/live\/vod-4k\/397506(?:\.m3u8)?$/i.test(src);
   }
   return false;
 }
@@ -72180,12 +72363,17 @@ function isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) {
   const label = String(tr.label || "");
   return /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(src) || id === "mlaliga-vod4k" || /M\+\s*LaLiga\s*FHD\s*·\s*VOD\s*4K/i.test(label);
 }
-function isRemovedMovistarLaligaSignal(channelId, tr) {
-  if (channelId !== "mplus-laliga") return false;
+function isRemovedLaligaTrackSignal(channelId, tr) {
   const src = String(tr.sourceUrl || "");
   const id = String(tr.id || "");
   const label = String(tr.label || "");
-  return id === "mlaliga-sharkpro" || /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) || /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(label);
+  if (channelId === "mplus-laliga") {
+    return id === "mlaliga-sharkpro" || /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) || /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(label);
+  }
+  if (channelId === "dazn-laliga") {
+    return id === "daznll-sharkpro" || /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) || /Señal 3 LaLiga Directo FHD\s*·\s*Shark Pro/i.test(label);
+  }
+  return false;
 }
 function sortTdtTracksForProfile(tracks, channelId, options) {
   const isTvClient = Boolean(options?.isTvClient);
@@ -72195,9 +72383,12 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       const src = String(tr.sourceUrl || "");
       const labelAndSrc = `${src} ${tr.label || ""}`;
       if (src === `/api/iptv/live/${channelId}.m3u8`) return -6e4;
-      if (isRemovedMovistarLaligaSignal(channelId, tr)) return -95e3;
+      if (isRemovedLaligaTrackSignal(channelId, tr)) return -95e3;
       if (isPromoTrapStream(src)) return -8e4;
       if (channelId === "tdt-antena3" && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
+        return -9e4;
+      }
+      if (channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397604(?:\.m3u8)?$/i.test(src)) {
         return -9e4;
       }
       if ((channelId.startsWith("mplus-") || channelId.startsWith("dazn-")) && /769033|769035|\bbein\b/i.test(labelAndSrc)) {
@@ -72225,10 +72416,14 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       if (providerCircuitTripped) return -25e3;
       const degradedPenalty = healthStatus === "degraded" ? -800 : 0;
       const upBonus = healthStatus === "up" ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10))) : 0;
+      if (isManualPriorityChannelTrack(channelId, src)) {
+        return 25e4 + upBonus + degradedPenalty;
+      }
       const isHevcTrack = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
       if ((healthStatus !== "degraded" || isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) && !providerCircuitTripped && isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) {
-        const channelSpecificTieBreak = channelId === "tdt-antena3" && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src) ? 500 : channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397604/i.test(src) ? 500 : channelId === "mplus-champions" && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-champions" && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-laliga" && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "dazn-laliga" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 500 : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) ? 1500 : channelId === "mplus-laliga" && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-1" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 800 : channelId === "dazn-1" && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src) ? 500 : 0;
-        return 1e5 + channelSpecificTieBreak + upBonus;
+        const channelSpecificTieBreak = channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397609/i.test(src) ? 900 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397610/i.test(src) ? 750 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/423829/i.test(src) ? 650 : channelId === "tdt-la1" && /\/api\/providers\/live\/(?:shark-pro|octopus-tv)\/743037/i.test(src) ? 400 : channelId === "tdt-antena3" && /\/api\/providers\/live\/vod-4k\/397606/i.test(src) ? 900 : channelId === "tdt-antena3" && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src) ? 500 : channelId === "tdt-cuatro" && /\/api\/providers\/live\/vod-4k\/397603/i.test(src) ? 900 : channelId === "tdt-telecinco" && /\/api\/providers\/live\/vod-4k\/397601/i.test(src) ? 900 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397526/i.test(src) ? 920 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397527/i.test(src) ? 880 : channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397599/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397611(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397561(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "mplus-champions" && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-champions" && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/octopus-tv\/729724(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) ? 600 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397496(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397495(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "dazn-laliga" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "dazn-laliga" && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src) ? 500 : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) ? 1500 : channelId === "mplus-laliga" && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-1" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 800 : channelId === "dazn-1" && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src) ? 500 : 0;
+        const verifiedHealthTie = healthStatus === "up" ? 3e3 : healthStatus === "degraded" ? -500 : 0;
+        return 1e5 + verifiedHealthTie + channelSpecificTieBreak + upBonus;
       }
       const isEs = String(tr.lang || "").toUpperCase() === "ES" ? 1e4 : 0;
       const isProviderFeed = src.startsWith("/api/providers/");
@@ -72323,7 +72518,7 @@ function registerIptvAndTdtRoutes(app2, deps) {
       const activeOnly = (ch.channels || []).filter((tr) => {
         const src = String(tr.sourceUrl || "");
         const labelAndSrc = `${src} ${tr.label || ""}`;
-        if (isRemovedMovistarLaligaSignal(ch.id, tr)) {
+        if (isRemovedLaligaTrackSignal(ch.id, tr)) {
           return false;
         }
         if (ch.id === "tdt-antena3" && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
@@ -72342,7 +72537,23 @@ function registerIptvAndTdtRoutes(app2, deps) {
         isTvClient,
         belixActive
       });
-      if (ch.id === "tdt-antena3" || ch.id === "tdt-lasexta" || ch.id === "tdt-la1" || ch.id === "mplus-champions" || ch.id === "mplus-laliga" || ch.id === "dazn-laliga" || ch.id === "dazn-1") {
+      const manualRule = getChannelTrackPriority(ch.id);
+      let appliedManualRule = false;
+      if (manualRule) {
+        const manualIdx = nextChannels.findIndex(
+          (tr) => normalizeTrackUrl(String(tr.sourceUrl || "")) === manualRule.trackUrl && tr.health?.status !== "down" && !isPromoTrapStream(String(tr.sourceUrl || "")) && (belixActive || !String(tr.sourceUrl || "").startsWith("/api/belix/"))
+        );
+        if (manualIdx >= 0) {
+          appliedManualRule = true;
+          if (manualIdx > 0) {
+            const copy = [...nextChannels];
+            const [picked] = copy.splice(manualIdx, 1);
+            copy.unshift(picked);
+            nextChannels = copy;
+          }
+        }
+      }
+      if (!appliedManualRule && (ch.id === "tdt-antena3" || !isTvClient && ch.id === "tdt-lasexta" || ch.id === "tdt-la1" || ch.id === "tdt-cuatro" || ch.id === "tdt-telecinco" || ch.id === "tdt-teledeporte" || ch.id === "mplus-canal" || ch.id === "mplus-champions" || ch.id === "mplus-laliga" || ch.id === "mplus-hypermotion" || ch.id === "mplus-golf" || ch.id === "mplus-eurosport2" || ch.id === "dazn-laliga" || ch.id === "dazn-1" || ch.id === "dazn-2")) {
         const prefIdx = ch.id === "mplus-laliga" ? (() => {
           const vod4kIdx = nextChannels.findIndex(
             (tr) => tr.health?.status !== "down" && !isPromoTrapStream(String(tr.sourceUrl || "")) && isPrimaryMovistarLaLigaVod4kTrack(ch.id, tr)
@@ -72354,7 +72565,9 @@ function registerIptvAndTdtRoutes(app2, deps) {
         })() : nextChannels.findIndex(
           (tr) => tr.health?.status !== "down" && !isPromoTrapStream(String(tr.sourceUrl || "")) && (belixActive || !String(tr.sourceUrl || "").startsWith("/api/belix/")) && isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
         );
-        if (prefIdx > 0) {
+        const firstIsVerifiedUp = nextChannels[0]?.health?.status === "up";
+        const pickedIsVerifiedUp = prefIdx > 0 && nextChannels[prefIdx]?.health?.status === "up";
+        if (prefIdx > 0 && (!firstIsVerifiedUp || pickedIsVerifiedUp)) {
           const copy = [...nextChannels];
           const [picked] = copy.splice(prefIdx, 1);
           copy.unshift(picked);
@@ -72394,6 +72607,15 @@ function registerIptvAndTdtRoutes(app2, deps) {
     invalidateIptvChannelCache();
     tdtCatalogResponseCache.clear();
     tdtLastGoodPayloadByKey.clear();
+    livePushHub.broadcastPublic("channels:health", { updatedAt: Date.now() });
+  });
+  onChannelPrioritiesChanged(() => {
+    tdtHealthEpoch += 1;
+    reprioritizedPayloadCache.clear();
+    invalidateIptvChannelCache();
+    tdtCatalogResponseCache.clear();
+    tdtLastGoodPayloadByKey.clear();
+    iptvChannelResolveCache.clear();
     livePushHub.broadcastPublic("channels:health", { updatedAt: Date.now() });
   });
   const buildFreshTdtCatalogPayload = async (opts) => {
@@ -72871,7 +73093,7 @@ function registerIptvAndTdtRoutes(app2, deps) {
         checkedAt: Date.now()
       });
     };
-    const rawTracks = Array.isArray(channel.channels) ? channel.channels : [];
+    const rawTracks = (Array.isArray(channel.channels) ? channel.channels : []).filter((tr) => !isRemovedLaligaTrackSignal(channel.id, tr));
     const triedDvbUrls = /* @__PURE__ */ new Set();
     const belixSidMatch = String(req.headers.cookie || "").match(/(?:^|;\s*)belix_sid=([^;]+)/);
     const belixSessionKey = String(req.headers["x-belix-session"] || "").trim() || (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : "") || "default";
@@ -72886,6 +73108,7 @@ function registerIptvAndTdtRoutes(app2, deps) {
       try {
         const sourceUrl = String(track?.sourceUrl || "").trim();
         if (!sourceUrl) return null;
+        if (isRemovedLaligaTrackSignal(channel.id, track)) return null;
         if (isPromoTrapStream(sourceUrl)) return null;
         const labelAndSrc = `${sourceUrl} ${track?.label || ""}`;
         if (channel.id === "tdt-antena3" && /397605|antena3\.ro|antena\s*3\s*cnn/i.test(labelAndSrc)) {
@@ -74293,10 +74516,12 @@ function gnrdUnpack(base64Payload) {
 function parseGnulaCardsFromHtml(html, origin = activeGnulaOrigin) {
   const items = [];
   const seenUrls = /* @__PURE__ */ new Set();
-  const cardRe = /<a\s+class="gnrd-card"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const cardRe = /<a\b([^>]*\bclass="[^"]*\bgnrd-card\b[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi;
   let m;
   while ((m = cardRe.exec(html)) !== null) {
-    const rawHref = String(m[1] || "").trim();
+    const attrs = m[1] || "";
+    const hrefMatch = attrs.match(/\bhref="([^"]+)"/i);
+    const rawHref = String(hrefMatch?.[1] || "").trim();
     const block = m[2] || "";
     if (!rawHref || !/\/ver\//i.test(rawHref)) continue;
     const gnulaUrl = normalizeGnulaUrl(rawHref, origin);
@@ -74307,7 +74532,8 @@ function parseGnulaCardsFromHtml(html, origin = activeGnulaOrigin) {
     const rawImg = imgSrcMatch?.[1] ? imgSrcMatch[1].trim() : "";
     const altTitle = imgAltMatch?.[1] ? imgAltMatch[1].trim() : "";
     const titleSpanMatch = block.match(/<span\s+class="gnrd-card-title">([^<]+)<\/span>/i);
-    const title = (titleSpanMatch?.[1] || altTitle || "").trim();
+    const titleAttrMatch = attrs.match(/\btitle="([^"]+)"/i);
+    const title = (titleSpanMatch?.[1] || titleAttrMatch?.[1] || altTitle || "").trim();
     if (!title || title.length < 2) continue;
     const ratingMatch = block.match(/class="gnrd-(?:cm-)?rating"[^>]*>★?\s*([\d.]+)/i);
     const rating = ratingMatch?.[1] ? ratingMatch[1].trim() : "";
@@ -74317,7 +74543,7 @@ function parseGnulaCardsFromHtml(html, origin = activeGnulaOrigin) {
     const genres = genresMatch?.[1] ? genresMatch[1].split("\xB7").map((g) => g.trim()).filter(Boolean) : [];
     const langs = [...block.matchAll(/<span\s+class="gnrd-lang">([^<]+)<\/span>/gi)].map((lm) => {
       const code = String(lm[1] || "").trim().toUpperCase();
-      if (code === "CAS" || code === "ES" || code === "ESP") return "Castellano";
+      if (code === "CAS" || code === "CAST" || code === "ES" || code === "ESP") return "Castellano";
       if (code === "LAT") return "Latino";
       if (code === "SUB" || code === "VOSE") return "VOSE";
       return code;
@@ -77589,9 +77815,9 @@ init_env();
 init_redisClient();
 init_lruCache2();
 init_httpHelpers();
-import fs24 from "node:fs/promises";
-import os11 from "node:os";
-import path22 from "node:path";
+import fs25 from "node:fs/promises";
+import os10 from "node:os";
+import path23 from "node:path";
 var INDEX_TTL_MS = 6 * 60 * 60 * 1e3;
 var ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1e3;
 var indexedCatalogCache = new LruTtlCache(
@@ -77761,8 +77987,8 @@ function resolveCatalogSnapshotDiskPath(customDiskPath) {
   if (customDiskPath && customDiskPath.trim()) {
     return customDiskPath.trim();
   }
-  const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os11.tmpdir();
-  return path22.join(baseDir, "riffan-catalog-index-v1.json");
+  const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os10.tmpdir();
+  return path23.join(baseDir, "riffan-catalog-index-v1.json");
 }
 function collectPersistableEntries() {
   const rows = [];
@@ -77796,10 +78022,10 @@ async function persistCatalogIndexSnapshot(customDiskPath) {
   }
   const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
   try {
-    await fs24.mkdir(path22.dirname(diskPath), { recursive: true });
+    await fs25.mkdir(path23.dirname(diskPath), { recursive: true });
     const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
-    await fs24.writeFile(tmpPath, serialized, "utf8");
-    await fs24.rename(tmpPath, diskPath);
+    await fs25.writeFile(tmpPath, serialized, "utf8");
+    await fs25.rename(tmpPath, diskPath);
   } catch {
   }
   return entries.length;
@@ -77812,7 +78038,7 @@ async function hydrateCatalogIndexFromPersistence(customDiskPath) {
   if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
     const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
     try {
-      const raw = await fs24.readFile(diskPath, "utf8");
+      const raw = await fs25.readFile(diskPath, "utf8");
       const parsed = JSON.parse(raw);
       if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
         payload = {
@@ -78648,45 +78874,95 @@ async function refreshSeriesKaoSource() {
 async function refreshGnulaAndSeriesKao() {
   return Promise.all([refreshGnulaSource(), refreshSeriesKaoSource()]);
 }
+function parseSeriesMetroCardsFromHtml(html, activeOrigin, limit = 40) {
+  const results = [];
+  const seenSlugs = /* @__PURE__ */ new Set();
+  const normalizePoster = (rawPoster) => {
+    const trimmed = rawPoster.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("//")) return `https:${trimmed}`;
+    if (trimmed.startsWith("http")) return trimmed;
+    return `${activeOrigin}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+  };
+  const titleFromSlug = (slug) => slug.split("-").map((w) => w ? w[0].toUpperCase() + w.slice(1) : "").join(" ");
+  const articleRe = /<article\b[^>]*>([\s\S]*?)<\/article>/gi;
+  let am;
+  while ((am = articleRe.exec(html)) !== null && results.length < limit) {
+    const block = am[1] || "";
+    const hrefMatch = block.match(/href="(https?:\/\/[^"]+\/serie\/([a-z0-9-]+)\/?)"/i);
+    if (!hrefMatch) continue;
+    const href = String(hrefMatch[1] || "").trim();
+    const slug = String(hrefMatch[2] || "").trim().toLowerCase();
+    if (!href || !slug || seenSlugs.has(slug)) continue;
+    const imgMatch = block.match(/<img[^>]+(?:data-src|src)="([^"]+)"/i);
+    const absPoster = normalizePoster(String(imgMatch?.[1] || ""));
+    if (!absPoster) continue;
+    const titleMatch = block.match(/<h[23][^>]*class="[^"]*entry-title[^"]*"[^>]*>([^<]{2,140})<\/h[23]>/i) || block.match(/<h[23][^>]*>([^<]{2,140})<\/h[23]>/i) || block.match(/<img[^>]+alt="(?:Image\s+)?([^"]{2,140})"/i);
+    const title = String(titleMatch?.[1] || "").replace(/\s+/g, " ").trim() || titleFromSlug(slug);
+    const yearMatch = block.match(/<span[^>]*class="[^"]*year[^"]*"[^>]*>((?:19|20)\d{2})<\/span>/i);
+    const voteMatch = block.match(/class="vote"[^>]*>[\s\S]{0,80}?(\d+(?:\.\d+)?)\s*<\/span>/i);
+    seenSlugs.add(slug);
+    results.push({
+      slug,
+      href,
+      title,
+      poster: absPoster,
+      year: yearMatch?.[1]?.trim() || "HD",
+      rating: voteMatch?.[1] ? Number(voteMatch[1]).toFixed(1) : ""
+    });
+  }
+  if (results.length > 0) return results;
+  const cardRe = /<a[^>]+href="(https?:\/\/[^"]+\/serie\/([a-z0-9-]+)\/?)"[^>]*>[\s\S]{0,650}?(?:<img[^>]+(?:data-src|src)="([^"]+)"[^>]*>[\s\S]{0,250}?)?(?:<h[23][^>]*>([^<]{2,120})<\/h[23]>|alt="([^"]{2,120})")/gi;
+  let m;
+  while ((m = cardRe.exec(html)) !== null && results.length < limit) {
+    const href = String(m[1] || "").trim();
+    const slug = String(m[2] || "").trim().toLowerCase();
+    const absPoster = normalizePoster(String(m[3] || ""));
+    const rawTitle = String(m[4] || m[5] || "").replace(/\s+/g, " ").trim();
+    if (!href || !slug || !absPoster || seenSlugs.has(slug)) continue;
+    seenSlugs.add(slug);
+    results.push({
+      slug,
+      href,
+      title: rawTitle || titleFromSlug(slug),
+      poster: absPoster,
+      year: "HD",
+      rating: ""
+    });
+  }
+  return results;
+}
+var SERIES_METRO_CATALOG_PATHS = ["/cartelera-series/", "/series/", "/"];
 async function refreshSeriesMetroSource() {
   const started = Date.now();
   let count = 0;
   try {
     let html = "";
     let activeOrigin = SERIES_METRO_MIRRORS[0] || "https://www3.seriesmetro.net";
-    for (const origin of SERIES_METRO_MIRRORS) {
-      const fetched = await fetchHtmlSafe(`${origin}/series/`, `${origin}/`);
-      if (fetched && fetched.length > 500 && /\/serie\/[a-z0-9-]+/i.test(fetched)) {
-        html = fetched;
-        activeOrigin = origin;
-        break;
+    outer: for (const origin of SERIES_METRO_MIRRORS) {
+      for (const catalogPath of SERIES_METRO_CATALOG_PATHS) {
+        const fetched = await fetchHtmlSafe(`${origin}${catalogPath}`, `${origin}/`);
+        if (fetched && fetched.length > 500 && /\/serie\/[a-z0-9-]+/i.test(fetched)) {
+          html = fetched;
+          activeOrigin = origin;
+          break outer;
+        }
       }
     }
     if (html) {
-      const seenSlugs = /* @__PURE__ */ new Set();
-      const cardRe = /<a[^>]+href="(https?:\/\/[^"]+\/serie\/([a-z0-9-]+)\/?)"[^>]*>[\s\S]{0,650}?(?:<img[^>]+(?:data-src|src)="([^"]+)"[^>]*>[\s\S]{0,250}?)?(?:<h[23][^>]*>([^<]{2,120})<\/h[23]>|alt="([^"]{2,120})")/gi;
-      let m;
-      while ((m = cardRe.exec(html)) !== null && count < 40) {
-        const href = String(m[1] || "").trim();
-        const slug = String(m[2] || "").trim().toLowerCase();
-        const rawPoster = String(m[3] || "").trim();
-        const rawTitle = String(m[4] || m[5] || "").replace(/\s+/g, " ").trim();
-        if (!href || !slug || seenSlugs.has(slug)) continue;
-        seenSlugs.add(slug);
-        const title = rawTitle || slug.split("-").map((w) => w ? w[0].toUpperCase() + w.slice(1) : "").join(" ");
-        const absPoster = rawPoster ? rawPoster.startsWith("//") ? `https:${rawPoster}` : rawPoster.startsWith("http") ? rawPoster : `${activeOrigin}${rawPoster.startsWith("/") ? "" : "/"}${rawPoster}` : "";
-        if (!absPoster) continue;
+      const cards = parseSeriesMetroCardsFromHtml(html, activeOrigin, 40);
+      for (const card of cards) {
         upsertIndexedEntry({
-          id: `seriesmetro-${slug}`,
+          id: `seriesmetro-${card.slug}`,
           mediaType: "tv",
-          title,
-          originalTitle: title,
-          year: "HD",
-          rating: "",
+          title: card.title,
+          originalTitle: card.title,
+          year: card.year || "HD",
+          rating: card.rating || "",
           overview: "Series en Castellano, Latino y VOSE v\xEDa SeriesMetro.",
-          poster: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
-          backdrop: `/api/img-proxy?url=${encodeURIComponent(absPoster)}`,
-          seriesMetroUrl: href,
+          poster: `/api/img-proxy?url=${encodeURIComponent(card.poster)}`,
+          backdrop: `/api/img-proxy?url=${encodeURIComponent(card.poster)}`,
+          seriesMetroUrl: card.href,
           languages: ["Castellano", "Latino", "VOSE"],
           sources: ["seriesmetro"],
           popularity: 18,
@@ -81080,15 +81356,15 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
 
 // server/routes/catalog/apkDownloadHelper.ts
 init_logger();
-import fs25 from "fs";
-import path23 from "path";
+import fs26 from "fs";
+import path24 from "path";
 function sendApkPackageResponse(req, res, opts) {
   const candidates = [];
   for (const name of opts.candidateFilenames) {
-    candidates.push(path23.resolve(opts.rootDir, "public", name));
-    candidates.push(path23.resolve(opts.rootDir, "dist", name));
+    candidates.push(path24.resolve(opts.rootDir, "public", name));
+    candidates.push(path24.resolve(opts.rootDir, "dist", name));
   }
-  const target = candidates.find((p) => fs25.existsSync(p));
+  const target = candidates.find((p) => fs26.existsSync(p));
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
   res.setHeader("Content-Disposition", `attachment; filename="${opts.filename}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -81265,12 +81541,12 @@ async function handleSeriesCatalogRequest(req, res, deps) {
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || "1"), 10) || 1));
     const cacheKey = `v9|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
     const redisCacheKey = `catalog:series:${cacheKey}`;
-    const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+    const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
     const cached = seriesCatalogCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 5 * 60 * 1e3) {
       return res.json({ success: true, series: cached.series, hasMore: cached.hasMore, page });
     }
-    if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
+    if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
       const redisCached = await redisGetJson(redisCacheKey).catch(() => null);
       if (redisCached && Array.isArray(redisCached.series) && redisCached.series.length > 0) {
         const entry = {
@@ -81767,7 +82043,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           const entry = { series: combinedSeries, hasMore, ts: Date.now() };
           seriesCatalogCache.set(cacheKey, entry);
           staleCache.set(cacheKey, entry);
-          if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
+          if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
             void redisSetJson(redisCacheKey, entry, SERIES_REDIS_TTL_SEC).catch(() => {
             });
           }
@@ -81835,7 +82111,7 @@ async function handleMoviesCatalogRequest(req, res) {
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || "1"), 10) || 1));
     const mergedCacheKey = `merged-es-v13|${provider}|${category}|${sort}|${page}|${query}`;
     const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
-    const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+    const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
     const cachedMerged = movieCatalogCache.get(mergedCacheKey);
     if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_FRESH_TTL_MS) {
       return res.json({
@@ -81845,7 +82121,7 @@ async function handleMoviesCatalogRequest(req, res) {
         page
       });
     }
-    if (!isTestEnv && !query && page <= 3) {
+    if (!isTestEnv2 && !query && page <= 3) {
       const redisCached = await redisGetJson(redisCacheKey).catch(() => null);
       if (redisCached && Array.isArray(redisCached.movies) && redisCached.movies.length > 0) {
         movieCatalogCache.set(mergedCacheKey, {
@@ -81874,7 +82150,7 @@ async function handleMoviesCatalogRequest(req, res) {
           if (fresh.movies.length > 0) {
             const entry = { movies: fresh.movies, hasMore: fresh.hasMore, ts: Date.now() };
             movieCatalogCache.set(mergedCacheKey, entry);
-            if (!isTestEnv && !query && page <= 3) {
+            if (!isTestEnv2 && !query && page <= 3) {
               void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {
               });
             }
@@ -81907,7 +82183,7 @@ async function handleMoviesCatalogRequest(req, res) {
         ts: Date.now()
       };
       movieCatalogCache.set(mergedCacheKey, entry);
-      if (!isTestEnv && page <= 3 && tmdbData.movies.length > 0) {
+      if (!isTestEnv2 && page <= 3 && tmdbData.movies.length > 0) {
         void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {
         });
       }
@@ -82172,7 +82448,7 @@ async function handleMoviesCatalogRequest(req, res) {
         ts: Date.now()
       };
       movieCatalogCache.set(mergedCacheKey, entry);
-      if (!isTestEnv && !query && page <= 3 && combinedMovies.length > 0) {
+      if (!isTestEnv2 && !query && page <= 3 && combinedMovies.length > 0) {
         void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {
         });
       }
@@ -82712,10 +82988,18 @@ async function verifySignalHealth(opts) {
   if (providerLiveMatch) {
     const providerId = decodeURIComponent(providerLiveMatch[1]);
     const streamId = decodeURIComponent(providerLiveMatch[2]).replace(/\.m3u8$/i, "");
+    const providerCfg = getDefaultProviderById(providerId);
+    if (!providerId || !streamId || !providerCfg || providerCfg.enabled === false) {
+      return {
+        alive: false,
+        reason: "Proveedor no configurado o deshabilitado",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
     if (process.env.VITEST) {
       return {
-        alive: Boolean(providerId && streamId),
-        reason: providerId && streamId ? void 0 : "Canal del proveedor inv\xE1lido",
+        alive: true,
         latencyMs: Date.now() - t0,
         detectedAudioLangs: ["ES"]
       };
@@ -86828,8 +87112,8 @@ function registerStreamExtractRoute(app2, deps) {
 }
 
 // server/services/clipbox/clipboxParser.ts
-import fs26 from "fs";
-import path24 from "path";
+import fs27 from "fs";
+import path25 from "path";
 
 // server/services/clipbox/clipboxRawData.ts
 var CORE_AND_STREAMING_HOSTS = [
@@ -87451,11 +87735,11 @@ var SDK_HOST_PATTERNS = [
 var EXTRACTOR_REGEX = /(wish|vidhide|filelions|dhtpre|dhcplay|dood|d000d|do7go|dsvplay|myvidplay|mixdrop|m1xdrop|miixdrop|mxdrop|voe\.|filemoon|dropload|dr0pstream|streamtape|vidmoly|bigwarp|luluvid|videostr|megacloud|rabbitstream|ok\.ru|sibnet|uqload|mp4upload|pcloud|pixeldrain|dailymotion|yourupload|streamlare|streamruby|streamsb|streamhub|streamix|streamup|upns\.|strp2p|rpmstream|rpmvid|rpmplay|nupload|vidloft|vidoza|guccihide|ahvsh|sfastwish|flaswish|obeywish|cdnwish|asnwish|wishembed|strwish|embedwish|swiftplayers|hlswish|playerwish|vidcloud|fembed|hexupload|krakenfiles|send\.cm|mediafire|mega\.nz|goodstream|vembed|playerp2p|vidrift|zilla-networks|jeansaispasplus|\.sbs$)/i;
 function resolveClipboxTextFile() {
   const candidates = [
-    path24.resolve(process.cwd(), "public/assets/aistudio/rutas_clipbox_e2495d5e.txt"),
-    path24.resolve(process.cwd(), "rutas_clipbox_e2495d5e.txt")
+    path25.resolve(process.cwd(), "public/assets/aistudio/rutas_clipbox_e2495d5e.txt"),
+    path25.resolve(process.cwd(), "rutas_clipbox_e2495d5e.txt")
   ];
   for (const p of candidates) {
-    if (fs26.existsSync(p)) return p;
+    if (fs27.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -87692,7 +87976,7 @@ var cachedInventory = null;
 function parseClipboxInventory(forceReload = false) {
   if (cachedInventory && !forceReload) return cachedInventory;
   const filePath = resolveClipboxTextFile();
-  const raw = fs26.existsSync(filePath) ? fs26.readFileSync(filePath, "utf8") : CLIPBOX_EMBEDDED_RAW_TEXT;
+  const raw = fs27.existsSync(filePath) ? fs27.readFileSync(filePath, "utf8") : CLIPBOX_EMBEDDED_RAW_TEXT;
   const lines = raw.split(/\r?\n/);
   let declaredSummary = { literalUrls: 574, hosts: 440, routePatterns: 954 };
   const hostGroups = [];
@@ -88788,8 +89072,8 @@ function registerClipboxRoutes(app2) {
 }
 
 // server/services/rbtv/rbtvParser.ts
-import fs27 from "fs";
-import path25 from "path";
+import fs28 from "fs";
+import path26 from "path";
 
 // server/services/rbtv/rbtvRawData.ts
 var RBTV_EMBEDDED_RAW_TEXT = `Archivo analizado: RBTV+ (1).apk_Decompiler.com.zip
@@ -89228,11 +89512,11 @@ var ARCHITECTURE_NODES = [
 ];
 function resolveRbtvTextFile() {
   const candidates = [
-    path25.resolve(process.cwd(), "public/assets/aistudio/rutas_RBTV_c34416da.txt"),
-    path25.resolve(process.cwd(), "rutas_RBTV_c34416da.txt")
+    path26.resolve(process.cwd(), "public/assets/aistudio/rutas_RBTV_c34416da.txt"),
+    path26.resolve(process.cwd(), "rutas_RBTV_c34416da.txt")
   ];
   for (const p of candidates) {
-    if (fs27.existsSync(p)) return p;
+    if (fs28.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -89290,7 +89574,7 @@ var cachedRbtvInventory = null;
 function parseRbtvInventory(forceReload = false) {
   if (cachedRbtvInventory && !forceReload) return cachedRbtvInventory;
   const filePath = resolveRbtvTextFile();
-  const raw = fs27.existsSync(filePath) ? fs27.readFileSync(filePath, "utf8") : RBTV_EMBEDDED_RAW_TEXT;
+  const raw = fs28.existsSync(filePath) ? fs28.readFileSync(filePath, "utf8") : RBTV_EMBEDDED_RAW_TEXT;
   const normalizedRaw = raw.split(/\r?\n/).length <= 3 && raw.includes("\\n") ? raw.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n") : raw;
   const lines = normalizedRaw.split(/\r?\n/);
   let archiveName = "RBTV+ (1).apk_Decompiler.com.zip";
@@ -89872,8 +90156,8 @@ function registerRbtvRoutes(app2) {
 import crypto27 from "crypto";
 
 // server/services/belix/belixParser.ts
-import fs28 from "fs";
-import path26 from "path";
+import fs29 from "fs";
+import path27 from "path";
 
 // server/services/belix/belixRawData.ts
 var BELIX_EMBEDDED_RAW_TEXT = `INVENTARIO DE RUTAS Y ARQUITECTURA \u2014 BELIX TV
@@ -90110,11 +90394,11 @@ var APP_CODE_HOSTS = /* @__PURE__ */ new Set([
 ]);
 function resolveBelixTextFile() {
   const candidates = [
-    path26.resolve(process.cwd(), "public/assets/aistudio/rutas_Belix_TV_6fb3f038.txt"),
-    path26.resolve(process.cwd(), "rutas_Belix_TV_6fb3f038.txt")
+    path27.resolve(process.cwd(), "public/assets/aistudio/rutas_Belix_TV_6fb3f038.txt"),
+    path27.resolve(process.cwd(), "rutas_Belix_TV_6fb3f038.txt")
   ];
   for (const p of candidates) {
-    if (fs28.existsSync(p)) return p;
+    if (fs29.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -90229,7 +90513,7 @@ var cachedBelixInventory = null;
 function parseBelixInventory(forceReload = false) {
   if (cachedBelixInventory && !forceReload) return cachedBelixInventory;
   const filePath = resolveBelixTextFile();
-  const raw = fs28.existsSync(filePath) ? fs28.readFileSync(filePath, "utf8") : BELIX_EMBEDDED_RAW_TEXT;
+  const raw = fs29.existsSync(filePath) ? fs29.readFileSync(filePath, "utf8") : BELIX_EMBEDDED_RAW_TEXT;
   const normalizedRaw = raw.split(/\r?\n/).length <= 3 && raw.includes("\\n") ? raw.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n") : raw;
   const lines = normalizedRaw.split(/\r?\n/);
   let archiveName = "Belix TV (com.shadeed.belixtv) \xB7 Fork IBO Pro Ultra / RTX";
@@ -90397,7 +90681,7 @@ function parseBelixInventory(forceReload = false) {
       if (trimmed.startsWith("- ")) {
         const body = trimmed.slice(2).trim();
         const [filePart, rolePart] = body.split("\u2014").map((p) => p.trim());
-        const fileName = path26.basename((filePart || body).replace(/^L/, "").replace(/;->.*$/, "")).replace(/\.smali$/i, "");
+        const fileName = path27.basename((filePart || body).replace(/^L/, "").replace(/;->.*$/, "")).replace(/\.smali$/i, "");
         const mechanismMap = {
           aaaaaaaaaaLogin: "Pantalla heredada de IBO RTX App donde el usuario introduce los c\xF3digos num\xE9ricos validados por licencias IBO.",
           mURL: "Descriptor Dalvik (Lcom/rtx/niceibo/mURL;->weblink) que recibe el host din\xE1mico resuelto desde librer\xEDas nativas.",
@@ -91812,10 +92096,20 @@ function registerProvidersRoutes(app2, opts) {
         forceTranscode,
         skipReplacements: isManualReq,
         manualSelection: isManualReq,
-        maxBudgetMs: isProbeReq ? 4200 : isManualReq ? 12e3 : 14e3
+        isBackgroundProbe: isProbeReq,
+        maxBudgetMs: isProbeReq ? 5200 : isManualReq ? 12e3 : 14e3
       });
       const elapsedMs = Date.now() - probeStarted;
-      recordProviderModeOutcome(providerId, "live", Boolean(manifest), elapsedMs);
+      if (!isProbeReq || Boolean(manifest)) {
+        recordProviderModeOutcome(
+          providerId,
+          "live",
+          Boolean(manifest),
+          elapsedMs,
+          Date.now(),
+          { skipCircuitUpdate: !manifest }
+        );
+      }
       if (!manifest) {
         logger.warn(
           { reqId, providerId, streamId, isProbeReq, isManualReq, preferAac, forceTranscode, elapsedMs },
@@ -91861,9 +92155,14 @@ function registerProvidersRoutes(app2, opts) {
     }
     const token = String(req.params.token || "").trim();
     const absOrigin = req.query.abs === "1" ? getPublicOrigin2(req) : "";
+    const isProbeReq = req.query.probe === "1" || req.headers["x-riffan-probe"] === "1";
     const startedAt = Date.now();
-    runtimeMetrics.recordMediaRequest("hls");
-    const manifest = await resolveProviderSubPlaylist(token, absOrigin);
+    if (!isProbeReq) {
+      runtimeMetrics.recordMediaRequest("hls");
+    }
+    const manifest = await resolveProviderSubPlaylist(token, absOrigin, {
+      markViewerActive: !isProbeReq
+    });
     if (!manifest) {
       logger.warn(
         { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
@@ -91874,7 +92173,9 @@ function registerProvidersRoutes(app2, opts) {
       res.status(424).end();
       return;
     }
-    runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
+    if (!isProbeReq) {
+      runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifest));
+    }
     applyProxyCorsHeaders(res, reqId);
     res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -91888,11 +92189,16 @@ function registerProvidersRoutes(app2, opts) {
       return;
     }
     const token = String(req.params.token || "").trim();
+    const isProbeReq = req.query.probe === "1" || req.headers["x-riffan-probe"] === "1";
     const startedAt = Date.now();
-    runtimeMetrics.recordMediaRequest("ts");
-    runtimeMetrics.adjustActiveMediaStreams(1);
+    if (!isProbeReq) {
+      runtimeMetrics.recordMediaRequest("ts");
+      runtimeMetrics.adjustActiveMediaStreams(1);
+    }
     try {
-      const streamed = await streamProviderOpaqueSegment(req, res, token, reqId);
+      const streamed = await streamProviderOpaqueSegment(req, res, token, reqId, {
+        markViewerActive: !isProbeReq
+      });
       if (!streamed && !res.headersSent) {
         logger.warn(
           { reqId, tokenPrefix: token.slice(0, 10), elapsedMs: Date.now() - startedAt },
@@ -91903,7 +92209,9 @@ function registerProvidersRoutes(app2, opts) {
         res.status(424).end();
       }
     } finally {
-      runtimeMetrics.adjustActiveMediaStreams(-1);
+      if (!isProbeReq) {
+        runtimeMetrics.adjustActiveMediaStreams(-1);
+      }
     }
   });
   app2.all("/api/providers/vod/:providerId/:streamIdExt", async (req, res) => {
@@ -95121,9 +95429,9 @@ function registerMovistarDaznRoutes(app2) {
 // server/routes/musicRoutes.ts
 import { Readable as Readable4 } from "node:stream";
 import { spawn as spawn10 } from "node:child_process";
-import fs29 from "node:fs/promises";
-import os12 from "node:os";
-import path27 from "node:path";
+import fs30 from "node:fs/promises";
+import os11 from "node:os";
+import path28 from "node:path";
 
 // server/services/musicOAuthImporter.ts
 init_env();
@@ -96452,7 +96760,7 @@ function registerMusicRoutes(app2) {
       if (coverTmpPath) {
         const p = coverTmpPath;
         coverTmpPath = null;
-        await fs29.unlink(p).catch(() => {
+        await fs30.unlink(p).catch(() => {
         });
       }
     };
@@ -96508,11 +96816,11 @@ function registerMusicRoutes(app2) {
             const buf = Buffer.from(await covRes.arrayBuffer());
             if (buf.length === 0 || buf.length > 3 * 1024 * 1024) return null;
             const ext = ct.includes("png") ? "png" : "jpg";
-            const tmpFile = path27.join(
-              os12.tmpdir(),
+            const tmpFile = path28.join(
+              os11.tmpdir(),
               `riffan-cov-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
             );
-            await fs29.writeFile(tmpFile, buf);
+            await fs30.writeFile(tmpFile, buf);
             return tmpFile;
           } catch {
             return null;
@@ -96991,9 +97299,9 @@ function registerEleccionesRoutes(app2) {
 
 // server/routes/castRoutes.ts
 import crypto30 from "crypto";
-import fs30 from "fs";
-import os13 from "os";
-import path28 from "path";
+import fs31 from "fs";
+import os12 from "os";
+import path29 from "path";
 
 // server/ws/handlers/castHandlers.ts
 import { WebSocket as WebSocket2 } from "ws";
@@ -98244,15 +98552,15 @@ function registerMixesRoutes(app2) {
 }
 
 // server/routes/castRoutes.ts
-var CAST_MEDIA_DIR = path28.join(os13.tmpdir(), "riffan-cast-media");
+var CAST_MEDIA_DIR = path29.join(os12.tmpdir(), "riffan-cast-media");
 var CAST_MEDIA_TTL_MS = 45 * 60 * 1e3;
 var MAX_UPLOAD_BYTES = 350 * 1024 * 1024;
 var MAX_TRACKED_FILES = 160;
 var uploadedMediaMap = /* @__PURE__ */ new Map();
 function ensureCastDir() {
   try {
-    if (!fs30.existsSync(CAST_MEDIA_DIR)) {
-      fs30.mkdirSync(CAST_MEDIA_DIR, { recursive: true });
+    if (!fs31.existsSync(CAST_MEDIA_DIR)) {
+      fs31.mkdirSync(CAST_MEDIA_DIR, { recursive: true });
     }
   } catch {
   }
@@ -98262,7 +98570,7 @@ function sanitizeSafeMime(rawMime, rawName) {
   if (/^(video|audio|image)\/[a-z0-9.+-]+$/i.test(mime)) {
     return mime;
   }
-  const ext = path28.extname(rawName || "").toLowerCase();
+  const ext = path29.extname(rawName || "").toLowerCase();
   if (ext === ".mp4" || ext === ".m4v") return "video/mp4";
   if (ext === ".mov") return "video/quicktime";
   if (ext === ".webm") return "video/webm";
@@ -98281,7 +98589,7 @@ function removeMediaEntry(id) {
   const entry = uploadedMediaMap.get(id);
   if (!entry) return;
   uploadedMediaMap.delete(id);
-  fs30.unlink(entry.filePath, () => {
+  fs31.unlink(entry.filePath, () => {
   });
 }
 function pruneExpiredCastMedia() {
@@ -98350,8 +98658,8 @@ function registerCastRoutes(app2) {
     const mediaId = crypto30.randomBytes(12).toString("hex");
     const extMatch = safeName.match(/\.[a-z0-9]{1,8}$/i);
     const safeExt = extMatch ? extMatch[0].toLowerCase() : ".bin";
-    const filePath = path28.join(CAST_MEDIA_DIR, `${mediaId}${safeExt}`);
-    const writeStream = fs30.createWriteStream(filePath);
+    const filePath = path29.join(CAST_MEDIA_DIR, `${mediaId}${safeExt}`);
+    const writeStream = fs31.createWriteStream(filePath);
     let totalBytes = 0;
     let aborted = false;
     const cleanupFailure = () => {
@@ -98359,7 +98667,7 @@ function registerCastRoutes(app2) {
         writeStream.destroy();
       } catch {
       }
-      fs30.unlink(filePath, () => {
+      fs31.unlink(filePath, () => {
       });
     };
     req.on("data", (chunk) => {
@@ -98389,7 +98697,7 @@ function registerCastRoutes(app2) {
       if (aborted) return;
       writeStream.end(() => {
         if (totalBytes <= 0) {
-          fs30.unlink(filePath, () => {
+          fs31.unlink(filePath, () => {
           });
           return res.status(400).json({ ok: false, error: "Archivo vac\xEDo" });
         }
@@ -98432,7 +98740,7 @@ function registerCastRoutes(app2) {
   app2.get("/api/cast/media/:mediaId", (req, res) => {
     const mediaId = String(req.params.mediaId || "").replace(/[^a-f0-9]/gi, "");
     const entry = uploadedMediaMap.get(mediaId);
-    if (!entry || entry.expiresAt <= Date.now() || !fs30.existsSync(entry.filePath)) {
+    if (!entry || entry.expiresAt <= Date.now() || !fs31.existsSync(entry.filePath)) {
       if (entry) removeMediaEntry(mediaId);
       return res.status(404).json({ ok: false, error: "Archivo no encontrado o caducado" });
     }
@@ -98459,14 +98767,14 @@ function registerCastRoutes(app2) {
       res.status(206);
       res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
       res.setHeader("Content-Length", String(chunkSize));
-      const stream2 = fs30.createReadStream(entry.filePath, { start, end });
+      const stream2 = fs31.createReadStream(entry.filePath, { start, end });
       stream2.on("error", () => {
         if (!res.headersSent) res.status(500).end();
       });
       return stream2.pipe(res);
     }
     res.setHeader("Content-Length", String(totalSize));
-    const stream = fs30.createReadStream(entry.filePath);
+    const stream = fs31.createReadStream(entry.filePath);
     stream.on("error", () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -98572,9 +98880,9 @@ function registerPushRoutes(app2) {
 init_env();
 init_httpHelpers();
 import crypto31 from "crypto";
-import fs31 from "fs";
-import os14 from "os";
-import path29 from "path";
+import fs32 from "fs";
+import os13 from "os";
+import path30 from "path";
 import express3 from "express";
 init_logger();
 init_ssrfGuard();
@@ -98596,7 +98904,7 @@ function sanitizeDownloadFilename(raw) {
 function streamMp4WithByteRanges(filePath, fileName, req, res) {
   let stat;
   try {
-    stat = fs31.statSync(filePath);
+    stat = fs32.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Video file not accessible" });
     return;
@@ -98638,7 +98946,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs31.createReadStream(filePath, { start, end });
+    const stream2 = fs32.createReadStream(filePath, { start, end });
     req.on("close", () => {
       try {
         stream2.destroy();
@@ -98652,7 +98960,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs31.createReadStream(filePath);
+  const stream = fs32.createReadStream(filePath);
   req.on("close", () => {
     try {
       stream.destroy();
@@ -98849,24 +99157,24 @@ function registerClipsRoutes(app2) {
       const clipTitle = sanitizeClipText(String(req.query.title || ""), 46);
       const scoreLabel = sanitizeClipText(String(req.query.scoreLabel || ""), 28);
       const downloadName = sanitizeDownloadFilename(String(req.query.filename || "riffantv_goal"));
-      const hasLogoMark = fs31.existsSync(LOGO_MARK_PATH);
+      const hasLogoMark = fs32.existsSync(LOGO_MARK_PATH);
       const contentType = String(req.headers["content-type"] || "").toLowerCase();
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path29.join(os14.tmpdir(), `riffan-clip-${crypto31.randomUUID()}`);
+      const jobDir = path30.join(os13.tmpdir(), `riffan-clip-${crypto31.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
-      const inputPath = path29.join(jobDir, `input.${ext}`);
-      const audioInputPath = audioBuffer ? path29.join(jobDir, `audio.${ext}`) : null;
-      const outputPath = path29.join(jobDir, "output.mp4");
-      const posterPath = path29.join(jobDir, "poster.jpg");
+      const inputPath = path30.join(jobDir, `input.${ext}`);
+      const audioInputPath = audioBuffer ? path30.join(jobDir, `audio.${ext}`) : null;
+      const outputPath = path30.join(jobDir, "output.mp4");
+      const posterPath = path30.join(jobDir, "poster.jpg");
       let detectedAudioPeakSec = null;
       try {
         await runWithClipRenderQueue(async () => {
-          await fs31.promises.mkdir(jobDir, { recursive: true });
-          await fs31.promises.writeFile(inputPath, videoBuffer);
+          await fs32.promises.mkdir(jobDir, { recursive: true });
+          await fs32.promises.writeFile(inputPath, videoBuffer);
           if (audioBuffer && audioInputPath) {
-            await fs31.promises.writeFile(audioInputPath, audioBuffer);
+            await fs32.promises.writeFile(audioInputPath, audioBuffer);
           }
           if (autoCenterAudio && startOffsetSec === null && trimLastSec === 0) {
             const audioEnvelope = await detectAudioPeakEnvelope(
@@ -98934,7 +99242,7 @@ function registerClipsRoutes(app2) {
           }
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs31.promises.readFile(outputPath),
+          fs32.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration, 18);
@@ -98960,7 +99268,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_render_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to render MP4 clip" });
       } finally {
-        await fs31.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -98982,20 +99290,20 @@ function registerClipsRoutes(app2) {
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ""), 28);
     const minuteLabel = sanitizeClipText(String(req.body?.minuteLabel || "EN VIVO"), 24);
-    const hasLogoMark = fs31.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs32.existsSync(LOGO_MARK_PATH);
     const tail = await downloadHlsTailBuffer(streamUrl, targetDuration + 10).catch(() => null);
     if (!tail || tail.buffer.length < 4096) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path29.join(os14.tmpdir(), `riffan-livecap-${crypto31.randomUUID()}`);
-    const inputPath = path29.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
-    const outputPath = path29.join(jobDir, "output.mp4");
-    const posterPath = path29.join(jobDir, "poster.jpg");
+    const jobDir = path30.join(os13.tmpdir(), `riffan-livecap-${crypto31.randomUUID()}`);
+    const inputPath = path30.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
+    const outputPath = path30.join(jobDir, "output.mp4");
+    const posterPath = path30.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs31.promises.mkdir(jobDir, { recursive: true });
-        await fs31.promises.writeFile(inputPath, tail.buffer);
+        await fs32.promises.mkdir(jobDir, { recursive: true });
+        await fs32.promises.writeFile(inputPath, tail.buffer);
         const audioEnv = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => null);
         let startOffsetSec = null;
         if (audioEnv?.peakSec !== null && audioEnv?.peakSec !== void 0 && audioEnv.durationSec > targetDuration + 2) {
@@ -99022,7 +99330,7 @@ function registerClipsRoutes(app2) {
         await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs31.promises.readFile(outputPath),
+        fs32.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -99057,7 +99365,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_capture_live_failed");
       res.status(500).json({ ok: false, error: "Error capturando se\xF1al en vivo desde servidor" });
     } finally {
-      await fs31.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -99071,12 +99379,12 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path29.join(os14.tmpdir(), `riffan-pub-${crypto31.randomUUID()}`);
-      const mp4Temp = path29.join(jobDir, "clip.mp4");
-      const posterTemp = path29.join(jobDir, "poster.jpg");
+      const jobDir = path30.join(os13.tmpdir(), `riffan-pub-${crypto31.randomUUID()}`);
+      const mp4Temp = path30.join(jobDir, "clip.mp4");
+      const posterTemp = path30.join(jobDir, "poster.jpg");
       try {
-        await fs31.promises.mkdir(jobDir, { recursive: true });
-        await fs31.promises.writeFile(mp4Temp, mp4Buffer);
+        await fs32.promises.mkdir(jobDir, { recursive: true });
+        await fs32.promises.writeFile(mp4Temp, mp4Buffer);
         const dur = await probeClipDurationSec(mp4Temp);
         const posterBuf = await extractClipPosterBuffer(mp4Temp, posterTemp, dur);
         const rec = await publishSharedGoalClip({
@@ -99103,7 +99411,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_publish_failed");
         res.status(500).json({ ok: false, error: "Failed to publish shared goal clip" });
       } finally {
-        await fs31.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -99114,9 +99422,9 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path29.join(os14.tmpdir(), `riffan-thumbs-${crypto31.randomUUID()}`);
+      const jobDir = path30.join(os13.tmpdir(), `riffan-thumbs-${crypto31.randomUUID()}`);
       try {
-        await fs31.promises.mkdir(jobDir, { recursive: true });
+        await fs32.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -99124,8 +99432,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip source missing" });
             return;
           }
-          inputPath = path29.join(jobDir, "clip.mp4");
-          await fs31.promises.writeFile(inputPath, rawBuf);
+          inputPath = path30.join(jobDir, "clip.mp4");
+          await fs32.promises.writeFile(inputPath, rawBuf);
         }
         const analysis = await extractClipFilmstripAndPeaks(inputPath, jobDir, 7);
         res.setHeader("Cache-Control", "no-store");
@@ -99134,7 +99442,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_thumbnails_failed");
         res.status(500).json({ ok: false, error: "Unable to extract timeline thumbnails" });
       } finally {
-        await fs31.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -99148,11 +99456,11 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path29.join(os14.tmpdir(), `riffan-trim-${crypto31.randomUUID()}`);
-      const outputPath = path29.join(jobDir, "trimmed.mp4");
-      const posterPath = path29.join(jobDir, "poster.jpg");
+      const jobDir = path30.join(os13.tmpdir(), `riffan-trim-${crypto31.randomUUID()}`);
+      const outputPath = path30.join(jobDir, "trimmed.mp4");
+      const posterPath = path30.join(jobDir, "poster.jpg");
       try {
-        await fs31.promises.mkdir(jobDir, { recursive: true });
+        await fs32.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -99160,8 +99468,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip buffer missing" });
             return;
           }
-          inputPath = path29.join(jobDir, "input.mp4");
-          await fs31.promises.writeFile(inputPath, rawBuf);
+          inputPath = path30.join(jobDir, "input.mp4");
+          await fs32.promises.writeFile(inputPath, rawBuf);
         }
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRender(
@@ -99195,7 +99503,7 @@ function registerClipsRoutes(app2) {
           );
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs31.promises.readFile(outputPath),
+          fs32.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
@@ -99212,7 +99520,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_trim_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to trim MP4 clip" });
       } finally {
-        await fs31.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -99247,12 +99555,12 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path29.join(os14.tmpdir(), `riffan-reel-${crypto31.randomUUID()}`);
-    const outputPath = path29.join(jobDir, "highlights.mp4");
-    const posterPath = path29.join(jobDir, "poster.jpg");
+    const jobDir = path30.join(os13.tmpdir(), `riffan-reel-${crypto31.randomUUID()}`);
+    const outputPath = path30.join(jobDir, "highlights.mp4");
+    const posterPath = path30.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs31.promises.mkdir(jobDir, { recursive: true });
+        await fs32.promises.mkdir(jobDir, { recursive: true });
         if (resolvedFiles.length >= 2) {
           await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
             aspectRatio,
@@ -99309,7 +99617,7 @@ function registerClipsRoutes(app2) {
         }
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs31.promises.readFile(outputPath),
+        fs32.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -99346,7 +99654,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_compile_highlights_failed");
       res.status(500).json({ ok: false, error: "Unable to compile highlights MP4" });
     } finally {
-      await fs31.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -99705,7 +100013,7 @@ function registerClipsRoutes(app2) {
 }
 
 // server/routes/cineStudioRoutes.ts
-import fs33 from "fs";
+import fs34 from "fs";
 init_logger();
 
 // server/services/audioBeatAnalyzerService.ts
@@ -99713,9 +100021,9 @@ init_env();
 init_proxyUtils();
 init_logger();
 import { execFile as execFile7 } from "child_process";
-import fs32 from "fs";
-import os15 from "os";
-import path30 from "path";
+import fs33 from "fs";
+import os14 from "os";
+import path31 from "path";
 
 // shared/beatSyncEngine.ts
 function clamp(val, min, max) {
@@ -99986,23 +100294,23 @@ function findNearestBeatFallback(targetSec, beatsSec, beatInterval) {
 }
 
 // server/services/audioBeatAnalyzerService.ts
-var LIBROSA_SCRIPT_PATH = path30.resolve(
+var LIBROSA_SCRIPT_PATH = path31.resolve(
   ROOT_DIR,
   "server",
   "scripts",
   "librosa_beat_analyze.py"
 );
 var ALLOWED_MEDIA_ROOTS = [
-  path30.resolve(ROOT_DIR, "data"),
-  path30.resolve(ROOT_DIR, "tmp"),
-  path30.resolve(os15.tmpdir())
+  path31.resolve(ROOT_DIR, "data"),
+  path31.resolve(ROOT_DIR, "tmp"),
+  path31.resolve(os14.tmpdir())
 ];
 var cachedCapabilities = null;
 function isPathConfinedToAllowedRoots(candidatePath) {
-  const resolved = path30.resolve(candidatePath);
+  const resolved = path31.resolve(candidatePath);
   for (const root of ALLOWED_MEDIA_ROOTS) {
-    const normalizedRoot = path30.resolve(root);
-    if (resolved === normalizedRoot || resolved.startsWith(normalizedRoot + path30.sep)) {
+    const normalizedRoot = path31.resolve(root);
+    if (resolved === normalizedRoot || resolved.startsWith(normalizedRoot + path31.sep)) {
       return resolved;
     }
   }
@@ -100059,7 +100367,7 @@ async function detectOpenSourceRenderCapabilities(forceRefresh = false) {
   return cachedCapabilities;
 }
 function runLibrosaPythonAnalyzer(safeFilePath) {
-  if (!fs32.existsSync(LIBROSA_SCRIPT_PATH)) return Promise.resolve(null);
+  if (!fs33.existsSync(LIBROSA_SCRIPT_PATH)) return Promise.resolve(null);
   return new Promise((resolve) => {
     execFile7(
       "python3",
@@ -100136,7 +100444,7 @@ function decodeMonoPcm16ViaFfmpeg(safeFilePath, sampleRate = 22050, maxDurationS
 }
 async function analyzeLocalMediaBeats(candidateFilePath) {
   const safePath = isPathConfinedToAllowedRoots(candidateFilePath);
-  if (!safePath || !fs32.existsSync(safePath)) {
+  if (!safePath || !fs33.existsSync(safePath)) {
     logger.warn({ candidateFilePath }, "audio_beat_analyzer_rejected_path");
     return null;
   }
@@ -100180,7 +100488,7 @@ function resolveContentTypeForFileKey(fileKey) {
 function streamCineStudioFileWithRanges(filePath, fileKey, downloadName, req, res) {
   let stat;
   try {
-    stat = fs33.statSync(filePath);
+    stat = fs34.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Archivo no disponible" });
     return;
@@ -100226,7 +100534,7 @@ function streamCineStudioFileWithRanges(filePath, fileKey, downloadName, req, re
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs33.createReadStream(filePath, { start, end });
+    const stream2 = fs34.createReadStream(filePath, { start, end });
     req.on("close", () => {
       try {
         stream2.destroy();
@@ -100240,7 +100548,7 @@ function streamCineStudioFileWithRanges(filePath, fileKey, downloadName, req, re
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs33.createReadStream(filePath);
+  const stream = fs34.createReadStream(filePath);
   req.on("close", () => {
     try {
       stream.destroy();
@@ -100706,7 +101014,7 @@ data: ${JSON.stringify(proj)}
 }
 
 // server/routes/marketingRoutes.ts
-import fs35 from "fs";
+import fs36 from "fs";
 
 // shared/marketingShotcraftEngine.ts
 var MARKETING_TRAILER_TEMPLATES = [
@@ -100941,9 +101249,9 @@ init_env();
 init_proxyUtils();
 import { execFile as execFile8 } from "child_process";
 import crypto32 from "crypto";
-import fs34 from "fs";
-import os16 from "os";
-import path31 from "path";
+import fs35 from "fs";
+import os15 from "os";
+import path32 from "path";
 init_logger();
 
 // shared/motionGraphicsEngine.ts
@@ -101020,21 +101328,21 @@ function compileFfmpegXfadeChain(clips) {
 }
 
 // server/services/marketingTrailerRenderer.ts
-var MARKETING_OUT_DIR = path31.resolve(ROOT_DIR, "data", "marketing-trailers");
+var MARKETING_OUT_DIR = path32.resolve(ROOT_DIR, "data", "marketing-trailers");
 var MAX_CAPTURE_BYTES = 2.5 * 1024 * 1024;
 var MAX_RETAINED_JOBS = 16;
 var renderedJobs = /* @__PURE__ */ new Map();
 function ensureOutputDir() {
-  fs34.mkdirSync(MARKETING_OUT_DIR, { recursive: true });
+  fs35.mkdirSync(MARKETING_OUT_DIR, { recursive: true });
 }
 function isValidMarketingJobId(id) {
   return /^mkt_[a-f0-9]{16}$/.test(id);
 }
 function resolveSafeMarketingVideoPath(jobId) {
   if (!isValidMarketingJobId(jobId)) return null;
-  const resolved = path31.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
-  if (!resolved.startsWith(MARKETING_OUT_DIR + path31.sep)) return null;
-  return fs34.existsSync(resolved) ? resolved : null;
+  const resolved = path32.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
+  if (!resolved.startsWith(MARKETING_OUT_DIR + path32.sep)) return null;
+  return fs35.existsSync(resolved) ? resolved : null;
 }
 function listMarketingTrailerJobs() {
   return Array.from(renderedJobs.values()).sort((a, b) => b.createdAt - a.createdAt);
@@ -101164,7 +101472,7 @@ function pruneOldTrailerFiles() {
     const filePath = resolveSafeMarketingVideoPath(job.jobId);
     if (filePath) {
       try {
-        fs34.unlinkSync(filePath);
+        fs35.unlinkSync(filePath);
       } catch {
       }
     }
@@ -101181,8 +101489,8 @@ async function renderMarketingTrailerMp4(input) {
   const { width, height } = resolveTrailerDimensions(plan.aspectRatio);
   const jobId = `mkt_${crypto32.randomBytes(8).toString("hex")}`;
   ensureOutputDir();
-  const outputPath = path31.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
-  const tempDir = fs34.mkdtempSync(path31.join(os16.tmpdir(), "riffan-mkt-"));
+  const outputPath = path32.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
+  const tempDir = fs35.mkdtempSync(path32.join(os15.tmpdir(), "riffan-mkt-"));
   return runWithClipRenderQueue(async () => {
     try {
       const ffmpegInputArgs = [];
@@ -101192,8 +101500,8 @@ async function renderMarketingTrailerMp4(input) {
         const decoded = decodeValidatedImageDataUrl(shot.captureDataUrl);
         if (decoded) {
           usedRealCapturesCount += 1;
-          const imgPath = path31.join(tempDir, `shot_${idx}.${decoded.ext}`);
-          fs34.writeFileSync(imgPath, decoded.buf);
+          const imgPath = path32.join(tempDir, `shot_${idx}.${decoded.ext}`);
+          fs35.writeFileSync(imgPath, decoded.buf);
           ffmpegInputArgs.push("-loop", "1", "-t", shot.durationSec.toFixed(2), "-i", imgPath);
           filterSegments.push(buildShotFilterChain(idx, shot, width, height, plan.fps, true));
         } else {
@@ -101259,7 +101567,7 @@ async function renderMarketingTrailerMp4(input) {
         outputPath
       ];
       await runFfmpegArgs(args, 55e3);
-      const stat = fs34.statSync(outputPath);
+      const stat = fs35.statSync(outputPath);
       const safeTitle = plan.title.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").slice(0, 32) || "trailer";
       const job = {
         jobId,
@@ -101285,7 +101593,7 @@ async function renderMarketingTrailerMp4(input) {
       throw err;
     } finally {
       try {
-        fs34.rmSync(tempDir, { recursive: true, force: true });
+        fs35.rmSync(tempDir, { recursive: true, force: true });
       } catch {
       }
     }
@@ -101367,7 +101675,7 @@ function registerMarketingRoutes(app2) {
         res.status(404).json({ ok: false, error: "Tr\xE1iler no encontrado o expirado" });
         return;
       }
-      const stat = fs35.statSync(filePath);
+      const stat = fs36.statSync(filePath);
       const totalSize = stat.size;
       const forceDownload = req.query.download === "1" || req.query.dl === "1";
       res.setHeader("Content-Type", "video/mp4");
@@ -101396,7 +101704,7 @@ function registerMarketingRoutes(app2) {
         res.status(206);
         res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
         res.setHeader("Content-Length", String(end - start + 1));
-        const stream2 = fs35.createReadStream(filePath, { start, end });
+        const stream2 = fs36.createReadStream(filePath, { start, end });
         req.on("close", () => {
           stream2.destroy();
         });
@@ -101404,7 +101712,7 @@ function registerMarketingRoutes(app2) {
         return;
       }
       res.setHeader("Content-Length", String(totalSize));
-      const stream = fs35.createReadStream(filePath);
+      const stream = fs36.createReadStream(filePath);
       req.on("close", () => {
         stream.destroy();
       });
@@ -114709,14 +115017,14 @@ function rankCandidateTracks({
 
 // server/routes/spaFrontendMount.ts
 init_logger();
-import fs36 from "fs";
-import path32 from "path";
+import fs37 from "fs";
+import path33 from "path";
 import express5 from "express";
 function mountSpaFrontend(app2, deps) {
   const { rootDir, isProd, httpServer: httpServer2, getPublicOrigin: getPublicOrigin2, sendSmartTvReceiverHtml: sendSmartTvReceiverHtml2 } = deps;
-  const distDir = path32.resolve(rootDir, "dist");
-  const distIndex = path32.join(distDir, "index.html");
-  const serveBuiltDist = isProd || process.env.DISABLE_HMR === "true" && process.env.FORCE_VITE_DEV !== "1" && fs36.existsSync(distIndex);
+  const distDir = path33.resolve(rootDir, "dist");
+  const distIndex = path33.join(distDir, "index.html");
+  const serveBuiltDist = isProd || process.env.DISABLE_HMR === "true" && process.env.FORCE_VITE_DEV !== "1" && fs37.existsSync(distIndex);
   if (!serveBuiltDist) {
     let viteMiddleware = null;
     let viteInstance = null;
@@ -114758,9 +115066,9 @@ function mountSpaFrontend(app2, deps) {
       const isMusicReq = isMusicAppPath(req.path);
       if (req.method === "GET" && viteInstance && (isMusicReq || shouldInjectDeepLinkOg(req.path))) {
         try {
-          const indexHtmlPath = path32.resolve(rootDir, "index.html");
+          const indexHtmlPath = path33.resolve(rootDir, "index.html");
           const [rawHtml, ogMeta] = await Promise.all([
-            fs36.promises.readFile(indexHtmlPath, "utf8"),
+            fs37.promises.readFile(indexHtmlPath, "utf8"),
             shouldInjectDeepLinkOg(req.path) ? resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : Promise.resolve(null)
           ]);
           const transformed = await viteInstance.transformIndexHtml(req.originalUrl, rawHtml);
@@ -114777,7 +115085,7 @@ function mountSpaFrontend(app2, deps) {
         } catch {
         }
       }
-      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path32.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
+      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path33.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
       if (isHtmlNav) {
         const noStoreValue = "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
         const origSetHeader = res.setHeader.bind(res);
@@ -114801,12 +115109,12 @@ function mountSpaFrontend(app2, deps) {
   let cachedAssetsMap = null;
   let cachedAssetsMapAt = 0;
   const ASSETS_MAP_TTL_MS = 3e4;
-  const publicDir = path32.resolve(rootDir, "public");
+  const publicDir = path33.resolve(rootDir, "public");
   const getDistIndexHtml = async () => {
     try {
-      const st = await fs36.promises.stat(distIndex);
+      const st = await fs37.promises.stat(distIndex);
       if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
-        cachedDistIndexHtml = await fs36.promises.readFile(distIndex, "utf8");
+        cachedDistIndexHtml = await fs37.promises.readFile(distIndex, "utf8");
         cachedDistIndexMtimeMs = st.mtimeMs;
         cachedDistIndexEtag = `W/"${st.size}-${Math.floor(st.mtimeMs)}"`;
       }
@@ -114816,16 +115124,16 @@ function mountSpaFrontend(app2, deps) {
     }
   };
   const resolveHashedAssetCandidate = async (stem, ext) => {
-    const assetsDir = path32.join(distDir, "assets");
+    const assetsDir = path33.join(distDir, "assets");
     const now = Date.now();
     if (!cachedAssetsMap || now - cachedAssetsMapAt > ASSETS_MAP_TTL_MS) {
       try {
-        const files = await fs36.promises.readdir(assetsDir);
+        const files = await fs37.promises.readdir(assetsDir);
         const nextMap = /* @__PURE__ */ new Map();
         for (const f of files) {
           const m = f.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
           if (m) {
-            nextMap.set(`${m[1]}.${m[2]}`, path32.join(assetsDir, f));
+            nextMap.set(`${m[1]}.${m[2]}`, path33.join(assetsDir, f));
           }
         }
         cachedAssetsMap = nextMap;
@@ -114841,28 +115149,28 @@ function mountSpaFrontend(app2, deps) {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
-      if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest") || filePath.includes(`${path32.sep}tv${path32.sep}`)) {
+      if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest") || filePath.includes(`${path33.sep}tv${path33.sep}`)) {
         res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
         return;
       }
       if (/\.(?:js|css|svg|json|html)$/i.test(filePath)) {
         res.setHeader("Vary", "Accept-Encoding");
       }
-      if (filePath.includes(`${path32.sep}assets${path32.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath) || filePath.includes(`${path32.sep}draco${path32.sep}`)) {
+      if (filePath.includes(`${path33.sep}assets${path33.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath) || filePath.includes(`${path33.sep}draco${path33.sep}`)) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         return;
       }
-      if (filePath.includes(`${path32.sep}assets${path32.sep}games${path32.sep}`)) {
+      if (filePath.includes(`${path33.sep}assets${path33.sep}games${path33.sep}`)) {
         res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=86400");
       }
     }
   };
-  if (fs36.existsSync(distDir)) {
+  if (fs37.existsSync(distDir)) {
     app2.use(express5.static(distDir, staticCacheOptions));
   } else {
     logger.warn({ distDir }, "production_dist_directory_missing");
   }
-  if (fs36.existsSync(publicDir)) {
+  if (fs37.existsSync(publicDir)) {
     app2.use(express5.static(publicDir, staticCacheOptions));
   }
   app2.get("*", async (req, res) => {
@@ -114873,7 +115181,7 @@ function mountSpaFrontend(app2, deps) {
       return sendSmartTvReceiverHtml2(res);
     }
     if (req.path.startsWith("/assets/")) {
-      const requestedBase = path32.basename(req.path);
+      const requestedBase = path33.basename(req.path);
       const hashMatch = requestedBase.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
       if (hashMatch) {
         const [, stem, ext] = hashMatch;
@@ -114913,134 +115221,6 @@ function mountSpaFrontend(app2, deps) {
   });
 }
 
-// server/utils/gracefulShutdown.ts
-init_logger();
-function withTimeout(promise, ms) {
-  const safeMs = Math.max(1, Math.floor(ms));
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(false);
-      }
-    }, safeMs);
-    timer.unref?.();
-    promise.then(() => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(true);
-      }
-    }).catch(() => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(true);
-      }
-    });
-  });
-}
-function createGracefulShutdownHandler(deps) {
-  let shuttingDown = false;
-  let exited = false;
-  const timeoutMs = deps.timeoutMs ?? 8e3;
-  const exitFn = deps.exitFn ?? ((code) => process.exit(code));
-  const safeExit = (code) => {
-    if (exited) return;
-    exited = true;
-    exitFn(code);
-  };
-  return async function handleShutdown(signal) {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    logger.info({ signal }, "graceful_shutdown_started");
-    const forceTimer = setTimeout(() => {
-      logger.warn({ signal, timeoutMs }, "graceful_shutdown_forced_exit");
-      safeExit(0);
-    }, timeoutMs);
-    forceTimer.unref?.();
-    for (const stop of deps.stopTimers || []) {
-      try {
-        stop();
-      } catch (err) {
-        logger.warn({ err }, "graceful_shutdown_timer_stop_error");
-      }
-    }
-    const httpServerWithExtras = deps.httpServer;
-    let httpClosed = false;
-    const httpClosePromise = new Promise((resolve) => {
-      try {
-        deps.httpServer.close((err) => {
-          httpClosed = true;
-          if (err) {
-            logger.warn({ err }, "graceful_shutdown_http_close_warning");
-          }
-          resolve();
-        });
-      } catch (err) {
-        httpClosed = true;
-        logger.warn({ err }, "graceful_shutdown_http_close_warning");
-        resolve();
-      }
-    });
-    if (typeof httpServerWithExtras.closeIdleConnections === "function") {
-      try {
-        httpServerWithExtras.closeIdleConnections();
-      } catch {
-      }
-    }
-    if (deps.wss) {
-      try {
-        for (const client of deps.wss.clients) {
-          try {
-            if (client.readyState === client.OPEN || client.readyState === client.CONNECTING) {
-              client.close(1001, "Server restarting");
-            }
-          } catch {
-          }
-        }
-        const wssClosed = await withTimeout(
-          new Promise((resolve) => {
-            deps.wss?.close(() => resolve());
-          }),
-          1500
-        );
-        if (!wssClosed) {
-          logger.warn({ signal }, "graceful_shutdown_wss_close_timeout");
-        }
-      } catch (err) {
-        logger.warn({ err }, "graceful_shutdown_wss_close_error");
-      }
-    }
-    const httpDrainTimeoutMs = Math.max(100, Math.min(4e3, Math.floor(timeoutMs * 0.5)));
-    const drained = await withTimeout(httpClosePromise, httpDrainTimeoutMs);
-    if (!drained && !httpClosed) {
-      logger.warn({ signal, httpDrainTimeoutMs }, "graceful_shutdown_http_drain_timeout");
-      if (typeof httpServerWithExtras.closeAllConnections === "function") {
-        try {
-          httpServerWithExtras.closeAllConnections();
-        } catch {
-        }
-      }
-    }
-    for (const cleanup of deps.cleanupSessions || []) {
-      const completed = await withTimeout(
-        Promise.resolve().then(() => cleanup()).catch((err) => {
-          logger.warn({ err }, "graceful_shutdown_session_cleanup_error");
-        }),
-        2500
-      );
-      if (!completed) {
-        logger.warn({ signal }, "graceful_shutdown_session_cleanup_timeout");
-      }
-    }
-    clearTimeout(forceTimer);
-    logger.info({ signal }, "graceful_shutdown_complete");
-    safeExit(0);
-  };
-}
-
 // server.ts
 init_dvbTranscoder();
 init_runtimeMetricsCollector();
@@ -115049,20 +115229,20 @@ init_livePushHub();
 // server/services/workerBridge.ts
 init_logger();
 init_runtimeMetricsCollector();
-import fs37 from "fs";
-import path33 from "path";
+import fs38 from "fs";
+import path34 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 import { Worker } from "worker_threads";
 var __filename2 = fileURLToPath2(import.meta.url);
-var __dirname2 = path33.dirname(__filename2);
+var __dirname2 = path34.dirname(__filename2);
 var BackgroundWorkerBridge = class {
   worker = null;
   heartbeatTimer = null;
   lastPongAt = 0;
   start() {
     if (process.env.NODE_ENV === "test" || this.worker) return;
-    const tsPath = path33.resolve(__dirname2, "../workers/backgroundWorker.ts");
-    if (!fs37.existsSync(tsPath)) {
+    const tsPath = path34.resolve(__dirname2, "../workers/backgroundWorker.ts");
+    if (!fs38.existsSync(tsPath)) {
       runtimeMetrics.updateWorkerStatus({ mode: "in-process", healthy: true });
       return;
     }
@@ -115134,7 +115314,7 @@ var workerBridge = new BackgroundWorkerBridge();
 
 // server/routes/adminRoutes.ts
 init_env();
-import { z as z6 } from "zod";
+import { z as z7 } from "zod";
 init_logger();
 init_dvbTranscoder();
 init_channelHealthMonitor();
@@ -115509,8 +115689,8 @@ init_observabilityService();
 init_localDataStore();
 init_logger();
 import crypto40 from "crypto";
-import fs38 from "fs";
-import path34 from "path";
+import fs39 from "fs";
+import path35 from "path";
 var GENERATED_IMAGES_DIR = "generated-images";
 var MAX_ASSET_BYTES = 2 * 1024 * 1024;
 var PROTECTED_RELATIVE_FILES = /* @__PURE__ */ new Set([
@@ -115536,7 +115716,7 @@ function escapeXml(raw) {
   return String(raw || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 function sanitizeAssetFilename(filename) {
-  const base = path34.basename(String(filename || "").trim());
+  const base = path35.basename(String(filename || "").trim());
   if (!base || base.includes("..") || !/^[a-zA-Z0-9._-]+$/.test(base)) {
     throw new Error("Invalid asset filename");
   }
@@ -115554,12 +115734,12 @@ async function saveGeneratedAssetBuffer(options) {
   const slug = options.slugHint.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "asset";
   const suffix = crypto40.randomBytes(4).toString("hex");
   const filename = `${slug}-${suffix}.${ext}`;
-  const relativePath = path34.posix.join(GENERATED_IMAGES_DIR, filename);
+  const relativePath = path35.posix.join(GENERATED_IMAGES_DIR, filename);
   const fullPath = resolveDataPath(relativePath);
-  await fs38.promises.writeFile(fullPath, options.buffer, { mode: 416 });
+  await fs39.promises.writeFile(fullPath, options.buffer, { mode: 416 });
   if (options.metadata) {
-    const metaPath = resolveDataPath(path34.posix.join(GENERATED_IMAGES_DIR, `${slug}-${suffix}.json`));
-    await fs38.promises.writeFile(
+    const metaPath = resolveDataPath(path35.posix.join(GENERATED_IMAGES_DIR, `${slug}-${suffix}.json`));
+    await fs39.promises.writeFile(
       metaPath,
       JSON.stringify(
         {
@@ -115626,10 +115806,10 @@ async function readGeneratedAssetSafe(rawFilename) {
   try {
     const clean = sanitizeAssetFilename(rawFilename);
     const fullPath = resolveDataPath(GENERATED_IMAGES_DIR, clean);
-    const ext = path34.extname(clean).toLowerCase();
+    const ext = path35.extname(clean).toLowerCase();
     const mimeType = EXT_TO_MIME[ext];
     if (!mimeType) return null;
-    const st = await fs38.promises.stat(fullPath).catch(() => null);
+    const st = await fs39.promises.stat(fullPath).catch(() => null);
     if (!st || !st.isFile()) return null;
     return { fullPath, mimeType, sizeBytes: st.size };
   } catch {
@@ -115637,26 +115817,26 @@ async function readGeneratedAssetSafe(rawFilename) {
   }
 }
 async function listManagedDataFiles() {
-  const baseDir = path34.resolve(getDataDir());
-  await fs38.promises.mkdir(baseDir, { recursive: true }).catch(() => {
+  const baseDir = path35.resolve(getDataDir());
+  await fs39.promises.mkdir(baseDir, { recursive: true }).catch(() => {
   });
   const files = [];
   let totalBytes = 0;
   const walk = async (dir, relPrefix, depth) => {
     if (depth > 2) return;
-    const entries = await fs38.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const entries = await fs39.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (files.length >= 250) break;
-      const rel = relPrefix ? path34.posix.join(relPrefix, entry.name) : entry.name;
-      const full = path34.join(dir, entry.name);
+      const rel = relPrefix ? path35.posix.join(relPrefix, entry.name) : entry.name;
+      const full = path35.join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(full, rel, depth + 1);
       } else if (entry.isFile()) {
-        const st = await fs38.promises.stat(full).catch(() => null);
+        const st = await fs39.promises.stat(full).catch(() => null);
         if (!st) continue;
         totalBytes += st.size;
         const folder = relPrefix || "root";
-        const ext = path34.extname(entry.name).toLowerCase();
+        const ext = path35.extname(entry.name).toLowerCase();
         const isImage = [".svg", ".png", ".jpg", ".jpeg", ".webp"].includes(ext);
         files.push({
           relativePath: rel,
@@ -115689,11 +115869,11 @@ async function deleteManagedDataFile(rawRelativePath) {
   }
   try {
     const fullPath = resolveDataPath(cleanRel);
-    const st = await fs38.promises.stat(fullPath).catch(() => null);
+    const st = await fs39.promises.stat(fullPath).catch(() => null);
     if (!st || !st.isFile()) {
       return { ok: false, error: "Archivo no encontrado" };
     }
-    await fs38.promises.rm(fullPath, { force: true });
+    await fs39.promises.rm(fullPath, { force: true });
     emitStructuredLog({
       level: "info",
       component: "storage",
@@ -115710,11 +115890,242 @@ async function deleteManagedDataFile(rawRelativePath) {
 init_redisClient();
 init_repositories();
 
+// server/services/serverMetricsService.ts
+init_postgresClient();
+init_redisClient();
+init_repositories();
+init_channelHealthMonitor();
+import os16 from "os";
+init_runtimeMetricsCollector();
+init_dvbTranscoder();
+var SAMPLE_INTERVAL_MS = 5e3;
+var PG_PERSIST_INTERVAL_MS = 6e4;
+var MAX_RING_POINTS = 360;
+function readSystemCpuTotals() {
+  const cpus = os16.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.idle + cpu.times.irq;
+  }
+  return { idle, total };
+}
+var ServerMetricsCollector = class {
+  ring = [];
+  timer = null;
+  prevCpuTotals = readSystemCpuTotals();
+  lastSystemCpuPct = 0;
+  lastPgPersistAt = 0;
+  hydratedFromPg = false;
+  constructor() {
+    onPostgresReady(() => {
+      if (!this.hydratedFromPg) {
+        void this.hydrateFromPostgres();
+      }
+    });
+  }
+  async hydrateFromPostgres() {
+    if (this.hydratedFromPg || process.env.VITEST) return;
+    const rows = await loadRecentServerMetricsSamples(60, 120).catch(() => null);
+    if (!rows || rows.length === 0) return;
+    this.hydratedFromPg = true;
+    const existingTs = new Set(this.ring.map((p) => p.ts));
+    const redisSnap = getRedisHealthSnapshot();
+    const merged = [];
+    for (const r of rows) {
+      if (!existingTs.has(r.ts)) {
+        merged.push({
+          ...r,
+          redisReady: redisSnap.ready,
+          redisLatencyMs: redisSnap.lastLatencyMs,
+          redisMemoryMb: redisSnap.usedMemoryMb,
+          cineQueued: 0
+        });
+      }
+    }
+    const combined = [...merged, ...this.ring].sort((a, b) => a.ts - b.ts).slice(-MAX_RING_POINTS);
+    this.ring.length = 0;
+    this.ring.push(...combined);
+  }
+  computeSystemCpuPercent() {
+    const current = readSystemCpuTotals();
+    const totalDelta = current.total - this.prevCpuTotals.total;
+    const idleDelta = current.idle - this.prevCpuTotals.idle;
+    this.prevCpuTotals = current;
+    if (totalDelta <= 0) return this.lastSystemCpuPct;
+    const busyPct = (totalDelta - idleDelta) / totalDelta * 100;
+    this.lastSystemCpuPct = Number(Math.max(0, Math.min(100, busyPct)).toFixed(1));
+    return this.lastSystemCpuPct;
+  }
+  sampleNow() {
+    runtimeMetrics.sampleSystemTick();
+    const runtime = runtimeMetrics.getSnapshot();
+    const pg2 = getPostgresHealthSnapshot();
+    const redis = getRedisHealthSnapshot();
+    const ollama = ollamaService.getStatusSnapshot();
+    const cine = getCineStudioRuntimeSummary();
+    const clips = getClipRenderQueueStats();
+    const media = getMediaPlaneSnapshot();
+    const channels = channelHealthMonitor.getSummary();
+    const [load1m, load5m, load15m] = os16.loadavg();
+    const systemCpuPercent = this.computeSystemCpuPercent();
+    const pgPoolActive = Math.max(0, pg2.pool.totalCount - pg2.pool.idleCount);
+    const point = {
+      ts: Date.now(),
+      cpuPercent: Number(runtime.cpuPercent.toFixed(1)),
+      systemCpuPercent,
+      load1m: Number(load1m.toFixed(2)),
+      load5m: Number(load5m.toFixed(2)),
+      load15m: Number(load15m.toFixed(2)),
+      rssMb: runtime.memory.rssMb,
+      heapUsedMb: runtime.memory.heapUsedMb,
+      heapTotalMb: runtime.memory.heapTotalMb,
+      systemUsedMb: runtime.memory.systemUsedMb,
+      systemTotalMb: runtime.memory.systemTotalMb,
+      systemUsedPct: runtime.memory.systemUsedPct,
+      eventLoopP95Ms: runtime.eventLoop.p95Ms,
+      httpAvgMs: runtime.http.avgLatencyMs,
+      pgLatencyMs: pg2.lastQueryLatencyMs,
+      pgPoolActive,
+      pgPoolIdle: pg2.pool.idleCount,
+      ollamaHealthy: ollama.healthy,
+      ollamaLatencyMs: ollama.lastLatencyMs ?? ollama.lastHealthLatencyMs,
+      activeStreams: media.metrics.activeMediaStreams + getActiveDvbSessionCount(),
+      cineRendering: cine.rendering + clips.active,
+      cineQueued: cine.queued + clips.queued,
+      quarantinesActive: channels.counts.down,
+      redisReady: redis.ready,
+      redisLatencyMs: redis.lastLatencyMs,
+      redisMemoryMb: redis.usedMemoryMb
+    };
+    this.ring.push(point);
+    if (this.ring.length > MAX_RING_POINTS) {
+      this.ring.shift();
+    }
+    if (!process.env.VITEST && point.ts - this.lastPgPersistAt >= PG_PERSIST_INTERVAL_MS) {
+      this.lastPgPersistAt = point.ts;
+      void insertServerMetricsSample(point).catch(() => {
+      });
+    }
+    return point;
+  }
+  start() {
+    if (this.timer) return;
+    this.sampleNow();
+    this.timer = setInterval(() => {
+      this.sampleNow();
+    }, SAMPLE_INTERVAL_MS);
+    this.timer.unref();
+  }
+  stop() {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+  async getMetricsSnapshot(windowMinutes = 30) {
+    const clampedWindow = Math.max(5, Math.min(360, Math.round(windowMinutes) || 30));
+    if (!process.env.VITEST) {
+      await pingRedisAndRefreshInfo(false).catch(() => null);
+    }
+    if (this.ring.length === 0) {
+      this.sampleNow();
+    }
+    const latest = this.ring[this.ring.length - 1] ?? this.sampleNow();
+    const cutoff = Date.now() - clampedWindow * 6e4;
+    let history = this.ring.filter((p) => p.ts >= cutoff);
+    if (clampedWindow > 30 && !process.env.VITEST) {
+      const pgHistory = await loadRecentServerMetricsSamples(clampedWindow, 240).catch(() => null);
+      if (pgHistory && pgHistory.length > 0) {
+        const redisSnap = getRedisHealthSnapshot();
+        const mapByTs = /* @__PURE__ */ new Map();
+        for (const r of pgHistory) {
+          mapByTs.set(r.ts, {
+            ...r,
+            redisReady: redisSnap.ready,
+            redisLatencyMs: redisSnap.lastLatencyMs,
+            redisMemoryMb: redisSnap.usedMemoryMb,
+            cineQueued: 0
+          });
+        }
+        for (const memPt of history) {
+          mapByTs.set(memPt.ts, memPt);
+        }
+        history = Array.from(mapByTs.values()).sort((a, b) => a.ts - b.ts).slice(-240);
+      }
+    }
+    const runtime = runtimeMetrics.getSnapshot();
+    const pg2 = getPostgresHealthSnapshot();
+    const redis = getRedisHealthSnapshot();
+    const ollama = ollamaService.getStatusSnapshot();
+    const cine = getCineStudioRuntimeSummary();
+    const clips = getClipRenderQueueStats();
+    const media = getMediaPlaneSnapshot();
+    const channels = channelHealthMonitor.getSummary();
+    const [load1m, load5m, load15m] = os16.loadavg();
+    return {
+      ok: true,
+      ts: Date.now(),
+      windowMinutes: clampedWindow,
+      sampleIntervalSec: SAMPLE_INTERVAL_MS / 1e3,
+      current: {
+        cpuPercent: latest.cpuPercent,
+        systemCpuPercent: latest.systemCpuPercent,
+        cpuCores: runtime.cpuCores,
+        loadAvg: {
+          m1: Number(load1m.toFixed(2)),
+          m5: Number(load5m.toFixed(2)),
+          m15: Number(load15m.toFixed(2))
+        },
+        memory: {
+          rssMb: runtime.memory.rssMb,
+          heapUsedMb: runtime.memory.heapUsedMb,
+          heapTotalMb: runtime.memory.heapTotalMb,
+          systemUsedMb: runtime.memory.systemUsedMb,
+          systemTotalMb: runtime.memory.systemTotalMb,
+          systemAvailableMb: runtime.memory.systemAvailableMb,
+          systemUsedPct: runtime.memory.systemUsedPct
+        },
+        eventLoopP95Ms: runtime.eventLoop.p95Ms,
+        httpAvgMs: runtime.http.avgLatencyMs,
+        postgres: pg2,
+        redis,
+        ollama: {
+          configured: ollama.configured,
+          healthy: ollama.healthy,
+          model: ollama.model,
+          baseUrl: ollama.baseUrl,
+          latencyMs: ollama.lastLatencyMs ?? ollama.lastHealthLatencyMs,
+          activeRequests: ollama.activeRequests,
+          queuedRequests: ollama.queuedRequests,
+          lastError: ollama.lastError
+        },
+        cineStudio: {
+          ...cine,
+          clipQueueActive: clips.active,
+          clipQueuePending: clips.queued,
+          clipLockBackend: clips.lockBackend
+        },
+        streaming: {
+          activeStreams: media.metrics.activeMediaStreams,
+          activeDvbSessions: getActiveDvbSessionCount(),
+          channelsUp: channels.counts.up,
+          channelsDegraded: channels.counts.degraded,
+          channelsDown: channels.counts.down
+        }
+      },
+      history
+    };
+  }
+};
+var serverMetricsCollector = new ServerMetricsCollector();
+
 // server/services/dokployLogsService.ts
 init_env();
 init_repositories();
 init_observabilityService();
-import fs39 from "fs";
+import fs40 from "fs";
 import http3 from "http";
 function classifyProjectServiceTag(name, image) {
   const hay = `${name} ${image}`.toLowerCase();
@@ -115840,7 +116251,7 @@ async function queryDokployAndContainerLogs(opts = {}) {
   const containers = [];
   const entries = [];
   try {
-    const stat = await fs39.promises.stat(socketPath).catch(() => null);
+    const stat = await fs40.promises.stat(socketPath).catch(() => null);
     if (!stat) {
       dockerSocketError = `Socket ${socketPath} no montado en el contenedor`;
     } else {
@@ -115987,6 +116398,1520 @@ init_spainVpnGatewayService();
 init_xtreamProvidersRepository();
 init_xtreamMultiProviderService();
 init_ssrfGuard();
+
+// server/routes/adminChannelBenchmarkRoutes.ts
+import { z as z6 } from "zod";
+
+// server/services/channelBenchmarkService.ts
+init_env();
+init_postgresClient();
+init_repositories();
+init_defaultProviders();
+init_httpHelpers();
+init_tlsFetch();
+init_logger();
+init_belixXtreamClient();
+init_channelHealthMonitor();
+init_channelHealthProbe();
+
+// server/services/channelBenchmarkScoring.ts
+var BENCHMARK_GROUP_LABELS = {
+  laliga_movistar: "LaLiga y Movistar+",
+  champions: "Movistar Liga de Campeones",
+  dazn: "DAZN Espa\xF1a",
+  tdt: "TDT Espa\xF1a"
+};
+var BENCHMARK_PROVIDER_NAMES = {
+  "vod-4k": "VOD 4K",
+  "24tv": "24TV",
+  "shark-pro": "Shark Pro",
+  "octopus-tv": "Octopus TV",
+  "sult-vo": "Sult-Vo",
+  "ultra-vip": "Ultra VIP",
+  belix: "Belix TV",
+  "dvb-es": "TDT Directa ES",
+  "official-cdn": "CDN Oficial",
+  futbolvivo: "FutbolVivo",
+  "web-scraper": "Web / Embed",
+  external: "Externo"
+};
+function classifyBenchmarkChannelGroup(channel) {
+  const id = String(channel.id || "").trim().toLowerCase();
+  const name = String(channel.name || "").trim().toLowerCase();
+  const category = String(channel.category || "").trim().toLowerCase();
+  if (id === "mplus-champions" || id.startsWith("mplus-champions") || id.startsWith("mplus-") && /champions|liga\s*de\s*campeones/i.test(name) || id.startsWith("live-sports-") && /champions/i.test(`${id} ${name}`)) {
+    return "champions";
+  }
+  if (id.startsWith("dazn-") || category === "dazn" && (id.startsWith("dazn-") || id.startsWith("prov-es-belix-") || id.startsWith("rbtv-ch-f1-") || id.startsWith("rbtv-ch-laliga-"))) {
+    if (id.startsWith("dazn-")) return "dazn";
+  }
+  if (id.startsWith("mplus-") || id.startsWith("live-sports-") && /laliga|movistar/i.test(`${id} ${name}`)) {
+    return "laliga_movistar";
+  }
+  if (id.startsWith("tdt-") || id.startsWith("cat-")) {
+    return "tdt";
+  }
+  if ((id.startsWith("rbtv-ch-") || id.startsWith("ch-sport-")) && /movistar|m\+|laliga|dazn|champions/i.test(name)) {
+    if (/champions/i.test(name)) return "champions";
+    if (/dazn/i.test(name)) return "dazn";
+    return "laliga_movistar";
+  }
+  return null;
+}
+function extractProviderMetaFromUrl(sourceUrl, label) {
+  const src = String(sourceUrl || "").trim();
+  const provMatch = src.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
+  if (provMatch?.[1]) {
+    const providerId = decodeURIComponent(provMatch[1]).toLowerCase();
+    return {
+      providerId,
+      providerName: BENCHMARK_PROVIDER_NAMES[providerId] || providerId
+    };
+  }
+  if (src.startsWith("/api/belix/stream/")) {
+    return { providerId: "belix", providerName: BENCHMARK_PROVIDER_NAMES.belix };
+  }
+  if (src.startsWith("/api/futbolvivo/")) {
+    return { providerId: "futbolvivo", providerName: BENCHMARK_PROVIDER_NAMES.futbolvivo };
+  }
+  if (src.includes("90.163.85.113:8093") || src.startsWith("/api/dvb-live")) {
+    return { providerId: "dvb-es", providerName: BENCHMARK_PROVIDER_NAMES["dvb-es"] };
+  }
+  if (/rtvelivestream\.rtve\.es|otteravision\.com|ottera\.tv|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresplayer|mediaset|jmp2\.uk|akamaized\.net|easybroadcast\.io|cloudfront\.net|fastly\.net/i.test(
+    src
+  )) {
+    return { providerId: "official-cdn", providerName: BENCHMARK_PROVIDER_NAMES["official-cdn"] };
+  }
+  if (/footunder|tilinhd|streamxhd|rojadirectv/i.test(src)) {
+    return { providerId: "web-scraper", providerName: BENCHMARK_PROVIDER_NAMES["web-scraper"] };
+  }
+  const lbl = String(label || "").toLowerCase();
+  if (lbl.includes("vod 4k")) return { providerId: "vod-4k", providerName: "VOD 4K" };
+  if (lbl.includes("24tv")) return { providerId: "24tv", providerName: "24TV" };
+  if (lbl.includes("shark")) return { providerId: "shark-pro", providerName: "Shark Pro" };
+  if (lbl.includes("octopus")) return { providerId: "octopus-tv", providerName: "Octopus TV" };
+  if (lbl.includes("sult")) return { providerId: "sult-vo", providerName: "Sult-Vo" };
+  if (lbl.includes("ultra")) return { providerId: "ultra-vip", providerName: "Ultra VIP" };
+  if (lbl.includes("belix")) return { providerId: "belix", providerName: "Belix TV" };
+  return { providerId: "external", providerName: BENCHMARK_PROVIDER_NAMES.external };
+}
+function inspectSegmentContainerValidity(buffer) {
+  if (!buffer || buffer.length < 188) return false;
+  if (buffer[0] === 71) {
+    if (buffer.length >= 376) {
+      return buffer[188] === 71;
+    }
+    return true;
+  }
+  if (buffer.length >= 12) {
+    const boxType = String.fromCharCode(buffer[4], buffer[5], buffer[6], buffer[7]);
+    if (boxType === "ftyp" || boxType === "moof" || boxType === "styp" || boxType === "sidx") {
+      return true;
+    }
+  }
+  if (buffer[0] === 255 && (buffer[1] & 246) === 240) {
+    return true;
+  }
+  if (buffer[0] === 73 && buffer[1] === 68 && buffer[2] === 51) {
+    return true;
+  }
+  return false;
+}
+function computeLatencyJitterAndP95(samples) {
+  const clean = samples.filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
+  if (clean.length === 0) return { jitterMs: 0, p95LatencyMs: 0 };
+  const sorted = [...clean].sort((a, b) => a - b);
+  const minVal = sorted[0];
+  const maxVal = sorted[sorted.length - 1];
+  const p95Idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.95));
+  return {
+    jitterMs: Math.max(0, Math.round(maxVal - minVal)),
+    p95LatencyMs: Math.round(sorted[p95Idx])
+  };
+}
+function scoreTrackBenchmark(input) {
+  const totalProbes = Math.max(0, input.continuityProbes);
+  const okProbes = Math.max(0, Math.min(totalProbes, input.continuityOk));
+  const continuityScore = totalProbes > 0 ? Math.round(okProbes / totalProbes * 100) : input.status === "up" ? 85 : input.status === "degraded" ? 50 : 0;
+  if (input.status === "down") {
+    const reason = String(input.failureReason || "").toLowerCase();
+    const verdict2 = reason === "promo_trap_1001" ? "Trampa promo (descartada)" : reason === "belix_disconnected" ? "Belix desconectado" : reason === "invalid_segment_binary" ? "Segmento corrupto" : input.httpStatus ? `Ca\xEDdo HTTP ${input.httpStatus}` : reason.includes("timeout") ? "Timeout sin respuesta" : "Se\xF1al ca\xEDda";
+    return {
+      score: Math.max(0, Math.min(12, Math.round(continuityScore * 0.1))),
+      continuityScore,
+      verdict: verdict2
+    };
+  }
+  let score = input.status === "up" ? 68 : input.status === "degraded" ? 40 : 24;
+  if (totalProbes > 0) {
+    score += Math.round(okProbes / totalProbes * 15) - (totalProbes - okProbes) * 12;
+  }
+  if (typeof input.probeRounds === "number" && input.probeRounds > 1) {
+    const roundsOk = Math.max(0, Math.min(input.probeRounds, input.probeRoundsOk ?? 0));
+    const roundRatio = roundsOk / input.probeRounds;
+    if (roundRatio === 1) score += 3;
+    else if (roundRatio >= 0.6) score -= 12;
+    else score -= 24;
+  }
+  if (input.sequenceStalled) {
+    score -= 28;
+  } else if (input.sequenceAdvanced === true) {
+    score += 3;
+  }
+  if (input.containerValid === false) {
+    score -= 24;
+  }
+  score -= Math.min(28, input.historicalCuts * 7);
+  score -= Math.min(20, input.qoeFailures * 5);
+  score -= Math.min(14, input.qoeRebuffers * 2);
+  score -= Math.min(16, input.failCount * 4);
+  const latency = typeof input.segmentMs === "number" && typeof input.manifestMs === "number" ? Math.round(input.manifestMs * 0.6 + input.segmentMs * 0.4) : input.manifestMs ?? input.segmentMs;
+  if (typeof latency === "number" && Number.isFinite(latency)) {
+    if (latency <= 550) score += 10;
+    else if (latency <= 1100) score += 7;
+    else if (latency <= 2e3) score += 4;
+    else if (latency <= 3200) score += 1;
+    else if (latency <= 5500) score -= 8;
+    else score -= 16;
+  }
+  if (typeof input.jitterMs === "number" && Number.isFinite(input.jitterMs)) {
+    if (input.jitterMs > 1800) score -= 12;
+    else if (input.jitterMs > 850) score -= 6;
+    else if (input.jitterMs <= 250 && (input.probeRounds ?? 1) > 1) score += 2;
+  }
+  if (typeof input.bufferMarginRatio === "number" && Number.isFinite(input.bufferMarginRatio)) {
+    if (input.bufferMarginRatio < 1.1) score = Math.min(64, score - 24);
+    else if (input.bufferMarginRatio < 1.5) score -= 8;
+    else if (input.bufferMarginRatio >= 2.5) score += 3;
+  } else if (typeof input.throughputKbps === "number" && Number.isFinite(input.throughputKbps)) {
+    if (input.throughputKbps >= 1800) score += 3;
+    else if (input.throughputKbps >= 700) score += 1;
+    else if (input.throughputKbps > 0 && input.throughputKbps < 180) score -= 6;
+  }
+  if (input.audioOnly) {
+    score = Math.min(35, score - 28);
+  } else if (input.isHevc) {
+    score -= 9;
+  } else {
+    score += 3;
+  }
+  const q = String(input.quality || "").toLowerCase();
+  if (!input.audioOnly && !input.isHevc) {
+    if (q.includes("1080") || q.includes("fhd")) score += 2;
+    else if (q.includes("576") || q.includes("480") || q.includes("sd")) score -= 3;
+  }
+  const boundedScore = Math.max(0, Math.min(100, Math.round(score)));
+  let verdict = "Operativa";
+  if (input.audioOnly) {
+    verdict = "Solo audio (sin v\xEDdeo)";
+  } else if (input.sequenceStalled) {
+    verdict = "Stream congelado (sin avance)";
+  } else if (input.containerValid === false) {
+    verdict = "Segmento binario inv\xE1lido";
+  } else if (input.status === "unknown") {
+    verdict = "Sin verificar a\xFAn";
+  } else if (typeof input.bufferMarginRatio === "number" && input.bufferMarginRatio < 1.1) {
+    verdict = `Margen bajo (${input.bufferMarginRatio.toFixed(1)}x) \xB7 riesgo corte`;
+  } else if (typeof input.probeRounds === "number" && input.probeRounds > 1 && (input.probeRoundsOk ?? 0) < input.probeRounds) {
+    verdict = `Intermitente (${input.probeRoundsOk ?? 0}/${input.probeRounds} rondas)`;
+  } else if (input.historicalCuts >= 3 || input.qoeRebuffers >= 3) {
+    verdict = `Inestable (${input.historicalCuts} cortes \xB7 ${input.qoeRebuffers} reb\xFAfer)`;
+  } else if (typeof latency === "number" && latency >= 4500) {
+    verdict = `Muy lenta (${(latency / 1e3).toFixed(1)}s)`;
+  } else if (typeof input.jitterMs === "number" && input.jitterMs > 1200) {
+    verdict = `Jitter alto (${input.jitterMs} ms)`;
+  } else if (input.isHevc) {
+    verdict = "HEVC (menor compatibilidad)";
+  } else if (boundedScore >= 86 && input.historicalCuts === 0) {
+    verdict = input.sequenceAdvanced ? "\xD3ptima \xB7 vivo verificado" : "\xD3ptima \xB7 0 cortes";
+  } else if (boundedScore >= 72) {
+    verdict = "Estable";
+  } else {
+    verdict = "Degradada";
+  }
+  return {
+    score: boundedScore,
+    continuityScore,
+    verdict
+  };
+}
+function buildGroupSummaries(entries) {
+  const groups = ["laliga_movistar", "champions", "dazn", "tdt"];
+  return groups.map((group) => {
+    const groupChannels = entries.filter((e) => e.group === group);
+    let upChannelsCount = 0;
+    let tracksCount = 0;
+    let upTracksCount = 0;
+    let totalCuts = 0;
+    let betterAlternativesCount = 0;
+    const providerAcc = /* @__PURE__ */ new Map();
+    for (const ch of groupChannels) {
+      if (ch.upTracks > 0) upChannelsCount += 1;
+      if (ch.hasBetterAlternative) betterAlternativesCount += 1;
+      totalCuts += ch.totalCuts;
+      for (const tr of ch.tracks) {
+        tracksCount += 1;
+        if (tr.status === "up") upTracksCount += 1;
+        const pKey = tr.providerId || "external";
+        const cur = providerAcc.get(pKey) || {
+          providerId: pKey,
+          providerName: tr.providerName || pKey,
+          tracksCount: 0,
+          upCount: 0,
+          scoreSum: 0,
+          latencySum: 0,
+          latencyCount: 0,
+          jitterSum: 0,
+          jitterCount: 0,
+          marginSum: 0,
+          marginCount: 0,
+          stalledCount: 0,
+          cuts: 0,
+          reasons: /* @__PURE__ */ new Map()
+        };
+        cur.tracksCount += 1;
+        if (tr.status === "up") cur.upCount += 1;
+        cur.scoreSum += tr.score;
+        const lat = tr.manifestMs ?? tr.segmentMs;
+        if (typeof lat === "number" && lat > 0 && tr.status !== "down") {
+          cur.latencySum += lat;
+          cur.latencyCount += 1;
+        }
+        if (typeof tr.jitterMs === "number" && tr.jitterMs >= 0 && tr.status !== "down") {
+          cur.jitterSum += tr.jitterMs;
+          cur.jitterCount += 1;
+        }
+        if (typeof tr.bufferMarginRatio === "number" && tr.bufferMarginRatio > 0) {
+          cur.marginSum += tr.bufferMarginRatio;
+          cur.marginCount += 1;
+        }
+        if (tr.sequenceStalled) cur.stalledCount += 1;
+        cur.cuts += tr.historicalCuts;
+        if (tr.status === "down" && tr.failureReason) {
+          cur.reasons.set(tr.failureReason, (cur.reasons.get(tr.failureReason) || 0) + 1);
+        }
+        providerAcc.set(pKey, cur);
+      }
+    }
+    const topProviders = Array.from(providerAcc.values()).map((p) => {
+      const sortedReasons = Array.from(p.reasons.entries()).sort((a, b) => b[1] - a[1]);
+      return {
+        providerId: p.providerId,
+        providerName: p.providerName,
+        tracksCount: p.tracksCount,
+        upCount: p.upCount,
+        upRatePct: p.tracksCount > 0 ? Math.round(p.upCount / p.tracksCount * 100) : 0,
+        avgScore: p.tracksCount > 0 ? Math.round(p.scoreSum / p.tracksCount) : 0,
+        avgLatencyMs: p.latencyCount > 0 ? Math.round(p.latencySum / p.latencyCount) : 0,
+        avgJitterMs: p.jitterCount > 0 ? Math.round(p.jitterSum / p.jitterCount) : void 0,
+        avgBufferMargin: p.marginCount > 0 ? Number((p.marginSum / p.marginCount).toFixed(1)) : void 0,
+        stalledCount: p.stalledCount,
+        cuts: p.cuts,
+        topFailureReason: sortedReasons[0]?.[0]
+      };
+    }).sort((a, b) => b.avgScore - a.avgScore || b.upRatePct - a.upRatePct);
+    return {
+      group,
+      label: BENCHMARK_GROUP_LABELS[group],
+      channelsCount: groupChannels.length,
+      upChannelsCount,
+      tracksCount,
+      upTracksCount,
+      totalCuts,
+      betterAlternativesCount,
+      topProviders
+    };
+  });
+}
+function sortTracksForBenchmarkRecommendation(tracks) {
+  return [...tracks].sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    const latA = a.manifestMs ?? a.segmentMs ?? 99999;
+    const latB = b.manifestMs ?? b.segmentMs ?? 99999;
+    return latA - latB;
+  });
+}
+
+// server/services/channelBenchmarkService.ts
+init_localDataStore();
+init_observabilityService();
+init_dvbTranscoder();
+init_proxyUtils();
+init_xtreamMultiProviderService();
+init_streamStabilityTracker();
+var BENCHMARK_FILE_REL_PATH = "channel-benchmarks.json";
+var BENCHMARK_PG_KV_KEY = "channel_benchmarks_v1";
+var CHROME_UA7 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+var benchmarkState = loadInitialBenchmarksFromDisk();
+var runningBenchmarkPromise = null;
+var runningGroup = null;
+var runningMode = null;
+var progressDone = 0;
+var progressTotal = 0;
+function loadInitialBenchmarksFromDisk() {
+  try {
+    const raw = readJsonFileSync(BENCHMARK_FILE_REL_PATH, null);
+    if (raw && typeof raw === "object" && raw.probesByUrl && typeof raw.probesByUrl === "object") {
+      return {
+        lastRunAt: typeof raw.lastRunAt === "number" ? raw.lastRunAt : null,
+        lastRunDurationMs: typeof raw.lastRunDurationMs === "number" ? raw.lastRunDurationMs : null,
+        lastRunGroup: raw.lastRunGroup || null,
+        lastRunMode: raw.lastRunMode || null,
+        probesByUrl: raw.probesByUrl
+      };
+    }
+  } catch {
+  }
+  return {
+    lastRunAt: null,
+    lastRunDurationMs: null,
+    lastRunGroup: null,
+    lastRunMode: null,
+    probesByUrl: {}
+  };
+}
+async function hydrateChannelBenchmarksFromStore() {
+  if (!isPostgresReady()) return;
+  try {
+    const remote = await loadAppKvFromPostgres(BENCHMARK_PG_KV_KEY);
+    if (remote && remote.probesByUrl && typeof remote.probesByUrl === "object") {
+      benchmarkState = {
+        lastRunAt: typeof remote.lastRunAt === "number" ? remote.lastRunAt : benchmarkState.lastRunAt,
+        lastRunDurationMs: typeof remote.lastRunDurationMs === "number" ? remote.lastRunDurationMs : benchmarkState.lastRunDurationMs,
+        lastRunGroup: remote.lastRunGroup || benchmarkState.lastRunGroup,
+        lastRunMode: remote.lastRunMode || benchmarkState.lastRunMode || null,
+        probesByUrl: {
+          ...benchmarkState.probesByUrl,
+          ...remote.probesByUrl
+        }
+      };
+      await writeJsonFileAtomic(BENCHMARK_FILE_REL_PATH, benchmarkState, { pretty: false }).catch(() => {
+      });
+    }
+  } catch (err) {
+    logger.warn({ err }, "channel_benchmarks_pg_hydrate_failed");
+  }
+}
+async function persistBenchmarkState() {
+  await writeJsonFileAtomic(BENCHMARK_FILE_REL_PATH, benchmarkState, { pretty: false }).catch((err) => {
+    logger.warn({ err }, "channel_benchmarks_disk_persist_failed");
+  });
+  if (isPostgresReady()) {
+    await upsertAppKvInPostgres(BENCHMARK_PG_KV_KEY, benchmarkState).catch((err) => {
+      logger.warn({ err }, "channel_benchmarks_pg_persist_failed");
+    });
+  }
+}
+function getTargetChannels(groupFilter = "all") {
+  const belixActive = isAnyBelixConnected("default");
+  const merged = injectPriorityXtreamTracksIntoChannels(
+    applySyncedStreamsToChannels(getLiveChannelsFromRegistry(), belixActive)
+  );
+  const out = [];
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const ch of merged) {
+    if (!ch?.id || seenIds.has(ch.id)) continue;
+    const grp = classifyBenchmarkChannelGroup(ch);
+    if (!grp) continue;
+    if (groupFilter !== "all" && grp !== groupFilter) continue;
+    seenIds.add(ch.id);
+    out.push({ channel: ch, group: grp });
+  }
+  return out;
+}
+function parseHlsMediaMetadata(manifestText) {
+  const targetMatch = manifestText.match(/#EXT-X-TARGETDURATION:(\d+(?:\.\d+)?)/i);
+  const seqMatch = manifestText.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/i);
+  const targetDurationSec = targetMatch ? Number(targetMatch[1]) : void 0;
+  const mediaSequence = seqMatch ? Number(seqMatch[1]) : void 0;
+  const lines = manifestText.split(/\r?\n/);
+  const segmentPaths = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    segmentPaths.push(trimmed);
+  }
+  return {
+    targetDurationSec: Number.isFinite(targetDurationSec) ? targetDurationSec : void 0,
+    mediaSequence: Number.isFinite(mediaSequence) ? mediaSequence : void 0,
+    segmentCount: segmentPaths.length,
+    segmentPaths
+  };
+}
+function parseContentLengthFromHeader(res) {
+  const raw = res.headers.get("content-length");
+  if (!raw) return void 0;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : void 0;
+}
+async function readUpToBytes(res, maxBytes = 262144) {
+  const contentLength = parseContentLengthFromHeader(res);
+  if (!res.body) {
+    return { bytes: 0, headText: "", buffer: new Uint8Array(0), contentLength };
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+  }
+  if (chunks.length === 0) {
+    return { bytes: 0, headText: "", buffer: new Uint8Array(0), contentLength };
+  }
+  const merged = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  const headText = merged.subarray(0, Math.min(80, merged.length)).toString("utf8").trimStart().toLowerCase();
+  return { bytes: total, headText, buffer: merged, contentLength };
+}
+function computeBitrateAndMargin(options) {
+  const effectiveSegBytes = options.segmentHeaderLength || options.segmentBytesRead;
+  const dur = options.segmentDurationSec && options.segmentDurationSec > 0 ? options.segmentDurationSec : 4;
+  if (!effectiveSegBytes || effectiveSegBytes <= 0) return {};
+  const estimatedBitrateKbps = Math.round(effectiveSegBytes * 8 / (dur * 1e3));
+  const bufferMarginRatio = options.throughputKbps && estimatedBitrateKbps > 0 ? Number((options.throughputKbps / estimatedBitrateKbps).toFixed(2)) : void 0;
+  return { estimatedBitrateKbps, bufferMarginRatio };
+}
+async function probeSingleTrackForBenchmark(track) {
+  const cleanUrl = normalizeTrackUrl(track.sourceUrl);
+  const now = Date.now();
+  const prevHealth = channelHealthMonitor.getTrackHealth(cleanUrl);
+  if (!cleanUrl) {
+    return {
+      sourceUrl: cleanUrl,
+      status: "down",
+      failureReason: "empty_url",
+      continuityProbes: 0,
+      continuityOk: 0,
+      audioOnly: false,
+      measuredAt: now
+    };
+  }
+  if (isPromoTrapStream(cleanUrl)) {
+    return {
+      sourceUrl: cleanUrl,
+      status: "down",
+      httpStatus: 410,
+      failureReason: "promo_trap_1001",
+      continuityProbes: 1,
+      continuityOk: 0,
+      audioOnly: false,
+      measuredAt: now
+    };
+  }
+  if (cleanUrl.startsWith("/api/belix/stream/")) {
+    const belixId = cleanUrl.replace(/^\/api\/belix\/stream\//i, "").replace(/\.m3u8$/i, "").trim();
+    if (!isAnyBelixConnected("default")) {
+      return {
+        sourceUrl: cleanUrl,
+        status: "down",
+        httpStatus: 503,
+        failureReason: "belix_disconnected",
+        continuityProbes: 1,
+        continuityOk: 0,
+        audioOnly: false,
+        measuredAt: now
+      };
+    }
+    const t02 = Date.now();
+    try {
+      const manifest = await resolveBelixManifest(belixId, "", "benchmark_probe", "", {
+        allowDvbTranscode: false,
+        maxBudgetMs: 3800
+      });
+      const manifestMs = Math.max(1, Date.now() - t02);
+      if (!manifest || !manifest.includes("#EXTM3U")) {
+        return {
+          sourceUrl: cleanUrl,
+          status: "down",
+          httpStatus: 503,
+          manifestMs,
+          failureReason: "belix_manifest_unavailable",
+          continuityProbes: 1,
+          continuityOk: 0,
+          audioOnly: false,
+          measuredAt: Date.now()
+        };
+      }
+      const meta = parseHlsMediaMetadata(manifest);
+      const codec = inspectHlsCodecManifest(manifest);
+      return {
+        sourceUrl: cleanUrl,
+        status: codec.audioOnly ? "degraded" : manifestMs <= 2600 ? "up" : "degraded",
+        httpStatus: 200,
+        manifestMs,
+        targetDurationSec: meta.targetDurationSec,
+        segmentCount: meta.segmentCount,
+        continuityProbes: 1,
+        continuityOk: 1,
+        videoCodec: codec.videoCodec || prevHealth?.videoCodec || "h264",
+        audioCodec: codec.audioCodec || prevHealth?.audioCodec || "aac",
+        audioOnly: codec.audioOnly,
+        measuredAt: Date.now()
+      };
+    } catch (err) {
+      return {
+        sourceUrl: cleanUrl,
+        status: "down",
+        manifestMs: Math.max(1, Date.now() - t02),
+        failureReason: classifyStreamErrorReason(err),
+        continuityProbes: 1,
+        continuityOk: 0,
+        audioOnly: false,
+        measuredAt: Date.now()
+      };
+    }
+  }
+  const provMatch = cleanUrl.match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
+  if (provMatch?.[1] && provMatch?.[2]) {
+    const providerId = decodeURIComponent(provMatch[1]).toLowerCase();
+    const streamId = decodeURIComponent(provMatch[2]).trim();
+    const cfg = getDefaultProviderById(providerId);
+    if (!cfg || cfg.enabled === false) {
+      return {
+        sourceUrl: cleanUrl,
+        status: "down",
+        httpStatus: 503,
+        failureReason: "provider_disabled",
+        continuityProbes: 1,
+        continuityOk: 0,
+        audioOnly: false,
+        measuredAt: now
+      };
+    }
+    if (isKnownDeadOrBrokenProviderStream(providerId, streamId)) {
+      return {
+        sourceUrl: cleanUrl,
+        status: "down",
+        httpStatus: 404,
+        failureReason: "provider_stream_offline",
+        continuityProbes: 1,
+        continuityOk: 0,
+        audioOnly: false,
+        measuredAt: now
+      };
+    }
+    if (isProviderViewerActive(providerId)) {
+      return {
+        sourceUrl: cleanUrl,
+        status: prevHealth?.status || "unknown",
+        manifestMs: prevHealth?.latencyMs,
+        failureReason: "viewer_active_protected",
+        continuityProbes: 0,
+        continuityOk: 0,
+        videoCodec: prevHealth?.videoCodec,
+        audioCodec: prevHealth?.audioCodec,
+        audioOnly: Boolean(prevHealth?.audioOnly),
+        measuredAt: now
+      };
+    }
+    const t02 = Date.now();
+    try {
+      const manifest = await resolveProviderLiveManifest(providerId, streamId, "", {
+        allowDvbTranscode: false,
+        manualSelection: true,
+        isBackgroundProbe: true,
+        maxBudgetMs: 5600
+      });
+      const manifestMs = Math.max(1, Date.now() - t02);
+      if (!manifest || !manifest.includes("#EXTM3U")) {
+        return {
+          sourceUrl: cleanUrl,
+          status: "down",
+          httpStatus: 503,
+          manifestMs,
+          failureReason: "provider_manifest_unavailable",
+          continuityProbes: 1,
+          continuityOk: 0,
+          audioOnly: false,
+          measuredAt: Date.now()
+        };
+      }
+      let mediaManifest = manifest;
+      if (mediaManifest.includes("#EXT-X-STREAM-INF")) {
+        const subMatch = mediaManifest.match(/\/api\/providers\/sub\/([a-f0-9]+)\.m3u8/i);
+        if (subMatch?.[1]) {
+          const sub = await resolveProviderSubPlaylist(subMatch[1], "", {
+            markViewerActive: false
+          }).catch(() => null);
+          if (!sub || !sub.includes("#EXTM3U")) {
+            return {
+              sourceUrl: cleanUrl,
+              status: "down",
+              httpStatus: 502,
+              manifestMs,
+              failureReason: "provider_sub_unreachable",
+              continuityProbes: 1,
+              continuityOk: 0,
+              audioOnly: false,
+              measuredAt: Date.now()
+            };
+          }
+          mediaManifest = sub;
+        }
+      }
+      const codec = inspectHlsCodecManifest(mediaManifest);
+      const meta = parseHlsMediaMetadata(mediaManifest);
+      const segTokens = Array.from(
+        mediaManifest.matchAll(/\/api\/providers\/seg\/([a-f0-9]+)\.[a-z0-9]+/gi)
+      ).map((m) => m[1]);
+      const pickedTokens = segTokens.length >= 2 ? [segTokens[0], segTokens[segTokens.length - 1]] : segTokens.slice(0, 1);
+      let continuityProbes = 0;
+      let continuityOk = 0;
+      let totalSegBytes = 0;
+      let totalSegMs = 0;
+      let validContainerChecks = 0;
+      let totalContainerChecks = 0;
+      for (const token of pickedTokens) {
+        continuityProbes += 1;
+        const st0 = Date.now();
+        const seg = await fetchProviderOpaqueSegment(token, "bytes=0-262143", {
+          maxBytes: 262144,
+          timeoutMs: 3600,
+          skipCurl: true
+        }).catch(() => null);
+        const segElapsed = Math.max(1, Date.now() - st0);
+        if (seg && seg.buffer && seg.buffer.length >= 188) {
+          const headText = seg.buffer.subarray(0, Math.min(64, seg.buffer.length)).toString("utf8").trimStart().toLowerCase();
+          if (!headText.startsWith("<!doc") && !headText.startsWith("<html") && !headText.startsWith('{"')) {
+            totalContainerChecks += 1;
+            const binValid = inspectSegmentContainerValidity(seg.buffer);
+            if (binValid) validContainerChecks += 1;
+            continuityOk += 1;
+            totalSegBytes += seg.buffer.length;
+            totalSegMs += segElapsed;
+          }
+        }
+      }
+      const avgSegMs = continuityOk > 0 ? Math.round(totalSegMs / continuityOk) : void 0;
+      const throughputKbps = continuityOk > 0 && totalSegMs > 0 ? Math.round(totalSegBytes * 8 / totalSegMs) : void 0;
+      const containerValid = totalContainerChecks > 0 ? validContainerChecks === totalContainerChecks : void 0;
+      const bitrateMeta = computeBitrateAndMargin({
+        segmentBytesRead: continuityOk > 0 ? Math.round(totalSegBytes / continuityOk) : 0,
+        segmentDurationSec: meta.targetDurationSec,
+        throughputKbps
+      });
+      const effectiveStatus = continuityProbes > 0 && continuityOk === 0 ? "down" : containerValid === false ? "down" : codec.audioOnly || continuityOk < continuityProbes || manifestMs > 2600 ? "degraded" : "up";
+      channelHealthMonitor.setTrackHealth(cleanUrl, {
+        status: effectiveStatus,
+        latencyMs: manifestMs,
+        statusCode: effectiveStatus === "down" ? 502 : 200,
+        failCount: effectiveStatus === "down" ? (prevHealth?.failCount || 0) + 1 : 0,
+        checkedAt: Date.now(),
+        hasVideo: codec.hasVideo,
+        audioOnly: codec.audioOnly,
+        videoCodec: codec.videoCodec || prevHealth?.videoCodec,
+        audioCodec: codec.audioCodec || prevHealth?.audioCodec
+      });
+      return {
+        sourceUrl: cleanUrl,
+        status: effectiveStatus,
+        httpStatus: effectiveStatus === "down" ? 502 : 200,
+        ...effectiveStatus === "down" ? {
+          failureReason: containerValid === false ? "invalid_segment_binary" : "provider_segment_unreachable"
+        } : {},
+        manifestMs,
+        segmentMs: avgSegMs,
+        segmentBytes: continuityOk > 0 ? Math.round(totalSegBytes / continuityOk) : void 0,
+        throughputKbps,
+        estimatedBitrateKbps: bitrateMeta.estimatedBitrateKbps,
+        bufferMarginRatio: bitrateMeta.bufferMarginRatio,
+        targetDurationSec: meta.targetDurationSec,
+        segmentCount: meta.segmentCount,
+        mediaSequence: meta.mediaSequence,
+        tailSegmentUri: meta.segmentPaths[meta.segmentPaths.length - 1],
+        containerValid,
+        continuityProbes,
+        continuityOk,
+        videoCodec: codec.videoCodec || prevHealth?.videoCodec || "h264",
+        audioCodec: codec.audioCodec || prevHealth?.audioCodec || "aac",
+        audioOnly: codec.audioOnly,
+        measuredAt: Date.now()
+      };
+    } catch (err) {
+      return {
+        sourceUrl: cleanUrl,
+        status: "down",
+        manifestMs: Math.max(1, Date.now() - t02),
+        failureReason: classifyStreamErrorReason(err),
+        continuityProbes: 1,
+        continuityOk: 0,
+        audioOnly: false,
+        measuredAt: Date.now()
+      };
+    }
+  }
+  const targetUrl = unwrapProxyTargetUrl(cleanUrl);
+  if (!/^https?:\/\//i.test(targetUrl)) {
+    return {
+      sourceUrl: cleanUrl,
+      status: prevHealth?.status || "unknown",
+      continuityProbes: 0,
+      continuityOk: 0,
+      videoCodec: prevHealth?.videoCodec,
+      audioCodec: prevHealth?.audioCodec,
+      audioOnly: Boolean(prevHealth?.audioOnly),
+      measuredAt: now
+    };
+  }
+  const isDvbHeadend = targetUrl.includes("90.163.85.113:8093");
+  if (isDvbHeadend && (process.env.DISABLE_DVB_PROBE === "1" || isDvbUpstreamCoolingDown(targetUrl))) {
+    return {
+      sourceUrl: cleanUrl,
+      status: "down",
+      httpStatus: 502,
+      failureReason: "dvb_headend_cooldown",
+      continuityProbes: 1,
+      continuityOk: 0,
+      audioOnly: false,
+      measuredAt: now
+    };
+  }
+  const t0 = Date.now();
+  try {
+    const signedUrl = await maybeSignEasyBroadcastUrl(targetUrl);
+    const referer = resolveKnownUpstreamReferer(signedUrl, track.referer) || (() => {
+      try {
+        return `${new URL(signedUrl).origin}/`;
+      } catch {
+        return "";
+      }
+    })();
+    const headers = {
+      "User-Agent": CHROME_UA7,
+      Accept: "*/*"
+    };
+    if (referer) {
+      headers.Referer = referer;
+    }
+    const res = await streamingFetch(signedUrl, {
+      method: "GET",
+      headers,
+      timeoutMs: 4200
+    });
+    const manifestMs = Math.max(1, Date.now() - t0);
+    if (!res.ok) {
+      await res.body?.cancel?.().catch(() => {
+      });
+      return {
+        sourceUrl: cleanUrl,
+        status: "down",
+        httpStatus: res.status,
+        manifestMs,
+        failureReason: classifyStreamErrorReason(null, res.status),
+        continuityProbes: 1,
+        continuityOk: 0,
+        audioOnly: false,
+        measuredAt: Date.now()
+      };
+    }
+    const bodyText = await res.text();
+    if (!bodyText.includes("#EXTM3U") || /nosignal|promo[_-]?1001|channel[_-]?1001/i.test(bodyText)) {
+      return {
+        sourceUrl: cleanUrl,
+        status: "down",
+        httpStatus: res.status,
+        manifestMs,
+        failureReason: /promo[_-]?1001|channel[_-]?1001/i.test(bodyText) ? "promo_trap_1001" : "invalid_manifest_html",
+        continuityProbes: 1,
+        continuityOk: 0,
+        audioOnly: false,
+        measuredAt: Date.now()
+      };
+    }
+    let mediaText = bodyText;
+    let mediaBase = signedUrl;
+    if (mediaText.includes("#EXT-X-STREAM-INF")) {
+      const lines = mediaText.split(/\r?\n/);
+      let nextVar = false;
+      for (const line of lines) {
+        const st = line.trim();
+        if (!st) continue;
+        if (st.startsWith("#EXT-X-STREAM-INF")) {
+          nextVar = true;
+        } else if (nextVar && !st.startsWith("#")) {
+          try {
+            const varUrl = new URL(st, mediaBase).href;
+            const vRes = await streamingFetch(varUrl, {
+              method: "GET",
+              headers,
+              timeoutMs: 3200
+            });
+            if (vRes.ok) {
+              const vTxt = await vRes.text();
+              if (vTxt.includes("#EXTM3U")) {
+                mediaText = vTxt;
+                mediaBase = varUrl;
+              }
+            } else {
+              await vRes.body?.cancel?.().catch(() => {
+              });
+            }
+          } catch {
+          }
+          break;
+        }
+      }
+    }
+    const codec = inspectHlsCodecManifest(mediaText);
+    const meta = parseHlsMediaMetadata(mediaText);
+    const segTargets = meta.segmentPaths.length >= 2 ? [meta.segmentPaths[0], meta.segmentPaths[meta.segmentPaths.length - 1]] : meta.segmentPaths.slice(0, 1);
+    let continuityProbes = 0;
+    let continuityOk = 0;
+    let totalSegBytes = 0;
+    let totalSegMs = 0;
+    let validContainerChecks = 0;
+    let totalContainerChecks = 0;
+    let observedHeaderSegLen;
+    for (const segPath of segTargets) {
+      let fullSegUrl = "";
+      try {
+        fullSegUrl = new URL(segPath, mediaBase).href;
+      } catch {
+        continue;
+      }
+      continuityProbes += 1;
+      const st0 = Date.now();
+      try {
+        const segHeaders = {
+          ...headers,
+          Range: "bytes=0-262143"
+        };
+        const segRes = await streamingFetch(fullSegUrl, {
+          method: "GET",
+          headers: segHeaders,
+          timeoutMs: 3600
+        });
+        const segElapsed = Math.max(1, Date.now() - st0);
+        if (segRes.ok || segRes.status === 206 || segRes.status === 416) {
+          const readInfo = await readUpToBytes(segRes, 262144);
+          if (readInfo.bytes >= 188 && !readInfo.headText.startsWith("<!doc") && !readInfo.headText.startsWith("<html")) {
+            totalContainerChecks += 1;
+            if (inspectSegmentContainerValidity(readInfo.buffer)) {
+              validContainerChecks += 1;
+            }
+            if (readInfo.contentLength && !observedHeaderSegLen) {
+              observedHeaderSegLen = readInfo.contentLength;
+            }
+            continuityOk += 1;
+            totalSegBytes += readInfo.bytes;
+            totalSegMs += segElapsed;
+          }
+        } else {
+          await segRes.body?.cancel?.().catch(() => {
+          });
+        }
+      } catch {
+      }
+    }
+    const avgSegMs = continuityOk > 0 ? Math.round(totalSegMs / continuityOk) : void 0;
+    const throughputKbps = continuityOk > 0 && totalSegMs > 0 ? Math.round(totalSegBytes * 8 / totalSegMs) : void 0;
+    const containerValid = totalContainerChecks > 0 ? validContainerChecks === totalContainerChecks : void 0;
+    const bitrateMeta = computeBitrateAndMargin({
+      segmentBytesRead: continuityOk > 0 ? Math.round(totalSegBytes / continuityOk) : 0,
+      segmentHeaderLength: observedHeaderSegLen,
+      segmentDurationSec: meta.targetDurationSec,
+      throughputKbps
+    });
+    const effectiveStatus = continuityProbes > 0 && continuityOk === 0 ? "down" : containerValid === false ? "down" : codec.audioOnly || continuityOk < continuityProbes || manifestMs > 2600 ? "degraded" : "up";
+    channelHealthMonitor.setTrackHealth(cleanUrl, {
+      status: effectiveStatus,
+      latencyMs: manifestMs,
+      statusCode: effectiveStatus === "down" ? 502 : 200,
+      failCount: effectiveStatus === "down" ? (prevHealth?.failCount || 0) + 1 : 0,
+      checkedAt: Date.now(),
+      hasVideo: codec.hasVideo,
+      audioOnly: codec.audioOnly,
+      videoCodec: codec.videoCodec || prevHealth?.videoCodec,
+      audioCodec: codec.audioCodec || prevHealth?.audioCodec
+    });
+    return {
+      sourceUrl: cleanUrl,
+      status: effectiveStatus,
+      httpStatus: effectiveStatus === "down" ? 502 : 200,
+      ...effectiveStatus === "down" ? {
+        failureReason: containerValid === false ? "invalid_segment_binary" : "segment_fetch_failed"
+      } : {},
+      manifestMs,
+      segmentMs: avgSegMs,
+      segmentBytes: continuityOk > 0 ? Math.round(totalSegBytes / continuityOk) : void 0,
+      throughputKbps,
+      estimatedBitrateKbps: bitrateMeta.estimatedBitrateKbps,
+      bufferMarginRatio: bitrateMeta.bufferMarginRatio,
+      targetDurationSec: meta.targetDurationSec,
+      segmentCount: meta.segmentCount,
+      mediaSequence: meta.mediaSequence,
+      tailSegmentUri: meta.segmentPaths[meta.segmentPaths.length - 1],
+      containerValid,
+      continuityProbes,
+      continuityOk,
+      videoCodec: codec.videoCodec || prevHealth?.videoCodec,
+      audioCodec: codec.audioCodec || prevHealth?.audioCodec,
+      audioOnly: codec.audioOnly,
+      measuredAt: Date.now()
+    };
+  } catch (err) {
+    return {
+      sourceUrl: cleanUrl,
+      status: "down",
+      manifestMs: Math.max(1, Date.now() - t0),
+      failureReason: classifyStreamErrorReason(err),
+      continuityProbes: 1,
+      continuityOk: 0,
+      audioOnly: false,
+      measuredAt: Date.now()
+    };
+  }
+}
+async function buildCutAggregations() {
+  const byStreamKey = /* @__PURE__ */ new Map();
+  const byUrl = /* @__PURE__ */ new Map();
+  const byChannelId = /* @__PURE__ */ new Map();
+  const bump = (map, key, stableMs) => {
+    const clean = key.trim().toLowerCase();
+    if (!clean) return;
+    const cur = map.get(clean) || { cuts: 0, stableDurations: [] };
+    cur.cuts += 1;
+    if (typeof stableMs === "number" && stableMs > 0) {
+      cur.stableDurations.push(stableMs);
+    }
+    map.set(clean, cur);
+  };
+  const pgCuts = await loadRecentStreamInterruptions(250).catch(() => null);
+  if (pgCuts) {
+    for (const c of pgCuts) {
+      if (c.providerId && c.streamId) {
+        bump(byStreamKey, `${c.providerId}:${c.streamId}`, c.stableDurationMs);
+      }
+      if (c.channelId) {
+        bump(byChannelId, c.channelId, c.stableDurationMs);
+      }
+    }
+  }
+  const events = observability.getRecentEvents(250);
+  for (const ev of events) {
+    if (ev.message !== "stream_sudden_stop_after_healthy" && ev.message !== "stream_playback_interrupted" && ev.message !== "channel_healthy_to_down" && ev.message !== "channel_playback_qoe_down" && ev.message !== "provider_live_resolve_failed") {
+      continue;
+    }
+    const ctx = ev.context || {};
+    const prov = typeof ctx.providerId === "string" ? ctx.providerId : "";
+    const sid = typeof ctx.streamId === "string" ? ctx.streamId : "";
+    const chId = typeof ctx.channelId === "string" ? ctx.channelId : "";
+    const url = typeof ctx.url === "string" ? normalizeTrackUrl(ctx.url) : "";
+    const stableMs = typeof ctx.stableDurationMs === "number" ? ctx.stableDurationMs : typeof ctx.healthyDurationMs === "number" ? ctx.healthyDurationMs : ev.durationMs;
+    if (prov && sid) bump(byStreamKey, `${prov}:${sid}`, stableMs);
+    if (url) bump(byUrl, url, stableMs);
+    if (chId) bump(byChannelId, chId, stableMs);
+  }
+  return { byStreamKey, byUrl, byChannelId };
+}
+async function getChannelBenchmarkSnapshot() {
+  const targetChannels = getTargetChannels("all");
+  const priorities = getChannelTrackPriorities();
+  const belixActive = isAnyBelixConnected("default");
+  const cutsData = await buildCutAggregations();
+  const entries = [];
+  let totalTracks = 0;
+  let upTracks = 0;
+  let degradedTracks = 0;
+  let downTracks = 0;
+  let betterAlternativesCount = 0;
+  for (const { channel, group } of targetChannels) {
+    const rawTracks = (Array.isArray(channel.channels) ? channel.channels : []).filter(
+      (tr) => !isRemovedLaligaTrackSignal(channel.id, tr)
+    );
+    if (rawTracks.length === 0) continue;
+    const prioritized = sortTdtTracksForProfile(
+      channelHealthMonitor.prioritizeTracks(rawTracks),
+      channel.id,
+      { isTvClient: false, belixActive }
+    );
+    const manualRule = getChannelTrackPriority(channel.id);
+    let orderedCurrent = prioritized;
+    if (manualRule) {
+      const idx = orderedCurrent.findIndex(
+        (tr) => normalizeTrackUrl(tr.sourceUrl) === manualRule.trackUrl && tr.health?.status !== "down" && !isPromoTrapStream(tr.sourceUrl)
+      );
+      if (idx > 0) {
+        const copy = [...orderedCurrent];
+        const [picked] = copy.splice(idx, 1);
+        copy.unshift(picked);
+        orderedCurrent = copy;
+      }
+    }
+    const currentPrimaryUrl = normalizeTrackUrl(orderedCurrent[0]?.sourceUrl || "");
+    const trackMetrics = [];
+    for (let i = 0; i < orderedCurrent.length; i += 1) {
+      const tr = orderedCurrent[i];
+      const cleanUrl = normalizeTrackUrl(tr.sourceUrl);
+      const probe = benchmarkState.probesByUrl[cleanUrl];
+      const monitorHealth = channelHealthMonitor.getTrackHealth(cleanUrl);
+      const health = monitorHealth || tr.health;
+      const provMeta = extractProviderMetaFromUrl(cleanUrl, tr.label);
+      const provMatch = cleanUrl.match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
+      const streamKey = provMatch ? `${provMatch[1].toLowerCase()}:${provMatch[2].toLowerCase()}` : "";
+      const cutEntry = (streamKey ? cutsData.byStreamKey.get(streamKey) : void 0) || cutsData.byUrl.get(cleanUrl);
+      const historicalCuts = cutEntry?.cuts || 0;
+      const avgStableDurationMs = cutEntry && cutEntry.stableDurations.length > 0 ? Math.round(
+        cutEntry.stableDurations.reduce((a, b) => a + b, 0) / cutEntry.stableDurations.length
+      ) : void 0;
+      const rawStatus = probe?.status || (health?.status === "healthy" ? "up" : health?.status) || "unknown";
+      const status = rawStatus === "up" || rawStatus === "degraded" || rawStatus === "down" ? rawStatus : "unknown";
+      const cleanLabel = String(tr.label || "").toLowerCase();
+      const cleanQuality = String(tr.quality || "").toLowerCase();
+      const videoCodec = probe?.videoCodec || monitorHealth?.videoCodec;
+      const audioCodec = probe?.audioCodec || monitorHealth?.audioCodec;
+      const audioOnly = Boolean(probe?.audioOnly ?? monitorHealth?.audioOnly);
+      const qoeRebuffers = monitorHealth?.qoeRebuffers || 0;
+      const qoeFailures = monitorHealth?.qoeFailures || 0;
+      const isHevc = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQuality} ${cleanLabel}`) || /^(?:hev1|hvc1)/i.test(videoCodec || "") || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(cleanUrl);
+      const scored = scoreTrackBenchmark({
+        status,
+        manifestMs: probe?.manifestMs ?? health?.latencyMs,
+        segmentMs: probe?.segmentMs,
+        throughputKbps: probe?.throughputKbps,
+        estimatedBitrateKbps: probe?.estimatedBitrateKbps,
+        bufferMarginRatio: probe?.bufferMarginRatio,
+        continuityProbes: probe?.continuityProbes ?? 0,
+        continuityOk: probe?.continuityOk ?? 0,
+        probeRounds: probe?.probeRounds,
+        probeRoundsOk: probe?.probeRoundsOk,
+        jitterMs: probe?.jitterMs,
+        sequenceAdvanced: probe?.sequenceAdvanced,
+        sequenceStalled: probe?.sequenceStalled,
+        containerValid: probe?.containerValid,
+        failCount: health?.failCount || 0,
+        qoeRebuffers,
+        qoeFailures,
+        historicalCuts,
+        audioOnly,
+        isHevc,
+        failureReason: probe?.failureReason || monitorHealth?.failureReason,
+        httpStatus: probe?.httpStatus || monitorHealth?.statusCode,
+        quality: tr.quality
+      });
+      totalTracks += 1;
+      if (status === "up") upTracks += 1;
+      else if (status === "degraded") degradedTracks += 1;
+      else if (status === "down") downTracks += 1;
+      trackMetrics.push({
+        trackId: tr.id,
+        label: tr.label,
+        quality: tr.quality || "1080p",
+        lang: tr.lang || "ES",
+        sourceUrl: cleanUrl,
+        providerId: provMeta.providerId,
+        providerName: provMeta.providerName,
+        isCurrentPrimary: cleanUrl === currentPrimaryUrl && i === 0,
+        isManualPriority: Boolean(manualRule && manualRule.trackUrl === cleanUrl),
+        recommendedRank: 0,
+        score: scored.score,
+        status,
+        httpStatus: probe?.httpStatus || monitorHealth?.statusCode,
+        failureReason: probe?.failureReason || monitorHealth?.failureReason,
+        manifestMs: probe?.manifestMs ?? health?.latencyMs,
+        segmentMs: probe?.segmentMs,
+        segmentBytes: probe?.segmentBytes,
+        throughputKbps: probe?.throughputKbps,
+        estimatedBitrateKbps: probe?.estimatedBitrateKbps,
+        bufferMarginRatio: probe?.bufferMarginRatio,
+        targetDurationSec: probe?.targetDurationSec,
+        segmentCount: probe?.segmentCount,
+        continuityScore: scored.continuityScore,
+        continuityProbes: probe?.continuityProbes ?? 0,
+        continuityOk: probe?.continuityOk ?? 0,
+        probeRounds: probe?.probeRounds,
+        probeRoundsOk: probe?.probeRoundsOk,
+        jitterMs: probe?.jitterMs,
+        p95LatencyMs: probe?.p95LatencyMs,
+        sequenceAdvanced: probe?.sequenceAdvanced,
+        sequenceStalled: probe?.sequenceStalled,
+        containerValid: probe?.containerValid,
+        failCount: health?.failCount || 0,
+        qoeRebuffers,
+        qoeFailures,
+        historicalCuts,
+        avgStableDurationMs,
+        videoCodec,
+        audioCodec,
+        audioOnly,
+        isHevc,
+        verdict: scored.verdict,
+        measuredAt: probe?.measuredAt || health?.checkedAt || 0
+      });
+    }
+    const rankedTracks = sortTracksForBenchmarkRecommendation(trackMetrics).map((tr, idx) => ({
+      ...tr,
+      recommendedRank: idx + 1
+    }));
+    const currentPrimaryMetric = rankedTracks.find((t) => t.isCurrentPrimary) || rankedTracks[0];
+    const recommendedMetric = rankedTracks[0];
+    const chUpTracks = rankedTracks.filter((t) => t.status === "up").length;
+    const chDegTracks = rankedTracks.filter((t) => t.status === "degraded").length;
+    const chDownTracks = rankedTracks.filter((t) => t.status === "down").length;
+    const channelTotalCuts = rankedTracks.reduce((sum, t) => sum + t.historicalCuts, 0) || cutsData.byChannelId.get(channel.id)?.cuts || 0;
+    const latencies = rankedTracks.filter((t) => t.status !== "down").map((t) => t.manifestMs ?? t.segmentMs).filter((n) => typeof n === "number" && n > 0);
+    const bestTrackLatencyMs = latencies.length > 0 ? Math.min(...latencies) : void 0;
+    const hasBetterAlternative = Boolean(
+      recommendedMetric && currentPrimaryMetric && recommendedMetric.status === "up" && recommendedMetric.sourceUrl !== currentPrimaryMetric.sourceUrl && recommendedMetric.score - currentPrimaryMetric.score >= 5
+    );
+    if (hasBetterAlternative) betterAlternativesCount += 1;
+    entries.push({
+      channelId: channel.id,
+      dial: Number(channel.dial) || 999,
+      name: channel.name,
+      network: channel.network || "",
+      category: channel.category || "generalistas",
+      group,
+      currentPrimaryUrl: currentPrimaryMetric?.sourceUrl || "",
+      currentPrimaryLabel: currentPrimaryMetric?.label || "",
+      currentPrimaryScore: currentPrimaryMetric?.score || 0,
+      recommendedUrl: recommendedMetric?.sourceUrl || "",
+      recommendedLabel: recommendedMetric?.label || "",
+      recommendedScore: recommendedMetric?.score || 0,
+      hasBetterAlternative,
+      manualPriorityUrl: manualRule?.trackUrl,
+      totalTracks: rankedTracks.length,
+      upTracks: chUpTracks,
+      degradedTracks: chDegTracks,
+      downTracks: chDownTracks,
+      totalCuts: channelTotalCuts,
+      bestTrackLatencyMs,
+      tracks: rankedTracks,
+      measuredAt: Math.max(0, ...rankedTracks.map((t) => t.measuredAt))
+    });
+  }
+  entries.sort((a, b) => {
+    const groupOrder = {
+      laliga_movistar: 0,
+      champions: 1,
+      dazn: 2,
+      tdt: 3
+    };
+    const gd = groupOrder[a.group] - groupOrder[b.group];
+    if (gd !== 0) return gd;
+    return a.dial - b.dial;
+  });
+  return {
+    ok: true,
+    running: Boolean(runningBenchmarkPromise),
+    runningGroup,
+    runningMode,
+    progressDone,
+    progressTotal,
+    lastRunAt: benchmarkState.lastRunAt,
+    lastRunDurationMs: benchmarkState.lastRunDurationMs,
+    lastRunGroup: benchmarkState.lastRunGroup,
+    lastRunMode: benchmarkState.lastRunMode || "standard",
+    totalChannels: entries.length,
+    totalTracks,
+    upTracks,
+    degradedTracks,
+    downTracks,
+    betterAlternativesCount,
+    priorities,
+    groupSummaries: buildGroupSummaries(entries),
+    channels: entries
+  };
+}
+async function runConcurrentTrackPass(queue, onTrackDone) {
+  const results = /* @__PURE__ */ new Map();
+  const inFlightByProvider = /* @__PURE__ */ new Map();
+  const lastFinishedByProvider = /* @__PURE__ */ new Map();
+  const MAX_PER_PROVIDER = 1;
+  const XTREAM_PROVIDER_COOLDOWN_MS = 1250;
+  const DIRECT_PROVIDER_COOLDOWN_MS = 250;
+  const MAX_WORKERS = 6;
+  const unprobed = new Set(queue.map((_, i) => i));
+  const worker = async () => {
+    while (unprobed.size > 0) {
+      let pickedIdx = null;
+      let pickedProvider = "external";
+      const now = Date.now();
+      for (const idx of unprobed) {
+        const [url, tr] = queue[idx];
+        const pId = extractProviderMetaFromUrl(url, tr.label).providerId;
+        const cooldownMs = pId === "external" || pId === "dvb-es" || pId === "official-cdn" ? DIRECT_PROVIDER_COOLDOWN_MS : XTREAM_PROVIDER_COOLDOWN_MS;
+        const active = inFlightByProvider.get(pId) || 0;
+        const lastDone = lastFinishedByProvider.get(pId) || 0;
+        if (active < MAX_PER_PROVIDER && now - lastDone >= cooldownMs) {
+          pickedIdx = idx;
+          pickedProvider = pId;
+          break;
+        }
+      }
+      if (pickedIdx === null) {
+        await new Promise((r) => setTimeout(r, 90));
+        continue;
+      }
+      unprobed.delete(pickedIdx);
+      inFlightByProvider.set(pickedProvider, (inFlightByProvider.get(pickedProvider) || 0) + 1);
+      try {
+        const [cleanUrl, track] = queue[pickedIdx];
+        const result = await probeSingleTrackForBenchmark(track);
+        results.set(cleanUrl, result);
+      } finally {
+        lastFinishedByProvider.set(pickedProvider, Date.now());
+        onTrackDone?.();
+        const cur = inFlightByProvider.get(pickedProvider) || 1;
+        if (cur <= 1) inFlightByProvider.delete(pickedProvider);
+        else inFlightByProvider.set(pickedProvider, cur - 1);
+      }
+    }
+  };
+  const workers = [];
+  const count = Math.min(MAX_WORKERS, Math.max(1, queue.length));
+  for (let i = 0; i < count; i += 1) {
+    workers.push(worker());
+  }
+  if (queue.length > 0) {
+    await Promise.all(workers);
+  }
+  return results;
+}
+function aggregateDeepProbeRounds(cleanUrl, passes) {
+  const okPasses = passes.filter((p) => p.status !== "down");
+  const first = passes[0];
+  const last = passes[passes.length - 1];
+  const primary = okPasses[okPasses.length - 1] || last || first;
+  const manifestSamples = passes.map((p) => p.manifestMs).filter((n) => typeof n === "number" && n > 0);
+  const segSamples = okPasses.map((p) => p.segmentMs).filter((n) => typeof n === "number" && n > 0);
+  const throughputSamples = okPasses.map((p) => p.throughputKbps).filter((n) => typeof n === "number" && n > 0);
+  const marginSamples = okPasses.map((p) => p.bufferMarginRatio).filter((n) => typeof n === "number" && n > 0);
+  const avg = (arr) => arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : void 0;
+  const manifestStats = computeLatencyJitterAndP95(manifestSamples);
+  const segStats = computeLatencyJitterAndP95(segSamples);
+  const realJitterMs = Math.max(manifestStats.jitterMs, segStats.jitterMs);
+  let sequenceAdvanced = null;
+  let sequenceStalled = false;
+  if (okPasses.length >= 2) {
+    const firstOk = okPasses[0];
+    const lastOk = okPasses[okPasses.length - 1];
+    const elapsedBetweenMs = lastOk.measuredAt - firstOk.measuredAt;
+    const seqChanged = typeof firstOk.mediaSequence === "number" && typeof lastOk.mediaSequence === "number" && lastOk.mediaSequence > firstOk.mediaSequence;
+    const tailChanged = Boolean(firstOk.tailSegmentUri) && Boolean(lastOk.tailSegmentUri) && firstOk.tailSegmentUri !== lastOk.tailSegmentUri;
+    if (seqChanged || tailChanged) {
+      sequenceAdvanced = true;
+    } else if (elapsedBetweenMs >= 3200 && (typeof firstOk.mediaSequence === "number" || Boolean(firstOk.tailSegmentUri))) {
+      sequenceAdvanced = false;
+      sequenceStalled = true;
+    }
+  }
+  const totalContProbes = passes.reduce((s, p) => s + (p.continuityProbes || 0), 0);
+  const totalContOk = passes.reduce((s, p) => s + (p.continuityOk || 0), 0);
+  const roundsOk = okPasses.length;
+  const totalRounds = passes.length;
+  const containerValid = okPasses.length > 0 ? okPasses.every((p) => p.containerValid !== false) : first?.containerValid;
+  const effectiveStatus = roundsOk === 0 ? "down" : sequenceStalled || roundsOk < totalRounds || primary.audioOnly || containerValid === false ? "degraded" : "up";
+  return {
+    ...primary,
+    sourceUrl: cleanUrl,
+    status: effectiveStatus,
+    manifestMs: avg(manifestSamples) ?? primary.manifestMs,
+    segmentMs: avg(segSamples) ?? primary.segmentMs,
+    throughputKbps: avg(throughputSamples) ?? primary.throughputKbps,
+    bufferMarginRatio: marginSamples.length > 0 ? Number((marginSamples.reduce((a, b) => a + b, 0) / marginSamples.length).toFixed(2)) : primary.bufferMarginRatio,
+    continuityProbes: totalContProbes,
+    continuityOk: totalContOk,
+    probeRounds: totalRounds,
+    probeRoundsOk: roundsOk,
+    jitterMs: realJitterMs,
+    p95LatencyMs: manifestStats.p95LatencyMs,
+    sequenceAdvanced,
+    sequenceStalled,
+    containerValid,
+    measuredAt: Date.now()
+  };
+}
+async function runChannelQualityBenchmark(options) {
+  if (runningBenchmarkPromise) {
+    return runningBenchmarkPromise;
+  }
+  const group = options?.group || "all";
+  const mode = options?.mode === "deep" ? "deep" : "standard";
+  const channelIdFilter = String(options?.channelId || "").trim().toLowerCase();
+  const execute = async () => {
+    const startedAt = Date.now();
+    runningGroup = group;
+    runningMode = mode;
+    progressDone = 0;
+    let targets = getTargetChannels(group);
+    if (channelIdFilter) {
+      targets = targets.filter((t) => t.channel.id.toLowerCase() === channelIdFilter);
+    }
+    const uniqueTrackMap = /* @__PURE__ */ new Map();
+    for (const { channel } of targets) {
+      for (const tr of channel.channels || []) {
+        if (isRemovedLaligaTrackSignal(channel.id, tr)) continue;
+        const cleanUrl = normalizeTrackUrl(tr.sourceUrl);
+        if (!cleanUrl || uniqueTrackMap.has(cleanUrl)) continue;
+        uniqueTrackMap.set(cleanUrl, tr);
+      }
+    }
+    const queue = Array.from(uniqueTrackMap.entries());
+    progressTotal = queue.length;
+    const pass1Results = await runConcurrentTrackPass(queue, () => {
+      progressDone += 1;
+    });
+    for (const [cleanUrl, res] of pass1Results.entries()) {
+      benchmarkState.probesByUrl[cleanUrl] = res;
+    }
+    if (mode === "deep" && queue.length > 0) {
+      const activeQueue = queue.filter(([url]) => {
+        const r = pass1Results.get(url);
+        return r && r.status !== "down";
+      });
+      if (activeQueue.length > 0) {
+        progressTotal = queue.length + activeQueue.length * 2;
+        await new Promise((r) => setTimeout(r, 2400));
+        const pass2Results = await runConcurrentTrackPass(activeQueue, () => {
+          progressDone += 1;
+        });
+        await new Promise((r) => setTimeout(r, 2400));
+        const pass3Results = await runConcurrentTrackPass(activeQueue, () => {
+          progressDone += 1;
+        });
+        for (const [cleanUrl] of activeQueue) {
+          const passes = [
+            pass1Results.get(cleanUrl),
+            pass2Results.get(cleanUrl),
+            pass3Results.get(cleanUrl)
+          ].filter((p) => Boolean(p));
+          if (passes.length >= 2) {
+            benchmarkState.probesByUrl[cleanUrl] = aggregateDeepProbeRounds(cleanUrl, passes);
+          }
+        }
+      }
+    }
+    benchmarkState.lastRunAt = Date.now();
+    benchmarkState.lastRunDurationMs = benchmarkState.lastRunAt - startedAt;
+    benchmarkState.lastRunGroup = group;
+    benchmarkState.lastRunMode = mode;
+    await persistBenchmarkState();
+    return getChannelBenchmarkSnapshot();
+  };
+  runningBenchmarkPromise = execute().finally(() => {
+    runningBenchmarkPromise = null;
+    runningGroup = null;
+    runningMode = null;
+  });
+  return runningBenchmarkPromise;
+}
+function isChannelBenchmarkRunning() {
+  return Boolean(runningBenchmarkPromise);
+}
+
+// server/routes/adminChannelBenchmarkRoutes.ts
+var benchmarkRunSchema = z6.object({
+  group: z6.enum(["all", "laliga_movistar", "champions", "dazn", "tdt"]).optional().default("all"),
+  channelId: z6.string().trim().min(1).max(96).optional(),
+  mode: z6.enum(["standard", "deep"]).optional().default("standard"),
+  async: z6.boolean().optional().default(true)
+});
+var prioritySetSchema = z6.object({
+  channelId: z6.string().trim().min(2).max(96),
+  trackUrl: z6.string().trim().min(1).max(1e3).nullable(),
+  trackLabel: z6.string().trim().max(140).optional().default(""),
+  providerId: z6.string().trim().max(48).optional()
+});
+function registerAdminChannelBenchmarkRoutes(app2) {
+  app2.get(
+    "/api/admin/channel-benchmarks",
+    requireAdminRequest,
+    asyncHandler(async (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const snapshot = await getChannelBenchmarkSnapshot();
+      res.json(snapshot);
+    })
+  );
+  app2.post(
+    "/api/admin/channel-benchmarks/run",
+    requireAdminRequest,
+    asyncHandler(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const parsed = benchmarkRunSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: "Par\xE1metros de medici\xF3n inv\xE1lidos." });
+        return;
+      }
+      const actor = req.adminClaims?.email || "admin";
+      const { group, channelId, mode, async: runAsync } = parsed.data;
+      await persistAdminAuditEvent({
+        actor,
+        action: "channel_benchmark_run",
+        target: channelId || group,
+        severity: "info",
+        details: { group, mode, channelId: channelId || null, async: runAsync }
+      });
+      if (isChannelBenchmarkRunning()) {
+        const snapshot2 = await getChannelBenchmarkSnapshot();
+        res.status(202).json(snapshot2);
+        return;
+      }
+      const task = runChannelQualityBenchmark({ group, channelId, mode });
+      if (runAsync) {
+        void task.catch(() => {
+        });
+        await new Promise((r) => setTimeout(r, 80));
+        const snapshot2 = await getChannelBenchmarkSnapshot();
+        res.status(202).json(snapshot2);
+        return;
+      }
+      const snapshot = await task;
+      res.json(snapshot);
+    })
+  );
+  app2.post(
+    "/api/admin/channel-priorities",
+    requireAdminRequest,
+    asyncHandler(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const parsed = prioritySetSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: "Datos de prioridad inv\xE1lidos." });
+        return;
+      }
+      const actor = req.adminClaims?.email || "admin";
+      const { channelId, trackUrl, trackLabel, providerId } = parsed.data;
+      if (!trackUrl) {
+        await clearChannelTrackPriority(channelId);
+        await persistAdminAuditEvent({
+          actor,
+          action: "channel_priority_clear",
+          target: channelId,
+          severity: "info",
+          details: {}
+        });
+      } else {
+        const resolvedProvider = providerId || extractProviderMetaFromUrl(trackUrl, trackLabel).providerId;
+        await setChannelTrackPriority({
+          channelId,
+          trackUrl,
+          trackLabel: trackLabel || trackUrl,
+          providerId: resolvedProvider,
+          updatedBy: actor
+        });
+        await persistAdminAuditEvent({
+          actor,
+          action: "channel_priority_set",
+          target: channelId,
+          severity: "info",
+          details: { trackUrl, trackLabel, providerId: resolvedProvider }
+        });
+      }
+      const snapshot = await getChannelBenchmarkSnapshot();
+      res.json(snapshot);
+    })
+  );
+}
+
+// server/routes/adminRoutes.ts
 function summarizeQoeByPlatform() {
   const samples = getQoeRingBufferSnapshot();
   const platforms = {};
@@ -116649,29 +118574,29 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
     });
     res.json({ ok: true, relativePath });
   }));
-  const adminProviderAccountSchema = z6.object({
-    username: z6.string().min(1).max(160),
-    password: z6.string().max(160).optional().default(""),
-    active: z6.boolean().optional().default(true)
+  const adminProviderAccountSchema = z7.object({
+    username: z7.string().min(1).max(160),
+    password: z7.string().max(160).optional().default(""),
+    active: z7.boolean().optional().default(true)
   });
-  const adminProviderCreateSchema = z6.object({
-    id: z6.string().trim().min(2).max(64),
-    kind: z6.enum(["belix", "xtream"]).optional().default("xtream"),
-    name: z6.string().trim().min(1).max(64),
-    baseUrl: z6.string().trim().min(4).max(512),
-    accentColor: z6.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z6.boolean().optional().default(true),
-    accounts: z6.array(adminProviderAccountSchema).min(1).max(24)
+  const adminProviderCreateSchema = z7.object({
+    id: z7.string().trim().min(2).max(64),
+    kind: z7.enum(["belix", "xtream"]).optional().default("xtream"),
+    name: z7.string().trim().min(1).max(64),
+    baseUrl: z7.string().trim().min(4).max(512),
+    accentColor: z7.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z7.boolean().optional().default(true),
+    accounts: z7.array(adminProviderAccountSchema).min(1).max(24)
   });
-  const adminProviderPatchSchema = z6.object({
-    kind: z6.enum(["belix", "xtream"]).optional(),
-    name: z6.string().trim().min(1).max(64).optional(),
-    baseUrl: z6.string().trim().min(4).max(512).optional(),
-    accentColor: z6.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z6.boolean().optional(),
-    accounts: z6.array(adminProviderAccountSchema).min(1).max(24).optional(),
-    toggleAccountIndex: z6.number().int().min(0).max(50).optional(),
-    toggleAccountActive: z6.boolean().optional()
+  const adminProviderPatchSchema = z7.object({
+    kind: z7.enum(["belix", "xtream"]).optional(),
+    name: z7.string().trim().min(1).max(64).optional(),
+    baseUrl: z7.string().trim().min(4).max(512).optional(),
+    accentColor: z7.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z7.boolean().optional(),
+    accounts: z7.array(adminProviderAccountSchema).min(1).max(24).optional(),
+    toggleAccountIndex: z7.number().int().min(0).max(50).optional(),
+    toggleAccountActive: z7.boolean().optional()
   });
   app2.get("/api/admin/providers", requireAdminRequest, asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -116816,30 +118741,30 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
       res.status(500).json({ ok: false, error: message });
     }
   });
-  const adminLiveChannelTrackSchema = z6.object({
-    id: z6.string().min(1).max(96),
-    label: z6.string().min(1).max(120),
-    lang: z6.string().max(10).optional(),
-    quality: z6.string().max(24).optional(),
-    sourceUrl: z6.string().min(1).max(1e3),
-    resolverType: z6.string().max(32).optional(),
-    referer: z6.string().max(500).optional()
+  const adminLiveChannelTrackSchema = z7.object({
+    id: z7.string().min(1).max(96),
+    label: z7.string().min(1).max(120),
+    lang: z7.string().max(10).optional(),
+    quality: z7.string().max(24).optional(),
+    sourceUrl: z7.string().min(1).max(1e3),
+    resolverType: z7.string().max(32).optional(),
+    referer: z7.string().max(500).optional()
   });
-  const adminLiveChannelUpsertSchema = z6.object({
-    id: z6.string().min(2).max(96),
-    dial: z6.number().int().min(1).max(9999).optional(),
-    name: z6.string().min(1).max(140),
-    shortMark: z6.string().max(16).optional(),
-    brandTone: z6.string().max(16).optional(),
-    network: z6.string().max(80).optional(),
-    category: z6.string().max(48).optional(),
-    quality: z6.string().max(32).optional(),
-    description: z6.string().max(360).optional(),
-    logoUrl: z6.string().max(500).nullable().optional(),
-    countryCode: z6.string().max(8).nullable().optional(),
-    sourceHub: z6.string().max(32).nullable().optional(),
-    enabled: z6.boolean().optional(),
-    tracks: z6.array(adminLiveChannelTrackSchema).min(1).max(16)
+  const adminLiveChannelUpsertSchema = z7.object({
+    id: z7.string().min(2).max(96),
+    dial: z7.number().int().min(1).max(9999).optional(),
+    name: z7.string().min(1).max(140),
+    shortMark: z7.string().max(16).optional(),
+    brandTone: z7.string().max(16).optional(),
+    network: z7.string().max(80).optional(),
+    category: z7.string().max(48).optional(),
+    quality: z7.string().max(32).optional(),
+    description: z7.string().max(360).optional(),
+    logoUrl: z7.string().max(500).nullable().optional(),
+    countryCode: z7.string().max(8).nullable().optional(),
+    sourceHub: z7.string().max(32).nullable().optional(),
+    enabled: z7.boolean().optional(),
+    tracks: z7.array(adminLiveChannelTrackSchema).min(1).max(16)
   });
   app2.get("/api/admin/live-channels", requireAdminRequest, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -116902,11 +118827,12 @@ ${capabilitiesContext}` : "Asistente RiffanTV. Responde en 2 frases concisas en 
       res.status(500).json({ ok: false, error: message });
     }
   });
+  registerAdminChannelBenchmarkRoutes(app2);
 }
 
 // server/routes/authRoutes.ts
 init_env();
-import { z as z7 } from "zod";
+import { z as z8 } from "zod";
 
 // server/services/googleAuthService.ts
 init_env();
@@ -117048,25 +118974,25 @@ async function exchangeGoogleAuthCodeForProfile(params) {
 
 // server/routes/authRoutes.ts
 init_repositories();
-var RecentChannelBodySchema = z7.object({
-  channelId: z7.string().trim().min(1).max(160),
-  channelName: z7.string().trim().min(1).max(200),
-  sourceUrl: z7.string().trim().min(1).max(2048),
-  dial: z7.number().int().min(0).max(99999).nullable().optional(),
-  logoUrl: z7.string().trim().max(2048).nullable().optional()
+var RecentChannelBodySchema = z8.object({
+  channelId: z8.string().trim().min(1).max(160),
+  channelName: z8.string().trim().min(1).max(200),
+  sourceUrl: z8.string().trim().min(1).max(2048),
+  dial: z8.number().int().min(0).max(99999).nullable().optional(),
+  logoUrl: z8.string().trim().max(2048).nullable().optional()
 });
-var VodResumeBodySchema = z7.object({
-  itemId: z7.string().trim().min(1).max(160),
-  mediaType: z7.enum(["movie", "tv"]).default("movie"),
-  tmdbId: z7.number().int().min(1).max(999999999).nullable().optional(),
-  title: z7.string().trim().min(1).max(300),
-  poster: z7.string().trim().max(2048).nullable().optional(),
-  backdrop: z7.string().trim().max(2048).nullable().optional(),
-  season: z7.number().int().min(1).max(200).nullable().optional(),
-  episode: z7.number().int().min(1).max(5e3).nullable().optional(),
-  resumeTimeSec: z7.number().min(0).max(86400),
-  durationSec: z7.number().min(0).max(86400).default(0),
-  deviceKind: z7.string().trim().max(20).nullable().optional()
+var VodResumeBodySchema = z8.object({
+  itemId: z8.string().trim().min(1).max(160),
+  mediaType: z8.enum(["movie", "tv"]).default("movie"),
+  tmdbId: z8.number().int().min(1).max(999999999).nullable().optional(),
+  title: z8.string().trim().min(1).max(300),
+  poster: z8.string().trim().max(2048).nullable().optional(),
+  backdrop: z8.string().trim().max(2048).nullable().optional(),
+  season: z8.number().int().min(1).max(200).nullable().optional(),
+  episode: z8.number().int().min(1).max(5e3).nullable().optional(),
+  resumeTimeSec: z8.number().min(0).max(86400),
+  durationSec: z8.number().min(0).max(86400).default(0),
+  deviceKind: z8.string().trim().max(20).nullable().optional()
 });
 var AUTH_COOKIE_NAME = "riffan_auth_token";
 var COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60;
@@ -117687,8 +119613,8 @@ function registerAuthRoutes(app2) {
 init_env();
 init_ssrfGuard();
 init_tizenConfigGenerator();
-import fs40 from "fs";
-import path35 from "path";
+import fs41 from "fs";
+import path36 from "path";
 var MAX_MANIFEST_FILES = 400;
 var SKIP_EXTS = /* @__PURE__ */ new Set([".apk", ".wgt", ".map", ".ipa", ".aab"]);
 var SKIP_FILES = /* @__PURE__ */ new Set(["sw.js", "config.xml", "registerSW.js"]);
@@ -117696,19 +119622,19 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES) return;
   let entries = [];
   try {
-    entries = fs40.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs41.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES) break;
-    const fullPath = path35.join(currentDir, entry.name);
-    const rel = path35.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path36.join(currentDir, entry.name);
+    const rel = path36.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path35.extname(entry.name).toLowerCase();
+      const ext = path36.extname(entry.name).toLowerCase();
       if (SKIP_EXTS.has(ext) || SKIP_FILES.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -117744,10 +119670,10 @@ function registerTizenRoutes(app2, rootDir) {
     });
   });
   app2.get("/api/tv/tizen-wgt-manifest", (_req, res) => {
-    const distDir = path35.resolve(rootDir, "dist");
-    const distIndex = path35.join(distDir, "index.html");
+    const distDir = path36.resolve(rootDir, "dist");
+    const distIndex = path36.join(distDir, "index.html");
     const files = [];
-    if (fs40.existsSync(distIndex)) {
+    if (fs41.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -117758,7 +119684,7 @@ function registerTizenRoutes(app2, rootDir) {
         defaultPackageId: "RiffanTv01"
       });
     }
-    const publicDir = path35.resolve(rootDir, "public");
+    const publicDir = path36.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -117797,11 +119723,11 @@ function registerTizenRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs40.existsSync(path35.join(publicDir, rel))) {
+      if (fs41.existsSync(path36.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles(publicDir, path35.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles(publicDir, path36.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -117854,29 +119780,29 @@ function registerTizenRoutes(app2, rootDir) {
         disableScreenSaver: true
       });
       zip.file("config.xml", xml);
-      const publicDir = path35.resolve(rootDir, "public");
-      const iconPath512 = path35.join(publicDir, "pwa-512x512.png");
-      const iconPath192 = path35.join(publicDir, "pwa-192x192.png");
-      if (fs40.existsSync(iconPath512)) {
-        zip.file("icon.png", fs40.readFileSync(iconPath512));
-      } else if (fs40.existsSync(iconPath192)) {
-        zip.file("icon.png", fs40.readFileSync(iconPath192));
+      const publicDir = path36.resolve(rootDir, "public");
+      const iconPath512 = path36.join(publicDir, "pwa-512x512.png");
+      const iconPath192 = path36.join(publicDir, "pwa-192x192.png");
+      if (fs41.existsSync(iconPath512)) {
+        zip.file("icon.png", fs41.readFileSync(iconPath512));
+      } else if (fs41.existsSync(iconPath192)) {
+        zip.file("icon.png", fs41.readFileSync(iconPath192));
       }
-      const distDir = path35.resolve(rootDir, "dist");
-      const distIndex = path35.join(distDir, "index.html");
-      if (fs40.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path36.resolve(rootDir, "dist");
+      const distIndex = path36.join(distDir, "index.html");
+      if (fs41.existsSync(distIndex) && req.query.mode === "bundle") {
         const files = [];
         walkSafeDistFiles(distDir, distDir, files);
         for (const rel of files) {
-          const fullPath = path35.join(distDir, rel);
+          const fullPath = path36.join(distDir, rel);
           if (rel === "index.html") {
-            let html = fs40.readFileSync(fullPath, "utf8");
+            let html = fs41.readFileSync(fullPath, "utf8");
             html = html.replace(/(href|src)="\/assets\//g, '$1="./assets/').replace(/(href|src)="\/tv\//g, '$1="./tv/').replace(/(href|src)="\/vendor\//g, '$1="./vendor/').replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, '$1="./$2"').replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
             const { buildTizenRuntimeShimScript: buildTizenRuntimeShimScript2 } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
             html = html.replace("<head>", "<head>\n" + buildTizenRuntimeShimScript2(targetOrigin));
             zip.file("index.html", html);
-          } else if (fs40.existsSync(fullPath)) {
-            zip.file(rel, fs40.readFileSync(fullPath));
+          } else if (fs41.existsSync(fullPath)) {
+            zip.file(rel, fs41.readFileSync(fullPath));
           }
         }
       } else {
@@ -117901,8 +119827,8 @@ function registerTizenRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/tizen-workflow.yml", (_req, res) => {
-    const workflowPath = path35.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
-    if (!fs40.existsSync(workflowPath)) {
+    const workflowPath = path36.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
+    if (!fs41.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -117914,8 +119840,8 @@ function registerTizenRoutes(app2, rootDir) {
 // server/routes/webosRoutes.ts
 init_env();
 init_ssrfGuard();
-import fs41 from "fs";
-import path36 from "path";
+import fs42 from "fs";
+import path37 from "path";
 
 // src/utils/webosConfigGenerator.ts
 var PUBLISHED_RIFFAN_ORIGIN = "https://riffantv.duckdns.org";
@@ -118506,19 +120432,19 @@ function walkSafeDistFiles2(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES2) return;
   let entries = [];
   try {
-    entries = fs41.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs42.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES2) break;
-    const fullPath = path36.join(currentDir, entry.name);
-    const rel = path36.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path37.join(currentDir, entry.name);
+    const rel = path37.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles2(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path36.extname(entry.name).toLowerCase();
+      const ext = path37.extname(entry.name).toLowerCase();
       if (SKIP_EXTS2.has(ext) || SKIP_FILES2.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -118534,10 +120460,10 @@ function parseTargetTier(raw) {
 }
 function registerWebOsRoutes(app2, rootDir) {
   app2.get("/api/tv/webos-manifest", (_req, res) => {
-    const distDir = path36.resolve(rootDir, "dist");
-    const distIndex = path36.join(distDir, "index.html");
+    const distDir = path37.resolve(rootDir, "dist");
+    const distIndex = path37.join(distDir, "index.html");
     const files = [];
-    if (fs41.existsSync(distIndex)) {
+    if (fs42.existsSync(distIndex)) {
       walkSafeDistFiles2(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -118548,7 +120474,7 @@ function registerWebOsRoutes(app2, rootDir) {
         defaultAppId: "com.riffantv.webos"
       });
     }
-    const publicDir = path36.resolve(rootDir, "public");
+    const publicDir = path37.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -118587,11 +120513,11 @@ function registerWebOsRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs41.existsSync(path36.join(publicDir, rel))) {
+      if (fs42.existsSync(path37.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles2(publicDir, path36.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles2(publicDir, path37.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -118637,26 +120563,26 @@ function registerWebOsRoutes(app2, rootDir) {
       const files = [];
       const appInfoJson = generateWebOsAppInfoJson({ appId, appName, version, targetTier });
       files.push({ relPath: "appinfo.json", bytes: Buffer.from(appInfoJson, "utf8") });
-      const publicDir = path36.resolve(rootDir, "public");
-      const iconPath192 = path36.join(publicDir, "pwa-192x192.png");
-      const iconPath512 = path36.join(publicDir, "pwa-512x512.png");
-      if (fs41.existsSync(iconPath192)) {
-        files.push({ relPath: "icon.png", bytes: fs41.readFileSync(iconPath192) });
+      const publicDir = path37.resolve(rootDir, "public");
+      const iconPath192 = path37.join(publicDir, "pwa-192x192.png");
+      const iconPath512 = path37.join(publicDir, "pwa-512x512.png");
+      if (fs42.existsSync(iconPath192)) {
+        files.push({ relPath: "icon.png", bytes: fs42.readFileSync(iconPath192) });
       }
-      if (fs41.existsSync(iconPath512)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs41.readFileSync(iconPath512) });
-      } else if (fs41.existsSync(iconPath192)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs41.readFileSync(iconPath192) });
+      if (fs42.existsSync(iconPath512)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs42.readFileSync(iconPath512) });
+      } else if (fs42.existsSync(iconPath192)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs42.readFileSync(iconPath192) });
       }
-      const distDir = path36.resolve(rootDir, "dist");
-      const distIndex = path36.join(distDir, "index.html");
-      if (fs41.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path37.resolve(rootDir, "dist");
+      const distIndex = path37.join(distDir, "index.html");
+      if (fs42.existsSync(distIndex) && req.query.mode === "bundle") {
         const distFiles = [];
         walkSafeDistFiles2(distDir, distDir, distFiles);
         for (const rel of distFiles) {
-          const fullPath = path36.join(distDir, rel);
+          const fullPath = path37.join(distDir, rel);
           if (rel === "index.html") {
-            const rawHtml = fs41.readFileSync(fullPath, "utf8");
+            const rawHtml = fs42.readFileSync(fullPath, "utf8");
             files.push({
               relPath: "index.html",
               bytes: Buffer.from(
@@ -118664,8 +120590,8 @@ function registerWebOsRoutes(app2, rootDir) {
                 "utf8"
               )
             });
-          } else if (fs41.existsSync(fullPath)) {
-            files.push({ relPath: rel, bytes: fs41.readFileSync(fullPath) });
+          } else if (fs42.existsSync(fullPath)) {
+            files.push({ relPath: rel, bytes: fs42.readFileSync(fullPath) });
           }
         }
       } else {
@@ -118713,8 +120639,8 @@ function registerWebOsRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/webos-workflow.yml", (_req, res) => {
-    const workflowPath = path36.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
-    if (!fs41.existsSync(workflowPath)) {
+    const workflowPath = path37.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
+    if (!fs42.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -118723,13 +120649,10 @@ function registerWebOsRoutes(app2, rootDir) {
   });
 }
 
-// server.ts
-init_liveGoalStreamService();
-
 // server/routes/systemMiscRoutes.ts
 init_env();
-import fs42 from "fs";
-import path37 from "path";
+import fs43 from "fs";
+import path38 from "path";
 function registerSystemMiscRoutes(app2, deps) {
   const { rootDir, getPublicOrigin: getPublicOrigin2 } = deps;
   app2.get("/api/assets/generated/:filename", async (req, res) => {
@@ -118744,8 +120667,8 @@ function registerSystemMiscRoutes(app2, deps) {
     res.sendFile(asset.fullPath);
   });
   app2.get("/vendor/hls.min.js", (_req, res) => {
-    const hlsPath = path37.resolve(rootDir, "node_modules", "hls.js", "dist", "hls.min.js");
-    if (fs42.existsSync(hlsPath)) {
+    const hlsPath = path38.resolve(rootDir, "node_modules", "hls.js", "dist", "hls.min.js");
+    if (fs43.existsSync(hlsPath)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       applyPublicCacheHeaders(res, 86400, 86400);
       return res.sendFile(hlsPath);
@@ -118791,17 +120714,17 @@ function registerSystemMiscRoutes(app2, deps) {
   app2.get("/music-manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    const publicPath = path37.resolve(rootDir, "public", "music-manifest.webmanifest");
-    const distPath = path37.resolve(rootDir, "dist", "music-manifest.webmanifest");
-    const target = fs42.existsSync(publicPath) ? publicPath : distPath;
-    if (fs42.existsSync(target)) {
+    const publicPath = path38.resolve(rootDir, "public", "music-manifest.webmanifest");
+    const distPath = path38.resolve(rootDir, "dist", "music-manifest.webmanifest");
+    const target = fs43.existsSync(publicPath) ? publicPath : distPath;
+    if (fs43.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).json({ error: "Music manifest not found" });
   });
   app2.get("/api/audit/100-points", (_req, res) => {
-    const auditPath = path37.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
-    if (!fs42.existsSync(auditPath)) {
+    const auditPath = path38.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
+    if (!fs43.existsSync(auditPath)) {
       return res.status(404).json({ error: "Audit report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -118810,8 +120733,8 @@ function registerSystemMiscRoutes(app2, deps) {
     return res.sendFile(auditPath);
   });
   app2.get("/api/audit/100-improvements", (_req, res) => {
-    const auditPath = path37.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
-    if (!fs42.existsSync(auditPath)) {
+    const auditPath = path38.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
+    if (!fs43.existsSync(auditPath)) {
       return res.status(404).json({ error: "100 improvements report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -118828,19 +120751,19 @@ function registerSystemMiscRoutes(app2, deps) {
     return res.json({ ok: true, active: getLatestActiveGyroRoom() });
   });
   app2.get("/sw-push.js", (_req, res) => {
-    const publicPushSw = path37.resolve(rootDir, "public", "sw-push.js");
-    const distPushSw = path37.resolve(rootDir, "dist", "sw-push.js");
-    const target = fs42.existsSync(publicPushSw) ? publicPushSw : distPushSw;
+    const publicPushSw = path38.resolve(rootDir, "public", "sw-push.js");
+    const distPushSw = path38.resolve(rootDir, "dist", "sw-push.js");
+    const target = fs43.existsSync(publicPushSw) ? publicPushSw : distPushSw;
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    if (fs42.existsSync(target)) {
+    if (fs43.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).type("text/plain").send("// sw-push.js not found");
   });
   app2.get(["/sw.js", "/service-worker.js"], (_req, res) => {
-    const distSw = path37.resolve(rootDir, "dist", "sw.js");
-    if (ENV.isProd && fs42.existsSync(distSw)) {
+    const distSw = path38.resolve(rootDir, "dist", "sw.js");
+    if (ENV.isProd && fs43.existsSync(distSw)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, must-revalidate");
       return res.sendFile(distSw);
@@ -118857,6 +120780,143 @@ function registerSystemMiscRoutes(app2, deps) {
     );
   });
 }
+
+// server/bootstrap/serverLifecycle.ts
+init_logger();
+
+// server/utils/gracefulShutdown.ts
+init_logger();
+function withTimeout(promise, ms) {
+  const safeMs = Math.max(1, Math.floor(ms));
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(false);
+      }
+    }, safeMs);
+    timer.unref?.();
+    promise.then(() => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      }
+    }).catch(() => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      }
+    });
+  });
+}
+function createGracefulShutdownHandler(deps) {
+  let shuttingDown = false;
+  let exited = false;
+  const timeoutMs = deps.timeoutMs ?? 8e3;
+  const exitFn = deps.exitFn ?? ((code) => process.exit(code));
+  const safeExit = (code) => {
+    if (exited) return;
+    exited = true;
+    exitFn(code);
+  };
+  return async function handleShutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ signal }, "graceful_shutdown_started");
+    const forceTimer = setTimeout(() => {
+      logger.warn({ signal, timeoutMs }, "graceful_shutdown_forced_exit");
+      safeExit(0);
+    }, timeoutMs);
+    forceTimer.unref?.();
+    for (const stop of deps.stopTimers || []) {
+      try {
+        stop();
+      } catch (err) {
+        logger.warn({ err }, "graceful_shutdown_timer_stop_error");
+      }
+    }
+    const httpServerWithExtras = deps.httpServer;
+    let httpClosed = false;
+    const httpClosePromise = new Promise((resolve) => {
+      try {
+        deps.httpServer.close((err) => {
+          httpClosed = true;
+          if (err) {
+            logger.warn({ err }, "graceful_shutdown_http_close_warning");
+          }
+          resolve();
+        });
+      } catch (err) {
+        httpClosed = true;
+        logger.warn({ err }, "graceful_shutdown_http_close_warning");
+        resolve();
+      }
+    });
+    if (typeof httpServerWithExtras.closeIdleConnections === "function") {
+      try {
+        httpServerWithExtras.closeIdleConnections();
+      } catch {
+      }
+    }
+    if (deps.wss) {
+      try {
+        for (const client of deps.wss.clients) {
+          try {
+            if (client.readyState === client.OPEN || client.readyState === client.CONNECTING) {
+              client.close(1001, "Server restarting");
+            }
+          } catch {
+          }
+        }
+        const wssClosed = await withTimeout(
+          new Promise((resolve) => {
+            deps.wss?.close(() => resolve());
+          }),
+          1500
+        );
+        if (!wssClosed) {
+          logger.warn({ signal }, "graceful_shutdown_wss_close_timeout");
+        }
+      } catch (err) {
+        logger.warn({ err }, "graceful_shutdown_wss_close_error");
+      }
+    }
+    const httpDrainTimeoutMs = Math.max(100, Math.min(4e3, Math.floor(timeoutMs * 0.5)));
+    const drained = await withTimeout(httpClosePromise, httpDrainTimeoutMs);
+    if (!drained && !httpClosed) {
+      logger.warn({ signal, httpDrainTimeoutMs }, "graceful_shutdown_http_drain_timeout");
+      if (typeof httpServerWithExtras.closeAllConnections === "function") {
+        try {
+          httpServerWithExtras.closeAllConnections();
+        } catch {
+        }
+      }
+    }
+    for (const cleanup of deps.cleanupSessions || []) {
+      const completed = await withTimeout(
+        Promise.resolve().then(() => cleanup()).catch((err) => {
+          logger.warn({ err }, "graceful_shutdown_session_cleanup_error");
+        }),
+        2500
+      );
+      if (!completed) {
+        logger.warn({ signal }, "graceful_shutdown_session_cleanup_timeout");
+      }
+    }
+    clearTimeout(forceTimer);
+    logger.info({ signal }, "graceful_shutdown_complete");
+    safeExit(0);
+  };
+}
+
+// server/bootstrap/serverLifecycle.ts
+init_channelHealthMonitor();
+init_livePushHub();
+init_dvbTranscoder();
+init_liveGoalStreamService();
 
 // server/bootstrap/runtimeWarmup.ts
 init_logger();
@@ -118925,6 +120985,10 @@ function startRuntimeWarmupAndSchedulers() {
           if (hydratedProviders > 0) {
             logger.info({ hydratedProviders }, "xtream_disk_cache_hydrated");
           }
+          await hydrateChannelPrioritiesFromStore().catch(() => {
+          });
+          await hydrateChannelBenchmarksFromStore().catch(() => {
+          });
           await pruneOldTelemetryRecords(14).catch(() => {
           });
         }).catch(() => {
@@ -119029,6 +121093,85 @@ function startRuntimeWarmupAndSchedulers() {
       }
     }
   };
+}
+
+// server/bootstrap/serverLifecycle.ts
+function bindHttpServerWithRetry(params) {
+  const { httpServer: httpServer2, port, nodeEnv, onStarted } = params;
+  let listenAttempts = 0;
+  const maxListenAttempts = 10;
+  function bindHttpServer() {
+    httpServer2.listen(port, "0.0.0.0", () => {
+      logger.info({ port, env: nodeEnv }, "naim_cine_engine_started");
+      onStarted(startRuntimeWarmupAndSchedulers());
+    });
+  }
+  httpServer2.on("error", (err) => {
+    if (err.code === "EADDRINUSE" && listenAttempts < maxListenAttempts) {
+      listenAttempts += 1;
+      logger.warn({ port, attempt: listenAttempts }, "port_in_use_retrying_listen");
+      setTimeout(() => {
+        try {
+          httpServer2.close();
+        } catch {
+        }
+        bindHttpServer();
+      }, 350);
+      return;
+    }
+    logger.error({ err, port }, "http_server_listen_error");
+    process.exit(1);
+  });
+  bindHttpServer();
+}
+function installServerProcessLifecycle(params) {
+  const { httpServer: httpServer2, wss: wss2, getWarmupHandle, clearWarmupHandle } = params;
+  const shutdownHandler = createGracefulShutdownHandler({
+    httpServer: httpServer2,
+    wss: wss2,
+    stopTimers: [
+      () => {
+        getWarmupHandle()?.stop();
+        clearWarmupHandle();
+        serverMetricsCollector.stop();
+      },
+      () => channelHealthMonitor.stopScheduler(),
+      () => stopCatalogRefreshScheduler(),
+      () => livePushHub.stop(),
+      () => workerBridge.stop(),
+      () => roomPubSubBridge.stopSyncLoop()
+    ],
+    cleanupSessions: [
+      () => {
+        destroyAllLiveDvbSessions();
+        shutdownAllMatchEventWatchers();
+        stopTeamAutoGoalDvrService();
+      },
+      () => closeTelemetryStore()
+    ]
+  });
+  process.on("uncaughtException", (err) => {
+    emitStructuredLog({
+      level: "error",
+      component: "http",
+      message: `uncaught_exception: ${err instanceof Error ? err.message : String(err)}`,
+      context: { stack: err instanceof Error ? err.stack?.slice(0, 600) : void 0 }
+    });
+  });
+  process.on("unhandledRejection", (reason) => {
+    emitStructuredLog({
+      level: "error",
+      component: "http",
+      message: `unhandled_rejection: ${reason instanceof Error ? reason.message : String(reason)}`,
+      context: { stack: reason instanceof Error ? reason.stack?.slice(0, 600) : void 0 }
+    });
+  });
+  process.on("SIGTERM", () => {
+    void shutdownHandler("SIGTERM");
+  });
+  process.on("SIGINT", () => {
+    void shutdownHandler("SIGINT");
+  });
 }
 
 // server.ts
@@ -119283,9 +121426,9 @@ var cachedTvHtmlBody = "";
 var cachedTvHtmlPath = "";
 function resolveSmartTvHtmlPath() {
   if (ENV.isProd && cachedTvHtmlPath) return cachedTvHtmlPath;
-  const publicPath = path38.resolve(__dirname3, "public", "tv-receiver.html");
-  const distPath = path38.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs43.existsSync(publicPath) ? publicPath : fs43.existsSync(distPath) ? distPath : null;
+  const publicPath = path39.resolve(__dirname3, "public", "tv-receiver.html");
+  const distPath = path39.resolve(__dirname3, "dist", "tv-receiver.html");
+  const target = fs44.existsSync(publicPath) ? publicPath : fs44.existsSync(distPath) ? distPath : null;
   if (target && ENV.isProd) {
     cachedTvHtmlPath = target;
   }
@@ -119314,7 +121457,7 @@ function sendSmartTvReceiverHtml(res) {
   try {
     const sig = getTvBuildSignature(__dirname3);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
-      const raw = fs43.readFileSync(target, "utf8");
+      const raw = fs44.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw.replace("<head>", `<head>
     ${buildMetaTag}`).replace(
@@ -119439,80 +121582,25 @@ async function startServer() {
     getPublicOrigin,
     sendSmartTvReceiverHtml
   });
-  let listenAttempts = 0;
-  const maxListenAttempts = 10;
-  function bindHttpServer() {
-    httpServer.listen(PORT, "0.0.0.0", () => {
-      logger.info({ port: PORT, env: ENV.nodeEnv }, "naim_cine_engine_started");
-      warmupHandle = startRuntimeWarmupAndSchedulers();
-    });
-  }
-  httpServer.on("error", (err) => {
-    if (err.code === "EADDRINUSE" && listenAttempts < maxListenAttempts) {
-      listenAttempts += 1;
-      logger.warn({ port: PORT, attempt: listenAttempts }, "port_in_use_retrying_listen");
-      setTimeout(() => {
-        try {
-          httpServer.close();
-        } catch {
-        }
-        bindHttpServer();
-      }, 350);
-      return;
+  bindHttpServerWithRetry({
+    httpServer,
+    port: PORT,
+    nodeEnv: ENV.nodeEnv,
+    onStarted: (handle) => {
+      warmupHandle = handle;
     }
-    logger.error({ err, port: PORT }, "http_server_listen_error");
-    process.exit(1);
   });
-  bindHttpServer();
 }
 startServer().catch((err) => {
   logger.error({ err }, "fatal_start_server_error");
 });
-var shutdownHandler = createGracefulShutdownHandler({
+installServerProcessLifecycle({
   httpServer,
   wss,
-  stopTimers: [
-    () => {
-      warmupHandle?.stop();
-      warmupHandle = null;
-      serverMetricsCollector.stop();
-    },
-    () => channelHealthMonitor.stopScheduler(),
-    () => stopCatalogRefreshScheduler(),
-    () => livePushHub.stop(),
-    () => workerBridge.stop(),
-    () => roomPubSubBridge.stopSyncLoop()
-  ],
-  cleanupSessions: [
-    () => {
-      destroyAllLiveDvbSessions();
-      shutdownAllMatchEventWatchers();
-      stopTeamAutoGoalDvrService();
-    },
-    () => closeTelemetryStore()
-  ]
-});
-process.on("uncaughtException", (err) => {
-  emitStructuredLog({
-    level: "error",
-    component: "http",
-    message: `uncaught_exception: ${err instanceof Error ? err.message : String(err)}`,
-    context: { stack: err instanceof Error ? err.stack?.slice(0, 600) : void 0 }
-  });
-});
-process.on("unhandledRejection", (reason) => {
-  emitStructuredLog({
-    level: "error",
-    component: "http",
-    message: `unhandled_rejection: ${reason instanceof Error ? reason.message : String(reason)}`,
-    context: { stack: reason instanceof Error ? reason.stack?.slice(0, 600) : void 0 }
-  });
-});
-process.on("SIGTERM", () => {
-  void shutdownHandler("SIGTERM");
-});
-process.on("SIGINT", () => {
-  void shutdownHandler("SIGINT");
+  getWarmupHandle: () => warmupHandle,
+  clearWarmupHandle: () => {
+    warmupHandle = null;
+  }
 });
 export {
   CURATED_4K_MOVIE_IDS,

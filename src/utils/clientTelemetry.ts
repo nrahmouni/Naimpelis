@@ -136,7 +136,7 @@ export function reportClientVitalsOnce(vertical: ClientVerticalKind = 'tv'): voi
   }
 }
 
-const MAX_CLIENT_ERROR_REPORTS = 8;
+const MAX_CLIENT_ERROR_REPORTS = 6;
 const TELEMETRY_RATE_WINDOW_MS = 60_000;
 const TELEMETRY_MAX_IN_WINDOW = 10;
 let errorReporterInstalled = false;

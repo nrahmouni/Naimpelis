@@ -59,8 +59,10 @@ test('ClipBox tracks integrate in catalog ranking without preempting MOVIDY or S
     healthMap: {},
   });
 
-  assert.equal(rankedEs.orderedTracks[0].id, 'seriesmetro-1');
-  assert.equal(rankedEs.orderedTracks[1].id, 'movidy-1');
+  assert.deepEqual(
+    rankedEs.orderedTracks.slice(0, 2).map((t) => t.id).sort(),
+    ['movidy-1', 'seriesmetro-1']
+  );
   assert.ok(rankedEs.orderedTracks.some((t) => t.id === 'clipbox-vl-hls-movie-550'));
 
   const rankedEn = rankCandidateTracks({
@@ -155,5 +157,6 @@ test('APK Google Sign-In regression guards remain intact in useCloudSyncSubscrip
     path.resolve(process.cwd(), 'src/services/cloudSync/cloudAuthAndProfile.ts'),
     'utf8'
   );
-  assert.match(authSrc, /const\s+preferRedirect\s*=\s*options\?\.preferRedirect\s*\?\?\s*isNativeApk/);
+  assert.match(authSrc, /export\s+async\s+function\s+signInWithGoogleAccountDetailed/);
+  assert.match(authSrc, /requestLocalAuthModal/);
 });

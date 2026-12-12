@@ -1,6 +1,10 @@
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
-import { ALL_SEED_PROVIDERS, DEFAULT_PROVIDERS } from '../server/config/defaultProviders.ts';
+import {
+  ALL_SEED_PROVIDERS,
+  DEFAULT_PROVIDERS,
+  XTREAM_SEED_PROVIDERS,
+} from '../server/config/defaultProviders.ts';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../src/config/publicProviderSummaries.ts';
 import { parseTrackQualityScore } from '../src/components/player/trackLabelUtils.ts';
 import { rankVerifiedSignals } from '../server/services/signalQualityEngine.ts';
@@ -11,6 +15,16 @@ import {
 
 describe('401/404 provider cleanup & signal quality ranking fixes', () => {
   it('excludes removed legacy providers and keeps Belix + the 7 active Xtream providers', () => {
+    const seedIds = XTREAM_SEED_PROVIDERS.map((p) => p.id);
+    assert.deepEqual(seedIds, [
+      'shark-pro',
+      'vod-4k',
+      '24tv',
+      '2m2h',
+      'dana-4k-pro',
+      'active-cdns',
+      'octopus-tv',
+    ]);
     const activeIds = DEFAULT_PROVIDERS.map((p) => p.id);
     assert.deepEqual(activeIds, [
       'shark-pro',
@@ -18,7 +32,6 @@ describe('401/404 provider cleanup & signal quality ranking fixes', () => {
       '24tv',
       '2m2h',
       'dana-4k-pro',
-      'active-cdns',
       'octopus-tv',
     ]);
     assert.deepEqual(

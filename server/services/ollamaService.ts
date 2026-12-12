@@ -292,12 +292,15 @@ class OllamaService {
       return false;
     } catch (err) {
       const elapsed = Date.now() - t0;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.healthy = false;
+      this.lastError = errMsg;
       emitStructuredLog({
-        level: 'warn',
+        level: 'info',
         component: 'ollama',
         durationMs: elapsed,
         message: 'ollama_prewarm_skipped',
-        context: { error: err instanceof Error ? err.message : String(err) },
+        context: { error: errMsg },
       });
       return false;
     }

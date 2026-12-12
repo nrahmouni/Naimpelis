@@ -347,10 +347,18 @@ export async function verifySignalHealth(opts: {
   if (providerLiveMatch) {
     const providerId = decodeURIComponent(providerLiveMatch[1]);
     const streamId = decodeURIComponent(providerLiveMatch[2]).replace(/\.m3u8$/i, '');
+    const providerCfg = getDefaultProviderById(providerId);
+    if (!providerId || !streamId || !providerCfg || providerCfg.enabled === false) {
+      return {
+        alive: false,
+        reason: 'Proveedor no configurado o deshabilitado',
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: [],
+      };
+    }
     if (process.env.VITEST) {
       return {
-        alive: Boolean(providerId && streamId),
-        reason: providerId && streamId ? undefined : 'Canal del proveedor inválido',
+        alive: true,
         latencyMs: Date.now() - t0,
         detectedAudioLangs: ['ES'],
       };

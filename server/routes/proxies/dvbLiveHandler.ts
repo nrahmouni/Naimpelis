@@ -1,0 +1,153 @@
+import type express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { ENV } from '../../config/env.ts';
+import type { LruTtlCache } from '../../utils/lruCache.ts';
+import { resolveSafePublicOrigin } from '../../utils/ssrfGuard.ts';
+import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
+import { rewriteLiveDvbPlaylistFromDisk } from './dvbUpstreamHelpers.ts';
+import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
+
+export interface DvbLiveSessionRef {
+  dir: string;
+  lastAccessAt: number;
+  readyPromise: Promise<boolean>;
+  dead: boolean;
+}
+
+export interface DvbSessionUpstreamRecord {
+  upstreamUrl: string;
+  profile: 'hd' | 'fast' | 'iptv';
+  referer: string;
+}
+
+export function createDvbLiveHandlers(deps: {
+  liveDvbSessions: Map<string, DvbLiveSessionRef>;
+  dvbSessionUpstreamMeta: LruTtlCache<string, DvbSessionUpstreamRecord>;
+  ensureLiveDvbCleanHlsSession: (
+    rawUpstreamUrl: string,
+    profile?: 'hd' | 'fast' | 'iptv',
+    referer?: string
+  ) => Promise<string | null>;
+}) {
+  const { liveDvbSessions, dvbSessionUpstreamMeta, ensureLiveDvbCleanHlsSession } = deps;
+
+  const readLiveDvbPlaylistForIptv = (
+    sessionPath: string,
+    publicOrigin = '',
+    options?: { touchSession?: boolean }
+  ): string | null => {
+    const m = String(sessionPath || '').match(/\/api\/dvb-live\/([^/]+)\/index\.m3u8/i);
+    if (!m) return null;
+    const sessionKey = m[1].replace(/[^a-zA-Z0-9_-]/g, '');
+    const sess = liveDvbSessions.get(sessionKey);
+    if (!sess || sess.dead) return null;
+    if (options?.touchSession !== false) {
+      sess.lastAccessAt = Date.now();
+    }
+    return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
+  };
+
+  const handleDvbLive = async (
+    req: express.Request,
+    res: express.Response
+  ): Promise<void> => {
+    runtimeMetrics.recordMediaRequest('dvb');
+    const reqId = getOrCreateRequestId(req);
+    const sessionKey = String(req.params.sessionKey || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const filename = String(req.params.filename || '').replace(/[^a-zA-Z0-9_.-]/g, '');
+    const isProbeReq =
+      req.method === 'HEAD' ||
+      req.query.probe === '1' ||
+      req.headers['x-riffan-probe'] === '1';
+    if (!filename || filename.includes('..')) {
+      res.status(404).send('Invalid filename');
+      return;
+    }
+
+    let sess = liveDvbSessions.get(sessionKey);
+    if ((!sess || sess.dead) && filename === 'index.m3u8' && !isProbeReq) {
+      const remembered = dvbSessionUpstreamMeta.get(sessionKey);
+      if (remembered) {
+        await ensureLiveDvbCleanHlsSession(
+          remembered.upstreamUrl,
+          remembered.profile,
+          remembered.referer
+        ).catch(() => null);
+        sess = liveDvbSessions.get(sessionKey);
+      }
+    }
+
+    if (!sess || sess.dead) {
+      res.status(404).send('Live session expired');
+      return;
+    }
+
+    if (!isProbeReq) {
+      sess.lastAccessAt = Date.now();
+      videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
+    }
+    const filePath = path.join(sess.dir, filename);
+    let fileStat: fs.Stats | null = await fs.promises.stat(filePath).catch(() => null);
+    if (!fileStat && filename === 'index.m3u8') {
+      await sess.readyPromise.catch(() => false);
+      fileStat = await fs.promises.stat(filePath).catch(() => null);
+    }
+    if (!fileStat) {
+      res.status(404).send('Segment not ready');
+      return;
+    }
+
+    applyProxyCorsHeaders(res, reqId);
+    if (filename.endsWith('.m3u8')) {
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      if (req.query.abs === '1') {
+        const origin = resolveSafePublicOrigin(
+          {
+            queryOrigin: String(req.query.origin || ''),
+            forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
+            forwardedHost: String(req.headers['x-forwarded-host'] || ''),
+            hostHeader: String(req.get('host') || ''),
+            protocol: req.protocol,
+          },
+          ENV.publicDomain || undefined
+        );
+        const absPlaylist = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, origin);
+        if (absPlaylist) {
+          if (req.method === 'HEAD') {
+            res.setHeader('Content-Length', String(Buffer.byteLength(absPlaylist, 'utf8')));
+            res.status(200).end();
+            return;
+          }
+          res.setHeader('Content-Length', String(Buffer.byteLength(absPlaylist, 'utf8')));
+          res.send(absPlaylist);
+          return;
+        }
+      }
+    } else {
+      res.setHeader('Content-Type', 'video/mp2t');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=15');
+    }
+    if (req.method === 'HEAD') {
+      res.setHeader('Content-Length', String(fileStat.size));
+      res.status(200).end();
+      return;
+    }
+    if (!filename.endsWith('.m3u8')) {
+      runtimeMetrics.recordUpstreamTransport(false, fileStat.size);
+    }
+    res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) {
+        const code = (err as NodeJS.ErrnoException).code;
+        res.status(code === 'ENOENT' ? 404 : 500).send(
+          code === 'ENOENT' ? 'Segment rotated' : 'Segment send error'
+        );
+      }
+    });
+  };
+
+  return { readLiveDvbPlaylistForIptv, handleDvbLive };
+}

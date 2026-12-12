@@ -32,6 +32,7 @@ import { AdminObservabilityAndDataPanel } from './AdminObservabilityAndDataPanel
 import { AdminLiveMetricsPanel } from './AdminLiveMetricsPanel';
 import { AdminDokployLogsPanel } from './AdminDokployLogsPanel';
 import { AdminProvidersPanel } from './AdminProvidersPanel';
+import { AdminChannelBenchmarkPanel } from './AdminChannelBenchmarkPanel';
 
 interface AdminConsolePageProps {
   authUser: User | null;
@@ -1114,6 +1115,11 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                     </div>
                   </div>
 
+                  <AdminChannelBenchmarkPanel
+                    adminToken={adminToken}
+                    onActionFeedback={(msg) => setActionFeedback(msg)}
+                  />
+
                   <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)]">
                     <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                       <div className="text-sm font-medium text-white">
@@ -1282,6 +1288,22 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
 
               {activeTab === 'rooms_logs' && (
                 <div className="space-y-6">
+                  <div className="px-4 py-3 rounded-lg border border-white/10 bg-[#0C0D13] flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs text-zinc-300">
+                      <span className="font-semibold text-white">Medición de Estabilidad y Prioridad (LaLiga, Movistar+, Champions, DAZN, TDT)</span>
+                      <span className="block text-[11px] text-zinc-400 mt-0.5">
+                        Compara latencia, cortes por proveedor y fija manualmente el stream #1 en la pestaña IPTV, Canales y Media.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('channels')}
+                      className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium whitespace-nowrap shrink-0"
+                    >
+                      Abrir Medición y Prioridades
+                    </button>
+                  </div>
+
                   <AdminDokployLogsPanel adminToken={adminToken} />
 
                   <AdminObservabilityAndDataPanel

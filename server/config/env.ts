@@ -133,18 +133,19 @@ const resolvedProxyScope: 'auto_spanish' | 'all_streaming' | 'off' =
     ? rawProxyScope
     : 'auto_spanish';
 
+const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 const DEFAULT_PUBLIC_DOMAIN = 'riffantv.duckdns.org';
 const DEFAULT_PUBLIC_BASE_URL = `https://${DEFAULT_PUBLIC_DOMAIN}`;
 const resolvedPublicBaseUrl = normalizePublicBaseUrl(
   String(
     process.env.PUBLIC_BASE_URL ||
-      (process.env.NODE_ENV === 'test' ? '' : DEFAULT_PUBLIC_BASE_URL)
+      (isTestEnv ? '' : DEFAULT_PUBLIC_BASE_URL)
   )
 );
 const resolvedLegacyAppUrl = normalizePublicBaseUrl(
   String(
     process.env.APP_URL ||
-      (process.env.NODE_ENV === 'test' ? '' : DEFAULT_PUBLIC_BASE_URL)
+      (isTestEnv ? '' : DEFAULT_PUBLIC_BASE_URL)
   )
 );
 const resolvedPublicDomain =
@@ -161,9 +162,7 @@ const resolvedDataDir = path.isAbsolute(rawDataDir)
   ? path.resolve(rawDataDir)
   : path.resolve(ROOT_DIR, rawDataDir);
 
-const resolvedOllamaBaseUrl =
-  normalizePublicBaseUrl(String(process.env.OLLAMA_BASE_URL || 'http://riffan-ollama-gmmovx:11434')) ||
-  'http://riffan-ollama-gmmovx:11434';
+const resolvedOllamaBaseUrl = normalizePublicBaseUrl(String(process.env.OLLAMA_BASE_URL || ''));
 const resolvedOllamaModel = String(process.env.OLLAMA_MODEL || 'qwen2.5:1.5b').trim() || 'qwen2.5:1.5b';
 const resolvedOllamaTimeoutMs =
   Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1000

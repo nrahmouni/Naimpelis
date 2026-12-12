@@ -36,9 +36,9 @@ function createFramePair(
 
 describe('Sports Server Priorities, Slate Rejection, Watchdog Stability & Signal Sharing', () => {
   it('1. Prioritizes top IPTV server providers and normalizes leading zeros in DAZN keywords', () => {
-    assert.ok(PROVIDER_RELIABILITY_SCORE['vod-4k'] >= PROVIDER_RELIABILITY_SCORE['shark-pro']);
+    assert.ok(PROVIDER_RELIABILITY_SCORE['vod-4k'] >= PROVIDER_RELIABILITY_SCORE['24tv']);
+    assert.ok(PROVIDER_RELIABILITY_SCORE['24tv'] >= PROVIDER_RELIABILITY_SCORE['shark-pro']);
     assert.ok(PROVIDER_RELIABILITY_SCORE['shark-pro'] >= PROVIDER_RELIABILITY_SCORE['octopus-tv']);
-    assert.ok(PROVIDER_RELIABILITY_SCORE['octopus-tv'] >= PROVIDER_RELIABILITY_SCORE['24tv']);
 
     const normDazn = normalizeSportsKeywordMatchText('ES| DAZN 01 FHD');
     assert.ok(normDazn.includes('dazn 1'));

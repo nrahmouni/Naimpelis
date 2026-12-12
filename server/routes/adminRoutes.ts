@@ -94,6 +94,7 @@ import {
   syncProviderCatalog,
 } from '../services/providers/xtreamMultiProviderService.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
+import { registerAdminChannelBenchmarkRoutes } from './adminChannelBenchmarkRoutes.ts';
 
 export interface AdminRouteDeps {
   getRoomStats: () => { roomsCount: number; connectedClientsCount: number };
@@ -1092,4 +1093,6 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       res.status(500).json({ ok: false, error: message });
     }
   });
+
+  registerAdminChannelBenchmarkRoutes(app);
 }

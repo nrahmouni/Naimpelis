@@ -63,9 +63,11 @@ test('Design tokens and showcase catalog unify around Electric Violet #9146FF an
   assert.match(tokensCss, /--world-tv:\s*#38bdf8;/);
 
   const indexCss = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
-  assert.match(indexCss, /--radius-card:\s*12px;/);
-  assert.match(indexCss, /--radius-sheet:\s*28px;/);
-  assert.match(indexCss, /--font-mono:\s*'JetBrains Mono'/);
+  assert.match(indexCss, /@import\s+["']\.\/design-system\/tokens\.css["'];/);
+  const combinedCss = `${tokensCss}\n${indexCss}`;
+  assert.match(combinedCss, /--radius-card:\s*12px;/);
+  assert.match(combinedCss, /--radius-sheet:\s*28px;/);
+  assert.match(combinedCss, /--font-mono:\s*["']JetBrains Mono["']/);
 });
 
 test('DesignLogosTab exports genuine 3-fold Ribbon R vector paths (no raw <text>R</text> fallback)', () => {

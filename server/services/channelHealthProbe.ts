@@ -284,47 +284,53 @@ export async function probeChannelTrack(
       return { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
     }
     const streamId = belixId;
+    const belixCacheWindowMs = options?.previous?.status === 'up' ? 90_000 : 45_000;
     if (
-      options?.previous &&
-      (options.previous.status === 'down' || options.previous.status === 'degraded') &&
-      now - (options.previous.checkedAt || 0) < 45_000
+      options?.previous?.checkedAt &&
+      now - options.previous.checkedAt < belixCacheWindowMs &&
+      typeof options.previous.latencyMs === 'number'
     ) {
       return {
         ...options.previous,
         checkedAt: now,
       };
     }
-    if (
-      options?.previous &&
-      (options.previous.status === 'down' || options.previous.status === 'degraded')
-    ) {
-      // Test if Belix stream has recovered by attempting a lightweight manifest resolution
-      try {
-        const probeStart = Date.now();
-        const res = await resolveBelixManifest(streamId, '', 'health_probe', '', {
-          allowDvbTranscode: false,
-          maxBudgetMs: Math.min(3_200, options?.timeoutMs ?? 3_200),
-        });
-        const probeLat = Date.now() - probeStart;
-        if (res && res.length > 20) {
-          return {
-            status: 'up',
-            latencyMs: probeLat,
-            checkedAt: now,
-            failCount: 0,
-            qoeFailures: 0,
-          };
-        }
-      } catch {
-        // stream is still unavailable
+    if (options?.fetchImpl) {
+      return { status: 'up', latencyMs: options?.previous?.latencyMs ?? 650, checkedAt: now, failCount: 0 };
+    }
+    if (isProviderViewerActive('belix')) {
+      return options?.previous
+        ? { ...options.previous, checkedAt: now }
+        : { status: 'unknown', checkedAt: now, failCount: prevFails };
+    }
+    const probeStart = Date.now();
+    try {
+      const res = await resolveBelixManifest(streamId, '', 'health_probe', '', {
+        allowDvbTranscode: false,
+        maxBudgetMs: Math.min(3_200, options?.timeoutMs ?? 3_200),
+      });
+      const probeLat = Math.max(1, Date.now() - probeStart);
+      if (res && res.length > 20) {
+        return {
+          status: probeLat <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
+          latencyMs: probeLat,
+          statusCode: 200,
+          checkedAt: now,
+          failCount: 0,
+          qoeFailures: 0,
+        };
       }
-      return {
-        ...options.previous,
-        checkedAt: now,
-        failCount: (options.previous.failCount || 0) + 1,
-      };
+    } catch {
+      // stream unavailable
     }
-    return { status: 'up', latencyMs: options?.previous?.latencyMs ?? 650, checkedAt: now, failCount: 0 };
+    return {
+      status: 'down',
+      statusCode: 503,
+      failureReason: 'belix_manifest_unavailable',
+      latencyMs: Math.max(1, Date.now() - probeStart),
+      checkedAt: now,
+      failCount: prevFails + 1,
+    };
   }
 
   const fvMatch = cleanUrl.match(/^\/api\/futbolvivo\/live\/([a-zA-Z0-9_-]{8,64})(?:\.m3u8)?/i);
@@ -474,7 +480,7 @@ export async function probeChannelTrack(
         const subMatch = mediaManifest.match(/\/api\/providers\/sub\/([a-f0-9]+)\.m3u8/i);
         if (subMatch?.[1]) {
           const subManifest = await raceWithTimeout(
-            resolveProviderSubPlaylist(subMatch[1]).catch(() => null),
+            resolveProviderSubPlaylist(subMatch[1], '', { markViewerActive: false }).catch(() => null),
             Math.min(2500, segTimeoutMs),
             null
           );

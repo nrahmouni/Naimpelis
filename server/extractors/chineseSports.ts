@@ -50,14 +50,6 @@ export const CHINESE_FOOTBALL_CHANNELS: ChineseFootballChannelDef[] = [
         sourceUrl: 'http://74.91.26.218:82/live/cctv1hd.m3u8',
         resolverType: 'tdt_hls',
       },
-      {
-        id: 'cn-cctv5-2',
-        label: 'CCTV-5 HD · Respaldo (中文)',
-        lang: 'ZH',
-        quality: '720p',
-        sourceUrl: 'http://120.76.248.139/live/bfgd/cctv5.m3u8',
-        resolverType: 'tdt_hls',
-      },
     ],
   },
   {
