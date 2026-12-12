@@ -68,7 +68,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   };
 
   return (
-    <div className={`group relative flex flex-col gap-2 min-w-0 rtv-cv-auto rtv-contain-card ${className}`}>
+    <div className={`group relative flex flex-col gap-2 min-w-0 rtv-cv-auto rtv-contain-card rtv-poster-tile ${className}`}>
       <div className="relative">
         <button
           type="button"
@@ -86,7 +86,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             className={
               is4kCard
                 ? 'relative aspect-[2/3] w-full card-4k-border-beam shadow-[0_12px_28px_rgba(0,0,0,0.65)]'
-                : 'relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#08080C] border border-white/[0.08] group-hover:border-[#9146FF]/65 shadow-[0_10px_24px_rgba(0,0,0,0.55)] group-hover:shadow-[0_14px_30px_rgba(145,70,255,0.22)] transition-all duration-200'
+                : 'relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#08080C] border border-white/[0.08] group-hover:border-[var(--brand-glow)] shadow-sm transition-all duration-200'
             }
           >
             <div className={is4kCard ? 'card-4k-inner' : 'w-full h-full'}>
@@ -128,11 +128,11 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
 
           <div className="px-0.5 pt-2 min-w-0">
-            <h4 className="font-display font-bold text-sm sm:text-base text-white leading-snug break-words group-hover:text-[#A78BFA] transition-colors">
+            <h4 className="font-display font-bold text-sm sm:text-base text-[var(--text-primary)] leading-snug break-words group-hover:text-[#A78BFA] transition-colors">
               {normalized.title}
             </h4>
             {primaryMetaParts.length > 0 && (
-              <p className="text-xs text-zinc-400 mt-0.5 tabular-nums leading-snug">
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums leading-snug">
                 {primaryMetaParts.join(' · ')}
               </p>
             )}
