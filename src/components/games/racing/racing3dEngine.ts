@@ -34,19 +34,18 @@ import {
   type RacingGyroControlState,
   type RacingTrackId,
 } from './racingTypes';
-
-interface ParticleSlot {
-  active: boolean;
-  life: number;
-  maxLife: number;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  scale: number;
-}
+import {
+  createVehicleRigidBody,
+  resolveBarrierImpact,
+  resolveVehicleImpulseCollision,
+} from './rigidBodyPhysics';
+import {
+  createProceduralVfxPool,
+  emitCollisionSparkExplosion,
+  emitDriftSmoke,
+  emitNitroPlasmaBurst,
+  stepProceduralVfxPool,
+} from '../arcade/proceduralVfxEngine';
 
 interface AiRivalState {
   rig: BuiltCarRig;
@@ -71,6 +70,7 @@ const _vMatDummy = new THREE.Object3D();
 const _qDesired = new THREE.Quaternion();
 const _mRot = new THREE.Matrix4();
 const _vUp = new THREE.Vector3(0, 1, 0);
+const _vfxColor = new THREE.Color();
 
 function createResilientWebGlRenderer(tvConstrained: boolean, isSwGl: boolean): THREE.WebGLRenderer | null {
   try {
@@ -245,52 +245,28 @@ export function createRacing3dEngine(
     };
   });
 
-  // Pre-allocated Tire Smoke & Nitro Spark Pool
-  const PARTICLE_COUNT = 48;
+  // Hardware-tiered zero-GC Procedural VFX Pool (drift smoke, nitro plasma, collision sparks & explosions)
+  const vfxPool = createProceduralVfxPool(lightweight ? 'lite' : 'standard');
   const particleGeo = new THREE.SphereGeometry(0.24, 6, 6);
   const particleMat = new THREE.MeshBasicMaterial({
-    color: 0xcbd5e1,
+    color: 0xffffff,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.78,
     depthWrite: false,
   });
-  const particleMesh = new THREE.InstancedMesh(particleGeo, particleMat, PARTICLE_COUNT);
+  const particleMesh = new THREE.InstancedMesh(particleGeo, particleMat, vfxPool.capacity);
+  particleMesh.frustumCulled = false;
   _vMatDummy.position.set(0, -100, 0);
   _vMatDummy.scale.setScalar(0.001);
   _vMatDummy.updateMatrix();
-  for (let i = 0; i < PARTICLE_COUNT; i += 1) {
+  _vfxColor.setRGB(0.85, 0.9, 0.96);
+  for (let i = 0; i < vfxPool.capacity; i += 1) {
     particleMesh.setMatrixAt(i, _vMatDummy.matrix);
+    particleMesh.setColorAt(i, _vfxColor);
   }
   particleMesh.instanceMatrix.needsUpdate = true;
+  if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
   scene.add(particleMesh);
-  const particles: ParticleSlot[] = Array.from({ length: PARTICLE_COUNT }, () => ({
-    active: false,
-    life: 0,
-    maxLife: 0.45,
-    x: 0,
-    y: -50,
-    z: 0,
-    vx: 0,
-    vy: 0,
-    vz: 0,
-    scale: 0.01,
-  }));
-  let particleCursor = 0;
-
-  function spawnParticle(x: number, y: number, z: number, vx: number, vy: number, vz: number) {
-    const slot = particles[particleCursor];
-    particleCursor = (particleCursor + 1) % PARTICLE_COUNT;
-    slot.active = true;
-    slot.life = 0;
-    slot.maxLife = 0.38 + Math.random() * 0.22;
-    slot.x = x;
-    slot.y = y;
-    slot.z = z;
-    slot.vx = vx;
-    slot.vy = vy;
-    slot.vz = vz;
-    slot.scale = 0.7 + Math.random() * 0.7;
-  }
 
   // Mutable simulation state
   let destroyed = false;
@@ -574,22 +550,42 @@ export function createRacing3dEngine(
     px += fwdX * speedMps * dt;
     pz += fwdZ * speedMps * dt;
 
-    // Soft guardrail containment (never traps the player)
+    // Deterministic rigid-body guardrail impact resolution + contact spark bursts
     const afterProj = circuit.projectOntoTrack(px, pz, trackHintIdx);
     const pAfter = afterProj.proj;
-    if (Math.abs(pAfter.distFromCenter) > TRACK_BARRIER_HALF_WIDTH) {
-      const sign = Math.sign(pAfter.distFromCenter);
-      px = pAfter.closestX + pAfter.normalX * sign * TRACK_BARRIER_HALF_WIDTH;
-      pz = pAfter.closestZ + pAfter.normalZ * sign * TRACK_BARRIER_HALF_WIDTH;
-      if (Math.abs(speedMps) > 15) {
-        collisionFlash = Math.min(1, Math.abs(speedMps) / 70);
+    const barrierHit = resolveBarrierImpact({
+      x: px,
+      z: pz,
+      heading,
+      speedMps,
+      closestTrackX: pAfter.closestX,
+      closestTrackZ: pAfter.closestZ,
+      trackNormalX: pAfter.normalX,
+      trackNormalZ: pAfter.normalZ,
+      trackTangentX: pAfter.tangentX,
+      trackTangentZ: pAfter.tangentZ,
+      distFromCenter: pAfter.distFromCenter,
+      barrierHalfWidth: TRACK_BARRIER_HALF_WIDTH,
+    });
+    if (barrierHit.collided) {
+      px = barrierHit.correctedX;
+      pz = barrierHit.correctedZ;
+      heading = barrierHit.correctedHeading + barrierHit.angularKick * 0.14;
+      const forwardSign = speedMps >= 0 ? 1 : -1;
+      speedMps =
+        forwardSign *
+        Math.hypot(barrierHit.correctedVx, barrierHit.correctedVz);
+      if (barrierHit.severity > 0.22 && Math.abs(speedMps) > 12) {
+        collisionFlash = Math.min(1, barrierHit.severity);
         audio.playImpact(collisionFlash);
+        emitCollisionSparkExplosion(
+          vfxPool,
+          barrierHit.contactX,
+          0.55,
+          barrierHit.contactZ,
+          barrierHit.severity
+        );
       }
-      speedMps *= 0.78;
-      // Nudge heading gently toward track tangent
-      const trackYaw = Math.atan2(pAfter.tangentX, pAfter.tangentZ);
-      const diff = Math.atan2(Math.sin(trackYaw - heading), Math.cos(trackYaw - heading));
-      heading += diff * 0.28;
     } else {
       collisionFlash = Math.max(0, collisionFlash - dt * 3.5);
     }
@@ -671,13 +667,21 @@ export function createRacing3dEngine(
       circuit.addSkidMark(px - fwdX * 1.4 + sideX * 0.9, pz - fwdZ * 1.4 + sideZ * 0.9, heading, 0.85);
     }
     if ((driftIntensity > 0.35 || offroad) && Math.abs(speedMps) > 12 && Math.random() < 0.65) {
-      spawnParticle(
+      emitDriftSmoke(
+        vfxPool,
         px - fwdX * 1.6 + (Math.random() - 0.5) * 1.4,
         0.22,
-        pz - fwdZ * 1.6 + (Math.random() - 0.5) * 1.4,
-        (Math.random() - 0.5) * 2.2,
-        1.1 + Math.random() * 1.4,
-        (Math.random() - 0.5) * 2.2
+        pz - fwdZ * 1.6 + (Math.random() - 0.5) * 1.4
+      );
+    }
+    if (showFlames && Math.random() < 0.7) {
+      emitNitroPlasmaBurst(
+        vfxPool,
+        px - fwdX * 2.15,
+        0.42,
+        pz - fwdZ * 2.15,
+        -fwdX,
+        -fwdZ
       );
     }
 
@@ -889,69 +893,65 @@ export function createRacing3dEngine(
         }
       }
 
-      // Car-to-player collision check
+      // Rigid-body car-to-player impulse collision + contact spark burst
       const dx = px - rx;
       const dz = pz - rz;
-      const distSq = dx * dx + dz * dz;
-      const minSep = 2.95;
-      if (distSq > 0.001 && distSq < minSep * minSep) {
-        const dist = Math.sqrt(distSq);
-        const push = (minSep - dist) * 0.65;
-        px += (dx / dist) * push;
-        pz += (dz / dist) * push;
-        speedMps *= 0.86;
-        collisionFlash = 0.65;
-        audio.playImpact(0.6);
+      const minSep = 2.96;
+      if (dx * dx + dz * dz > 0.001 && dx * dx + dz * dz < minSep * minSep) {
+        const playerBody = createVehicleRigidBody(px, pz, heading, speedMps, 1180, 1.48, 0.42);
+        const rivalHeading = Math.atan2(_vTan.x, _vTan.z);
+        const rivalBody = createVehicleRigidBody(rx, rz, rivalHeading, r.speedMps, 1220, 1.48, 0.42);
+        const hit = resolveVehicleImpulseCollision(playerBody, rivalBody);
+        if (hit.collided) {
+          px = playerBody.x;
+          pz = playerBody.z;
+          const postSpeed = Math.hypot(playerBody.vx, playerBody.vz);
+          speedMps = Math.max(8, Math.min(activeCarSpec.boostTopSpeed, postSpeed * 0.92));
+          heading += playerBody.angularVel * 0.08;
+          collisionFlash = Math.max(collisionFlash, hit.severity);
+          audio.playImpact(hit.severity);
+          emitCollisionSparkExplosion(vfxPool, hit.contactX, 0.55, hit.contactZ, hit.severity);
+        }
       }
     }
 
-    // P1-to-P2 direct collision check when split-screen active
+    // P1-to-P2 rigid-body collision check when split-screen active
     if (p2Driving && rivals.length > 0) {
       const dx12 = px - px2;
       const dz12 = pz - pz2;
-      const dSq12 = dx12 * dx12 + dz12 * dz12;
-      if (dSq12 > 0.001 && dSq12 < 2.95 * 2.95) {
-        const dist12 = Math.sqrt(dSq12);
-        const halfPush = (2.95 - dist12) * 0.45;
-        px += (dx12 / dist12) * halfPush;
-        pz += (dz12 / dist12) * halfPush;
-        px2 -= (dx12 / dist12) * halfPush;
-        pz2 -= (dz12 / dist12) * halfPush;
-        speedMps *= 0.9;
-        speedMps2 *= 0.9;
-        collisionFlash = 0.6;
-        collisionFlash2 = 0.6;
-        audio.playImpact(0.55);
+      if (dx12 * dx12 + dz12 * dz12 > 0.001 && dx12 * dx12 + dz12 * dz12 < 2.96 * 2.96) {
+        const body1 = createVehicleRigidBody(px, pz, heading, speedMps, 1180, 1.48, 0.44);
+        const body2 = createVehicleRigidBody(px2, pz2, heading2, speedMps2, 1180, 1.48, 0.44);
+        const hit12 = resolveVehicleImpulseCollision(body1, body2);
+        if (hit12.collided) {
+          px = body1.x;
+          pz = body1.z;
+          px2 = body2.x;
+          pz2 = body2.z;
+          speedMps = Math.hypot(body1.vx, body1.vz) * 0.94;
+          speedMps2 = Math.hypot(body2.vx, body2.vz) * 0.94;
+          heading += body1.angularVel * 0.07;
+          heading2 += body2.angularVel * 0.07;
+          collisionFlash = Math.max(collisionFlash, hit12.severity);
+          collisionFlash2 = Math.max(collisionFlash2, hit12.severity);
+          audio.playImpact(hit12.severity);
+          emitCollisionSparkExplosion(vfxPool, hit12.contactX, 0.55, hit12.contactZ, hit12.severity);
+        }
       }
     }
 
-    // 8. Update Instanced Particle Pool (only upload instanceMatrix when particles are active or just expired)
-    let particlesDirty = false;
-    for (let i = 0; i < PARTICLE_COUNT; i += 1) {
-      const slot = particles[i];
-      if (!slot.active) continue;
-      particlesDirty = true;
-      slot.life += dt;
-      if (slot.life >= slot.maxLife) {
-        slot.active = false;
-        _vMatDummy.position.set(0, -100, 0);
-        _vMatDummy.scale.setScalar(0.001);
-        _vMatDummy.updateMatrix();
-        particleMesh.setMatrixAt(i, _vMatDummy.matrix);
-        continue;
-      }
-      slot.x += slot.vx * dt;
-      slot.y += slot.vy * dt;
-      slot.z += slot.vz * dt;
-      const progress = slot.life / slot.maxLife;
-      const s = slot.scale * (1 + progress * 1.8) * (1 - progress * 0.85);
+    // 8. Step Procedural VFX Pool & upload per-instance transforms + colors
+    const vfxStep = stepProceduralVfxPool(vfxPool, dt, (idx, slot, currentScale) => {
       _vMatDummy.position.set(slot.x, slot.y, slot.z);
-      _vMatDummy.scale.setScalar(Math.max(0.01, s));
+      _vMatDummy.scale.setScalar(currentScale);
       _vMatDummy.updateMatrix();
-      particleMesh.setMatrixAt(i, _vMatDummy.matrix);
-    }
-    if (particlesDirty) {
+      particleMesh.setMatrixAt(idx, _vMatDummy.matrix);
+      _vfxColor.setRGB(slot.r, slot.g, slot.b);
+      particleMesh.setColorAt(idx, _vfxColor);
+    });
+    if (vfxStep.dirty) {
       particleMesh.instanceMatrix.needsUpdate = true;
+      if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
     }
 
     // 9. Smooth Damped Chase / Hood / Far Camera + Speed FOV Surge

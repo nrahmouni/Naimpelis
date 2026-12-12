@@ -43,6 +43,7 @@ import {
   CineStudioTimeline,
   computeEffectiveSceneDuration,
 } from './CineStudioTimeline';
+import { MarketingStudioDeck } from './MarketingStudioDeck';
 import {
   buildNarrativeArcPlan,
   evaluateExportReadiness,
@@ -2693,6 +2694,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           </section>
         </div>
       )}
+
+      <MarketingStudioDeck
+        activeProject={activeProject}
+        onProjectUpdated={(updated) => {
+          void patchProject({ scenes: updated.scenes }, true);
+        }}
+        onPlayVideo={onPlayVideo}
+        onNotify={notify}
+      />
     </div>
   );
 };

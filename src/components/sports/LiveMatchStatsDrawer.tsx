@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Activity, Shield } from 'lucide-react';
 import type { MatchLiveStats } from '../../../server/services/matchStatsService';
 import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
+import { BroadcastMotionTelemetry } from './BroadcastMotionTelemetry';
 
 interface LiveMatchStatsDrawerProps {
   isOpen: boolean;
@@ -126,6 +127,13 @@ export const LiveMatchStatsDrawer: React.FC<LiveMatchStatsDrawerProps> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs custom-scrollbar">
           {activeTab === 'stats' && stats && (
             <div className="space-y-4">
+              <BroadcastMotionTelemetry
+                stats={stats}
+                homeTeam={homeTeam}
+                awayTeam={awayTeam}
+                antiSpoilerEnabled={antiSpoilerEnabled}
+              />
+
               {/* Possession */}
               <div className="space-y-1">
                 <div className="flex justify-between text-[11px] font-bold text-zinc-300">

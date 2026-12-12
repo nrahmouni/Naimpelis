@@ -600,6 +600,15 @@ document.addEventListener('keydown', function (e) {
   var activeEl = document.activeElement;
   var targetTag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
 
+  // Broadcast Remote & Keyboard Guide (? or H outside inputs/modals)
+  if (!document.getElementById('tv-game-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
+    if (keyName === '?' || ((keyName === 'h' || keyName === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+      if (e.preventDefault) e.preventDefault();
+      if (typeof toggleTvRemoteHelpModal === 'function') toggleTvRemoteHelpModal();
+      return;
+    }
+  }
+
   // 0-9 remote numeric dial zapping (when not typing inside an INPUT)
   if (!document.getElementById('tv-game-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
     if (code >= 48 && code <= 57) {
@@ -712,6 +721,13 @@ document.addEventListener('keydown', function (e) {
     if (activeScreen === 'player' && isMiniGuideOpen) {
       if (e.preventDefault) e.preventDefault();
       closeMiniGuideDrawer();
+      return;
+    }
+    var remoteHelpModal = document.getElementById('tv-remote-help-modal');
+    if (remoteHelpModal && remoteHelpModal.style.display === 'flex') {
+      if (e.preventDefault) e.preventDefault();
+      remoteHelpModal.style.display = 'none';
+      if (lastHubFocusedEl && lastHubFocusedEl.focus) lastHubFocusedEl.focus();
       return;
     }
     if (voiceModal && voiceModal.style.display === 'block') {
@@ -864,6 +880,71 @@ syncFullscreenButtons();
 if (typeof applyTvHdrEnhancerPreset === 'function') {
   applyTvHdrEnhancerPreset(typeof activeTvHdrPreset === 'string' ? activeTvHdrPreset : 'auto', false);
 }
+
+function detectTvHardwareTier() {
+  var tier = 'standard';
+  try {
+    var cores = navigator && typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 4;
+    var w = window.innerWidth || 1920;
+    if ((typeof isTizenDevice !== 'undefined' && isTizenDevice) || (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) || cores <= 2) {
+      tier = 'lite';
+    } else if (w >= 2560) {
+      tier = 'uhd';
+    }
+    document.documentElement.setAttribute('data-tv-tier', tier);
+  } catch (e) {}
+  return tier;
+}
+
+function toggleTvRemoteHelpModal() {
+  var modal = document.getElementById('tv-remote-help-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'tv-remote-help-modal';
+    modal.className = 'tv-remote-help-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Guía del mando y atajos de RiffanTV');
+    modal.innerHTML =
+      '<div class="tv-remote-help-card">' +
+      '<div class="tv-remote-help-head">' +
+      '<div>' +
+      '<div class="tv-remote-help-kicker">RIFFAN OS · CONTROL DE TELEVISIÓN</div>' +
+      '<h2 class="tv-remote-help-title">Mando Directo y Zapping</h2>' +
+      '</div>' +
+      '<button type="button" class="tv-btn" id="btn-close-remote-help" tabindex="0">Cerrar (Esc)</button>' +
+      '</div>' +
+      '<div class="tv-remote-help-grid">' +
+      '<div class="tv-remote-help-item"><kbd>0 – 9</kbd><div><strong>Dial Directo</strong><span>Marca 54 para Movistar LaLiga TV o cualquier dial TDT</span></div></div>' +
+      '<div class="tv-remote-help-item"><kbd>↑ ↓ ← →</kbd><div><strong>Navegación 10-Foot</strong><span>Foco espacial en filas, guía EPG y carruseles</span></div></div>' +
+      '<div class="tv-remote-help-item"><kbd>CH+ / CH−</kbd><div><strong>Zapping Instantáneo</strong><span>Cambia de canal en directo sin parpadeo</span></div></div>' +
+      '<div class="tv-remote-help-item"><kbd>← (Player)</kbd><div><strong>Mini-Guía Zapping</strong><span>Abre el listado lateral sin salir de la emisión</span></div></div>' +
+      '<div class="tv-remote-help-item"><kbd>Espacio / OK</kbd><div><strong>Pausa / Acción</strong><span>Controla vídeo o activa acción en Juegos</span></div></div>' +
+      '<div class="tv-remote-help-item"><kbd>? / H</kbd><div><strong>Ayuda del Mando</strong><span>Muestra u oculta esta guía de control</span></div></div>' +
+      '</div>' +
+      '</div>';
+    modal.onclick = function (ev) {
+      if (ev && ev.target === modal) modal.style.display = 'none';
+    };
+    document.body.appendChild(modal);
+    var closeBtn = document.getElementById('btn-close-remote-help');
+    if (closeBtn) {
+      closeBtn.onclick = function () {
+        modal.style.display = 'none';
+        if (lastHubFocusedEl && lastHubFocusedEl.focus) lastHubFocusedEl.focus();
+      };
+    }
+  }
+  if (modal.style.display === 'flex') {
+    modal.style.display = 'none';
+  } else {
+    modal.style.display = 'flex';
+    var cb = document.getElementById('btn-close-remote-help');
+    if (cb && cb.focus) cb.focus();
+  }
+}
+
+detectTvHardwareTier();
 
 // Boot sequence — opens directly into Smart TV Hub without auto-playing any channel
 var roomMatch = searchStr.match(/[?&]room=([a-zA-Z0-9-_]+)/);

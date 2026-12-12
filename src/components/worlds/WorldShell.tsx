@@ -14,6 +14,7 @@ import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { AppErrorBoundary } from '../AppErrorBoundary';
 import { SkeletonPosterGrid } from '../ui/DesignSystem';
 import { RiffanBackIcon, RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';
+import { applyAmbientTint } from '../../utils/ambientBackdrop';
 
 interface WorldShellProps {
   world: Exclude<WorldId, 'entry'>;
@@ -68,6 +69,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   };
 
   const swipeHandlers = useSwipeBack(handleHeaderBack, true);
+
+  useEffect(() => {
+    applyAmbientTint(world);
+  }, [world]);
 
   useEffect(() => {
     if (!onSearchChange) {
@@ -232,7 +237,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   return (
     <div
       {...swipeHandlers}
-      className={`w-full flex flex-col ${
+      className={`relative w-full flex flex-col ${
         fullHeight
           ? 'flex-1 min-h-0 h-full overflow-hidden'
           : isMusicWorld
@@ -240,6 +245,14 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           : 'min-h-[calc(100dvh-3.5rem)] pb-8'
       } ${className}`}
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-64 z-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 68% 90% at 50% 0%, var(--ambient-poster-glow, rgba(145, 70, 255, 0.14)) 0%, rgba(0, 0, 0, 0) 76%)',
+        }}
+      />
       {isMusicWorld && (
         <header className="relative z-30 shrink-0 px-3 sm:px-6 pt-2 pb-1 pointer-events-none">
           <div className="w-full flex items-center justify-between gap-2">

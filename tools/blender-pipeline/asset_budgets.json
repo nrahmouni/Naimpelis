@@ -1,0 +1,11 @@
+{
+  "pipeline": "riffantv-blender-dev-assets",
+  "securityNote": "Offline dev-time Blender CLI pipeline only. Never expose ahujasid/mcp-for-blender execute_blender_code in production.",
+  "targets": {
+    "tizen": { "lod": "lod2", "maxTriangles": 3500, "maxTexturePx": 512, "maxKb": 450, "draco": false },
+    "webos": { "lod": "lod2", "maxTriangles": 3500, "maxTexturePx": 512, "maxKb": 450, "draco": false },
+    "google_tv": { "lod": "lod1", "maxTriangles": 8500, "maxTexturePx": 1024, "maxKb": 1200, "draco": true },
+    "android": { "lod": "lod1", "maxTriangles": 10000, "maxTexturePx": 1024, "maxKb": 1500, "draco": true },
+    "desktop": { "lod": "lod0", "maxTriangles": 28000, "maxTexturePx": 2048, "maxKb": 4000, "draco": true }
+  }
+}

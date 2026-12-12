@@ -1493,3 +1493,192 @@ body[data-tv-tab="kids"] .ambient-glow { background: radial-gradient(ellipse at 
   .tv-section-title { font-size: 34px; }
 }
 
+/* Hardware Tier Profiler — lock 60fps on Tizen/webOS/low-core TVs */
+html[data-tv-tier="lite"] *,
+html[data-tv-tier="lite"] *::before,
+html[data-tv-tier="lite"] *::after {
+  -webkit-transition: none !important;
+  transition: none !important;
+  box-shadow: none !important;
+}
+
+/* Interactive Broadcast EPG Guide Rows */
+.tv-btn.active-epg {
+  background: #9146FF;
+  border-color: #C4B5FD;
+  color: #FFFFFF;
+}
+.tv-epg-guide-list {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  padding-bottom: 28px;
+}
+.tv-epg-row {
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: #0B0B10;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #F5F5F7;
+  cursor: pointer;
+  text-align: left;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+}
+.tv-epg-row:focus,
+.tv-epg-row:hover {
+  background: #171226;
+  border-color: #FFFFFF;
+}
+.tv-epg-row-ch {
+  width: 260px;
+  min-width: 200px;
+  padding-right: 16px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-epg-dial {
+  min-width: 44px;
+  font-size: 16px;
+  font-weight: 900;
+  color: #A78BFA;
+  font-variant-numeric: tabular-nums;
+}
+.tv-epg-ch-name {
+  font-size: 18px;
+  font-weight: 800;
+  color: #FFFFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-epg-row-now {
+  -webkit-flex: 1;
+  flex: 1;
+  min-width: 0;
+  padding: 0 18px;
+}
+.tv-epg-now-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #F5F5F7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-epg-row-next {
+  width: 280px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #A1A1AA;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+/* Broadcast Remote Help Overlay (? / H) */
+.tv-remote-help-modal {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.92);
+  z-index: 80;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  padding: 24px;
+}
+.tv-remote-help-card {
+  width: 100%;
+  max-width: 860px;
+  border-radius: 20px;
+  background: #08080B;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 26px 30px;
+}
+.tv-remote-help-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.tv-remote-help-kicker {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #A78BFA;
+  margin-bottom: 4px;
+}
+.tv-remote-help-title {
+  font-size: 26px;
+  font-weight: 900;
+  color: #F5F5F7;
+}
+.tv-remote-help-grid {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+}
+.tv-remote-help-item {
+  width: 48%;
+  margin: 0 2% 12px 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #101014;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: flex-start;
+  align-items: flex-start;
+}
+.tv-remote-help-item kbd {
+  min-width: 92px;
+  padding: 5px 10px;
+  margin-right: 12px;
+  border-radius: 8px;
+  background: #18181D;
+  border: 1px solid rgba(145, 70, 255, 0.45);
+  color: #F5F5F7;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-remote-help-item strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  color: #F5F5F7;
+  margin-bottom: 2px;
+}
+.tv-remote-help-item span {
+  display: block;
+  font-size: 13px;
+  color: #A1A1AA;
+  line-height: 1.35;
+}
+
+

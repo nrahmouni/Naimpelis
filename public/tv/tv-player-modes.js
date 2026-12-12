@@ -347,8 +347,16 @@ function showLiveZapOsd(ch, trackIdx) {
     nowTitle.textContent = chEpg && chEpg.now ? chEpg.now.title : (ch.description || ch.network || tvT('broadcast247'));
   }
   if (progFill) {
-    var pct = chEpg && typeof chEpg.progressPct === 'number' ? Math.max(5, Math.min(100, chEpg.progressPct)) : 35;
-    progFill.style.width = pct + '%';
+    var hasRealPct = chEpg && chEpg.now && typeof chEpg.progressPct === 'number' && isFinite(chEpg.progressPct);
+    var progTrack = progFill.parentNode;
+    if (hasRealPct) {
+      var pct = Math.max(0, Math.min(100, Math.round(chEpg.progressPct)));
+      if (progTrack && progTrack.style) progTrack.style.display = '';
+      progFill.style.width = pct + '%';
+    } else {
+      progFill.style.width = '0%';
+      if (progTrack && progTrack.style) progTrack.style.display = 'none';
+    }
   }
   if (nextTitle) {
     nextTitle.textContent = chEpg && chEpg.next

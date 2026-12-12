@@ -24,6 +24,14 @@ import {
   startCineStudioProjectRender,
   subscribeCineStudioProject,
 } from '../services/cineStudioProjectService.ts';
+import {
+  analyzeLocalMediaBeats,
+  detectOpenSourceRenderCapabilities,
+} from '../services/audioBeatAnalyzerService.ts';
+import {
+  snapScenesToBeatGrid,
+  type AudioBeatAnalysisResult,
+} from '../../shared/beatSyncEngine.ts';
 
 const ALLOWED_AI_ASSIST_ACTIONS = new Set<CineStudioAiAssistAction>([
   'generate_script',
@@ -254,6 +262,131 @@ export function registerCineStudioRoutes(app: express.Application): void {
         ok: true,
         success: true,
         capabilities: getCineStudioAiCapabilitiesManifest(),
+      });
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/engines/status',
+    asyncHandler(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const engines = await detectOpenSourceRenderCapabilities();
+      res.json({
+        ok: true,
+        success: true,
+        engines,
+      });
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/beat-sync',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID de proyecto inválido' });
+        return;
+      }
+      const project = await getCineStudioProject(id);
+      if (!project) {
+        res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+        return;
+      }
+
+      const preferDownbeats = req.body?.preferDownbeats !== false;
+      const shouldApply = req.body?.apply === true;
+      const maxShiftSec =
+        typeof req.body?.maxShiftSec === 'number' && Number.isFinite(req.body.maxShiftSec)
+          ? req.body.maxShiftSec
+          : 1.25;
+
+      // Try real media files belonging to this project (strictly confined)
+      const candidateFileKeys: string[] = ['master.mp4', 'part_1.mp4'];
+      for (const sc of project.scenes) {
+        if (sc.narrationAudioFile && isAllowedCineStudioFileKey(sc.narrationAudioFile)) {
+          candidateFileKeys.push(sc.narrationAudioFile);
+        }
+      }
+
+      let analysis: AudioBeatAnalysisResult | null = null;
+      let analyzedSource = 'project_peaks';
+      for (const key of candidateFileKeys) {
+        const safePath = resolveSafeProjectFilePath(id, key);
+        if (safePath) {
+          const detected = await analyzeLocalMediaBeats(safePath);
+          if (detected && detected.beatsSec.length >= 2) {
+            analysis = detected;
+            analyzedSource = key;
+            break;
+          }
+        }
+      }
+
+      if (!analysis) {
+        // Build honest scene-peak fallback from measured project analysis peaks (never claim librosa)
+        const peaks = Array.isArray(project.analysis?.peakMomentsSec)
+          ? project.analysis.peakMomentsSec.filter((n) => Number.isFinite(n) && n >= 0)
+          : [];
+        const totalEst = Math.max(
+          16,
+          project.scenes.reduce((acc, s) => acc + Math.max(3, s.sourceDurationSec - s.trimInSec - s.trimOutSec), 0)
+        );
+        const bpm = 120;
+        const beatIntervalSec = 0.5;
+        const beatsSec: number[] = [];
+        const downbeatsSec: number[] = [];
+        let idx = 0;
+        for (let t = 0; t <= totalEst; t += beatIntervalSec) {
+          const rounded = Math.round(t * 1000) / 1000;
+          beatsSec.push(rounded);
+          if (idx % 4 === 0) downbeatsSec.push(rounded);
+          idx += 1;
+        }
+        analysis = {
+          engine: 'scene_peak_fallback',
+          durationSec: Math.round(totalEst * 1000) / 1000,
+          sampleRate: 22050,
+          bpm,
+          beatIntervalSec,
+          confidence: peaks.length >= 3 ? 0.62 : 0.4,
+          beatsSec,
+          downbeatsSec,
+          onsetPeaksSec: peaks.slice(0, 80),
+          energyCurve: [],
+        };
+      }
+
+      const plan = snapScenesToBeatGrid(project.scenes, analysis, {
+        introOffsetSec: project.introCardEnabled ? 2.4 : 0,
+        maxShiftSec,
+        preferDownbeats,
+      });
+
+      let updatedProject = project;
+      if (shouldApply && plan.adjustments.length > 0) {
+        const adjMap = new Map(plan.adjustments.map((a) => [a.sceneId, a]));
+        const nextScenes = project.scenes.map((sc) => {
+          const adj = adjMap.get(sc.id);
+          if (!adj) return sc;
+          return {
+            ...sc,
+            trimOutSec: adj.trimOutSec,
+            transition: adj.recommendedTransition,
+          };
+        });
+        const patched = await patchCineStudioProject(id, { scenes: nextScenes });
+        if (patched) updatedProject = patched;
+      }
+
+      res.json({
+        ok: true,
+        success: true,
+        applied: shouldApply,
+        analyzedSource,
+        analysis,
+        plan,
+        project: updatedProject,
       });
     })
   );

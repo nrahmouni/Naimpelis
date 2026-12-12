@@ -40490,6 +40490,7 @@ async function fetchExtendedFootballCalendar(scope, scrapedMatches, timeZone = "
   if (cached) return cached;
   await ensureEpgScheduleReady(3500);
   const itemsMap = /* @__PURE__ */ new Map();
+  let validScheduleResponses = 0;
   const yesterdayKey = getDateKeyInTimeZone(new Date(Date.now() - 864e5), safeTz);
   if (scope.kind === "team") {
     const reqs = scope.teamIds.flatMap((teamId) => {
@@ -40509,6 +40510,7 @@ async function fetchExtendedFootballCalendar(scope, scrapedMatches, timeZone = "
     });
     const results = await Promise.all(reqs);
     for (const json of results) {
+      if (Array.isArray(json?.events)) validScheduleResponses++;
       const events = Array.isArray(json?.events) ? json.events : [];
       for (const ev of events) {
         const eventId = String(ev?.id || "").trim();
@@ -40592,6 +40594,7 @@ async function fetchExtendedFootballCalendar(scope, scrapedMatches, timeZone = "
     }
     for (const board of scoreboards) {
       const espnLeagueLogo = String(board?.leagues?.[0]?.logos?.[0]?.href || "").trim() || void 0;
+      if (Array.isArray(board?.events)) validScheduleResponses++;
       const events = Array.isArray(board?.events) ? board.events : [];
       for (const ev of events) {
         const eventId = String(ev?.id || "").trim();
@@ -40611,6 +40614,7 @@ async function fetchExtendedFootballCalendar(scope, scrapedMatches, timeZone = "
       }
     }
   }
+  if (validScheduleResponses === 0) throw new Error("Football calendar providers unavailable");
   const rawList = Array.from(itemsMap.values()).sort((a, b) => {
     const rank = (s) => s === "live" ? 0 : s === "upcoming" ? 1 : 2;
     if (rank(a.statusState) !== rank(b.statusState)) {
