@@ -40,10 +40,10 @@ export function StudioWorkspaceHeader({projects,project,step,onStep,onProject,on
 }
 export function StudioEditorialReview({project,dirty}:{project:CineStudioProject;dirty:boolean}) {
   const gate=evaluateExportReadiness(project,{hasUnrenderedChanges:dirty});
-  const candidates=filterVerifiedCandidates(project.candidatePool||[]);
+  const candidates=React.useMemo(()=>filterVerifiedCandidates(project.candidatePool||[]),[project.candidatePool]);
   const count=Math.min(5,Math.max(2,project.partCount,candidates.length>=4?4:candidates.length),candidates.length);
-  const beats=React.useMemo(()=>{try{return count>=2?buildNarrativeArcPlan(candidates,count):[];}catch{return[];}},[project.candidatePool,count]);
-  return <details className="rtv-studio-review" open={undefined}>
+  const beats=React.useMemo(()=>{try{return count>=2?buildNarrativeArcPlan(candidates,count):[];}catch{return[];}},[candidates,count]);
+  return <details className="rtv-studio-review">
     <summary><div className="flex items-center gap-3 min-w-0">{gate.readyForExport?<Check className="text-emerald-400 shrink-0" size={22}/>:<AlertTriangle className="text-amber-400 shrink-0" size={22}/>}<div><strong>Revisión editorial</strong><p className="text-xs text-[var(--text-secondary)]">{gate.readyForExport?'Comprobaciones técnicas superadas':'Hay comprobaciones pendientes'}</p></div></div><span className="ml-auto font-semibold tabular-nums">{gate.scorePct}%</span><ChevronDown size={20}/></summary>
     <div className="rtv-studio-review-body">
       <p className="text-sm text-[var(--text-secondary)]">{project.editorialEvidence?'Montaje basado en muestras reales. Verifica los cortes y el audio antes de publicar.':'Proyecto del editor clásico. Crea un proyecto nuevo para utilizar el análisis de tomas verificadas.'}</p>
