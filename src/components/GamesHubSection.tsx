@@ -368,7 +368,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
         data-game-fullscreen="true"
         className="fixed inset-0 z-[185] h-[100dvh] w-full max-w-[100vw] bg-[#070B14] nc-tabletop-slate overflow-hidden flex flex-col pt-safe pb-safe"
       >
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-1.5 sm:p-3 max-w-5xl w-full mx-auto gap-1.5">
+        <div className={`flex-1 min-h-0 flex flex-col overflow-hidden p-1.5 sm:p-3 w-full mx-auto gap-1.5 ${isRacing3d ? 'max-w-[1600px]' : 'max-w-5xl'}`}>
           <div
             className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg nc-arcade-glass border border-white/[0.12] shrink-0 min-w-0"
             style={{
@@ -562,7 +562,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
               </div>
             )}
 
-          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto touch-pan-y custom-scrollbar">
+          <div className={`flex-1 min-h-0 flex flex-col ${isRacing3d ? 'overflow-hidden' : 'overflow-y-auto touch-pan-y custom-scrollbar'}`}>
             <React.Suspense
               fallback={
                 <div className="w-full h-[420px] rounded-xl bg-[#070B14] border border-white/10 flex items-center justify-center gap-2 text-xs font-bold text-zinc-300">

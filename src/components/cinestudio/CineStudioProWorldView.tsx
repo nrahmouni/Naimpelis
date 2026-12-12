@@ -74,9 +74,9 @@ const VIRAL_TEMPLATES: Array<{
   },
   {
     id: 'pov_rhythm_edit',
-    shortTitle: 'Edit POV Barra Blanca 4K',
+    shortTitle: 'POV · Barra blanca',
     label: 'Barra blanca superior "POV: ..." + Glow Centrado',
-    desc: 'Cabecera blanca viral, subtítulos centrados con brillo bicolor y nitidez 4K Topaz Crisp.',
+    desc: 'Cabecera blanca, subtítulos centrados y composición vertical.',
   },
   {
     id: 'dreamfilm_cold_open',
@@ -86,9 +86,9 @@ const VIRAL_TEMPLATES: Array<{
   },
   {
     id: 'flash_1word_cliffhanger',
-    shortTitle: 'Flash 1 Palabra Rápida',
+    shortTitle: 'Subtítulos dinámicos',
     label: '1 sola palabra en cursiva por vez a máxima velocidad',
-    desc: 'Retención visual extrema mostrando palabra por palabra en el centro y corte en cliffhanger.',
+    desc: 'Muestra palabras destacadas durante el montaje, con un cierre breve.',
   },
 ];
 

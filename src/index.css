@@ -883,3 +883,28 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-creator section { min-width:0; }
 .rtv-creator :is(button,input,select,textarea):focus-visible { outline:2px solid #c4b5fd; outline-offset:2px; }
 .rtv-creator video { max-width:100%; max-height:72vh; }
+
+/* Nitro GP: dedicated non-overlapping HUD and touch controls in both orientations. */
+.rtv-race-stage .rtv-race-toolbar { top:0; left:0; right:0; padding:8px; z-index:12; background:rgba(0,0,0,.7); flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+.rtv-race-toolbar::-webkit-scrollbar { display:none; }
+.rtv-race-toolbar > button { flex-shrink:0; min-height:40px; }
+.rtv-race-toolbar > button:focus-visible { outline:2px solid #fff; outline-offset:-2px; }
+.rtv-race-telemetry { top:64px; left:12px; right:12px; z-index:9; }
+.rtv-race-speed { bottom:16px; }
+[data-game-fullscreen] .rtv-race-stage { flex:1 1 0%; min-height:0; height:auto; }
+.rtv-race-touch { touch-action:none; }
+.rtv-race-touch button { touch-action:none; }
+@media (max-width:639px), (pointer:coarse) {
+ .rtv-race-stage .rtv-race-touch { display:flex; }
+ .rtv-race-speed { bottom:68px; }
+ .rtv-race-key-hint { display:none; }
+}
+@media (max-width:359px) {
+ .rtv-race-touch { left:6px; right:6px; gap:4px; }
+ .rtv-race-touch button { min-width:36px; padding-left:6px; padding-right:6px; }
+ .rtv-race-touch > div { gap:4px; }
+ .rtv-race-touch button svg { display:none; }
+}
+@media (min-width:1000px) and (pointer:fine) {
+ .rtv-race-toolbar { justify-content:center; }
+}

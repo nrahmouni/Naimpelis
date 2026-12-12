@@ -1285,7 +1285,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
         mysteryCaption: opts.editorialEvidence ? caption : mysteryCaption,
         pinnedSearchComment: opts.editorialEvidence ? `${opts.title} · Parte ${p + 1}/${opts.partCount}` : pinnedSearchComment,
         tiktokHashtags: tags,
-        globalGeoHashtags: GLOBAL_GEO_VIRAL_HASHTAGS,
+        globalGeoHashtags: opts.editorialEvidence ? [] : GLOBAL_GEO_VIRAL_HASHTAGS,
       });
     }
     return result;

@@ -1,0 +1,29 @@
+name: Validate UI, TV and Creator Studio
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Type check and lint
+        run: npm run lint
+      - name: Focused UI, TV and editorial regression tests
+        if: always()
+        run: npx vitest run tests/cineStudioEditorialPlan.test.ts tests/tvGamesAndGyroRacing.test.ts src/components/games/gameLibrary.test.ts
+      - name: Build production bundle
+        if: always()
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run build
