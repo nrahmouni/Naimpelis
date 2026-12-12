@@ -51,10 +51,11 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
       <div
         ref={modalRef}
         role="dialog"
+        data-tv-modal="true"
         aria-modal="true"
         aria-label={channel.name}
         tabIndex={-1}
-        className="w-full sm:max-w-xl max-h-[86vh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12]/96 backdrop-blur-2xl border-t sm:border border-white/[0.08] flex flex-col overflow-hidden shadow-2xl animate-sheet-up outline-none"
+        className="w-full sm:max-w-xl max-h-[86vh] rtv-epg-dialog rounded-t-3xl sm:rounded-3xl bg-[#0D0D12]/96 backdrop-blur-2xl border-t sm:border border-white/[0.08] flex flex-col overflow-hidden shadow-2xl animate-sheet-up outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sm:hidden w-10 h-1.5 bg-zinc-700 rounded-full mx-auto mt-3" />
@@ -88,6 +89,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            data-tv-close="true"
             aria-label={pickLang(lang, {
               es: 'Cerrar Guía EPG',
               ca: 'Tancar Guia EPG',
@@ -164,7 +166,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
                       </div>
 
                       {prog.rating && (
-                        <span className="font-mono tabular-nums text-[11px] text-zinc-500 shrink-0">
+                        <span className="font-mono tabular-nums text-xs text-zinc-500 shrink-0">
                           {prog.rating}
                         </span>
                       )}
@@ -200,7 +202,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
           )}
         </div>
 
-        <div className="p-4 border-t border-white/[0.08] bg-[#0D0D12] flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="p-4 border-t border-white/[0.08] bg-[#0D0D12] flex items-center gap-2 overflow-x-auto custom-scrollbar">
           {channel.channels.map((sig, sIdx) => {
             const isPrimary = sIdx === 0;
             return (
