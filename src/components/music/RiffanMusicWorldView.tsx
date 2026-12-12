@@ -312,7 +312,7 @@ const TrackRow: React.FC<{
         </p>
         <div className="flex items-center gap-1.5 text-xs text-zinc-400 truncate mt-0.5">
           {track.explicit && (
-            <span className="px-1 rounded bg-white/15 text-zinc-200 text-[9px] font-bold leading-tight shrink-0">
+            <span className="px-1 rounded bg-white/15 text-zinc-200 text-xs font-bold leading-tight shrink-0">
               E
             </span>
           )}
@@ -368,7 +368,7 @@ const TrackRow: React.FC<{
         onClick={onOpenPlaylistPicker}
         title={copy.addToPlaylist}
         aria-label={copy.addToPlaylist}
-        className="hidden sm:flex w-11 h-11 rounded-full items-center justify-center text-zinc-400 hover:text-white cursor-pointer transition-colors"
+        className="flex w-11 h-11 rounded-full items-center justify-center text-zinc-400 hover:text-white cursor-pointer transition-colors"
       >
         <Plus className="w-4 h-4" />
       </button>
@@ -1337,7 +1337,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               >
                 <div className="flex items-center justify-between">
                   <RiffanMusicLogo variant="mark" size={18} frameStyle="none" />
-                  <span className="text-[10px] font-extrabold tracking-widest text-white/80">
+                  <span className="text-xs font-extrabold tracking-widest text-white/80">
                     RADIO
                   </span>
                 </div>
@@ -3508,21 +3508,21 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div>
                   <p className="text-base font-black text-white tabular-nums">{listeningStats.totalPlays}</p>
-                  <p className="text-[10px] text-zinc-400">{m.statsPlaysLabel}</p>
+                  <p className="text-xs text-zinc-400">{m.statsPlaysLabel}</p>
                 </div>
                 <div>
                   <p className="text-base font-black text-white tabular-nums">
                     {Math.round((listeningStats.totalListenSec || 0) / 60)}
                   </p>
-                  <p className="text-[10px] text-zinc-400">{m.statsMinutesLabel}</p>
+                  <p className="text-xs text-zinc-400">{m.statsMinutesLabel}</p>
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-[#60A5FA] truncate">{topStatArtist}</p>
-                  <p className="text-[10px] text-zinc-400">{m.statsTopArtistLabel}</p>
+                  <p className="text-xs text-zinc-400">{m.statsTopArtistLabel}</p>
                 </div>
               </div>
               <div className="pt-2 border-t border-white/[0.08]">
-                <p className="text-[10px] uppercase tracking-wider text-zinc-400">{m.wrappedTopTrack}</p>
+                <p className="text-xs uppercase tracking-wider text-zinc-400">{m.wrappedTopTrack}</p>
                 <p className="text-xs font-bold text-white truncate mt-0.5">{topStatTrack}</p>
               </div>
               {(recentTracks.length > 0 || likedTracks.length > 0) && (
@@ -3551,7 +3551,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     <Disc3 className={`w-3.5 h-3.5 ${autoDjEnabled ? 'text-[#60A5FA]' : 'text-zinc-500'}`} />
                     <span className="truncate">{m.autoDjLabel}</span>
                   </p>
-                  <p className="text-[10px] text-zinc-400 truncate">{m.autoDjSub}</p>
+                  <p className="text-xs text-zinc-400 truncate">{m.autoDjSub}</p>
                 </div>
                 <button
                   type="button"
@@ -3579,7 +3579,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       {jamSession.active && jamSession.roomCode ? ` · ${jamSession.roomCode}` : ''}
                     </span>
                   </p>
-                  <p className="text-[10px] text-zinc-400 truncate">{m.jamSub}</p>
+                  <p className="text-xs text-zinc-400 truncate">{m.jamSub}</p>
                 </div>
                 <button
                   type="button"
@@ -3843,7 +3843,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               }`}
             >
               <Icon className={`w-5 h-5 ${active ? 'text-white' : ''}`} />
-              <span className="text-[10px] font-semibold leading-none truncate">{tab.label}</span>
+              <span className="text-xs font-semibold leading-none truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -3857,7 +3857,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           className="flex-1 min-h-11 flex flex-col items-center justify-center gap-0.5 cursor-pointer text-zinc-500 hover:text-white transition-colors"
         >
           <Disc3 className="w-5 h-5" />
-          <span className="text-[10px] font-semibold leading-none truncate">Importar</span>
+          <span className="text-xs font-semibold leading-none truncate">Importar</span>
         </button>
       </nav>
     </div>
