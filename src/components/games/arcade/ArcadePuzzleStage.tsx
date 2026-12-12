@@ -902,10 +902,11 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
           </span>
           <button
             type="button"
+            aria-pressed={crtEnabled} aria-label="CRT effect"
             onClick={() => setCrtEnabled((v) => !v)}
             aria-label="CRT"
             title="Filtro CRT retro"
-            className={`min-h-9 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+            className={`min-h-11 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
               crtEnabled
                 ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
                 : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-300'
@@ -916,17 +917,19 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={localMuted} aria-label="Mute"
             onClick={() => setLocalMuted((m) => !m)}
             aria-label={pickLang(lang, { es: 'Silenciar sonido', ca: 'Silenciar so', en: 'Mute sound' })}
-            className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
           >
             {localMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
           <button
             type="button"
+            aria-label="Restart game"
             onClick={() => { triggerHaptic('light'); actionsRef.current.reset(); }}
             aria-label={pickLang(lang, { es: 'Reiniciar partida', ca: 'Reiniciar partida', en: 'Restart game' })}
-            className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -973,6 +976,8 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
         <button
           type="button"
           onContextMenu={(e) => e.preventDefault()}
+          aria-label="Move left"
+          onClick={(e) => { if (e.detail === 0) actionsRef.current.left(); }}
           onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.left(); }}
           className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
           aria-label="Izquierda"
@@ -983,7 +988,9 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
           <button
             type="button"
             onContextMenu={(e) => e.preventDefault()}
-            onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.up(); }}
+            aria-label="Move up or rotate"
+          onClick={(e) => { if (e.detail === 0) actionsRef.current.up(); }}
+          onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.up(); }}
             className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
             aria-label={gameId === 'tetris' ? 'Rotar' : 'Arriba'}
           >
@@ -993,6 +1000,8 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
         <button
           type="button"
           onContextMenu={(e) => e.preventDefault()}
+          aria-label="Move down"
+          onClick={(e) => { if (e.detail === 0) actionsRef.current.down(); }}
           onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.down(); }}
           className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
           aria-label="Abajo"
@@ -1002,6 +1011,8 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
         <button
           type="button"
           onContextMenu={(e) => e.preventDefault()}
+          aria-label="Move right"
+          onClick={(e) => { if (e.detail === 0) actionsRef.current.right(); }}
           onPointerDown={(e) => { e.preventDefault(); triggerHaptic('light'); actionsRef.current.right(); }}
           className="game-touch-btn min-h-11 min-w-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center cursor-pointer"
           aria-label="Derecha"
