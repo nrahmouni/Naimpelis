@@ -4,21 +4,15 @@
  * SegmentedControl, ES/LAT/VOSE/EN/CAT language selector, 4K Ultra HD mode,
  * dual-scrim Cinema Hero Spotlight, unified search, and modular Filter sheet.
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { ChevronRight, Database, Link2, Play, X } from 'lucide-react';
+import { ChevronRight, Link2, Play, SlidersHorizontal, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import type { CatalogGenreItem } from '../ExpandedDiscoverySection';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
-import { ClipboxSourceAuditPanel } from '../clipbox/ClipboxSourceAuditPanel';
 import { SegmentedControl } from '../ui/DesignSystem';
-import {
-  RiffanMoviesIcon,
-  RiffanSeriesIcon,
-  RiffanSlidersIcon,
-} from '../ui/RiffanIcons';
 import { LatestReleasesSection } from '../LatestReleasesSection';
 import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
 import { CinePosterCard } from './CinePosterCard';
@@ -310,7 +304,6 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
     { priority: 5 }
   );
 
-  const [inventoryOpen,setInventoryOpen] = useState(false);
   return (
     <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-8 sm:space-y-12 pb-12">
       {/* Movies / series and a single advanced-filter entry point. */}
@@ -329,65 +322,15 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
               {
                 id: 'movies',
                 label: pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' }),
-                icon: (
-                  <span className="hidden sm:inline-flex">
-                    <RiffanMoviesIcon
-                      size={16}
-                      tone={isMoviesTab ? 'current' : 'brand'}
-                      animate="hover"
-                    />
-                  </span>
-                ),
               },
               {
                 id: 'series',
                 label: pickLang(lang, { es: 'Series', ca: 'Sèries', en: 'Series' }),
-                icon: (
-                  <span className="hidden sm:inline-flex">
-                    <RiffanSeriesIcon
-                      size={16}
-                      tone={isSeriesTab ? 'current' : 'brand'}
-                      animate="hover"
-                    />
-                  </span>
-                ),
               },
             ]}
           />
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                if (isSeriesTab) {
-                  const next = seriesSort === '4k' ? 'trending' : '4k';
-                  onChangeSeriesSort(next);
-                  onResetSeriesPage();
-                  if (next === '4k') onChangeSeriesGenre('');
-                } else {
-                  const next = movieSort === '4k' ? 'trending' : '4k';
-                  onChangeMovieSort(next);
-                  onResetMoviePage();
-                  if (next === '4k') onChangeMovieGenre('');
-                }
-              }}
-              aria-pressed={isSeriesTab ? seriesSort === '4k' : movieSort === '4k'}
-              aria-label={pickLang(lang, {
-                es: isSeriesTab ? 'Ver series en 4K Ultra HD' : 'Ver películas en 4K Ultra HD',
-                ca: isSeriesTab ? 'Veure sèries en 4K Ultra HD' : 'Veure pel·lícules en 4K Ultra HD',
-                en: isSeriesTab ? 'View 4K Ultra HD series' : 'View 4K Ultra HD movies',
-              })}
-              className={`min-h-11 px-2.5 sm:px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
-                (isSeriesTab ? seriesSort === '4k' : movieSort === '4k')
-                  ? 'bg-white border-white text-zinc-950'
-                  : 'bg-[#09090D] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
-              }`}
-            >
-              <span>4K</span>
-              <span className="hidden sm:inline">UHD</span>
-            </button>
-
             <button
               type="button"
               onClick={() => {
@@ -400,11 +343,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                   : 'bg-[#09090D] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
-              <RiffanSlidersIcon
-                size={14}
-                tone="current"
-                animate="hover"
-              />
+              <SlidersHorizontal size={16} aria-hidden="true"/>
               <FlagBadgeSvg code={activeAudioFlag} className="hidden sm:inline-block w-3.5 h-2.5 shrink-0" />
               <span>
                 {pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}
@@ -418,10 +357,6 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
           </div>
         </div>
 
-        <button type="button" aria-expanded={inventoryOpen} onClick={()=>setInventoryOpen(v=>!v)} className="w-full min-h-11 flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] font-medium">
-          <Database size={18} aria-hidden="true"/><span className="flex-1 text-left">ClipBox · {pickLang(lang,{es:'Inventario de fuentes',ca:'Inventari de fonts',en:'Source inventory'})}</span><ChevronRight size={18} aria-hidden="true" className={inventoryOpen?'rotate-90':''}/>
-        </button>
-        {inventoryOpen&&<ClipboxSourceAuditPanel lang={lang} inventory={null}/>}
         {/* Single calm active-filter summary & reset */}
         {activeFilterCount > 0 && (
           <div className="flex items-center justify-between gap-2 pt-1 text-xs">

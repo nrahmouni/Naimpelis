@@ -6,7 +6,7 @@ import {
   scheduleFocusDwellPrewarm,
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
-import { RiffanBookmarkIcon } from '../ui/RiffanIcons';
+import { Bookmark } from 'lucide-react';
 import { CURATED_4K_TMDB_SET } from './catalogConstants';
 
 export interface CinePosterCardProps {
@@ -46,7 +46,6 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   const primaryMetaParts = [
     subtitleOverride || normalized.year || (normalized.seasonNumber ? `T${normalized.seasonNumber}` : ''),
     normalized.rating ? `★ ${normalized.rating}` : '',
-    normalized.is4k ? '4K UHD' : '',
   ].filter(Boolean);
 
   const handleWarmIntent = () => {
@@ -80,38 +79,19 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             triggerHaptic('light');
             onSelect(normalized);
           }}
-          className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#000000] rounded-2xl"
+          className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] rounded-lg"
         >
-          <div
-            className={
-              is4kCard
-                ? 'relative aspect-[2/3] w-full card-4k-border-beam shadow-[0_12px_28px_rgba(0,0,0,0.65)]'
-                : 'relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#08080C] border border-white/[0.08] group-hover:border-[var(--brand-glow)] shadow-sm transition-all duration-200'
-            }
-          >
-            <div className={is4kCard ? 'card-4k-inner' : 'w-full h-full'}>
+          <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[var(--bg-elevated)]">
+            <div className="w-full h-full">
               <PosterImage
                 src={normalized.poster || normalized.backdrop}
                 alt={normalized.title}
                 aspect="poster"
                 priority={priority}
-                imgClassName="motion-safe:sm:group-hover:scale-105 transition-transform duration-300"
+                imgClassName=""
                 fallbackTitle={normalized.title}
                 fallbackIcon={fallbackIcon}
               />
-
-              {/* StreamVid Hover Reveal Play Overlay + Bottom Gradient */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-45 sm:opacity-20 sm:group-hover:opacity-80 group-focus-within:opacity-80 transition-opacity duration-200" />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200"
-              >
-                <span className="w-11 h-11 rounded-full bg-[#9146FF]/95 text-white shadow-[0_8px_24px_rgba(145,70,255,0.6)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
-                  <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current ml-0.5">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                </span>
-              </span>
 
               {typeof rankIndex === 'number' && (
                 <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
@@ -119,8 +99,8 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 </span>
               )}
 
-              {normalized.is4k && (
-                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/85 backdrop-blur-md border border-amber-400/75 text-[10px] font-black tracking-wider text-amber-300 shadow">
+              {is4kCard && (
+                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-black/85 text-[11px] font-semibold text-white">
                   4K
                 </span>
               )}
@@ -128,7 +108,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
 
           <div className="px-0.5 pt-2 min-w-0">
-            <h4 className="font-display font-bold text-sm sm:text-base text-[var(--text-primary)] leading-snug break-words group-hover:text-[#A78BFA] transition-colors">
+            <h4 className="font-semibold text-sm sm:text-base text-[var(--text-primary)] leading-snug line-clamp-2">
               {normalized.title}
             </h4>
             {primaryMetaParts.length > 0 && (
@@ -149,13 +129,13 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             }}
             aria-label={isBookmarked ? 'Quitar de guardados' : 'Guardar título'}
             aria-pressed={isBookmarked}
-            className={`absolute top-2 right-2 z-20 w-11 h-11 rounded-xl border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`absolute top-2 right-2 z-20 w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
-                ? 'bg-[#9146FF] border-[#9146FF] text-white opacity-100 shadow-lg'
-                : 'bg-black/75 border-white/20 text-white opacity-90 group-hover:opacity-100 focus:opacity-100 hover:bg-[#9146FF]'
+                ? 'bg-white border-white text-black opacity-100'
+                : 'bg-black/70 border-white/15 text-white opacity-90 group-hover:opacity-100 focus:opacity-100 hover:bg-black'
             }`}
           >
-            <RiffanBookmarkIcon size={15} tone="current" active={isBookmarked} animate="none" />
+            <Bookmark size={19} fill={isBookmarked ? "currentColor" : "none"} aria-hidden="true" />
           </button>
         )}
       </div>
