@@ -6,8 +6,10 @@ const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
 
 describe('Home poster rail structural regression guards', () => {
   it('uses the same explicit horizontal rail for movies and series', () => {
-    expect(home.match(/className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto no-scrollbar"/g)).toHaveLength(2);
-    expect(home.match(/className="rtv-home-poster-card scroll-snap-item shrink-0"/g)).toHaveLength(2);
+    expect(home).toContain("kind:'movies',items:movies");
+    expect(home).toContain("kind:'series',items:series");
+    expect(home).toContain("rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar");
+    expect(home).toContain('className="rtv-home-poster-card scroll-snap-item shrink-0"');
     expect(home).not.toContain('className="streamvid-rail no-scrollbar"');
   });
   it('defines a bounded, non-wrapping horizontal layout in shipped CSS', () => {
