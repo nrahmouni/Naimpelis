@@ -120,7 +120,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
             <button
               type="button"
               onClick={onRetryTrailer}
-              className="min-h-10 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-11 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
@@ -160,7 +160,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
               role="status"
               className="pointer-events-none absolute bottom-3 left-3 px-3 py-1.5 rounded-full bg-[#000000] border border-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5"
             >
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A78BFA]" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-200" />
               <span>{trailerState.label}</span>
             </div>
           )}
@@ -181,26 +181,6 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
           }
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D12] via-[#0D0D12]/40 to-black/30 pointer-events-none" />
-        {details?.trailerKey && (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setTrailerMuted(false);
-              setPlayTrailer(true);
-            }}
-            className="absolute left-4 bottom-4 z-20 min-h-[42px] px-4 rounded-xl bg-[#0D0D12]/90 hover:bg-[#14141C] border border-white/15 text-xs font-bold text-[#EFEFF1] flex items-center gap-2 backdrop-blur-xl shadow-xl cursor-pointer transition-all active:scale-95"
-          >
-            <Youtube className="w-4 h-4 text-[#A78BFA]" />
-            <span>
-              {pickLang(lang, {
-                es: '▶ Ver Tráiler 4K',
-                ca: '▶ Veure Tràiler 4K',
-                en: '▶ Watch 4K Trailer',
-              })}
-            </span>
-          </button>
-        )}
       </>
     ) : (
       <div className="w-full h-full flex items-center justify-center bg-[#000000]">
@@ -217,9 +197,9 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
         <button
           type="button"
           onClick={onToggleTrailerMute}
-          className={`min-h-[36px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 backdrop-blur-md cursor-pointer transition-colors ${
+          className={`min-h-11 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
             trailerMuted
-              ? 'bg-[#9146FF] border-[#9146FF] text-white'
+              ? 'bg-white border-white text-black'
               : 'bg-[#0D0D12]/85 hover:bg-[#14141C] border-white/20 text-white'
           }`}
           title={
@@ -243,7 +223,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
             </>
           ) : (
             <>
-              <Volume2 className="w-3.5 h-3.5 text-[#00F593]" />
+              <Volume2 className="w-3.5 h-3.5 text-zinc-200" />
               <span>{pickLang(lang, { es: 'Sonido', ca: 'So', en: 'Sound' })}</span>
             </>
           )}
@@ -259,21 +239,22 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
               return next;
             });
           }}
-          className="min-h-[36px] px-3 rounded-xl bg-[#0D0D12]/85 hover:bg-[#14141C] border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 backdrop-blur-md cursor-pointer active:scale-95 transition-all"
+          className="min-h-[36px] px-3 rounded-xl bg-[#0D0D12]/85 hover:bg-[#14141C] border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
         >
           <Youtube className="w-3.5 h-3.5 text-[#A78BFA]" />
           <span>
             {playTrailer
               ? pickLang(lang, { es: 'Ocultar tráiler', ca: 'Amagar tràiler', en: 'Hide trailer' })
-              : pickLang(lang, { es: 'Tráiler 4K', ca: 'Tràiler 4K', en: 'Watch trailer' })}
+              : pickLang(lang, { es: 'Tráiler', ca: 'Tràiler', en: 'Trailer' })}
           </span>
         </button>
       )}
       <button
         type="button"
         onClick={onClose}
+        data-tv-close="true"
         aria-label={pickLang(lang, { es: 'Cerrar ficha', ca: 'Tancar fitxa', en: 'Close details' })}
-        className="w-10 h-10 rounded-xl bg-[#0D0D12]/85 hover:bg-[#9146FF] border border-white/20 flex items-center justify-center text-white backdrop-blur-md cursor-pointer active:scale-95 transition-all"
+        className="w-11 h-11 rounded-full bg-[#0D0D12]/85 hover:bg-black border border-white/20 flex items-center justify-center text-white cursor-pointer active:scale-95 transition-all"
       >
         <X className="w-4 h-4" />
       </button>
