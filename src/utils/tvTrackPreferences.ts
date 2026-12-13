@@ -1,3 +1,4 @@
+import { isRetiredMovistarLaLigaOctopusSignal } from '../../shared/retiredLiveSignals';
 /**
  * Shared Smart TV / Tizen track ranking, failure blacklisting (20 min TTL),
  * and good-track memory helpers.
@@ -234,6 +235,7 @@ export function rankTdtTracksForTv<T extends TvRankableTrack>(
 
   return tracks
     .map((tr, origIdx) => ({ tr, origIdx }))
+    .filter(({tr}) => !isRetiredMovistarLaLigaOctopusSignal(tr, isTargetMovistarLaLigaChannel(channelId) ? 'mplus-laliga' : channelId))
     .sort((a, b) => {
       const score = (entry: { tr: T; origIdx: number }): number => {
         const blacklisted = isTvTrackBlacklisted(channelId, entry.tr.sourceUrl, nowMs, storage);
