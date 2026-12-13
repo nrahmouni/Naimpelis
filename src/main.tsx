@@ -42,8 +42,8 @@ class RootErrorBoundary extends React.Component<
     };
   }
 
-  componentDidCatch(error: unknown) {
-    console.error('[RiffanTV] Uncaught root render error:', error);
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    console.error('[RiffanTV] Uncaught root render error:', error, info.componentStack);
   }
 
   componentWillUnmount() {
@@ -145,14 +145,13 @@ class RootErrorBoundary extends React.Component<
             >
               <button
                 type="button"
-                onClick={() =>
-                  this.setState({
-                    hasError: false,
-                    message: '',
-                    diagCode: 'RTV-000000',
-                    copied: false,
-                  })
-                }
+                onClick={() => {
+                  if (/removeChild|insertBefore|not a child|NotFoundError/i.test(this.state.message)) {
+                    window.location.reload();
+                    return;
+                  }
+                  this.setState({hasError:false,message:'',diagCode:'RTV-000000',copied:false});
+                }}
                 style={{
                   background: '#9146FF',
                   color: '#FFFFFF',
