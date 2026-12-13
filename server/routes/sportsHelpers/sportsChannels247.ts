@@ -37,14 +37,6 @@ export function getPermanent247SportsMatches() {
           resolverType: 'tdt_hls',
         },
         {
-          id: 'ch-mlaliga-octopus',
-          label: 'M+ LaLiga FHD · Octopus TV (Respaldo)',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
           id: 'ch-laliga-24tv',
           label: 'DAZN LaLiga HD · 24TV',
           lang: 'ES',
