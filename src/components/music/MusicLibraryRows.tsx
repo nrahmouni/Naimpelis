@@ -42,7 +42,7 @@ export const PaginatedTrackList: React.FC<{
           <button
             type="button"
             onClick={() => setVisibleCount((prev) => prev + TRACK_LIST_PAGE_SIZE)}
-            className="min-h-11 px-5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-bold text-white cursor-pointer transition-colors"
+            className="min-h-11 px-5 rounded-xl bg-[#121218] hover:bg-[#1a1a22] text-xs font-bold text-white cursor-pointer transition-colors"
           >
             {pickLang(lang, { es: 'Mostrar más canciones', ca: 'Mostrar més cançons', en: 'Show more tracks' })} (+{Math.min(TRACK_LIST_PAGE_SIZE, remaining)} / {remaining})
           </button>
@@ -123,8 +123,8 @@ export const TrackRow: React.FC<{
   copy,
 }) => (
   <div
-    className={`rtv-track-row group flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 rounded-xl transition-colors ${
-      isActive ? 'bg-white/[0.09] border border-white/25' : 'hover:bg-white/[0.05]'
+    className={`rtv-track-row group flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-2 rounded-xl transition-colors ${
+      isActive ? 'bg-[#171C2B] ring-1 ring-[#3B82F6]/45' : 'hover:bg-[#14141B]'
     }`}
   >
     <button
@@ -184,8 +184,9 @@ export const TrackRow: React.FC<{
         type="button"
         onClick={onToggleLike}
         aria-pressed={isLiked}
+        title={isLiked ? copy.likeRemove : copy.likeAdd}
         aria-label={isLiked ? copy.likeRemove : copy.likeAdd}
-        className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+        className={`w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-white/[0.08] ${
           isLiked ? 'text-[#FF2D55]' : 'text-zinc-400 hover:text-white'
         }`}
       >
@@ -197,7 +198,7 @@ export const TrackRow: React.FC<{
         onClick={onOpenPlaylistPicker}
         title={copy.addToPlaylist}
         aria-label={copy.addToPlaylist}
-        className="flex w-11 h-11 rounded-full items-center justify-center text-zinc-400 hover:text-white cursor-pointer transition-colors"
+        className="flex w-10 h-10 rounded-xl items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer transition-colors"
       >
         <Plus className="w-4 h-4" />
       </button>
@@ -209,7 +210,7 @@ export const TrackRow: React.FC<{
         onClick={onOpenMoreActions}
         title={copy.moreActionsBtn}
         aria-label={copy.moreActionsBtn}
-        className="w-11 h-11 rounded-full flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer transition-colors"
+        className="w-10 h-10 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer transition-colors"
       >
         <MoreHorizontal className="w-4.5 h-4.5" />
       </button>

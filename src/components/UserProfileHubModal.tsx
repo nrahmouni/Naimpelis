@@ -141,14 +141,14 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
         })}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[880px] max-h-[92dvh] sm:max-h-[86dvh] rounded-t-xl sm:rounded-xl bg-[var(--bg-surface)]/96 nc-specular-surface border-t sm:border border-white/[0.09] shadow-[0_32px_110px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-sheet-up outline-none"
+        className="w-full sm:max-w-[880px] max-h-[92dvh] sm:max-h-[86dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.06] shadow-[0_32px_110px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-sheet-up outline-none"
       >
         <div className="sm:hidden pt-2.5 flex justify-center">
           <div className="sheet-handle" />
         </div>
 
         {/* Header */}
-        <div className="px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3.5 border-b border-white/[0.06] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {authUser?.photoURL && !photoBroken ? (
               <img
@@ -156,10 +156,10 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
                 alt={displayName}
                 referrerPolicy="no-referrer"
                 onError={() => setPhotoBroken(true)}
-                className="w-11 h-11 rounded-full object-cover border border-white/15 shrink-0"
+                className="w-11 h-11 rounded-full object-cover ring-1 ring-white/15 shrink-0"
               />
             ) : (
-              <div className="w-11 h-11 rounded-full bg-white/[0.08] border border-white/15 flex items-center justify-center font-display font-bold text-sm text-white shrink-0">
+              <div className="w-11 h-11 rounded-full bg-[#161620] ring-1 ring-white/[0.12] flex items-center justify-center font-display font-bold text-sm text-white shrink-0">
                 {getMonogramInitials(displayName)}
               </div>
             )}
@@ -189,14 +189,14 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
               ca: 'Tancar',
               en: 'Close',
             })}
-            className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors shrink-0"
+            className="w-11 h-11 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="px-4 sm:px-6 py-2.5 border-b border-white/[0.08] shrink-0">
+        <div className="px-4 sm:px-6 py-2.5 border-b border-white/[0.06] shrink-0">
           <SegmentedControl
             value={activeTab}
             onChange={(nextTab) => {

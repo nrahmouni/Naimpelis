@@ -123,7 +123,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
 
   return (
     <div
-      className={`rtv-music-player-bar fixed inset-x-0 z-40 bg-[#0C0C0F] border-t border-white/[0.1] px-3 sm:px-6 pt-2 ${
+      className={`rtv-music-player-bar fixed inset-x-0 z-40 bg-[#09090D]/95 backdrop-blur-2xl border-t border-white/[0.06] px-3 sm:px-6 pt-2 ${
         dockedAboveMusicNav
           ? 'bottom-[calc(64px+env(safe-area-inset-bottom,0px))] lg:bottom-0 pb-2 lg:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
           : dockedAboveMobileNav
@@ -135,9 +135,9 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
     >
       {/* Mobile ultra-slim hairline progress bar */}
       {!activeRadio && (
-        <div className="sm:hidden absolute top-0 inset-x-0 h-[2.5px] bg-white/10">
+        <div className="sm:hidden absolute top-0 inset-x-0 h-[2.5px] bg-white/[0.08]">
           <div
-            className="h-full bg-gradient-to-r from-[#2563EB] via-[#3B82F6] to-[#60A5FA] transition-[width] duration-200"
+            className="h-full bg-gradient-to-r from-[#2563EB] via-[#3B82F6] to-[#38BDF8] transition-[width] duration-200"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -154,7 +154,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
             }}
             className="group flex items-center gap-2.5 sm:gap-3 min-w-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded-xl"
           >
-            <div className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-xl overflow-hidden bg-[var(--bg-surface)] border border-[#3B82F6]/25 shrink-0 flex items-center justify-center shadow-[0_6px_18px_rgba(59,130,246,0.16)]">
+            <div className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-xl overflow-hidden bg-[#121218] ring-1 ring-white/[0.08] shrink-0 flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.45)]">
               <CoverArt
                 src={coverSrc}
                 alt={titleText}
@@ -256,6 +256,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
                 togglePlayPause();
               }}
               aria-label={isPlaying ? m.pause : m.playNow}
+              title={isPlaying ? m.pause : m.playNow}
               className="w-10 h-10 rounded-full bg-white hover:scale-105 text-[#030304] flex items-center justify-center cursor-pointer transition-all shadow-[0_6px_22px_rgba(255,255,255,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
             >
               {isPlaying ? (
@@ -337,7 +338,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
             className={`min-h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               spatial8dEnabled
                 ? 'bg-[#3B82F6] text-white'
-                : 'bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10'
+                : 'bg-white/[0.07] text-zinc-300 hover:text-white hover:bg-white/[0.14]'
             }`}
           >
             <Headphones className="w-3.5 h-3.5" />
@@ -352,10 +353,10 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
             }}
             aria-pressed={autoDjEnabled}
             title={m.autoDjSub}
-            className={`hidden md:inline-flex h-8 px-2.5 rounded-full items-center text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+            className={`hidden md:inline-flex min-h-9 px-2.5 rounded-xl items-center text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               autoDjEnabled
-                ? 'bg-[#3B82F6]/25 border border-[#3B82F6] text-[#93C5FD]'
-                : 'bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10'
+                ? 'bg-[#3B82F6]/22 ring-1 ring-[#3B82F6]/60 text-[#93C5FD]'
+                : 'bg-white/[0.07] text-zinc-300 hover:text-white hover:bg-white/[0.14]'
             }`}
           >
             DJ
@@ -369,10 +370,10 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
             }}
             aria-pressed={jamSession.active}
             title={m.jamSub}
-            className={`hidden md:inline-flex h-8 px-2 rounded-full items-center gap-1 text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+            className={`hidden md:inline-flex min-h-9 px-2.5 rounded-xl items-center gap-1 text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               jamSession.active
-                ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
-                : 'bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10'
+                ? 'bg-emerald-500/20 ring-1 ring-emerald-400/60 text-emerald-200'
+                : 'bg-white/[0.07] text-zinc-300 hover:text-white hover:bg-white/[0.14]'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -456,7 +457,8 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
               type="button"
               onClick={toggleMute}
               aria-label={m.muteBtn}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
+              title={m.muteBtn}
+              className="w-8 h-8 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
             >
               {isMuted || volume === 0 ? (
                 <VolumeX className="w-4 h-4" />
@@ -483,7 +485,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
                 triggerHaptic('light');
                 onOpenMusicWorld();
               }}
-              className="h-8 px-3 rounded-xl bg-[#3B82F6]/16 hover:bg-[#3B82F6]/28 border border-[#3B82F6]/30 text-xs font-bold text-[#93C5FD] cursor-pointer whitespace-nowrap transition-colors shrink-0"
+              className="min-h-9 px-3 rounded-xl bg-[#3B82F6]/16 hover:bg-[#3B82F6]/28 text-xs font-bold text-[#93C5FD] cursor-pointer whitespace-nowrap transition-colors shrink-0"
             >
               Riffan Music
             </button>

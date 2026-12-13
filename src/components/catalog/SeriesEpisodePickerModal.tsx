@@ -303,7 +303,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
         aria-label={selectedSeries.title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="rtv-series-sheet w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
+        className="rtv-series-sheet w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10] ring-1 ring-white/[0.06] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
       >
         <SeriesPickerHeader
           lang={lang}
@@ -340,9 +340,9 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
         />
 
         {showEpisodeSearchBar && (
-          <div className="rtv-episode-search px-4 py-2.5 sm:px-6 bg-[#0D0D12] border-b border-white/[0.08] space-y-2 shrink-0">
+          <div className="rtv-episode-search px-4 py-2.5 sm:px-6 bg-[#0B0B10] border-b border-white/[0.06] space-y-2 shrink-0">
             <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 aria-label={pickLang(lang,{es:'Buscar episodio',ca:'Cercar episodi',en:'Search episode'})}
@@ -353,7 +353,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                   ca: `Anar al cap. # (1–${allSeasonEpisodes.length}) o cercar títol...`,
                   en: `Jump to ep # (1–${allSeasonEpisodes.length}) or search title...`,
                 })}
-                className="w-full h-11 pl-9 pr-12 rounded-xl bg-black border border-white/10 focus:border-[#9146FF]/70 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                className="w-full h-11 pl-10 pr-12 rounded-xl bg-[#14141C] focus:ring-2 focus:ring-[#9146FF]/60 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-all"
               />
               {episodeSearchQuery && (
                 <button
@@ -392,10 +392,10 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                         setEpisodeRangeStart(startIdx);
                         episodeListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className={`min-h-11 px-3 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+                      className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
                         isCurrentChunk
-                          ? 'bg-[#9146FF] text-white shadow-sm'
-                          : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border border-white/[0.08]'
+                          ? 'bg-white text-zinc-950'
+                          : 'bg-[#14141C] hover:bg-[#1C1C26] text-zinc-300'
                       }`}
                     >
                       {firstEpNum === lastEpNum
@@ -418,12 +418,12 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-24 rounded-2xl bg-white/[0.04] border border-white/[0.07] skeleton-shimmer"
+                  className="h-24 rounded-2xl bg-[#121218] skeleton-shimmer"
                 />
               ))}
             </div>
           ) : allSeasonEpisodes.length === 0 ? (
-            <div className="py-12 text-center rounded-2xl bg-white/[0.03] border border-white/[0.07] px-4 space-y-2">
+            <div className="py-12 text-center rounded-2xl bg-[#121218] px-4 space-y-2">
               <Tv className="w-7 h-7 text-zinc-500 mx-auto" />
               <p className="text-sm font-semibold text-white">
                 {pickLang(lang, {
@@ -434,7 +434,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
               </p>
             </div>
           ) : visibleEpisodes.length === 0 ? (
-            <div className="py-10 text-center rounded-2xl bg-white/[0.03] border border-white/[0.07] px-4 space-y-2">
+            <div className="py-10 text-center rounded-2xl bg-[#121218] px-4 space-y-2">
               <Search className="w-6 h-6 text-zinc-500 mx-auto" />
               <p className="text-sm font-semibold text-white">
                 {pickLang(lang, {
@@ -503,12 +503,12 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                   return (
                     <div
                       key={ep.id}
-                      className={`rtv-episode-card group relative min-w-0 text-left rounded-2xl border p-3.5 flex items-start gap-3 transition-colors ${
+                      className={`rtv-episode-card group relative min-w-0 text-left rounded-2xl p-3.5 flex items-start gap-3 transition-colors ${
                         isHighlightedEp
-                          ? 'ring-2 ring-[#9146FF] bg-[#9146FF]/12 border-[#9146FF]/60'
+                          ? 'ring-2 ring-[#9146FF] bg-[#1A152B]'
                           : isUnreleasedEp
-                          ? 'bg-[#0D0D12]/80 hover:bg-[#14141C] border-amber-400/20 opacity-85'
-                          : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] hover:border-white/25'
+                          ? 'bg-[#121218]/75 hover:bg-[#191922] opacity-85'
+                          : 'bg-[#121218] hover:bg-[#191922]'
                       }`}
                     >
                       <button
@@ -661,7 +661,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                                 ca: 'Compartir capítol',
                                 en: 'Share episode',
                               })}
-                              className="min-h-11 min-w-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                              className="min-h-10 min-w-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors"
                             >
                               <Share2 className="w-3.5 h-3.5 text-[#A78BFA]" />
                             </button>
@@ -686,7 +686,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                               }}
                               title={t.addToQueue}
                               aria-label={t.addToQueue}
-                              className="min-h-11 min-w-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                              className="min-h-10 min-w-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -708,7 +708,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                       setEpisodeRangeStart(Math.max(0, safeRangeStart - EPISODE_CHUNK_SIZE));
                       episodeListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-35 disabled:pointer-events-none border border-white/10 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-[#14141C] hover:bg-[#1C1C26] disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span>
@@ -734,7 +734,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                       setEpisodeRangeStart(safeRangeStart + EPISODE_CHUNK_SIZE);
                       episodeListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-35 disabled:pointer-events-none border border-white/10 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-[#14141C] hover:bg-[#1C1C26] disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
                     <span>
                       {pickLang(lang, {

@@ -353,13 +353,13 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
 
         <div className="flex items-center gap-2 shrink-0">
           <details className="rtv-tv-dial relative">
-            <summary className="min-h-11 px-3 rounded-xl bg-[#0B0B0E] hover:bg-[#141418] border border-white/[0.08] flex items-center gap-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
+            <summary className="min-h-11 px-3.5 rounded-xl bg-[#121218] hover:bg-[#1a1a22] flex items-center gap-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
               <Hash size={14} aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Dial' })}</span>
             </summary>
             <form
               onSubmit={handleDirectDialSubmit}
-              className="mt-2 sm:absolute sm:right-0 sm:top-full z-20 flex w-48 items-center gap-1 rounded-xl bg-[#0B0B0E] border border-white/[0.14] focus-within:border-white/35 px-2.5 min-h-11 shadow-2xl transition-colors"
+              className="mt-2 sm:absolute sm:right-0 sm:top-full z-20 flex w-48 items-center gap-1 rounded-xl bg-[#0B0B10] ring-1 ring-white/[0.1] focus-within:ring-white/30 px-2.5 min-h-11 shadow-2xl transition-all"
             >
               <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <label htmlFor="rtv-direct-dial-input" className="sr-only">
@@ -393,10 +393,10 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               triggerHaptic('light');
               onTvFiltersOpenChange(true);
             }}
-            className={`min-h-11 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
+            className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
               tvFilterCount > 0
-                ? 'bg-white text-black border-white'
-                : 'bg-[#0B0B0E] hover:bg-[#141418] border-white/[0.08] text-zinc-200 hover:text-white'
+                ? 'bg-white text-black'
+                : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-current" />
@@ -443,10 +443,10 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   triggerHaptic('light');
                   onAdrarCountryFilterChange?.(ctry.id);
                 }}
-                className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                   active
-                    ? 'bg-white border-white text-black'
-                    : 'bg-[#0D0D12] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]'
+                    ? 'bg-white text-black'
+                    : 'bg-[#121218] text-zinc-300 hover:bg-[#1a1a22] hover:text-white'
                 }`}
               >
                 <FlagBadgeSvg code={ctry.flagCode} className="w-3.5 h-2.5 shrink-0" />
@@ -477,10 +477,10 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   key={`recent-${ch.id}`}
                   type="button"
                   onClick={() => handlePlayAndRecord(ch, chEpg?.now?.title)}
-                  className={`min-h-[76px] min-w-[164px] px-4 py-3 rounded-2xl border shrink-0 snap-start flex items-center gap-3 cursor-pointer active:scale-95 transition-all ${
+                  className={`min-h-[76px] min-w-[164px] px-4 py-3 rounded-2xl shrink-0 snap-start flex items-center gap-3 cursor-pointer active:scale-95 transition-all ${
                     isPlaying
-                      ? 'bg-[var(--bg-elevated)] border-white/40 text-white'
-                      : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20 text-zinc-200'
+                      ? 'bg-[#1A1629] ring-1 ring-[#9146FF]/60 text-white'
+                      : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200'
                   }`}
                 >
                   <ChannelLogoBadge channel={ch} size="sm" />
@@ -524,9 +524,9 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   key={`spot-${ch.id}`}
                   type="button"
                   onClick={() => handlePlayAndRecord(ch, epg.now?.title)}
-                  className="group relative min-w-[230px] sm:min-w-[260px] max-w-[280px] shrink-0 snap-start rounded-xl overflow-hidden border border-white/[0.08] hover:border-white/25 bg-[#0B0B0E] p-3.5 text-left flex flex-col justify-between gap-3 cursor-pointer active:scale-[0.99] transition-all"
+                  className="group relative min-w-[230px] sm:min-w-[260px] max-w-[280px] shrink-0 snap-start rounded-2xl overflow-hidden ring-1 ring-white/[0.05] hover:ring-white/[0.14] bg-[#121218] p-3.5 text-left flex flex-col justify-between gap-3 cursor-pointer active:scale-[0.99] transition-all"
                   style={{
-                    backgroundImage: `radial-gradient(120% 90% at 100% 0%, ${tone}28 0%, rgba(11,11,14,0.96) 62%, #0B0B0E 100%)`,
+                    backgroundImage: `radial-gradient(120% 90% at 100% 0%, ${tone}2A 0%, rgba(18,18,24,0.96) 62%, #121218 100%)`,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -548,8 +548,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                     <p className="text-sm font-semibold text-white leading-snug line-clamp-2">
                       {epg.now?.title}
                     </p>
-                    <div className="h-1 w-full rounded-full bg-white/[0.12] overflow-hidden">
-                      <div className="h-full bg-[#E50914] rounded-full" style={{ width: `${pct}%` }} />
+                    <div className="h-1 w-full rounded-full bg-white/[0.1] overflow-hidden">
+                      <div className="h-full bg-gradient-to-r from-[#E50914] to-[#FB7185] rounded-full" style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 </button>
@@ -562,7 +562,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
       {(loadingTdt && (searchScopedChannels.length === 0 || tdtChannels.length === 0)) ? (
         <ChannelRowSkeleton rows={6} />
       ) : searchScopedChannels.length === 0 ? (
-        <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+        <div className="py-10 px-4 rounded-2xl bg-[#121218] text-center space-y-3">
           <p className="text-sm font-semibold text-zinc-200">
             {tvFavOnly
               ? pickLang(lang, {
@@ -647,7 +647,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                       triggerHaptic('light');
                       setVisibleLimit((prev) => prev + CHANNELS_BATCH_SIZE);
                     }}
-                    className="min-h-12 px-6 rounded-2xl bg-[#0D0D12] hover:bg-[#171722] border border-white/[0.12] hover:border-[#9146FF]/60 text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                    className="min-h-12 px-6 rounded-xl bg-[#121218] hover:bg-[#1a1a22] text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
                   >
                     <span>
                       {pickLang(lang, {

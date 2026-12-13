@@ -1040,20 +1040,22 @@ html.is-smart-tv .tv-card:hover {
 }
 
 /* OLED content cards and editorial broadcast surfaces. */
-.tv-card { border-radius:18px; background:#0b0b0f; margin-right:20px; }
+.tv-card { border-radius:18px; background:#0F0F15; border-color:rgba(255,255,255,0.07); margin-right:20px; }
 .tv-card-poster-wrap { height:332px; }
-.tv-card-poster-grad { height:38px; }
+.tv-card-poster-grad { height:42px; }
 .tv-card-body { padding:15px 16px 18px; }
-.tv-card-title { font-size:20px; }
-.tv-card-meta { color:#b8b8c2; font-size:15px; }
-.tv-card.channel-card { border-radius:18px; background:#0b0b0f; }
+.tv-card-title { font-size:20px; letter-spacing:-0.015em; }
+.tv-card-meta { color:#B4B7C5; font-size:15px; }
+.tv-card.channel-card { border-radius:18px; background:#0F0F15; border-color:rgba(255,255,255,0.07); }
 .tv-channel-stage { height:188px; }
 .tv-channel-dial { font-size:16px; }
 .tv-channel-epg-now { font-size:17px; }
-.tv-channel-epg-fill { background:#c4b5fd; }
-.tv-fut-card { border-radius:18px; background:#101014; }
-.tv-fut-team-name { font-size:17px; }
-.tv-fut-score-box { color:#fff; font-variant-numeric:tabular-nums; }
-.voice-modal-card,.series-modal-card,.match-modal-card { background:#101014; border-color:#37373f; }
+.tv-channel-epg-fill { background:linear-gradient(90deg,#9146FF,#38BDF8); }
+.tv-fut-toolbar { background:#0F0F15; border-color:rgba(255,255,255,0.07); }
+.tv-fut-card { border-radius:18px; background:#12121A; border-color:rgba(255,255,255,0.08); }
+.tv-fut-team-name { font-size:18px; }
+.tv-fut-score-box { color:#fff; background:#181824; border-color:rgba(255,255,255,0.08); font-variant-numeric:tabular-nums; }
+.voice-modal-card,.series-modal-card,.match-modal-card { background:#0E0E14; border-color:rgba(255,255,255,0.1); }
+.ep-tile-btn,.mm-signal-btn { background:#14141E; border-color:rgba(255,255,255,0.08); }
 html.is-smart-tv .tv-card { contain:none; content-visibility:visible; }
 @media (max-height:720px) { .tv-card-poster-wrap { height:300px; } .tv-channel-stage { height:158px; } }

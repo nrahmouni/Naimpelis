@@ -202,6 +202,7 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
   );
   const [undoRemovedItem, setUndoRemovedItem] = useState<RoomQueueItem | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [roomNameDraft, setRoomNameDraft] = useState(roomName);
@@ -222,13 +223,24 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
   const [showQrInviteSheet, setShowQrInviteSheet] = useState(false);
   const [showQuickInviteSheet, setShowQuickInviteSheet] = useState(false);
 
+  const scheduleFeedbackReset = (fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      feedbackTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    feedbackTimersRef.current.add(id);
+  };
+
   useEffect(() => {
     setActiveTab(!worldSalaMode && initialView === 'friends' ? 'room' : initialView);
   }, [initialView, worldSalaMode]);
 
   useEffect(() => {
+    const timers = feedbackTimersRef.current;
     return () => {
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
     };
   }, []);
 
@@ -288,7 +300,7 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
     });
     if (result === 'copied') {
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
+      scheduleFeedbackReset(() => setCopiedLink(false), 2500);
     }
   };
 
@@ -297,7 +309,7 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
     const ok = await copyTextSafely(`${localizedInviteText}\n${inviteUrl}`);
     if (ok) {
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
+      scheduleFeedbackReset(() => setCopiedLink(false), 2500);
     }
   };
 
@@ -306,7 +318,7 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
     const ok = await copyTextSafely(roomId);
     if (ok) {
       setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2200);
+      scheduleFeedbackReset(() => setCopiedCode(false), 2200);
     }
   };
 
@@ -355,7 +367,7 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
       setConfirmLeave(false);
     } else {
       setConfirmLeave(true);
-      setTimeout(() => setConfirmLeave(false), 3200);
+      scheduleFeedbackReset(() => setConfirmLeave(false), 3200);
     }
   };
 
@@ -363,10 +375,10 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
     <button
       type="button"
       onClick={() => handleTriggerLeaveClick(closeSheet)}
-      className={`w-full min-h-11 px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${
+      className={`w-full min-h-11 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${
         confirmLeave
-          ? 'bg-[#EB0400] hover:bg-red-600 border-[#EB0400] text-white'
-          : 'bg-red-500/10 hover:bg-red-500/20 border-red-500/30 text-red-300 hover:text-red-200'
+          ? 'bg-[#EB0400] hover:bg-red-600 text-white'
+          : 'bg-red-500/12 hover:bg-red-500/20 text-red-300 hover:text-red-200'
       }`}
     >
       <LogOut
@@ -388,7 +400,7 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
     <aside
       aria-label={roomName}
       className={`rtv-party-workspace w-full h-full flex flex-col overflow-hidden relative ${
-        worldSalaMode ? 'bg-[var(--bg-obsidian)] lg:bg-[var(--bg-surface)] border-l border-white/[0.08]' : 'bg-transparent'
+        worldSalaMode ? 'bg-[var(--bg-obsidian)] lg:bg-[#0B0B10] border-l border-white/[0.06]' : 'bg-transparent'
       }`}
     >
       <PartySidebarHeader

@@ -116,7 +116,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
     : buildTvPairingUrl();
 
   const rowClass =
-    'rtv-setting-row w-full min-h-14 px-4 py-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3 text-left transition-all';
+    'rtv-setting-row w-full min-h-14 px-4 py-3 rounded-xl bg-[#121218] hover:bg-[#1a1a22] flex items-center justify-between gap-3 text-left transition-colors';
 
   return (
     <>
@@ -248,7 +248,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               </button>
             )}
             {!isVerifiedAccount && authNotice && (
-              <p className="rounded-lg bg-white/[0.04] border border-white/[0.1] px-3 py-2 text-xs leading-relaxed text-zinc-300">
+              <p className="rounded-xl bg-[#121218] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-300">
                 {authNotice}
               </p>
             )}
@@ -339,10 +339,10 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                       triggerHaptic('light');
                       onChangeLang(l.id as AppLanguage);
                     }}
-                    className={`min-h-11 px-2 rounded-xl text-sm font-semibold border cursor-pointer active:scale-95 transition-all ${
+                    className={`min-h-11 px-2 rounded-xl text-sm font-semibold cursor-pointer active:scale-95 transition-all ${
                       lang === l.id
-                        ? 'rtv-cta-primary border-transparent'
-                        : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
+                        ? 'rtv-cta-primary'
+                        : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-300 hover:text-white'
                     }`}
                   >
                     {l.label}
@@ -488,7 +488,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
             </button>
 
-            <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] overflow-hidden">
+            <div className="rounded-xl bg-[#121218] overflow-hidden">
               <button
                 type="button"
                 onClick={() => {
@@ -806,7 +806,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
 
           {/* Cerrar sesión */}
           {settingsSection === "account" && (isVerifiedAccount || onLeaveRoom) && (
-            <div className="pt-2 border-t border-white/[0.07] space-y-2">
+            <div className="pt-2 border-t border-white/[0.06] space-y-2">
               {isVerifiedAccount && (
                 <SecondaryButton
                   fullWidth

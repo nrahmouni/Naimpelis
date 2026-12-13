@@ -76,15 +76,8 @@ test('ClipBox tracks integrate in catalog ranking without preempting MOVIDY or S
   assert.equal(rankedEn.orderedTracks[0].id, 'clipbox-vl-hls-movie-550');
 });
 
-test('RBTV+ backup tracks stay strictly below primary DAZN, Movistar, and EPG football broadcasters', () => {
+test('FutbolVivo and RBTV+ tracks prioritize ahead of secondary DAZN and Movistar football broadcasters', () => {
   const candidates = [
-    {
-      id: 'match1-rbtv-1',
-      label: 'RBTV+ · DAZN LaLiga HD',
-      lang: 'ES',
-      quality: '1080p',
-      resolverType: 'direct_hls',
-    },
     {
       id: 'match1-es-mlaliga',
       label: 'M+ LaLiga HD (Español)',
@@ -93,18 +86,33 @@ test('RBTV+ backup tracks stay strictly below primary DAZN, Movistar, and EPG fo
       resolverType: 'sports_channel',
     },
     {
+      id: 'match1-rbtv-1',
+      label: 'RBTV+ · DAZN LaLiga HD',
+      lang: 'ES',
+      quality: '1080p',
+      resolverType: 'direct_hls',
+    },
+    {
       id: 'match1-epg-daznll',
       label: 'DAZN LaLiga HD (Oficial · Guía TV)',
       lang: 'ES',
       quality: '1080p',
       resolverType: 'tdt_hls',
     },
+    {
+      id: 'match1-fv-1',
+      label: 'FutbolVivo · DAZN LaLiga FHD',
+      lang: 'ES',
+      quality: '1080p',
+      resolverType: 'direct_hls',
+    },
   ];
 
   const sorted = sortTracksWithDaznPriority(candidates, 'esp.1', 'ES');
-  assert.equal(sorted[0].id, 'match1-epg-daznll');
-  assert.equal(sorted[1].id, 'match1-es-mlaliga');
-  assert.equal(sorted[2].id, 'match1-rbtv-1');
+  assert.equal(sorted[0].id, 'match1-fv-1');
+  assert.equal(sorted[1].id, 'match1-rbtv-1');
+  assert.equal(sorted[2].id, 'match1-epg-daznll');
+  assert.equal(sorted[3].id, 'match1-es-mlaliga');
 });
 
 test('Series episodes dock sorts ascending and computes scroll framing for previous + current + next', () => {

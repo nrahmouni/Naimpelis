@@ -66,10 +66,10 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
   return (
     <div
       data-playing={isPlaying}
-      className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[68px] px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
+      className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[68px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2.5 transition-colors ${
         isPlaying
-          ? 'border-[#9146FF]/55 bg-[#141418]'
-          : 'bg-[#0B0B0E] border-white/[0.06] hover:bg-[#141418] hover:border-white/[0.12]'
+          ? 'bg-[#1A1629] ring-1 ring-[#9146FF]/60'
+          : 'bg-[#121218] hover:bg-[#1a1a22]'
       }`}
     >
       <button
@@ -127,7 +127,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
               className="h-1 w-full max-w-[200px] rounded-full bg-white/[0.09] overflow-hidden"
             >
               <div
-                className="h-full bg-[#9146FF] rounded-full transition-[width]"
+                className="h-full bg-gradient-to-r from-[#9146FF] to-[#38BDF8] rounded-full transition-[width]"
                 style={{
                   width: `${Math.max(0, Math.min(100, chEpg.progressPct))}%`,
                 }}
@@ -145,12 +145,17 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             triggerHaptic('light');
             onOpenEpgModal(ch);
           }}
+          title={pickLang(lang, {
+            es: `Programación de ${ch.name}`,
+            ca: `Programació de ${ch.name}`,
+            en: `Programme guide for ${ch.name}`,
+          })}
           aria-label={pickLang(lang, {
             es: `Programación de ${ch.name}`,
             ca: `Programació de ${ch.name}`,
             en: `Programme guide for ${ch.name}`,
           })}
-          className="min-w-10 min-h-10 rounded-lg text-zinc-500 opacity-70 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+          className="min-w-10 min-h-10 rounded-xl text-zinc-400 opacity-75 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
         >
           <CalendarDays size={17} aria-hidden="true" />
         </button>
@@ -173,11 +178,12 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             });
           }}
           aria-pressed={faved}
+          title={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' }) + ': ' + ch.name}
           aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' }) + ': ' + ch.name}
-          className={`min-w-10 min-h-10 rounded-lg flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+          className={`min-w-10 min-h-10 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
             faved
               ? 'text-[#A78BFA] bg-[#9146FF]/15 opacity-100'
-              : 'text-zinc-500 opacity-70 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08]'
+              : 'text-zinc-400 opacity-75 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08]'
           }`}
         >
           <Star className={`w-[17px] h-[17px] ${faved ? 'fill-current' : ''}`} />

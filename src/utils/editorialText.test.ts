@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { formatCleanSynopsis } from './editorialText.ts';
+import { test } from 'vitest';
+import { formatCleanSynopsis } from './editorialText';
 
 test('returns fallback when synopsis is empty or whitespace', () => {
   assert.equal(formatCleanSynopsis('', 'Sinopsis disponible en ficha.'), 'Sinopsis disponible en ficha.');

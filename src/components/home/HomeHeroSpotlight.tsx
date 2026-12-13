@@ -486,24 +486,42 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             {activeSlide.kind !== 'match' ? (
               <>
                 {activeSlide.year && (
-                  <span className="text-zinc-200 tabular-nums">· {activeSlide.year}</span>
+                  <span className="text-zinc-200 tabular-nums">
+                    <span className="hidden sm:inline" aria-hidden="true">· </span>
+                    {activeSlide.year}
+                  </span>
                 )}
                 {activeSlide.rating && (
                   <span className="inline-flex items-center gap-1 text-amber-300 font-semibold tabular-nums">
-                    · <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                    <span className={activeSlide.year ? '' : 'hidden sm:inline'} aria-hidden="true">·</span>
+                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                     {activeSlide.rating}
                   </span>
                 )}
                 {activeSlide.genres[0] && (
-                  <span className="text-zinc-200">· {activeSlide.genres[0]}</span>
+                  <span className="text-zinc-200">
+                    <span className={activeSlide.year || activeSlide.rating ? '' : 'hidden sm:inline'} aria-hidden="true">· </span>
+                    {activeSlide.genres[0]}
+                  </span>
                 )}
                 {activeSlide.extraMeta && (
-                  <span className="text-[var(--text-secondary)]">· {activeSlide.extraMeta}</span>
+                  <span className="text-[var(--text-secondary)]">
+                    <span
+                      className={activeSlide.year || activeSlide.rating || activeSlide.genres[0] ? '' : 'hidden sm:inline'}
+                      aria-hidden="true"
+                    >
+                      ·{' '}
+                    </span>
+                    {activeSlide.extraMeta}
+                  </span>
                 )}
               </>
             ) : (
               <>
-                <span className="text-zinc-200">· {activeSlide.competition}</span>
+                <span className="text-zinc-200">
+                  <span className="hidden sm:inline" aria-hidden="true">· </span>
+                  {activeSlide.competition}
+                </span>
                 {activeSlide.timeLabel && (
                   <span className="inline-flex items-center gap-1 text-zinc-200 tabular-nums">
                     · <CalendarClock className="w-3.5 h-3.5 text-zinc-400" />

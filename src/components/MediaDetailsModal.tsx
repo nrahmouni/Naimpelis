@@ -1,7 +1,7 @@
 import { movieRequest } from '../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Heart, Plus, Share2, Clapperboard, Sparkles, RotateCw, ChevronDown } from 'lucide-react';
+import { Play, Bookmark, Plus, Share2, Clapperboard, Sparkles, RotateCw, ChevronDown } from 'lucide-react';
 import { RiffanSpinner } from './ui/RiffanIcons';
 import { useAppStore } from '../store/useAppStore';
 import { useDriveStore } from '../store/useDriveStore';
@@ -83,8 +83,17 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     useState<MovieAudioLangPreference>(defaultAudioLang);
   const trailerIframeRef = useRef<HTMLIFrameElement | null>(null);
   const unmuteTimersRef = useRef<number[]>([]);
+  const queuedFeedbackTimerRef = useRef<number | null>(null);
   const forceSpanishCtrlRef = useRef<AbortController | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (queuedFeedbackTimerRef.current !== null) {
+        window.clearTimeout(queuedFeedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleEscapeTarget = useCallback(() => {
     if (playTrailer) {
@@ -437,8 +446,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const optimisticLangOptions = AUDIO_LANGUAGE_OPTIONS.filter((opt) =>
     (directMappedLangs.length > 0 ? directMappedLangs : (['ES', 'LAT', 'VOSE'] as MovieAudioLangPreference[])).includes(opt.code)
   );
-  const visibleAudioOptions = hasProbedLanguages
-    ? AUDIO_LANGUAGE_OPTIONS.filter((opt) => details!.availableLanguages!.includes(opt.code))
+  const probedLanguages = Array.isArray(details?.availableLanguages) ? details.availableLanguages : null;
+  const visibleAudioOptions = probedLanguages
+    ? AUDIO_LANGUAGE_OPTIONS.filter((opt) => probedLanguages.includes(opt.code))
     : optimisticLangOptions;
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
@@ -451,14 +461,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       data-tv-modal="true"
       aria-label={title}
       onClick={onClose}
-      className="fixed inset-0 z-[65] bg-black/85 flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ ['--ambient-poster-glow' as string]: ambientGlow }}
-        className="rtv-media-details w-full sm:max-w-[1040px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[var(--bg-surface)] border-t sm:border border-[var(--border-subtle)] shadow-xl flex flex-col overflow-hidden  outline-none"
+        className="rtv-media-details w-full sm:max-w-[1040px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10] ring-1 ring-white/[0.06] shadow-[0_32px_100px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden outline-none"
       >
         <MediaDetailsHero
           lang={lang}
@@ -578,8 +588,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      const id = item.tmdbId || details?.tmdbId;
+                      if (!id) return;
                       triggerHaptic('success');
-                      const id = (item.tmdbId || details?.tmdbId)!;
                       onClose();
                       onOpenSeriesEpisodes(id);
                     }}
@@ -649,9 +660,15 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       preferLang: selectedAudioLang,
                     });
                     setQueuedFeedback(true);
-                    setTimeout(() => setQueuedFeedback(false), 1800);
+                    if (queuedFeedbackTimerRef.current !== null) {
+                      window.clearTimeout(queuedFeedbackTimerRef.current);
+                    }
+                    queuedFeedbackTimerRef.current = window.setTimeout(() => {
+                      queuedFeedbackTimerRef.current = null;
+                      setQueuedFeedback(false);
+                    }, 1800);
                   }}
-                  className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[48px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   <span>
@@ -677,9 +694,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   onToggleBookmark(item);
                 }}
                 aria-pressed={isBookmarked}
-                className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                className={`min-h-[48px] px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  isBookmarked
+                    ? 'bg-[#9146FF] text-white hover:bg-[#7C3AED]'
+                    : 'bg-white/[0.07] hover:bg-white/[0.13] text-zinc-100'
+                }`}
               >
-                <Heart
+                <Bookmark
                   className={`w-4 h-4 ${
                     isBookmarked ? 'fill-current text-white' : 'text-zinc-300'
                   }`}
@@ -702,7 +723,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     title,
                   });
                 }}
-                className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                className="min-h-[48px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors"
               >
                 <Share2 className="w-4 h-4 text-[#B48EFF]" />
                 <span>
@@ -724,13 +745,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
           {/* Secondary collapsible options below synopsis */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <details className="rtv-media-advanced group rounded-xl border border-white/[0.07] overflow-hidden">
+            <details className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden">
               <summary className="px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
                 <span>{pickLang(lang,{es:'Opciones de reproducción',ca:'Opcions de reproducció',en:'Playback options'})}</span>
                 <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
               </summary>
               <div className="px-4 pb-4 pt-1">
-                <button type="button" disabled={forcingSpanish} onClick={()=>void handleForceSpanishSearch()} className="min-h-11 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center gap-2 text-xs sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
+                <button type="button" disabled={forcingSpanish} onClick={()=>void handleForceSpanishSearch()} className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] flex items-center gap-2 text-xs sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
                   {forcingSpanish?<RiffanSpinner size={16}/>:<RotateCw size={16} aria-hidden="true"/>}
                   {forcingSpanish?pickLang(lang,{es:'Buscando…',ca:'Cercant…',en:'Searching…'}):pickLang(lang,{es:'Buscar de nuevo en castellano',ca:'Tornar a cercar en castellà',en:'Search again in Spanish'})}
                 </button>
@@ -738,7 +759,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
             </details>
 
             {!isSeries && (
-              <details className="rtv-media-advanced group rounded-xl border border-white/[0.07] overflow-hidden">
+              <details className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden">
                 <summary className="px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
                   <span>{pickLang(lang, { es: 'Herramientas de creación', ca: 'Eines de creació', en: 'Creator tools' })}</span>
                   <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />

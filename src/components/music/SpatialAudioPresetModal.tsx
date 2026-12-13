@@ -161,16 +161,16 @@ export const SpatialAudioPresetModal: React.FC = () => {
         aria-modal="true"
         aria-label={labels.headerTitle}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[460px] rounded-t-xl sm:rounded-xl bg-[var(--bg-obsidian)] border border-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-fade-in"
+        className="w-full sm:max-w-[460px] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.06] shadow-[0_24px_80px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-fade-in"
       >
         {/* Header with Master Switch & Live Spatial Radar Ring */}
-        <header className="px-5 pt-5 pb-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+        <header className="px-5 pt-5 pb-4 border-b border-white/[0.06] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <div
-              className={`relative w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border transition-colors duration-200 ${
+              className={`relative w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-200 ${
                 spatial8dEnabled
-                  ? 'bg-[#3B82F6]/15 border-[#3B82F6]/50 text-[#60A5FA]'
-                  : 'bg-white/[0.04] border-white/10 text-zinc-400'
+                  ? 'bg-[#3B82F6]/18 text-[#60A5FA] ring-1 ring-[#3B82F6]/45'
+                  : 'bg-[#121218] text-zinc-400'
               }`}
             >
               {spatial8dEnabled && (
@@ -220,7 +220,7 @@ export const SpatialAudioPresetModal: React.FC = () => {
               type="button"
               onClick={() => setShowEqModal(false)}
               aria-label={m.cancel}
-              className="w-10 h-10 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              className="w-10 h-10 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -239,12 +239,12 @@ export const SpatialAudioPresetModal: React.FC = () => {
                 type="button"
                 onClick={() => handleSelectPreset(preset.id)}
                 aria-pressed={isActiveNow}
-                className={`w-full min-h-[60px] px-4 py-3 rounded-lg border text-left flex items-center gap-3.5 cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                className={`w-full min-h-[60px] px-4 py-3 rounded-2xl text-left flex items-center gap-3.5 cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
                   isActiveNow
-                    ? 'bg-[#3B82F6]/14 border-[#3B82F6] shadow-[0_8px_28px_rgba(59,130,246,0.18)]'
+                    ? 'bg-[#162238] ring-1 ring-[#3B82F6]/65 shadow-[0_8px_28px_rgba(59,130,246,0.18)]'
                     : isSelected
-                    ? 'bg-white/[0.05] border-white/25 hover:bg-white/[0.08]'
-                    : 'bg-[#09090C] border-white/[0.08] hover:border-white/20 hover:bg-white/[0.04]'
+                    ? 'bg-[#171722] ring-1 ring-white/[0.14] hover:bg-[#1d1d29]'
+                    : 'bg-[#121218] hover:bg-[#1a1a22]'
                 }`}
               >
                 <span
@@ -282,7 +282,7 @@ export const SpatialAudioPresetModal: React.FC = () => {
         </div>
 
         {/* Minimal Footer: Sleep Timer + Offline Save + Acoustic Note */}
-        <footer className="px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+18px)] border-t border-white/[0.08] bg-[#060608] space-y-3">
+        <footer className="px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom,0px)+18px)] border-t border-white/[0.06] bg-[#0B0B10] space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 text-xs text-zinc-400 shrink-0">
               <Clock className="w-3.5 h-3.5 text-[#60A5FA]" />
@@ -305,10 +305,10 @@ export const SpatialAudioPresetModal: React.FC = () => {
                       triggerHaptic('light');
                       setSleepTimerMinutes(mins);
                     }}
-                    className={`min-h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    className={`min-h-8 px-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                       isOff
-                        ? 'bg-white/12 text-white'
-                        : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300'
+                        ? 'bg-white/14 text-white'
+                        : 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300'
                     }`}
                   >
                     {mins ? `${mins}m` : 'Off'}
@@ -328,10 +328,10 @@ export const SpatialAudioPresetModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleSaveOffline()}
-                className={`min-h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`min-h-8 px-2.5 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
                   isSavedOffline
-                    ? 'text-[#60A5FA] bg-[#3B82F6]/15'
-                    : 'text-zinc-300 bg-white/[0.05] hover:bg-white/[0.1]'
+                    ? 'text-[#60A5FA] bg-[#3B82F6]/18'
+                    : 'text-zinc-300 bg-white/[0.07] hover:bg-white/[0.14]'
                 }`}
               >
                 <HardDrive className="w-3.5 h-3.5" />

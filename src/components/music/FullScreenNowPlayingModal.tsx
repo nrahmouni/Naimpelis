@@ -102,6 +102,15 @@ export const FullScreenNowPlayingModal: React.FC<{
   const artWrapperRef = useRef<HTMLDivElement | null>(null);
   const artGlowRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const copyToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyToastTimerRef.current !== null) {
+        window.clearTimeout(copyToastTimerRef.current);
+      }
+    };
+  }, []);
 
   useBackInterceptor(
     showNowPlayingModal,
@@ -261,7 +270,13 @@ export const FullScreenNowPlayingModal: React.FC<{
     try {
       await navigator.clipboard.writeText(text);
       setLyricsCopiedToast(true);
-      window.setTimeout(() => setLyricsCopiedToast(false), 2000);
+      if (copyToastTimerRef.current !== null) {
+        window.clearTimeout(copyToastTimerRef.current);
+      }
+      copyToastTimerRef.current = window.setTimeout(() => {
+        setLyricsCopiedToast(false);
+        copyToastTimerRef.current = null;
+      }, 2000);
     } catch {
       // ignore clipboard restrictions
     }
@@ -325,20 +340,21 @@ export const FullScreenNowPlayingModal: React.FC<{
           type="button"
           onClick={() => setShowNowPlayingModal(false)}
           aria-label={m.back}
-          className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+          title={m.back}
+          className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
         >
           <ChevronDown className="w-5 h-5" />
         </button>
 
         {/* Segmented Mode Switch: Cover / Lyrics */}
-        <div className="inline-flex items-center p-0.5 sm:p-1 rounded-full bg-white/[0.08] border border-white/12 shrink min-w-0">
+        <div className="inline-flex items-center p-1 rounded-xl bg-[#121218]/90 ring-1 ring-white/[0.06] shrink min-w-0">
           <button
             type="button"
             onClick={() => setNowPlayingTab('artwork')}
             aria-pressed={nowPlayingTab === 'artwork'}
-            className={`px-3 sm:px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+            className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
               nowPlayingTab === 'artwork'
-                ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white shadow-[0_4px_14px_rgba(59,130,246,0.35)]'
+                ? 'bg-white text-zinc-950 shadow-sm'
                 : 'text-zinc-300 hover:text-white'
             }`}
           >
@@ -349,19 +365,19 @@ export const FullScreenNowPlayingModal: React.FC<{
               type="button"
               onClick={() => setNowPlayingTab('lyrics')}
               aria-pressed={nowPlayingTab === 'lyrics'}
-              className={`px-3 sm:px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
+              className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
                 nowPlayingTab === 'lyrics'
-                  ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white shadow-[0_4px_14px_rgba(59,130,246,0.35)]'
+                  ? 'bg-white text-zinc-950 shadow-sm'
                   : 'text-zinc-300 hover:text-white'
               }`}
             >
-              <Mic2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <Mic2 className="w-3.5 h-3.5" />
               {m.tabLyrics}
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -369,7 +385,8 @@ export const FullScreenNowPlayingModal: React.FC<{
               setDriveModeOpen(true);
             }}
             title={m.driveModeBtn}
-            className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors text-[#60A5FA]"
+            aria-label={m.driveModeBtn}
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center cursor-pointer transition-colors text-[#60A5FA]"
           >
             <Car className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
           </button>
@@ -378,7 +395,8 @@ export const FullScreenNowPlayingModal: React.FC<{
               type="button"
               onClick={onOpenPlaylistPicker}
               title={m.addToPlaylist}
-              className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/[0.08] hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors"
+              aria-label={m.addToPlaylist}
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center cursor-pointer transition-colors"
             >
               <Plus className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
             </button>
@@ -387,7 +405,8 @@ export const FullScreenNowPlayingModal: React.FC<{
             type="button"
             onClick={() => setShowEqModal(true)}
             title={m.studioTitle}
-            className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#3B82F6]/18 hover:bg-[#3B82F6]/28 border border-[#3B82F6]/40 text-[#93C5FD] flex items-center justify-center cursor-pointer transition-colors"
+            aria-label={m.studioTitle}
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#3B82F6]/20 hover:bg-[#3B82F6]/32 text-[#93C5FD] flex items-center justify-center cursor-pointer transition-colors"
           >
             <Sliders className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
           </button>
@@ -421,7 +440,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               />
               <div
                 ref={artWrapperRef}
-                className="relative w-[min(68vw,34dvh,340px)] aspect-square rounded-2xl overflow-hidden bg-gradient-to-br from-[#0B1622] to-[#070D14] border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.88)] flex items-center justify-center will-change-transform"
+                className="relative w-[min(68vw,34dvh,340px)] aspect-square rounded-2xl overflow-hidden bg-gradient-to-br from-[#0B1622] to-[#070D14] ring-1 ring-white/[0.12] shadow-[0_28px_72px_rgba(0,0,0,0.9)] flex items-center justify-center will-change-transform"
               >
                 <CoverArt
                   src={coverSrc}
@@ -466,10 +485,10 @@ export const FullScreenNowPlayingModal: React.FC<{
                         triggerHaptic('light');
                         switchPlaybackSource(cand);
                       }}
-                      className={`h-7 px-2.5 rounded-full text-[10px] font-bold cursor-pointer transition-all tabular-nums ${
+                      className={`h-7 px-2.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all tabular-nums ${
                         active
-                          ? 'bg-[#3B82F6]/25 border border-[#3B82F6] text-[#93C5FD]'
-                          : 'bg-white/[0.06] border border-white/10 text-zinc-400 hover:text-white'
+                          ? 'bg-[#3B82F6]/25 ring-1 ring-[#3B82F6]/60 text-[#93C5FD]'
+                          : 'bg-white/[0.07] hover:bg-white/[0.14] text-zinc-400 hover:text-white'
                       }`}
                     >
                       {cand.provider.toUpperCase()} {cand.bitrateKbps ? `· ${cand.bitrateKbps}k` : ''}
@@ -490,16 +509,16 @@ export const FullScreenNowPlayingModal: React.FC<{
                   onClick={() =>
                     setLyricsScale((s) => (s === 'sm' ? 'md' : s === 'md' ? 'lg' : 'sm'))
                   }
-                  className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-bold text-zinc-200 cursor-pointer"
+                  className="h-8 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-zinc-200 cursor-pointer transition-colors"
                 >
                   {m.lyricsFontLabel}: {lyricsScale.toUpperCase()}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleCopyLyrics()}
-                  className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-bold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Copy className="w-3 h-3 text-[#60A5FA]" />
+                  <Copy className="w-3.5 h-3.5 text-[#60A5FA]" />
                   <span>{lyricsCopiedToast ? m.lyricsCopied : m.copyLyricsBtn}</span>
                 </button>
               </div>
@@ -598,10 +617,10 @@ export const FullScreenNowPlayingModal: React.FC<{
               setShowEqModal(true);
             }}
             aria-pressed={spatial8dEnabled}
-            className={`min-h-9 px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+            className={`min-h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
               spatial8dEnabled
                 ? 'bg-[#3B82F6] text-white'
-                : 'bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-zinc-200'
+                : 'bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200'
             }`}
           >
             <Headphones className="w-3.5 h-3.5" />
@@ -619,10 +638,10 @@ export const FullScreenNowPlayingModal: React.FC<{
                 showMusicToast(nextKaraoke ? m.karaoke1Tap : m.tabCover);
               }}
               aria-pressed={vocalCancel && nowPlayingTab === 'lyrics'}
-              className={`h-8 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all ${
+              className={`min-h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all ${
                 vocalCancel && nowPlayingTab === 'lyrics'
-                  ? 'bg-gradient-to-r from-[var(--brand-primary)] to-[#3B82F6] text-white shadow-[0_4px_16px_rgba(124,58,237,0.4)]'
-                  : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-zinc-200'
+                  ? 'bg-gradient-to-r from-[var(--brand-primary)] to-[#3B82F6] text-white shadow-[0_4px_16px_rgba(124,58,237,0.35)]'
+                  : 'bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200'
               }`}
             >
               <Mic2 className="w-3.5 h-3.5" />
@@ -637,7 +656,7 @@ export const FullScreenNowPlayingModal: React.FC<{
                 triggerHaptic('medium');
                 void startSeedRadio(currentTrack);
               }}
-              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              className="min-h-9 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
             >
               <Wand2 className="w-3.5 h-3.5 text-[#60A5FA]" />
               <span>{m.seedRadioBtn}</span>
@@ -651,10 +670,10 @@ export const FullScreenNowPlayingModal: React.FC<{
               toggleAutoDj();
             }}
             aria-pressed={autoDjEnabled}
-            className={`h-8 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all ${
+            className={`min-h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all ${
               autoDjEnabled
-                ? 'bg-[#3B82F6]/25 border border-[#3B82F6] text-[#93C5FD]'
-                : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-zinc-200'
+                ? 'bg-[#3B82F6]/22 ring-1 ring-[#3B82F6]/60 text-[#93C5FD]'
+                : 'bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200'
             }`}
           >
             <Disc3 className="w-3.5 h-3.5" />
@@ -668,10 +687,10 @@ export const FullScreenNowPlayingModal: React.FC<{
               toggleJamSession();
             }}
             aria-pressed={jamSession.active}
-            className={`h-8 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all ${
+            className={`min-h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all ${
               jamSession.active
-                ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
-                : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-zinc-200'
+                ? 'bg-emerald-500/20 ring-1 ring-emerald-400/60 text-emerald-200'
+                : 'bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -685,10 +704,10 @@ export const FullScreenNowPlayingModal: React.FC<{
                 triggerHaptic('medium');
                 void saveTrackToOfflineLibrary(currentTrack);
               }}
-              className={`h-8 px-3 rounded-full border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
+              className={`min-h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
                 isSavedOffline
-                  ? 'bg-[#3B82F6]/20 border-[#3B82F6] text-[#93C5FD]'
-                  : 'bg-white/[0.08] hover:bg-white/[0.15] border-white/10 text-zinc-200'
+                  ? 'bg-[#3B82F6]/20 ring-1 ring-[#3B82F6]/60 text-[#93C5FD]'
+                  : 'bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200'
               }`}
             >
               <HardDrive className="w-3.5 h-3.5" />
@@ -703,7 +722,7 @@ export const FullScreenNowPlayingModal: React.FC<{
                 triggerHaptic('medium');
                 void startDownloadMp3Job(currentTrack);
               }}
-              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-[11px] font-bold text-white inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              className="min-h-9 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
             >
               <Download className="w-3.5 h-3.5 text-[#60A5FA]" />
               <span>MP3 {exportBitrate}</span>
@@ -716,7 +735,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               setShowNowPlayingModal(false);
               setShowDownloadDrawer(true);
             }}
-            className="min-h-9 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+            className="min-h-9 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
           >
             <FolderDown className="w-3.5 h-3.5 text-[#60A5FA]" />
             <span>{offlineTrackIds.length}</span>

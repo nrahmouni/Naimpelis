@@ -1477,27 +1477,29 @@
 
 
 /* Broadcast OSD: preserve playback lifecycle and video geometry. */
-#tv-miniguide-drawer { background:#08080b; border-right-color:#303038; }
+#tv-miniguide-drawer { background:#09090E; border-right-color:rgba(255,255,255,0.08); }
 .mg-title { font-size:30px; }
-.mg-ch-row { border-radius:16px; padding:14px 16px; background:#111116; }
+.mg-ch-row { border-radius:14px; padding:14px 16px; background:#12121A; border-color:rgba(255,255,255,0.07); }
 .mg-ch-name { font-size:20px; }
-.mg-ch-epg { font-size:15px; color:#c4c4cc; }
+.mg-ch-epg { font-size:15px; color:#B4B7C5; }
 .mg-ch-row:focus .mg-ch-epg,.mg-ch-row:hover .mg-ch-epg { color:#333; }
+#tv-zap-osd { background:#0B0B10; border-color:rgba(255,255,255,0.12); }
+.zap-progress-fill { background:linear-gradient(90deg,#9146FF,#38BDF8); }
 .hud-meta-title { font-size:30px; }
 .hud-meta-sub { font-size:18px; }
 .dock-progress-track { height:6px; }
-.dock-progress-fill { background:#c4b5fd; }
-.dock-progress-fill.live-fill { background:#dc2626; }
+.dock-progress-fill { background:linear-gradient(90deg,#9146FF,#38BDF8); }
+.dock-progress-fill.live-fill { background:#E50914; }
 @media (max-height:720px) { .hud-meta-title { font-size:23px; } .hud-meta-sub { font-size:15px; } }
 @media (prefers-reduced-motion:reduce) { #player-hud,#player-bottom-dock { transition:none; } }
 
 /* Unified ten-foot playback, sports and quick guide appearance. */
 .mg-title,.tv-ucl-title { font-weight:700;letter-spacing:-.5px; }
-.mg-ch-row,.tv-ucl-match-card,.tv-ucl-slot-card,.tv-mv-tile { border-radius:10px; }
+.mg-ch-row,.tv-ucl-match-card,.tv-ucl-slot-card,.tv-mv-tile { border-radius:14px; }
 .mg-ch-name { font-weight:600; }
-.mg-filter-btn,.tv-ucl-mini-btn { border-radius:8px;box-shadow:none; }
+.mg-filter-btn,.tv-ucl-mini-btn { border-radius:10px;box-shadow:none; }
 .tv-ucl-score { font-variant-numeric:tabular-nums;font-weight:700; }
-.tv-mv-hud { background:rgba(0,0,0,.82); }
+.tv-mv-hud { background:rgba(8,8,12,.86); }
 .mg-ch-row:focus,.mg-filter-btn:focus,.tv-ucl-mini-btn:focus,.tv-ucl-match-card:focus { outline:3px solid #fff !important;outline-offset:2px;box-shadow:none !important; }
 
 /* Remote control contrast and reading distance. */
