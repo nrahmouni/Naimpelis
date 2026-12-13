@@ -302,6 +302,7 @@ interface ClipboxDrawerProps {
   lang: AppLanguage;
   activeTab: ClipboxTabKey | null;
   activeWorld: WorldId;
+  futbolTab?: string;
   onClose: () => void;
   onSelectMainTab: (tab: ClipboxTabKey) => void;
   onSelectWorld: (world: PrimaryWorldId) => void;
@@ -314,6 +315,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   lang,
   activeTab,
   activeWorld,
+  futbolTab,
   onClose,
   onSelectMainTab,
   onSelectWorld,
@@ -519,11 +521,14 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
               {pickLang(lang, { es: 'Fuentes y especiales', ca: 'Fonts i especials', en: 'Sources & specials' })}
             </p>
             {sourceAndSpecialWorlds.map(({ world, label, Icon }) => {
-              const isActive = activeWorld === world;
+              const isActive =
+                activeWorld === world ||
+                (world === 'rbtv' && activeWorld === 'futbol' && futbolTab === 'rbtv');
               return (
                 <button
                   key={world}
                   type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => {
                     triggerHaptic('light');
                     onSelectWorld(world);
@@ -531,11 +536,15 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                   }}
                   className={`w-full min-h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium cursor-pointer transition-colors ${
                     isActive
-                      ? 'bg-white/[0.12] text-white'
+                      ? 'bg-[#F59E0B]/15 text-white border border-[#F59E0B]/35'
                       : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0 text-zinc-400" />
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-[#F59E0B]' : 'text-zinc-400'
+                    }`}
+                  />
                   <span className="truncate">{label}</span>
                 </button>
               );

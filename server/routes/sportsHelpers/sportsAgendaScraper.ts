@@ -75,6 +75,7 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
                   for (const srv of servers) {
                     const srvUrl = String(srv?.url || '').trim();
                     if (!srvUrl.startsWith('http')) continue;
+                    if (/streamxhd\.click/i.test(srvUrl)) continue;
                     if (validTracks.some((t) => t.sourceUrl === srvUrl)) continue;
                     validTracks.push({
                       id: `sxhd-${validTracks.length + 1}`,

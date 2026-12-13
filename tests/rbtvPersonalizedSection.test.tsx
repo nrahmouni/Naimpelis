@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCanonicalRoute, parseAppRoute } from '../src/shared/dedicatedRoutes';
 import { RbtvWorldView } from '../src/components/rbtv/RbtvWorldView';
+import { ClipboxDrawer } from '../src/components/AppClipboxNav';
 
 vi.mock('../src/utils/haptics', () => ({ triggerHaptic: vi.fn() }));
 
@@ -95,6 +96,14 @@ describe('RBTV+ personalized section', () => {
                     label: 'HD Directo',
                     lang: 'ES',
                     quality: '1080p',
+                    sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
+                    resolverType: 'tdt_hls',
+                  },
+                  {
+                    id: 'ch-2',
+                    label: 'Backup Server 2',
+                    lang: 'ES',
+                    quality: '720p',
                     sourceUrl: 'https://streamxhd1.com/live1.php?stream=daznlaliga',
                     resolverType: 'sports_channel',
                   },
@@ -133,7 +142,7 @@ describe('RBTV+ personalized section', () => {
     ).toBe('/deportes/rbtv');
   });
 
-  it('renders personalized hero spotlight, team customization drawer, and launches matches & channels', async () => {
+  it('renders personalized hero spotlight, team customization drawer, and launches matches & channel mirrors', async () => {
     const onPlaySportsMatch = vi.fn();
     const onPlayTdtChannel = vi.fn();
 
@@ -174,5 +183,40 @@ describe('RBTV+ personalized section', () => {
       watchHeroBtn!.click();
     });
     expect(onPlaySportsMatch).toHaveBeenCalledTimes(1);
+
+    const mirrorBtn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Backup Server 2')
+    );
+    expect(mirrorBtn).toBeTruthy();
+    await act(async () => {
+      mirrorBtn!.click();
+    });
+    expect(onPlayTdtChannel).toHaveBeenCalledTimes(1);
+    expect(onPlayTdtChannel.mock.calls[0][1]).toBe(1);
+  });
+
+  it('highlights RBTV+ Deportes in ClipboxDrawer when futbolTab is rbtv', async () => {
+    await act(async () => {
+      root.render(
+        <ClipboxDrawer
+          open={true}
+          lang="es"
+          activeTab="futbol"
+          activeWorld="futbol"
+          futbolTab="rbtv"
+          onClose={() => {}}
+          onSelectMainTab={() => {}}
+          onSelectWorld={() => {}}
+          onChangeLang={() => {}}
+          onOpenSettings={() => {}}
+        />
+      );
+    });
+
+    const rbtvBtn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('RBTV+ Deportes')
+    );
+    expect(rbtvBtn).toBeTruthy();
+    expect(rbtvBtn?.getAttribute('aria-current')).toBe('page');
   });
 });

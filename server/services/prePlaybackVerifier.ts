@@ -1176,6 +1176,18 @@ export function registerPrePlaybackRoutes(app: Express): void {
       });
 
       // Instant fastMode (<50ms): return health-ranked diverse primary + backups immediately from RAM without blocking probes
+      const isDirectPlayableFastUrl = (rawSrc: string, resolverType?: string): boolean => {
+        const src = String(rawSrc || '').trim();
+        if (!src) return false;
+        if (src.startsWith('/api/')) return true;
+        if (/\.(?:m3u8|mp4|mkv|webm)(?:\?|$)/i.test(src)) return true;
+        if (/^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net)\//i.test(src)) {
+          return true;
+        }
+        const rt = String(resolverType || '').toLowerCase();
+        return rt === 'direct_hls' || rt === 'direct_mp4';
+      };
+
       if (fastMode && workingList.length > 0) {
         const fastOrdered = workingList.filter((entry) => {
           const src = String(entry.tr.sourceUrl || '');
@@ -1185,12 +1197,19 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const pool = fastOrdered.length > 0 ? fastOrdered : workingList;
         const primary = pool[0];
         const primarySrc = String(primary.tr.sourceUrl || '');
-        const resolvedUrl =
+        const candidatePrimaryUrl =
           !process.env.VITEST && !primarySrc.startsWith('/api/providers/live/') && isDvbHeadendStream(primarySrc)
             ? getActiveDvbSessionPath(primarySrc, 'hd', false) || primarySrc
             : primarySrc;
-        const backupUrl = pool[1]?.tr.sourceUrl || null;
-        const healthyBackupUrls = pool.slice(1, 5).map((e) => e.tr.sourceUrl).filter(Boolean);
+        const resolvedUrl = isDirectPlayableFastUrl(candidatePrimaryUrl, primary.tr.resolverType)
+          ? candidatePrimaryUrl
+          : undefined;
+        const healthyBackupUrls = pool
+          .slice(1, 5)
+          .filter((e) => isDirectPlayableFastUrl(String(e.tr.sourceUrl || ''), e.tr.resolverType))
+          .map((e) => e.tr.sourceUrl)
+          .filter(Boolean);
+        const backupUrl = healthyBackupUrls[0] || null;
         const h = channelHealthMonitor.getTrackHealth(primarySrc);
         const detectedLang = normalizeLangCode(primary.tr.lang || (isChineseIptvStream(primarySrc) ? 'ZH' : 'ES'));
         const fastVerification: PrePlaybackVerificationResult = {

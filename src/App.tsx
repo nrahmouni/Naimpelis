@@ -656,6 +656,7 @@ export function App() {
             lang={lang}
             activeTab={activeClipboxTab}
             activeWorld={activeWorld}
+            futbolTab={c.futbolTab}
             onClose={handleCloseDrawer}
             onSelectMainTab={handleSelectClipboxTab}
             onSelectWorld={handleSelectDrawerWorld}

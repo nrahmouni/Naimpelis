@@ -22637,8 +22637,8 @@ function createHlsProxyHandler(getPublicOrigin2) {
         requestAbortCtrl.abort();
       }
     };
-    req.once("close", onReqClose);
-    res.once("finish", () => req.off("close", onReqClose));
+    res.once("close", onReqClose);
+    res.once("finish", () => res.off("close", onReqClose));
     runtimeMetrics.recordMediaRequest("hls");
     evaluateDirectPlayEligibility(targetUrl, { referer, forceAac });
     if (isDvbHeadendStream(targetUrl) && req.query.raw_dvb !== "1" && req.query.probe !== "1" && req.headers["x-riffan-probe"] !== "1" && req.method !== "HEAD" && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
@@ -22697,7 +22697,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
       } else {
         const flightKey = `${targetUrl}|${referer}`;
         let flight2 = inFlightRawManifestMap.get(flightKey);
-        if (!flight2) {
+        if (!flight2 || flight2.abortCtrl.signal.aborted) {
           const sharedAbortCtrl = new AbortController();
           const sharedTimer = setTimeout(() => sharedAbortCtrl.abort(), 1e4);
           sharedTimer.unref?.();
@@ -22707,7 +22707,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
             sharedAbortCtrl.signal
           ).finally(() => {
             clearTimeout(sharedTimer);
-            inFlightRawManifestMap.delete(flightKey);
+            if (inFlightRawManifestMap.get(flightKey)?.abortCtrl === sharedAbortCtrl) inFlightRawManifestMap.delete(flightKey);
           });
           flight2 = { promise, abortCtrl: sharedAbortCtrl, waiters: 0 };
           inFlightRawManifestMap.set(flightKey, flight2);
@@ -22756,7 +22756,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
             hlsUrlFailureCooldown.set(targetUrl, {
               status: st || fetched.status,
               reason: fetched.diagnosticReason
-            });
+            }, st === 503 || st === 424 || fetched.diagnosticReason === "timeout" ? 2e3 : 2e4);
           }
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           const hlsKey = `hls:${targetUrl}`;
@@ -31950,332 +31950,8 @@ var CHINESE_FOOTBALL_CHANNELS = [
     ]
   }
 ];
-function getChineseFootballMultiplexCard() {
-  return {
-    id: "mux-china-football",
-    title: "\u4E2D\u56FD\u4F53\u80B2\u76F4\u64AD \xB7 \u6B27\u51A0 \xB7 \u897F\u7532 \xB7 \u82F1\u8D85 (CCTV-5 / \u98CE\u4E91\u8DB3\u7403 / \u5E7F\u4E1C\u4F53\u80B2 / BTV\u4F53\u80B2)",
-    competition: "Champions \xB7 LaLiga \xB7 Premier League (\u4E2D\u6587)",
-    sport: "soccer",
-    time: "\u76F4\u64AD \xB7 \u4E2D\u6587",
-    isLive: true,
-    is247Channel: true,
-    channels: [
-      {
-        id: "ch-cn-cctv5",
-        label: "CCTV-5 \u4F53\u80B2 HD (\u4E2D\u6587)",
-        lang: "ZH",
-        quality: "1080p",
-        sourceUrl: "http://74.91.26.218:82/live/cctv1hd.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
-        id: "ch-cn-fyzq",
-        label: "CCTV \u98CE\u4E91\u8DB3\u7403 1080p (\u6B27\u51A0/\u897F\u7532/\u82F1\u8D85)",
-        lang: "ZH",
-        quality: "1080p",
-        sourceUrl: "http://69.30.245.50/live/cctv6.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
-        id: "ch-cn-gdty",
-        label: "\u5E7F\u4E1C\u4F53\u80B2 HD (\u82F1\u8D85/\u897F\u7532 \u7CA4/\u4E2D\u6587)",
-        lang: "ZH",
-        quality: "720p",
-        sourceUrl: "http://74.91.26.218:82/live/cctv8hd.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
-        id: "ch-cn-btv6",
-        label: "\u5317\u4EAC\u4F53\u80B2 BTV-6 HD (\u82F1\u8D85/\u6B27\u51A0 \u4E2D\u6587)",
-        lang: "ZH",
-        quality: "720p",
-        sourceUrl: "http://74.91.26.218:82/live/cctv10hd.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
-        id: "ch-cn-cctv5p",
-        label: "CCTV-5+ \u4F53\u80B2\u8D5B\u4E8B (\u4E2D\u6587)",
-        lang: "ZH",
-        quality: "720p",
-        sourceUrl: "http://74.91.26.218:82/live/cctv3hd.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
-        id: "ch-cn-tjty",
-        label: "\u5929\u6D25\u4F53\u80B2 HD (\u4E2D\u6587)",
-        lang: "ZH",
-        quality: "720p",
-        sourceUrl: "http://74.91.26.218:82/live/cctv13hd.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  };
-}
 
 // server/routes/sportsHelpers/sportsChannels247.ts
-function getPermanent247SportsMatches() {
-  return [
-    {
-      id: "mux-laliga",
-      title: "LaLiga EA Sports & Hypermotion \xB7 DAZN + Movistar 24/7",
-      competition: "F\xFAtbol Espa\xF1ol en Directo",
-      sport: "soccer",
-      time: "EN DIRECTO",
-      isLive: true,
-      is247Channel: true,
-      channels: [
-        {
-          id: "ch-mlaliga-vod4k",
-          label: "M+ LaLiga FHD \xB7 VOD 4K",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-laliga-vod4k",
-          label: "DAZN LaLiga FHD \xB7 VOD 4K",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/vod-4k/397509.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-laliga-24tv",
-          label: "DAZN LaLiga HD \xB7 24TV",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/24tv/182838.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-mlaliga-24tv",
-          label: "M+ LaLiga FHD \xB7 24TV",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/24tv/182848.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-hypermotion-vod4k",
-          label: "LaLiga TV Hypermotion FHD \xB7 VOD 4K",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/vod-4k/397468.m3u8",
-          resolverType: "tdt_hls"
-        }
-      ]
-    },
-    {
-      id: "mux-f1-motor",
-      title: "DAZN F1, DSports Motor & Motorsport \xB7 Circuito 24/7",
-      competition: "F\xF3rmula 1 \xB7 MotoGP \xB7 Automovilismo",
-      sport: "motor",
-      time: "EN DIRECTO",
-      isLive: true,
-      is247Channel: true,
-      channels: [
-        {
-          id: "ch-f1-sharkpro",
-          label: "DAZN 1 Motor FHD \xB7 Shark Pro (Belix)",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/shark-pro/742789.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-f1-vod4k",
-          label: "DAZN 1 Motor FHD \xB7 VOD 4K",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/vod-4k/397509.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-f1-rb",
-          label: "Red Bull TV Motor 1080p",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
-          resolverType: "tdt_hls"
-        }
-      ]
-    },
-    {
-      id: "mux-champions",
-      title: "Champions, Libertadores & Internacional \xB7 beIN \xB7 ESPN \xB7 DSports \xB7 TNT",
-      competition: "UEFA Champions \xB7 Libertadores \xB7 Ligas",
-      sport: "soccer",
-      time: "EN DIRECTO",
-      isLive: true,
-      is247Channel: true,
-      channels: [
-        {
-          id: "ch-ucl-vod4k",
-          label: "M+ Liga de Campeones HD \xB7 VOD 4K",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/vod-4k/397489.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-ucl-24tv",
-          label: "M+ Liga de Campeones HD \xB7 24TV",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/24tv/182817.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-ucl-sharkpro-mucl",
-          label: "M+ Liga de Campeones FHD \xB7 Shark Pro (Belix)",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/shark-pro/742765.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-bein-es",
-          label: "beIN SPORTS \xD1 1080p",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
-          resolverType: "tdt_hls"
-        }
-      ]
-    },
-    {
-      id: "mux-nba-tennis",
-      title: "Baloncesto, Tenis & Combate \xB7 Movistar Deportes \xB7 Eurosport \xB7 Teledeporte",
-      competition: "NBA \xB7 ACB \xB7 ATP/WTA \xB7 Boxeo/UFC",
-      sport: "basketball",
-      time: "EN DIRECTO",
-      isLive: true,
-      is247Channel: true,
-      channels: [
-        {
-          id: "ch-mdep-sharkpro",
-          label: "Movistar Deportes FHD \xB7 Shark Pro (Belix)",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/shark-pro/742687.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-mdep-vod4k",
-          label: "Movistar Deportes FHD \xB7 VOD 4K",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/vod-4k/397522.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-nba-tdp",
-          label: "Teledeporte RTVE 1080p",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "https://rtvelivestream.rtve.es/rtvesec/tdp/tdp_main.m3u8",
-          resolverType: "tdt_hls"
-        }
-      ]
-    },
-    {
-      id: "mux-uk-sports",
-      title: "Eurosport UK \xB7 MUTV \xB7 talkSPORT \xB7 FIFA+ (English 24/7)",
-      competition: "F\xFAtbol Brit\xE1nico \xB7 Premier League \xB7 Tennis \xB7 Motor",
-      sport: "soccer",
-      time: "EN VIVO",
-      isLive: true,
-      is247Channel: true,
-      channels: [
-        {
-          id: "ch-uk-es1",
-          label: "Eurosport 1 Europe Live",
-          lang: "EN",
-          quality: "720p",
-          sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1/live.livx/playlist.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-uk-mutv",
-          label: "MUTV (Manchester Utd UK)",
-          lang: "EN",
-          quality: "720p",
-          sourceUrl: "https://fastly.live.brightcove.com/6374054671112/eu-west-1/6058004203001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoiYXplMnp5LmVncmVzcy55ODN1ZWIiLCJhY2NvdW50X2lkIjoiNjA1ODAwNDIwMzAwMSIsImVobiI6ImZhc3RseS5saXZlLmJyaWdodGNvdmUuY29tIiwiaXNzIjoiYmxpdmUtcGxheWJhY2stc291cmNlLWFwaSIsInN1YiI6InBhdGhtYXB0b2tlbiIsImF1ZCI6WyI2MDU4MDA0MjAzMDAxIl0sImp0aSI6IjYzNzQwNTQ2NzExMTIifQ.3FmuTna3DAmY7xlhK5fk6LMrosrtrR5VsU2QOgYO5y4/playlist-hls.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-uk-talk",
-          label: "talkSPORT UK 1080p",
-          lang: "EN",
-          quality: "1080p",
-          sourceUrl: "https://af7a8b4e.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/TEctZ2JfdGFsa1NQT1JUX0hMUw/playlist.m3u8",
-          resolverType: "tdt_hls"
-        }
-      ]
-    },
-    getChineseFootballMultiplexCard(),
-    {
-      id: "mux-cricket-world",
-      title: "Cricket Mundial, Sportzfy & Global Sports \xB7 Willow \xB7 Sony \xB7 Star \xB7 Bahrain",
-      competition: "Cricket IPL / T20 \xB7 Global Sports 24/7",
-      sport: "other",
-      time: "EN VIVO",
-      isLive: true,
-      is247Channel: true,
-      channels: [
-        {
-          id: "ch-cricket-willow",
-          label: "Willow Sports HD (Cricket)",
-          lang: "EN",
-          quality: "1080p",
-          sourceUrl: "https://amg01269-amg01269c1-distrotv-us-5379.playouts.now.amagi.tv/playlist/amg01269-willowtvfast-willowplus-distrotvus/playlist.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-cricket-sony3",
-          label: "Sony Sports Ten 3 HD",
-          lang: "EN",
-          quality: "1080p",
-          sourceUrl: "https://r2.amml.in/sony-ten-3-hd/live.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-cricket-star2",
-          label: "Star Sports 2 HD",
-          lang: "EN",
-          quality: "720p",
-          sourceUrl: "https://real-vk.proxy.nellaiiptv.com/SDMEDIA/index.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-cricket-dd",
-          label: "DD Sports India HD",
-          lang: "EN",
-          quality: "1080p",
-          sourceUrl: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-world-sport1-de",
-          label: "Sport1 Alemania HD",
-          lang: "DE",
-          quality: "1080p",
-          sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/sport1/live.livx/playlist.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-world-bahrain1",
-          label: "Bahrain Sports 1 HD",
-          lang: "AR",
-          quality: "1080p",
-          sourceUrl: "https://www.elahmad.ru/tv/arabic-tv-online.php?id=bahrainsport",
-          resolverType: "elahmad_live"
-        }
-      ]
-    }
-  ];
-}
 var SOCCER_BOARD_LEAGUES = [
   { slug: "esp.1", regionName: "Espa\xF1a", leagueName: "LaLiga EA Sports", regionFlagUrl: "https://flagcdn.com/w40/es.png", priority: 1, broadcasterProfile: "laliga" },
   { slug: "uefa.champions", regionName: "Europa", leagueName: "Champions League", regionFlagUrl: "https://flagcdn.com/w40/eu.png", priority: 2, broadcasterProfile: "uefa" },
@@ -32361,6 +32037,7 @@ async function fetchLiveSportsAgendaFeeds() {
                   for (const srv of servers) {
                     const srvUrl = String(srv?.url || "").trim();
                     if (!srvUrl.startsWith("http")) continue;
+                    if (/streamxhd\.click/i.test(srvUrl)) continue;
                     if (validTracks.some((t) => t.sourceUrl === srvUrl)) continue;
                     validTracks.push({
                       id: `sxhd-${validTracks.length + 1}`,
@@ -39024,7 +38701,7 @@ init_xtreamMultiProviderService();
 
 // server/services/rbtv/rbtvLiveCurator.ts
 init_channelHealthMonitor();
-var DISALLOWED_HOST_OR_URL_RE = /(?:^|[./])(rbtv77\.com|wv11\.hkkmwtotalwypubook\.cfd|hkkmwtotalwypubook\.cfd|cdn\.stmify\.com|playouts\.now\.amagi\.tv)(?:[/:?]|$)/i;
+var DISALLOWED_HOST_OR_URL_RE = /(?:^|[./])(rbtv77\.com|wv11\.hkkmwtotalwypubook\.cfd|hkkmwtotalwypubook\.cfd|cdn\.stmify\.com|playouts\.now\.amagi\.tv|streamxhd\.click|r2\.amml\.in|nellaiiptv\.com)(?:[/:?]|$)/i;
 function isDisallowedRbtvTrack(track) {
   if (!track) return true;
   const rt = String(track.resolverType || "").toLowerCase();
@@ -39044,47 +38721,553 @@ function isDisallowedRbtvTrack(track) {
 }
 function curateSportsTracks(tracks) {
   if (!Array.isArray(tracks)) return [];
-  const filtered = tracks.filter((t) => !isDisallowedRbtvTrack(t));
-  return channelHealthMonitor.prioritizeTracks(filtered);
+  const deduped = [];
+  const seenUrls = /* @__PURE__ */ new Set();
+  for (const t of tracks) {
+    if (isDisallowedRbtvTrack(t)) continue;
+    const key = String(t.sourceUrl || "").trim();
+    if (!key || seenUrls.has(key)) continue;
+    seenUrls.add(key);
+    deduped.push(t);
+  }
+  return channelHealthMonitor.prioritizeTracks(deduped);
 }
-function makeShortMark(label) {
-  const clean = String(label || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-  return clean.slice(0, 4) || "RBTV";
-}
-function pickSportTone(sport, label) {
-  const txt = `${sport} ${label}`.toLowerCase();
-  if (txt.includes("f1") || txt.includes("motor")) return "#F59E0B";
-  if (txt.includes("dazn")) return "#06B6D4";
-  if (txt.includes("movistar") || txt.includes("laliga") || txt.includes("champions")) return "#0EA5E9";
-  if (txt.includes("bein")) return "#7C3AED";
-  if (txt.includes("espn") || txt.includes("tnt")) return "#EF4444";
-  return "#10B981";
+var CURATED_RBTV_CHANNEL_SEEDS = [
+  {
+    id: "rbtv-mplus-laliga",
+    dial: 900,
+    name: "M+ LaLiga TV FHD",
+    shortMark: "M+LIGA",
+    brandTone: "#0EA5E9",
+    network: "LaLiga EA Sports \xB7 Movistar+",
+    quality: "1080p FHD",
+    description: "RBTV+ Estable \xB7 LaLiga EA Sports en directo con respaldo oficial",
+    countryCode: "ES",
+    tdtMirrorId: "mplus-laliga",
+    extraTracks: [
+      {
+        id: "rbtv-mlaliga-vod4k",
+        label: "M+ LaLiga FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "rbtv-mlaliga-24tv",
+        label: "M+ LaLiga FHD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182848.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-hypermotion",
+    dial: 901,
+    name: "LaLiga TV Hypermotion FHD",
+    shortMark: "LIGA2",
+    brandTone: "#0284C7",
+    network: "LaLiga Hypermotion \xB7 Movistar+",
+    quality: "1080p FHD",
+    description: "RBTV+ Estable \xB7 Toda LaLiga Hypermotion y Copa en directo",
+    countryCode: "ES",
+    tdtMirrorId: "mplus-hypermotion",
+    extraTracks: [
+      {
+        id: "rbtv-hyper-shark",
+        label: "Hypermotion FHD \xB7 Shark Pro",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/729724.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "rbtv-hyper-sxhd",
+        label: "Hypermotion HD \xB7 Directo",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=laligahypermotion",
+        resolverType: "sports_channel"
+      },
+      {
+        id: "rbtv-hyper-vod4k",
+        label: "Hypermotion FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397468.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-mplus-champions",
+    dial: 902,
+    name: "M+ Liga de Campeones",
+    shortMark: "M+UCL",
+    brandTone: "#16A34A",
+    network: "UEFA Champions \xB7 Europa League",
+    quality: "1080p FHD",
+    description: "RBTV+ Estable \xB7 UEFA Champions League, Europa y Conference",
+    countryCode: "ES",
+    tdtMirrorId: "mplus-champions",
+    extraTracks: [
+      {
+        id: "rbtv-ucl-vod4k",
+        label: "M+ Liga de Campeones HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397489.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "rbtv-ucl-24tv",
+        label: "M+ Liga de Campeones HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182817.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-dazn-f1",
+    dial: 903,
+    name: "DAZN F1 Motor",
+    shortMark: "DAZNF1",
+    brandTone: "#F59E0B",
+    network: "F\xF3rmula 1 \xB7 Motorsport",
+    quality: "1080p FHD",
+    description: "RBTV+ Estable \xB7 F\xF3rmula 1, clasificaci\xF3n, sprint y carreras",
+    countryCode: "ES",
+    tdtMirrorId: "dazn-f1",
+    extraTracks: [
+      {
+        id: "rbtv-daznf1-shark",
+        label: "DAZN F1 FHD \xB7 Shark Pro",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742674.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "rbtv-daznf1-sxhd",
+        label: "DAZN F1 HD \xB7 Directo",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=daznf1",
+        resolverType: "sports_channel"
+      }
+    ]
+  },
+  {
+    id: "rbtv-mplus-deportes",
+    dial: 904,
+    name: "Movistar Deportes",
+    shortMark: "M+DEP",
+    brandTone: "#0EA5E9",
+    network: "NBA \xB7 ACB \xB7 Tenis ATP/WTA",
+    quality: "1080p FHD",
+    description: "RBTV+ Estable \xB7 Baloncesto, Euroliga, NBA, tenis y rugby",
+    countryCode: "ES",
+    tdtMirrorId: "mplus-deportes",
+    extraTracks: [
+      {
+        id: "rbtv-mdep-vod4k-1",
+        label: "Movistar Deportes 1 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397493.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "rbtv-mdep-vod4k-2",
+        label: "Movistar Deportes 2 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397522.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-teledeporte",
+    dial: 905,
+    name: "Teledeporte RTVE",
+    shortMark: "TDP",
+    brandTone: "#F97316",
+    network: "RTVE Deportes \xB7 Multideporte",
+    quality: "1080p FHD",
+    description: "RBTV+ Estable \xB7 Tenis, ciclismo, f\xFAtbol y atletismo en abierto",
+    countryCode: "ES",
+    tdtMirrorId: "tdt-teledeporte",
+    extraTracks: [
+      {
+        id: "rbtv-tdp-vod4k-fhd",
+        label: "Teledeporte FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397527.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "rbtv-tdp-vod4k-hd",
+        label: "Teledeporte HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "720p",
+        sourceUrl: "/api/providers/live/vod-4k/397526.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-dsports",
+    dial: 906,
+    name: "DSports Directo",
+    shortMark: "DSPORT",
+    brandTone: "#06B6D4",
+    network: "DSports \xB7 F\xFAtbol Internacional",
+    quality: "1080p HD",
+    description: "RBTV+ Estable \xB7 LaLiga, Libertadores y torneos internacionales",
+    countryCode: "AR",
+    extraTracks: [
+      {
+        id: "rbtv-dsports-1",
+        label: "DSports HD \xB7 Se\xF1al Principal",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=dsports",
+        resolverType: "sports_channel"
+      },
+      {
+        id: "rbtv-dsports-2",
+        label: "DSports 2 HD \xB7 Respaldo",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=dsports2",
+        resolverType: "sports_channel"
+      }
+    ]
+  },
+  {
+    id: "rbtv-espn",
+    dial: 907,
+    name: "ESPN en Vivo",
+    shortMark: "ESPN",
+    brandTone: "#EF4444",
+    network: "ESPN \xB7 Champions \xB7 Libertadores",
+    quality: "1080p HD",
+    description: "RBTV+ Estable \xB7 F\xFAtbol internacional, Premier, UEFA y NBA",
+    countryCode: "AR",
+    extraTracks: [
+      {
+        id: "rbtv-espn-1",
+        label: "ESPN HD \xB7 Se\xF1al Principal",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=espn",
+        resolverType: "sports_channel"
+      },
+      {
+        id: "rbtv-espn-2",
+        label: "ESPN 2 HD \xB7 Respaldo",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=espn2",
+        resolverType: "sports_channel"
+      },
+      {
+        id: "rbtv-espn-prem",
+        label: "ESPN Premium HD \xB7 Respaldo",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=espnpremium",
+        resolverType: "sports_channel"
+      }
+    ]
+  },
+  {
+    id: "rbtv-tnt-sports",
+    dial: 908,
+    name: "TNT Sports",
+    shortMark: "TNT",
+    brandTone: "#EF4444",
+    network: "TNT Sports \xB7 F\xFAtbol en Directo",
+    quality: "1080p HD",
+    description: "RBTV+ Estable \xB7 F\xFAtbol sudamericano, copas y grandes ligas",
+    countryCode: "AR",
+    extraTracks: [
+      {
+        id: "rbtv-tnt-1",
+        label: "TNT Sports HD \xB7 Directo",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://streamxhd1.com/live1.php?stream=tntsports",
+        resolverType: "sports_channel"
+      }
+    ]
+  },
+  {
+    id: "rbtv-bein-es",
+    dial: 909,
+    name: "beIN SPORTS \xD1 1080p",
+    shortMark: "BEIN",
+    brandTone: "#7C3AED",
+    network: "beIN SPORTS Espa\xF1ol",
+    quality: "1080p HD",
+    description: "RBTV+ Estable \xB7 Res\xFAmenes, Ligue 1 y f\xFAtbol internacional en espa\xF1ol",
+    countryCode: "ES",
+    extraTracks: [
+      {
+        id: "rbtv-bein-es-1",
+        label: "beIN SPORTS \xD1 1080p",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-eurosport-1",
+    dial: 910,
+    name: "Eurosport 1 Europe Live",
+    shortMark: "EUR1",
+    brandTone: "#2563EB",
+    network: "Eurosport \xB7 Tenis \xB7 Ciclismo",
+    quality: "720p HD",
+    description: "RBTV+ Estable \xB7 Grand Slam ATP/WTA, ciclismo y multideporte",
+    countryCode: "GB",
+    extraTracks: [
+      {
+        id: "rbtv-es1-redge",
+        label: "Eurosport 1 Europe Live",
+        lang: "EN",
+        quality: "720p",
+        sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1/live.livx/playlist.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-eurosport-2",
+    dial: 911,
+    name: "Eurosport 2 HD",
+    shortMark: "EUR2",
+    brandTone: "#E11D48",
+    network: "Eurosport \xB7 Motor \xB7 Ciclismo",
+    quality: "1080p HD",
+    description: "RBTV+ Estable \xB7 Ciclismo mundial, motor, tenis y snooker",
+    countryCode: "ES",
+    tdtMirrorId: "mplus-eurosport2",
+    extraTracks: [
+      {
+        id: "rbtv-es2-vod4k",
+        label: "Eurosport 2 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397522.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-dazn-laliga",
+    dial: 912,
+    name: "DAZN LaLiga",
+    shortMark: "DAZN",
+    brandTone: "#F59E0B",
+    network: "DAZN Espa\xF1a",
+    quality: "1080p HD",
+    description: "RBTV+ Estable \xB7 Partidos de LaLiga EA Sports y previas en directo",
+    countryCode: "ES",
+    extraTracks: [
+      {
+        id: "rbtv-daznll-24tv",
+        label: "DAZN LaLiga HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182838.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "rbtv-dazn1-vod4k",
+        label: "DAZN 1 Espa\xF1a FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397509.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-redbull-motor",
+    dial: 913,
+    name: "Red Bull TV Motor 1080p",
+    shortMark: "RBMN",
+    brandTone: "#F59E0B",
+    network: "Motorsport \xB7 WRC \xB7 MTB",
+    quality: "1080p HD",
+    description: "RBTV+ Estable \xB7 Automovilismo, rally WRC y competiciones extremas",
+    countryCode: "AT",
+    extraTracks: [
+      {
+        id: "rbtv-rbmn-1",
+        label: "Red Bull TV Motor 1080p",
+        lang: "EN",
+        quality: "1080p",
+        sourceUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-mutv",
+    dial: 914,
+    name: "MUTV (Manchester Utd UK)",
+    shortMark: "MUTV",
+    brandTone: "#DC2626",
+    network: "Premier League \xB7 Club TV (EN)",
+    quality: "720p EN",
+    description: "RBTV+ Estable \xB7 Manchester United matchday y Academia en directo",
+    countryCode: "GB",
+    tdtMirrorId: "uk-mutv",
+    extraTracks: []
+  },
+  {
+    id: "rbtv-talksport",
+    dial: 915,
+    name: "talkSPORT UK 1080p",
+    shortMark: "TALK",
+    brandTone: "#F59E0B",
+    network: "Premier League \xB7 UK Studio",
+    quality: "1080p EN",
+    description: "RBTV+ Estable \xB7 Actualidad y debates Premier League 24/7",
+    countryCode: "GB",
+    tdtMirrorId: "uk-talksport",
+    extraTracks: []
+  },
+  {
+    id: "rbtv-sport1-de",
+    dial: 916,
+    name: "Sport1 Alemania HD",
+    shortMark: "SPT1",
+    brandTone: "#10B981",
+    network: "Bundesliga \xB7 Motorsport (DE)",
+    quality: "1080p DE",
+    description: "RBTV+ Estable \xB7 F\xFAtbol alem\xE1n, dardos, motor y multideporte",
+    countryCode: "DE",
+    extraTracks: [
+      {
+        id: "rbtv-sport1-1",
+        label: "Sport1 Alemania HD",
+        lang: "DE",
+        quality: "1080p",
+        sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/sport1/live.livx/playlist.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-dd-sports",
+    dial: 917,
+    name: "DD Sports India HD",
+    shortMark: "DDSP",
+    brandTone: "#10B981",
+    network: "Cricket \xB7 Global Sports",
+    quality: "1080p EN",
+    description: "RBTV+ Estable \xB7 Cricket internacional, b\xE1dminton y atletismo",
+    countryCode: "IN",
+    extraTracks: [
+      {
+        id: "rbtv-dd-1",
+        label: "DD Sports India HD",
+        lang: "EN",
+        quality: "1080p",
+        sourceUrl: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "rbtv-bahrain1",
+    dial: 918,
+    name: "Bahrain Sports 1 HD",
+    shortMark: "BHR1",
+    brandTone: "#10B981",
+    network: "F\xFAtbol \xC1rabe \xB7 Asia",
+    quality: "1080p AR",
+    description: "RBTV+ Estable \xB7 Ligas asi\xE1ticas y competiciones internacionales",
+    countryCode: "BH",
+    extraTracks: [
+      {
+        id: "rbtv-bhr-1",
+        label: "Bahrain Sports 1 HD",
+        lang: "AR",
+        quality: "1080p",
+        sourceUrl: "https://www.elahmad.ru/tv/arabic-tv-online.php?id=bahrainsport",
+        resolverType: "elahmad_live"
+      }
+    ]
+  },
+  {
+    id: "rbtv-cctv5",
+    dial: 919,
+    name: "CCTV-5 \u4F53\u80B2 HD (\u4E2D\u6587)",
+    shortMark: "CCTV5",
+    brandTone: "#DC2626",
+    network: "Champions \xB7 LaLiga \xB7 Premier (\u4E2D\u6587)",
+    quality: "1080p ZH",
+    description: "RBTV+ Estable \xB7 Retransmisiones deportivas internacionales en chino",
+    countryCode: "CN",
+    extraTracks: [
+      {
+        id: "rbtv-cctv5-1",
+        label: "CCTV-5 \u4F53\u80B2 HD (\u4E2D\u6587)",
+        lang: "ZH",
+        quality: "1080p",
+        sourceUrl: "http://74.91.26.218:82/live/cctv1hd.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  }
+];
+var mirrorLookupCache = null;
+function getMirrorLookup() {
+  if (mirrorLookupCache) return mirrorLookupCache;
+  const map = /* @__PURE__ */ new Map();
+  for (const ch of [
+    ...TDT_NATIONAL_AND_PAY_CHANNELS,
+    ...TDT_THEMATIC_AND_REGIONAL_CHANNELS,
+    ...TDT_UK_SPORTS_CHANNELS
+  ]) {
+    map.set(ch.id, ch.channels);
+  }
+  mirrorLookupCache = map;
+  return map;
 }
 function getCuratedRbtvChannels() {
-  const permanent = getPermanent247SportsMatches();
+  const mirrorsById = getMirrorLookup();
   const curated = [];
-  const seenUrls = /* @__PURE__ */ new Set();
-  for (const mux of permanent) {
-    const cleanTracks = curateSportsTracks(mux.channels);
-    for (const tr of cleanTracks) {
-      const urlKey = String(tr.sourceUrl || "").trim();
-      if (!urlKey || seenUrls.has(urlKey)) continue;
-      seenUrls.add(urlKey);
-      const backups = cleanTracks.filter((other) => other.sourceUrl !== urlKey).slice(0, 3);
-      curated.push({
-        id: `rbtv-${tr.id || curated.length + 1}`,
-        dial: 900 + curated.length,
-        name: tr.label.replace(/\s*\(Satélite\)/i, "").trim(),
-        shortMark: makeShortMark(tr.label),
-        brandTone: pickSportTone(mux.sport || "", tr.label),
-        network: mux.competition || "RBTV+ Deportes 24/7",
-        category: "rbtv_sports",
-        sourceHub: "rbtv",
-        quality: tr.quality || "1080p HD",
-        description: `RBTV+ Estable \xB7 ${mux.competition || "Deportes en Directo"}`,
-        channels: [tr, ...backups]
-      });
-    }
+  for (const seed of CURATED_RBTV_CHANNEL_SEEDS) {
+    const tdtMirrors = seed.tdtMirrorId ? mirrorsById.get(seed.tdtMirrorId) || [] : [];
+    const combinedTracks = curateSportsTracks([...seed.extraTracks, ...tdtMirrors]);
+    if (combinedTracks.length === 0) continue;
+    curated.push({
+      id: seed.id,
+      dial: seed.dial,
+      name: seed.name,
+      shortMark: seed.shortMark,
+      brandTone: seed.brandTone,
+      network: seed.network,
+      category: "rbtv_sports",
+      sourceHub: "rbtv",
+      quality: seed.quality,
+      countryCode: seed.countryCode,
+      description: seed.description,
+      channels: combinedTracks
+    });
   }
   return channelHealthMonitor.prioritizeChannels(curated);
 }
@@ -40253,10 +40436,11 @@ function buildFootballMatchChannels(params) {
         if (hasExclusiveDaznGuide && /movistar|m\+\s*la\s*liga/i.test(cleanedLabel)) continue;
         if (hasExclusiveMovistarGuide && /\bdazn\b/i.test(cleanedLabel)) continue;
         const beforeCount = channels.length;
+        const rbtvDisplayLabel = /^rbtv\b/i.test(cleanedLabel) ? cleanedLabel : `RBTV+ \xB7 ${cleanedLabel}`;
         pushTrack({
-          id: `${matchId}-live-${channels.length + 1}`,
-          label: cleanedLabel,
-          lang: ch.lang || "ES",
+          id: `${matchId}-rbtv-live-${feedCounter}`,
+          label: rbtvDisplayLabel,
+          lang: ch.lang && ch.lang !== "LIVE" ? ch.lang : "ES",
           quality: ch.quality || "1080p",
           sourceUrl: ch.sourceUrl,
           resolverType: ch.resolverType || "sports_channel"
@@ -40282,6 +40466,7 @@ function buildFootballMatchChannels(params) {
         const hasNumberedCampeonesOnly = isUefaComp && allEsNames.some((n) => /(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/i.test(n)) && !allEsNames.some((n) => /(?:liga\s*de\s*campeones|campeones)\s*$/i.test(n.trim()));
         const hasNumberedTntOnly = enNames.some((n) => /tnt\s*sports\s*(?:[2-9]|1\d)\b/i.test(n)) && !enNames.some((n) => /tnt\s*sports(?:\s*1)?\s*$/i.test(n.trim()));
         const confirmedScheduleBroadcasters = [...allEsNames, ...enNames].map((n) => n.toLowerCase());
+        const isBeinConfirmed = confirmedScheduleBroadcasters.some((b) => /\bbein\b/i.test(b));
         const matchesConfirmedScheduleBroadcaster = (chText) => {
           if (confirmedScheduleBroadcasters.length === 0) return true;
           if (/dazn\s*1\b/i.test(chText)) {
@@ -40299,10 +40484,16 @@ function buildFootballMatchChannels(params) {
           if (/campeones/i.test(chText)) {
             return confirmedScheduleBroadcasters.some((b) => /campeones/i.test(b)) && !hasNumberedCampeonesOnly;
           }
+          if (/bein/i.test(chText)) {
+            return isBeinConfirmed;
+          }
           return false;
         };
         const isRelevantRbtvChannel = (chText, srcUrl = "") => {
           if (nonFootballSportRe.test(chText)) return false;
+          if ((/bein\s*sports?\s*(?:ñ|xtra)/i.test(chText) || /beIN_Sports_Xtra/i.test(srcUrl)) && !isBeinConfirmed) {
+            return false;
+          }
           if (isSpanishLaLiga) {
             if (/\/(?:vod-4k\/397509|shark-pro\/729724)\b/i.test(srcUrl)) return false;
             if (hasExclusiveDaznGuide) {
@@ -40322,20 +40513,20 @@ function buildFootballMatchChannels(params) {
           if (isUefaComp) {
             if (hasNumberedCampeonesOnly && /campeones|champions/i.test(chText)) return false;
             if (hasNumberedTntOnly && /tnt\s*sports/i.test(chText)) return false;
-            return /(campeones|champions|dazn\s*[12]\b|bein|tnt\s*sports)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+            return /(campeones|champions|dazn\s*[12]\b|tnt\s*sports)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
           }
           if (isInternationalComp) {
-            return /(la\s*1|teledeporte|rtve|bein|espn|dsports|eurosport|talksport)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+            return /(la\s*1|teledeporte|rtve|espn|dsports|eurosport|talksport)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
           }
           if (isMajorEuroLeague) {
-            const leagueMatched = /(tnt\s*sports|sky\s*sports|dazn\s*[1-4]\b|eurosport|bein|sport1|mutv)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+            const leagueMatched = /(tnt\s*sports|sky\s*sports|dazn\s*[1-4]\b|eurosport|sport1|mutv)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
             if (!leagueMatched) return false;
             return confirmedScheduleBroadcasters.length > 0 ? matchesConfirmedScheduleBroadcaster(chText) : true;
           }
           if (isAmericasComp) {
-            return /\b(espn\b|dsports|tnt\s*sports|bein)\b/i.test(chText) && !/laliga|campeones|hypermotion/i.test(chText);
+            return /\b(espn\b|dsports|tnt\s*sports)\b/i.test(chText) && !/laliga|campeones|hypermotion/i.test(chText);
           }
-          return /\b(bein|espn|dsports|eurosport|teledeporte)\b/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+          return /\b(espn|dsports|eurosport|teledeporte)\b/i.test(chText) && !/laliga|hypermotion/i.test(chText);
         };
         const curatedRbtv = getCuratedRbtvChannels();
         let addedRbtv = 0;

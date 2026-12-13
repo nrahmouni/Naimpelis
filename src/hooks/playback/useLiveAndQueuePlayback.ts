@@ -409,22 +409,37 @@ export function useLiveAndQueuePlayback(
             activeChannelIndex = picked.idx;
             activeChannel = picked.ch;
           }
-          if (sportsPrecheck.resolvedStreamUrl) {
+          const pickedResolver = activeChannel.resolverType || sportsResolver;
+          const precheckUrl = String(sportsPrecheck.resolvedStreamUrl || '').trim();
+          const precheckIsDirectMedia = Boolean(
+            precheckUrl &&
+              (precheckUrl.startsWith('/') ||
+                /\.(?:m3u8|mp4|mkv|webm)(?:\?|$)/i.test(precheckUrl) ||
+                isInstantDirectTdtStream(precheckUrl, pickedResolver))
+          );
+          const safePrecheckBackup =
+            sportsPrecheck.backupStreamUrl &&
+            (sportsPrecheck.backupStreamUrl.startsWith('/') ||
+              /\.(?:m3u8|mp4|mkv|webm)(?:\?|$)/i.test(sportsPrecheck.backupStreamUrl) ||
+              isInstantDirectTdtStream(sportsPrecheck.backupStreamUrl, 'tdt_hls'))
+              ? sportsPrecheck.backupStreamUrl
+              : null;
+
+          if (precheckIsDirectMedia) {
             resOk = true;
             data = {
               success: true,
-              streamUrl: sportsPrecheck.resolvedStreamUrl,
-              backupStreamUrl: sportsPrecheck.backupStreamUrl,
-              mode: /\.(mp4|mkv|webm)(\?|$)/i.test(sportsPrecheck.resolvedStreamUrl) ? 'direct' : 'hls',
+              streamUrl: precheckUrl,
+              backupStreamUrl: safePrecheckBackup,
+              mode: /\.(mp4|mkv|webm)(\?|$)/i.test(precheckUrl) ? 'direct' : 'hls',
             };
           } else {
-            const pickedResolver = activeChannel.resolverType || sportsResolver;
             const cachedSports = getCachedClientExtract(pickedResolver, activeChannel.sourceUrl);
             if (cachedSports) {
               data = {
                 success: true,
                 streamUrl: cachedSports.streamUrl,
-                backupStreamUrl: sportsPrecheck.backupStreamUrl,
+                backupStreamUrl: safePrecheckBackup,
                 mode: cachedSports.mode || 'hls',
               };
               resOk = true;
@@ -458,7 +473,7 @@ export function useLiveAndQueuePlayback(
             .map((ch, idx) => ({ ch, idx }))
             .filter(({ idx }) => !nextFailed.has(idx));
           if (remaining[0]) {
-            await handlePlaySportsMatch(match, remaining[0].idx, nextFailed, extraction, true);
+            await handlePlaySportsMatch(match, remaining[0].idx, nextFailed, extraction, true, true);
             return;
           }
         }
@@ -481,7 +496,7 @@ export function useLiveAndQueuePlayback(
             .map((ch, idx) => ({ ch, idx }))
             .filter(({ idx }) => !nextFailed.has(idx));
           if (remaining[0]) {
-            await handlePlaySportsMatch(match, remaining[0].idx, nextFailed, extraction, true);
+            await handlePlaySportsMatch(match, remaining[0].idx, nextFailed, extraction, true, true);
             return;
           }
         }
@@ -775,6 +790,7 @@ export function useLiveAndQueuePlayback(
           channelName: effectiveTdtCh.name,
           preferLang: chosenSignal.lang || 'ES',
           expectedProgram: liveProgramHint || '',
+          preferSelectedSignal: signalIndex > 0,
           tracks: orderedCandidates.map(({ sig }) => ({
             id: sig.id,
             label: sig.label,

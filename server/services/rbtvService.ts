@@ -5,6 +5,7 @@ import { CHROME_UA } from '../extractors/httpHelpers.ts';
 import { getCuratedRbtvOverviewData } from './rbtv/rbtvLiveCurator.ts';
 import { getAuthorizedSportsSignals } from './rbtv/authorizedSportsFeed.ts';
 import { parseRbtvInventory, type RbtvHostEntry } from './rbtv/rbtvParser.ts';
+import { getCachedFootballBoardSnapshot, getFootballBoardMatches } from '../routes/sports.ts';
 
 export interface RbtvProbeResult {
   host: string;
@@ -414,14 +415,27 @@ export async function decodeRbtvInput(
 export async function getRbtvLiveOverview() {
   const inv = parseRbtvInventory();
   const coreHosts = inv.hosts.filter((h) => h.isCoreAppDomain);
+  const existingSnapshot = getCachedFootballBoardSnapshot();
+  const needsBoardHydration = !existingSnapshot?.matches?.length;
 
   // Probe the core RBTV+ domains safely in parallel (cached 2 min)
-  const [coreStatuses, authorizedSignals] = await Promise.all([
+  const [coreStatuses, authorizedSignals, hydratedBoard] = await Promise.all([
     Promise.all(coreHosts.map((h) => probeRbtvUrl({ host: h.host }))),
     getAuthorizedSportsSignals(),
+    needsBoardHydration
+      ? Promise.race([
+          getFootballBoardMatches({ lang: 'ES' }).catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500)),
+        ])
+      : Promise.resolve(null),
   ]);
 
-  const curated = getCuratedRbtvOverviewData(authorizedSignals);
+  const boardMatchesOverride =
+    hydratedBoard?.matches && hydratedBoard.matches.length > 0
+      ? hydratedBoard.matches
+      : existingSnapshot?.matches;
+
+  const curated = getCuratedRbtvOverviewData(authorizedSignals, boardMatchesOverride);
 
   return {
     coreStatuses,

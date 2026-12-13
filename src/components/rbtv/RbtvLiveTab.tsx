@@ -877,66 +877,104 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
               return (
                 <div
                   key={ch.id}
-                  className={`rounded-2xl p-3.5 flex items-center justify-between gap-3 border transition-colors ${
+                  className={`rounded-2xl p-3.5 flex flex-col justify-between gap-2.5 border transition-colors ${
                     isPlaying
                       ? 'bg-[#F59E0B]/10 border-[#F59E0B]/55'
                       : 'bg-[#101018] border-white/[0.07] hover:border-white/[0.16]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <ChannelLogoBadge channel={ch} size="md" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-white truncate">{ch.name}</p>
-                      <p className="text-xs text-[#A8ACB9] truncate tabular-nums">
-                        {ch.network} · {ch.channels.length}{' '}
-                        {ch.channels.length === 1 ? 'señal' : 'señales'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {onToggleChannelFavorite && (
-                      <button
-                        type="button"
-                        aria-pressed={faved}
-                        aria-label={pickLang(lang, {
-                          es: `Guardar ${ch.name} en favoritos`,
-                          ca: `Desar ${ch.name} a favorits`,
-                          en: `Save ${ch.name} to favorites`,
-                        })}
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onToggleChannelFavorite({
-                            favId,
-                            title: ch.name,
-                            channelLabel: ch.shortMark || ch.name,
-                            channelUrl: ch.channels[0]?.sourceUrl || '',
-                            competition: ch.network,
-                            sport: 'soccer',
-                          });
-                        }}
-                        className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
-                          faved
-                            ? 'text-[#F59E0B] bg-[#F59E0B]/15'
-                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
-                        }`}
-                      >
-                        <Star className={`w-4 h-4 ${faved ? 'fill-current' : ''}`} />
-                      </button>
-                    )}
-
+                  <div className="flex items-center justify-between gap-3">
                     <button
                       type="button"
                       onClick={() => {
                         triggerHaptic('medium');
                         onPlayTdtChannel(ch, 0);
                       }}
-                      className="min-h-11 px-3.5 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-colors whitespace-nowrap"
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
                     >
-                      <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                      <span>{pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })}</span>
+                      <ChannelLogoBadge channel={ch} size="md" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-white truncate group-hover:text-[#FBBF24] transition-colors">
+                          {ch.name}
+                        </p>
+                        <p className="text-xs text-[#A8ACB9] truncate tabular-nums">
+                          {ch.network} · {ch.channels.length}{' '}
+                          {ch.channels.length === 1 ? 'señal' : 'señales'}
+                        </p>
+                      </div>
                     </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {onToggleChannelFavorite && (
+                        <button
+                          type="button"
+                          aria-pressed={faved}
+                          aria-label={pickLang(lang, {
+                            es: `Guardar ${ch.name} en favoritos`,
+                            ca: `Desar ${ch.name} a favorits`,
+                            en: `Save ${ch.name} to favorites`,
+                          })}
+                          onClick={() => {
+                            triggerHaptic('light');
+                            onToggleChannelFavorite({
+                              favId,
+                              title: ch.name,
+                              channelLabel: ch.shortMark || ch.name,
+                              channelUrl: ch.channels[0]?.sourceUrl || '',
+                              competition: ch.network,
+                              sport: 'soccer',
+                            });
+                          }}
+                          className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                            faved
+                              ? 'text-[#F59E0B] bg-[#F59E0B]/15'
+                              : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <Star className={`w-4 h-4 ${faved ? 'fill-current' : ''}`} />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('medium');
+                          onPlayTdtChannel(ch, 0);
+                        }}
+                        className="min-h-11 px-3.5 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-colors whitespace-nowrap"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <span>{pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })}</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {ch.channels.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/[0.06]">
+                      {ch.channels.slice(0, 3).map((sig, idx) => {
+                        const sigActive = Boolean(
+                          activeVideoRawUrl && sig.sourceUrl === activeVideoRawUrl
+                        );
+                        return (
+                          <button
+                            key={sig.id || idx}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              onPlayTdtChannel(ch, idx);
+                            }}
+                            className={`min-h-9 px-2.5 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                              sigActive
+                                ? 'bg-[#F59E0B] text-black font-semibold'
+                                : 'bg-white/[0.05] hover:bg-white/[0.13] text-zinc-200'
+                            }`}
+                          >
+                            <span className="truncate max-w-[140px]">{sig.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -965,26 +1003,55 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
             {filtered247.slice(0, 12).map((ch) => (
               <div
                 key={ch.id}
-                className="rounded-2xl bg-[#101018] border border-white/[0.07] hover:border-white/[0.16] p-3.5 flex items-center justify-between gap-3 transition-colors"
+                className="rounded-2xl bg-[#101018] border border-white/[0.07] hover:border-white/[0.16] p-3.5 flex flex-col justify-between gap-2.5 transition-colors"
               >
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-sm font-bold text-white truncate">{ch.title}</p>
-                  <p className="text-xs text-[#A8ACB9] truncate tabular-nums">
-                    24/7 · {ch.channels.length} {ch.channels.length === 1 ? 'señal' : 'señales'}
-                  </p>
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onPlaySportsMatch(ch, 0);
+                    }}
+                    className="min-w-0 flex-1 space-y-0.5 text-left cursor-pointer group"
+                  >
+                    <p className="text-sm font-bold text-white truncate group-hover:text-[#FBBF24] transition-colors">
+                      {ch.title}
+                    </p>
+                    <p className="text-xs text-[#A8ACB9] truncate tabular-nums">
+                      24/7 · {ch.channels.length} {ch.channels.length === 1 ? 'señal' : 'señales'}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onPlaySportsMatch(ch, 0);
+                    }}
+                    className="min-h-11 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white text-white hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                    <span>{pickLang(lang, { es: 'Abrir', ca: 'Obrir', en: 'Open' })}</span>
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    onPlaySportsMatch(ch, 0);
-                  }}
-                  className="min-h-11 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white text-white hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-colors whitespace-nowrap"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                  <span>{pickLang(lang, { es: 'Abrir', ca: 'Obrir', en: 'Open' })}</span>
-                </button>
+                {ch.channels.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/[0.06]">
+                    {ch.channels.slice(0, 3).map((sig, idx) => (
+                      <button
+                        key={sig.id || idx}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onPlaySportsMatch(ch, idx);
+                        }}
+                        className="min-h-9 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.13] text-[11px] font-medium text-zinc-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <span className="truncate max-w-[140px]">{sig.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
