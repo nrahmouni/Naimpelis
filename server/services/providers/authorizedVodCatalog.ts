@@ -56,7 +56,7 @@ export function mergeAuthorizedVodCatalog<T extends {tmdbId?:unknown; languages?
 }
 export function authorizedCatalogConfigKey():string{
   const endpoint=process.env.AUTHORIZED_VOD_CATALOG_URL?.trim(), token=process.env.AUTHORIZED_VOD_FEED_TOKEN||'';
-  return endpoint?createHash('sha256').update(endpoint+'\0'+token).digest('hex').slice(0,16):'off';
+  return endpoint?createHash('sha256').update([endpoint, process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', token].join('\0')).digest('hex').slice(0,16):'off';
 }
 export async function getAuthorizedVodCatalog(request:VodCatalogQuery):Promise<VodCatalogPage>{
   const endpoint=process.env.AUTHORIZED_VOD_CATALOG_URL?.trim();
