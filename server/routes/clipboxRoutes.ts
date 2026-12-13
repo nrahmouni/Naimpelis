@@ -57,16 +57,19 @@ export function registerClipboxRoutes(app: express.Express): void {
     res.json({
       success: true,
       sourceFile: inv.sourceFile,
+      sourceStatus: inv.sourceStatus,
+      sourceSha256: inv.sourceSha256,
+      sourceAudit: inv.sourceAudit,
       declaredSummary: inv.declaredSummary,
       actualCounts: inv.actualCounts,
       categoryCounts: inv.categoryCounts,
-      hosts: filteredHosts,
-      decodedTokens: inv.decodedTokens,
-      routePatterns: filteredRoutes.slice(0, 600),
+      hosts: filteredHosts.map(h=>({...h,urls:[],decodedNote:undefined})),
+      decodedTokens: [],
+      routePatterns: filteredRoutes.filter(r=>r.kind==='app_internal').slice(0, 600).map(r=>({...r,pattern:'[internal reference]',decodedName:undefined})),
       totalFilteredRoutes: filteredRoutes.length,
-      decodedProviders: inv.decodedProviders,
-      decodedExtractors: inv.decodedExtractors,
-      mediaRefs: inv.mediaRefs,
+      decodedProviders: [],
+      decodedExtractors: [],
+      mediaRefs: [],
     });
   });
 
