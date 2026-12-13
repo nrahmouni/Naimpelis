@@ -47,6 +47,18 @@ interface VodSignalSwitcherProps {
   onOpenProMenu?: () => void;
 }
 
+function vodLanguageInfo(code: string, lang: AppLanguage) {
+  const known = LANGUAGE_LABELS[code as UnifiedLanguageCode];
+  if (known) return known;
+  let title = code;
+  try {
+    if (typeof Intl.DisplayNames === 'function') {
+      title = new Intl.DisplayNames([lang === 'rif' ? 'es' : lang], { type: 'language' }).of(code.toLowerCase()) || code;
+    }
+  } catch { /* Older TV engines can show the exact language code. */ }
+  return { ...LANGUAGE_LABELS.OTHER, short: code, title };
+}
+
 interface VodFormatInfo {
   tag: 'HLS' | 'MP4' | 'MKV' | 'AVI' | 'WEB';
   label: string;
@@ -152,7 +164,8 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
 
     return tracks
       .map((tr, idx) => {
-        const langCode = resolveTrackLang(tr, { title: mediaTitle, subtitle: mediaSubtitle });
+        const explicit = String(tr.lang || '').toUpperCase();
+        const langCode = tr.id?.startsWith('authorized-vod-') ? (explicit || 'OTHER') : resolveTrackLang(tr, { title: mediaTitle, subtitle: mediaSubtitle });
         const qualityScore = parseTrackQualityScore(tr.quality, tr.label);
         const resLabel = getVodResolutionBadge(tr);
         const format = detectVodFormat(tr);
@@ -232,7 +245,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   if (tracks.length === 0 || !activeEntry) return null;
 
   const activeLangInfo =
-    LANGUAGE_LABELS[activeEntry.langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
+    vodLanguageInfo(activeEntry.langCode, lang);
 
   const activateTrack = (idx: number) => {
     triggerHaptic('medium');
@@ -384,7 +397,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
 
               {/* Language filter bar */}
               {availableLangs.length > 1 && (
-                <div className="px-3 py-1.5 border-b border-white/[0.06] flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center overflow-x-auto gap-1.5 shrink-0 custom-scrollbar">
                   <button
                     type="button"
                     aria-pressed={langFilter === 'ALL'}
@@ -399,7 +412,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                   </button>
                   {availableLangs.map(({ code, count }) => {
                     const info =
-                      LANGUAGE_LABELS[code as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
+                      vodLanguageInfo(code, lang);
                     const active = langFilter === code;
                     return (
                       <button
@@ -429,7 +442,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                   ({ tr, idx, langCode, resLabel, format, displayTitle }) => {
                     const active = idx === activeTrackIndex;
                     const info =
-                      LANGUAGE_LABELS[langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
+                      vodLanguageInfo(langCode, lang);
                     return (
                       <button
                         key={`${tr.id || 'vod-sig'}-${idx}`}
