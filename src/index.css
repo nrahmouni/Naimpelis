@@ -1403,3 +1403,72 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   }
   [data-player-inline="true"] .rtv-transport-vod:has(.rtv-transport-timeline-row) .rtv-transport-timecode { display:none; }
 }
+
+/* Editorial streaming system: shared presentation only. */
+.rtv-premium-header,.rtv-premium-bottom-nav,.rtv-mobile-navigation,.rtv-desktop-rail { border-color:var(--border-subtle);box-shadow:none; }
+.rtv-premium-bottom-nav,.rtv-mobile-navigation { background:var(--bg-obsidian,#000);padding-bottom:env(safe-area-inset-bottom,0px); }
+.rtv-premium-bottom-nav button[aria-current="page"],.rtv-mobile-navigation button[aria-current="page"] { color:var(--text-primary,#fff);font-weight:650; }
+.rtv-mobile-navigation button[aria-current="page"] svg { color:var(--text-primary,#fff); }
+.rtv-home-hero,.rtv-cine-feature { border-radius:14px;border:1px solid rgba(255,255,255,.08); }
+.rtv-home-hero { min-height:clamp(360px,45vw,540px); }
+.rtv-home-hero h2 { font-size:clamp(30px,4vw,56px);letter-spacing:-.045em;line-height:1.04; }
+.rtv-home-hero button,.rtv-cine-feature button { box-shadow:none; }
+.rtv-hero-score { border-radius:10px;background:rgba(0,0,0,.38); }
+.rtv-cine-feature h3 { letter-spacing:-.035em; }
+.rtv-home-editorial h2,.rtv-cine-world h2,.rtv-world-heading h1 { font-weight:650;letter-spacing:-.035em; }
+.rtv-home-editorial .rtv-home-poster-rail,.rtv-continue-rail,.rtv-editorial-rail { scroll-padding-inline:6px;overscroll-behavior-x:contain;padding-top:5px;padding-bottom:12px; }
+.rtv-home-poster-rail > .rtv-home-poster-card { flex-basis:clamp(132px,17vw,208px); }
+.rtv-poster-art { border-radius:10px;border:1px solid rgba(255,255,255,.08); }
+.rtv-poster-caption { padding-top:7px; }
+.rtv-poster-tile h4 { font-weight:600;letter-spacing:-.015em; }
+.rtv-poster-save { box-shadow:none; }
+.rtv-poster-save[aria-pressed="false"] { background:rgba(0,0,0,.72); }
+@media(hover:hover) and (pointer:fine) { .rtv-poster-tile:hover .rtv-poster-art { border-color:rgba(255,255,255,.42); } .rtv-channel-row:hover,.rtv-match-card:hover { border-color:rgba(255,255,255,.26); } }
+.rtv-discovery-toolbar,.rtv-fixture-toolbar { gap:8px; }
+.rtv-segmented { border-radius:9px; }
+.rtv-segmented button,.rtv-fixture-competitions button { font-weight:600; }
+.rtv-channel-row { border-radius:10px;min-height:88px; }
+.rtv-live-world [role="progressbar"] { height:3px; }
+.rtv-match-card { border-radius:12px; }
+.rtv-match-layout { gap:12px; }
+.rtv-match-scoreboard { padding:8px 0; }
+.rtv-match-mobile-teams > div { min-height:32px; }
+.rtv-match-mobile-teams > div > span { font-variant-numeric:tabular-nums; }
+.rtv-broadcast-feature { border-radius:12px; }
+.rtv-media-details { border-radius:16px; }
+.rtv-media-body h2 { font-weight:650;letter-spacing:-.04em; }
+.rtv-media-body .rtv-cta-primary { min-height:48px;border-radius:9px; }
+.rtv-media-advanced { border-radius:10px; }
+.rtv-source-sheet { border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.65); }
+.rtv-player-control-dock { border-color:rgba(255,255,255,.10); }
+.rtv-player-control-dock button { box-shadow:none; }
+.rtv-player-osd,.rtv-transport-bar { font-variant-numeric:tabular-nums; }
+.rtv-player-options-dialog { border-radius:12px; }
+.rtv-home-editorial button:focus-visible,.rtv-world-shell button:focus-visible { outline:2px solid var(--text-primary,#fff);outline-offset:2px; }
+@media(max-width:600px) {
+  .rtv-home-content { padding-inline:12px;padding-top:8px; }
+  .rtv-home-hero { min-height:340px;border-radius:12px; }
+  .rtv-hero-content { padding:16px;gap:0; }
+  .rtv-home-hero h2 { font-size:29px; }
+  .rtv-hero-actions { gap:6px; }
+  .rtv-hero-cta-group { flex:1 1 100%;flex-wrap:wrap;gap:6px; }
+  .rtv-hero-cta-group > button { flex:1 1 auto;justify-content:center;min-height:44px;padding-inline:10px;font-size:12px; }
+  .rtv-home-poster-rail > .rtv-home-poster-card { flex-basis:clamp(116px,34vw,154px); }
+  .rtv-poster-tile h4 { font-size:13px; }
+  .rtv-poster-caption p { font-size:11px; }
+  .rtv-cine-world,.rtv-live-world,.rtv-broadcast-world { min-width:0; }
+  .rtv-channel-row { padding:9px;gap:6px; }
+  .rtv-channel-info { line-height:1.3; }
+  .rtv-channel-info > div:first-child { font-size:14px; }
+  .rtv-channel-info > div:nth-child(2) { font-size:12px; }
+  .rtv-match-card { padding:12px; }
+  .rtv-match-layout { gap:8px; }
+  .rtv-match-mobile-teams { padding-inline:2px; }
+  .rtv-media-details { border-radius:16px 16px 0 0; }
+  .rtv-media-body { padding-inline:16px; }
+  .rtv-player-control-dock { padding-inline:8px; }
+  .rtv-player-dock-actions { gap:3px; }
+  .rtv-player-dock-actions > button { padding-inline:8px;border-radius:9px; }
+}
+@media(min-width:1200px) { .rtv-home-content { padding-inline:40px; } .rtv-home-poster-rail { gap:16px; } .rtv-match-scoreboard { padding-inline:12px; } }
+@media(prefers-reduced-motion:reduce) { .rtv-home-hero img,.rtv-cine-feature img,.rtv-poster-tile,.rtv-match-card,.rtv-channel-row { transition:none; } }
