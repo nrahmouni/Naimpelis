@@ -2,11 +2,11 @@ FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 
-ENV NODE_OPTIONS="--max-old-space-size=1536"
+ENV NODE_OPTIONS="--max-old-space-size=2048"
 ENV CI=true
 
 COPY package*.json ./
-RUN npm ci --no-audit --no-fund && npm cache clean --force
+RUN (npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps) && npm cache clean --force
 
 COPY . .
 RUN npm run build
@@ -18,7 +18,7 @@ WORKDIR /app
 ENV CI=true
 
 COPY package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN (npm ci --omit=dev --no-audit --no-fund --legacy-peer-deps || npm install --omit=dev --no-audit --no-fund --legacy-peer-deps) && npm cache clean --force
 
 FROM node:22-bookworm-slim AS runner
 
