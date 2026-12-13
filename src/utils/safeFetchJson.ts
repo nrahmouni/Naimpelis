@@ -229,3 +229,36 @@ export async function safeFetchJson<T = unknown>(
     error: 'No se pudo obtener respuesta válida del servidor.',
   };
 }
+
+/** A single VOD lookup can span several short proxy requests. No new search is
+ * launched merely because an HTTP connection is slow. Legacy servers can
+ * still return a normal final JSON response.
+ */
+export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions = {}): Promise<SafeJsonResult<T>> {
+  if (!globalThis.crypto?.getRandomValues) return safeFetchJson<T>(input,init);
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const pollId = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const url = input + (input.includes('?')?'&':'?') + 'pollId=' + pollId;
+  const deadline = Date.now() + (init.timeoutMs || 35000);
+  let transientFailures = 0;
+  let last: SafeJsonResult<T> | undefined;
+  while (Date.now() < deadline) {
+    const remaining = deadline - Date.now();
+    const response = await safeFetchJson<T>(url,{...init,cache:'no-store',retries:1,timeoutMs:Math.min(8000,remaining)});
+    last = response;
+    const pending = response.status===202 && (response.data as {pending?:boolean}|null)?.pending===true;
+    if (pending) {
+      transientFailures=0;
+      const wait = Number((response.data as {retryAfterMs?:number}|null)?.retryAfterMs) || 600;
+      await delayWithSignal(Math.min(1500,Math.max(300,wait)),init.signal);
+      continue;
+    }
+    // A proxy's empty/HTML error is not an authoritative search result.
+    if (!response.data && [0,408,502,503,504].includes(response.status) && transientFailures++<2) {
+      await delayWithSignal(500,init.signal);
+      continue;
+    }
+    return response;
+  }
+  return {ok:false,status:504,data:null,error:last?.status===202?'La búsqueda continúa sin un resultado confirmado. Puedes volver a intentarlo.':'No se pudo completar la conexión con el servidor.'};
+}
