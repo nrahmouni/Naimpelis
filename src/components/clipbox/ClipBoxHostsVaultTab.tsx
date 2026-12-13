@@ -248,7 +248,7 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
                       {h.host}
                     </span>
                     <span className="text-[11px] font-medium text-[#22D3EE] shrink-0 tabular-nums">
-                      {h.urls.length} {h.urls.length === 1 ? 'URL' : 'URLs'}
+                      {h.urlCount ?? h.urls.length} {(h.urlCount ?? h.urls.length) === 1 ? 'URL' : 'URLs'}
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-snug">

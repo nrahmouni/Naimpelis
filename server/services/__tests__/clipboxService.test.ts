@@ -1,47 +1,58 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CLIPBOX_SOURCE_AUDIT, listClipboxSourceRows } from '../clipbox/clipboxSourceAudit';
 import { parseClipboxInventory } from '../clipbox/clipboxParser';
 import { decodeClipboxInput, probeClipboxUrl } from '../clipboxService';
 
 describe('ClipBox inventory parser & decoder', () => {
-  it('parses all literal URLs, 440 hosts, and 954 route patterns from rutas_clipbox', () => {
-    const inventory = parseClipboxInventory();
-
-    expect(inventory.declaredSummary.literalUrls).toBe(574);
-    expect(inventory.actualCounts.literalUrls).toBe(570);
-    expect(inventory.mediaRefs.length).toBe(4);
-    expect(inventory.actualCounts.hosts).toBe(440);
-    expect(inventory.actualCounts.routePatterns).toBe(954);
-    expect(inventory.hosts.length).toBe(440);
-    expect(inventory.routePatterns.length).toBe(954);
-    expect(inventory.actualCounts.streamingHosts).toBeGreaterThan(100);
+  it('registers the actual supplied 574 rows without creating playable links',()=>{
+    const rows=listClipboxSourceRows();
+    expect(rows).toHaveLength(574);
+    expect(new Set(rows.map(r=>r.id)).size).toBe(574);
+    expect(rows.filter(r=>r.kind==='https')).toHaveLength(543);
+    expect(rows.filter(r=>r.kind==='http')).toHaveLength(26);
+    expect(rows.filter(r=>r.kind==='mp4_path')).toHaveLength(1);
+    expect(rows.filter(r=>r.kind==='hls_reference')).toHaveLength(1);
+    expect(rows.filter(r=>r.kind==='mp4_reference')).toHaveLength(3);
+    expect(rows.every(r=>r.status==='unverified'&&!('url' in r))).toBe(true);
+    expect(CLIPBOX_SOURCE_AUDIT.uniqueUrlRows).toBe(570);
+    expect(CLIPBOX_SOURCE_AUDIT.verifiedPlayable).toBe(0);
   });
 
-  it('decodes Base64 JSON configs (hdhub.thevolecitor.qzz.io) and detects Smali providers & extractors', () => {
-    const inventory = parseClipboxInventory();
-
-    const hdhubToken = inventory.decodedTokens.find((t) =>
-      t.host.includes('hdhub.thevolecitor.qzz.io')
-    );
-    expect(hdhubToken).toBeDefined();
-    expect(hdhubToken?.encoding).toBe('base64-json');
-    expect(hdhubToken?.decodedPayload).toMatchObject({
-      torbox: 'unset',
-      qualities: '2160p,1080p,720p,480p',
-    });
-
-    expect(inventory.decodedProviders.map((p) => p.name)).toEqual(
-      expect.arrayContaining(['StreamingCommunityProvider', 'CineCityProvider'])
-    );
-    expect(inventory.decodedExtractors.length).toBeGreaterThanOrEqual(10);
-    expect(inventory.decodedExtractors.map((e) => e.name)).toEqual(
-      expect.arrayContaining(['StreamWishExtractor', 'Mp4UploadExtractor'])
-    );
-    expect(inventory.mediaRefs.some((m) => m.kind === 'hls' && m.url.includes('.m3u8'))).toBe(
-      true
-    );
-    expect(inventory.mediaRefs.some((m) => m.kind === 'mp4' && m.url.includes('.mp4'))).toBe(
-      true
-    );
+  it('does not fabricate hosts when absent and parses an operator-mounted inventory',()=>{
+    const dir=mkdtempSync(join(tmpdir(),'clipbox-audit-'));
+    const prev=process.env.CLIPBOX_INVENTORY_FILE;
+    const prevHosts=process.env.CLIPBOX_APPROVED_PROBE_HOSTS;
+    try {
+      process.env.CLIPBOX_INVENTORY_FILE=join(dir,'missing.txt');
+      expect(parseClipboxInventory(true)).toMatchObject({sourceStatus:'missing',actualCounts:{literalUrls:0,hosts:0,routePatterns:0}});
+      const file=join(dir,'inventory.txt');
+      writeFileSync(file,[
+        'RESUMEN: 2 URLs literales; 1 hosts; 1 patrones',
+        '1) URLS LITERALES AGRUPADAS POR HOST',
+        '[media.example.com]',
+        'https://media.example.com/film.m3u8',
+        'https://media.example.com/info.json',
+        '2) RUTAS Y ENDPOINTS',
+        '/metadata',
+        '3) REFERENCIAS A HLS Y VIDEO',
+        '4) ORIGENES / ARCHIVOS',
+      ].join('\n'));
+      process.env.CLIPBOX_INVENTORY_FILE=file;
+      delete process.env.CLIPBOX_APPROVED_PROBE_HOSTS;
+      const inventory=parseClipboxInventory(true);
+      expect(inventory.sourceStatus).toBe('mounted');
+      expect(inventory.sourceSha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(inventory.actualCounts).toMatchObject({literalUrls:2,hosts:1,routePatterns:1});
+      expect(inventory.hosts[0].probeAllowed).toBe(false);
+    } finally {
+      if(prev===undefined)delete process.env.CLIPBOX_INVENTORY_FILE;else process.env.CLIPBOX_INVENTORY_FILE=prev;
+      if(prevHosts===undefined)delete process.env.CLIPBOX_APPROVED_PROBE_HOSTS;else process.env.CLIPBOX_APPROVED_PROBE_HOSTS=prevHosts;
+      rmSync(dir,{recursive:true,force:true});
+      parseClipboxInventory(true);
+    }
   });
 
   it('decodes arbitrary ClipBox Base64 payloads and identifies extractor families', async () => {

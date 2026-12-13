@@ -1,4 +1,5 @@
 import type express from 'express';
+import { CLIPBOX_SOURCE_AUDIT, listClipboxSourceRows } from '../services/clipbox/clipboxSourceAudit.ts';
 import {
   parseClipboxInventory,
   type ClipboxCategoryId,
@@ -22,6 +23,12 @@ const VALID_CATEGORIES = new Set<ClipboxCategoryId>([
 ]);
 
 export function registerClipboxRoutes(app: express.Express): void {
+  app.get('/api/clipbox/source-audit', (req,res) => {
+    const kind = String(req.query.kind || 'all');
+    const page = Math.max(1, Math.min(100, Math.floor(Number(req.query.page) || 1)));
+    const rows = listClipboxSourceRows().filter(row=>kind==='all'||row.kind===kind);
+    res.json({success:true,sourceAudit:CLIPBOX_SOURCE_AUDIT,total:rows.length,page,pageSize:50,rows:rows.slice((page-1)*50,page*50)});
+  });
   // Full parsed + decoded ClipBox inventory
   app.get('/api/clipbox/inventory', (req, res) => {
     const inv = parseClipboxInventory();
@@ -57,16 +64,19 @@ export function registerClipboxRoutes(app: express.Express): void {
     res.json({
       success: true,
       sourceFile: inv.sourceFile,
+      sourceStatus: inv.sourceStatus,
+      sourceSha256: inv.sourceSha256,
+      sourceAudit: inv.sourceAudit,
       declaredSummary: inv.declaredSummary,
       actualCounts: inv.actualCounts,
       categoryCounts: inv.categoryCounts,
-      hosts: filteredHosts,
-      decodedTokens: inv.decodedTokens,
-      routePatterns: filteredRoutes.slice(0, 600),
+      hosts: filteredHosts.map(h=>({...h,urlCount:h.urls.length,urls:[],decodedNote:undefined})),
+      decodedTokens: [],
+      routePatterns: [],
       totalFilteredRoutes: filteredRoutes.length,
-      decodedProviders: inv.decodedProviders,
-      decodedExtractors: inv.decodedExtractors,
-      mediaRefs: inv.mediaRefs,
+      decodedProviders: [],
+      decodedExtractors: [],
+      mediaRefs: [],
     });
   });
 

@@ -20,6 +20,7 @@ export interface ClipboxDecodedToken {
 export interface ClipboxHostEntry {
   host: string;
   urls: string[];
+  urlCount?: number;
   category: ClipboxCategoryId;
   categoryLabel: string;
   language: string;
@@ -53,6 +54,9 @@ export interface ClipboxMediaRef {
 export interface ClipboxInventoryResponse {
   success: boolean;
   sourceFile: string;
+  sourceStatus?: 'mounted'|'missing'|'invalid';
+  sourceSha256?: string|null;
+  sourceAudit?: ClipboxSourceAudit;
   declaredSummary: {
     literalUrls: number;
     hosts: number;
@@ -88,7 +92,8 @@ export interface ClipboxProbeResult {
 
 export interface ClipboxSearchItem {
   id: string;
-  source: 'tmdb' | 'kitsu';
+  source: 'tmdb' | 'kitsu' | 'archive' | 'authorized';
+  languages?: string[];
   mediaType: 'movie' | 'tv' | 'anime';
   title: string;
   originalTitle?: string;
@@ -139,4 +144,11 @@ export interface ClipboxDecodeResponse {
   };
   notes: string[];
   liveKeysPreview?: unknown;
+}
+
+export interface ClipboxSourceAudit {
+  sourceFile:string; sha256:string; declaredUrls:number; uniqueUrlRows:number; referenceRows:number; hosts:number; routePatterns:number; httpsRows:number; httpRows:number; explicitMp4Paths:number; explicitHlsPaths:number; explicitDashPaths:number; verifiedPlayable:number;
+}
+export interface ClipboxSourceAuditPage {
+  success:boolean; sourceAudit:ClipboxSourceAudit; total:number; page:number; pageSize:number; rows:Array<{row:number;id:string;kind:string;status:'unverified'}>;
 }
