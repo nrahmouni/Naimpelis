@@ -338,8 +338,8 @@ export function SegmentedControl<T extends string>({
       role="group"
       className={`rtv-segmented ${
         compact
-          ? 'w-auto inline-flex p-0.5 rounded-xl gap-0.5'
-          : 'w-full min-w-0 p-1 rounded-xl flex items-center gap-1'
+          ? 'w-auto max-w-full min-w-0 inline-flex p-0.5 rounded-lg gap-0.5'
+          : 'w-full min-w-0 p-0.5 rounded-lg flex items-center gap-0.5'
       } bg-[var(--bg-surface)] border border-[var(--border-subtle)] items-center overflow-x-auto ${className}`}
     >
       {options.map((option) => {
@@ -352,21 +352,21 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.id)}
             className={`relative flex items-center justify-center select-none cursor-pointer active:scale-[0.98] transition-colors duration-150 ${
               compact
-                ? 'flex-none min-h-11 px-3.5 py-1 rounded-[10px] text-sm font-semibold gap-1.5'
-                : 'flex-1 min-w-max min-h-11 px-3 sm:px-4 py-1.5 rounded-[10px] text-sm font-semibold gap-1.5'
+                ? 'flex-none min-h-11 px-3 py-1 rounded-md text-sm font-medium gap-1.5'
+                : 'flex-1 min-w-0 min-h-11 px-2 sm:px-4 py-1.5 rounded-md text-sm font-medium gap-1.5'
             } ${isActive ? 'text-zinc-950' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             {isActive && (
               <motion.span
                 layoutId={reduceMotion ? undefined : pillId}
                 transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
-                className="absolute inset-0 rounded-[10px] bg-white shadow-sm"
+                className="absolute inset-0 rounded-md bg-white"
                 aria-hidden="true"
               />
             )}
             <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0 max-w-full">
               {option.icon && <span className="shrink-0">{option.icon}</span>}
-              <span className="whitespace-nowrap">{option.label}</span>
+              <span className="whitespace-normal break-words leading-tight text-center">{option.label}</span>
               {option.badge !== undefined && option.badge !== 0 && option.badge !== '0' && (
                 <span
                   className={`text-[10px] font-mono font-bold leading-none tabular-nums shrink-0 ${
