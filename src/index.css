@@ -1688,3 +1688,20 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-world-shell .animate-fade-in,.rtv-source-sheet,.rtv-home-fallback,.rtv-cine-editorial { animation:none; }
   .rtv-source-sheet button,.rtv-series-sheet button,.rtv-player-osd button { transition:none; }
 }
+
+/* A useful and legible entry point while the editorial catalogue loads. */
+.rtv-home-fallback {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(280px, 34vw, 430px);
+  background: radial-gradient(ellipse at 85% 12%, rgba(119, 68, 210, .28), transparent 49%), linear-gradient(130deg, #17121f 0%, #09090d 58%, #000 100%);
+  border-color: rgba(255,255,255,.12);
+}
+.rtv-home-fallback-eyebrow { color: #d3baff; font-size: .7rem; font-weight: 700; letter-spacing: .16em; }
+.rtv-home-fallback-description { max-width: 34rem; margin-top: .9rem; color: #c8c4ce; line-height: 1.5; }
+@media (max-width: 600px) {
+  .rtv-home-fallback { min-height: 300px; padding: 22px; }
+  .rtv-home-fallback h1 { font-size: clamp(1.75rem, 8vw, 2.25rem); line-height: 1.08; }
+  .rtv-home-fallback-description { font-size: .9rem; }
+}

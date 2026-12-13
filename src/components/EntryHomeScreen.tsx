@@ -223,9 +223,11 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="rtv-home-fallback flex min-h-[200px] sm:min-h-[260px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-[var(--bg-surface)] p-6 sm:p-10">
+            <p className="rtv-home-fallback-eyebrow">RIFFANTV <span aria-hidden="true"> / </span> {pickLang(lang, { es: 'TU UNIVERSO', ca: 'EL TEU UNIVERS', en: 'YOUR UNIVERSE' })}</p>
             <h1 className="mt-3 max-w-xl font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
               {pickLang(lang, { es: 'Tu entretenimiento, en un solo lugar', ca: 'El teu entreteniment, en un sol lloc', en: 'Your entertainment, all in one place' })}
             </h1>
+            <p className="rtv-home-fallback-description">{pickLang(lang, { es: 'Directos, historias y deporte. Todo a tu manera.', ca: 'Directes, històries i esport. Tot a la teva manera.', en: 'Live TV, stories and sport. All your way.' })}</p>
             <div className="mt-6 flex flex-wrap gap-3">
               <button type="button" onClick={(event) => handleWorldNavigate('tv', event)} className="min-h-12 rounded-xl bg-white px-5 font-semibold text-black transition-colors hover:bg-zinc-200">
                 {pickLang(lang, { es: 'Ver TV en directo', ca: 'Veure TV en directe', en: 'Watch live TV' })}
