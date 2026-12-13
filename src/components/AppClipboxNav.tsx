@@ -699,6 +699,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                   <button
                     key={id}
                     type="button"
+                    aria-current={selected ? 'page' : undefined}
                     onClick={() => {
                       triggerHaptic('light');
                       setMoreOpen(false);

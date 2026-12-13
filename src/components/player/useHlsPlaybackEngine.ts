@@ -1,3 +1,4 @@
+import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
 import { pickLang } from '../../utils/i18n';
@@ -659,10 +660,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hls.loadSource(playbackUrl);
       hls.attachMedia(video);
 
-      const onHlsCanPlayOrPlaying = () => {
+      const onHlsCanPlayOrPlaying = (event: Event) => {
         if (cancelled || hlsRef.current !== hls) return;
         clearPreManifestTimer();
         if (video.readyState >= 2 && video.videoWidth > 0) {
+          const playing = latestVideoStateRef.current;
+          if (event.type === 'playing' && playing.isLive && playing.channelId && playing.url === playbackUrl) {
+            const source = playing.tracks[playing.activeTrackIndex]?.sourceUrl;
+            if (source) noteLiveResult(playing.channelId, source, true);
+          }
           startupComplete = true;
           if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
           setStreamError(null);

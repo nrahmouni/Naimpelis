@@ -13,9 +13,15 @@ describe('content-first navigation',()=>{
     const select=vi.fn();
     act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="mi_lista" onSelectTab={select}/>));
     const buttons=Array.from(host.querySelectorAll('button'));
-    expect(buttons.map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','Mi lista']);
+    expect(buttons.map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','Más']);
+    act(()=>buttons[4].click());
+    expect(buttons[4].getAttribute('aria-expanded')).toBe('true');
+    const saved=host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-current="page"]')!;
     expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('Mi lista');
+    expect(saved.textContent).toMatch(/^Mi lista/);
+    act(()=>saved.click());
+    expect(select).toHaveBeenCalledWith('mi_lista');
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
     act(()=>buttons[1].click());expect(select).toHaveBeenCalledWith('peliculas');
   });
   it('keeps desktop music and games reachable without another search control',()=>{

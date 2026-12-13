@@ -1,3 +1,4 @@
+import { preferRecentLive } from './liveBackup';
 import { socketService } from '../../services/socket';
 import { playCinemaSound } from '../../utils/haptics';
 import { isAbortError } from '../../utils/appSessionHelpers';
@@ -651,20 +652,25 @@ export function useLiveAndQueuePlayback(
         .map((sig, idx) => ({ sig, idx }))
         .filter(({ idx }) => !failedSignals.has(idx));
       const isTvEnv = isGoogleTvEnvironment();
-      const candidateSlice =
+      const rankedCandidates =
         isTvEnv && failedSignals.size === 0 && signalIndex === 0
           ? rankTdtTracksForTv(effectiveTdtCh.name || effectiveTdtCh.id, effectiveTdtCh.channels).map(({ tr, origIdx }) => ({
               sig: tr,
               idx: origIdx,
             }))
           : candidateSliceBase;
+      const autoTune = failedSignals.size === 0 && signalIndex === 0 && allowSameChannelBackup;
+      const candidateSlice = autoTune
+        ? preferRecentLive(effectiveTdtCh.id, rankedCandidates,
+            isTargetMovistarLaLigaChannel(effectiveTdtCh.id, effectiveTdtCh.dial))
+        : rankedCandidates;
       const primaryCandidate = candidateSlice[0];
-      if (isTvEnv && failedSignals.size === 0 && signalIndex === 0 && primaryCandidate) {
+      if ((autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0 && primaryCandidate) {
         resolvedSignalIndex = primaryCandidate.idx;
         resolvedSignal = primaryCandidate.sig;
       }
       const orderedCandidates =
-        isTvEnv && failedSignals.size === 0 && signalIndex === 0
+        (autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0
           ? candidateSlice
           : [
               ...candidateSlice.filter(({ idx }) => idx === signalIndex),

@@ -18,7 +18,11 @@ test('prePlaybackVerifier preserves wrapper-timeout signals, expands wave batchi
     'utf8'
   );
   assert.ok(preplaySrc.includes('!sig.alive && !wrapperTimedOut'));
-  assert.ok(preplaySrc.includes('workingList.slice(0, 6)'));
+  const batches = [...preplaySrc.matchAll(/runWave\(workingList\.slice\((\d+),\s*(\d+)\)\)/g)];
+  assert.equal(batches.length, 2);
+  assert.equal(batches[0][1], '0');
+  assert.equal(batches[0][2], batches[1][1]);
+  assert.ok(Number(batches[1][2]) >= 10);
   assert.ok(preplaySrc.includes('const isTvClient ='));
   assert.ok(preplaySrc.includes('tvMode: isTvClient'));
 });

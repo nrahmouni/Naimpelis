@@ -23,7 +23,10 @@ describe('Home poster rail structural regression guards', () => {
   });
 });
 
- describe('responsive football and source controls',()=>{it('keeps competition controls separate from date controls',()=>{const board=readFileSync(new URL('../src/components/FootballMatchboard.tsx',import.meta.url),'utf8');expect(board).toContain('className="rtv-fixture-competitions"');expect(css).toMatch(/\.rtv-fixture-competitions\s*\{[^}]*flex-wrap:wrap/);});it('provides a reset for empty source filters',()=>{const source=readFileSync(new URL('../src/components/player/VodSignalSwitcher.tsx',import.meta.url),'utf8');expect(source).toContain('filteredServers.length === 0');expect(source).toContain("setSourceGroupFilter('ALL'); setLangFilter('ALL');");});});
+ describe('responsive football and source controls',()=>{it('keeps competition controls separate from date controls',()=>{const board=readFileSync(new URL('../src/components/FootballMatchboard.tsx',import.meta.url),'utf8');expect(board.match(/data-testid="football-filter-rail"/g)).toHaveLength(1);
+    expect(board).toMatch(/className="rtv-fixture-competitions[^"]*"[\s\S]*?<\/div>\s*\{calendarScope[\s\S]*?className="rtv-fixture-date/);
+    expect(css).toMatch(/\.rtv-fixture-competitions\s*\{[^}]*flex-wrap:nowrap;[^}]*overflow-x:auto/);
+  });it('provides a reset for empty source filters',()=>{const source=readFileSync(new URL('../src/components/player/VodSignalSwitcher.tsx',import.meta.url),'utf8');expect(source).toContain('filteredServers.length === 0');expect(source).toContain("setSourceGroupFilter('ALL'); setLangFilter('ALL');");});});
 
 
 describe('Design audit regression guards', () => {

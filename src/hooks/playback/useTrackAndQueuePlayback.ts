@@ -16,7 +16,7 @@ import type {
   YouTubeSearchItem,
 } from '../../types';
 import type { PlaybackCoreContext } from './playbackTypes';
-import { rankLiveBackups, chooseLiveBackup } from './liveBackup';
+import { rankLiveBackups, chooseLiveBackup, noteLiveResult } from './liveBackup';
 import { isGoogleTvEnvironment } from '../../utils/tvSpatialNav';
 import { recordTvTrackFailure } from '../../utils/tvTrackPreferences';
 import {
@@ -379,6 +379,9 @@ export function createTrackAndQueuePlaybackHandlers(
     );
     const currentResolvedUrl = normalizeFailureTrackUrl(currentTrack?.resolvedStreamUrl);
     if (currentRawUrl) {
+      if (videoState.isLive && videoState.channelId && currentTrack?.sourceUrl) {
+        noteLiveResult(videoState.channelId, currentTrack.sourceUrl, false, nowMs);
+      }
       failedMap.set(currentRawUrl, nowMs);
       if (currentResolvedUrl) {
         failedMap.set(currentResolvedUrl, nowMs);

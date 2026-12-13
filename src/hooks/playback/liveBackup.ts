@@ -69,3 +69,37 @@ export async function chooseLiveBackup(
   }
   return inconclusive;
 }
+
+// A brief in-memory history lets a viewer tune back to the working signal.
+// Never persist provider URLs or change the order for explicit selections.
+const recent = new Map<string, { good?: string; bad: Map<string, number>; until: number }>();
+export function noteLiveResult(channel: string, url: string, ok: boolean, now = Date.now()) {
+  if (!channel || !url) return;
+  const previous = recent.get(channel);
+  const state = previous && previous.until > now ? previous : { good: '', bad: new Map<string, number>(), until: 0 };
+  if (ok) {
+    state.good = url;
+    state.bad.delete(url);
+  } else {
+    state.bad.set(url, now + 30_000);
+    if (state.good === url) state.good = '';
+  }
+  state.until = now + 120_000;
+  recent.delete(channel);
+  if (recent.size >= 64) recent.delete(recent.keys().next().value!);
+  recent.set(channel, state);
+}
+
+export function preferRecentLive<T extends { sig: {sourceUrl: string} }>(
+  channel: string, list: T[], priority: boolean, now = Date.now()
+): T[] {
+  const state = recent.get(channel);
+  if (!state || state.until <= now || list.length < 2) return list;
+  const score = (item: T) => {
+    const url = item.sig.sourceUrl;
+    if ((state.bad.get(url) || 0) > now) return -1;
+    if (priority && item === list[0]) return 2;
+    return url === state.good ? 1 : 0;
+  };
+  return [...list].sort((a,b) => score(b) - score(a));
+}

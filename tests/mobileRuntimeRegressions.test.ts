@@ -25,7 +25,7 @@ describe('mobile regressions',()=>{
     const routes=read('server/routes/streamExtractRoutes.ts');
     expect(routes).toContain("code: 'SOURCE_UNCONFIRMED'");
     expect(routes).toContain("code:'SOURCE_SEARCH_TIMEOUT'");
-    expect(routes).toContain('inFlightExtractMap.set(coalesceKey,boundedExtraction)');
+    expect(routes).toMatch(/inFlightExtractMap\.set\(coalesceKey,\s*boundedExtraction\)/);
     expect(routes).not.toContain('No se encontró ninguna señal estable para reproducir dentro de la app.');
     expect(read('src/hooks/playback/useVodAndCatalaPlayback.ts')).toContain('timeoutMs: VOD_CLIENT_SEARCH_TIMEOUT_MS, retries: 1');
   });

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { discoveryGate } from '../server/routes/streamExtractHelpers/discoveryGate';
-import { chooseLiveBackup, rankLiveBackups } from '../src/hooks/playback/liveBackup';
+import { chooseLiveBackup, rankLiveBackups, noteLiveResult, preferRecentLive } from '../src/hooks/playback/liveBackup';
 import { pickNextVodBackupTrackIndex } from '../src/utils/playbackFailureState';
 import type { StreamTrack } from '../src/types';
 
@@ -73,4 +73,15 @@ it('retries failed preparation and coalesces successful lookups by language', as
     await vi.advanceTimersByTimeAsync(150);
   }
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('retunes to decoded video after failure, restoring dial priority after 30 seconds', () => {
+  const list = tracks.map(sig=>({sig}));
+  noteLiveResult('54',url(1),true,1);
+  expect(preferRecentLive('54',list,true,2)[0]).toBe(list[0]);
+  noteLiveResult('54',url(0),false,3);
+  expect(preferRecentLive('54',list,true,4)[0]).toBe(list[1]);
+  expect(preferRecentLive('other',list,false,4)[0]).toBe(list[0]);
+  expect(preferRecentLive('54',list,true,31000)[0]).toBe(list[0]);
+  expect(preferRecentLive('54',list,false,130000)[0]).toBe(list[0]);
 });
