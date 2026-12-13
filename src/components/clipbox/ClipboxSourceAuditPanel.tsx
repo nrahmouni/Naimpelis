@@ -12,7 +12,6 @@ export function ClipboxSourceAuditPanel({lang,inventory}:{lang:AppLanguage;inven
   const [open,setOpen]=useState(false);
   const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
   useEffect(()=>{
-    if(!open)return;
     const controller=new AbortController();
     setError(false);setData(null);
     fetch('/api/clipbox/source-audit?'+new URLSearchParams({page:String(page),kind}),{signal:controller.signal})
@@ -28,7 +27,7 @@ export function ClipboxSourceAuditPanel({lang,inventory}:{lang:AppLanguage;inven
       {[[audit.declaredUrls,t('Registros','Registres','Records')],[audit.uniqueUrlRows,t('URLs distintas','URLs diferents','Unique URLs')],[audit.hosts,'Hosts'],[audit.routePatterns,t('Patrones','Patrons','Patterns')]].map(([n,label])=><div key={String(label)} className="rounded-xl bg-[var(--bg-elevated)] p-3"><strong className="block text-xl tabular-nums">{n}</strong><span className="text-xs text-[var(--text-secondary)]">{label}</span></div>)}
     </div>}
     <p className="text-sm text-[var(--text-secondary)]">{t('Registro técnico de origen. No son enlaces de reproducción verificados. Las rutas privadas no se publican.','Registre tècnic d’origen. No són enllaços de reproducció verificats. Les rutes privades no es publiquen.','Technical source registry. Not verified playback links. Private routes are not published.')}</p>
-    <p role="status" className="text-sm">{inventory?.sourceStatus==='mounted'?t('Archivo cargado en el servidor','Fitxer carregat al servidor','Source file mounted'):inventory?.sourceStatus==='invalid'?t('Archivo no válido','Fitxer no vàlid','Invalid source file'):t('Registro de auditoría disponible; archivo privado no montado','Registre d’auditoria disponible; fitxer privat no muntat','Audit registry available; private file not mounted')}</p>
+    <p role="status" className="text-sm">{(inventory?.sourceStatus??data?.sourceStatus)==='mounted'?t('Archivo cargado en el servidor','Fitxer carregat al servidor','Source file mounted'):(inventory?.sourceStatus??data?.sourceStatus)==='invalid'?t('Archivo no válido','Fitxer no vàlid','Invalid source file'):(inventory||data)?t('Registro de auditoría disponible; archivo privado no montado','Registre d’auditoria disponible; fitxer privat no muntat','Audit registry available; private file not mounted'):error?t('No se pudo consultar el servidor','No s’ha pogut consultar el servidor','Could not reach server'):t('Consultando inventario…','Consultant inventari…','Checking inventory…')}</p>
     <button type="button" aria-expanded={open} onClick={()=>setOpen(v=>!v)} className="min-h-11 rounded-xl border border-white/15 px-4 text-sm font-medium">{open?t('Cerrar registros','Tancar registres','Close records'):t('Ver registros','Veure registres','View records')}</button>
     {open&&<div className="space-y-3">
       <select aria-label={t('Tipo de registro','Tipus de registre','Record type')} value={kind} onChange={e=>{setKind(e.target.value);setPage(1);}} className="w-full min-h-11 rounded-xl bg-[var(--bg-elevated)] px-3">{Object.entries(labels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
