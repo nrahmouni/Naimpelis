@@ -255,3 +255,27 @@
   .rtv-home-hero .rtv-hero-carousel-controls { top:12px; transform-origin:right top; }
   .poster-shelf .shelf-step { display:none; }
 }
+
+/* Keep the guide mode, dial and filters within two rows. */
+.guide-mode { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:6px; }
+.guide-mode .rtv-live-view-switch { flex:1 1 190px; }
+.guide-mode .rtv-tv-dial[open] { flex:1 1 100%; }
+.guide-mode .rtv-tv-dial summary { font-size:13px; padding:0 4px; }
+.guide-mode .rtv-tv-dial summary::after { display:none; }
+.rtv-live-world .rtv-tv-scope-toolbar { grid-template-columns:minmax(0,1fr) auto; align-items:center; margin-bottom:12px; }
+.rtv-live-world .rtv-tv-scope-tabs { grid-column:1; max-width:32rem; }
+.rtv-tv-scope-tabs .rtv-segmented { background:none; padding:0; border:0; gap:8px; }
+.rtv-tv-scope-tabs .rtv-segmented button { flex:0 0 auto; padding:0 10px; font-size:13px; }
+.rtv-tv-scope-tabs button[aria-pressed=true] { color:#dac6ff; }
+.rtv-tv-scope-tabs button[aria-pressed=true] > span:first-child { background:#221934; border-radius:10px; }
+@media(max-width:600px) {
+  .guide-filter-label { display:none; }
+  .guide-mode .rtv-segmented button { padding:0 4px; font-size:13px; flex:auto; }
+  .rtv-tv-scope-tabs .rtv-segmented { gap:2px; }
+  .rtv-tv-scope-tabs .rtv-segmented button { padding:0 8px; }
+  .rtv-home-hero .rtv-hero-carousel-controls { position:static; background:none; gap:0; padding:0; margin:0 auto; }
+  .rtv-home-hero .rtv-hero-carousel-controls > span { padding-inline:8px; font-size:12px; }
+  .rtv-home-hero .rtv-hero-actions { gap:2px; }
+  .rtv-home-hero .rtv-hero-content { padding-bottom:0; }
+  .rtv-home-hero .rtv-hero-cta-group { flex:1 1 100%; }
+}

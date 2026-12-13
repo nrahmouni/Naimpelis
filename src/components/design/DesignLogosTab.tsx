@@ -1,3 +1,5 @@
+import brandIcon from '../../../public/icon.svg?raw';
+import brandWordmark from '../../../public/riffantv-wordmark.svg?raw';
 import React, { useState } from 'react';
 import { Download, Sparkles } from 'lucide-react';
 import { RiffanBrandLogo } from '../NaimBrandLogo';
@@ -146,13 +148,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
           <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
             <div className="flex items-center gap-3">
-              <RiffanBrandLogo size={52} withFrame frameStyle="glass" />
-              <div>
-                <span className="font-display font-black text-2xl tracking-tight text-white block">
-                  Riffan<span className="text-[#9146FF]">TV</span>
-                </span>
-                <span className="text-[10px] tracking-widest uppercase font-bold text-zinc-400">CINE · TV · DEPORTES</span>
-              </div>
+              <RiffanBrandLogo size={44} variant="full" withFrame={false} />
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -161,7 +157,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-logo-full',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" role="img" aria-label="RiffanTV"><g transform="translate(0 0) scale(.234375)"><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#9146FF"/></g><text x="126" y="78" font-family="Outfit,Arial,sans-serif" font-weight="800" font-size="54" letter-spacing="-2" fill="#F4F5F8">Riffan<tspan fill="#9146FF">TV</tspan></text></svg>`
+                  brandWordmark
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -194,7 +190,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-mark',
-                  `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="RiffanTV"><rect width="512" height="512" rx="112" fill="#0C0C10"/><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#9146FF"/></svg>`
+                  brandIcon
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -236,7 +232,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-smart-tv-badge',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" role="img" aria-label="RiffanTV"><g transform="translate(0 0) scale(.234375)"><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#9146FF"/></g><text x="126" y="78" font-family="Outfit,Arial,sans-serif" font-weight="800" font-size="54" letter-spacing="-2" fill="#F4F5F8">Riffan<tspan fill="#9146FF">TV</tspan></text></svg>`
+                  brandWordmark
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -272,7 +268,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-logo-monochrome',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#F4F5F8"/></svg>`
+                  brandWordmark
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"

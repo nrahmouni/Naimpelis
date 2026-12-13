@@ -1,5 +1,5 @@
 import React from 'react';
-import { RIFFAN_MARK_BODY, RIFFAN_MARK_LEG, RIFFAN_MARK_BG, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../design-system/brandGeometry';
+import { RIFFAN_TYPE, RIFFAN_TV, RIFFAN_MARK_BODY, RIFFAN_MARK_LEG, RIFFAN_MARK_BG, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../design-system/brandGeometry';
 
 export interface RiffanBrandLogoProps {
   size?: number;
@@ -28,8 +28,10 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
     <RiffanMarkSvg framed={framed} monochrome={mono} className="w-full h-full" />
     {live && <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-black" title="En directo" />}
   </span>;
-  const word = <span className="rtv-brand-word font-display font-extrabold tracking-tight whitespace-nowrap leading-none" style={{fontSize:Math.max(16,size*.62)}}>Riffan<span className="rtv-brand-tv">TV</span></span>;
-  return <span className={`inline-flex items-center gap-1.5 shrink-0 select-none ${className}`} aria-label="RiffanTV">
+  const word = <svg viewBox="0 0 366 50" role="img" aria-label="RiffanTV" className="rtv-brand-word" width={size*3.35} height={size*3.35*50/366}>
+    <path d={RIFFAN_TYPE} fillRule="evenodd" fill={RIFFAN_MARK_WHITE}/><path d={RIFFAN_TV} fill={RIFFAN_MARK_ACCENT}/>
+  </svg>;
+  return <span className={`inline-flex items-center gap-0.5 shrink-0 select-none ${className}`} aria-label="RiffanTV">
     {variant !== 'wordmark' && mark}{(variant === 'full' || variant === 'wordmark') && word}
   </span>;
 };

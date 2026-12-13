@@ -47,7 +47,7 @@ Deliver immediate, ad-free, synchronized live and on-demand entertainment across
 
 Canonical geometry: `/public/icon.svg` and `/src/design-system/brandGeometry.ts`.
 - One flat geometric R with a negative-space play triangle; violet diagonal leg.
-- Obsidian application tile (#0C0C10), platinum body (#F4F5F8), Electric Violet (#9146FF).
+- OLED tile (#09080F), platinum (#F7F6FC) and iris (#B498FF). The outlined RIFFAN TV lettering uses no installed fonts.
 - Horizontal lockup: `/public/riffantv-wordmark.svg`. No unsupported resolution claim.
 - Monochrome variant for high-contrast overlays; preserve clear space and never distort the mark.
 - Raster launcher icons use the same geometry for legacy TVs and Android.

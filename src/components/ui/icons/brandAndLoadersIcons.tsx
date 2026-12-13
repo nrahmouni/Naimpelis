@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { RIFFAN_MARK_BODY, RIFFAN_MARK_LEG, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../../../design-system/brandGeometry';
+import { RIFFAN_TYPE, RIFFAN_TV, RIFFAN_MARK_BODY, RIFFAN_MARK_LEG, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../../../design-system/brandGeometry';
 import { BrandGradientDef, type RiffanIconProps, useRiffanIconDefs } from './iconPrimitives';
 
 // ============================================================================
@@ -7,12 +7,12 @@ import { BrandGradientDef, type RiffanIconProps, useRiffanIconDefs } from './ico
 // ============================================================================
 
 export const RiffanAnimatedLogo: React.FC<{width?: number | string;height?: number | string;animate?: 'always' | 'none';className?: string}> = ({width=210,height=60,animate='always',className=''}) => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" width={width} height={height} role="img" aria-label="RiffanTV" data-anim={animate} className={`rtv-ico rtv-brand-lockup shrink-0 ${className}`}>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 120" width={width} height={height} role="img" aria-label="RiffanTV" data-anim={animate} className={`rtv-ico rtv-brand-lockup shrink-0 ${className}`}>
     <g transform="scale(.234375)" className="rtv-brand-reveal">
       <path d={RIFFAN_MARK_BODY} fillRule="evenodd" fill={RIFFAN_MARK_WHITE}/>
       <path d={RIFFAN_MARK_LEG} fill={RIFFAN_MARK_ACCENT}/>
     </g>
-    <text x="126" y="78" fontFamily="Outfit, Arial, sans-serif" fontSize="54" fontWeight="800" letterSpacing="-2" fill={RIFFAN_MARK_WHITE}>Riffan<tspan fill={RIFFAN_MARK_ACCENT}>TV</tspan></text>
+    <g transform="translate(114 35)"><path d={RIFFAN_TYPE} fillRule="evenodd" fill={RIFFAN_MARK_WHITE}/><path d={RIFFAN_TV} fill={RIFFAN_MARK_ACCENT}/></g>
   </svg>
 );
 

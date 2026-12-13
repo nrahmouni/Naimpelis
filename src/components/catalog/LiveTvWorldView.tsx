@@ -289,6 +289,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </div>
       )}
 
+      <div className="guide-mode">
       <div className="rtv-live-view-switch">
         <SegmentedControl layoutId="rtv-live-view-mode" value={viewMode} onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')} options={[
           { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
@@ -296,6 +297,39 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         ]}/>
       </div>
 
+      <details className="rtv-tv-dial">
+        <summary className="min-h-11 flex items-center gap-2 text-sm text-[var(--text-secondary)] cursor-pointer"><Hash size={16} aria-hidden="true"/>{pickLang(lang,{es:'Ir al dial',ca:'Anar al dial',en:'Go to channel'})}</summary>
+        <form
+          onSubmit={handleDirectDialSubmit}
+          className="flex w-full sm:max-w-xs items-center gap-1 rounded-lg bg-[#09090D] border border-white/[0.09] focus-within:border-white/35 px-2.5 min-h-12 shrink-0 transition-colors"
+        >
+          <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+          <label htmlFor="rtv-direct-dial-input" className="sr-only">
+            {pickLang(lang, { es: 'Ir al dial', ca: 'Anar al dial', en: 'Direct dial number' })}
+          </label>
+          <input
+            id="rtv-direct-dial-input"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={3}
+            value={dialInput}
+            onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
+            placeholder={pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Channel' })}
+            className="flex-1 min-w-0 bg-transparent text-xs font-mono font-semibold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
+          />
+          <button
+            type="submit"
+            disabled={!dialInput}
+            className="min-h-11 px-3 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold cursor-pointer disabled:cursor-default transition-colors"
+          >
+            {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
+          </button>
+        </form>
+
+
+      </details>
+      </div>
       {/* Single scope toolbar, direct dial tuner, and advanced filters. */}
       <div className="rtv-tv-scope-toolbar">
         <div className="rtv-tv-scope-tabs min-w-0 w-full">
@@ -330,6 +364,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
 
         <button
           type="button"
+          aria-label={pickLang(lang,{es:'Filtros',ca:'Filtres',en:'Filters'})}
           onClick={() => {
             triggerHaptic('light');
             onTvFiltersOpenChange(true);
@@ -341,45 +376,14 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           }`}
         >
           <SlidersHorizontal className="w-3.5 h-3.5 text-current" />
-          <span>{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
+          <span className="guide-filter-label">{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
           {tvFilterCount > 0 && (
             <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-white text-zinc-950 font-mono text-[10px] font-bold leading-none tabular-nums">
               {tvFilterCount}
             </span>
           )}
         </button>
-      <details className="rtv-tv-dial">
-        <summary className="min-h-11 flex items-center gap-2 text-sm text-[var(--text-secondary)] cursor-pointer"><Hash size={16} aria-hidden="true"/>{pickLang(lang,{es:'Ir al dial',ca:'Anar al dial',en:'Go to channel'})}</summary>
-        <form
-          onSubmit={handleDirectDialSubmit}
-          className="flex w-full sm:max-w-xs items-center gap-1 rounded-lg bg-[#09090D] border border-white/[0.09] focus-within:border-white/35 px-2.5 min-h-12 shrink-0 transition-colors"
-        >
-          <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          <label htmlFor="rtv-direct-dial-input" className="sr-only">
-            {pickLang(lang, { es: 'Ir al dial', ca: 'Anar al dial', en: 'Direct dial number' })}
-          </label>
-          <input
-            id="rtv-direct-dial-input"
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={3}
-            value={dialInput}
-            onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
-            placeholder={pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Channel' })}
-            className="flex-1 min-w-0 bg-transparent text-xs font-mono font-semibold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
-          />
-          <button
-            type="submit"
-            disabled={!dialInput}
-            className="min-h-11 px-3 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold cursor-pointer disabled:cursor-default transition-colors"
-          >
-            {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
-          </button>
-        </form>
 
-
-      </details>
       </div>
 
       {dialFeedback && (
@@ -388,8 +392,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </p>
       )}
 
-      {/* QUIET METADATA SUMMARY LINE */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
+      {(viewMode === 'guide' || tvRegion !== 'all' || tdtCategory !== 'all' || epgFilter !== 'all' || tvFavOnly || externalSearchQuery) && <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
         <span className="tabular-nums leading-snug">
           {activeCatLabel}{viewMode === 'guide' && epgMadridClock ? ` · ${epgMadridClock} Madrid` : ''}
         </span>
@@ -402,7 +405,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             {pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'Show all' })}
           </button>
         )}
-      </div>
+      </div>}
 
       {tvRegion === 'adrar_europa' && !tvFavOnly && (
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">

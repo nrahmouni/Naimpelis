@@ -1,3 +1,4 @@
+import { RIFFAN_MARK_BODY, RIFFAN_MARK_LEG, RIFFAN_TYPE, RIFFAN_TV } from '../src/design-system/brandGeometry';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -78,10 +79,13 @@ test('DesignLogosTab exports genuine Play R vector paths (no raw <text>R</text> 
   assert.ok(!logosTab.includes('>R</text>'));
   assert.ok(!logosTab.includes('#00F0FF'));
   assert.ok(!logosTab.includes('#00F593'));
-  assert.match(logosTab, /M108 96H280L364 144V240/);
-  const icon = fs.readFileSync(path.join(ROOT, 'public/icon.svg'), 'utf8');
-  assert.match(icon, /M184 151V229L286 190Z/);
-  assert.match(icon, /M244 284H330L410 416H320Z/);
+  for (const asset of ['icon.svg', 'riffantv-wordmark.svg']) {
+    assert.ok(logosTab.includes(asset));
+    const svg = fs.readFileSync(path.join(ROOT, 'public', asset), 'utf8');
+    assert.ok(svg.includes(RIFFAN_MARK_BODY) && svg.includes(RIFFAN_MARK_LEG));
+    assert.ok(!svg.includes('<text'));
+    if (asset.includes('wordmark')) assert.ok(svg.includes(RIFFAN_TYPE) && svg.includes(RIFFAN_TV));
+  }
 });
 
 test('Consumer home does not expose design documentation', () => {
