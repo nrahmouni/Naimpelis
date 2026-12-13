@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
+import { ChevronRight, Clapperboard, Music2, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -250,6 +250,26 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           />
         )}
 
+        {showHeroSkeleton && <section className="rtv-home-worlds" aria-label={pickLang(lang, { es: 'Explorar secciones', ca: 'Explorar seccions', en: 'Explore sections' })}>
+            <div className="rtv-home-worlds-heading">
+              <div><p>{pickLang(lang, { es: 'DESCUBRE RIFFANTV', ca: 'DESCOBREIX RIFFANTV', en: 'DISCOVER RIFFANTV' })}</p><h2>{pickLang(lang, { es: '¿Qué te apetece hoy?', ca: 'Què et ve de gust avui?', en: 'What are you in the mood for?' })}</h2></div>
+            </div>
+            <div className="rtv-home-worlds-grid">
+              {([
+                { id: 'tv', icon: Tv, label: pickLang(lang, { es: 'TV en directo', ca: 'TV en directe', en: 'Live TV' }), description: pickLang(lang, { es: 'Canales y programación', ca: 'Canals i programació', en: 'Channels and guide' }) },
+                { id: 'cine', icon: Clapperboard, label: pickLang(lang, { es: 'Cine y series', ca: 'Cinema i sèries', en: 'Movies and series' }), description: pickLang(lang, { es: 'Historias para descubrir', ca: 'Històries per descobrir', en: 'Stories to discover' }) },
+                { id: 'futbol', icon: Trophy, label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), description: pickLang(lang, { es: 'Partidos y competiciones', ca: 'Partits i competicions', en: 'Matches and competitions' }) },
+                { id: 'music', icon: Music2, label: 'Riffan Music', description: pickLang(lang, { es: 'Tu música y biblioteca', ca: 'La teva música i biblioteca', en: 'Your music and library' }) },
+              ] as const).map(({ id, icon: Icon, label, description }) => (
+                <button key={id} type="button" className="rtv-home-world-card" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)}>
+                  <span className="rtv-home-world-icon"><Icon size={20} aria-hidden="true" /></span>
+                  <span className="rtv-home-world-copy"><strong>{label}</strong><span>{description}</span></span>
+                  <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+        </section>}
+
         {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
         {watchHistory.length > 0 && (
           <section className="space-y-3">
@@ -486,7 +506,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         {ch.name}
                       </p>
                       <p className="text-xs text-zinc-400 truncate mt-0.5 tabular-nums">
-                        {ch.network} · {ch.quality || 'HD'}
+                        {[ch.network, ch.quality].filter(Boolean).join(' · ')}
                       </p>
                     </div>
                     <Radio className="w-4 h-4 text-zinc-200 shrink-0" />

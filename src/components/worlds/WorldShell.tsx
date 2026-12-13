@@ -374,7 +374,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         {!isMusicWorld && (
           <div className={`rtv-world-heading mb-3 sm:mb-5 space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}>
             <div className="rtv-world-heading-row flex items-center justify-between gap-3">
-              <h1 className={sharedHeaderSearch ? "sr-only" : "font-semibold text-2xl sm:text-3xl lg:text-4xl text-[var(--text-primary)] tracking-tight break-words min-w-0"}>
+              <h1 className="rtv-world-title font-semibold text-2xl sm:text-3xl lg:text-4xl text-[var(--text-primary)] tracking-tight break-words min-w-0">
                 {title}
               </h1>
 

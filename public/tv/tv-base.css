@@ -1759,3 +1759,14 @@ html[data-tv-tier="lite"] .ambient-glow { display:none; }
 .tv-epg-row:focus-within { outline:3px solid #fff; outline-offset:2px; }
 .tv-card:focus-visible,.rail-item:focus-visible { outline:3px solid white; outline-offset:3px; }
 @media(max-width:1000px) { .tv-hero-desc { font-size:17px; } }
+
+/* RiffanTV editorial identity, kept compatible with older television engines. */
+.tv-main-stage { background: #000000; }
+.tv-side-rail, .tv-side-rail.expanded, .tv-side-rail:hover { background: #08080b; border-color: #292730; }
+.tv-hero { background-color: #111016; border-color: #35303e; }
+.tv-hero-title { color: #ffffff; }
+.tv-hero-meta { color: #d3baff; }
+.tv-card, .tv-home-dock .tv-destination { border-color: #36313d; background-color: #151319; }
+.tv-section-title { color: #ffffff; }
+.tv-section-sub { color: #c6c2cd; }
+.tv-card:focus, .tv-epg-row:focus, .tv-filter-pill:focus, .tv-quick-btn:focus, .tv-btn:focus, .rail-item:focus { outline: 3px solid #ffffff; outline-offset: 3px; }
