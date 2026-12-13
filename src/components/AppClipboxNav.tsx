@@ -24,7 +24,6 @@ import { triggerHaptic } from '../utils/haptics';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { NaimBrandLogo } from './NaimBrandLogo';
-import { HomeMark, TvMark, FootballMark, CinemaMark, MusicMark, GamesMark } from '../design-system/icons/RiffanIcons';
 import { getMonogramInitials } from './MobileViewportGuard';
 
 export type ClipboxTabKey =
@@ -344,12 +343,12 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     label: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
-    { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: HomeMark },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }), Icon: CinemaMark },
-    { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }), Icon: TvMark },
-    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol y Deportes', ca: 'Futbol i Esports', en: 'Football' }), Icon: FootballMark },
-    { id: 'music', label: 'Riffan Music', Icon: MusicMark },
-    { id: 'juegos', label: pickLang(lang, { es: 'Juegos y Cámara AR', ca: 'Jocs i Càmera AR', en: 'Games & AR Cam' }), Icon: GamesMark },
+    { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }), Icon: Film },
+    { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }), Icon: Tv },
+    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol y Deportes', ca: 'Futbol i Esports', en: 'Football' }), Icon: Trophy },
+    { id: 'music', label: 'Riffan Music', Icon: Music },
+    { id: 'juegos', label: pickLang(lang, { es: 'Juegos y Cámara AR', ca: 'Jocs i Càmera AR', en: 'Games & AR Cam' }), Icon: Gamepad2 },
     { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },
   ];
 
@@ -512,12 +511,12 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     }>
   >(
     () => [
-      { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: HomeMark },
-      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: CinemaMark },
-      { id: 'tv', label: 'TV', Icon: TvMark },
-      { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: FootballMark },
-      { id: 'music', label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: MusicMark },
-      { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: GamesMark },
+      { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
+      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: Film },
+      { id: 'tv', label: 'TV', Icon: Tv },
+      { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: Trophy },
+      { id: 'music', label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: Music },
+      { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
     ],
     [lang]
   );
