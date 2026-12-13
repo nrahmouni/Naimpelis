@@ -4,6 +4,7 @@ import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatTimecode } from './playerTypes';
+import { PlayerOptionsDialog } from './PlayerOptionsDialog';
 interface PlayerTransportBarProps {
   lang: AppLanguage;
   mode: VideoState['mode'];
@@ -108,6 +109,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   onOpenInstantClip,
   goalTimelinePins = [],
 }) => {
+  const transportRef = React.useRef<HTMLDivElement>(null);
   const t = UI_COPY[lang];
   const controlsActive = showControls && !isTouchLocked;
   const isStageFullscreen = isFullscreen || isHorizontalFullscreen;
@@ -115,15 +117,13 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
     activeSubId && activeSubId !== 'off'
       ? subtitleTracks.find((s) => s.id === activeSubId)
       : undefined;
-  const menuHeightClass = shouldRotate90
-    ? 'max-h-[min(190px,46vw)]'
-    : 'max-h-[min(220px,calc(100dvh-6.25rem))]';
   const showDvrScrubber = Boolean(isLive && liveDvrEnabled && dvrRange && dvrRange.end > dvrRange.start + 1);
   const dvrBehindSec = showDvrScrubber && dvrRange ? Math.max(0, Math.round(dvrRange.end - currentTime)) : 0;
   const isBehindLive = showDvrScrubber && dvrBehindSec > 6;
 
   return (
     <div
+      ref={transportRef}
       data-player-transport-bar="true"
       aria-hidden={!controlsActive}
       className={`rtv-transport-bar ${isLive ? 'rtv-transport-live' : 'rtv-transport-vod'} pointer-events-none absolute bottom-0 inset-x-0 ${
@@ -382,11 +382,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               </button>
 
               {activeHudMenu === 'cc' && (
-                <div
-                  role="menu"
-                  aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
-                  className={`absolute bottom-full right-0 mb-2 w-64 max-w-[calc(100vw-2rem)] ${menuHeightClass} flex flex-col rounded-2xl bg-[#0E0F16] border border-white/20 shadow-[0_18px_45px_rgba(0,0,0,0.94)] z-50 overflow-hidden`}
-                >
+                <PlayerOptionsDialog title={pickLang(lang,{es:'Subtítulos',ca:'Subtítols',en:'Subtitles'})} lang={lang}
+                  onClose={()=>setActiveHudMenu(null)}
+                  stage={transportRef.current?.closest<HTMLElement>('[data-player-rotated-stage]') ?? null}
+                  inStage={isStageFullscreen || shouldRotate90}>
                   <div className="shrink-0 p-1.5 border-b border-white/[0.08]">
                     <button
                       type="button"
@@ -478,7 +477,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                       </button>
                     </div>
                   )}
-                </div>
+                </PlayerOptionsDialog>
               )}
             </div>
           )}
@@ -509,11 +508,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               </button>
 
               {activeHudMenu === 'audio' && (
-                <div
-                  role="menu"
-                  aria-label={t.audioTrackLabel}
-                  className={`absolute bottom-full right-0 mb-2 w-48 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/98 border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
-                >
+                <PlayerOptionsDialog title={t.audioTrackLabel} lang={lang}
+                  onClose={()=>setActiveHudMenu(null)}
+                  stage={transportRef.current?.closest<HTMLElement>('[data-player-rotated-stage]') ?? null}
+                  inStage={isStageFullscreen || shouldRotate90}>
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     {t.audioTrackEmbedded}
                   </div>
@@ -525,7 +523,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                         type="button"
                         role="menuitemradio"
                         aria-checked={isSelected}
-                        onClick={() => onSelectHlsAudioTrack(tr.id)}
+                        onClick={() => {onSelectHlsAudioTrack(tr.id);setActiveHudMenu(null);}}
                         className={`w-full min-h-11 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
                           isSelected
                             ? 'bg-white text-black'
@@ -541,7 +539,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                       </button>
                     );
                   })}
-                </div>
+                </PlayerOptionsDialog>
               )}
             </div>
           )}
@@ -581,11 +579,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               </button>
 
               {activeHudMenu === 'quality' && (
-                <div
-                  role="menu"
-                  aria-label={t.qualityLabel}
-                  className={`absolute bottom-full right-0 mb-2 w-44 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/98 border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
-                >
+                <PlayerOptionsDialog title={t.qualityLabel} lang={lang}
+                  onClose={()=>setActiveHudMenu(null)}
+                  stage={transportRef.current?.closest<HTMLElement>('[data-player-rotated-stage]') ?? null}
+                  inStage={isStageFullscreen || shouldRotate90}>
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     {t.qualityLabel}
                   </div>
@@ -593,7 +590,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                     type="button"
                     role="menuitemradio"
                     aria-checked={selectedQuality === -1}
-                    onClick={() => onChangeQuality(-1)}
+                    onClick={() => {onChangeQuality(-1);setActiveHudMenu(null);}}
                     className={`w-full min-h-11 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       selectedQuality === -1
                         ? 'bg-white text-black'
@@ -615,7 +612,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                         type="button"
                         role="menuitemradio"
                         aria-checked={isSelected}
-                        onClick={() => onChangeQuality(q.index)}
+                        onClick={() => {onChangeQuality(q.index);setActiveHudMenu(null);}}
                         className={`w-full min-h-11 px-2.5 rounded-xl text-xs font-mono font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                           isSelected
                             ? 'bg-white text-black'
@@ -629,7 +626,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                       </button>
                     );
                   })}
-                </div>
+                </PlayerOptionsDialog>
               )}
             </div>
           )}
