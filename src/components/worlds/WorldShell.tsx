@@ -308,7 +308,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         setSearchOpen(true);
                         window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
                       }}
-                      aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
+                      aria-label={pickLang(lang, { es: 'Buscar en esta sección', ca: 'Cercar en aquesta secció', en: 'Search this section' })}
                       className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
                     >
                       <RiffanSearchIcon size={14} animate="none" />
@@ -350,13 +350,13 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         }
       >
         {!isMusicWorld && (
-          <div className="rtv-world-heading mb-5 sm:mb-8 space-y-3">
+          <div className="rtv-world-heading mb-3 sm:mb-5 space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="font-display font-bold text-3xl sm:text-4xl lg:text-[2.5rem] text-[var(--text-primary)] tracking-tight break-words min-w-0">
+              <h1 className="font-semibold text-2xl sm:text-3xl lg:text-4xl text-[var(--text-primary)] tracking-tight break-words min-w-0">
                 {title}
               </h1>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 {onSearchChange && (
                   <>
                     <div className="hidden sm:block relative w-64 md:w-80">
@@ -406,10 +406,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       }}
                       aria-expanded={searchOpen || searchValue.trim().length > 0}
                       aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
-                      className={`sm:hidden min-w-10 min-h-10 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
+                      className={`sm:hidden min-w-11 min-h-11 rounded-lg border-0 flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
                         searchOpen || searchValue.trim().length > 0
-                          ? 'bg-[#9146FF]/20 border-[#9146FF]/60 text-white'
-                          : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] text-zinc-200'
+                          ? 'bg-white/10 text-white'
+                          : 'bg-transparent hover:bg-white/10 text-[var(--text-primary)]'
                       }`}
                     >
                       <RiffanSearchIcon size={15} animate="none" />
@@ -427,7 +427,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       aria-expanded={moreMenuOpen}
                       aria-haspopup="menu"
                       aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
-                      className={`min-w-10 min-h-10 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
+                      className={`min-w-11 min-h-11 rounded-lg border-0 flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
                         moreMenuOpen
                           ? 'bg-white/[0.14] border-white/25 text-white'
                           : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] text-zinc-200 hover:text-white'
