@@ -12,6 +12,8 @@ import {
   computeEpisodeRailScrollLeft,
   sortSeasonEpisodesAscending,
 } from '../utils/seriesDockHelpers';
+import { readSeriesSeason, rememberSeriesSeason } from '../utils/seriesSeasonCache';
+import { safeFetchJson } from '../utils/safeFetchJson';
 import { PosterImage } from './ui/PosterImage';
 
 interface SeriesEpisodesDockProps {
@@ -26,7 +28,6 @@ interface SeriesEpisodesDockProps {
   ) => void;
 }
 
-const seasonDetailsCache = new Map<string, TvSeriesDetails>();
 
 export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
   seriesMeta,
@@ -36,8 +37,10 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
   onSelectEpisode,
 }) => {
   const [selectedSeason, setSelectedSeason] = useState<number>(seriesMeta.season || 1);
-  const [seriesDetails, setSeriesDetails] = useState<TvSeriesDetails | null>(null);
+  const [seriesDetails, setSeriesDetails] = useState<TvSeriesDetails | null>(()=>readSeriesSeason(seriesMeta.tmdbId,seriesMeta.season||1,lang));
   const [loading, setLoading] = useState<boolean>(false);
+  const [loadError,setLoadError]=useState(false);
+  const [retry,setRetry]=useState(0);
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const railRef = useRef<HTMLDivElement | null>(null);
   const activeEpisodeRef = useRef<HTMLButtonElement | null>(null);
@@ -48,46 +51,29 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
 
   useEffect(() => {
     if (!seriesMeta.tmdbId) return;
-    const cacheKey = `${seriesMeta.tmdbId}:${selectedSeason}:${lang}`;
-    const cached = seasonDetailsCache.get(cacheKey);
-    if (cached) {
-      setSeriesDetails(cached);
-      setLoading(false);
-      return;
-    }
-
-    const ctrl = new AbortController();
+    const cached=readSeriesSeason(seriesMeta.tmdbId,selectedSeason,lang);
+    setSeriesDetails(cached);
+    setLoadError(false);
+    if(cached){setLoading(false);return;}
+    const ctrl=new AbortController();
     setLoading(true);
-
-    fetch(
-      `/api/catalog/tv/${seriesMeta.tmdbId}?season=${selectedSeason}&lang=${lang}`,
-      { signal: ctrl.signal }
-    )
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (ctrl.signal.aborted) return;
-        const details = data?.details as TvSeriesDetails | undefined;
-        if (details && Array.isArray(details.episodes)) {
-          seasonDetailsCache.set(cacheKey, details);
-          setSeriesDetails(details);
-        }
-      })
-      .catch(() => {
-        // silent fallback: keep existing details if any
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) {
-          setLoading(false);
-        }
-      });
-
-    return () => ctrl.abort();
-  }, [seriesMeta.tmdbId, selectedSeason, lang]);
+    const apiLang=lang==='en'?'en':'es';
+    safeFetchJson<{details?:TvSeriesDetails}>(`/api/catalog/tv/${seriesMeta.tmdbId}?season=${selectedSeason}&lang=${apiLang}`,{signal:ctrl.signal,timeoutMs:12000,retries:1})
+      .then(({ok,data})=>{
+        if(ctrl.signal.aborted)return;
+        const details=data?.details;
+        if(ok&&details&&details.tmdbId===seriesMeta.tmdbId&&details.activeSeason===selectedSeason&&Array.isArray(details.episodes)){
+          rememberSeriesSeason(details,apiLang);setSeriesDetails(details);
+        }else setLoadError(true);
+      }).catch(()=>{if(!ctrl.signal.aborted)setLoadError(true);})
+      .finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
+    return ()=>ctrl.abort();
+  }, [seriesMeta.tmdbId, selectedSeason, lang,retry]);
 
   // Keep chapters in natural ascending order (previous -> current -> upcoming)
   const orderedEpisodes = useMemo(
-    () => sortSeasonEpisodesAscending(seriesDetails?.episodes || []),
-    [seriesDetails]
+    () => sortSeasonEpisodesAscending(seriesDetails?.tmdbId===seriesMeta.tmdbId&&seriesDetails.activeSeason===selectedSeason?seriesDetails.episodes:[]),
+    [seriesDetails,seriesMeta.tmdbId,selectedSeason]
   );
 
   useEffect(() => {
@@ -219,6 +205,11 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                   en: 'Loading season episodes...',
                 })}
               </span>
+            </div>
+          ) : loadError ? (
+            <div role="alert" className="text-sm text-zinc-300 flex flex-wrap items-center justify-between gap-2">
+              <span>{pickLang(lang,{es:'No se pudieron cargar los capítulos.',ca:'No s’han pogut carregar els capítols.',en:'Could not load episodes.'})}</span>
+              <button type="button" className="min-h-11 px-3 rounded-lg bg-white/10" onClick={()=>setRetry(v=>v+1)}>{pickLang(lang,{es:'Reintentar',ca:'Reintentar',en:'Retry'})}</button>
             </div>
           ) : orderedEpisodes.length === 0 ? (
             <div className="py-3 text-center text-xs text-zinc-400">
