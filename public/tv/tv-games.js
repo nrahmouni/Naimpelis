@@ -15,7 +15,7 @@ precisiongolf: ['/tv/riffan-originals.js'],
 neonrally: ['/tv/riffan-originals.js'],
 motiontv: ['/tv/tv-game-sprites.js', '/tv/tv-games-motion.js'],
 racing3d: ['/tv/tv-game-sprites.js', '/tv/tv-games-racing.js'],
-forestdrive: ['/vendor/riffan-racing-3d.iife.js'],
+forestdrive: ['/vendor/riffan-racing-3d.iife.js', '/tv/tv-games-forestdrive.js'],
 pingpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-pingpong.js'],
 soccerpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-soccerpong.js'],
 gyrohockey: ['/tv/tv-game-sprites.js', '/tv/tv-games-gyro.js'],
@@ -38,10 +38,7 @@ headsoccer: ['/tv/tv-game-sprites.js', '/tv/tv-games-soccer.js']
 };
 function loadTvGameScriptOnce(src, done) {
 if (TV_GAME_LOADED_SCRIPTS[src]) { done(null); return; }
-if (TV_GAME_LOADING_SCRIPTS[src]) {
-TV_GAME_LOADING_SCRIPTS[src].push(done);
-return;
-}
+if (TV_GAME_LOADING_SCRIPTS[src]) { TV_GAME_LOADING_SCRIPTS[src].push(done); return; }
 TV_GAME_LOADING_SCRIPTS[src] = [done];
 var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261213-tv-console-3'));
 var s = document.createElement('script');
@@ -98,9 +95,7 @@ g.gain.exponentialRampToValueAtTime(0.001, now + (durSec || 0.14));
 osc.stop(now + (durSec || 0.14));
 } catch (e) {}
 }
-function isTvGameActive() {
-return Boolean(TV_GAME_ACTIVE);
-}
+function isTvGameActive() { return Boolean(TV_GAME_ACTIVE); }
 window.isTvGameActive = isTvGameActive;
 function getVisibleOverlayButtons(scr) {
 if (!scr) return null;
@@ -614,15 +609,7 @@ tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
 window.startTvMotionArenaGame(scr); return;
 }
-if (gameId === 'forestdrive') {
-scr.innerHTML = '<div id="forest-drive-host" style="position:relative;width:100%;height:100%;min-height:300px;flex:1"></div>';
-var forestHost=scr.querySelector('#forest-drive-host');
-if (!window.RiffanTvGames || !window.RiffanTvGames.mountForestDrive) throw new Error('Forest Drive engine unavailable');
-window.forestDriveHandle=window.RiffanTvGames.mountForestDrive(forestHost,{tv:true,onExit:closeTvGame});
-if (!window.forestDriveHandle) throw new Error('WebGL unavailable');
-tvGameKeyHandler=function(e,c){return window.forestDriveHandle && window.forestDriveHandle.key(e,c,true);};
-tvGameKeyUpHandler=function(e,c){return window.forestDriveHandle && window.forestDriveHandle.key(e,c,false);};return;
-}
+if (gameId === 'forestdrive') { window.startTvForestDrive(scr); return; }
 if (gameId === 'racing3d' && typeof window.startTvRacingGame === 'function') {
 window.startTvRacingGame(scr); return;
 }
