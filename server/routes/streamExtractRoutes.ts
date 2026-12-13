@@ -95,7 +95,8 @@ export function registerStreamExtractRoute(
       return res.status(400).json({ success: false, error: 'Falta el enlace o título del contenido.' });
     }
 
-    const cacheKey = `v5|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
+    const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);
+    const cacheKey = `v6|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
     const cached = !forceExtract ? extractionCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       return res.json(formatResp(req, cached));
@@ -140,7 +141,10 @@ export function registerStreamExtractRoute(
           val.mode !== 'embed' &&
           !val.streamUrl.startsWith('/api/belix/')
         ) {
-          const ttlSec = Math.max(60, Math.min(480, Math.round((val.expiresAt - Date.now()) / 1000)));
+          const ttlSec = Math.min(480, Math.floor((val.expiresAt - Date.now()) / 1000));
+          if(ttlSec < 5) return;
+          // Provider URLs can be short-lived signed URLs. Do not write those to durable storage.
+          if(val.tracks?.some(t=>t.id.startsWith('authorized-vod-')) || val.subtitles?.some(t=>t.id.startsWith('authorized-vod-'))) return;
           void saveDistributedKey(hashExtractKey(k), val, ttlSec).catch(() => {});
         }
       };
