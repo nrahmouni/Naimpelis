@@ -364,7 +364,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="min-h-10 min-w-10 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                className="min-h-11 min-w-11 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 aria-label={pickLang(lang, {
                   es: 'Limpiar búsqueda',
                   ca: 'Netejar cerca',
@@ -387,7 +387,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 key={rq}
                 type="button"
                 onClick={() => setQuery(rq)}
-                className="min-h-10 px-4 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer transition-colors"
+                className="min-h-11 px-4 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer transition-colors"
               >
                 {rq}
               </button>
@@ -645,7 +645,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       onClose();
                       onSearchWithAi(cleanQ, 'all');
                     }}
-                    className="min-h-10 px-4 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
+                    className="min-h-11 px-4 rounded-lg rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
                   >
                     <Wand2 className="w-4 h-4 shrink-0" />
                     <span>

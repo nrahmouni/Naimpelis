@@ -251,6 +251,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
                 getKey={(item) => `exp-${discoverMediaType}-${item.id}`}
                 renderItem={(item) => (
                   <CinePosterCard
+                    lang={lang}
                     item={item}
                     forcedKind={discoverMediaType}
                     isBookmarked={isBookmarked?.(item)}
@@ -290,16 +291,16 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
 
       {/* Clean Horizontal Poster Rows (Title + Posters Only) */}
       {loadingCollections ? (
-        <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
+        <div className="rtv-cine-rail flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
+              className="rtv-cine-rail-skeleton w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
             />
           ))}
         </div>
       ) : (
-        visibleCollections.map((col, colIndex) => {
+        visibleCollections.map((col) => {
           const title = pickLang(lang, {
             es: col.titleEs,
             ca: col.titleCa,
@@ -318,19 +319,19 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
                     onClick={() => onViewAllCollection(col.mediaType)}
                     className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
-                    <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
+                    <span>{pickLang(lang, { es: 'Explorar catálogo', ca: 'Explorar catàleg', en: 'Browse catalog' })}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
 
               <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1">
-                {col.items.map((item, idx) => (
+                {col.items.map((item) => (
                   <CinePosterCard
+                    lang={lang}
                     key={`${col.id}-${item.id}`}
                     item={item}
                     forcedKind={col.mediaType}
-                    rankIndex={colIndex === 0 && idx < 10 ? idx + 1 : undefined}
                     isBookmarked={isBookmarked?.(item)}
                     onToggleBookmark={onToggleBookmark ? (m) => onToggleBookmark(m) : undefined}
                     onSelect={(selected) => onSelectItem(selected)}

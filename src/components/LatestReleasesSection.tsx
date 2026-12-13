@@ -71,11 +71,11 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
       className="space-y-8"
     >
       {loading && (
-        <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
+        <div className="rtv-cine-rail flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
+              className="rtv-cine-rail-skeleton w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
             />
           ))}
         </div>
@@ -110,6 +110,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
               const targetSeason = show.seasonNumber || 1;
               return (
                 <CinePosterCard
+                  lang={lang}
                   key={`newseason-${show.id}`}
                   item={show}
                   forcedKind="tv"
@@ -153,6 +154,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
           <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
             {cinemaReleases.map((movie) => (
               <CinePosterCard
+                lang={lang}
                 key={`cinema-${movie.id}`}
                 item={movie}
                 forcedKind="movie"

@@ -120,6 +120,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [langFilter, setLangFilter] = useState<string>('ALL');
+  useEffect(() => { setLangFilter('ALL'); setDrawerOpen(false); }, [mediaTitle]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(drawerOpen, () => setDrawerOpen(false), drawerRef);
@@ -196,7 +197,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   }, [enriched]);
 
   const filteredSignals = useMemo(() => {
-    if (langFilter === 'ALL') return enriched;
+    if (langFilter === 'ALL' || !enriched.some(item => item.langCode === langFilter)) return enriched;
     return enriched.filter((item) => item.langCode === langFilter);
   }, [enriched, langFilter]);
 
@@ -283,13 +284,13 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
               role="dialog"
               data-tv-modal="true"
               aria-label={pickLang(lang, {
-                es: 'Todas las señales disponibles',
-                ca: 'Tots els senyals disponibles',
-                en: 'All available live feeds',
+                es: 'Señales encontradas',
+                ca: 'Senyals trobats',
+                en: 'Discovered live feeds',
               })}
               className="rtv-source-sheet rtv-live-source-sheet fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
             >
-              <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+              <div className="rtv-source-heading px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Radio className="w-4 h-4 text-[#EB0400] shrink-0" />
                   <span className="text-xs font-extrabold tracking-wide text-white truncate">
@@ -305,18 +306,19 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                   onClick={() => setDrawerOpen(false)}
                   data-tv-close="true"
                   aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-                  className="min-w-8 min-h-8 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  className="min-w-11 min-h-11 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {availableLangs.length > 1 && (
-                <div className="px-3 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                <div className="rtv-source-filters px-3 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto shrink-0">
                   <button
                     type="button"
+                    aria-pressed={langFilter === 'ALL'}
                     onClick={() => setLangFilter('ALL')}
-                    className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`min-h-11 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                       langFilter === 'ALL'
                         ? 'bg-[#9146FF] text-white'
                         : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -332,8 +334,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                       <button
                         key={code}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setLangFilter(code)}
-                        className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        className={`min-h-11 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#9146FF] text-white'
                             : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -348,7 +351,10 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+              <div className="px-3 py-2 text-xs text-zinc-300 border-b border-white/10" aria-live="polite">
+                {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredSignals.length} / {enriched.length} · {pickLang(lang, { es: 'No todas comprobadas', ca: 'No totes comprovades', en: 'Not all verified' })}
+              </div>
+              <div className="rtv-source-list flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
                 {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
                   const active = idx === activeTrackIndex;
                   const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;

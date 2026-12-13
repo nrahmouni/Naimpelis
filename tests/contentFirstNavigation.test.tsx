@@ -22,7 +22,7 @@ describe('content-first navigation',()=>{
     const select=vi.fn();
     act(()=>root.render(<DesktopNavigationRail lang="es" activeTab="series" onSelectTab={select} onSearch={()=>{}} onParty={()=>{}}/>));
     expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('Cine y series');
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('Cine');
     const buttons=Array.from(host.querySelectorAll('button'));
     expect(buttons.some(b=>b.textContent==='Buscar')).toBe(false);
     act(()=>buttons.find(b=>b.textContent==='Música')!.click());

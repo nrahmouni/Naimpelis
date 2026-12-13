@@ -14,10 +14,12 @@ import {
   RiffanSlidersIcon,
 } from '../ui/RiffanIcons';
 import { triggerHaptic } from '../../utils/haptics';
-import type { VideoState } from '../../types';
+import type { AppLanguage, VideoState } from '../../types';
+import { pickLang } from '../../utils/i18n';
 
 interface PlayerTopHudBarProps {
   videoState: VideoState;
+  lang?: AppLanguage;
   isTvMode: boolean;
   isMinimized: boolean;
   isCompressed: boolean;
@@ -53,6 +55,7 @@ interface PlayerTopHudBarProps {
 
 export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
   videoState,
+  lang = 'es',
   isTvMode,
   isMinimized,
   isCompressed,
@@ -142,7 +145,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                     onToggleTouchLock();
                   }}
                   title={isTouchLocked ? 'Desbloquear controles táctiles' : 'Bloquear pantalla (evita toques)'}
-                  aria-label={isTouchLocked ? 'Desbloquear pantalla' : 'Bloquear pantalla'}
+                  aria-label={isTouchLocked ? pickLang(lang,{es:'Desbloquear pantalla',ca:'Desbloquejar pantalla',en:'Unlock screen'}) : pickLang(lang,{es:'Bloquear pantalla',ca:'Bloquejar pantalla',en:'Lock screen'})}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2 rounded-xl' : 'min-h-[44px] min-w-[44px] px-3 rounded-2xl'
                   } border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
@@ -161,7 +164,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   type="button"
                   onClick={onDirectCastToTv}
                   title="Enviar señal directa a TV (Chromecast / AirPlay 2 / Smart TV)"
-                  aria-label="Cast Directo a TV"
+                  aria-label={pickLang(lang,{es:'Enviar a TV',ca:'Enviar a TV',en:'Cast to TV'})}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2 rounded-xl' : 'min-h-[44px] min-w-[44px] px-3 rounded-2xl'
                   } border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
@@ -190,7 +193,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                     onOpenProMenu();
                   }}
                   title="Ajustes de Reproducción: Subtítulos, Modo Cine, PiP, Audio y Calidad"
-                  aria-label="Abrir Ajustes de Reproducción"
+                  aria-label={pickLang(lang,{es:'Ajustes de reproducción',ca:'Ajustos de reproducció',en:'Playback settings'})}
                   aria-expanded={showProMenu}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2 rounded-xl' : 'min-h-[44px] min-w-[44px] px-3 rounded-2xl'
@@ -214,7 +217,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   type="button"
                   onClick={onTogglePiP}
                   title={isInPiP ? 'Salir de Picture-in-Picture' : 'Ventana flotante (PiP)'}
-                  aria-label={isInPiP ? 'Salir de Picture-in-Picture' : 'Activar Picture-in-Picture'}
+                  aria-label={isInPiP ? pickLang(lang,{es:'Cerrar ventana flotante',ca:'Tancar finestra flotant',en:'Exit picture-in-picture'}) : pickLang(lang,{es:'Ventana flotante',ca:'Finestra flotant',en:'Picture-in-picture'})}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] rounded-xl' : 'min-h-[44px] min-w-[44px] rounded-2xl'
                   } border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
@@ -239,7 +242,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                       onToggleMinimize();
                     }}
                     title="Mini-Player flotante arrastrable (16:9)"
-                    aria-label="Activar Mini-Player flotante"
+                    aria-label={pickLang(lang,{es:'Minirreproductor',ca:'Minireproductor',en:'Mini player'})}
                     className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#0D0D12]/75 hover:bg-[#0D0D12]/95 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                   >
                     <Minimize2 className="w-4 h-4" />
@@ -287,7 +290,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   type="button"
                   onClick={onToggleFullscreen}
                   title="Salir de pantalla completa"
-                  aria-label="Salir de pantalla completa"
+                  aria-label={pickLang(lang,{es:'Salir de pantalla completa',ca:'Sortir de pantalla completa',en:'Exit fullscreen'})}
                   className={`${
                     shouldRotate90 ? 'min-h-[34px] min-w-[34px] px-2.5 rounded-xl' : 'min-h-[44px] px-3.5 rounded-2xl'
                   } bg-black/70 hover:bg-rose-600/90 border border-white/20 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all`}
@@ -306,7 +309,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                       onClosePlayer();
                     }}
                     title="Cerrar reproductor"
-                    aria-label="Cerrar reproductor"
+                    aria-label={pickLang(lang,{es:'Cerrar reproductor',ca:'Tancar reproductor',en:'Close player'})}
                     className="min-h-[44px] min-w-[44px] rounded-2xl bg-black/60 hover:bg-rose-600/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                   >
                     <RiffanCloseIcon size={16} tone="current" />
@@ -333,7 +336,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                     onToggleMinimize();
                   }}
                   title="Mini-Player flotante"
-                  aria-label="Activar Mini-Player flotante"
+                  aria-label={pickLang(lang,{es:'Minirreproductor',ca:'Minireproductor',en:'Mini player'})}
                   className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/70 hover:bg-black/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                 >
                   <Minimize2 className="w-4 h-4" />
@@ -348,7 +351,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   ? 'Salir de pantalla completa'
                   : 'Pantalla completa'
               }
-              aria-label="Pantalla completa"
+              aria-label={isFullscreen || isHorizontalFullscreen ? pickLang(lang,{es:'Salir de pantalla completa',ca:'Sortir de pantalla completa',en:'Exit fullscreen'}) : pickLang(lang,{es:'Pantalla completa',ca:'Pantalla completa',en:'Fullscreen'})}
               className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/70 hover:bg-black/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
             >
               {isFullscreen || isHorizontalFullscreen ? (
@@ -370,7 +373,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                     onClosePlayer();
                   }}
                   title="Cerrar reproductor"
-                  aria-label="Cerrar reproductor"
+                  aria-label={pickLang(lang,{es:'Cerrar reproductor',ca:'Tancar reproductor',en:'Close player'})}
                   className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/70 hover:bg-rose-600/90 border border-white/15 flex items-center justify-center text-zinc-100 cursor-pointer active:scale-95 transition-all"
                 >
                   <RiffanCloseIcon size={16} tone="current" />

@@ -190,7 +190,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                     void onSignIn();
                   }}
                   loading={authLoading}
-                  className="!min-h-10 !px-3.5 shrink-0"
+                  className="!min-h-11 !px-3.5 shrink-0"
                 >
                   <LogIn className="w-4 h-4 text-[var(--brand-glow)]" />
                   <span>
@@ -248,7 +248,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               </button>
             )}
             {!isVerifiedAccount && authNotice && (
-              <p className="rounded-lg bg-white/[0.04] border border-white/[0.1] px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
+              <p className="rounded-lg bg-white/[0.04] border border-white/[0.1] px-3 py-2 text-xs leading-relaxed text-zinc-300">
                 {authNotice}
               </p>
             )}

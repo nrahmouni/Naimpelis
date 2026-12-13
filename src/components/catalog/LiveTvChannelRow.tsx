@@ -149,7 +149,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             });
           }}
           aria-pressed={faved}
-          aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' })}
+          aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' }) + ': ' + ch.name}
           className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
             faved
               ? 'text-white bg-white/10'

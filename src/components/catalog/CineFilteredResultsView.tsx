@@ -97,9 +97,10 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
+          <div className="rtv-cine-results-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
             {activeResults.map((item) => (
               <CinePosterCard
+                lang={lang}
                 key={`${item.id}-${isSeriesTab ? 'tv' : 'movie'}`}
                 item={item}
                 forcedKind={isSeriesTab ? 'tv' : 'movie'}
@@ -352,6 +353,7 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
           getKey={(item) => item.id}
           renderItem={(item) => (
             <CinePosterCard
+              lang={lang}
               item={item}
               forcedKind={isSeriesTab ? 'tv' : 'movie'}
               force4kGlow={currentSort === '4k'}

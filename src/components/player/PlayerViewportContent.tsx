@@ -343,6 +343,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       )}
 
       <PlayerTopHudBar
+        lang={p.lang}
         videoState={p.videoState}
         isTvMode={p.isTvMode}
         isMinimized={p.isMinimized}

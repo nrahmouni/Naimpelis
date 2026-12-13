@@ -1,5 +1,6 @@
 import React from 'react';
-import type { CatalogMovie } from '../../types';
+import type { AppLanguage, CatalogMovie } from '../../types';
+import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import {
   cancelFocusDwellPrewarm,
@@ -7,10 +8,10 @@ import {
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
 import { Bookmark } from 'lucide-react';
-import { CURATED_4K_TMDB_SET } from './catalogConstants';
 
 export interface CinePosterCardProps {
   item: CatalogMovie;
+  lang?: AppLanguage;
   forcedKind?: 'movie' | 'tv';
   force4kGlow?: boolean;
   rankIndex?: number;
@@ -25,8 +26,8 @@ export interface CinePosterCardProps {
 
 export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   item,
+  lang = 'es',
   forcedKind,
-  force4kGlow = false,
   rankIndex,
   subtitleOverride,
   isBookmarked = false,
@@ -37,11 +38,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   className = 'w-full',
 }) => {
   const normalized: CatalogMovie = forcedKind ? { ...item, mediaType: forcedKind } : item;
-  const is4kCard = Boolean(
-    normalized.is4k ||
-      force4kGlow ||
-      (normalized.tmdbId && CURATED_4K_TMDB_SET.has(normalized.tmdbId))
-  );
+  const is4kCard = normalized.is4k === true;
 
   const primaryMetaParts = [
     subtitleOverride || normalized.year || (normalized.seasonNumber ? `T${normalized.seasonNumber}` : ''),
@@ -127,7 +124,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               triggerHaptic('light');
               onToggleBookmark(normalized, e);
             }}
-            aria-label={isBookmarked ? 'Quitar de guardados' : 'Guardar título'}
+            aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' }) + ': ' + normalized.title}
             aria-pressed={isBookmarked}
             className={`rtv-poster-save absolute top-2 right-2 z-20 w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked

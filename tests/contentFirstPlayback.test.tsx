@@ -12,7 +12,7 @@ describe('content-first TV and playback controls',()=>{
   let host:HTMLDivElement;let root:ReturnType<typeof createRoot>;
   beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);});
   afterEach(()=>{act(()=>root.unmount());host.remove();});
-  const click=(label:string)=>act(()=>host.querySelector<HTMLButtonElement>('button[aria-label="'+label+'"]')!.click());
+  const click=(label:string)=>act(()=>{const button=host.querySelector<HTMLButtonElement>('button[aria-label="'+label+'"]');expect(button, `Missing accessible button: ${label}`).not.toBeNull();button!.click();});
   it('keeps play, guide and favourite independent, without provider counts',()=>{
     const ch={id:'demo',name:'Canal Demo',shortMark:'DEMO',dial:54,network:'Demo',category:'generalistas',channels:[{id:'one',sourceUrl:'/demo.m3u8'},{id:'two',sourceUrl:'/second.m3u8'}]} as SpanishTdtChannel;
     const epg={now:{title:'Programa actual',startLabel:'10:00',stopLabel:'11:00'},progressPct:25} as ChannelLiveEpg;
@@ -22,7 +22,7 @@ describe('content-first TV and playback controls',()=>{
     expect(host.textContent).not.toContain('2 señ.');
     expect(host.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('25');
     click('Programación de Canal Demo');expect(guide).toHaveBeenCalledWith(ch);expect(play).not.toHaveBeenCalled();
-    click('Favorito');expect(fav).toHaveBeenCalledTimes(1);expect(play).not.toHaveBeenCalled();
+    click('Favorito: Canal Demo');expect(fav).toHaveBeenCalledTimes(1);expect(play).not.toHaveBeenCalled();
     click('Ver Canal Demo');expect(play).toHaveBeenCalledWith(ch,'Programa actual');
   });
   it('labels mute state accurately and retains playback and fullscreen actions',()=>{

@@ -102,10 +102,10 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   const desktopTabs = useMemo<Array<{ id: ClipboxTabKey; label: string }>>(
     () => [
       { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }) },
-      { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }) },
-      { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }) },
-      { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
-      { id: 'music', label: 'Riffan Music' },
+      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }) },
+      { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }) },
+      { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
+      { id: 'music', label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
       { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
     ],
     [lang]
@@ -244,9 +244,9 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               if (!handled) onOpenSearch();
             }}
             aria-label={pickLang(lang, {
-              es: 'Buscar en RiffanTV',
-              ca: 'Cercar a RiffanTV',
-              en: 'Search RiffanTV',
+              es: 'Buscar',
+              ca: 'Cercar',
+              en: 'Search',
             })}
             className="h-11 min-w-11 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex items-center gap-2 text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
           >
@@ -254,9 +254,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             <span className="hidden lg:inline text-xs font-medium">
               {pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
             </span>
-            <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-black/50 border border-white/[0.08] text-[10px] font-mono text-zinc-500">
-              ⌘K
-            </kbd>
           </button>
 
           <button
@@ -345,9 +342,9 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     Icon: React.FC<{ className?: string }>;
   }> = [
     { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }), Icon: Film },
-    { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }), Icon: Tv },
-    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol y Deportes', ca: 'Futbol i Esports', en: 'Football' }), Icon: Trophy },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: Film },
+    { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }), Icon: Tv },
+    { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: Trophy },
     { id: 'music', label: pickLang(lang,{es:'Música',ca:'Música',en:'Music'}), Icon: Music },
     { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
     { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },
@@ -513,7 +510,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   >(
     () => [
       { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
-      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: Film },
+      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: Film },
       { id: 'tv', label: 'TV', Icon: Tv },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: Trophy },
       { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },

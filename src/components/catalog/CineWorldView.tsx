@@ -570,6 +570,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
                   {(isSeriesTab ? seriesList : movies).slice(0, 14).map((item) => (
                     <CinePosterCard
+                      lang={lang}
                       key={item.id}
                       item={item}
                       forcedKind={isSeriesTab ? 'tv' : 'movie'}
