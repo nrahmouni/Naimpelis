@@ -594,14 +594,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
-        id: 'mlaliga-octopus',
-        label: 'Señal 2 M+ LaLiga FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'mlaliga-24tv',
         label: 'Señal 3 M+ LaLiga FHD · 24TV',
         lang: 'ES',
