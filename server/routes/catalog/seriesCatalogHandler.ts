@@ -504,7 +504,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<MovidySeriesResult>((resolve) =>
-          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 2400 : 2800)
+          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 1200 : 2400)
         ),
       ]);
     };
@@ -522,7 +522,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<GnulaSeriesResult>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 2400 : 2800)
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 1200 : 2400)
         ),
       ]);
     };

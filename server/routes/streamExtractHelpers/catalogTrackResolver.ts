@@ -134,35 +134,51 @@ export async function resolveOrderedCandidateTracks(opts: {
   isSandboxedFrame?: boolean;
   directOnly?: boolean;
   maxResolveBudgetMs?: number;
+  deadUrls?: Set<string>;
 }): Promise<ResolvedCandidateTracksResult | null> {
   const {
     orderedTracks,
     getLangScore,
+    deadUrls,
   } = opts;
 
-  const deadlineAt = Date.now() + Math.max(1200, opts.maxResolveBudgetMs ?? 3600);
+  const deadlineAt = Date.now() + Math.max(2500, opts.maxResolveBudgetMs ?? 11_000);
   const remainingBudget = (capMs: number): number =>
-    Math.min(capMs, Math.max(600, deadlineAt - Date.now()));
+    Math.min(capMs, Math.max(900, deadlineAt - Date.now()));
 
   let primaryStreamUrl = '';
   let primaryMode: 'hls' | 'direct' = 'hls';
   let resolvedTrack: TrackRecord | null = null;
   const deadTrackIndices = new Set<number>();
 
+  const markDead = (idx: number, candidate: TrackRecord) => {
+    deadTrackIndices.add(idx);
+    const key = String(candidate.resolvedStreamUrl || candidate.sourceUrl || '').trim();
+    if (deadUrls && key) deadUrls.add(key);
+  };
+
   const tierScores = Array.from(new Set(orderedTracks.map((t) => getLangScore(t.lang)))).sort(
     (a, b) => a - b
   );
 
+  type CandidateWin = { idx: number; streamUrl: string; mode: 'hls' | 'direct'; updatedTrack: TrackRecord };
+
   const resolveSingleCandidate = async (
     idx: number,
     candidate: TrackRecord
-  ): Promise<{ idx: number; streamUrl: string; mode: 'hls' | 'direct'; updatedTrack: TrackRecord } | null> => {
+  ): Promise<CandidateWin | null> => {
+    const dedupeKey = String(candidate.resolvedStreamUrl || candidate.sourceUrl || '').trim();
+    if (deadUrls && dedupeKey && deadUrls.has(dedupeKey)) {
+      deadTrackIndices.add(idx);
+      return null;
+    }
+
     if (
       candidate.resolverType === 'web_embed' ||
       (candidate.resolverType === 'bingetrix_en' &&
         !/^\/api\//.test(String(candidate.resolvedStreamUrl || '')))
     ) {
-      deadTrackIndices.add(idx);
+      markDead(idx, candidate);
       return null;
     }
 
@@ -176,11 +192,11 @@ export async function resolveOrderedCandidateTracks(opts: {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
           probeProviderStreamAlive(u),
-          remainingBudget(2000),
+          remainingBudget(3500),
           false
         );
         if (!alive) {
-          deadTrackIndices.add(idx);
+          markDead(idx, candidate);
           return null;
         }
       }
@@ -199,7 +215,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'movidy_embed') {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        remainingBudget(2600),
+        remainingBudget(4800),
         null
       );
       if (resolvedMv?.mode === 'hls') {
@@ -207,13 +223,14 @@ export async function resolveOrderedCandidateTracks(opts: {
         orderedTracks[idx] = updatedTrack;
         return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
       }
+      markDead(idx, candidate);
       return null;
     }
 
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        remainingBudget(2600),
+        remainingBudget(4800),
         null
       );
       if (unpacked) {
@@ -221,17 +238,18 @@ export async function resolveOrderedCandidateTracks(opts: {
         orderedTracks[idx] = updatedTrack;
         return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
       }
+      markDead(idx, candidate);
       return null;
     }
 
     if (candidate.resolverType === 'embed_sniff') {
       if (opts.directOnly) {
-        deadTrackIndices.add(idx);
+        markDead(idx, candidate);
         return null;
       }
       const sniffed = await withExtractTimeout(
         sniffStreamWithHeadless(candidate.sourceUrl),
-        remainingBudget(2800),
+        remainingBudget(3600),
         null
       );
       if (sniffed) {
@@ -247,11 +265,45 @@ export async function resolveOrderedCandidateTracks(opts: {
           updatedTrack,
         };
       }
-      deadTrackIndices.add(idx);
+      markDead(idx, candidate);
       return null;
     }
 
     return null;
+  };
+
+  /**
+   * Resolves a batch of candidates concurrently and returns the instant ANY candidate succeeds
+   * (no longer waits for slow dead mirrors in the same batch to time out).
+   */
+  const raceBatchForFirstWinner = (batchIndices: number[]): Promise<CandidateWin | null> => {
+    if (batchIndices.length === 0) return Promise.resolve(null);
+    return new Promise<CandidateWin | null>((resolve) => {
+      let pending = batchIndices.length;
+      let settled = false;
+      for (const idx of batchIndices) {
+        resolveSingleCandidate(idx, orderedTracks[idx])
+          .then((res) => {
+            if (!settled && res?.streamUrl) {
+              settled = true;
+              resolve(res);
+              return;
+            }
+            pending -= 1;
+            if (pending <= 0 && !settled) {
+              settled = true;
+              resolve(null);
+            }
+          })
+          .catch(() => {
+            pending -= 1;
+            if (pending <= 0 && !settled) {
+              settled = true;
+              resolve(null);
+            }
+          });
+      }
+    });
   };
 
   for (const tierScore of tierScores) {
@@ -263,13 +315,10 @@ export async function resolveOrderedCandidateTracks(opts: {
       }
     }
 
-    for (let b = 0; b < tierIndices.length; b += 3) {
+    for (let b = 0; b < tierIndices.length; b += 4) {
       if (Date.now() >= deadlineAt && b > 0) break;
-      const batchIndices = tierIndices.slice(b, b + 3);
-      const batchResults = await Promise.all(
-        batchIndices.map((idx) => resolveSingleCandidate(idx, orderedTracks[idx]))
-      );
-      const winner = batchResults.find((r): r is NonNullable<typeof r> => Boolean(r?.streamUrl));
+      const batchIndices = tierIndices.slice(b, b + 4);
+      const winner = await raceBatchForFirstWinner(batchIndices);
       if (winner) {
         primaryStreamUrl = winner.streamUrl;
         primaryMode = winner.mode;
@@ -385,10 +434,10 @@ export async function buildResolvedCatalogStreamResult(opts: {
     ...opts.ghostflixSubtitles,
   ];
   if (rawMergedSubs.length === 0 && (opts.resolvedTmdbId || baseCleanTitle || opts.titleHint)) {
-    const searchedSubs = await withExtractTimeout(opts.subtitlesPromise, 650, [] as SubtitleCandidateRecord[]);
+    const searchedSubs = await withExtractTimeout(opts.subtitlesPromise, 120, [] as SubtitleCandidateRecord[]);
     rawMergedSubs.push(...searchedSubs);
   } else if (opts.resolvedTmdbId) {
-    const searchedSubs = await withExtractTimeout(opts.subtitlesPromise, 250, [] as SubtitleCandidateRecord[]);
+    const searchedSubs = await withExtractTimeout(opts.subtitlesPromise, 100, [] as SubtitleCandidateRecord[]);
     rawMergedSubs.push(...searchedSubs);
   }
   const seenSubUrls = new Set<string>();

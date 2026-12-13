@@ -2005,6 +2005,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     onOpenInstantClip: handleOpenInstantClip,
     onShareCurrentMedia,
     hasMatchContext: Boolean(matchContext),
+    videoRef,
   });
 
   const effectiveMultiCount =

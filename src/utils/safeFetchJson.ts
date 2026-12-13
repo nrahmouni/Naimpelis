@@ -236,26 +236,46 @@ export async function safeFetchJson<T = unknown>(
  */
 export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions = {}): Promise<SafeJsonResult<T>> {
   if (!globalThis.crypto?.getRandomValues) return safeFetchJson<T>(input,init);
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const pollId = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-  const url = input + (input.includes('?')?'&':'?') + 'pollId=' + pollId;
+  const makePollUrl = (forceRetry: boolean) => {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const pollId = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    const sep = input.includes('?') ? '&' : '?';
+    const hasForce = /[?&]force=1(?:&|$)/.test(input);
+    return `${input}${sep}pollId=${pollId}${forceRetry && !hasForce ? '&force=1' : ''}`;
+  };
+  let url = makePollUrl(false);
   const deadline = Date.now() + (init.timeoutMs || 35000);
   let transientFailures = 0;
+  let retryableMisses = 0;
   let last: SafeJsonResult<T> | undefined;
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
     const response = await safeFetchJson<T>(url,{...init,cache:'no-store',retries:1,timeoutMs:Math.min(8000,remaining)});
     last = response;
-    const pending = response.status===202 && (response.data as {pending?:boolean}|null)?.pending===true;
+    const dataObj = response.data as {pending?:boolean;retryAfterMs?:number;retryable?:boolean}|null;
+    const pending = response.status===202 && dataObj?.pending===true;
     if (pending) {
       transientFailures=0;
-      const wait = Number((response.data as {retryAfterMs?:number}|null)?.retryAfterMs) || 600;
+      const wait = Number(dataObj?.retryAfterMs) || 600;
       await delayWithSignal(Math.min(1500,Math.max(300,wait)),init.signal);
       continue;
     }
     // A proxy's empty/HTML error is not an authoritative search result.
     if (!response.data && [0,408,502,503,504].includes(response.status) && transientFailures++<2) {
       await delayWithSignal(500,init.signal);
+      continue;
+    }
+    // Automatically retry once on transient server-side SOURCE_UNCONFIRMED / TIMEOUT when budget remains
+    if (
+      !response.ok &&
+      dataObj?.retryable === true &&
+      (response.status === 503 || response.status === 504) &&
+      retryableMisses < 1 &&
+      deadline - Date.now() > 8000
+    ) {
+      retryableMisses += 1;
+      url = makePollUrl(true);
+      await delayWithSignal(550, init.signal);
       continue;
     }
     return response;

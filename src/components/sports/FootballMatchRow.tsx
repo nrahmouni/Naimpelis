@@ -16,6 +16,10 @@ import {
   formatMinutesUntilKickoff,
 } from '../../utils/localMatchTime';
 import { prewarmStreamHead } from '../../utils/streamPrewarm';
+import {
+  cancelFocusDwellPrewarm,
+  scheduleFocusDwellPrewarm,
+} from '../../utils/predictivePrefetch';
 import { TeamCrestImg, hasValidScore } from './FootballMatchboardParts';
 import {
   getTrackLanguageBucket,
@@ -437,7 +441,38 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 type="button"
                 data-tv-focusable="true"
                 disabled={Boolean(loadingItemId)}
-                onMouseEnter={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
+                onMouseEnter={() => {
+                  prewarmStreamHead(primaryEntry.ch?.sourceUrl);
+                  if (primaryEntry.ch?.sourceUrl) {
+                    scheduleFocusDwellPrewarm(
+                      {
+                        id: item.id,
+                        kind: 'match',
+                        channelName: primaryEntry.ch.label || `${item.homeTeam} vs ${item.awayTeam}`,
+                        streamUrl: primaryEntry.ch.sourceUrl,
+                        expectedProgram: `${item.homeTeam} vs ${item.awayTeam}`,
+                      },
+                      260
+                    );
+                  }
+                }}
+                onMouseLeave={() => cancelFocusDwellPrewarm(item.id)}
+                onFocus={() => {
+                  prewarmStreamHead(primaryEntry.ch?.sourceUrl);
+                  if (primaryEntry.ch?.sourceUrl) {
+                    scheduleFocusDwellPrewarm(
+                      {
+                        id: item.id,
+                        kind: 'match',
+                        channelName: primaryEntry.ch.label || `${item.homeTeam} vs ${item.awayTeam}`,
+                        streamUrl: primaryEntry.ch.sourceUrl,
+                        expectedProgram: `${item.homeTeam} vs ${item.awayTeam}`,
+                      },
+                      260
+                    );
+                  }
+                }}
+                onBlur={() => cancelFocusDwellPrewarm(item.id)}
                 onTouchStart={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
                 className={`min-h-11 w-full min-w-0 px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99] ${

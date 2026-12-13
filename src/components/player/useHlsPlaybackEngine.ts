@@ -540,16 +540,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         enableWorker: !isTvClient,
         progressive: true,
         lowLatencyMode: useLowLatency && !isDvbLiveUrl,
-        startFragPrefetch: videoState.isLive || isTvClient ? false : netProfile.allowPrefetch,
+        startFragPrefetch: !isTvClient && netProfile.allowPrefetch,
         capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
         liveSyncDurationCount: isDvbLiveUrl
           ? 1
           : videoState.isLive
-          ? isTvClient || useLowLatency
-            ? 2
-            : 3
-          : 3,
+          ? useLowLatency
+            ? 1
+            : 2
+          : 2,
         liveMaxLatencyDurationCount:
           videoState.isLive && liveDvrNow
             ? Infinity
@@ -558,9 +558,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             : useLowLatency
             ? 4
             : isTvClient
-            ? 7
-            : 8,
-        maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.12 : 1.05,
+            ? 6
+            : 6,
+        maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.12 : 1.06,
         backBufferLength: videoState.isLive && liveDvrNow ? (isTvClient ? 180 : 600) : isTvClient ? 8 : netProfile.tier === 'saver' ? 15 : 30,
         maxBufferLength: tvMaxBuf,
         maxMaxBufferLength: tvMaxMaxBuf,
@@ -570,22 +570,22 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           ? { maxBufferSize: 32 * 1000 * 1000 }
           : {}),
         maxBufferHole: 0.5,
-        maxFragLookUpTolerance: 0.3,
+        maxFragLookUpTolerance: 0.25,
         highBufferWatchdogPeriod: 2,
         nudgeOffset: 0.1,
         nudgeMaxRetry: 10,
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
         abrEwmaDefaultEstimate: adaptiveAbrEstimate,
-        manifestLoadingTimeOut: videoState.isLive ? 14_000 : 12_000,
-        manifestLoadingMaxRetry: isDvbLiveUrl ? 3 : 5,
-        manifestLoadingRetryDelay: 300,
-        levelLoadingTimeOut: 14_000,
-        levelLoadingMaxRetry: 5,
-        levelLoadingRetryDelay: 250,
-        fragLoadingTimeOut: videoState.isLive ? 28_000 : 18_000,
-        fragLoadingMaxRetry: 6,
-        fragLoadingRetryDelay: 250,
+        manifestLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 6_500 : 4_500) : 6_000,
+        manifestLoadingMaxRetry: videoState.isLive ? 2 : 3,
+        manifestLoadingRetryDelay: 180,
+        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 6_500 : 4_500) : 6_000,
+        levelLoadingMaxRetry: 2,
+        levelLoadingRetryDelay: 180,
+        fragLoadingTimeOut: videoState.isLive ? 9_000 : 12_000,
+        fragLoadingMaxRetry: 3,
+        fragLoadingRetryDelay: 200,
       });
       hlsRef.current = hls;
 
@@ -622,7 +622,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             );
           }
         }
-      }, videoState.isLive ? 19_000 : 11_000);
+      }, videoState.isLive ? (isDvbLiveUrl ? 6_500 : 3_800) : 5_500);
       const clearPreManifestTimer = () => {
         if (preManifestTimer) {
           clearTimeout(preManifestTimer);
@@ -807,9 +807,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   );
                 }
               }
-            }, videoState.isLive ? 4_000 : 3_500);
+            }, videoState.isLive ? 2_000 : 2_200);
           }
-        }, videoState.isLive ? 9_000 : 6_200);
+        }, videoState.isLive ? 2_600 : 3_200);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);

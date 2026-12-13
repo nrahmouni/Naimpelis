@@ -284,7 +284,26 @@ export function useLiveVisualWatchdog({
             scheduleNext(2_500);
             return;
           }
-          // Keep user locked on the selected channel/signal; only surface visual status badge in UI.
+          const withinManualGrace =
+            Boolean(vs.manualTrackSelectedAt) &&
+            Date.now() - Number(vs.manualTrackSelectedAt) < 22_000;
+          const lastSwitchAt =
+            autoSwitchedUrlsRef.current.get(activeUrl) ||
+            autoSwitchedUrlsRef.current.get(vs.url) ||
+            0;
+          const canAutoSwitch = Date.now() - lastSwitchAt > AUTO_SWITCH_COOLDOWN_MS;
+          const targetIdx =
+            typeof data.recommendedSwitchIndex === 'number' &&
+            data.recommendedSwitchIndex >= 0 &&
+            data.recommendedSwitchIndex !== vs.activeTrackIndex
+              ? data.recommendedSwitchIndex
+              : -1;
+          if (!withinManualGrace && canAutoSwitch && targetIdx >= 0) {
+            autoSwitchedUrlsRef.current.set(activeUrl, Date.now());
+            autoSwitchedUrlsRef.current.set(vs.url, Date.now());
+            showToastRef.current('Cartel de espera detectado · Cambiando a emisión en directo...');
+            onSelectTrackRef.current(targetIdx, 0);
+          }
           return;
         } else {
           consecutiveSlateCountRef.current = { url: vs.url, count: 0 };

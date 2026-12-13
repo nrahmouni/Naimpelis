@@ -260,7 +260,7 @@ export async function handleCatalogMediaExtract(
       season: effectiveSeason,
       episode: effectiveEpisode,
     }),
-    5400,
+    9500,
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
@@ -278,7 +278,7 @@ export async function handleCatalogMediaExtract(
       effectiveEpisode,
       preferLang,
     }),
-    5600,
+    9500,
     [] as TrackRecord[]
   ).then((res) => {
     gnulaTracks = res;
@@ -295,7 +295,7 @@ export async function handleCatalogMediaExtract(
             preferLang,
             limit: 20,
           }),
-          3800,
+          6500,
           [] as TrackRecord[]
         ).then((res) => {
           providerTracks = res;
@@ -312,7 +312,7 @@ export async function handleCatalogMediaExtract(
             titleHints: combinedTitleHints,
             episodeTitleHint: effectiveEpisodeTitleHint,
           }),
-          4800,
+          7500,
           [] as TrackRecord[]
         ).then((res) => {
           dailymotionTracks = res;
@@ -331,7 +331,7 @@ export async function handleCatalogMediaExtract(
             titleHints: combinedTitleHints,
             originalLanguage: tmdbOriginalLanguage,
           }),
-          4000,
+          6500,
           [] as TrackRecord[]
         ).then((res) => {
           archiveOrgTracks = res;
@@ -349,7 +349,7 @@ export async function handleCatalogMediaExtract(
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
           }),
-          5400,
+          8500,
           [] as TrackRecord[]
         ).then((res) => {
           spanishSeriesTracks = res;
@@ -368,7 +368,7 @@ export async function handleCatalogMediaExtract(
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
           }),
-          4400,
+          6500,
           { tracks: [] as TrackRecord[], subtitles: [] as MontepinarSubtitleItem[] }
         ).then((res) => {
           montepinarExtracted = res;
@@ -392,7 +392,7 @@ export async function handleCatalogMediaExtract(
             force: forceExtract,
             skipGnula: true,
           }),
-          4400,
+          8500,
           [] as TrackRecord[]
         ).then((res) => {
           esTracks = res;
@@ -412,7 +412,7 @@ export async function handleCatalogMediaExtract(
           tmdbApiKey: TMDB_API_KEY,
           buildHlsProxyUrl: (m3u8Url, referer) => buildHlsProxyUrl(m3u8Url, referer),
         }),
-        4400,
+        7500,
         null
       ).then((res) => {
         vestExtractedHolder.value = res;
@@ -430,7 +430,7 @@ export async function handleCatalogMediaExtract(
             originalLanguage: tmdbOriginalLanguage,
             skipStreamProbe: false,
           }),
-          3200,
+          8500,
           { tracks: [], subtitles: [] } as ClipboxDirectExtractResult
         ).then((res) => {
           const normalizedTracks = (res.tracks || []).map((tr) => ({
@@ -454,7 +454,7 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
           }),
-          3000,
+          6500,
           [] as TrackRecord[]
         ).then((res) => {
           vidrockTracks = (res || []).map((tr) => ({
@@ -473,7 +473,7 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
           }),
-          4800,
+          8500,
           [] as TrackRecord[]
         ).then((res) => {
           bingetrixTracks = (res || [])
@@ -488,6 +488,18 @@ export async function handleCatalogMediaExtract(
             }));
         })
       : Promise.resolve();
+
+  let allDiscoverySettled = false;
+  let authorizedVod: { tracks: TrackRecord[]; subtitles: any[]; expiresAt: number } = {
+    tracks: [],
+    subtitles: [],
+    expiresAt: 0,
+  };
+  const trackedAuthorizedVodP = authorizedVodPromise
+    .then((res) => {
+      authorizedVod = res;
+    })
+    .catch(() => {});
 
   const primaryAllPromise = Promise.all([
     movidyP,
@@ -505,153 +517,300 @@ export async function handleCatalogMediaExtract(
   ]);
   primaryAllPromise.catch(() => {});
 
-  // A candidate's presence is not proof that its resolution will succeed. Do not
-  // end discovery merely because a subset of providers finished or an embed was found.
-  // All discovery tasks already have independent timeouts and run concurrently.
-  await Promise.allSettled([primaryAllPromise, authorizedVodPromise]);
+  const fullDiscoveryPromise = Promise.allSettled([primaryAllPromise, trackedAuthorizedVodP]).then(() => {
+    allDiscoverySettled = true;
+  });
 
-  const alreadyHasClickedProvider =
-    Boolean(directPlaybackUrlParam) &&
-    providerTracks.some(
-      (pt) =>
-        pt.resolvedStreamUrl === directPlaybackUrlParam || pt.sourceUrl === directPlaybackUrlParam
-    );
-  const clickedHasExplicitSpanishHint =
-    /\b(?:castellano|españa|espana|espanol|español|dual\s*es|es\s*[|:\-])\b/i.test(titleHint);
-  const clickedProviderTracks: TrackRecord[] =
-    !alreadyHasClickedProvider &&
-    /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam) &&
-    !FORBIDDEN_EMBED_OR_VID_RE.test(directPlaybackUrlParam)
+  const buildRankedSnapshot = () => {
+    const alreadyHasClickedProvider =
+      Boolean(directPlaybackUrlParam) &&
+      providerTracks.some(
+        (pt) =>
+          pt.resolvedStreamUrl === directPlaybackUrlParam || pt.sourceUrl === directPlaybackUrlParam
+      );
+    const clickedHasExplicitSpanishHint =
+      /\b(?:castellano|españa|espana|espanol|español|dual\s*es|es\s*[|:\-])\b/i.test(titleHint);
+    const clickedProviderTracks: TrackRecord[] =
+      !alreadyHasClickedProvider &&
+      /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam) &&
+      !FORBIDDEN_EMBED_OR_VID_RE.test(directPlaybackUrlParam)
+        ? [
+            {
+              id: `provider-clicked-${clickedHasExplicitSpanishHint ? 'es' : 'vo'}`,
+              label: clickedHasExplicitSpanishHint
+                ? 'Servidor Directo · Castellano'
+                : 'Servidor Directo · VO / Multi',
+              lang: clickedHasExplicitSpanishHint ? 'ES' : 'OTHER',
+              quality: /4k|2160/i.test(titleHint) ? '4K UHD' : '1080p FHD',
+              sourceUrl: directPlaybackUrlParam,
+              resolvedStreamUrl: directPlaybackUrlParam,
+              resolverType: /\.m3u8(\?|$)/i.test(directPlaybackUrlParam) ? 'direct_hls' : 'direct_mp4',
+            },
+          ]
+        : [];
+
+    const montepinarTracks: TrackRecord[] = montepinarExtracted?.tracks || [];
+    const vestTracks: TrackRecord[] = vestExtractedHolder.value?.tracks || [];
+
+    const rawDiscovered: TrackRecord[] = isVestLink
       ? [
-          {
-            id: `provider-clicked-${clickedHasExplicitSpanishHint ? 'es' : 'vo'}`,
-            label: clickedHasExplicitSpanishHint
-              ? 'Servidor Directo · Castellano'
-              : 'Servidor Directo · VO / Multi',
-            lang: clickedHasExplicitSpanishHint ? 'ES' : 'OTHER',
-            quality: /4k|2160/i.test(titleHint) ? '4K UHD' : '1080p FHD',
-            sourceUrl: directPlaybackUrlParam,
-            resolvedStreamUrl: directPlaybackUrlParam,
-            resolverType: /\.m3u8(\?|$)/i.test(directPlaybackUrlParam) ? 'direct_hls' : 'direct_mp4',
-          },
+          ...vestTracks,
+          ...spanishSeriesTracks,
+          ...movidyTracks,
+          ...gnulaTracks,
+          ...bingetrixTracks,
+          ...montepinarTracks,
+          ...esTracks,
+          ...providerTracks,
+          ...clickedProviderTracks,
+          ...dailymotionTracks,
+          ...archiveOrgTracks,
+          ...clipboxExtracted.tracks,
+          ...vidrockTracks,
         ]
-      : [];
+      : !hasExplicitMovidyUrl && hasExplicitGnulaUrl
+      ? [
+          ...gnulaTracks,
+          ...spanishSeriesTracks,
+          ...movidyTracks,
+          ...bingetrixTracks,
+          ...montepinarTracks,
+          ...esTracks,
+          ...providerTracks,
+          ...clickedProviderTracks,
+          ...dailymotionTracks,
+          ...archiveOrgTracks,
+          ...vestTracks,
+          ...clipboxExtracted.tracks,
+          ...vidrockTracks,
+        ]
+      : [
+          ...spanishSeriesTracks,
+          ...movidyTracks,
+          ...gnulaTracks,
+          ...bingetrixTracks,
+          ...montepinarTracks,
+          ...esTracks,
+          ...providerTracks,
+          ...clickedProviderTracks,
+          ...dailymotionTracks,
+          ...archiveOrgTracks,
+          ...vestTracks,
+          ...clipboxExtracted.tracks,
+          ...vidrockTracks,
+        ];
+
+    rawDiscovered.push(...authorizedVod.tracks);
+    const seenTrackKeys = new Set<string>();
+    const seenTrackIds = new Set<string>();
+    const allDiscovered: TrackRecord[] = rawDiscovered
+      .filter((tr) => {
+        if (tr.resolverType === 'web_embed') {
+          return false;
+        }
+        if (tr.resolverType === 'bingetrix_en' && !/^\/api\//.test(String(tr.resolvedStreamUrl || ''))) {
+          return false;
+        }
+        if (
+          !isVerifiedClipboxNativeTrack(tr) &&
+          (FORBIDDEN_EMBED_OR_VID_RE.test(tr.id || '') ||
+            FORBIDDEN_EMBED_OR_VID_RE.test(tr.sourceUrl || '') ||
+            FORBIDDEN_EMBED_OR_VID_RE.test(tr.resolvedStreamUrl || ''))
+        ) {
+          return false;
+        }
+        const rawU = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
+        const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
+        const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
+        if (!dedupeKey) return true;
+        const languageKey = String(tr.id || '').startsWith('authorized-vod-') ? dedupeKey + '|' + tr.lang : dedupeKey;
+        if (seenTrackKeys.has(languageKey)) return false;
+        seenTrackKeys.add(languageKey);
+        return true;
+      })
+      .map((tr, idx) => {
+        const baseId = String(tr.id || `track-${idx}`).trim();
+        if (!seenTrackIds.has(baseId)) {
+          seenTrackIds.add(baseId);
+          return tr.id ? tr : { ...tr, id: baseId };
+        }
+        let suffix = idx;
+        while (seenTrackIds.has(`${baseId}-${suffix}`)) suffix += 1;
+        const uniqueId = `${baseId}-${suffix}`;
+        seenTrackIds.add(uniqueId);
+        return { ...tr, id: uniqueId };
+      });
+
+    return rankCandidateTracks({
+      allDiscovered,
+      preferLang,
+      isVestLink,
+      hasExplicitMovidyUrl,
+      hasExplicitGnulaUrl,
+      healthMap: channelHealthMonitor.getAllTrackStatuses(),
+    });
+  };
+
+  // Wave 1 (Fast Start): wait up to 3.8s (or less if all providers settle sooner) and try resolving
+  // preferred-language candidates immediately so healthy titles start fast without waiting on slow mirrors.
+  await withExtractTimeout(fullDiscoveryPromise, 3800, undefined);
+
+  const deadUrls = new Set<string>();
+  let orderedTracks: TrackRecord[] = [];
+  let resolvedSelection: Awaited<ReturnType<typeof resolveOrderedCandidateTracks>> = null;
+  let wave1FallbackSelection: Awaited<ReturnType<typeof resolveOrderedCandidateTracks>> = null;
+
+  if (!allDiscoverySettled) {
+    const snap1 = buildRankedSnapshot();
+    if (snap1.orderedTracks.length > 0) {
+      const wave1Result = await resolveOrderedCandidateTracks({
+        orderedTracks: snap1.orderedTracks,
+        getLangScore: snap1.getLangScore,
+        sourcePriority: snap1.sourcePriority,
+        getTrackHealthScore: snap1.getTrackHealthScore,
+        isSandboxedFrame,
+        directOnly: true,
+        maxResolveBudgetMs: 4200,
+        deadUrls,
+      });
+      if (wave1Result) {
+        const resolvedLang = String(wave1Result.resolvedTrack?.lang || '').toUpperCase();
+        const matchesPreferred =
+          resolvedLang === preferLang ||
+          (preferLang === 'EN' && (resolvedLang === 'VOSE' || resolvedLang === 'EN'));
+        if (matchesPreferred) {
+          resolvedSelection = wave1Result;
+          orderedTracks = snap1.orderedTracks;
+        } else {
+          // Keep as guaranteed fallback while Wave 2 waits for preferred-language providers
+          wave1FallbackSelection = wave1Result;
+        }
+      }
+    }
+  }
+
+  // Wave 2 (Guaranteed Rescue): wait for all remaining providers with full timeouts so transient
+  // latency spikes never cause false "No hemos encontrado un enlace activo" errors.
+  if (!resolvedSelection) {
+    await fullDiscoveryPromise;
+    const snap2 = buildRankedSnapshot();
+    orderedTracks = snap2.orderedTracks;
+
+    const maxResolveBudgetMs = Math.max(3000, Math.min(12_000, 25_000 - (Date.now() - extractStartedAt)));
+    resolvedSelection = await resolveOrderedCandidateTracks({
+      orderedTracks: snap2.orderedTracks,
+      getLangScore: snap2.getLangScore,
+      sourcePriority: snap2.sourcePriority,
+      getTrackHealthScore: snap2.getTrackHealthScore,
+      isSandboxedFrame,
+      directOnly: true,
+      maxResolveBudgetMs,
+      deadUrls,
+    });
+
+    // If Wave 2 didn't find a better link, use the valid Wave 1 stream rather than returning 503
+    if (!resolvedSelection && wave1FallbackSelection) {
+      resolvedSelection = wave1FallbackSelection;
+    }
+
+    // Last-chance fast rescue if all sources returned empty/timed out on first try and budget remains
+    if (!resolvedSelection && Date.now() - extractStartedAt < 18_000) {
+      const retryTasks: Array<Promise<void>> = [];
+      if (resolvedTmdbId && clipboxExtracted.tracks.length === 0) {
+        retryTasks.push(
+          withExtractTimeout(
+            extractClipboxDirectStreams({
+              tmdbId: resolvedTmdbId,
+              mediaType: effectiveMediaType,
+              season: effectiveSeason,
+              episode: effectiveEpisode,
+              originalLanguage: tmdbOriginalLanguage,
+              skipStreamProbe: true,
+            }),
+            5000,
+            { tracks: [], subtitles: [] } as ClipboxDirectExtractResult
+          ).then((res) => {
+            if (res.tracks.length > 0) {
+              clipboxExtracted = {
+                tracks: res.tracks.map((tr) => ({
+                  ...tr,
+                  label: /^clipbox\b/i.test(tr.label || '')
+                    ? tr.label
+                    : `ClipBox · ${String(tr.label || 'Original HD').replace(/\s*·\s*ClipBox\s*(?:HLS|MP4)?/gi, '').trim()}`,
+                })),
+                subtitles: res.subtitles.length > 0 ? res.subtitles : clipboxExtracted.subtitles,
+              };
+            }
+          })
+        );
+      }
+      if (gnulaTracks.length === 0 && combinedTitleHints.length > 0) {
+        retryTasks.push(
+          withExtractTimeout(
+            resolveGnulaTracksForCatalog({
+              effectiveGnulaUrl,
+              combinedTitleHints,
+              effectiveYearForExtract,
+              effectiveMediaType,
+              resolvedTmdbId,
+              tmdbDirector,
+              tmdbRuntimeMin,
+              effectiveSeason,
+              effectiveEpisode,
+              preferLang,
+            }),
+            5500,
+            [] as TrackRecord[]
+          ).then((res) => {
+            if (res.length > 0) gnulaTracks = res;
+          })
+        );
+      }
+      if (movidyTracks.length === 0 && combinedTitleHints.length > 0) {
+        retryTasks.push(
+          withExtractTimeout(
+            resolveMovidyTracksForCatalog({
+              effectiveMovidyUrl,
+              combinedTitleHints,
+              effectiveYearForExtract,
+              effectiveMediaType,
+              resolvedTmdbId,
+              tmdbDirector,
+              tmdbRuntimeMin,
+              season: effectiveSeason,
+              episode: effectiveEpisode,
+            }),
+            5500,
+            [] as TrackRecord[]
+          ).then((res) => {
+            if (res.length > 0) movidyTracks = res;
+          })
+        );
+      }
+      if (retryTasks.length > 0) {
+        await Promise.allSettled(retryTasks);
+        const snap3 = buildRankedSnapshot();
+        orderedTracks = snap3.orderedTracks;
+        if (snap3.orderedTracks.length > 0) {
+          resolvedSelection = await resolveOrderedCandidateTracks({
+            orderedTracks: snap3.orderedTracks,
+            getLangScore: snap3.getLangScore,
+            sourcePriority: snap3.sourcePriority,
+            getTrackHealthScore: snap3.getTrackHealthScore,
+            isSandboxedFrame,
+            directOnly: true,
+            maxResolveBudgetMs: Math.max(2500, 25_000 - (Date.now() - extractStartedAt)),
+            deadUrls,
+          });
+        }
+      }
+    }
+  }
 
   const montepinarTracks: TrackRecord[] = montepinarExtracted?.tracks || [];
   const montepinarSubtitles = montepinarExtracted?.subtitles || [];
-  const vestTracks: TrackRecord[] = vestExtractedHolder.value?.tracks || [];
   const vestSubtitles = vestExtractedHolder.value?.subtitles || [];
   const vestDetailMeta = vestExtractedHolder.value?.detail || extractedVestDetail;
-
-  const rawDiscovered: TrackRecord[] = isVestLink
-    ? [
-        ...vestTracks,
-        ...spanishSeriesTracks,
-        ...movidyTracks,
-        ...gnulaTracks,
-        ...bingetrixTracks,
-        ...montepinarTracks,
-        ...esTracks,
-        ...providerTracks,
-        ...clickedProviderTracks,
-        ...dailymotionTracks,
-        ...archiveOrgTracks,
-        ...clipboxExtracted.tracks,
-        ...vidrockTracks,
-      ]
-    : !hasExplicitMovidyUrl && hasExplicitGnulaUrl
-    ? [
-        ...gnulaTracks,
-        ...spanishSeriesTracks,
-        ...movidyTracks,
-        ...bingetrixTracks,
-        ...montepinarTracks,
-        ...esTracks,
-        ...providerTracks,
-        ...clickedProviderTracks,
-        ...dailymotionTracks,
-        ...archiveOrgTracks,
-        ...vestTracks,
-        ...clipboxExtracted.tracks,
-        ...vidrockTracks,
-      ]
-    : [
-        ...spanishSeriesTracks,
-        ...movidyTracks,
-        ...gnulaTracks,
-        ...bingetrixTracks,
-        ...montepinarTracks,
-        ...esTracks,
-        ...providerTracks,
-        ...clickedProviderTracks,
-        ...dailymotionTracks,
-        ...archiveOrgTracks,
-        ...vestTracks,
-        ...clipboxExtracted.tracks,
-        ...vidrockTracks,
-      ];
-
-  const authorizedVod = await authorizedVodPromise.catch(() => ({tracks: [], subtitles: [], expiresAt: 0}));
-  rawDiscovered.push(...authorizedVod.tracks);
-  const seenTrackKeys = new Set<string>();
-  const seenTrackIds = new Set<string>();
-  const allDiscovered: TrackRecord[] = rawDiscovered
-    .filter((tr) => {
-      if (tr.resolverType === 'web_embed') {
-        return false;
-      }
-      if (tr.resolverType === 'bingetrix_en' && !/^\/api\//.test(String(tr.resolvedStreamUrl || ''))) {
-        return false;
-      }
-      if (
-        !isVerifiedClipboxNativeTrack(tr) &&
-        (FORBIDDEN_EMBED_OR_VID_RE.test(tr.id || '') ||
-          FORBIDDEN_EMBED_OR_VID_RE.test(tr.sourceUrl || '') ||
-          FORBIDDEN_EMBED_OR_VID_RE.test(tr.resolvedStreamUrl || ''))
-      ) {
-        return false;
-      }
-      const rawU = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
-      const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
-      const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
-      if (!dedupeKey) return true;
-      const languageKey = String(tr.id || '').startsWith('authorized-vod-') ? dedupeKey + '|' + tr.lang : dedupeKey;
-      if (seenTrackKeys.has(languageKey)) return false;
-      seenTrackKeys.add(languageKey);
-      return true;
-    })
-    .map((tr, idx) => {
-      const baseId = String(tr.id || `track-${idx}`).trim();
-      if (!seenTrackIds.has(baseId)) {
-        seenTrackIds.add(baseId);
-        return tr.id ? tr : { ...tr, id: baseId };
-      }
-      let suffix = idx;
-      while (seenTrackIds.has(`${baseId}-${suffix}`)) suffix += 1;
-      const uniqueId = `${baseId}-${suffix}`;
-      seenTrackIds.add(uniqueId);
-      return { ...tr, id: uniqueId };
-    });
-
-  const { orderedTracks, getLangScore, sourcePriority, getTrackHealthScore } = rankCandidateTracks({
-    allDiscovered,
-    preferLang,
-    isVestLink,
-    hasExplicitMovidyUrl,
-    hasExplicitGnulaUrl,
-    healthMap: channelHealthMonitor.getAllTrackStatuses(),
-  });
-
-  const maxResolveBudgetMs = Math.max(0, Math.min(8_000, 24_000 - (Date.now() - extractStartedAt)));
-  const resolvedSelection = await resolveOrderedCandidateTracks({
-    orderedTracks,
-    getLangScore,
-    sourcePriority,
-    getTrackHealthScore,
-    isSandboxedFrame,
-    directOnly: true,
-    maxResolveBudgetMs,
-  });
 
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
     logger.info(

@@ -6876,7 +6876,7 @@ async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", refe
 }
 async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream, sessionKey, profile, referer, attempt, optionsOverride = {}) {
   const totalBudgetStartedAt = Date.now();
-  const totalBudgetMs = Math.max(3500, Math.min(11500, optionsOverride.maxStartupMs ?? 9500));
+  const totalBudgetMs = Math.max(3200, Math.min(9e3, optionsOverride.maxStartupMs ?? 6500));
   const existing = liveDvbSessions.get(sessionKey);
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();
@@ -7262,8 +7262,8 @@ var init_dvbTranscoder = __esm({
       }
     } catch {
     }
-    MAX_LIVE_DVB_SESSIONS = 3;
-    DVB_SESSION_IDLE_MS = 2e4;
+    MAX_LIVE_DVB_SESSIONS = 4;
+    DVB_SESSION_IDLE_MS = 45e3;
     liveDvbSessions = /* @__PURE__ */ new Map();
     inflightDvbSessionStarts = /* @__PURE__ */ new Map();
     dvbSessionUpstreamMeta = new LruTtlCache(200, 24 * 60 * 60 * 1e3);
@@ -22381,7 +22381,7 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
       runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
     } else {
       const hdrCtrl = new AbortController();
-      const hdrTimer = setTimeout(() => hdrCtrl.abort(), 7500);
+      const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4200);
       hdrTimer.unref?.();
       const onExternalAbort = () => hdrCtrl.abort();
       requestSignal?.addEventListener("abort", onExternalAbort, { once: true });
@@ -22390,7 +22390,7 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
         let upstream = await streamingFetch(targetUrl, {
           headers: cleanHeaders,
           signal: hdrCtrl.signal,
-          timeoutMs: 7500,
+          timeoutMs: 4200,
           stageHint: "manifest_http"
         });
         if ((upstream.status === 403 || upstream.status === 401) && (cleanHeaders["Origin"] || cleanHeaders["Referer"]) && !hdrCtrl.signal.aborted) {
@@ -22894,7 +22894,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
       }
       const isStaticVodManifest = manifestText.includes("#EXT-X-ENDLIST") || !manifestText.includes("#EXT-X-MEDIA-SEQUENCE") && targetUrl.includes("ibra.lat");
       if (!isStaticVodManifest) {
-        finalManifest = injectHlsStartDirective(finalManifest, -12);
+        finalManifest = injectHlsStartDirective(finalManifest, -4);
       }
       if (!forceAac && isStaticVodManifest) {
         vodHlsManifestCache.set(vodCacheKey, finalManifest);
@@ -22905,11 +22905,11 @@ function createHlsProxyHandler(getPublicOrigin2) {
           bytes: Buffer.byteLength(finalManifest)
         });
         if (!forceAac && discoveredTsUrls.length > 0 && !requestAbortCtrl.signal.aborted) {
-          const targetIdx = discoveredTsUrls.length >= 3 ? Math.max(0, discoveredTsUrls.length - 3) : discoveredTsUrls.length - 1;
-          const prefetchSeg = discoveredTsUrls[targetIdx];
-          if (prefetchSeg) {
+          const edgeSegments = discoveredTsUrls.slice(-2);
+          for (const prefetchSeg of edgeSegments) {
+            if (!prefetchSeg) continue;
             const prefetchAc = new AbortController();
-            const prefetchTimer = setTimeout(() => prefetchAc.abort(), 3500);
+            const prefetchTimer = setTimeout(() => prefetchAc.abort(), 2800);
             prefetchTimer.unref?.();
             prefetchSegmentToWarmCache(prefetchSeg, effectiveReferer, {
               signal: prefetchAc.signal

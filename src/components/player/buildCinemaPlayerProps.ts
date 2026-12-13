@@ -58,6 +58,7 @@ export function buildCinemaProSettingsProps(args: {
   onOpenInstantClip?: () => void;
   onShareCurrentMedia?: () => void;
   hasMatchContext?: boolean;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
 }): PlayerProSettingsModalProps {
   return {
     isOpen: args.showProMenu,
@@ -106,6 +107,7 @@ export function buildCinemaProSettingsProps(args: {
     onOpenInstantClip: args.onOpenInstantClip,
     onShareCurrentMedia: args.onShareCurrentMedia,
     hasMatchContext: args.hasMatchContext,
+    videoRef: args.videoRef,
   };
 }
 

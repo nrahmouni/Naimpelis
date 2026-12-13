@@ -117,7 +117,7 @@ export function cancelFocusDwellPrewarm(id?: string): void {
 
 export function scheduleFocusDwellPrewarm(
   target: DwellPrewarmTarget,
-  delayMs = 380
+  delayMs = 280
 ): void {
   if (typeof window === 'undefined' || !target?.id) return;
   if (!computeNetworkAdaptationProfile().allowPrefetch) return;
@@ -134,7 +134,30 @@ export function scheduleFocusDwellPrewarm(
     activeDwellTimer = null;
     const ctrl = new AbortController();
     activeDwellController = ctrl;
-    if (target.kind === 'channel' && target.streamUrl) {
+    if (target.kind === 'channel' && target.channelId) {
+      fetch('/api/stream/warmup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          reason: 'hover_intent',
+          channelIds: [target.channelId],
+          maxTargets: 2,
+          prioritizeFocused: true,
+          awaitNetwork: false,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data) {
+            setBoundedPrewarmResult(cacheKey, data);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (activeDwellController === ctrl) activeDwellController = null;
+        });
+    } else if ((target.kind === 'channel' || target.kind === 'match') && target.streamUrl) {
       fetch('/api/verify/preplay', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -144,6 +167,7 @@ export function scheduleFocusDwellPrewarm(
           channelId: target.channelId,
           channelName: target.channelName,
           expectedProgram: target.expectedProgram,
+          fastMode: true,
         }),
       })
         .then((r) => (r.ok ? r.json() : null))

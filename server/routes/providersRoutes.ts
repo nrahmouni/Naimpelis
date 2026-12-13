@@ -402,7 +402,7 @@ export function registerProvidersRoutes(
         skipReplacements: isManualReq,
         manualSelection: isManualReq,
         isBackgroundProbe: isProbeReq,
-        maxBudgetMs: isProbeReq ? 5_200 : isManualReq ? 12_000 : 14_000,
+        maxBudgetMs: isProbeReq ? 3_800 : isManualReq ? 7_500 : 6_500,
       });
       const elapsedMs = Date.now() - probeStarted;
       if (!isProbeReq || Boolean(manifest)) {

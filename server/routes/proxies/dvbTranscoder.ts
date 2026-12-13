@@ -91,8 +91,8 @@ try {
 } catch {
   // ignore cleanup permission errors
 }
-const MAX_LIVE_DVB_SESSIONS = 3;
-const DVB_SESSION_IDLE_MS = 20_000;
+const MAX_LIVE_DVB_SESSIONS = 4;
+const DVB_SESSION_IDLE_MS = 45_000;
 const liveDvbSessions = new Map<string, LiveDvbRelaySession>();
 const inflightDvbSessionStarts = new Map<string, Promise<string | null>>();
 const dvbSessionUpstreamMeta = new LruTtlCache<
@@ -273,7 +273,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
   optionsOverride: { disableAudio?: boolean; disableAudioCopy?: boolean; maxStartupMs?: number } = {}
 ): Promise<string | null> {
   const totalBudgetStartedAt = Date.now();
-  const totalBudgetMs = Math.max(3_500, Math.min(11_500, optionsOverride.maxStartupMs ?? 9_500));
+  const totalBudgetMs = Math.max(3_200, Math.min(9_000, optionsOverride.maxStartupMs ?? 6_500));
   const existing = liveDvbSessions.get(sessionKey);
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();

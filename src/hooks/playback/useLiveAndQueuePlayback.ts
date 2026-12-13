@@ -98,6 +98,7 @@ async function verifyChannelPreplay(opts: {
   preferLang?: string;
   expectedProgram?: string;
   preferSelectedSignal?: boolean;
+  fastMode?: boolean;
   tracks: Array<{ id?: string; label?: string; lang?: string; sourceUrl: string; resolverType?: string }>;
   signal: AbortSignal;
 }): Promise<{
@@ -121,6 +122,7 @@ async function verifyChannelPreplay(opts: {
         preferLang: opts.preferLang || 'ES',
         expectedProgram: opts.expectedProgram || '',
         preferSelectedSignal: Boolean(opts.preferSelectedSignal),
+        fastMode: Boolean(opts.fastMode),
         device: isTvEnv ? 'tv' : 'web',
         platform: isTizenTvRuntime() ? 'tizen' : isWebOsTvRuntime() ? 'webos' : undefined,
         tracks: opts.tracks,
@@ -160,19 +162,58 @@ async function verifyChannelPreplay(opts: {
 
 function isInstantDirectTdtStream(sourceUrl: string, resolverType: string): boolean {
   if (!sourceUrl) return false;
-  if (/^\/api\/(?:providers\/live|hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(sourceUrl)) {
+  if (/^\/api\/(?:providers\/live|hls-proxy|iptv\/live|dvb-live|vod-manifest|futbolvivo\/live|belix\/stream)/i.test(sourceUrl)) {
     return true;
   }
   if (
-    (resolverType === 'tdt_hls' || resolverType === 'direct_hls') &&
+    (resolverType === 'tdt_hls' || resolverType === 'direct_hls' || resolverType === 'direct_mp4') &&
     (/\.(?:m3u8|mp4|mkv|webm)(?:\?|$)/i.test(sourceUrl) ||
-      /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(
+      /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net)\//i.test(
         sourceUrl
       ))
   ) {
     return true;
   }
   return false;
+}
+
+function triggerBackgroundZappingWarmup(channelId?: string): void {
+  const cleanId = String(channelId || '').trim();
+  if (!cleanId || typeof fetch === 'undefined') return;
+  void fetch('/api/stream/warmup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      reason: 'zapping_neighbor',
+      currentChannelId: cleanId,
+      maxTargets: 3,
+      prioritizeFocused: true,
+      awaitNetwork: false,
+    }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function pickDiverseBackupStreamUrl(
+  primaryUrl: string,
+  candidates: ReadonlyArray<{ url: string; resolverType?: string }>
+): string | null {
+  const primaryHost = extractTrackHostKey(primaryUrl);
+  let sameHostFallback: string | null = null;
+  for (const cand of candidates) {
+    const u = String(cand.url || '').trim();
+    if (!u || u === primaryUrl) continue;
+    if (!isInstantDirectTdtStream(u, cand.resolverType || 'tdt_hls')) continue;
+    const safeUrl = toHttpsSafeLiveStreamUrl(u);
+    const host = extractTrackHostKey(u);
+    if (host && host !== primaryHost) {
+      return safeUrl;
+    }
+    if (!sameHostFallback) {
+      sameHostFallback = safeUrl;
+    }
+  }
+  return sameHostFallback;
 }
 
 export function useLiveAndQueuePlayback(
@@ -295,43 +336,51 @@ export function useLiveAndQueuePlayback(
         ...candidatePool.filter(({ idx }) => idx !== channelIndex),
       ];
       const directCandidate = orderedCandidates[0]?.ch || activeChannel;
-      const directUrlCandidate = directCandidate.resolvedStreamUrl || directCandidate.sourceUrl;
+      const cachedSportsDirect = getCachedClientExtract(
+        directCandidate.resolverType || sportsResolver,
+        directCandidate.sourceUrl
+      );
+      const directUrlCandidate =
+        cachedSportsDirect?.streamUrl || directCandidate.resolvedStreamUrl || directCandidate.sourceUrl;
       const isDirectIptvSignal =
+        Boolean(cachedSportsDirect?.streamUrl) ||
         isInstantDirectTdtStream(
           directUrlCandidate,
           directCandidate.resolverType || sportsResolver
         ) ||
-        /^\/api\/(?:providers\/live|iptv\/live|dvb-live)\//i.test(directUrlCandidate);
+        /^\/api\/(?:providers\/live|iptv\/live|dvb-live|futbolvivo\/live|hls-proxy)/i.test(
+          directUrlCandidate
+        );
 
       if (isDirectIptvSignal && directUrlCandidate) {
         const safeDirectUrl = toHttpsSafeLiveStreamUrl(
           directUrlCandidate,
           (directCandidate as { referer?: string }).referer
         );
-        const nextBackupRaw = orderedCandidates
-          .slice(1)
-          .map((item) => item.ch.resolvedStreamUrl || item.ch.sourceUrl)
-          .find(
-            (u) =>
-              Boolean(u) &&
-              u !== directUrlCandidate &&
-              isInstantDirectTdtStream(u, 'tdt_hls')
-          );
-        const safeBackupUrl = nextBackupRaw ? toHttpsSafeLiveStreamUrl(nextBackupRaw) : null;
+        const safeBackupUrl = pickDiverseBackupStreamUrl(
+          directUrlCandidate,
+          orderedCandidates.slice(1).map((item) => ({
+            url: item.ch.resolvedStreamUrl || item.ch.sourceUrl,
+            resolverType: item.ch.resolverType || 'tdt_hls',
+          }))
+        );
         data = {
           success: true,
           streamUrl: safeDirectUrl,
           backupStreamUrl: safeBackupUrl,
-          mode: /\.(mp4|mkv|webm)(\?|$)/i.test(safeDirectUrl) ? 'direct' : 'hls',
+          mode:
+            cachedSportsDirect?.mode ||
+            (/\.(mp4|mkv|webm)(\?|$)/i.test(safeDirectUrl) ? 'direct' : 'hls'),
         };
         resOk = true;
       } else {
-        setExtractionLabel(`${match.title} · Comprobando señal limpia, audio y Guía TV...`);
+        setExtractionLabel(`${match.title} · Conectando señal...`);
         sportsPrecheck = await verifyChannelPreplay({
           channelName: activeChannel.label,
           preferLang: activeChannel.lang || 'ES',
           expectedProgram: match.is247Channel ? '' : match.title,
           preferSelectedSignal: channelIndex > 0 || preferExplicitSignal,
+          fastMode: true,
           tracks: orderedCandidates.map(({ ch }) => ({
             id: ch.id,
             label: ch.label,
@@ -603,7 +652,7 @@ export function useLiveAndQueuePlayback(
       let discardedSet = new Set<string>();
 
       setExtractionLabel(
-        `${effectiveTdtCh.name} · Comprobando señal, audio y Guía TV...`
+        `${effectiveTdtCh.name} · Conectando señal...`
       );
 
       const candidateSliceBase = effectiveTdtCh.channels
@@ -655,11 +704,19 @@ export function useLiveAndQueuePlayback(
           0,
           optimisticTracks.findIndex((tr) => tr.sourceUrl === resolvedSignal.sourceUrl)
         );
+        const optimisticBackupUrl = pickDiverseBackupStreamUrl(
+          resolvedSignal.sourceUrl,
+          orderedCandidates.slice(1).map(({ sig }) => ({
+            url: sig.sourceUrl,
+            resolverType: sig.resolverType || 'tdt_hls',
+          }))
+        );
         const optimisticState: VideoState = {
           mode:
             cachedClient?.mode ||
             (/\.(mp4|mkv|webm)(\?|$)/i.test(optimisticUrl) ? 'direct' : 'hls'),
           url: optimisticUrl,
+          backupStreamUrl: optimisticBackupUrl || undefined,
           rawSourceUrl: resolvedSignal.sourceUrl,
           channelId: effectiveTdtCh.id,
           logoUrl: effectiveTdtCh.logoUrl,
@@ -685,6 +742,7 @@ export function useLiveAndQueuePlayback(
         setVideoState(optimisticState);
         commitVideoStateSync('change_url', optimisticState);
         playCinemaSound('play');
+        triggerBackgroundZappingWarmup(effectiveTdtCh.id);
 
         // Avoid opening competing Xtream/Belix sockets in the background while the player is
         // actively tuning a single-slot provider stream (prevents 403 token revocation & timeouts).
@@ -698,12 +756,13 @@ export function useLiveAndQueuePlayback(
           : orderedCandidates;
 
         if (bgPreflightTracks.length > 0) {
-          // Run non-blocking background verification to hydrate EPG + backup mirror
+          // Non-blocking background verification: hydrate EPG + backup mirror without interrupting a playing stream
           void verifyChannelPreplay({
             channelId: effectiveTdtCh.id,
             channelName: effectiveTdtCh.name,
             preferLang: resolvedSignal.lang || 'ES',
             expectedProgram: liveProgramHint || '',
+            fastMode: isSingleSlotProviderZap,
             tracks: bgPreflightTracks.map(({ sig }) => ({
               id: sig.id,
               label: sig.label,
@@ -724,10 +783,17 @@ export function useLiveAndQueuePlayback(
             const discardedBg = new Set(preflight.discardedTrackUrls || []);
             const pickedCandidate = bgPreflightTracks[preflight.selectedTrackIndex];
             const verifiedUrl = preflight.resolvedStreamUrl || pickedCandidate?.sig.sourceUrl;
+            // Only swap URL if the optimistic signal was explicitly discarded (dead/slate/promo),
+            // never interrupt a healthy optimistic stream that is already decoding frames.
+            const activeVideoEl =
+              typeof document !== 'undefined' ? document.querySelector('video') : null;
+            const optimisticAlreadyDecoded =
+              Boolean(activeVideoEl && activeVideoEl.readyState >= 2 && activeVideoEl.videoWidth > 0);
             const shouldSwitchToVerified =
               Boolean(verifiedUrl) &&
               verifiedUrl !== optimisticUrl &&
-              (preflight.selectedTrackIndex > 0 || discardedBg.has(resolvedSignal.sourceUrl));
+              discardedBg.has(resolvedSignal.sourceUrl) &&
+              !optimisticAlreadyDecoded;
 
             if (shouldSwitchToVerified && verifiedUrl) {
               videoStateUrlRef.current = verifiedUrl;

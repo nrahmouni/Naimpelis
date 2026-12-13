@@ -209,7 +209,7 @@ async function fetchUpstreamHlsManifestWithFallback(
       runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
     } else {
       const hdrCtrl = new AbortController();
-      const hdrTimer = setTimeout(() => hdrCtrl.abort(), 7500);
+      const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4_200);
       hdrTimer.unref?.();
       const onExternalAbort = () => hdrCtrl.abort();
       requestSignal?.addEventListener('abort', onExternalAbort, { once: true });
@@ -218,7 +218,7 @@ async function fetchUpstreamHlsManifestWithFallback(
         let upstream = await streamingFetch(targetUrl, {
           headers: cleanHeaders,
           signal: hdrCtrl.signal,
-          timeoutMs: 7500,
+          timeoutMs: 4_200,
           stageHint: 'manifest_http',
         });
         if (
@@ -788,7 +788,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         manifestText.includes('#EXT-X-ENDLIST') ||
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
       if (!isStaticVodManifest) {
-        finalManifest = injectHlsStartDirective(finalManifest, -12);
+        finalManifest = injectHlsStartDirective(finalManifest, -4);
       }
 
       if (!forceAac && isStaticVodManifest) {
@@ -800,14 +800,12 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
           bytes: Buffer.byteLength(finalManifest),
         });
         if (!forceAac && discoveredTsUrls.length > 0 && !requestAbortCtrl.signal.aborted) {
-          const targetIdx =
-            discoveredTsUrls.length >= 3
-              ? Math.max(0, discoveredTsUrls.length - 3)
-              : discoveredTsUrls.length - 1;
-          const prefetchSeg = discoveredTsUrls[targetIdx];
-          if (prefetchSeg) {
+          // Prefetch the 2 live-edge segments (matching liveSyncDurationCount=1..2) into RAM so HLS.js hits cache in <15ms
+          const edgeSegments = discoveredTsUrls.slice(-2);
+          for (const prefetchSeg of edgeSegments) {
+            if (!prefetchSeg) continue;
             const prefetchAc = new AbortController();
-            const prefetchTimer = setTimeout(() => prefetchAc.abort(), 3_500);
+            const prefetchTimer = setTimeout(() => prefetchAc.abort(), 2_800);
             prefetchTimer.unref?.();
             prefetchSegmentToWarmCache(prefetchSeg, effectiveReferer, {
               signal: prefetchAc.signal,

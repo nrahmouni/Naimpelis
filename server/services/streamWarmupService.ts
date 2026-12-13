@@ -23,6 +23,7 @@ import {
   storeWarmSegmentEntry,
   setWarmRawManifest,
 } from '../routes/proxies/liveManifestWarmCache.ts';
+import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
 import { logger } from '../utils/logger.ts';
 
 export const MOVISTAR_LALIGA_CHANNEL_ID = 'mplus-laliga';
@@ -34,8 +35,8 @@ export const MOVISTAR_LALIGA_PRIMARY_LABEL = 'Señal 2 M+ LaLiga FHD · VOD 4K';
 
 const DEFAULT_MAX_WARM_TARGETS = 6;
 const WARM_CONCURRENCY = 3;
-const WARM_MANIFEST_TIMEOUT_MS = 3800;
-const WARM_SEGMENT_TIMEOUT_MS = 3200;
+const WARM_MANIFEST_TIMEOUT_MS = 3200;
+const WARM_SEGMENT_TIMEOUT_MS = 2400;
 const POST_LOGIN_DEBOUNCE_MS = 12_000;
 
 export interface WarmupTarget {
@@ -58,6 +59,8 @@ export interface WarmupPlanInput {
   recentChannelIds?: ReadonlyArray<string>;
   neighborChannelIds?: ReadonlyArray<string>;
   maxTargets?: number;
+  /** When true (e.g. hover_intent / zapping), warm requested/current/neighbor channels FIRST before background LaLiga. */
+  prioritizeFocused?: boolean;
   getTrackHealth?: (sourceUrl: string) => TrackHealthInfo | undefined;
 }
 
@@ -298,30 +301,50 @@ export function buildWarmupPlan(input: WarmupPlanInput = {}): WarmupPlanResult {
     targets.push(toTarget(channel, targets.length + 1, reason));
   };
 
-  // Fixed Exclusive Priority #1: Movistar LaLiga TV / DIAL 54
-  pushChannel(laLigaChannel, 'priority_1_dial54');
+  const laLigaTarget = toTarget(laLigaChannel, 1, 'priority_1_dial54');
+  const prioritizeFocused = Boolean(input.prioritizeFocused);
 
-  // Current active channel (if different from mplus-laliga)
-  if (input.currentChannelId) {
-    pushChannel(byId.get(input.currentChannelId), 'current');
-  }
+  if (prioritizeFocused) {
+    // Hover / zapping intent: warm explicitly focused channel(s) and immediate neighbors FIRST
+    for (const reqId of input.requestedIds ?? []) {
+      pushChannel(byId.get(reqId), 'requested');
+    }
+    if (input.currentChannelId) {
+      pushChannel(byId.get(input.currentChannelId), 'current');
+    }
+    if (prevNeighborId) pushChannel(byId.get(prevNeighborId), 'neighbor_prev');
+    if (nextNeighborId) pushChannel(byId.get(nextNeighborId), 'neighbor_next');
+    for (const recentId of input.recentChannelIds ?? []) {
+      pushChannel(byId.get(recentId), 'recent');
+    }
+    // Keep Movistar LaLiga TV warmed in background tail if slots remain
+    pushChannel(laLigaChannel, 'priority_1_dial54');
+  } else {
+    // Fixed Exclusive Priority #1: Movistar LaLiga TV / DIAL 54 (post-login / global warmup)
+    pushChannel(laLigaChannel, 'priority_1_dial54');
 
-  // Immediate N-1 and N+1 zapping neighbors
-  if (prevNeighborId) pushChannel(byId.get(prevNeighborId), 'neighbor_prev');
-  if (nextNeighborId) pushChannel(byId.get(nextNeighborId), 'neighbor_next');
+    // Current active channel (if different from mplus-laliga)
+    if (input.currentChannelId) {
+      pushChannel(byId.get(input.currentChannelId), 'current');
+    }
 
-  // Recently watched channels
-  for (const recentId of input.recentChannelIds ?? []) {
-    pushChannel(byId.get(recentId), 'recent');
-  }
+    // Immediate N-1 and N+1 zapping neighbors
+    if (prevNeighborId) pushChannel(byId.get(prevNeighborId), 'neighbor_prev');
+    if (nextNeighborId) pushChannel(byId.get(nextNeighborId), 'neighbor_next');
 
-  // Explicitly requested channel IDs
-  for (const reqId of input.requestedIds ?? []) {
-    pushChannel(byId.get(reqId), 'requested');
+    // Recently watched channels
+    for (const recentId of input.recentChannelIds ?? []) {
+      pushChannel(byId.get(recentId), 'recent');
+    }
+
+    // Explicitly requested channel IDs
+    for (const reqId of input.requestedIds ?? []) {
+      pushChannel(byId.get(reqId), 'requested');
+    }
   }
 
   return {
-    priorityOne: targets[0],
+    priorityOne: prioritizeFocused ? laLigaTarget : targets[0] || laLigaTarget,
     neighbors: {
       prevChannelId: prevNeighborId ?? null,
       nextChannelId: nextNeighborId ?? null,
@@ -340,6 +363,24 @@ function resolveWarmableUrl(sourceUrl: string, localOrigin: string): string {
   return '';
 }
 
+function unwrapWarmProxyUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      parsed.pathname.includes('/api/ts-proxy') ||
+      parsed.pathname.includes('/api/hls-proxy')
+    ) {
+      const inner = parsed.searchParams.get('url');
+      if (inner && /^https?:\/\//i.test(inner)) {
+        return inner;
+      }
+    }
+  } catch {
+    // Not a valid absolute proxy URL
+  }
+  return null;
+}
+
 function extractFirstMediaOrSegmentUrl(manifestText: string, baseUrl: string): string | null {
   const lines = manifestText.split(/\r?\n/);
   for (const rawLine of lines) {
@@ -352,6 +393,26 @@ function extractFirstMediaOrSegmentUrl(manifestText: string, baseUrl: string): s
     }
   }
   return null;
+}
+
+function extractLiveEdgeSegmentUrls(
+  manifestText: string,
+  baseUrl: string,
+  count = 2
+): string[] {
+  const lines = manifestText.split(/\r?\n/);
+  const urls: string[] = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    try {
+      urls.push(new URL(line, baseUrl).toString());
+    } catch {
+      continue;
+    }
+  }
+  if (urls.length === 0) return [];
+  return urls.slice(-Math.max(1, count));
 }
 
 /** Bound the entire read, including chunked live responses without a Content-Length. */
@@ -407,6 +468,33 @@ async function readWarmupResource(
   }
 }
 
+function cacheWarmManifestUnderKeys(
+  url: string,
+  text: string,
+  baseUrl: string
+): void {
+  setWarmRawManifest(url, { text, baseUrl, referer: '' });
+  setCachedLiveManifest(url, { text, baseUrl });
+  const unwrapped = unwrapWarmProxyUrl(url);
+  if (unwrapped && unwrapped !== url) {
+    setWarmRawManifest(unwrapped, { text, baseUrl, referer: '' });
+    setCachedLiveManifest(unwrapped, { text, baseUrl });
+  }
+}
+
+async function warmLiveEdgeSegments(
+  manifestText: string,
+  baseUrl: string,
+  fetchImpl: WarmupFetchLike
+): Promise<boolean> {
+  const edgeSegUrls = extractLiveEdgeSegmentUrls(manifestText, baseUrl, 2);
+  if (edgeSegUrls.length === 0) return false;
+  const results = await Promise.all(
+    edgeSegUrls.map((segUrl) => warmSingleSegment(segUrl, fetchImpl))
+  );
+  return results.some(Boolean);
+}
+
 async function preheatSingleTarget(
   target: WarmupTarget,
   localOrigin: string,
@@ -414,6 +502,15 @@ async function preheatSingleTarget(
 ): Promise<{ warmed: boolean; segmentPrefetched: boolean }> {
   const candidateUrls = [target.primarySourceUrl, ...target.backupTrackUrls].filter(Boolean);
   for (const rawUrl of candidateUrls.slice(0, 2)) {
+    // Avoid spinning up heavy DVB/Xtream background warmup sessions when 3+ live sessions are active
+    if (
+      rawUrl.startsWith('/api/providers/live/') &&
+      target.reason !== 'priority_1_dial54' &&
+      target.reason !== 'current' &&
+      getActiveDvbSessionCount() >= 3
+    ) {
+      continue;
+    }
     const resolvedUrl = resolveWarmableUrl(rawUrl, localOrigin);
     if (!resolvedUrl) continue;
 
@@ -430,34 +527,29 @@ async function preheatSingleTarget(
     if (!text || !text.includes('#EXTM3U')) continue;
 
     const finalBaseUrl = res.finalUrl;
-    setWarmRawManifest(resolvedUrl, { text, baseUrl: finalBaseUrl, referer: '' });
-    setCachedLiveManifest(resolvedUrl, { text, baseUrl: finalBaseUrl });
+    cacheWarmManifestUnderKeys(resolvedUrl, text, finalBaseUrl);
 
     const firstChildUrl = extractFirstMediaOrSegmentUrl(text, finalBaseUrl);
     if (!firstChildUrl) {
       return { warmed: true, segmentPrefetched: false };
     }
 
-    // If master playlist points to a variant .m3u8, warm the variant manifest + its first segment
+    // If master playlist points to a variant .m3u8, warm the variant manifest + its last 2 live-edge segments
     if (/\.m3u8(?:$|\?)/i.test(firstChildUrl)) {
       const varRes = await readWarmupResource(firstChildUrl, WARM_MANIFEST_TIMEOUT_MS, 512 * 1024, fetchImpl);
       if (varRes) {
         const varText = varRes.buffer.toString('utf8');
         if (varText.includes('#EXTM3U')) {
           const varBaseUrl = varRes.finalUrl;
-          setWarmRawManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl, referer: '' });
-          setCachedLiveManifest(firstChildUrl, { text: varText, baseUrl: varBaseUrl });
-          const firstSegUrl = extractFirstMediaOrSegmentUrl(varText, varBaseUrl);
-          if (firstSegUrl) {
-            const segOk = await warmSingleSegment(firstSegUrl, fetchImpl);
-            return { warmed: true, segmentPrefetched: segOk };
-          }
+          cacheWarmManifestUnderKeys(firstChildUrl, varText, varBaseUrl);
+          const segOk = await warmLiveEdgeSegments(varText, varBaseUrl, fetchImpl);
+          return { warmed: true, segmentPrefetched: segOk };
         }
       }
       return { warmed: true, segmentPrefetched: false };
     }
 
-    const segOk = await warmSingleSegment(firstChildUrl, fetchImpl);
+    const segOk = await warmLiveEdgeSegments(text, finalBaseUrl, fetchImpl);
     return { warmed: true, segmentPrefetched: segOk };
   }
 
@@ -470,6 +562,12 @@ async function warmSingleSegment(segUrl: string, fetchImpl: WarmupFetchLike): Pr
   const contentType = resource.contentType || 'video/mp2t';
   setCachedLiveTsSegment(segUrl, resource.buffer, contentType);
   storeWarmSegmentEntry(segUrl, { status: resource.status, buffer: resource.buffer, contentType });
+  // Also index by unwrapped upstream URL so tsProxyHandler gets an instant RAM cache HIT
+  const unwrapped = unwrapWarmProxyUrl(segUrl);
+  if (unwrapped && unwrapped !== segUrl) {
+    setCachedLiveTsSegment(unwrapped, resource.buffer, contentType);
+    storeWarmSegmentEntry(unwrapped, { status: resource.status, buffer: resource.buffer, contentType });
+  }
   return true;
 }
 
@@ -488,11 +586,18 @@ export async function executeStreamWarmup(
   options: ExecuteStreamWarmupOptions = {}
 ): Promise<WarmupExecutionResult> {
   const startedAt = Date.now();
-  const plan = buildWarmupPlan(options);
+  const reason = String(options.reason || 'manual');
+  const shouldPrioritizeFocused =
+    options.prioritizeFocused === true ||
+    reason === 'hover_intent' ||
+    reason === 'zapping_neighbor';
+  const plan = buildWarmupPlan({
+    ...options,
+    prioritizeFocused: shouldPrioritizeFocused,
+  });
   const localOrigin =
     options.localOrigin || `http://127.0.0.1:${process.env.PORT || '3000'}`;
   const fetchImpl: WarmupFetchLike = options.fetchImpl ?? ((url, init) => fetch(url, init));
-  const reason = String(options.reason || 'manual');
 
   const warmedChannelIds: string[] = [];
   let segmentsPrefetched = 0;

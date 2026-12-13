@@ -228,6 +228,27 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       setVideoState(nextState);
       commitVideoStateSync('change_url', nextState);
       playCinemaSound('play');
+
+      // Low-priority background pre-extraction of the following episode (E+1)
+      const followingEp = targetEp + 1;
+      if (
+        meta.tmdbId &&
+        (!meta.totalEpisodesInSeason || followingEp <= meta.totalEpisodesInSeason)
+      ) {
+        const nextPreParams = new URLSearchParams({
+          mediaType: 'tv',
+          tmdbId: String(meta.tmdbId),
+          season: String(targetSeason),
+          episode: String(followingEp),
+          preferLang,
+          title: meta.seriesTitle,
+          ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
+          prefetch: '1',
+        });
+        window.setTimeout(() => {
+          fetch(`/api/extract/stream?${nextPreParams.toString()}`, { priority: 'low' }).catch(() => {});
+        }, 1600);
+      }
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
       setExtractionError(

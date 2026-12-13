@@ -35,8 +35,9 @@ interface Props {
   lang: AppLanguage;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   track?: StreamTrack;
+  className?: string;
 }
-export function PlaybackDiagnostics({lang,videoRef,track}:Props) {
+export function PlaybackDiagnostics({lang,videoRef,track,className}:Props) {
   const [open,setOpen]=useState(false);
   const [snapshot,setSnapshot]=useState<Snapshot>(()=>readSnapshot(videoRef.current));
   useEffect(()=>{
@@ -51,7 +52,7 @@ export function PlaybackDiagnostics({lang,videoRef,track}:Props) {
   const unknown=pickLang(lang,{es:'No disponible',ca:'No disponible',en:'Not available'});
   const techInfo = extractTechnicalSourceInfo(track);
   const metrics = open ? getUxQualitySummary() : null;
-  return <div className="w-full max-w-sm rounded-xl border border-white/15 bg-white/5 text-left">
+  return <div className={`w-full rounded-xl border border-white/15 bg-white/5 text-left ${className ?? 'max-w-sm'}`}>
     <button type="button" className="w-full min-h-11 px-3 flex items-center justify-between gap-2 text-sm text-zinc-200 cursor-pointer" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
       <Activity size={17} aria-hidden="true"/><span className="flex-1">{pickLang(lang,{es:'Diagnóstico técnico',ca:'Diagnòstic tècnic',en:'Technical diagnostics'})}</span><ChevronDown size={18} aria-hidden="true" className={open?'rotate-180 transition-transform':'transition-transform'}/>
     </button>
@@ -66,6 +67,8 @@ export function PlaybackDiagnostics({lang,videoRef,track}:Props) {
         <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Estado de la fuente',ca:'Estat de la font',en:'Source status'})}</dt><dd><SourceHealthLabel track={track} lang={lang}/></dd>
       </>}
       {metrics&&<>
+        {metrics.lastTtffMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Último arranque',ca:'Últim arranc',en:'Last TTFF'})}</dt><dd className="tabular-nums text-zinc-200">{(metrics.lastTtffMs/1000).toFixed(2)} s</dd></>}
+        {metrics.avgTtffMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Media arranque',ca:'Mitjana arranc',en:'Avg TTFF'})}</dt><dd className="tabular-nums text-zinc-300">{(metrics.avgTtffMs/1000).toFixed(2)} s</dd></>}
         <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Errores sesión',ca:'Errors sessió',en:'Session errors'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.playbackErrors}</dd>
         {metrics.avgSectionLoadMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Carga media',ca:'Càrrega mitjana',en:'Avg load'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.avgSectionLoadMs} ms</dd></>}
       </>}

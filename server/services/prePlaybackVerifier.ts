@@ -1165,14 +1165,62 @@ export function registerPrePlaybackRoutes(app: Express): void {
         wCursor = wEnd;
       }
 
+      const fastMode = Boolean(body.fastMode);
+      const requireVisualSync = Boolean(body.requireVisualSync);
       const routeStartedAt = Date.now();
-      const epgPromise = ensureEpgScheduleReady(1_100).catch(() => false);
       const emptyEpgBase = verifyEpgProgramMatch({
         channelId,
         channelName,
         titleHint: channelName,
         expectedProgram,
       });
+
+      // Instant fastMode (<50ms): return health-ranked diverse primary + backups immediately from RAM without blocking probes
+      if (fastMode && workingList.length > 0) {
+        const fastOrdered = workingList.filter((entry) => {
+          const src = String(entry.tr.sourceUrl || '');
+          const vis = getCachedVisualStatus(src);
+          return vis?.status !== 'promo_trap' && vis?.status !== 'slate_waiting' && !isPromoTrapStream(src);
+        });
+        const pool = fastOrdered.length > 0 ? fastOrdered : workingList;
+        const primary = pool[0];
+        const primarySrc = String(primary.tr.sourceUrl || '');
+        const resolvedUrl =
+          !process.env.VITEST && !primarySrc.startsWith('/api/providers/live/') && isDvbHeadendStream(primarySrc)
+            ? getActiveDvbSessionPath(primarySrc, 'hd', false) || primarySrc
+            : primarySrc;
+        const backupUrl = pool[1]?.tr.sourceUrl || null;
+        const healthyBackupUrls = pool.slice(1, 5).map((e) => e.tr.sourceUrl).filter(Boolean);
+        const h = channelHealthMonitor.getTrackHealth(primarySrc);
+        const detectedLang = normalizeLangCode(primary.tr.lang || (isChineseIptvStream(primarySrc) ? 'ZH' : 'ES'));
+        const fastVerification: PrePlaybackVerificationResult = {
+          signalVerified: h ? h.status !== 'down' : true,
+          signalLatencyMs: typeof h?.latencyMs === 'number' ? h.latencyMs : 0,
+          langVerified: detectedLang === preferLang,
+          requestedLang: preferLang,
+          resolvedLang: detectedLang,
+          detectedAudioLangs: [detectedLang],
+          languageFallbackUsed: detectedLang !== preferLang,
+          ...emptyEpgBase,
+        };
+        return res.json({
+          success: true,
+          fastMode: true,
+          selectedTrackIndex: primary.origIdx,
+          resolvedStreamUrl: resolvedUrl,
+          backupStreamUrl: backupUrl,
+          healthyBackupUrls,
+          discardedTrackUrls: workingList
+            .filter((entry) => {
+              const vis = getCachedVisualStatus(String(entry.tr.sourceUrl || ''));
+              return vis?.status === 'promo_trap' || vis?.status === 'slate_waiting';
+            })
+            .map((e) => e.tr.sourceUrl),
+          verification: fastVerification,
+        });
+      }
+
+      const epgPromise = ensureEpgScheduleReady(650).catch(() => false);
 
       let belixProbeChain: Promise<unknown> = Promise.resolve();
 
@@ -1189,7 +1237,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
-        const timeoutMs = isBelix ? 4_500 : 4_800;
+        const timeoutMs = isBelix ? 2_800 : 2_600;
         let wrapperTimedOut = false;
         const sig = await Promise.race([
           sigPromise,
@@ -1364,7 +1412,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
                   trustedWinnerOrNoTrustedPending &&
                   ((evaluated.alive && hasCleanHighDef([evaluated])) || hasCleanHighDef(aliveMatches))
                 ) {
-                  graceTimer = setTimeout(finishWave, isFlagshipAtresmedia ? 380 : 260);
+                  graceTimer = setTimeout(finishWave, 140);
                 }
               })
               .finally(() => {
@@ -1383,14 +1431,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
       };
 
       const runBatchedPreplay = async () => {
-        await runWave(workingList.slice(0, 6));
+        await runWave(workingList.slice(0, 5));
         if (
-          workingList.length > 6 &&
-          (aliveMatches.length === 0 || (!hasCleanHighDef(aliveMatches) && Date.now() - routeStartedAt < 4_200)) &&
-          !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) &&
-          Date.now() - routeStartedAt < 4_800
+          workingList.length > 5 &&
+          aliveMatches.length === 0 &&
+          Date.now() - routeStartedAt < 2_400
         ) {
-          await runWave(workingList.slice(6, 12));
+          await runWave(workingList.slice(5, 10));
         }
       };
 
@@ -1398,7 +1445,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
           resolve();
-        }, 6_200);
+        }, 3_200);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1411,7 +1458,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
           });
       });
 
-      // Verify real frame motion on Antena 3 / laSexta AND live sports events so frozen waiting slates never win
+      // Move heavy FFmpeg visual motion verification to non-blocking background by default so Play never stalls.
+      // Cached visual results are still respected immediately during ranking below.
       if (
         !process.env.VITEST &&
         (isFlagshipAtresmedia || isLiveSportsEvent) &&
@@ -1436,39 +1484,27 @@ export function registerPrePlaybackRoutes(app: Express): void {
           })),
           { tvMode: isTvClient }
         );
-        const preVisTargets = preVisPool.slice(0, isTvClient ? 4 : 5);
-        const firstRoundBudgetMs = Math.max(
-          2_800,
-          Math.min(5_400, 10_800 - (Date.now() - routeStartedAt))
-        );
-
+        const preVisTargets = preVisPool.slice(0, isTvClient ? 3 : 4);
         const inspectMotion = (cand: (typeof preVisPool)[number]) =>
           probeVisualStreamHealth({
             sourceUrl: cand.tr.sourceUrl,
             resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
             resolverType: cand.tr.resolverType,
           }).catch(() => null);
-        const firstRound = await collectVisualRound(preVisTargets.map(inspectMotion), firstRoundBudgetMs);
 
-        // If any checked tracks were slates/unknown and no confirmed live_match was found yet, probe remaining tracks too
-        const hasConfirmedLiveMatch =
-          Array.isArray(firstRound) && firstRound.some((vr) => vr?.status === 'live_match');
-        const hasSlateOrUnresolved =
-          !Array.isArray(firstRound) ||
-          firstRound.some(
-            (vr) =>
-              !vr ||
-              vr.status === 'slate_waiting' ||
-              vr.status === 'promo_trap' ||
-              vr.status === 'unknown'
+        if (requireVisualSync) {
+          const firstRoundBudgetMs = Math.max(
+            2_200,
+            Math.min(4_000, 7_500 - (Date.now() - routeStartedAt))
           );
-        if (!hasConfirmedLiveMatch && hasSlateOrUnresolved && preVisPool.length > preVisTargets.length) {
-          const restTargets = preVisPool.slice(preVisTargets.length, preVisTargets.length + 5);
-          await collectVisualRound(restTargets.map(inspectMotion), 3_000);
+          await collectVisualRound(preVisTargets.map(inspectMotion), firstRoundBudgetMs);
+        } else {
+          // Non-blocking background refresh of visual status cache
+          void collectVisualRound(preVisTargets.slice(0, 3).map(inspectMotion), 4_500).catch(() => {});
         }
       }
 
-      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 400))]);
+      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 150))]);
       const finalEpgRes = verifyEpgProgramMatch({
         channelId,
         channelName,

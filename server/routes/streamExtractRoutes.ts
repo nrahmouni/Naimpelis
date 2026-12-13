@@ -106,8 +106,15 @@ export function registerStreamExtractRoute(
 
     const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);
     const cacheKey = `v6|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
+    const canonicalTmdbCacheKey =
+      tmdbIdParam && !rawInput && (mediaTypeParam === 'movie' || mediaTypeParam === 'tv')
+        ? `v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ''}|${episodeParam || ''}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}`
+        : '';
     if(req.query.pollId) res.set('Cache-Control','no-store');
-    const cached = !forceExtract ? extractionCache.get(cacheKey) : undefined;
+    const cached = !forceExtract
+      ? extractionCache.get(cacheKey) ||
+        (canonicalTmdbCacheKey ? extractionCache.get(canonicalTmdbCacheKey) : undefined)
+      : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       return res.json(formatResp(req, cached));
     }
@@ -125,11 +132,13 @@ export function registerStreamExtractRoute(
       ]);
       if (remoteCached && remoteCached.expiresAt > Date.now()) {
         extractionCache.set(cacheKey, remoteCached);
+        if (canonicalTmdbCacheKey) extractionCache.set(canonicalTmdbCacheKey, remoteCached);
         return res.json(formatResp(req, remoteCached));
       }
     }
 
     const coalesceKey = `${belixSessionKey}|${cacheKey}`;
+    const canonicalCoalesceKey = canonicalTmdbCacheKey ? `${belixSessionKey}|${canonicalTmdbCacheKey}` : '';
     const pollId = String(req.query.pollId || '');
     const polling = /^[a-f0-9]{32}$/.test(pollId) && isVodSearch(mediaTypeParam,tmdbIdParam,rawInput,titleHint,resolverType);
     const pollKey = polling ? crypto.createHash('sha256').update(coalesceKey+'|'+pollId+'|'+Number(forceExtract)).digest('hex') : '';
@@ -143,7 +152,9 @@ export function registerStreamExtractRoute(
     const existingPoll = polling ? pollJobs.get(pollKey) : undefined;
     if(existingPoll) return replyToSearch(existingPoll);
     if (!forceExtract) {
-      const existingInFlight = inFlightExtractMap.get(coalesceKey);
+      const existingInFlight =
+        inFlightExtractMap.get(coalesceKey) ||
+        (canonicalCoalesceKey ? inFlightExtractMap.get(canonicalCoalesceKey) : undefined);
       if (existingInFlight) {
         if(polling) pollJobs.set(pollKey,existingInFlight);
         return replyToSearch(existingInFlight);
@@ -155,6 +166,9 @@ export function registerStreamExtractRoute(
       let outcome: CoalescedExtractOutcome | null = null;
       const setCache = (k: string, val: ExtractedStreamResult) => {
         extractionCache.set(k, val);
+        if (canonicalTmdbCacheKey && val.success) {
+          extractionCache.set(canonicalTmdbCacheKey, val);
+        }
         if (
           isDistributedStoreEnabled() &&
           val.success &&
@@ -298,13 +312,22 @@ export function registerStreamExtractRoute(
         deadlineTimer=setTimeout(()=>resolve(timeoutOutcome),requestDeadlineMs);
       }),
     ]);
-    if(!forceExtract)inFlightExtractMap.set(coalesceKey,boundedExtraction);
+    if(!forceExtract) {
+      inFlightExtractMap.set(coalesceKey, boundedExtraction);
+      if (canonicalCoalesceKey) inFlightExtractMap.set(canonicalCoalesceKey, boundedExtraction);
+    }
     // Cleanup belongs to the job, not the HTTP response, which may return 202 early.
-    const cleanupSearch = () => {
+    const cleanupSearch = (outcome?: CoalescedExtractOutcome) => {
       if (deadlineTimer) clearTimeout(deadlineTimer);
       if (!forceExtract && inFlightExtractMap.get(coalesceKey) === boundedExtraction) inFlightExtractMap.delete(coalesceKey);
+      if (!forceExtract && canonicalCoalesceKey && inFlightExtractMap.get(canonicalCoalesceKey) === boundedExtraction) {
+        inFlightExtractMap.delete(canonicalCoalesceKey);
+      }
+      if (polling && pollKey && (!outcome || !outcome.ok) && pollJobs.get(pollKey) === boundedExtraction) {
+        pollJobs.delete(pollKey);
+      }
     };
-    void boundedExtraction.then(cleanupSearch,cleanupSearch);
+    void boundedExtraction.then(cleanupSearch, () => cleanupSearch());
     if(polling){pollJobs.set(pollKey,boundedExtraction);return replyToSearch(boundedExtraction);}
     try {
       const finalOutcome = await boundedExtraction;
@@ -343,6 +366,9 @@ export function registerStreamExtractRoute(
       if (deadlineTimer) clearTimeout(deadlineTimer);
       if (!forceExtract && inFlightExtractMap.get(coalesceKey) === boundedExtraction) {
         inFlightExtractMap.delete(coalesceKey);
+      }
+      if (!forceExtract && canonicalCoalesceKey && inFlightExtractMap.get(canonicalCoalesceKey) === boundedExtraction) {
+        inFlightExtractMap.delete(canonicalCoalesceKey);
       }
     }
   });

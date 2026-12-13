@@ -5,6 +5,7 @@ import type { VideoState } from '../../types';
 import type { StreamRefreshPhase } from './playerTypes';
 import { shouldAdvanceEpisodeOnEnded } from './playerAutoNextGuard';
 import { findSmallBufferGap } from './playbackRecoveryPolicy';
+import { recordStartupTtffMetric } from '../../utils/uxQualityMetrics';
 
 interface UsePlayerVideoCallbacksParams {
   videoState: VideoState;
@@ -193,6 +194,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     if (p.videoState.url && p.qoeStartupSentForUrlRef.current !== p.videoState.url) {
       p.qoeStartupSentForUrlRef.current = p.videoState.url;
       const startupMs = Math.max(0, Math.min(60_000, Date.now() - p.streamLoadStartRef.current));
+      recordStartupTtffMetric(startupMs, Boolean(p.videoState.isLive));
       const activeTrack = p.videoState.tracks?.[p.videoState.activeTrackIndex];
       const v = e.currentTarget;
       const resolution =

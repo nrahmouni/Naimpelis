@@ -126,11 +126,8 @@ export async function findGnulaHdUrlByTitle(
     .join('|')
     .toLowerCase()}`;
   const cachedLookup = gnulaTitleLookupCache.get(lookupKey);
-  if (cachedLookup) {
-    const ttl = cachedLookup.url ? 10 * 60 * 1000 : 3 * 60 * 1000;
-    if (Date.now() - cachedLookup.ts < ttl) {
-      return cachedLookup.url;
-    }
+  if (cachedLookup && cachedLookup.url && Date.now() - cachedLookup.ts < 10 * 60 * 1000) {
+    return cachedLookup.url;
   }
 
   const wantType = opts?.expectedMediaType === 'tv' ? 'serie' : opts?.expectedMediaType === 'movie' ? 'pelicula' : '';
@@ -313,7 +310,7 @@ export async function findGnulaHdUrlByTitle(
     }
   }
 
-  gnulaTitleLookupCache.set(lookupKey, { url: null, ts: Date.now() });
+  // Never cache negative (null) lookups so transient mirror timeouts do not cause repeated false negatives
   return null;
 }
 

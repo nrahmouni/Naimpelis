@@ -28,6 +28,8 @@ const WarmupBodySchema = z.object({
   channelIds: z.array(z.string().trim().min(1).max(80)).max(12).optional(),
   recentChannelIds: z.array(z.string().trim().min(1).max(80)).max(12).optional(),
   neighborChannelIds: z.array(z.string().trim().min(1).max(80)).max(4).optional(),
+  maxTargets: z.number().int().min(1).max(12).optional(),
+  prioritizeFocused: z.boolean().optional(),
   awaitNetwork: z.boolean().optional(),
 });
 
@@ -65,6 +67,8 @@ export function registerOttPlaybackRoutes(
         requestedIds: body.channelIds,
         recentChannelIds: body.recentChannelIds,
         neighborChannelIds: body.neighborChannelIds,
+        maxTargets: body.maxTargets,
+        prioritizeFocused: body.prioritizeFocused,
         localOrigin,
         // Non-blocking by default so login/zapping UI gets instant priority plan without waiting on upstream probes
         awaitNetwork: body.awaitNetwork === true,

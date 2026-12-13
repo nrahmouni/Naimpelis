@@ -302,11 +302,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     };
   }, [item?.id, item?.tmdbId, item?.mediaType, item?.title, item?.movidyUrl, item?.gnulaUrl, item?.vestUrl, lang, defaultAudioLang]);
 
-  // Pre-warm movie extraction in background after opening detail modal (160ms debounce, deduped)
+  // Pre-warm movie or S1E1 series extraction immediately on modal open (120ms debounce, deduped, non-blocking)
   useEffect(() => {
-    if (!item || loading) return;
+    if (!item) return;
     const isSeriesMedia = (details?.mediaType || item.mediaType) === 'tv';
-    if (isSeriesMedia) return;
     const resolvedTmdbId = item.tmdbId || details?.tmdbId;
     if (
       !resolvedTmdbId &&
@@ -317,34 +316,62 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     ) {
       return;
     }
-    const params = movieRequest({
-      ...item, tmdbId: resolvedTmdbId,
-      originalTitle: item.originalTitle || details?.originalTitle,
-      year: item.year && item.year !== 'HD' ? item.year : details?.year || item.year,
-    }, selectedAudioLang, checkIsNestedSandboxFrame());
+
+    let params: URLSearchParams;
+    if (isSeriesMedia) {
+      const normalizedYear =
+        item.year && /^\d{4}$/.test(item.year)
+          ? item.year
+          : details?.year && /^\d{4}$/.test(details.year)
+          ? details.year
+          : '';
+      params = new URLSearchParams({
+        mediaType: 'tv',
+        ...(resolvedTmdbId ? { tmdbId: String(resolvedTmdbId) } : {}),
+        season: '1',
+        episode: '1',
+        preferLang: selectedAudioLang,
+        title: item.title || '',
+        ...(item.originalTitle || details?.originalTitle
+          ? { origTitle: item.originalTitle || details?.originalTitle || '' }
+          : {}),
+        ...(normalizedYear ? { year: normalizedYear } : {}),
+        ...(item.movidyUrl ? { movidyUrl: item.movidyUrl } : {}),
+        ...(item.gnulaUrl ? { gnulaUrl: item.gnulaUrl } : {}),
+        ...(item.vestUrl ? { vestUrl: item.vestUrl } : {}),
+        ...(checkIsNestedSandboxFrame() ? { sandboxed: '1' } : {}),
+      });
+    } else {
+      params = movieRequest({
+        ...item, tmdbId: resolvedTmdbId,
+        originalTitle: item.originalTitle || details?.originalTitle,
+        year: item.year && item.year !== 'HD' ? item.year : details?.year || item.year,
+      }, selectedAudioLang, checkIsNestedSandboxFrame());
+    }
+
     const preKey = params.toString();
     if ((prewarmedMovieKeys.get(preKey) ?? 0) > Date.now()) return;
 
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       if (prewarmedMovieKeys.size >= 80) prewarmedMovieKeys.clear();
-      const until = Date.now() + 60_000;
+      const until = Date.now() + 90_000;
       prewarmedMovieKeys.set(preKey, until);
       const invalidate = () => {
         if (prewarmedMovieKeys.get(preKey) === until) prewarmedMovieKeys.delete(preKey);
       };
-      fetch('/api/extract/stream?' + preKey, {
+      fetch(`/api/extract/stream?${preKey}&prefetch=1`, {
         signal: ctrl.signal, priority: 'low',
       }).then(async response => {
         if (!response.ok || !(await response.json())?.success) invalidate();
       }).catch(invalidate);
-    }, 160);
+    }, 120);
 
     return () => {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [item, details, loading, selectedAudioLang]);
+  }, [item, details, selectedAudioLang]);
 
   const handleForceSpanishSearch = useCallback(async () => {
     if (!item || forcingSpanish) return;

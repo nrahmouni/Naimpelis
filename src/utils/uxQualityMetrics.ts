@@ -10,7 +10,7 @@ const MAX_EVENTS = 60;
 
 export interface UxMetricEvent {
   ts: number;
-  kind: 'playback_error' | 'section_load' | 'section_abandon';
+  kind: 'playback_error' | 'section_load' | 'section_abandon' | 'startup_ttff';
   section: string;
   detail?: string;
   durationMs?: number;
@@ -19,6 +19,8 @@ export interface UxMetricEvent {
 export interface UxQualitySummary {
   playbackErrors: number;
   avgSectionLoadMs: number | null;
+  lastTtffMs: number | null;
+  avgTtffMs: number | null;
   sectionAbandons: number;
   recentEvents: UxMetricEvent[];
 }
@@ -67,6 +69,18 @@ export function recordSectionLoadMetric(section: string, durationMs: number): vo
   writeEvents(events);
 }
 
+export function recordStartupTtffMetric(durationMs: number, isLive: boolean): void {
+  if (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > 60_000) return;
+  const events = readEvents();
+  events.push({
+    ts: Date.now(),
+    kind: 'startup_ttff',
+    section: isLive ? 'live' : 'vod',
+    durationMs: Math.round(durationMs),
+  });
+  writeEvents(events);
+}
+
 export function recordSectionAbandonMetric(section: string, dwellMs: number): void {
   if (!Number.isFinite(dwellMs) || dwellMs < 0) return;
   const events = readEvents();
@@ -90,10 +104,20 @@ export function getUxQualitySummary(): UxQualitySummary {
     loadTimes.length > 0
       ? Math.round(loadTimes.reduce((acc, v) => acc + v, 0) / loadTimes.length)
       : null;
+  const ttffTimes = events
+    .filter((e) => e.kind === 'startup_ttff' && typeof e.durationMs === 'number')
+    .map((e) => e.durationMs as number);
+  const lastTtffMs = ttffTimes.length > 0 ? ttffTimes[ttffTimes.length - 1] : null;
+  const avgTtffMs =
+    ttffTimes.length > 0
+      ? Math.round(ttffTimes.reduce((acc, v) => acc + v, 0) / ttffTimes.length)
+      : null;
 
   return {
     playbackErrors,
     avgSectionLoadMs,
+    lastTtffMs,
+    avgTtffMs,
     sectionAbandons,
     recentEvents: events.slice(-10).reverse(),
   };

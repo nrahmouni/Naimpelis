@@ -14,6 +14,10 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
 import { prewarmStreamHead } from '../../utils/streamPrewarm';
+import {
+  cancelFocusDwellPrewarm,
+  scheduleFocusDwellPrewarm,
+} from '../../utils/predictivePrefetch';
 import { ChannelLogoBadge } from '../ui/ChannelLogoBadge';
 
 interface LiveTvChannelRowProps {
@@ -48,6 +52,21 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
     if (primaryUrl && primaryUrl.startsWith('/api/')) {
       prewarmStreamHead(primaryUrl);
     }
+    scheduleFocusDwellPrewarm(
+      {
+        id: ch.id,
+        kind: 'channel',
+        channelId: ch.id,
+        channelName: ch.name,
+        streamUrl: primaryUrl || undefined,
+        expectedProgram: chEpg?.now?.title || undefined,
+      },
+      260
+    );
+  };
+
+  const handleCancelWarmChannel = () => {
+    cancelFocusDwellPrewarm(ch.id);
   };
 
   const fallbackProgramCopy = pickLang(lang, {
@@ -72,7 +91,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
       <button
         type="button"
         onPointerEnter={handleWarmChannel}
+        onPointerLeave={handleCancelWarmChannel}
         onFocus={handleWarmChannel}
+        onBlur={handleCancelWarmChannel}
         onClick={() => onPlayChannel(ch, chEpg?.now?.title)}
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
         className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"

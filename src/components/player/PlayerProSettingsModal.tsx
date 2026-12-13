@@ -43,6 +43,7 @@ import {
   applyPlayerAudioPreset,
   type PlayerAudioPresetId,
 } from '../../utils/playerAudioPresets';
+import { PlaybackDiagnostics } from './PlaybackDiagnostics';
 
 export interface PlayerProSettingsModalProps {
   isOpen: boolean;
@@ -92,6 +93,7 @@ export interface PlayerProSettingsModalProps {
   onOpenInstantClip?: () => void;
   onShareCurrentMedia?: () => void;
   hasMatchContext?: boolean;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
 }
 
 export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
@@ -142,6 +144,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   onOpenInstantClip,
   onShareCurrentMedia,
   hasMatchContext = false,
+  videoRef,
 }) => {
   useFocusTrap(isOpen, onClose, proMenuRef);
   const [activeAudioPreset, setActiveAudioPreset] = useState<PlayerAudioPresetId>('flat');
@@ -1255,6 +1258,17 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+            )}
+
+            {videoRef && (
+              <div className="pt-2 border-t border-white/10">
+                <PlaybackDiagnostics
+                  lang={lang}
+                  videoRef={videoRef}
+                  track={videoState.tracks[videoState.activeTrackIndex]}
+                  className="max-w-none"
+                />
               </div>
             )}
           </div>

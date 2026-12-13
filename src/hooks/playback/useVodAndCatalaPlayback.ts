@@ -519,6 +519,30 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       setVideoState(nextState);
       commitVideoStateSync('change_url', nextState);
       playCinemaSound('play');
+
+      // Low-priority background pre-extraction of E+1 so "Siguiente episodio" hits server cache instantly
+      const totalEpsInSeason = currentSeasonSummary?.episodeCount || series.episodes.length || 0;
+      const nextEpNum = episode.episodeNumber + 1;
+      if (series.tmdbId && (!totalEpsInSeason || nextEpNum <= totalEpsInSeason)) {
+        const nextParams = new URLSearchParams({
+          mediaType: 'tv',
+          tmdbId: String(series.tmdbId),
+          season: String(episode.seasonNumber),
+          episode: String(nextEpNum),
+          preferLang,
+          title: series.title,
+          ...(series.originalTitle ? { origTitle: series.originalTitle } : {}),
+          ...(series.year && /^\d{4}$/.test(series.year) ? { year: series.year } : {}),
+          ...(series.movidyUrl ? { movidyUrl: series.movidyUrl } : {}),
+          ...(series.gnulaUrl ? { gnulaUrl: series.gnulaUrl } : {}),
+          ...(series.vestUrl ? { vestUrl: series.vestUrl } : {}),
+          ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
+          prefetch: '1',
+        });
+        window.setTimeout(() => {
+          fetch(`/api/extract/stream?${nextParams.toString()}`, { priority: 'low' }).catch(() => {});
+        }, 1600);
+      }
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
       setExtractionError('Error al conectar con el episodio seleccionado.');

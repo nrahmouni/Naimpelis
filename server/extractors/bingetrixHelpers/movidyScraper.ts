@@ -640,11 +640,8 @@ export async function findMovidyUrlByTitle(
       .join('|')
       .toLowerCase()}`;
     const cachedLookup = movidyUrlLookupCache.get(lookupKey);
-    if (cachedLookup) {
-      const ttl = cachedLookup.url ? 10 * 60 * 1000 : 3 * 60 * 1000;
-      if (Date.now() - cachedLookup.ts < ttl) {
-        return cachedLookup.url;
-      }
+    if (cachedLookup && cachedLookup.url && Date.now() - cachedLookup.ts < 10 * 60 * 1000) {
+      return cachedLookup.url;
     }
 
     const slugCandidates = buildMovidySlugCandidates(allHints, expectedYear)
@@ -707,7 +704,7 @@ export async function findMovidyUrlByTitle(
       searchTerms
         .slice(0, 3)
         .map((term) =>
-          fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 2800)
+          fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 3800)
         )
     );
 
@@ -749,7 +746,10 @@ export async function findMovidyUrlByTitle(
 
     const resolvedUrl =
       exactMatches.length > 0 ? await verifyCandidateList(exactMatches.slice(0, 4)) : null;
-    movidyUrlLookupCache.set(lookupKey, { url: resolvedUrl, ts: Date.now() });
+    // Never cache negative (null) lookups so transient upstream slowness cannot cause 3-minute false negatives
+    if (resolvedUrl) {
+      movidyUrlLookupCache.set(lookupKey, { url: resolvedUrl, ts: Date.now() });
+    }
     return resolvedUrl;
   } catch {
     return null;
