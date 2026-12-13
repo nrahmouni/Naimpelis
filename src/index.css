@@ -1238,12 +1238,12 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-compact-timecode { display:none; }
 @media (max-width:480px) and (orientation:portrait) {
   [data-player-rotated-stage="false"] .rtv-transport-vod { display:flex; flex-direction:column; padding-top:4px; padding-bottom:4px; }
-  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-groups { order:0; flex-wrap:nowrap; gap:0; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-groups { order:1; flex-wrap:nowrap; gap:0; }
   [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions { flex:0 1 auto; flex-wrap:nowrap; gap:0; }
   [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions > button,
   [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions > div > button { min-width:44px; min-height:44px; padding-inline:5px; justify-content:center; border-radius:8px; }
   [data-player-rotated-stage="false"] .rtv-transport-vod:has(.rtv-transport-timeline-row) .rtv-transport-timecode { display:none; }
-  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-timeline-row { order:1; display:flex; align-items:center; gap:8px; min-width:0; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-timeline-row { order:0; display:flex; align-items:center; gap:8px; min-width:0; }
   [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-scrubber { flex:1 1 0; min-width:0; height:24px; margin:0; }
   [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-compact-timecode { display:block; font-size:11px; color:#f4f4f5; white-space:nowrap; }
   [data-player-rotated-stage="false"]:has(.rtv-transport-vod) .rtv-center-transport { top:40px; bottom:76px; gap:22px; }
@@ -1307,4 +1307,34 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-world-heading { margin-bottom:12px; }
   .rtv-world-heading h1 { font-size:24px; }
   .rtv-cine-feature { max-height:380px; }
+}
+
+
+/* Playback visual hierarchy: a stable timeline, quiet controls and clear focus. */
+.rtv-transport-bar { font-family:var(--font-sans,system-ui),sans-serif; }
+.rtv-transport-scrubber { cursor:pointer; }
+.rtv-seek-track { height:4px; background:rgba(255,255,255,.28); }
+.rtv-transport-scrubber:hover .rtv-seek-track,
+.rtv-transport-scrubber:focus-within .rtv-seek-track { height:5px; }
+.rtv-transport-scrubber:focus-within .rtv-seek-track { outline:2px solid #fff; outline-offset:4px; }
+.rtv-transport-timecode,.rtv-compact-timecode { font-family:inherit; font-weight:500; font-variant-numeric:tabular-nums; }
+.rtv-transport-actions > button,.rtv-transport-actions > div > button { border-radius:8px; }
+.rtv-player-osd h2 { font-family:inherit; font-weight:600; letter-spacing:-.02em; }
+.rtv-player-osd button { box-shadow:none; border-radius:8px; }
+.rtv-player-osd button:focus-visible { outline:2px solid white; outline-offset:2px; }
+@media(max-width:480px) and (orientation:portrait) {
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-timeline-row { gap:8px; padding-inline:2px; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-scrubber { height:28px; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-compact-timecode { font-size:11px; }
+  [data-player-rotated-stage="false"] .rtv-player-osd { padding-bottom:16px; }
+}
+/* Game and music surfaces: consistent typography and keyboard/TV navigation. */
+.rtv-music-home { min-width:0; }
+.rtv-music-home h2,.rtv-music-home h3,.rtv-game-title { letter-spacing:-.02em; font-family:inherit; }
+.rtv-music-home button:focus-visible,.rtv-settings-content button:focus-visible { outline:2px solid var(--text-primary,#fff); outline-offset:2px; }
+.rtv-music-spotlight { border-radius:16px; }
+.rtv-game-toolbar { border-radius:10px; }
+.rtv-settings-nav button { border-radius:8px; }
+@media(prefers-reduced-motion:reduce) {
+  .rtv-seek-track,.rtv-seek-thumb,.rtv-player-osd { transition:none; }
 }
