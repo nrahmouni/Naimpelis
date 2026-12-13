@@ -840,14 +840,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
       resolverType: 'tdt_hls',
     });
-    pushTrack({
-      id: `${matchId}-es-mlaliga-octopus`,
-      label: 'M+ LaLiga FHD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
-      resolverType: 'tdt_hls',
-    });
     return;
   }
 
