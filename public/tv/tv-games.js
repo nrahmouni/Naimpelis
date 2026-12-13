@@ -15,6 +15,7 @@ precisiongolf: ['/tv/riffan-originals.js'],
 neonrally: ['/tv/riffan-originals.js'],
 motiontv: ['/tv/tv-game-sprites.js', '/tv/tv-games-motion.js'],
 racing3d: ['/tv/tv-game-sprites.js', '/tv/tv-games-racing.js'],
+forestdrive: ['/vendor/riffan-racing-3d.iife.js', '/tv/tv-games-forestdrive.js'],
 pingpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-pingpong.js'],
 soccerpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-soccerpong.js'],
 gyrohockey: ['/tv/tv-game-sprites.js', '/tv/tv-games-gyro.js'],
@@ -37,10 +38,7 @@ headsoccer: ['/tv/tv-game-sprites.js', '/tv/tv-games-soccer.js']
 };
 function loadTvGameScriptOnce(src, done) {
 if (TV_GAME_LOADED_SCRIPTS[src]) { done(null); return; }
-if (TV_GAME_LOADING_SCRIPTS[src]) {
-TV_GAME_LOADING_SCRIPTS[src].push(done);
-return;
-}
+if (TV_GAME_LOADING_SCRIPTS[src]) { TV_GAME_LOADING_SCRIPTS[src].push(done); return; }
 TV_GAME_LOADING_SCRIPTS[src] = [done];
 var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261213-tv-console-3'));
 var s = document.createElement('script');
@@ -97,9 +95,7 @@ g.gain.exponentialRampToValueAtTime(0.001, now + (durSec || 0.14));
 osc.stop(now + (durSec || 0.14));
 } catch (e) {}
 }
-function isTvGameActive() {
-return Boolean(TV_GAME_ACTIVE);
-}
+function isTvGameActive() { return Boolean(TV_GAME_ACTIVE); }
 window.isTvGameActive = isTvGameActive;
 function getVisibleOverlayButtons(scr) {
 if (!scr) return null;
@@ -187,6 +183,7 @@ return false;
 }
 window.handleTvGameKeyUp = handleTvGameKeyUp;
 function closeTvGame() {
+if (window.forestDriveHandle) { window.forestDriveHandle.destroy(); window.forestDriveHandle = null; }
 if (window.riffanOriginalHandle) { window.riffanOriginalHandle.destroy(); window.riffanOriginalHandle = null; }
 if (TV_GAME_RAF) {
 cancelAnimationFrame(TV_GAME_RAF);
@@ -253,7 +250,7 @@ return '<svg viewBox="0 0 240 92" aria-hidden="true"><defs><linearGradient id="t
 '<circle cx="74" cy="46" r="24" fill="#082F49" stroke="#38BDF8" stroke-width="2"/><circle cx="74" cy="46" r="15" fill="#0E7490" stroke="#A5F3FC" stroke-width="1.5"/><circle cx="74" cy="46" r="7" fill="#E0F2FE"/><circle cx="68" cy="40" r="2.5" fill="#FFFFFF" opacity="0.8"/>' +
 '<path d="M108,68 Q144,18 202,28" fill="none" stroke="url(#tvMaArc)" stroke-width="5" stroke-linecap="round"/><path d="M114,68 Q148,26 200,34" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.7"/><circle cx="156" cy="36" r="11" fill="#F43F5E" stroke="#FDE047" stroke-width="2"/><circle cx="192" cy="56" r="8" fill="#FACC15" stroke="#FFFBEB" stroke-width="1.5"/></svg>';
 }
-if (gameId === 'racing3d') {
+if (gameId === 'racing3d' || gameId === 'forestdrive') {
 return '<svg viewBox="0 0 240 92" aria-hidden="true"><defs><linearGradient id="tvRgSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#09071A"/><stop offset="100%" stop-color="#1E103C"/></linearGradient><linearGradient id="tvRgBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="55%" stop-color="#7C3AED"/><stop offset="100%" stop-color="#EC4899"/></linearGradient><linearGradient id="tvRgRoad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0F172A"/><stop offset="100%" stop-color="#020617"/></linearGradient></defs>' +
 '<rect x="6" y="4" width="228" height="84" rx="14" fill="url(#tvRgSky)"/><rect x="20" y="16" width="12" height="22" fill="#1E1B4B"/><rect x="36" y="12" width="14" height="26" fill="#312E81"/><rect x="188" y="14" width="14" height="24" fill="#312E81"/><rect x="206" y="20" width="12" height="18" fill="#1E1B4B"/><line x1="6" y1="36" x2="234" y2="36" stroke="#EC4899" stroke-width="1.2" opacity="0.6"/>' +
 '<polygon points="16,88 88,36 152,36 224,88" fill="url(#tvRgRoad)"/><line x1="88" y1="36" x2="16" y2="88" stroke="#F43F5E" stroke-width="2.5" stroke-dasharray="8 6"/><line x1="152" y1="36" x2="224" y2="88" stroke="#22D3EE" stroke-width="2.5" stroke-dasharray="8 6"/><line x1="120" y1="38" x2="120" y2="88" stroke="#E2E8F0" stroke-width="2" stroke-dasharray="6 7" opacity="0.7"/>' +
@@ -413,7 +410,7 @@ list.unshift(id);
 try { localStorage.setItem('riffan_tv_recent_games_v1', JSON.stringify(list.slice(0, 8))); } catch (e) {}
 }
 function tvGameCategory(id) {
-if (id === 'racing3d' || id === 'hexgl') return 'racing';
+if (id === 'racing3d' || id === 'hexgl' || id === 'forestdrive') return 'racing';
 if (['pingpong','soccerpong','penalty','gyrohockey','gyrobowling','gyrotennis','headsoccer'].indexOf(id) !== -1) return 'sports';
 if (['motiontv','gyrospace','gyrolab'].indexOf(id) !== -1) return 'motion';
 if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzle';
@@ -423,6 +420,7 @@ function renderTvGamesCatalogInto(container) {
 if (!container) return;
 container.innerHTML = '';
 var games = [
+{id:'forestdrive',cls:'racing',badge:'Riffan Originals · WebGL 3D',title:'Forest Drive 3D',desc:'Explora el bosque, conduce libremente y completa rutas de control.',cta:'Conducir'},
 {"id":"velocityrush","cls":"racing","badge":"Riffan Originals · 1P","title":"Velocity Rush","desc":"Esquiva tráfico y recoge energía","cta":"Jugar"},
 {"id":"orbitdefender","cls":"space","badge":"Riffan Originals · 1P","title":"Orbit Defender","desc":"Defiende la estación de oleadas alienígenas","cta":"Jugar"},
 {"id":"crystalheist","cls":"puzzle","badge":"Riffan Originals · 1P","title":"Crystal Heist","desc":"Recupera cristales y evita centinelas","cta":"Jugar"},
@@ -611,6 +609,7 @@ tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
 window.startTvMotionArenaGame(scr); return;
 }
+if (gameId === 'forestdrive') { window.startTvForestDrive(scr); return; }
 if (gameId === 'racing3d' && typeof window.startTvRacingGame === 'function') {
 window.startTvRacingGame(scr); return;
 }

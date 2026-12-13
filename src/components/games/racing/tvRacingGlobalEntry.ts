@@ -1,3 +1,4 @@
+import { mountForestDrive } from './forestDriveEngine';
 import { createRacing3dEngine } from './racing3dEngine';
 import { createRacing2dFallbackEngine } from './racing2dFallback';
 import {
@@ -134,6 +135,7 @@ if (typeof window !== 'undefined') {
     unmount,
   };
   (window as unknown as Record<string, unknown>).RiffanTvGames = {
+    mountForestDrive,
     mountPenalty3D,
     mountPingPong3D,
     mountSoccerPong3D,

@@ -21,6 +21,7 @@ import { useDirectDeviceGyro } from '../../../hooks/useDirectDeviceGyro';
 import { pickLang } from '../../../utils/i18n';
 import { triggerHaptic } from '../../../utils/haptics';
 import { createRacing3dEngine } from './racing3dEngine';
+import { ForestDriveStage } from './ForestDriveStage';
 import { DualGyroQrPanel } from './DualGyroQrPanel';
 import {
   RACING_CAR_CATALOG,
@@ -70,7 +71,7 @@ function formatLapMs(ms: number): string {
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
-export const Racing3DStage: React.FC<Racing3DStageProps> = ({
+const CircuitRacingStage: React.FC<Racing3DStageProps> = ({
   lang,
   roomId,
   userName,
@@ -1021,3 +1022,8 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
   );
 };
 
+
+export const Racing3DStage: React.FC<Racing3DStageProps> = (props) => {
+ const [forest,setForest]=useState(false);
+ return forest ? <ForestDriveStage lang={props.lang} onClose={()=>setForest(false)}/> : <div className="space-y-2"><button type="button" className="w-full min-h-12 rounded-xl bg-[#263c2d] text-white font-semibold px-4 text-left" onClick={()=>setForest(true)}>Forest Drive 3D · {pickLang(props.lang,{es:'Conducción libre',ca:'Conducció lliure',en:'Free drive'})}</button><CircuitRacingStage {...props}/></div>;
+};
