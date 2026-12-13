@@ -4,7 +4,7 @@
  * untruncated channel/EPG names, real-time EPG indicator bars, and region/EPG filter bottom sheet.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Film, Globe, Hash, Loader2, Radio, SlidersHorizontal, Star, Trophy } from 'lucide-react';
+import { Clock, Hash, Loader2, SlidersHorizontal, Star } from 'lucide-react';
 import type {
   AppLanguage,
   ChannelLiveEpg,
@@ -272,9 +272,9 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   );
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-live-world space-y-6 sm:space-y-8">
+    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-live-world space-y-4 sm:space-y-6">
       {pull.pullDistance > 10 && (
-        <div className="text-center text-xs text-[#A78BFA] font-semibold py-1">
+        <div className="text-center text-xs text-[var(--text-secondary)] font-semibold py-1">
           {pull.isRefreshing
             ? pickLang(lang, {
                 es: 'Actualizando guía...',
@@ -288,6 +288,13 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               })}
         </div>
       )}
+
+      <div className="rtv-live-view-switch">
+        <SegmentedControl layoutId="rtv-live-view-mode" value={viewMode} onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')} options={[
+          { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+          { id: 'guide', label: pickLang(lang, { es: 'Programación', ca: 'Programació', en: 'Programme guide' }) },
+        ]}/>
+      </div>
 
       {/* Single scope toolbar, direct dial tuner, and advanced filters. */}
       <div className="rtv-discovery-toolbar flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
@@ -322,7 +329,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
 
         <form
           onSubmit={handleDirectDialSubmit}
-          className="flex items-center gap-1 rounded-xl bg-[#09090D] border border-white/[0.09] focus-within:border-white/35 px-2.5 min-h-10 shrink-0 transition-colors"
+          className="flex items-center gap-1 rounded-xl bg-[#09090D] border border-white/[0.09] focus-within:border-white/35 px-2.5 min-h-12 shrink-0 transition-colors"
         >
           <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           <label htmlFor="rtv-direct-dial-input" className="sr-only">
@@ -342,7 +349,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           <button
             type="submit"
             disabled={!dialInput}
-            className="px-2 py-1 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold cursor-pointer disabled:cursor-default transition-colors"
+            className="min-h-11 px-3 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold cursor-pointer disabled:cursor-default transition-colors"
           >
             {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
           </button>
@@ -370,106 +377,11 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </button>
       </div>
 
-      <div className="rtv-live-view-switch">
-        <SegmentedControl layoutId="rtv-live-view-mode" value={viewMode} onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')} options={[
-          { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
-          { id: 'guide', label: pickLang(lang, { es: 'Programación', ca: 'Programació', en: 'Programme guide' }) },
-        ]}/>
-      </div>
       {dialFeedback && (
         <p role="status" className="px-1 text-xs font-semibold text-amber-300">
           {dialFeedback}
         </p>
       )}
-
-      {/* QUICK HORIZONTAL ACCENT STRIP: Antena 3, laSexta, Deporte, Cine, China Sport, VPN */}
-      {(() => {
-        const a3Ch = tdtChannels.find((c) => c.id === 'tdt-antena3');
-        const sextaCh = tdtChannels.find((c) => c.id === 'tdt-lasexta');
-        return (
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            {a3Ch && (
-              <button
-                type="button"
-                onClick={() => handlePlayAndRecord(a3Ch, getChannelLiveEpg(a3Ch.id)?.now?.title)}
-                className="min-h-11 px-3 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.08] hover:border-[#FF8A4C]/50 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-              >
-                <Radio className="w-3.5 h-3.5 text-[#FF8A4C] shrink-0" />
-                <span>Antena 3 Directo HD</span>
-              </button>
-            )}
-            {sextaCh && (
-              <button
-                type="button"
-                onClick={() => handlePlayAndRecord(sextaCh, getChannelLiveEpg(sextaCh.id)?.now?.title)}
-                className="min-h-11 px-3 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.08] hover:border-emerald-400/50 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-              >
-                <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>laSexta Directo HD</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onEpgFilterChange(epgFilter === 'sports_now' ? 'all' : 'sports_now');
-              }}
-              className={`min-h-11 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
-                epgFilter === 'sports_now'
-                  ? 'bg-[#9146FF] border-[#9146FF] text-white shadow-[0_2px_10px_rgba(145,70,255,0.3)]'
-                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
-              }`}
-            >
-              <Trophy className="w-3.5 h-3.5 shrink-0" />
-              <span>{pickLang(lang, { es: 'Deporte', ca: 'Esport', en: 'Sports' })}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onEpgFilterChange(epgFilter === 'cinema_now' ? 'all' : 'cinema_now');
-              }}
-              className={`min-h-11 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
-                epgFilter === 'cinema_now'
-                  ? 'bg-[#9146FF] border-[#9146FF] text-white shadow-[0_2px_10px_rgba(145,70,255,0.3)]'
-                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
-              }`}
-            >
-              <Film className="w-3.5 h-3.5 shrink-0" />
-              <span>{pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' })}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onTvFavOnlyChange(false);
-                onTvRegionChange(tvRegion === 'hk_tw' ? 'all' : 'hk_tw');
-                onTdtCategoryChange('all');
-                onAdrarCountryFilterChange?.('all');
-              }}
-              className={`min-h-11 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
-                tvRegion === 'hk_tw' || tvRegion === 'cn'
-                  ? 'bg-[#9146FF] border-[#9146FF] text-white'
-                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
-              }`}
-            >
-              <Trophy className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-              <span>CHINA SPORT</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                window.dispatchEvent(new CustomEvent('riffan:open-vpn-gateway'));
-              }}
-              className="min-h-11 px-3 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-emerald-400 whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-            >
-              <Globe className="w-3.5 h-3.5 shrink-0" />
-              <span>VPN España</span>
-            </button>
-          </div>
-        );
-      })()}
 
       {/* QUIET METADATA SUMMARY LINE */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
@@ -482,7 +394,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           <button
             type="button"
             onClick={resetAllFilters}
-            className="text-xs font-semibold text-[#A78BFA] hover:text-white shrink-0 cursor-pointer"
+            className="text-xs font-semibold text-[var(--text-secondary)] hover:text-white shrink-0 cursor-pointer"
           >
             {pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'Show all' })}
           </button>
@@ -503,7 +415,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                 }}
                 className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                   active
-                    ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                    ? 'bg-white border-white text-black'
                     : 'bg-[#0D0D12] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]'
                 }`}
               >
@@ -516,15 +428,15 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
       )}
 
       {/* RECENT CHANNELS QUICK STRIP */}
-      {recentChannels.length > 0 && (
+      {viewMode === 'channels' && !tvFavOnly && !externalSearchQuery && recentChannels.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center gap-1.5 px-1">
-            <Clock className="w-3.5 h-3.5 text-[#A78BFA]" />
+            <Clock className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
             <h3 className="font-display text-lg sm:text-xl font-bold text-white">
               {pickLang(lang, { es: 'Vistos recientemente', ca: 'Vistos recentment', en: 'Recently watched' })}
             </h3>
           </div>
-          <div className="rtv-editorial-rail flex items-center gap-3 overflow-x-auto snap-x no-scrollbar py-1">
+          <div className="rtv-editorial-rail flex items-center gap-3 overflow-x-auto snap-x custom-scrollbar py-1">
             {recentChannels.map((ch) => {
               const chEpg = getChannelLiveEpg(ch.id);
               const isPlaying = Boolean(
@@ -537,7 +449,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   onClick={() => handlePlayAndRecord(ch, chEpg?.now?.title)}
                   className={`min-h-[76px] min-w-[164px] px-4 py-3 rounded-2xl border shrink-0 snap-start flex items-center gap-3 cursor-pointer active:scale-95 transition-all ${
                     isPlaying
-                      ? 'bg-[#9146FF]/20 border-[#9146FF] text-white'
+                      ? 'bg-[var(--bg-elevated)] border-white/40 text-white'
                       : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20 text-zinc-200'
                   }`}
                 >
@@ -595,7 +507,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               triggerHaptic('light');
               onRetryTdtCatalog?.();
             } : resetAllFilters}
-            className="min-h-11 px-4 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
+            className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black cursor-pointer active:scale-95 transition-all"
           >
             {tdtChannels.length === 0 && !tvFavOnly
               ? pickLang(lang, {
@@ -620,12 +532,12 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           {pinnedFavorites.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-center gap-2 px-1">
-                <Star className="w-4 h-4 text-[#A78BFA] fill-current" />
+                <Star className="w-4 h-4 text-[var(--text-secondary)] fill-current" />
                 <h3 className="text-sm font-bold text-white">
                   {pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' })}
                 </h3>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
                 {pinnedFavorites.map(renderChannelRow)}
               </div>
             </section>
