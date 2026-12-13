@@ -105,3 +105,86 @@
 .rtv-broadcast-channel-name { line-height: 1.25; overflow-wrap: anywhere; }
 .rtv-broadcast-feature { background: linear-gradient(110deg, #13202b, #101015 70%); }
 .rtv-broadcast-feature:focus-visible { outline: 2px solid #d5c2ff; outline-offset: 3px; }
+
+/* Home: a full editorial feature with real catalogue artwork and restrained controls. */
+.rtv-home-content { max-width: 1760px; }
+.rtv-home-hero { min-height: clamp(450px, 52vw, 660px); border: 1px solid rgba(255,255,255,.09); border-radius: 22px; }
+.rtv-hero-content { padding: clamp(24px, 4vw, 56px); }
+.rtv-home-hero .rtv-hero-title { font-size: clamp(2.4rem, 5vw, 5rem); letter-spacing: -.055em; line-height: .99; max-width: 14ch; }
+.rtv-home-hero .rtv-hero-meta { margin-bottom: 4px; color: #e6d9fc; }
+.rtv-home-hero .rtv-hero-meta > span:first-child { color: #e0ccff; letter-spacing: .14em; }
+.rtv-hero-synopsis { max-width: 48ch; color: #d3ced8; }
+.rtv-hero-actions { margin-top: 12px; }
+.rtv-hero-carousel-controls { background: rgba(15,13,18,.74); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 3px; }
+.rtv-hero-carousel-controls button { border: 0; background: transparent; }
+.rtv-home-hero[data-hero-kind="match"] .rtv-hero-match-art { background: radial-gradient(ellipse at 75% 15%, #353044 0, #18171e 42%, #08080b 90%); }
+.rtv-home-hero[data-hero-kind="match"] .rtv-hero-score { background: rgba(255,255,255,.06); }
+.rtv-home-editorial section > div > h2, .rtv-cine-world section > div > h2 { font-size: clamp(1.25rem, 2vw, 1.75rem); line-height: 1.15; }
+.rtv-home-poster-rail, .rtv-cine-rail { gap: clamp(10px, 1.2vw, 18px); }
+.rtv-poster-art { border-radius: 13px; }
+.rtv-poster-tile > div > button:first-child { border-radius: 13px; }
+
+/* Channel list: stable brand, schedule and action columns on every screen. */
+.rtv-channel-row { min-height: 100px; padding: 12px 14px; gap: 8px; background: #101015; border: 1px solid #25232a; }
+.rtv-channel-brand { gap: 3px; }
+.rtv-channel-brand > span { font-size: 11px; color: #aaa4b0; }
+.rtv-channel-name { font-size: 15px; line-height: 1.25; }
+.rtv-channel-program { font-size: 13px; line-height: 1.4; }
+.rtv-channel-time { color: #b7adca; font-size: 11px; }
+.rtv-channel-actions { gap: 0; }
+.rtv-channel-actions button { color: #b4aebb; }
+.rtv-channel-row [role="progressbar"] { max-width: 280px; background: #302d35; }
+.rtv-channel-row [role="progressbar"] > div { background: #c4a4ff; }
+@media (max-width: 600px) {
+  .rtv-home-hero { min-height: 460px; border-radius: 16px; }
+  .rtv-hero-content { padding: 22px 18px; }
+  .rtv-home-hero .rtv-hero-title { font-size: clamp(2.15rem, 9.5vw, 3rem); max-width: 12ch; }
+  .rtv-home-hero[data-hero-kind="match"] { min-height: 0; }
+  .rtv-home-hero[data-hero-kind="match"] .rtv-hero-title { font-size: clamp(1.8rem, 8vw, 2.4rem); }
+  .rtv-hero-synopsis { font-size: 13px; line-height: 1.5; }
+  .rtv-hero-carousel-controls { width: auto; margin-top: 4px; }
+  .rtv-channel-row { padding: 10px; }
+  .rtv-channel-actions button { min-width: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { .rtv-home-hero *, .rtv-poster-tile * { transition: none; } }
+
+/* Cinema: foreground the artwork, title and one clear primary action. */
+.rtv-cine-feature { min-height: clamp(440px, 52vw, 650px); background: #111015; border: 1px solid rgba(255,255,255,.07); border-radius: 22px; }
+.rtv-cine-feature-content { max-width: 720px; padding: clamp(24px, 4vw, 56px); }
+.rtv-cine-feature-content h3 { font-size: clamp(2.4rem, 5vw, 4.8rem); letter-spacing: -.055em; line-height: 1; }
+.rtv-cine-feature-content > div:first-child > p:first-child { color: #e0ccff; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.rtv-cine-hero-description { max-width: 48ch; color: #ddd9e2; line-height: 1.55; }
+.rtv-cine-hero-buttons { margin-top: 8px; }
+.rtv-cine-hero-buttons > button { border-radius: 10px; min-height: 48px; }
+.rtv-cine-hero-buttons > button:first-child { min-width: 150px; justify-content: center; }
+.rtv-cine-toolbar { padding-bottom: 14px; }
+.rtv-cine-world .rtv-poster-caption h4 { font-size: 15px; line-height: 1.3; }
+.rtv-cine-world .rtv-poster-caption p { color: #aaa4af; }
+@media (hover: hover) and (pointer: fine) {
+  .rtv-poster-tile .rtv-poster-art { transition: border-color .2s ease, transform .2s ease; }
+  .rtv-poster-tile:hover .rtv-poster-art { transform: translateY(-3px); border-color: rgba(224,204,255,.6); }
+}
+@media (max-width: 600px) {
+  .rtv-cine-feature { min-height: 440px; border-radius: 16px; }
+  .rtv-cine-feature-content { padding: 20px 16px; }
+  .rtv-cine-feature-content h3 { font-size: clamp(2.1rem, 9.5vw, 2.8rem); }
+  .rtv-cine-world .rtv-poster-caption h4 { font-size: 13px; }
+}
+.rtv-hero-match-art { position: relative; overflow: hidden; }
+.rtv-hero-match-crest { position: absolute; width: clamp(150px, 22vw, 320px); height: clamp(150px, 22vw, 320px); object-fit: contain; opacity: .2; filter: saturate(.8); }
+.rtv-hero-match-crest-home { right: 24%; top: 10%; transform: rotate(-9deg); }
+.rtv-hero-match-crest-away { right: 2%; top: 25%; transform: rotate(9deg); }
+.rtv-hero-listed-channels { max-width: 46ch; color: #bcb5c3; line-height: 1.35; }
+@media (max-width: 600px) {
+  .rtv-hero-match-crest { width: 150px; height: 150px; opacity: .18; }
+  .rtv-hero-match-crest-home { right: 30%; top: 0; }
+  .rtv-hero-match-crest-away { right: -4%; top: 4%; }
+  .rtv-home-hero[data-hero-kind="match"] .rtv-hero-content .rtv-hero-title { font-size: clamp(1.9rem, 8.5vw, 2.5rem); }
+}
+.rtv-channel-program-title, .rtv-channel-time { display: block; }
+.rtv-channel-program-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: #e7e3eb; }
+.rtv-channel-time { display: block; margin-top: 3px; }
+.rtv-channel-info { gap: 3px; }
+.rtv-channel-info > * + * { margin-top: 3px; }
+.rtv-channel-row { border-radius: 12px; }
+.rtv-live-world .rtv-channel-row [role="progressbar"] { height: 3px; margin-top: 6px; }

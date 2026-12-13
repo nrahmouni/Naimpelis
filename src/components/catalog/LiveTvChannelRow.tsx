@@ -66,26 +66,23 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
         className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
       >
-        <div className="shrink-0 flex flex-col items-center gap-1">
+        <div className="rtv-channel-brand shrink-0 flex flex-col items-center gap-1">
           <ChannelLogoBadge channel={ch} size="md" />
           {ch.dial != null && <span className="text-xs font-mono font-bold text-zinc-300 tabular-nums">{ch.dial}</span>}
         </div>
 
         <div className="rtv-channel-info min-w-0 flex-1 space-y-1.5">
-          <div className="font-semibold text-base text-[var(--text-primary)] leading-snug break-words flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5">
+          <div className="rtv-channel-name font-semibold text-base text-[var(--text-primary)] leading-snug break-words flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5">
             <span className="break-words">{ch.name}</span>
 
           </div>
-          <div className="text-sm text-[var(--text-secondary)] leading-snug break-words">
+          <div className="rtv-channel-program text-sm text-[var(--text-secondary)] leading-snug break-words">
             {chEpg?.now ? (
               <>
-                <span className="font-mono tabular-nums text-zinc-300">
+                <span className="rtv-channel-program-title text-zinc-300">{chEpg.now.title}</span>
+                <span className="rtv-channel-time font-mono tabular-nums text-zinc-300">
                   {chEpg.now.startLabel} – {chEpg.now.stopLabel}
                 </span>
-                <span className="mx-1 text-zinc-600" aria-hidden="true">
-                  ·
-                </span>
-                <span className="text-zinc-300">{chEpg.now.title}</span>
               </>
             ) : ch.category === 'china_football' ? (
               'China (中文 · 欧冠/西甲/英超)'
@@ -113,7 +110,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         </div>
       </button>
 
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="rtv-channel-actions flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={(e) => {

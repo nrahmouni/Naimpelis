@@ -413,7 +413,10 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="rtv-hero-match-art w-full h-full bg-[#111518]" />
+          <div className="rtv-hero-match-art w-full h-full bg-[#111518]" aria-hidden="true">
+            {activeSlide.homeLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-home" src={activeSlide.homeLogo} alt="" referrerPolicy="no-referrer" />}
+            {activeSlide.awayLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-away" src={activeSlide.awayLogo} alt="" referrerPolicy="no-referrer" />}
+          </div>
         ) : activeSlide.backdrop ? (
           <img
             src={activeSlide.backdrop}
@@ -439,7 +442,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
           {/* Clean Editorial Metadata Line */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium tracking-wide">
+          <div className="rtv-hero-meta flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium tracking-wide">
             <span className="inline-flex items-center gap-1.5 text-zinc-200 font-semibold uppercase tracking-[0.08em] text-[11px]">
               {activeSlide.kind === 'match' && <Radio className="w-3.5 h-3.5 shrink-0" />}
               <span>{activeSlide.eyebrow}</span>
@@ -477,7 +480,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </div>
 
           {/* Editorial Display Title */}
-          <h2 className="font-display font-bold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
+          <h2 className="rtv-hero-title font-display font-bold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
             {activeSlide.title}
           </h2>
 
@@ -533,7 +536,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
           {/* Listed channels are not playback verification. */}
           {activeSlide.kind === 'match' && activeSlide.listedChannels.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-300">
+            <div className="rtv-hero-listed-channels flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-300">
               <Tv className="w-3.5 h-3.5 shrink-0" />
               <span>{pickLang(lang, { es: 'Canales anunciados (sin confirmar)', ca: 'Canals anunciats (sense confirmar)', en: 'Listed channels (unconfirmed)' })}: {activeSlide.listedChannels.join(' · ')}</span>
               {activeSlide.countdownLabel && (
@@ -545,7 +548,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           )}
 
           {/* Concise synopsis */}
-          <p className="text-sm sm:text-base text-zinc-300 line-clamp-3 max-w-xl leading-relaxed">
+          <p className="rtv-hero-synopsis text-sm sm:text-base text-zinc-300 line-clamp-3 max-w-xl leading-relaxed">
             {activeSlide.synopsis}
           </p>
 
