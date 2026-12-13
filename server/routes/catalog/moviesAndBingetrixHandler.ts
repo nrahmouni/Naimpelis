@@ -40,6 +40,7 @@ import {
 } from '../../services/providers/xtreamMultiProviderService.ts';
 import { tvLangProbeCache } from './tvDetailsHandler.ts';
 import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+import { authorizedCatalogConfigKey, getAuthorizedVodCatalog, mergeAuthorizedVodCatalog } from '../../services/providers/authorizedVodCatalog.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 const MOVIES_FRESH_TTL_MS = 5 * 60 * 1000;
@@ -83,9 +84,10 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     const sort = String(req.query.sort || '').toLowerCase();
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
-    const mergedCacheKey = `merged-es-v13|${provider}|${category}|${sort}|${page}|${query}`;
+    const mergedCacheKey = `merged-es-v14|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|${query}`;
     const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+    const loadAuthorizedPage = () => !isTestEnv && provider === 'all' ? getAuthorizedVodCatalog({mediaType:'movie', query, category, sort, page, language:'es-ES'}) : Promise.resolve({items:[],hasMore:false});
 
     const cachedMerged = movieCatalogCache.get(mergedCacheKey);
     if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_FRESH_TTL_MS) {
@@ -116,17 +118,17 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
 
     if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_STALE_TTL_MS && cachedMerged.movies.length > 0) {
       if (!inFlightMovieRefreshes.has(mergedCacheKey)) {
-        const bgRefresh = fetchTmdbMovieCatalog({
+        const bgRefresh = Promise.all([fetchTmdbMovieCatalog({
           lang: 'es-ES',
           category,
           sort,
           page,
           query,
           provider,
-        })
-          .then((fresh) => {
-            if (fresh.movies.length > 0) {
-              const entry = { movies: fresh.movies, hasMore: fresh.hasMore, ts: Date.now() };
+        }),loadAuthorizedPage()])
+          .then(([fresh,authorized]) => {
+            if (fresh.movies.length > 0 || authorized.items.length > 0) {
+              const entry = { movies: mergeAuthorizedVodCatalog(fresh.movies,authorized.items), hasMore: fresh.hasMore || authorized.hasMore, ts: Date.now() };
               movieCatalogCache.set(mergedCacheKey, entry);
               if (!isTestEnv && !query && page <= 3) {
                 void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {});
@@ -212,10 +214,11 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         { movies: [], hasMore: false }
       );
 
-    const [movidyData, gnulaData, tmdbData] = await Promise.all([
+    const [movidyData, gnulaData, tmdbData, authorizedPage] = await Promise.all([
       scrapeMovidyMoviesFast(),
       scrapeGnulaMoviesFast(),
       fetchTmdbMovieCatalog({ lang: 'es-ES', category, sort, page, query: searchQueryForScrapers, provider }),
+      loadAuthorizedPage(),
     ]);
 
     const seenNormTitles = new Set<string>();
@@ -461,9 +464,10 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       }
     }
 
-    const hasMore = Boolean(movidyData.hasMore || gnulaData.hasMore || tmdbData.hasMore);
+    const mergedMovies = mergeAuthorizedVodCatalog(combinedMovies,authorizedPage.items);
+    const hasMore = Boolean(movidyData.hasMore || gnulaData.hasMore || tmdbData.hasMore || authorizedPage.hasMore);
     const entry = {
-      movies: combinedMovies,
+      movies: mergedMovies,
       hasMore,
       ts: Date.now(),
     };
@@ -472,7 +476,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {});
     }
 
-    return { movies: combinedMovies, hasMore };
+    return { movies: mergedMovies, hasMore };
     })().finally(() => {
       if (inFlightMovieBuilds.get(mergedCacheKey) === coldBuildTask) {
         inFlightMovieBuilds.delete(mergedCacheKey);
