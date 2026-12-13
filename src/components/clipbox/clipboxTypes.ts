@@ -150,5 +150,5 @@ export interface ClipboxSourceAudit {
   sourceFile:string; sha256:string; declaredUrls:number; uniqueUrlRows:number; referenceRows:number; hosts:number; routePatterns:number; httpsRows:number; httpRows:number; explicitMp4Paths:number; explicitHlsPaths:number; explicitDashPaths:number; verifiedPlayable:number;
 }
 export interface ClipboxSourceAuditPage {
-  success:boolean; sourceAudit:ClipboxSourceAudit; total:number; page:number; pageSize:number; rows:Array<{row:number;id:string;kind:string;status:'unverified'}>;
+  success:boolean; sourceAudit:ClipboxSourceAudit; sourceStatus?: 'mounted'|'missing'|'invalid'; total:number; page:number; pageSize:number; rows:Array<{row:number;id:string;kind:string;status:'unverified'}>;
 }
