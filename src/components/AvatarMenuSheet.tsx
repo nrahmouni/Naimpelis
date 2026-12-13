@@ -181,25 +181,6 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
           },
         ]
       : []),
-    ...(onOpenDrive
-      ? [
-          {
-            id: 'google-drive',
-            iconEl: <HardDrive className="w-5 h-5 text-sky-400 shrink-0" />,
-            label: pickLang(lang, {
-              es: 'Mi Drive · Goles y Resúmenes',
-              ca: 'El meu Drive · Gols i Resums',
-              en: 'My Drive · Goals & Recaps',
-            }),
-            onClick: onOpenDrive,
-            badge: (
-              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">
-                Drive
-              </span>
-            ) as React.ReactNode,
-          },
-        ]
-      : []),
     ...(onOpenInstallApp
       ? [
           {

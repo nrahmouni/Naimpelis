@@ -224,8 +224,6 @@ export async function handleCatalogMediaExtract(
         ).catch(() => [] as any[])
       : Promise.resolve([] as any[]);
 
-  const isSpanishNativePreferred = tmdbOriginalLanguage === 'es' && preferLang === 'ES';
-
   let movidyTracks: TrackRecord[] = [];
   let gnulaTracks: TrackRecord[] = [];
   let providerTracks: TrackRecord[] = [];
@@ -249,101 +247,6 @@ export async function handleCatalogMediaExtract(
     (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
     /^\/api\//.test(String(t.resolvedStreamUrl || ''));
 
-  let bestFastDirectScore = 0;
-  let movidySettled = false;
-  let gnulaSettled = false;
-  let spanishSeriesSettled = effectiveMediaType !== 'tv' || preferLang === 'EN';
-  let bingetrixSettled = !resolvedTmdbId;
-  let fastDirectReadyResolve: (() => void) | null = null;
-  let fastDirectReadyFired = false;
-  const fastDirectReadyPromise = new Promise<void>((resolve) => {
-    fastDirectReadyResolve = resolve;
-  });
-  const signalFastDirectEsIfReady = (
-    tracks: TrackRecord[],
-    sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'bingetrix' | 'clipbox' | 'other' = 'other'
-  ) => {
-    if (!Array.isArray(tracks) || tracks.length === 0) return;
-    // Never let Xtream RAM cache or ClipBox preempt Movidy, GnulaHD, SeriesMetro, or Bingetrix before they settle
-    if (
-      sourceKind !== 'spanish_series' &&
-      sourceKind !== 'gnula' &&
-      sourceKind !== 'movidy' &&
-      sourceKind !== 'bingetrix'
-    ) {
-      if (!movidySettled || !gnulaSettled || !spanishSeriesSettled || !bingetrixSettled) {
-        return;
-      }
-    }
-    if (sourceKind === 'clipbox' && (preferLang === 'ES' || preferLang === 'LAT')) {
-      return;
-    }
-    const coreHlsSourcesReady = movidySettled && gnulaSettled && spanishSeriesSettled && bingetrixSettled;
-    for (const t of tracks) {
-      const isMovidyTrack = sourceKind === 'movidy' && t.resolverType === 'movidy_embed';
-      const isSeriesMetroPreferredTrack =
-        t.id.startsWith('seriesmetro-') &&
-        (t.resolverType === 'vidhide_hls' ||
-          t.resolverType === 'direct_hls' ||
-          t.resolverType === 'direct_mp4');
-      const isGnulaHlsTrack =
-        t.id.startsWith('gnula-') &&
-        (t.resolverType === 'direct_hls' || t.resolverType === 'vidhide_hls');
-      const isBingetrixNative = sourceKind === 'bingetrix' && isVerifiedClipboxNativeTrack(t);
-      const isClipboxNative = isVerifiedClipboxNativeTrack(t);
-      const rawUrlStr = String(t.resolvedStreamUrl || t.sourceUrl || '').toLowerCase();
-      const isRemuxContainer = /\.(?:mkv|avi)(?:$|[?#])/.test(rawUrlStr);
-      if (isRemuxContainer) {
-        continue;
-      }
-      if (
-        !isMovidyTrack &&
-        !isSeriesMetroPreferredTrack &&
-        !isGnulaHlsTrack &&
-        !isBingetrixNative &&
-        !isClipboxNative &&
-        ((t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
-          !t.resolvedStreamUrl ||
-          FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || '')))
-      ) {
-        continue;
-      }
-      const langUp = String(t.lang || '').toUpperCase();
-      const qRaw = `${t.quality || ''} ${t.label || ''}`.toUpperCase();
-      const qScore = isSeriesMetroPreferredTrack
-        ? 395
-        : isGnulaHlsTrack
-        ? 390
-        : isMovidyTrack
-        ? 385
-        : isBingetrixNative
-        ? 370
-        : /4K|2160|UHD/.test(qRaw)
-        ? 400
-        : /1080|FHD/.test(qRaw)
-        ? 300
-        : /720/.test(qRaw)
-        ? 200
-        : 160;
-      const isPreferredLang = langUp === preferLang || (preferLang === 'ES' && langUp === 'ES');
-      if (isPreferredLang && qScore >= 300) {
-        bestFastDirectScore = Math.max(bestFastDirectScore, qScore);
-        if (coreHlsSourcesReady && !fastDirectReadyFired) {
-          fastDirectReadyFired = true;
-          fastDirectReadyResolve?.();
-        }
-        return;
-      }
-      if (isPreferredLang || !fastDirectReadyFired) {
-        bestFastDirectScore = Math.max(bestFastDirectScore, isPreferredLang ? qScore : qScore - 50);
-      }
-    }
-    if (coreHlsSourcesReady && bestFastDirectScore >= 200 && !fastDirectReadyFired && sourceKind !== 'provider') {
-      fastDirectReadyFired = true;
-      fastDirectReadyResolve?.();
-    }
-  };
-
   const movidyP = withExtractTimeout(
     resolveMovidyTracksForCatalog({
       effectiveMovidyUrl,
@@ -360,11 +263,6 @@ export async function handleCatalogMediaExtract(
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
-    movidySettled = true;
-    signalFastDirectEsIfReady(res, 'movidy');
-    if (res.length === 0 && providerTracks.length > 0) {
-      signalFastDirectEsIfReady(providerTracks, 'other');
-    }
   });
   const gnulaP = withExtractTimeout(
     resolveGnulaTracksForCatalog({
@@ -383,11 +281,6 @@ export async function handleCatalogMediaExtract(
     [] as TrackRecord[]
   ).then((res) => {
     gnulaTracks = res;
-    gnulaSettled = true;
-    signalFastDirectEsIfReady(res, 'gnula');
-    if (movidySettled && spanishSeriesSettled && bingetrixSettled && res.length === 0 && providerTracks.length > 0) {
-      signalFastDirectEsIfReady(providerTracks, 'other');
-    }
   });
   const providerP =
     combinedTitleHints.length > 0
@@ -405,7 +298,6 @@ export async function handleCatalogMediaExtract(
           [] as TrackRecord[]
         ).then((res) => {
           providerTracks = res;
-          signalFastDirectEsIfReady(res, 'provider');
         })
       : Promise.resolve();
   const dmP =
@@ -423,7 +315,6 @@ export async function handleCatalogMediaExtract(
           [] as TrackRecord[]
         ).then((res) => {
           dailymotionTracks = res;
-          signalFastDirectEsIfReady(res);
         })
       : Promise.resolve();
   const archiveP =
@@ -443,7 +334,6 @@ export async function handleCatalogMediaExtract(
           [] as TrackRecord[]
         ).then((res) => {
           archiveOrgTracks = res;
-          signalFastDirectEsIfReady(res);
         })
       : Promise.resolve();
   const spanishSeriesP =
@@ -462,18 +352,8 @@ export async function handleCatalogMediaExtract(
           [] as TrackRecord[]
         ).then((res) => {
           spanishSeriesTracks = res;
-          spanishSeriesSettled = true;
-          signalFastDirectEsIfReady(res, 'spanish_series');
-          if (res.length === 0) {
-            if (movidyTracks.length > 0) signalFastDirectEsIfReady(movidyTracks, 'movidy');
-            if (gnulaTracks.length > 0) signalFastDirectEsIfReady(gnulaTracks, 'gnula');
-            if (bingetrixTracks.length > 0) signalFastDirectEsIfReady(bingetrixTracks, 'bingetrix');
-            if (providerTracks.length > 0) signalFastDirectEsIfReady(providerTracks, 'other');
-          }
         })
-      : Promise.resolve().then(() => {
-          spanishSeriesSettled = true;
-        });
+      : Promise.resolve();
   const montepinarP =
     effectiveMediaType === 'tv' &&
     combinedTitleHints.length > 0 &&
@@ -491,7 +371,6 @@ export async function handleCatalogMediaExtract(
           { tracks: [] as TrackRecord[], subtitles: [] as MontepinarSubtitleItem[] }
         ).then((res) => {
           montepinarExtracted = res;
-          signalFastDirectEsIfReady(res.tracks);
         })
       : Promise.resolve();
   const embed69P =
@@ -516,7 +395,6 @@ export async function handleCatalogMediaExtract(
           [] as TrackRecord[]
         ).then((res) => {
           esTracks = res;
-          signalFastDirectEsIfReady(res);
         })
       : Promise.resolve();
   const vestP = shouldQueryVest
@@ -537,7 +415,6 @@ export async function handleCatalogMediaExtract(
         null
       ).then((res) => {
         vestExtractedHolder.value = res;
-        if (res?.tracks) signalFastDirectEsIfReady(res.tracks);
       })
     : Promise.resolve();
 
@@ -565,7 +442,6 @@ export async function handleCatalogMediaExtract(
             tracks: normalizedTracks,
             subtitles: res.subtitles || [],
           };
-          signalFastDirectEsIfReady(normalizedTracks, 'clipbox');
         })
       : Promise.resolve();
   const vidrockP =
@@ -584,7 +460,6 @@ export async function handleCatalogMediaExtract(
             ...tr,
             label: /^clipbox\b/i.test(tr.label || '') ? tr.label : `ClipBox · ${tr.label}`,
           }));
-          signalFastDirectEsIfReady(vidrockTracks, 'clipbox');
         })
       : Promise.resolve();
 
@@ -610,21 +485,8 @@ export async function handleCatalogMediaExtract(
                 : `Bingetrix · ${String(tr.label || 'Original 1080p').trim()}`,
               resolverType: 'direct_hls' as const,
             }));
-          bingetrixSettled = true;
-          signalFastDirectEsIfReady(bingetrixTracks, 'bingetrix');
-          if (
-            movidySettled &&
-            gnulaSettled &&
-            spanishSeriesSettled &&
-            bingetrixTracks.length === 0 &&
-            providerTracks.length > 0
-          ) {
-            signalFastDirectEsIfReady(providerTracks, 'other');
-          }
         })
-      : Promise.resolve().then(() => {
-          bingetrixSettled = true;
-        });
+      : Promise.resolve();
 
   const primaryAllPromise = Promise.all([
     movidyP,
@@ -642,29 +504,10 @@ export async function handleCatalogMediaExtract(
   ]);
   primaryAllPromise.catch(() => {});
 
-  const coreSpanishReadyPromise = Promise.all([movidyP, gnulaP, spanishSeriesP, bingetrixP, providerP]);
-  coreSpanishReadyPromise.catch(() => {});
-
-  // Always let Movidy, GnulaHD, SeriesMetro, Bingetrix & warm providers settle within the extraction budget.
-  // Never cut off Spanish/multi-language sources early just because a card carried a direct Xtream provider URL
-  // (many Xtream series are English + Arabic subtitles without Castellano).
-  const elapsedBeforeWait = Date.now() - extractStartedAt;
-  const maxWaitForSourcesMs = Math.max(3600, Math.min(6200, 8600 - elapsedBeforeWait));
-  await Promise.race([
-    primaryAllPromise,
-    fastDirectReadyPromise.then(
-      () => new Promise<void>((resolve) => setTimeout(resolve, 220))
-    ),
-    coreSpanishReadyPromise.then(() =>
-      Promise.race([
-        fastDirectReadyPromise,
-        new Promise<void>((resolve) =>
-          setTimeout(resolve, isSpanishNativePreferred ? 260 : 400)
-        ),
-      ])
-    ),
-    new Promise<void>((resolve) => setTimeout(resolve, maxWaitForSourcesMs)),
-  ]);
+  // A candidate's presence is not proof that its resolution will succeed. Do not
+  // end discovery merely because a subset of providers finished or an embed was found.
+  // All discovery tasks already have independent timeouts and run concurrently.
+  await Promise.allSettled([primaryAllPromise, authorizedVodPromise]);
 
   const alreadyHasClickedProvider =
     Boolean(directPlaybackUrlParam) &&
@@ -747,7 +590,7 @@ export async function handleCatalogMediaExtract(
         ...vidrockTracks,
       ];
 
-  const authorizedVod = await withExtractTimeout(authorizedVodPromise, Math.max(50, Math.min(1200, 8000 - (Date.now() - extractStartedAt))), {tracks: [], subtitles: [], expiresAt: 0});
+  const authorizedVod = await authorizedVodPromise.catch(() => ({tracks: [], subtitles: [], expiresAt: 0}));
   rawDiscovered.push(...authorizedVod.tracks);
   const seenTrackKeys = new Set<string>();
   const seenTrackIds = new Set<string>();
@@ -798,7 +641,7 @@ export async function handleCatalogMediaExtract(
     healthMap: channelHealthMonitor.getAllTrackStatuses(),
   });
 
-  const maxResolveBudgetMs = Math.max(2400, Math.min(4200, 10800 - (Date.now() - extractStartedAt)));
+  const maxResolveBudgetMs = Math.max(0, Math.min(8_000, 24_000 - (Date.now() - extractStartedAt)));
   const resolvedSelection = await resolveOrderedCandidateTracks({
     orderedTracks,
     getLangScore,
@@ -899,11 +742,13 @@ export async function handleCatalogMediaExtract(
       });
     }
     if (tmdbOriginalLanguage === 'es' && preferLang === 'ES') {
-      return sendUnavailable(404, {
+      return sendUnavailable(503, {
         success: false,
+        code: 'LANGUAGE_SOURCE_UNCONFIRMED',
+        retryable: true,
         canUseCloudBrowser: false,
         error:
-          'Este capítulo no tiene señal activa en Castellano en este momento. Prueba otro capítulo o inténtalo más tarde.',
+          'No se pudo confirmar una fuente en castellano en esta búsqueda. Puedes reintentar.',
       });
     }
   }

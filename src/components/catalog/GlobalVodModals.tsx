@@ -16,6 +16,7 @@ import type {
 } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { safeFetchJson } from '../../utils/safeFetchJson';
+import { rememberSeriesSeason } from '../../utils/seriesSeasonCache';
 import { triggerHaptic } from '../../utils/haptics';
 import { isSameCatalogItem } from '../../utils/storage';
 import { useAppStore, type PlaybackReturnContext } from '../../store/useAppStore';
@@ -151,6 +152,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           if (reqSeq !== seriesFetchSeqRef.current) return;
           if (data?.success && data?.details) {
             const nextSeries: TvSeriesDetails = data.details;
+            rememberSeriesSeason(nextSeries,apiLang);
             setSelectedSeries(nextSeries);
             setLoadingSeriesDetails(false);
 
