@@ -29,6 +29,14 @@ type CoalescedExtractOutcome =
   | { ok: false; status: number; body: Record<string, any> };
 
 const inFlightExtractMap = new Map<string, Promise<CoalescedExtractOutcome>>();
+// Short-lived in-memory handles for a single client search across proxy requests.
+const pollJobs = new LruTtlCache<string, Promise<CoalescedExtractOutcome>>(400, 60_000);
+const POLL_PENDING = Symbol('pending');
+async function waitForSearchSlice(task: Promise<CoalescedExtractOutcome>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([task, new Promise<typeof POLL_PENDING>(resolve => { timer = setTimeout(()=>resolve(POLL_PENDING), 3000); })]); }
+  finally { if(timer) clearTimeout(timer); }
+}
 
 export interface RankCandidateTracksInput {
   allDiscovered: TrackRecord[];
@@ -121,14 +129,23 @@ export function registerStreamExtractRoute(
     }
 
     const coalesceKey = `${belixSessionKey}|${cacheKey}`;
+    const pollId = String(req.query.pollId || '');
+    const polling = /^[a-f0-9]{32}$/.test(pollId) && isVodSearch(mediaTypeParam,tmdbIdParam,rawInput,titleHint,resolverType);
+    const pollKey = polling ? crypto.createHash('sha256').update(coalesceKey+'|'+pollId+'|'+Number(forceExtract)).digest('hex') : '';
+    if(polling) res.set('Cache-Control','no-store');
+    const replyToSearch = async (task: Promise<CoalescedExtractOutcome>) => {
+      const outcome = polling ? await waitForSearchSlice(task) : await task;
+      if(outcome === POLL_PENDING) return res.status(202).json({success:false,pending:true,retryAfterMs:600});
+      if(outcome.ok) return res.json(formatResp(req,outcome.payload));
+      return res.status(outcome.status).json(outcome.body);
+    };
+    const existingPoll = polling ? pollJobs.get(pollKey) : undefined;
+    if(existingPoll) return replyToSearch(existingPoll);
     if (!forceExtract) {
       const existingInFlight = inFlightExtractMap.get(coalesceKey);
       if (existingInFlight) {
-        const joinedOutcome = await existingInFlight;
-        if (joinedOutcome.ok) {
-          return res.json(formatResp(req, joinedOutcome.payload));
-        }
-        return res.status(joinedOutcome.status).json(joinedOutcome.body);
+        if(polling) pollJobs.set(pollKey,existingInFlight);
+        return replyToSearch(existingInFlight);
       }
     }
 
@@ -281,6 +298,13 @@ export function registerStreamExtractRoute(
       }),
     ]);
     if(!forceExtract)inFlightExtractMap.set(coalesceKey,boundedExtraction);
+    // Cleanup belongs to the job, not the HTTP response, which may return 202 early.
+    const cleanupSearch = () => {
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+      if (!forceExtract && inFlightExtractMap.get(coalesceKey) === boundedExtraction) inFlightExtractMap.delete(coalesceKey);
+    };
+    void boundedExtraction.then(cleanupSearch,cleanupSearch);
+    if(polling){pollJobs.set(pollKey,boundedExtraction);return replyToSearch(boundedExtraction);}
     try {
       const finalOutcome = await boundedExtraction;
       if (finalOutcome.ok) {
