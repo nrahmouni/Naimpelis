@@ -50,7 +50,7 @@ type HeroSlide =
       competition: string;
       scoreLabel: string;
       timeLabel: string;
-      verifiedChannels: string[];
+      listedChannels: string[];
       synopsis: string;
       homeTeam: string;
       awayTeam: string;
@@ -207,7 +207,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
     if (activeMatch) {
       const kickoffMs = Number(activeMatch.matchMeta?.kickoffMs || 0);
       const diffMs = kickoffMs > 0 ? kickoffMs - nowMs : 0;
-      const isPrematureFuture = kickoffMs > 0 && diffMs > 15 * 60 * 1000;
+      const isPrematureFuture = kickoffMs > 0 && diffMs > 0;
       const isLiveNow = Boolean(
         (activeMatch.isLive || activeMatch.matchMeta?.statusState === 'live') && !isPrematureFuture
       );
@@ -224,7 +224,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           ? `${activeMatch.matchMeta.homeScore} – ${activeMatch.matchMeta.awayScore}`
           : 'VS';
       const seenChannels = new Set<string>();
-      const verifiedChannels: string[] = [];
+      const listedChannels: string[] = [];
       for (const ch of activeMatch.channels || []) {
         if (isBlocked1001TrackLabel(ch.label, ch.sourceUrl)) continue;
         const rawSegments = String(ch.label || '')
@@ -244,10 +244,10 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           const dedupeKey = cleaned.toLowerCase().replace(/[^a-z0-9]/g, '');
           if (!dedupeKey || seenChannels.has(dedupeKey)) continue;
           seenChannels.add(dedupeKey);
-          verifiedChannels.push(cleaned);
-          if (verifiedChannels.length >= 3) break;
+          listedChannels.push(cleaned);
+          if (listedChannels.length >= 3) break;
         }
-        if (verifiedChannels.length >= 3) break;
+        if (listedChannels.length >= 3) break;
       }
       const localKickoff = formatLocalKickoffTime(
         kickoffMs > 0 ? kickoffMs : activeMatch.matchMeta?.kickoffIso,
@@ -282,19 +282,12 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         competition: activeMatch.matchMeta?.leagueName || activeMatch.competition || 'Fútbol HD',
         scoreLabel,
         timeLabel,
-        verifiedChannels,
-        synopsis:
-          verifiedChannels.length > 0
-            ? pickLang(lang, {
-                es: `Sala especial con señales verificadas en español (${verifiedChannels.join(' · ')}), previa y marcador en vivo.`,
-                ca: `Sala especial amb senyals verificades (${verifiedChannels.join(' · ')}), prèvia i marcador en viu.`,
-                en: `Special match room with verified broadcasts (${verifiedChannels.join(' · ')}), pre-match info and live score.`,
-              })
-            : pickLang(lang, {
-                es: 'Sala especial del encuentro con señales verificadas en español, previa y marcador en vivo.',
-                ca: 'Sala especial del partit amb senyals verificades, prèvia i marcador en viu.',
-                en: 'Special match room with verified streams, pre-match coverage and live score.',
-              }),
+        listedChannels,
+        synopsis: pickLang(lang, {
+          es: 'Información del encuentro y seguimiento del marcador cuando esté disponible. La emisión no está confirmada.',
+          ca: 'Informació del partit i seguiment del marcador quan estigui disponible. L’emissió no està confirmada.',
+          en: 'Match information and scores when available. Broadcast availability is not confirmed.',
+        }),
         homeTeam: home,
         awayTeam: away,
         homeLogo: activeMatch.matchMeta?.homeLogo,
@@ -537,11 +530,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             </div>
           )}
 
-          {/* Verified channels inline text for matches */}
-          {activeSlide.kind === 'match' && activeSlide.verifiedChannels.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-emerald-300/95">
+          {/* Listed channels are not playback verification. */}
+          {activeSlide.kind === 'match' && activeSlide.listedChannels.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-300">
               <Tv className="w-3.5 h-3.5 shrink-0" />
-              <span>{activeSlide.verifiedChannels.join(' · ')}</span>
+              <span>{pickLang(lang, { es: 'Canales anunciados (sin confirmar)', ca: 'Canals anunciats (sense confirmar)', en: 'Listed channels (unconfirmed)' })}: {activeSlide.listedChannels.join(' · ')}</span>
               {activeSlide.countdownLabel && (
                 <span className="hidden md:inline text-zinc-300 font-mono tabular-nums">
                   · {activeSlide.countdownLabel}
@@ -575,11 +568,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                         ca: 'Obrir Especial',
                         en: 'Open Special Room',
                       })
-                    : activeSlide.kind === 'match' ? pickLang(lang, { es: 'Ver partido', ca: 'Veure partit', en: 'Watch match' }) : pickLang(lang, { es: 'Ver detalles', ca: 'Veure detalls', en: 'View details' })}
+                    : activeSlide.kind === 'match' ? pickLang(lang, { es: 'Comprobar emisión', ca: 'Comprovar emissió', en: 'Check broadcast' }) : pickLang(lang, { es: 'Ver detalles', ca: 'Veure detalls', en: 'View details' })}
                 </span>
               </button>
 
-              {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch && (
+              {activeSlide.kind === 'match' && activeSlide.isLive && activeSlide.isSpecialToday && onOpenSpecialMatch && (
                 <button
                   type="button"
                   onClick={() => {
@@ -589,7 +582,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   className="min-h-12 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-semibold text-white inline-flex items-center gap-2"
                 >
                   <Play className="w-4 h-4 fill-current" aria-hidden="true"/>
-                  {pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}
+                  {pickLang(lang, { es: 'Comprobar emisión', ca: 'Comprovar emissió', en: 'Check broadcast' })}
                 </button>
               )}
             </div>
