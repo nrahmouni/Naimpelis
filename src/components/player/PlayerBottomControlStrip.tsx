@@ -155,9 +155,9 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
 
   return (
     <div className="rtv-player-control-dock bg-black border-t border-white/[0.1] px-3 sm:px-5 py-2">
-      <div className="flex items-center justify-between gap-2 min-w-0 flex-wrap">
+      <div className="rtv-player-dock-layout flex items-center justify-between gap-2 min-w-0 flex-wrap">
         {/* Left: Compact single-pill Signal/Server Dropdown Selector */}
-        <div className="flex items-center min-w-0 flex-1">
+        <div className="rtv-player-dock-source flex items-center min-w-0 flex-1">
           {!videoState.isLive && (videoState.tracks || []).length > 0 ? (
             <VodSignalSwitcher
               lang={lang}

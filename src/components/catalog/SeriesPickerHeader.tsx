@@ -275,7 +275,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
         </div>
 
         {/* Hero Metadata + Title */}
-        <div className="relative z-10 px-4 pt-4 pb-2 sm:px-6 sm:pt-7 sm:pb-2.5 space-y-1">
+        <div className="rtv-series-title relative z-10 px-4 pt-4 pb-2 sm:px-6 sm:pt-7 sm:pb-2.5 space-y-1">
           <div className="text-[11px] sm:text-xs text-zinc-300 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
             <span className="text-[#A78BFA] font-semibold">
               {pickLang(lang, { es: 'Serie TV', ca: 'Sèrie TV', en: 'TV Series' })}
@@ -334,7 +334,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
       )}
 
       {/* 3. PRIMARY PLAY CTA + COMPACT LANGUAGE POPOVER (WITH FORCE CASTILIAN INSIDE) */}
-      <div className="px-4 pb-2.5 sm:px-6 sm:pb-3 flex items-center gap-2">
+      <div className="rtv-series-actions px-4 pb-2.5 sm:px-6 sm:pb-3 flex items-center gap-2">
         {historyMatchesActiveSeason && selectedSeriesHistory ? (
           <button
             type="button"

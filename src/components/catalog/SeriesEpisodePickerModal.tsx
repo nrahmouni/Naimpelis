@@ -303,7 +303,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
         aria-label={selectedSeries.title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
+        className="rtv-series-sheet w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
       >
         <SeriesPickerHeader
           lang={lang}
@@ -340,7 +340,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
         />
 
         {showEpisodeSearchBar && (
-          <div className="px-4 py-2.5 sm:px-6 bg-[#0D0D12] border-b border-white/[0.08] space-y-2 shrink-0">
+          <div className="rtv-episode-search px-4 py-2.5 sm:px-6 bg-[#0D0D12] border-b border-white/[0.08] space-y-2 shrink-0">
             <div className="relative flex-1 min-w-0">
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -410,7 +410,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
 
         <div
           ref={episodeListScrollRef}
-          className="flex-1 overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4 space-y-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] custom-scrollbar"
+          className="rtv-episode-scroll flex-1 overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4 space-y-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] custom-scrollbar"
         >
           {loadingSeriesDetails ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
@@ -502,7 +502,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                   return (
                     <div
                       key={ep.id}
-                      className={`group relative min-w-0 text-left rounded-2xl border p-3.5 flex items-start gap-3 transition-colors ${
+                      className={`rtv-episode-card group relative min-w-0 text-left rounded-2xl border p-3.5 flex items-start gap-3 transition-colors ${
                         isHighlightedEp
                           ? 'ring-2 ring-[#9146FF] bg-[#9146FF]/12 border-[#9146FF]/60'
                           : isUnreleasedEp
@@ -530,7 +530,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                       />
 
                       {/* Thumbnail 16:9 */}
-                      <div className="relative w-[112px] sm:w-[144px] aspect-video rounded-xl overflow-hidden bg-black shrink-0 pointer-events-none z-[1]">
+                      <div className="rtv-episode-thumbnail relative w-[112px] sm:w-[144px] aspect-video rounded-xl overflow-hidden bg-black shrink-0 pointer-events-none z-[1]">
                         <PosterImage
                           src={ep.still || selectedSeries.backdrop || selectedSeries.poster}
                           alt={displayEpHeading}
@@ -540,7 +540,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                         />
 
                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent flex items-center justify-center">
-                          <div className="w-8 h-8 rounded-full bg-[#9146FF]/95 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                          <div className="rtv-episode-play w-8 h-8 rounded-full bg-[#9146FF]/95 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
                             {isExtractingEp ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
                             ) : (

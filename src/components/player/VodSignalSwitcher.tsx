@@ -324,7 +324,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
               className="rtv-source-sheet fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[460px] max-h-[80dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
             >
               {/* Header */}
-              <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+              <div className="rtv-source-heading px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Server className="w-4 h-4 text-[#A78BFA] shrink-0" />
                   <span className="text-xs font-extrabold tracking-wide text-white truncate">
@@ -347,7 +347,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
               </div>
 
               {/* ClipBox Group Tabs: Todos | FastLoad | Estándar | Más idiomas */}
-              <div className="px-3 pt-2 pb-1.5 border-b border-white/[0.06] flex flex-wrap items-center gap-1.5 shrink-0">
+              <div className="rtv-source-filters px-3 pt-2 pb-1.5 border-b border-white/[0.06] flex flex-wrap items-center gap-1.5 shrink-0">
                 {(
                   [
                     {
@@ -431,7 +431,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                 {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredServers.length} / {enriched.length} · {pickLang(lang, { es: 'fuentes encontradas (no todas verificadas)', ca: 'fonts trobades (no totes verificades)', en: 'sources found (not all verified)' })}
               </div>
               {/* Server list */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+              <div className="rtv-source-list flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
                 {filteredServers.length === 0 && <button type="button" className="w-full min-h-12 rounded-xl bg-white/10 text-sm" onClick={() => { setSourceGroupFilter('ALL'); setLangFilter('ALL'); }}>{pickLang(lang,{es:'Sin coincidencias · Mostrar todas las fuentes',ca:'Sense coincidències · Mostra totes les fonts',en:'No matches · Show all sources'})}</button>}
                 {filteredServers.map(
                   ({ tr, idx, langCode, resLabel, format, displayTitle }) => {
@@ -447,7 +447,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                           activateTrack(idx);
                           setDrawerOpen(false);
                         }}
-                        className={`w-full min-h-13 px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all border ${
+                        className={`rtv-source-entry w-full min-h-13 px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all border ${
                           active
                             ? 'bg-[#9146FF]/25 border-[#A78BFA] text-white'
                             : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.06] text-zinc-200'
