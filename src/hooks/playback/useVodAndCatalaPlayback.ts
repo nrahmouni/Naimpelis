@@ -8,6 +8,7 @@ import {
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
 import { safeFetchJson } from '../../utils/safeFetchJson';
+import { VOD_CLIENT_SEARCH_TIMEOUT_MS } from '../../../shared/playbackRequestTiming';
 import { resolveHistoryEpisodeOnceWithRetry } from './resumeEpisodeRetry';
 import {
   normalizeAndValidateVideoSource,
@@ -151,7 +152,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         resolvedLabel?: string;
         languageFallbackUsed?: boolean;
         subtitles?: VideoState['subtitles'];
-      }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: 20000, retries: 1 });
+      }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: VOD_CLIENT_SEARCH_TIMEOUT_MS, retries: 1 });
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!resOk || !data?.success || !data?.streamUrl) {
@@ -384,7 +385,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         resolvedLabel?: string;
         languageFallbackUsed?: boolean;
         subtitles?: VideoState['subtitles'];
-      }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: 20000, retries: 1 });
+      }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: VOD_CLIENT_SEARCH_TIMEOUT_MS, retries: 1 });
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!resOk || !data?.success || !data?.streamUrl) {
