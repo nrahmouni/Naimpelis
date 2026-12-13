@@ -1,3 +1,4 @@
+import { isRetiredMovistarLaLigaOctopusSignal } from '../../shared/retiredLiveSignals.ts';
 /**
  * @module server/services/liveChannelsRepository
  * @description PostgreSQL 18 + Drizzle repository for live TV channels (TDT, Movistar+, DAZN, sports, international)
@@ -117,6 +118,7 @@ function sanitizeChannelTracks(
   for (const tr of tracks) {
     const sourceUrl = String(tr.sourceUrl || '').trim();
     if (!sourceUrl) continue;
+    if (isRetiredMovistarLaLigaOctopusSignal(tr, channelId)) continue;
     if (
       channelId === 'mplus-laliga' &&
       (tr.id === 'mlaliga-sharkpro' ||
