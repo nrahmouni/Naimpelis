@@ -771,7 +771,7 @@ export async function handleCatalogMediaExtract(
       const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
       const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
       if (!dedupeKey) return true;
-      const languageKey = tr.id.startsWith('authorized-vod-') ? dedupeKey + '|' + tr.lang : dedupeKey;
+      const languageKey = String(tr.id || '').startsWith('authorized-vod-') ? dedupeKey + '|' + tr.lang : dedupeKey;
       if (seenTrackKeys.has(languageKey)) return false;
       seenTrackKeys.add(languageKey);
       return true;
