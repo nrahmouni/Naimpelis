@@ -1,5 +1,6 @@
+import { RibbonMark } from '../../RibbonMark';
 import React, { useId } from 'react';
-import { RIFFAN_TYPE, RIFFAN_TV, RIFFAN_MARK_BODY, RIFFAN_MARK_LEG, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../../../design-system/brandGeometry';
+import { RIFFAN_TYPE, RIFFAN_TV, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../../../design-system/brandGeometry';
 import { BrandGradientDef, type RiffanIconProps, useRiffanIconDefs } from './iconPrimitives';
 
 // ============================================================================
@@ -9,8 +10,7 @@ import { BrandGradientDef, type RiffanIconProps, useRiffanIconDefs } from './ico
 export const RiffanAnimatedLogo: React.FC<{width?: number | string;height?: number | string;animate?: 'always' | 'none';className?: string}> = ({width=210,height=60,animate='always',className=''}) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 120" width={width} height={height} role="img" aria-label="RiffanTV" data-anim={animate} className={`rtv-ico rtv-brand-lockup shrink-0 ${className}`}>
     <g transform="scale(.234375)" className="rtv-brand-reveal">
-      <path d={RIFFAN_MARK_BODY} fillRule="evenodd" fill={RIFFAN_MARK_WHITE}/>
-      <path d={RIFFAN_MARK_LEG} fill={RIFFAN_MARK_ACCENT}/>
+      <RibbonMark />
     </g>
     <g transform="translate(114 35)"><path d={RIFFAN_TYPE} fillRule="evenodd" fill={RIFFAN_MARK_WHITE}/><path d={RIFFAN_TV} fill={RIFFAN_MARK_ACCENT}/></g>
   </svg>
@@ -18,8 +18,7 @@ export const RiffanAnimatedLogo: React.FC<{width?: number | string;height?: numb
 
 export const RiffanLoaderR: React.FC<RiffanIconProps> = ({size=56,animate='always',className='',tone='brand',...props}) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width={size} height={size} role="img" aria-label="Cargando RiffanTV" data-anim={animate} className={`rtv-ico rtv-brand-loader shrink-0 ${className}`} {...props}>
-    <path d={RIFFAN_MARK_BODY} fillRule="evenodd" fill={tone==='current'?'currentColor':RIFFAN_MARK_WHITE}/>
-    <path d={RIFFAN_MARK_LEG} fill={tone==='current'?'currentColor':RIFFAN_MARK_ACCENT}/>
+    <RibbonMark mono={tone === "current"} />
   </svg>
 );
 

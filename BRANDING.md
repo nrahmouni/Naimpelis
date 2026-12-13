@@ -46,7 +46,7 @@ Deliver immediate, ad-free, synchronized live and on-demand entertainment across
 ## 4. Logo System — Play R
 
 Canonical geometry: `/public/icon.svg` and `/src/design-system/brandGeometry.ts`.
-- One flat geometric R with a negative-space play triangle; violet diagonal leg.
+- Folded ribbon R with a platinum arch, a violet spine and a violet-to-cyan diagonal.
 - OLED tile (#09080F), platinum (#F7F6FC) and iris (#B498FF). The outlined RIFFAN TV lettering uses no installed fonts.
 - Horizontal lockup: `/public/riffantv-wordmark.svg`. No unsupported resolution claim.
 - Monochrome variant for high-contrast overlays; preserve clear space and never distort the mark.

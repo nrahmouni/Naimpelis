@@ -1,5 +1,6 @@
+import { RibbonMark } from './RibbonMark';
 import React from 'react';
-import { RIFFAN_TYPE, RIFFAN_TV, RIFFAN_MARK_BODY, RIFFAN_MARK_LEG, RIFFAN_MARK_BG, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../design-system/brandGeometry';
+import { RIFFAN_TYPE, RIFFAN_TV, RIFFAN_MARK_BG, RIFFAN_MARK_WHITE, RIFFAN_MARK_ACCENT } from '../design-system/brandGeometry';
 
 export interface RiffanBrandLogoProps {
   size?: number;
@@ -14,8 +15,7 @@ export interface RiffanBrandLogoProps {
 export const RiffanMarkSvg: React.FC<React.SVGProps<SVGSVGElement> & { framed?: boolean; monochrome?: boolean }> = ({ framed = true, monochrome = false, ...props }) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RiffanTV" {...props}>
     {framed && <rect width="512" height="512" rx="112" fill={RIFFAN_MARK_BG} />}
-    <path d={RIFFAN_MARK_BODY} fillRule="evenodd" fill={monochrome ? 'currentColor' : RIFFAN_MARK_WHITE} />
-    <path d={RIFFAN_MARK_LEG} fill={monochrome ? 'currentColor' : RIFFAN_MARK_ACCENT} />
+    <RibbonMark mono={monochrome} />
   </svg>
 );
 
