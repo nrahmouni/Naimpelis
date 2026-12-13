@@ -6,12 +6,11 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
-import { CalendarClock, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, Info, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatLocalKickoffTime } from '../../utils/localMatchTime';
-import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
 import {
   formatSpecialMatchCountdown,
   getPreferredBarcaMadridChannelIndex,
@@ -415,41 +414,12 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
-      className="rtv-home-hero group relative w-full min-h-[340px] sm:min-h-[430px] lg:min-h-[490px] rounded-2xl sm:rounded-3xl overflow-hidden bg-[#060609] border border-white/[0.08] flex items-stretch"
+      className="rtv-home-hero group relative w-full min-h-[400px] sm:min-h-[440px] lg:min-h-[520px] rounded-xl sm:rounded-2xl overflow-hidden bg-[#060609] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="relative w-full h-full bg-[#06070C]">
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_78%_14%,rgba(139,92,246,0.22),transparent_56%),radial-gradient(ellipse_at_18%_20%,rgba(16,185,129,0.14),transparent_52%)]" />
-            <svg
-              viewBox="0 0 1200 540"
-              preserveAspectRatio="xMidYMid slice"
-              aria-hidden="true"
-              className="absolute inset-0 w-full h-full opacity-35"
-            >
-              <defs>
-                <linearGradient id="rtv-hero-beam-l" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#A78BFA" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#A78BFA" stopOpacity="0" />
-                </linearGradient>
-                <linearGradient id="rtv-hero-beam-r" x1="1" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.18" />
-                  <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <polygon points="80,0 290,0 640,540 280,540" fill="url(#rtv-hero-beam-l)" />
-              <polygon points="1120,0 910,0 560,540 920,540" fill="url(#rtv-hero-beam-r)" />
-              <g stroke="rgba(255,255,255,0.1)" strokeWidth="1.5" fill="none">
-                <line x1="600" y1="70" x2="600" y2="490" />
-                <circle cx="600" cy="280" r="108" />
-                <circle cx="600" cy="280" r="5" fill="rgba(255,255,255,0.2)" />
-                <rect x="64" y="70" width="1072" height="420" rx="18" />
-                <rect x="64" y="170" width="160" height="220" />
-                <rect x="976" y="170" width="160" height="220" />
-              </g>
-            </svg>
-          </div>
+          <div className="w-full h-full bg-[#111518]" />
         ) : activeSlide.backdrop ? (
           <img
             src={activeSlide.backdrop}
@@ -458,17 +428,17 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             referrerPolicy="no-referrer"
             className={`w-full h-full object-cover object-center transition-transform duration-700 ${
               activeSlide.hasTrueBackdrop
-                ? 'opacity-85 sm:group-hover:scale-[1.025]'
-                : 'opacity-35 blur-md scale-110'
+                ? 'opacity-100'
+                : 'opacity-50'
             }`}
           />
         ) : (
-          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(139,92,246,0.22),rgba(0,0,0,0.98)_70%)]" />
+          <div className="w-full h-full bg-[#151515]" />
         )}
 
         {/* Dual Pure-Black Scrims for Effortless Text Contrast */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/58 to-black/15" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/92 via-[#000000]/55 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-transparent" />
+        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/90 via-black/30 to-transparent" />
       </div>
 
       {/* Foreground Content */}
@@ -476,7 +446,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
           {/* Clean Editorial Metadata Line */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium tracking-wide">
-            <span className="inline-flex items-center gap-1.5 text-[#C4B5FD] font-semibold uppercase tracking-[0.08em] text-[11px]">
+            <span className="inline-flex items-center gap-1.5 text-zinc-200 font-semibold uppercase tracking-[0.08em] text-[11px]">
               {activeSlide.kind === 'match' && <Radio className="w-3.5 h-3.5 shrink-0" />}
               <span>{activeSlide.eyebrow}</span>
             </span>
@@ -519,7 +489,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
           {/* Mobile Match Crests + Countdown Strip */}
           {activeSlide.kind === 'match' && (
-            <div className="grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-black/65 backdrop-blur-md border border-white/10 px-3 py-2.5">
+            <div className="grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-black/65 border border-white/10 px-3 py-2.5">
               <div className="flex flex-col items-center gap-1 min-w-0">
                 {activeSlide.homeLogo ? (
                   <img
@@ -595,9 +565,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               >
                 {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch ? (
                   <Trophy className="w-4 h-4 shrink-0" />
-                ) : (
+                ) : activeSlide.kind === 'match' ? (
                   <Play className="w-4 h-4 fill-current shrink-0" />
-                )}
+                ) : <Info size={18} aria-hidden="true"/>}
                 <span>
                   {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch
                     ? pickLang(lang, {
@@ -633,7 +603,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
                     className="w-11 h-11 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
                   >
-                    <RiffanChevronLeftIcon size={15} tone="current" animate="none" />
+                    <ChevronLeft size={20} aria-hidden="true"/>
                   </button>
                   <button
                     type="button"
@@ -641,7 +611,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
                     className="w-11 h-11 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
                   >
-                    <RiffanChevronRightIcon size={15} tone="current" animate="none" />
+                    <ChevronRight size={20} aria-hidden="true"/>
                   </button>
                 </div>
 
@@ -656,20 +626,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </div>
         </div>
 
-        {/* Crisp Framed Right Card (Desktop) */}
-        {activeSlide.kind !== 'match' && activeSlide.poster && (
-          <div className="hidden md:block shrink-0 w-32 lg:w-40 aspect-[2/3] rounded-xl overflow-hidden border border-white/12 bg-zinc-950 shadow-[0_24px_56px_rgba(0,0,0,0.9)]">
-            <img
-              src={activeSlide.poster}
-              alt={activeSlide.title}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
-        )}
-
         {activeSlide.kind === 'match' && (
-          <div className="hidden md:flex shrink-0 w-72 rounded-2xl bg-black/70 backdrop-blur-xl border border-white/15 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
+          <div className="hidden md:flex shrink-0 w-72 rounded-2xl bg-black/70 border border-white/15 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
             <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 text-center">
               {activeSlide.competition}
             </div>
