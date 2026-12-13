@@ -46,6 +46,7 @@ describe('footballTeamMatcher — team aliases and broadcaster guardrails', () =
         regionName: 'España',
         regionFlagUrl: 'https://flagcdn.com/w40/es.png',
         priority: 1,
+        broadcasterProfile: 'laliga',
       },
       scrapedMatches: [],
       verifiedSchedule: {
@@ -55,6 +56,7 @@ describe('footballTeamMatcher — team aliases and broadcaster guardrails', () =
         hkBroadcasterNames: [],
         twBroadcasterNames: [],
         zhBroadcasterNames: [],
+        epgMatches: [],
       },
     });
 

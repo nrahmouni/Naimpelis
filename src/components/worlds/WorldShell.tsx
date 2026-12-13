@@ -374,11 +374,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
       >
         {!isMusicWorld && (() => {
           const isBottomNavWorld =
-            world === 'inicio' ||
             world === 'cine' ||
             world === 'tv' ||
             world === 'futbol' ||
-            world === 'perfil';
+            world === 'juegos';
           const hasInlineSearchTrigger = Boolean(onSearchChange && !sharedHeaderSearch);
 
           const dockInlineOnMobile = world === 'futbol' && !searchOpen && !searchValue.trim();
