@@ -1,3 +1,4 @@
+import { isRetiredMovistarLaLigaOctopusSignal } from '../../shared/retiredLiveSignals.ts';
 /**
  * @module server/routes/iptv
  * @description TDT catalog API + Smart TV IPTV suite (.m3u playlists, live HLS resolver, PNG channel badges, and XMLTV /epg.xml).
@@ -254,6 +255,7 @@ export function isRemovedLaligaTrackSignal(
   channelId: string,
   tr: { id?: string; label?: string; sourceUrl?: string }
 ): boolean {
+  if (isRetiredMovistarLaLigaOctopusSignal(tr, channelId)) return true;
   const src = String(tr.sourceUrl || '');
   const id = String(tr.id || '');
   const label = String(tr.label || '');
@@ -281,7 +283,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
 ): T[] {
   const isTvClient = Boolean(options?.isTvClient);
   const belixActive = Boolean(options?.belixActive);
-  return [...tracks].sort((a, b) => {
+  return tracks.filter(tr => !isRetiredMovistarLaLigaOctopusSignal(tr, channelId)).sort((a, b) => {
     const score = (tr: T) => {
       const src = String(tr.sourceUrl || '');
       const labelAndSrc = `${src} ${tr.label || ''}`;
