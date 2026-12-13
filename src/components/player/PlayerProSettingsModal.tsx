@@ -67,6 +67,8 @@ export interface PlayerProSettingsModalProps {
   activeSubId: string;
   onSelectSubtitleTrack: (trackId: string) => void;
   subtitleTracks: SubtitleTrackItem[];
+  subtitleTimingRate?: number;
+  setSubtitleTimingRate?: (rate:number)=>void;
   subtitleOffsetSec: number;
   setSubtitleOffsetSec: React.Dispatch<React.SetStateAction<number>>;
   subtitleSize: 'sm' | 'md' | 'lg';
@@ -115,6 +117,8 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   activeSubId,
   onSelectSubtitleTrack,
   subtitleTracks,
+  subtitleTimingRate = 1,
+  setSubtitleTimingRate,
   subtitleOffsetSec,
   setSubtitleOffsetSec,
   subtitleSize,
@@ -735,6 +739,11 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   </div>
                 </div>
 
+                {setSubtitleTimingRate && !videoState.isLive && <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                  <label className="text-xs text-zinc-300 flex items-center justify-between gap-2">{pickLang(lang,{es:'Desfase progresivo',ca:'Desfasament progressiu',en:'Progressive subtitle drift'})}<span className="tabular-nums">{(subtitleTimingRate*100).toFixed(2)}%</span></label>
+                  <input aria-label={pickLang(lang,{es:'Corrección de velocidad de subtítulos',ca:'Correcció de velocitat dels subtítols',en:'Subtitle timing rate'})} type="range" min={0.9} max={1.1} step={0.0005} value={subtitleTimingRate} onChange={e=>setSubtitleTimingRate(Number(e.target.value))} className="w-full h-8 accent-violet-400"/>
+                  <button type="button" className="min-h-11 w-full rounded-lg bg-white/10 text-xs" onClick={()=>{setSubtitleTimingRate(1);setSubtitleOffsetSec(0);}}>{pickLang(lang,{es:'Restablecer sincronización',ca:'Restablir sincronització',en:'Reset sync'})}</button>
+                </div>}
                 <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-300">
                   <span>{pickLang(lang, { es: 'Color / Fondo', ca: 'Color / Fons', en: 'Color / Box' })}</span>
                   <div className="flex items-center gap-1">
