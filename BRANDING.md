@@ -43,14 +43,14 @@ Deliver immediate, ad-free, synchronized live and on-demand entertainment across
 
 ---
 
-## 4. Logo System — 3-Fold Ribbon `R`
+## 4. Logo System — Play R
 
-Canonical master geometry lives in `/public/icon.svg` (`viewBox="0 0 512 512"`):
-- **Frame:** Cinema Obsidian squircle (`rx="116"` on `488x488` inset by `12px`), hairline edge `rgba(255,255,255,0.16)`, subtle top rim specular glint.
-- **Fold 1 (Left Slanted Pillar):** Vertical gradient `#A855F7` → `#8B5CF6` → `#4C1D95`.
-- **Fold 2 (Diagonal Kick Leg):** Gradient `#7C3AED` → `#9146FF` → `#38BDF8`.
-- **Fold 3 (Upper Platinum Ribbon Arch):** `#FFFFFF` → `#F1EDFF` → `#C4B5FD` with soft elevation drop shadow.
-- **Standalone / Monochrome:** White `#FFFFFF` or Obsidian `#08080C` single-color ribbon paths, preserving clear space ≥ `15%` of mark height on all sides.
+Canonical geometry: `/public/icon.svg` and `/src/design-system/brandGeometry.ts`.
+- One flat geometric R with a negative-space play triangle; violet diagonal leg.
+- Obsidian application tile (#0C0C10), platinum body (#F4F5F8), Electric Violet (#9146FF).
+- Horizontal lockup: `/public/riffantv-wordmark.svg`. No unsupported resolution claim.
+- Monochrome variant for high-contrast overlays; preserve clear space and never distort the mark.
+- Raster launcher icons use the same geometry for legacy TVs and Android.
 
 ---
 

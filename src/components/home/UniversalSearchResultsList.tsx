@@ -80,7 +80,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
   );
 
   return (
-    <div className="space-y-5 pb-8 pb-safe">
+    <div className="rtv-universal-results space-y-5 pb-8 pb-safe">
       {/* SECTION: RIFFAN MUSIC */}
       {(activeCategory === 'all' || activeCategory === 'music') && hasMusicHits && matchedMusic && (
         <div className="space-y-3">
@@ -439,7 +439,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     triggerHaptic('light');
                     onOpenMovieDetails(movie);
                   }}
-                  className="group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
+                  className="rtv-search-poster group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
                 >
                   <div className="relative aspect-[2/3] w-full bg-[var(--bg-obsidian)]">
                     <PosterImage
@@ -511,7 +511,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     triggerHaptic('light');
                     onOpenSeriesPage(s);
                   }}
-                  className="group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
+                  className="rtv-search-poster group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
                 >
                   <div className="relative aspect-[2/3] w-full bg-[var(--bg-obsidian)]">
                     <PosterImage

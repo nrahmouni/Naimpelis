@@ -58,8 +58,24 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const desktopSearchInputRef = useRef<HTMLInputElement>(null);
+  const sharedHeaderSearch = world === 'cine' || world === 'tv' || world === 'futbol' || world === 'youtube';
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!sharedHeaderSearch || !onSearchChange) return;
+    const openSearch = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== world) return;
+      event.preventDefault();
+      setSearchOpen(true);
+    };
+    window.addEventListener('rtv:open-section-search', openSearch);
+    return () => window.removeEventListener('rtv:open-section-search', openSearch);
+  }, [sharedHeaderSearch, onSearchChange, world]);
+
+  useEffect(() => {
+    if (sharedHeaderSearch && searchOpen) mobileSearchInputRef.current?.focus();
+  }, [sharedHeaderSearch, searchOpen]);
 
   const handleHeaderBack = () => {
     if (getActiveBackInterceptorCount() > 0 && tryConsumeBackInterceptor()) {
@@ -350,14 +366,14 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         }
       >
         {!isMusicWorld && (
-          <div className="rtv-world-heading mb-3 sm:mb-5 space-y-2">
+          <div className={`rtv-world-heading mb-3 sm:mb-5 space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}>
             <div className="flex items-center justify-between gap-3">
-              <h1 className="font-semibold text-2xl sm:text-3xl lg:text-4xl text-[var(--text-primary)] tracking-tight break-words min-w-0">
+              <h1 className={sharedHeaderSearch ? "sr-only" : "font-semibold text-2xl sm:text-3xl lg:text-4xl text-[var(--text-primary)] tracking-tight break-words min-w-0"}>
                 {title}
               </h1>
 
               <div className="flex items-center gap-1 shrink-0">
-                {onSearchChange && (
+                {onSearchChange && !sharedHeaderSearch && (
                   <>
                     <div className="hidden sm:block relative w-64 md:w-80">
                       <RiffanSearchIcon
@@ -442,7 +458,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             </div>
 
             {onSearchChange && (searchOpen || searchValue.trim().length > 0) && (
-              <div className="sm:hidden relative">
+              <div className={sharedHeaderSearch ? "rtv-context-search relative" : "sm:hidden relative"}>
                 <RiffanSearchIcon
                   size={15}
                   animate="none"

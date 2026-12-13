@@ -407,12 +407,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
+      data-hero-kind={activeSlide.kind}
       className="rtv-home-hero group relative w-full min-h-[400px] sm:min-h-[440px] lg:min-h-[520px] rounded-xl sm:rounded-2xl overflow-hidden bg-[#060609] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="w-full h-full bg-[#111518]" />
+          <div className="rtv-hero-match-art w-full h-full bg-[#111518]" />
         ) : activeSlide.backdrop ? (
           <img
             src={activeSlide.backdrop}
@@ -435,7 +436,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       </div>
 
       {/* Foreground Content */}
-      <div className="relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
+      <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
           {/* Clean Editorial Metadata Line */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium tracking-wide">
@@ -482,7 +483,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
           {/* Mobile Match Crests + Countdown Strip */}
           {activeSlide.kind === 'match' && (
-            <div className="grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-black/65 border border-white/10 px-3 py-2.5">
+            <div className="rtv-hero-score grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-black/65 border border-white/10 px-3 py-2.5">
               <div className="flex flex-col items-center gap-1 min-w-0">
                 {activeSlide.homeLogo ? (
                   <img
@@ -549,8 +550,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </p>
 
           {/* Action Row: Crisp White Primary CTA + Glass Secondary + Unified Carousel Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5">
-            <div className="flex items-center gap-2.5">
+          <div className="rtv-hero-actions flex flex-wrap items-center justify-between gap-3 pt-1.5">
+            <div className="rtv-hero-cta-group flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={handlePrimaryAction}
@@ -588,7 +589,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             </div>
 
             {slides.length > 1 && (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="rtv-hero-carousel-controls flex items-center gap-2 shrink-0">
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -620,7 +621,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         </div>
 
         {activeSlide.kind === 'match' && (
-          <div className="hidden md:flex shrink-0 w-72 rounded-2xl bg-black/70 border border-white/15 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
+          <div className="rtv-hero-score-desktop hidden md:flex shrink-0 w-72 rounded-2xl bg-black/70 border border-white/15 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
             <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 text-center">
               {activeSlide.competition}
             </div>

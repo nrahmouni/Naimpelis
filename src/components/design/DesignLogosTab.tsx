@@ -59,7 +59,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
 
           <p className="text-[11px] text-zinc-400 leading-relaxed">
-            Placa oscura con bisel metálico animado, trazado secuencial en 3 tiempos, estela cometa en el arco, destello soft-light y brillo diagonal.
+            Monograma geométrico con triángulo de reproducción y entrada animada.
           </p>
         </div>
 
@@ -89,7 +89,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
 
           <p className="text-[11px] text-zinc-400 leading-relaxed">
-            SVG compuesto (420×120) con isotipo trazado al vuelo y entrada tipográfica escalonada de RiffanTV · Ultra HD Streaming.
+            SVG horizontal con monograma R Play y nombre de marca.
           </p>
         </div>
 
@@ -133,7 +133,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
 
           <p className="text-[11px] text-zinc-400 leading-relaxed">
-            Traza tallo → arco con cometa → pierna, se vacía por el extremo opuesto y vuelve a llenarse en sentido inverso de forma infinita.
+            El monograma pulsa durante la carga, con alternativa estática para movimiento reducido.
           </p>
         </div>
       </div>
@@ -151,7 +151,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
                 <span className="font-display font-black text-2xl tracking-tight text-white block">
                   Riffan<span className="text-[#9146FF]">TV</span>
                 </span>
-                <span className="text-[10px] tracking-widest uppercase font-bold text-zinc-400">ULTRA HD STREAMING</span>
+                <span className="text-[10px] tracking-widest uppercase font-bold text-zinc-400">CINE · TV · DEPORTES</span>
               </div>
             </div>
           </div>
@@ -161,7 +161,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-logo-full',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" fill="none"><defs><linearGradient id="bg" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#171A2B"/><stop offset="100%" stop-color="#07080C"/></linearGradient><linearGradient id="st" x1="165" y1="96" x2="145" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#A855F7"/><stop offset="100%" stop-color="#4C1D95"/></linearGradient><linearGradient id="lg" x1="215" y1="248" x2="386" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#7C3AED"/><stop offset="50%" stop-color="#9146FF"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient><linearGradient id="ar" x1="150" y1="96" x2="368" y2="278" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#C4B5FD"/></linearGradient></defs><rect width="420" height="120" rx="20" fill="#08080C"/><g transform="translate(18 16) scale(0.172)"><rect x="12" y="12" width="488" height="488" rx="116" fill="url(#bg)" stroke="rgba(255,255,255,0.16)" stroke-width="8"/><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#st)"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="url(#lg)"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#ar)"/></g><text x="124" y="68" font-family="Outfit, Plus Jakarta Sans, sans-serif" font-weight="900" font-size="42" letter-spacing="-0.8" fill="#F4F5F8">Riffan<tspan fill="#9146FF">TV</tspan></text><text x="126" y="90" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="11" letter-spacing="3.2" fill="#A1A6B8">ULTRA HD STREAMING</text></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" role="img" aria-label="RiffanTV"><g transform="translate(0 0) scale(.234375)"><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#9146FF"/></g><text x="126" y="78" font-family="Outfit,Arial,sans-serif" font-weight="800" font-size="54" letter-spacing="-2" fill="#F4F5F8">Riffan<tspan fill="#9146FF">TV</tspan></text></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -183,7 +183,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
         <div id="logo-box-mark" className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Icono de Aplicación</span>
-            <h3 className="text-base font-bold text-white mt-1">Isotipo Oficial (Cresta de Cinta 3D)</h3>
+            <h3 className="text-base font-bold text-white mt-1">Isotipo Oficial (R Play)</h3>
           </div>
           <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
             <RiffanBrandLogo size={68} withFrame frameStyle="glass" />
@@ -194,7 +194,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-mark',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none"><defs><linearGradient id="bg" x1="60" y1="30" x2="452" y2="482" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#171A2B"/><stop offset="55%" stop-color="#07080C"/><stop offset="100%" stop-color="#020306"/></linearGradient><linearGradient id="st" x1="165" y1="96" x2="145" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#A855F7"/><stop offset="48%" stop-color="#8B5CF6"/><stop offset="100%" stop-color="#4C1D95"/></linearGradient><linearGradient id="lg" x1="215" y1="248" x2="386" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#7C3AED"/><stop offset="45%" stop-color="#9146FF"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient><linearGradient id="ar" x1="150" y1="96" x2="368" y2="278" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="58%" stop-color="#F1EDFF"/><stop offset="100%" stop-color="#C4B5FD"/></linearGradient></defs><rect x="12" y="12" width="488" height="488" rx="116" fill="url(#bg)" stroke="rgba(255,255,255,0.16)" stroke-width="8"/><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#st)"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="url(#lg)"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#ar)"/></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="RiffanTV"><rect width="512" height="512" rx="112" fill="#0C0C10"/><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#9146FF"/></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -236,7 +236,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-smart-tv-badge',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 84" fill="none"><rect x="1.5" y="1.5" width="277" height="81" rx="20" fill="#1A1A24" stroke="rgba(251,191,36,0.45)" stroke-width="2"/><g transform="translate(16 14) scale(0.11)"><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="#9146FF"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="#38BDF8"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="#FFFFFF"/></g><text x="82" y="42" font-family="Outfit, sans-serif" font-weight="900" font-size="22" fill="#F4F5F8">RIFFANTV</text><rect x="202" y="23" width="32" height="22" rx="6" fill="rgba(245,158,11,0.2)"/><text x="218" y="38" text-anchor="middle" font-family="JetBrains Mono, monospace" font-weight="700" font-size="12" fill="#FCD34D">TV</text><text x="82" y="61" font-family="Plus Jakarta Sans, sans-serif" font-weight="600" font-size="12" fill="#A1A6B8">Leanback Physical Remote</text></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" role="img" aria-label="RiffanTV"><g transform="translate(0 0) scale(.234375)"><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#9146FF"/></g><text x="126" y="78" font-family="Outfit,Arial,sans-serif" font-weight="800" font-size="54" letter-spacing="-2" fill="#F4F5F8">Riffan<tspan fill="#9146FF">TV</tspan></text></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -272,7 +272,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-logo-monochrome',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" fill="none"><g transform="translate(8 6) scale(0.164)"><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="#FFFFFF" fill-opacity="0.72"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="#FFFFFF" fill-opacity="0.86"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="#FFFFFF"/></g><text x="96" y="61" font-family="Outfit, Plus Jakarta Sans, sans-serif" font-weight="900" font-size="34" letter-spacing="1.2" fill="#FFFFFF">RIFFANTV</text></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M108 96H280L364 144V240L294 284H184V416H108Z M184 151V229L286 190Z" fill-rule="evenodd" fill="#F4F5F8"/><path d="M244 284H330L410 416H320Z" fill="#F4F5F8"/></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"

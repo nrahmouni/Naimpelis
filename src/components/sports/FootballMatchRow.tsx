@@ -214,7 +214,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       }`}
     >
       {/* Responsive Broadcast Band: vertical on mobile, balanced horizontal on md+ */}
-      <div className="relative z-[1] flex flex-col lg:flex-row lg:items-center gap-3.5 lg:gap-5">
+      <div className="rtv-match-layout relative z-[1] flex flex-col lg:flex-row lg:items-center gap-3.5 lg:gap-5">
         {/* LEFT + CENTER ZONE: Match metadata + Teams/Scoreboard */}
         <div className="flex-1 min-w-0 space-y-2">
           {/* Header Row: Time/Live + League + Matchday + Mobile Favorite */}
@@ -301,7 +301,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
           {/* Scoreboard: stacked on mobile, sleek balanced horizontal matchup on md+ */}
           <div className="rtv-match-scoreboard pointer-events-none w-full rounded-xl px-3 py-3 sm:px-4 sm:py-3.5">
             {/* Mobile / Tablet Compact Stacked Matchup */}
-            <div className="space-y-2.5 md:hidden">
+            <div className="rtv-match-mobile-teams space-y-2.5 md:hidden">
               <div className="flex items-center justify-between gap-3 w-full">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <TeamCrestImg src={item.homeLogo} shortCode={item.homeShort} alt={item.homeTeam} />

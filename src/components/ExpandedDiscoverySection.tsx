@@ -324,7 +324,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
                 )}
               </div>
 
-              <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1">
+              <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1">
                 {col.items.map((item, idx) => (
                   <CinePosterCard
                     key={`${col.id}-${item.id}`}

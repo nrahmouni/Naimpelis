@@ -70,7 +70,7 @@ test('Design tokens and showcase catalog unify around Electric Violet #9146FF an
   assert.match(combinedCss, /--font-mono:\s*["']JetBrains Mono["']/);
 });
 
-test('DesignLogosTab exports genuine 3-fold Ribbon R vector paths (no raw <text>R</text> fallback)', () => {
+test('DesignLogosTab exports genuine Play R vector paths (no raw <text>R</text> fallback)', () => {
   const logosTab = fs.readFileSync(
     path.join(ROOT, 'src/components/design/DesignLogosTab.tsx'),
     'utf8'
@@ -78,7 +78,10 @@ test('DesignLogosTab exports genuine 3-fold Ribbon R vector paths (no raw <text>
   assert.ok(!logosTab.includes('>R</text>'));
   assert.ok(!logosTab.includes('#00F0FF'));
   assert.ok(!logosTab.includes('#00F593'));
-  assert.match(logosTab, /M 156 96 H 214 L 184 416/);
+  assert.match(logosTab, /M108 96H280L364 144V240/);
+  const icon = fs.readFileSync(path.join(ROOT, 'public/icon.svg'), 'utf8');
+  assert.match(icon, /M184 151V229L286 190Z/);
+  assert.match(icon, /M244 284H330L410 416H320Z/);
 });
 
 test('Consumer home does not expose design documentation', () => {

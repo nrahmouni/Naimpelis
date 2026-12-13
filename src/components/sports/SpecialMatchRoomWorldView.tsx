@@ -459,9 +459,9 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
     effectiveChannels.filter((c) => c.health?.status === 'up').length;
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-16 space-y-6">
+    <div className="rtv-match-room w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-16 space-y-6">
       {/* 1. MATCHDAY SCOREBOARD HEADER */}
-      <section className="rounded-2xl bg-[#0D0D12] border border-white/[0.09] overflow-hidden relative">
+      <section className="rtv-match-room-hero rounded-2xl bg-[#0D0D12] border border-white/[0.09] overflow-hidden relative">
         <div
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_75%_65%_at_50%_0%,rgba(37,99,235,0.22),rgba(145,70,255,0.08)_50%,transparent_80%)]"
@@ -489,7 +489,7 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
 
             <div className="flex items-center gap-2 font-mono tabular-nums text-zinc-300">
               <CalendarClock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <span>{localKickoffTime || '21:00'}</span>
+              <span>{localKickoffTime || '—'}</span>
               {primaryChannelClean && (
                 <>
                   <span aria-hidden="true" className="text-zinc-600">·</span>
@@ -502,7 +502,7 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
           </div>
 
           {/* Teams + Center Score / Countdown */}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-8 py-1">
+          <div className="rtv-match-room-score grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-8 py-1">
             <div className="flex flex-col sm:flex-row items-center justify-end gap-2.5 sm:gap-4 min-w-0 text-center sm:text-right">
               <div className="order-2 sm:order-1 min-w-0">
                 <h1 className="font-display font-black text-base sm:text-2xl lg:text-3xl text-white leading-tight text-balance">
@@ -570,7 +570,7 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
           </div>
 
           {/* Primary Action Bar */}
-          <div className="pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="rtv-match-room-actions pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -621,9 +621,9 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
                       en: `${verifiedUpCount} verified live feed${verifiedUpCount > 1 ? 's' : ''} · M+ Champions priority`,
                     })
                   : pickLang(lang, {
-                      es: `${spanishChannels.length} señales en español listas · Prioridad M+ Liga de Campeones`,
-                      ca: `${spanishChannels.length} senyals en espanyol llestes · Prioritat M+`,
-                      en: `${spanishChannels.length} Spanish feeds ready · M+ Champions priority`,
+                      es: `${spanishChannels.length} señales en español listadas · Disponibilidad sin confirmar`,
+                      ca: `${spanishChannels.length} senyals en espanyol llistades · Disponibilitat sense confirmar`,
+                      en: `${spanishChannels.length} listed Spanish feeds · Availability unconfirmed`,
                     })}
               </span>
             </div>
@@ -900,7 +900,7 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
                     {pickLang(lang, { es: 'Hora local de inicio', ca: 'Hora local d’inici', en: 'Local kickoff' })}
                   </dt>
                   <dd className="font-mono font-bold text-white tabular-nums text-right">
-                    {localKickoffTime || '21:00'}
+                    {localKickoffTime || '—'}
                   </dd>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-4">
@@ -1065,9 +1065,9 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
                   </p>
                   <p className="text-xs text-zinc-400 max-w-sm mx-auto">
                     {pickLang(lang, {
-                      es: `Cuando empiece a las ${localKickoffTime || '21:00'}, aquí verás el marcador, goles, tarjetas y estadísticas reales al instante.`,
-                      ca: `Quan comenci a les ${localKickoffTime || '21:00'}, aquí veuràs el marcador i les estadístiques en directe.`,
-                      en: `Once kickoff begins at ${localKickoffTime || '21:00'}, live score, goals, cards, and real match stats will update automatically here.`,
+                      es: `Cuando empiece a las ${localKickoffTime || '—'}, aquí verás el marcador, goles, tarjetas y estadísticas reales al instante.`,
+                      ca: `Quan comenci a les ${localKickoffTime || '—'}, aquí veuràs el marcador i les estadístiques en directe.`,
+                      en: `Once kickoff begins at ${localKickoffTime || '—'}, live score, goals, cards, and real match stats will update automatically here.`,
                     })}
                   </p>
                 </div>

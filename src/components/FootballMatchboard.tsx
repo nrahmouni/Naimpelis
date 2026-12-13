@@ -735,7 +735,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
               {pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })}
             </button>
           ) : (
-            <div className="inline-flex items-center rounded-xl bg-[#09090b] border border-white/[0.08] shrink-0">
+            <div className="rtv-fixture-date inline-flex items-center rounded-xl bg-[#09090b] border border-white/[0.08] shrink-0">
               <button
                 type="button"
                 onClick={() => {

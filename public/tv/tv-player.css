@@ -1490,3 +1490,12 @@
 .dock-progress-fill.live-fill { background:#dc2626; }
 @media (max-height:720px) { .hud-meta-title { font-size:23px; } .hud-meta-sub { font-size:15px; } }
 @media (prefers-reduced-motion:reduce) { #player-hud,#player-bottom-dock { transition:none; } }
+
+/* Unified ten-foot playback, sports and quick guide appearance. */
+.mg-title,.tv-ucl-title { font-weight:700;letter-spacing:-.5px; }
+.mg-ch-row,.tv-ucl-match-card,.tv-ucl-slot-card,.tv-mv-tile { border-radius:10px; }
+.mg-ch-name { font-weight:600; }
+.mg-filter-btn,.tv-ucl-mini-btn { border-radius:8px;box-shadow:none; }
+.tv-ucl-score { font-variant-numeric:tabular-nums;font-weight:700; }
+.tv-mv-hud { background:rgba(0,0,0,.82); }
+.mg-ch-row:focus,.mg-filter-btn:focus,.tv-ucl-mini-btn:focus,.tv-ucl-match-card:focus { outline:3px solid #fff !important;outline-offset:2px;box-shadow:none !important; }

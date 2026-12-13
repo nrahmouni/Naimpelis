@@ -219,7 +219,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
   return (
     <div className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip">
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-8 sm:space-y-12">
+      <div className="rtv-home-content w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-8 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="flex min-h-[200px] sm:min-h-[260px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-[var(--bg-surface)] p-6 sm:p-10">
@@ -273,7 +273,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               </button>
             </div>
 
-            <div className="scroll-snap-x flex gap-3 overflow-x-auto pb-3 custom-scrollbar">
+            <div className="rtv-continue-rail scroll-snap-x flex gap-3 overflow-x-auto pb-3 custom-scrollbar">
               {watchHistory.slice(0, 12).map((item, index) => {
                 const pct =
                   item.durationSec && item.durationSec > 0 && item.resumeTimeSec

@@ -52,7 +52,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
 
   return (
     <div
-      className={`cv-row-auto rtv-contain-card relative group min-h-[88px] p-3 rounded-lg border flex items-center justify-between gap-2 sm:gap-3 transition-colors ${
+      className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[88px] p-3 rounded-lg border flex items-center justify-between gap-2 sm:gap-3 transition-colors ${
         isPlaying
           ? 'border-[var(--text-secondary)] bg-[var(--bg-elevated)]'
           : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]'
@@ -71,7 +71,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
           {ch.dial != null && <span className="text-xs font-mono font-bold text-zinc-300 tabular-nums">{ch.dial}</span>}
         </div>
 
-        <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="rtv-channel-info min-w-0 flex-1 space-y-1.5">
           <div className="font-semibold text-base text-[var(--text-primary)] leading-snug break-words flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5">
             <span className="break-words">{ch.name}</span>
 
