@@ -1,9 +1,15 @@
 import {describe,it,expect} from 'vitest';
+import {VOD_SERVER_SEARCH_TIMEOUT_MS,VOD_CLIENT_SEARCH_TIMEOUT_MS,isVodSearch} from '../shared/playbackRequestTiming';
 import {readFileSync} from 'node:fs';
 import {rememberSeriesSeason,readSeriesSeason} from '../src/utils/seriesSeasonCache';
 import type {TvSeriesDetails} from '../src/types';
 const read=(path:string)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 describe('mobile regressions',()=>{
+  it('keeps client deadlines longer than the server deadline',()=>{
+    expect(VOD_CLIENT_SEARCH_TIMEOUT_MS-VOD_SERVER_SEARCH_TIMEOUT_MS).toBeGreaterThanOrEqual(5000);
+    expect(isVodSearch('tv','123','','','')).toBe(true);
+    expect(isVodSearch('tv','123','','','sports_channel')).toBe(false);
+  });
   it('uses a single key for the Drive menu item',()=>{
     expect(read('src/components/AvatarMenuSheet.tsx').match(/id: 'google-drive'/g)).toHaveLength(1);
   });
@@ -21,6 +27,6 @@ describe('mobile regressions',()=>{
     expect(routes).toContain("code:'SOURCE_SEARCH_TIMEOUT'");
     expect(routes).toContain('inFlightExtractMap.set(coalesceKey,boundedExtraction)');
     expect(routes).not.toContain('No se encontró ninguna señal estable para reproducir dentro de la app.');
-    expect(read('src/hooks/playback/useVodAndCatalaPlayback.ts')).toContain('timeoutMs: 20000, retries: 1');
+    expect(read('src/hooks/playback/useVodAndCatalaPlayback.ts')).toContain('timeoutMs: VOD_CLIENT_SEARCH_TIMEOUT_MS, retries: 1');
   });
 });
