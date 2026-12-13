@@ -1594,3 +1594,45 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-similar-card { width:264px; }
   .rtv-similar-rail { gap:12px; }
 }
+
+/* Cinema editorial composition and context search. */
+.rtv-context-heading > div:first-child { justify-content:flex-end; }
+.rtv-context-heading { margin-bottom:8px; }
+.rtv-context-search { width:100%; max-width:640px; margin-inline:auto; }
+.rtv-context-search input { min-height:46px; background:#151518; border-radius:9px; }
+.rtv-context-search button { min-width:44px; min-height:44px; }
+.rtv-cine-world { min-width:0; }
+.rtv-cine-toolbar { margin-bottom:14px; }
+.rtv-cine-toolbar .rtv-segmented { background:transparent; border:0; padding:0; }
+.rtv-cine-toolbar .rtv-segmented button { font-size:14px; min-height:44px; }
+.rtv-cine-editorial { display:flex; flex-direction:column; gap:26px; }
+.rtv-cine-editorial > * { margin-top:0 !important; min-width:0; }
+.rtv-cine-feature { aspect-ratio:auto; min-height:clamp(380px,47vw,640px); border:0; border-radius:12px; }
+.rtv-cine-feature-art { object-position:center 30%; }
+.rtv-cine-feature-scrim { background:linear-gradient(to top,#000 0%,rgba(0,0,0,.84) 18%,rgba(0,0,0,.15) 60%,transparent 100%); }
+.rtv-cine-feature-side { background:linear-gradient(to right,#000 0%,rgba(0,0,0,.75) 25%,rgba(0,0,0,.05) 75%); }
+.rtv-cine-feature-content { padding:clamp(18px,4vw,48px); max-width:680px; }
+.rtv-cine-feature-content h3 { font-size:clamp(34px,4.6vw,64px); font-weight:700; letter-spacing:-.045em; line-height:1.04; }
+.rtv-cine-hero-description { max-width:48ch; font-size:14px; }
+.rtv-cine-hero-buttons { flex-wrap:wrap; gap:8px; }
+.rtv-cine-hero-buttons > button { min-height:46px; }
+.rtv-cine-info { background:rgba(255,255,255,.09); }
+.rtv-cine-rail { min-width:0; max-width:100%; display:flex; flex-wrap:nowrap; gap:12px; padding:5px 3px 12px; scroll-padding-inline:3px; scrollbar-width:thin; }
+.rtv-cine-rail > .rtv-poster-tile { flex:0 0 clamp(126px,15vw,212px); width:auto; }
+.rtv-cine-rail .rtv-poster-art { border:0; border-radius:8px; }
+.rtv-cine-rail .rtv-poster-caption h4 { font-size:14px; font-weight:600; }
+@media(max-width:600px) {
+  .rtv-cine-feature { min-height:410px; border-radius:12px; }
+  .rtv-cine-feature-art { object-position:center top; height:78%; }
+  .rtv-cine-feature-scrim { background:linear-gradient(to top,#000 3%,#000 20%,rgba(0,0,0,.78) 38%,transparent 82%); }
+  .rtv-cine-feature-content { padding:16px; }
+  .rtv-cine-feature-content h3 { font-size:32px; }
+  .rtv-cine-hero-description { font-size:12px; }
+  .rtv-cine-hero-buttons { width:100%; gap:6px; flex-wrap:nowrap; }
+  .rtv-cine-hero-buttons > button:first-child { flex:1 1 auto; justify-content:center; padding-inline:10px; }
+  .rtv-cine-hero-buttons > button { padding-inline:10px; }
+  .rtv-cine-rail { gap:9px; }
+  .rtv-cine-rail > .rtv-poster-tile { flex-basis:clamp(112px,33vw,148px); }
+  .rtv-cine-editorial { gap:20px; }
+  .rtv-cine-carousel { top:8px; right:8px; }
+}

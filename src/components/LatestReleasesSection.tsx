@@ -105,7 +105,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
             </div>
           </div>
 
-          <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+          <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
             {newSeasons.map((show) => {
               const targetSeason = show.seasonNumber || 1;
               return (
@@ -150,7 +150,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
             </div>
           </div>
 
-          <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+          <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
             {cinemaReleases.map((movie) => (
               <CinePosterCard
                 key={`cinema-${movie.id}`}

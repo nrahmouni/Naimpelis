@@ -239,7 +239,8 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             data-tv-focusable="true"
             onClick={() => {
               triggerHaptic('light');
-              onOpenSearch();
+              const handled = !window.dispatchEvent(new CustomEvent('rtv:open-section-search', { detail: activeWorld, cancelable: true }));
+              if (!handled) onOpenSearch();
             }}
             aria-label={pickLang(lang, {
               es: 'Buscar en RiffanTV',

@@ -307,7 +307,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   return (
     <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-8 sm:space-y-12 pb-12">
       {/* Movies / series and a single advanced-filter entry point. */}
-      <div className="rtv-discovery-toolbar space-y-3">
+      <div className="rtv-discovery-toolbar rtv-cine-toolbar space-y-3">
         <div className="flex items-center justify-between gap-2">
           <SegmentedControl
             compact
@@ -493,7 +493,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.2 }}
-          className="space-y-7"
+          className="rtv-cine-editorial space-y-7"
         >
           {homeProvider !== 'all' ? (
             <React.Suspense fallback={null}>
@@ -545,9 +545,9 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 <div className="flex items-baseline justify-between gap-2 px-0.5">
                   <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
                     {pickLang(lang, {
-                      es: isSeriesTab ? 'Series en tendencia' : 'Películas en tendencia',
-                      ca: isSeriesTab ? 'Sèries en tendència' : 'Pel·lícules en tendència',
-                      en: isSeriesTab ? 'Trending series' : 'Trending movies',
+                      es: 'En tendencia',
+                      ca: 'En tendència',
+                      en: 'Trending',
                     })}
                   </h3>
                   <button
@@ -567,7 +567,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
+                <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
                   {(isSeriesTab ? seriesList : movies).slice(0, 14).map((item) => (
                     <CinePosterCard
                       key={item.id}
