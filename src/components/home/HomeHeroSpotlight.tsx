@@ -435,7 +435,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       </div>
 
       {/* Foreground Content */}
-      <div className="relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
+      <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
           {/* Clean Editorial Metadata Line */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium tracking-wide">
@@ -482,7 +482,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
           {/* Mobile Match Crests + Countdown Strip */}
           {activeSlide.kind === 'match' && (
-            <div className="grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-black/65 border border-white/10 px-3 py-2.5">
+            <div className="rtv-hero-score grid md:hidden grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-black/65 border border-white/10 px-3 py-2.5">
               <div className="flex flex-col items-center gap-1 min-w-0">
                 {activeSlide.homeLogo ? (
                   <img
@@ -549,8 +549,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </p>
 
           {/* Action Row: Crisp White Primary CTA + Glass Secondary + Unified Carousel Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5">
-            <div className="flex items-center gap-2.5">
+          <div className="rtv-hero-actions flex flex-wrap items-center justify-between gap-3 pt-1.5">
+            <div className="rtv-hero-cta-group flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={handlePrimaryAction}

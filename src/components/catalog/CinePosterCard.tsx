@@ -81,7 +81,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           }}
           className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] rounded-lg"
         >
-          <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[var(--bg-elevated)]">
+          <div className="rtv-poster-art relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[var(--bg-elevated)]">
             <div className="w-full h-full">
               <PosterImage
                 src={normalized.poster || normalized.backdrop}
@@ -107,7 +107,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             </div>
           </div>
 
-          <div className="px-0.5 pt-2 min-w-0">
+          <div className="rtv-poster-caption px-0.5 pt-2 min-w-0">
             <h4 className="font-semibold text-sm sm:text-base text-[var(--text-primary)] leading-snug line-clamp-2">
               {normalized.title}
             </h4>
@@ -129,7 +129,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             }}
             aria-label={isBookmarked ? 'Quitar de guardados' : 'Guardar título'}
             aria-pressed={isBookmarked}
-            className={`absolute top-2 right-2 z-20 w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`rtv-poster-save absolute top-2 right-2 z-20 w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-white border-white text-black opacity-100'
                 : 'bg-black/70 border-white/15 text-white opacity-90 group-hover:opacity-100 focus:opacity-100 hover:bg-black'
