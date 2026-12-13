@@ -60,7 +60,7 @@ function vodLanguageInfo(code: string, lang: AppLanguage) {
 }
 
 interface VodFormatInfo {
-  tag: 'HLS' | 'MP4' | 'MKV' | 'AVI' | 'WEB';
+  tag: 'HLS' | 'MP4' | 'MKV' | 'AVI' | 'WEB' | 'UNKNOWN';
   label: string;
   isRemuxContainer: boolean;
 }
@@ -85,7 +85,10 @@ function detectVodFormat(track: StreamTrack): VodFormatInfo {
   if (/\.m3u8(?:$|[?&#])|\bhls\b|playlist|master\.m3u8/.test(hay)) {
     return { tag: 'HLS', label: 'HLS', isRemuxContainer: false };
   }
-  return { tag: 'MP4', label: 'MP4 Directo', isRemuxContainer: false };
+  if (/\.mp4(?:$|[?&#])|\bmp4\b/.test(hay)) {
+    return { tag: 'MP4', label: 'MP4', isRemuxContainer: false };
+  }
+  return { tag: 'UNKNOWN', label: '—', isRemuxContainer: false };
 }
 
 function getVodResolutionBadge(track: StreamTrack): string {
@@ -125,8 +128,13 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   onOpenProMenu,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sourceGroupFilter, setSourceGroupFilter] = useState<'ALL' | 'FASTLOAD' | 'STANDARD' | 'MORE_LANGS'>('ALL');
+  const [sourceGroupFilter, setSourceGroupFilter] = useState<'ALL' | 'DIRECT' | 'OTHER_FORMATS'>('ALL');
   const [langFilter, setLangFilter] = useState<string>('ALL');
+  useEffect(() => {
+    setDrawerOpen(false);
+    setSourceGroupFilter('ALL');
+    setLangFilter('ALL');
+  }, [mediaTitle]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(drawerOpen, () => setDrawerOpen(false), drawerRef);
@@ -207,26 +215,15 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   }, [enriched]);
 
   const groupCounts = useMemo(() => {
-    let fastload = 0;
-    let standard = 0;
-    let moreLangs = 0;
-    for (const item of enriched) {
-      if (item.format.tag === 'HLS' || item.format.tag === 'MP4') fastload += 1;
-      if (item.langCode === 'ES' || item.langCode === 'LAT' || item.langCode === 'CAT') standard += 1;
-      else moreLangs += 1;
-    }
-    return { fastload, standard, moreLangs };
+    const direct = enriched.filter(item => item.format.tag === 'HLS' || item.format.tag === 'MP4').length;
+    return { direct, other: enriched.length - direct };
   }, [enriched]);
 
   const filteredServers = useMemo(() => {
     return enriched.filter((item) => {
-      if (sourceGroupFilter === 'FASTLOAD') {
-        if (item.format.tag !== 'HLS' && item.format.tag !== 'MP4') return false;
-      } else if (sourceGroupFilter === 'STANDARD') {
-        if (item.langCode !== 'ES' && item.langCode !== 'LAT' && item.langCode !== 'CAT') return false;
-      } else if (sourceGroupFilter === 'MORE_LANGS') {
-        if (item.langCode === 'ES' || item.langCode === 'LAT' || item.langCode === 'CAT') return false;
-      }
+      const direct = item.format.tag === 'HLS' || item.format.tag === 'MP4';
+      if (sourceGroupFilter === 'DIRECT' && !direct) return false;
+      if (sourceGroupFilter === 'OTHER_FORMATS' && direct) return false;
       if (langFilter !== 'ALL' && item.langCode !== langFilter) return false;
       return true;
     });
@@ -359,19 +356,14 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                       count: enriched.length,
                     },
                     {
-                      id: 'FASTLOAD' as const,
-                      label: 'FastLoad',
-                      count: groupCounts.fastload,
+                      id: 'DIRECT' as const,
+                      label: 'HLS / MP4',
+                      count: groupCounts.direct,
                     },
                     {
-                      id: 'STANDARD' as const,
-                      label: pickLang(lang, { es: 'Estándar', ca: 'Estàndard', en: 'Standard' }),
-                      count: groupCounts.standard,
-                    },
-                    {
-                      id: 'MORE_LANGS' as const,
-                      label: pickLang(lang, { es: 'Más idiomas', ca: 'Més idiomes', en: 'More languages' }),
-                      count: groupCounts.moreLangs,
+                      id: 'OTHER_FORMATS' as const,
+                      label: pickLang(lang, { es: 'Otros formatos', ca: 'Altres formats', en: 'Other formats' }),
+                      count: groupCounts.other,
                     },
                   ] as const
                 ).map((tab) => {
@@ -401,7 +393,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                   <button
                     type="button"
                     aria-pressed={langFilter === 'ALL'}
-                    onClick={() => setLangFilter('ALL')}
+                    onClick={() => { setLangFilter('ALL'); setSourceGroupFilter('ALL'); }}
                     className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       langFilter === 'ALL'
                         ? 'bg-[#9146FF] text-white shadow-[0_4px_12px_rgba(145,70,255,0.4)]'
@@ -435,6 +427,9 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                 </div>
               )}
 
+              <div className="px-3 py-1.5 text-[11px] text-zinc-400 border-b border-white/[0.06]" aria-live="polite">
+                {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredServers.length} / {enriched.length} · {pickLang(lang, { es: 'fuentes encontradas (no todas verificadas)', ca: 'fonts trobades (no totes verificades)', en: 'sources found (not all verified)' })}
+              </div>
               {/* Server list */}
               <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
                 {filteredServers.length === 0 && <button type="button" className="w-full min-h-12 rounded-xl bg-white/10 text-sm" onClick={() => { setSourceGroupFilter('ALL'); setLangFilter('ALL'); }}>{pickLang(lang,{es:'Sin coincidencias · Mostrar todas las fuentes',ca:'Sense coincidències · Mostra totes les fonts',en:'No matches · Show all sources'})}</button>}
