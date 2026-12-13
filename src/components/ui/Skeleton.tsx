@@ -25,7 +25,7 @@ const ROUNDED_CLASSES: Record<NonNullable<SkeletonProps['rounded']>, string> = {
 export const Skeleton: React.FC<SkeletonProps> = React.memo(
   ({ className = '', variant = 'rect', width, height, rounded }) => {
     const radiusClass = rounded ? ROUNDED_CLASSES[rounded] : VARIANT_CLASSES[variant];
-    const baseClasses = 'skeleton-shimmer bg-white/[0.06] border border-white/[0.03]';
+    const baseClasses = 'skeleton-shimmer bg-[#161622]';
     const inlineStyle: React.CSSProperties | undefined =
       width !== undefined || height !== undefined
         ? {
@@ -60,10 +60,10 @@ export const RailSkeleton: React.FC<{ items?: number; ariaLabel?: string }> = Re
       role="status"
       aria-busy="true"
       aria-label={ariaLabel}
-      className="flex flex-col gap-4 py-4 overflow-hidden bg-[#000000]"
+      className="flex flex-col gap-4 py-4 overflow-hidden"
     >
-      <Skeleton variant="text" className="w-48 h-5 ml-4" />
-      <div className="flex gap-3.5 px-4">
+      <Skeleton variant="text" className="w-48 h-5 ml-1" />
+      <div className="flex gap-3.5">
         {Array.from({ length: items }).map((_, i) => (
           <div key={i} className="min-w-[140px] md:min-w-[180px] flex-shrink-0">
             <PosterSkeleton />
@@ -80,7 +80,7 @@ export const HeroSkeleton: React.FC = React.memo(() => (
     role="status"
     aria-busy="true"
     aria-label="Cargando destacado..."
-    className="relative w-full aspect-[16/9] sm:aspect-[21/9] max-h-[460px] rounded-2xl overflow-hidden bg-[#050508] border border-white/[0.06] p-5 sm:p-8 flex flex-col justify-end gap-3"
+    className="relative w-full aspect-[16/9] sm:aspect-[21/9] max-h-[460px] rounded-2xl overflow-hidden bg-[#0F0F16] p-5 sm:p-8 flex flex-col justify-end gap-3"
   >
     <Skeleton className="w-28 h-5" rounded="full" />
     <Skeleton className="w-2/3 max-w-md h-8" rounded="md" />
@@ -98,7 +98,7 @@ export const ChannelRowSkeleton: React.FC<{ rows?: number }> = React.memo(({ row
     {Array.from({ length: rows }).map((_, i) => (
       <div
         key={i}
-        className="flex items-center gap-3 p-3 rounded-xl bg-[#07070B] border border-white/[0.06]"
+        className="flex items-center gap-3 p-3.5 rounded-2xl bg-[#101018]"
       >
         <Skeleton variant="circle" className="w-11 h-11 shrink-0" />
         <div className="flex-1 space-y-2">
@@ -111,3 +111,29 @@ export const ChannelRowSkeleton: React.FC<{ rows?: number }> = React.memo(({ row
   </div>
 ));
 ChannelRowSkeleton.displayName = 'ChannelRowSkeleton';
+
+export const VideoGridSkeleton: React.FC<{ count?: number; ariaLabel?: string }> = React.memo(
+  ({ count = 6, ariaLabel = 'Cargando vídeos...' }) => (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={ariaLabel}
+      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+    >
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="rounded-2xl overflow-hidden bg-[#101018] p-3 space-y-3">
+          <Skeleton className="aspect-video w-full" rounded="lg" />
+          <div className="space-y-2">
+            <Skeleton variant="text" className="w-5/6 h-4" />
+            <Skeleton variant="text" className="w-1/2 h-3 opacity-60" />
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <Skeleton className="flex-1 h-10" rounded="lg" />
+            <Skeleton className="w-10 h-10 shrink-0" rounded="lg" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+);
+VideoGridSkeleton.displayName = 'VideoGridSkeleton';

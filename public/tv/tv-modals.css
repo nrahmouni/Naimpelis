@@ -9,8 +9,8 @@
   margin-right: 16px;
   margin-bottom: 16px;
   border-radius: 16px;
-  background: #08080C;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #0F0F16;
+  border: 1px solid transparent;
   overflow: hidden;
   cursor: pointer;
   text-align: left;
@@ -19,13 +19,14 @@
   contain: layout style paint;
   content-visibility: auto;
   contain-intrinsic-size: 224px 392px;
-  -webkit-transition: -webkit-transform 0.14s ease, border-color 0.14s ease;
-  transition: transform 0.14s ease, border-color 0.14s ease;
+  -webkit-transition: -webkit-transform 0.14s ease, background 0.14s ease;
+  transition: transform 0.14s ease, background 0.14s ease;
 }
 .tv-card:focus,
 .tv-card:hover {
   -webkit-transform: scale(1.05);
   transform: scale(1.05);
+  background: #181825;
   border-color: #FFFFFF;
   z-index: 6;
 }
@@ -34,7 +35,7 @@ html.is-smart-tv .tv-card:hover {
   -webkit-transform: none !important;
   transform: none !important;
   border-color: #FFFFFF;
-  background: #171226;
+  background: #181825;
 }
 .tv-card-poster-wrap {
   position: relative;
@@ -99,8 +100,8 @@ html.is-smart-tv .tv-card:hover {
   width: 336px;
   contain-intrinsic-size: 336px 268px;
   border-radius: 16px;
-  background: #0D0D12;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #101018;
+  border: 1px solid transparent;
 }
 .tv-channel-stage {
   position: relative;

@@ -167,27 +167,28 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
     <div
       className={
         variant === 'docked'
-          ? 'rounded-xl nc-specular-surface border border-white/[0.11] shadow-[0_24px_60px_rgba(0,0,0,0.84)] overflow-hidden'
+          ? 'rounded-2xl bg-[#0D0D13] ring-1 ring-white/[0.06] shadow-[0_20px_52px_rgba(0,0,0,0.82)] overflow-hidden'
           : 'space-y-4'
       }
     >
       {/* Scoreboard Header */}
       {variant === 'docked' && (
-        <div className="px-4 py-3.5 bg-gradient-to-r from-[#171B27] via-[#131722] to-[#171B27] border-b border-white/[0.08] space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="px-4 py-3.5 bg-[#12121A] border-b border-white/[0.06] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {resolvedState === 'live' ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold text-[11px] whitespace-nowrap shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                <span className="inline-flex items-center gap-1.5 text-rose-400 font-bold text-xs whitespace-nowrap shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] shrink-0" />
                   {pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}
                 </span>
               ) : (
-                <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] text-zinc-300 font-semibold whitespace-nowrap shrink-0">
+                <span className="text-zinc-300 font-semibold whitespace-nowrap shrink-0">
                   {resolvedState === 'finished'
                     ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Finished' })
                     : pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview' })}
                 </span>
               )}
+              <span aria-hidden="true" className="text-zinc-600 shrink-0">·</span>
               <span className="text-zinc-400 truncate">
                 {details?.tournamentName ||
                   competition ||
@@ -210,14 +211,14 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                     ca: antiSpoilerEnabled ? 'Desactivar Anti-Espòiler' : 'Activar Anti-Espòiler',
                     en: antiSpoilerEnabled ? 'Disable Anti-Spoiler' : 'Enable Anti-Spoiler',
                   })}
-                  className={`h-8 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all border ${
+                  className={`h-9 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                     antiSpoilerEnabled
-                      ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-[#E9D5FF]'
-                      : 'bg-white/[0.06] border-white/[0.09] text-zinc-400 hover:text-white'
+                      ? 'bg-[#1E1633] ring-1 ring-[#9146FF]/60 text-[#E9D5FF]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 hover:text-white'
                   }`}
                 >
-                  {antiSpoilerEnabled ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  <span>Anti-Spoiler</span>
+                  {antiSpoilerEnabled ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="hidden min-[380px]:inline">Anti-Spoiler</span>
                 </button>
               )}
               {onRefresh && (
@@ -237,7 +238,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                     ca: 'Actualitzar dades en directe',
                     en: 'Refresh live data',
                   })}
-                  className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                  className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors"
                 >
                   <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-white' : ''}`} />
                 </button>
@@ -271,7 +272,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                         en: 'Collapse panel',
                       })
                 }
-                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors"
               >
                 {isCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
               </button>
@@ -289,7 +290,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                     ca: 'Tancar panell de dades en directe',
                     en: 'Close live match panel',
                   })}
-                  className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-rose-500/20 flex items-center justify-center text-zinc-400 hover:text-rose-300 cursor-pointer"
+                  className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-rose-500/20 flex items-center justify-center text-zinc-400 hover:text-rose-300 cursor-pointer transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -317,10 +318,10 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                   ca: 'Tocar per veure marcador real',
                   en: 'Tap to reveal live score',
                 })}
-                className="flex flex-col items-center shrink-0 min-w-[84px] px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] cursor-pointer transition-colors"
+                className="flex flex-col items-center shrink-0 min-w-[84px] px-2.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] cursor-pointer transition-colors"
               >
                 <div className="text-lg sm:text-xl font-mono font-black tabular-nums tracking-widest text-zinc-300 flex items-center gap-1.5">
-                  <EyeOff className="w-3.5 h-3.5 text-[#A78BFA]" />
+                  <EyeOff className="w-3.5 h-3.5 text-[#C4B5FD]" />
                   <span>• - •</span>
                 </div>
                 <span className="text-[10px] font-semibold text-zinc-400">
@@ -353,14 +354,14 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
           </div>
 
           {tracks && tracks.length > 0 && onSelectTrack && (
-            <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                <Radio className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
+            <div className="pt-2.5 border-t border-white/[0.05] space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
+                <Radio className="w-3.5 h-3.5 text-[#C4B5FD]" />
                 <span>
                   {pickLang(lang, {
                     es: 'Canales de emisión disponibles',
                     ca: 'Canals d’emissió disponibles',
-                    en: 'Available Broadcast Channels',
+                    en: 'Available broadcast channels',
                   })}
                 </span>
               </div>
@@ -375,15 +376,15 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                         triggerHaptic('light');
                         onSelectTrack(idx);
                       }}
-                      className={`min-h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border flex items-center gap-1.5 ${
+                      className={`min-h-9 px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors flex items-center gap-1.5 ${
                         isActiveSignal
-                          ? 'bg-white border-white text-black shadow-sm'
-                          : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-zinc-300 hover:text-white'
+                          ? 'bg-white text-zinc-950'
+                          : 'bg-[#191923] hover:bg-[#232331] text-zinc-300 hover:text-white'
                       }`}
                     >
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          isActiveSignal ? 'bg-emerald-400' : 'bg-zinc-500'
+                          isActiveSignal ? 'bg-emerald-500' : 'bg-zinc-500'
                         }`}
                       />
                       <span>{tr.label || `Canal ${idx + 1}`}</span>
@@ -398,7 +399,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
 
       {!isCollapsed && (
         <div className={variant === 'docked' ? 'p-3.5 sm:p-4 space-y-4' : 'space-y-4'}>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-white/[0.08]">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 border-b border-white/[0.06]">
             {(
               [
                 {
@@ -430,10 +431,10 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                   triggerHaptic('light');
                   setActiveTab(tab.key);
                 }}
-                className={`min-h-12 px-3.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-all flex items-center gap-1.5 ${
+                className={`min-h-10 px-3.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1.5 ${
                   activeTab === tab.key
-                    ? 'bg-white text-black shadow-sm'
-                    : 'bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 hover:text-white'
+                    ? 'bg-white text-zinc-950'
+                    : 'bg-[#15151E] hover:bg-[#1E1E2A] text-zinc-300 hover:text-white'
                 }`}
               >
                 {'liveDot' in tab && tab.liveDot && (

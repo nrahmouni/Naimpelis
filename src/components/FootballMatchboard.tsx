@@ -456,6 +456,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         const hayLeague = normalizeFootballText(
           `${m.groupTitle} ${m.leagueSlug} ${m.leagueName} ${m.regionName}`
         );
+        const hayCompact = hayLeague.replace(/\s+/g, '');
+        const lfCompact = lf.replace(/[\s_-]+/g, '');
         if (lf === 'barca_madrid') {
           if (!isBarcaOrRealMadridMatch(m.homeTeam, m.awayTeam)) return false;
         } else if (lf === 'espana') {
@@ -467,12 +469,12 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         } else if (lf === 'hypermotion') {
           if (!/hypermotion|segunda|laliga 2|esp\.2/.test(hayLeague)) return false;
         } else if (lf === 'europa') {
-          if (!/europa league|uefa\.europa/.test(hayLeague)) return false;
+          if (!/europa league|uefa\.europa|europa/.test(hayLeague)) return false;
         } else if (lf === 'world') {
           if (!/world|fifa|nations|liga de naciones|euro|qualif|copa america|mundial|internacional|selecciones|friendly|amistoso/.test(hayLeague)) {
             return false;
           }
-        } else if (!hayLeague.includes(lf)) {
+        } else if (!calendarScope && !hayLeague.includes(lf) && !hayCompact.includes(lfCompact)) {
           return false;
         }
       }
@@ -494,6 +496,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
     deferredSearchQuery,
     langFilter,
     leagueFilter,
+    calendarScope,
     brandFilter,
     favoritesOnly,
     isChannelFavorited,

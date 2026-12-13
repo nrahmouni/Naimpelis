@@ -6,6 +6,8 @@ import type {
 import {
   FOTMOB_HEADERS,
   findMatchingFotmobFixture,
+  isFotmobAuthBlocked,
+  markFotmobAuthBlocked,
 } from './footballHelpers/teamMatchingAndFotmobDay.ts';
 import { parseEspnSummaryFallback } from './footballHelpers/espnSummaryFallback.ts';
 import {
@@ -98,16 +100,23 @@ export async function fetchRealFootballMatchDetails(params: {
       ? 'all'
       : cleanLeagueSlug;
 
+  const canCallFotmob = Boolean(fotmobId) && !isFotmobAuthBlocked();
   const [fotmobRaw, fotmobCommentary, espnRaw] = await Promise.all([
-    fotmobId
+    canCallFotmob
       ? fetch(`https://www.fotmob.com/api/data/matchDetails?matchId=${fotmobId}`, {
           headers: FOTMOB_HEADERS,
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(4500),
         })
-          .then((r) => (r.ok ? r.json() : null))
+          .then((r) => {
+            if (r.status === 401 || r.status === 403) {
+              markFotmobAuthBlocked();
+              return null;
+            }
+            return r.ok ? r.json() : null;
+          })
           .catch(() => null)
       : Promise.resolve(null),
-    fotmobId ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
+    canCallFotmob ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
     numericEspnId
       ? fetch(
           `https://site.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
@@ -331,15 +340,17 @@ export async function fetchRealFootballMatchDetails(params: {
   const resolvedTournament =
     espnParsed?.tournamentName || matchedEspnGlobal?.tournamentName || matchedLiveScore?.tournamentName;
 
-  const fallbackStandings = await fetchLeagueStandings({
-    leagueSlug: espnSummaryLeague,
-    homeTeam: resolvedHomeTeam,
-    awayTeam: resolvedAwayTeam,
-    statusState: resolvedState,
-    homeScore: resolvedHomeScore,
-    awayScore: resolvedAwayScore,
-    tournamentName: resolvedTournament,
-  });
+  const fallbackStandings =
+    espnParsed?.standings ||
+    (await fetchLeagueStandings({
+      leagueSlug: espnSummaryLeague,
+      homeTeam: resolvedHomeTeam,
+      awayTeam: resolvedAwayTeam,
+      statusState: resolvedState,
+      homeScore: resolvedHomeScore,
+      awayScore: resolvedAwayScore,
+      tournamentName: resolvedTournament,
+    }));
 
   const resolvedSource = espnParsed
     ? 'espn'

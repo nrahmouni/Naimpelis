@@ -20,19 +20,19 @@ export const TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Partidos exclusivos de LaLiga EA Sports en directo, previas a pie de campo y El Post',
     channels: [
       {
-        id: 'daznll-vod4k',
-        label: 'Señal Principal DAZN LaLiga FHD · VOD 4K',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'daznll-24tv',
-        label: 'Señal 3 DAZN LaLiga HD · 24TV',
+        label: 'Señal Principal DAZN LaLiga HD · 24TV',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/24tv/182838.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'daznll-laliga-vod4k',
+        label: 'Señal 2 LaLiga EA Sports FHD · VOD 4K',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
         resolverType: 'tdt_hls',
       },
     ],

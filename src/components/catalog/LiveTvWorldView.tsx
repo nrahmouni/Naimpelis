@@ -184,8 +184,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
     : pickLang(lang, { es: 'Todos los canales', ca: 'Tots els canals', en: 'All channels' });
 
   const tvFilterCount =
-    (tvRegion !== 'all' ? 1 : 0) +
-    (tdtCategory !== 'all' ? 1 : 0) +
+    (tdtCategory !== 'all' ? 1 : tvRegion !== 'all' ? 1 : 0) +
     (epgFilter !== 'all' ? 1 : 0) +
     (tvFavOnly ? 1 : 0);
 
@@ -286,7 +285,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   );
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-live-world space-y-4 sm:space-y-6">
+    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-live-world space-y-2.5 sm:space-y-4">
       {pull.pullDistance > 10 && (
         <div className="text-center text-xs text-[var(--text-secondary)] font-semibold py-1">
           {pull.isRefreshing
@@ -303,63 +302,30 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </div>
       )}
 
-      {/* Consolidated broadcast controls toolbar: view mode, scope, quick dial, and filters */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <div className="rtv-live-view-switch">
-            <SegmentedControl
-              compact
-              layoutId="rtv-live-view-mode"
-              value={viewMode}
-              onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')}
-              options={[
-                { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
-                { id: 'guide', label: pickLang(lang, { es: 'Programación', ca: 'Programació', en: 'Guide' }) },
-              ]}
-            />
-          </div>
-
-          <div className="rtv-tv-scope-tabs min-w-0">
-            <SegmentedControl
-              compact
-              layoutId="tv-main-tabs"
-              value={mainScopeTab}
-              onChange={(next) => {
-                triggerHaptic('light');
-                if (next === 'favs') {
-                  onTvFavOnlyChange(true);
-                } else if (next === 'es') {
-                  onTvFavOnlyChange(false);
-                  onEpgFilterChange('all');
-                  onTvRegionChange('es');
-                  onTdtCategoryChange('all');
-                  onAdrarCountryFilterChange?.('all');
-                } else {
-                  onTvFavOnlyChange(false);
-                  onEpgFilterChange('all');
-                  onTvRegionChange('all');
-                  onTdtCategoryChange('all');
-                  onAdrarCountryFilterChange?.('all');
-                }
-              }}
-              options={[
-                { id: 'all', label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' }) },
-                { id: 'es', label: 'España' },
-                { id: 'favs', label: pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' }) },
-              ]}
-            />
-          </div>
+      {/* Row 1: View mode switch + compact Dial & Filter controls (always 1 single horizontal line) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="rtv-live-view-switch min-w-0">
+          <SegmentedControl
+            compact
+            layoutId="rtv-live-view-mode"
+            value={viewMode}
+            onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')}
+            options={[
+              { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+              { id: 'guide', label: pickLang(lang, { es: 'Programación', ca: 'Programació', en: 'Guide' }) },
+            ]}
+          />
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <details className="rtv-tv-dial relative">
-            <summary className="min-h-11 px-3.5 rounded-xl bg-[#121218] hover:bg-[#1a1a22] flex items-center gap-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
+            <summary className="min-h-10 px-3 rounded-xl bg-[#12121A] hover:bg-[#1a1a24] flex items-center gap-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
               <Hash size={14} aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Dial' })}</span>
             </summary>
             <form
               onSubmit={handleDirectDialSubmit}
-              className="mt-2 sm:absolute sm:right-0 sm:top-full z-20 flex w-48 items-center gap-1 rounded-xl bg-[#0B0B10] ring-1 ring-white/[0.1] focus-within:ring-white/30 px-2.5 min-h-11 shadow-2xl transition-all"
+              className="mt-2 absolute right-0 top-full z-20 flex w-48 items-center gap-1 rounded-xl bg-[#0B0B10] ring-1 ring-white/[0.1] focus-within:ring-white/30 px-2.5 min-h-11 shadow-2xl transition-all"
             >
               <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <label htmlFor="rtv-direct-dial-input" className="sr-only">
@@ -393,10 +359,10 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               triggerHaptic('light');
               onTvFiltersOpenChange(true);
             }}
-            className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
+            className={`min-h-10 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
               tvFilterCount > 0
                 ? 'bg-white text-black'
-                : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white'
+                : 'bg-[#12121A] hover:bg-[#1a1a24] text-zinc-200 hover:text-white'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-current" />
@@ -410,26 +376,62 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </div>
       </div>
 
+      {/* Row 2: Scope tabs + active filter readout on the same compact line */}
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="rtv-tv-scope-tabs min-w-0">
+          <SegmentedControl
+            compact
+            layoutId="tv-main-tabs"
+            value={mainScopeTab}
+            onChange={(next) => {
+              triggerHaptic('light');
+              if (next === 'favs') {
+                onTvFavOnlyChange(true);
+              } else if (next === 'es') {
+                onTvFavOnlyChange(false);
+                onEpgFilterChange('all');
+                onTvRegionChange('es');
+                onTdtCategoryChange('all');
+                onAdrarCountryFilterChange?.('all');
+              } else {
+                onTvFavOnlyChange(false);
+                onEpgFilterChange('all');
+                onTvRegionChange('all');
+                onTdtCategoryChange('all');
+                onAdrarCountryFilterChange?.('all');
+              }
+            }}
+            options={[
+              { id: 'all', label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' }) },
+              { id: 'es', label: 'España' },
+              { id: 'favs', label: pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' }) },
+            ]}
+          />
+        </div>
+
+        {(viewMode === 'guide' || tvRegion !== 'all' || tdtCategory !== 'all' || epgFilter !== 'all' || tvFavOnly || Boolean(externalSearchQuery)) && (
+          <div className="flex items-center gap-2 text-xs text-zinc-400 shrink-0 min-w-0">
+            <span className="tabular-nums truncate max-w-[130px] sm:max-w-[220px] text-zinc-300 font-medium">
+              {activeCatLabel}{viewMode === 'guide' && epgMadridClock ? ` · ${epgMadridClock}` : ''}
+            </span>
+            {(tvRegion !== 'all' || tdtCategory !== 'all' || epgFilter !== 'all' || tvFavOnly || Boolean(externalSearchQuery)) && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="text-xs font-semibold text-[#C4B5FD] hover:text-white shrink-0 cursor-pointer"
+              >
+                {pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Clear' })}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {dialFeedback && (
         <p role="status" className="px-1 text-xs font-semibold text-amber-300">
           {dialFeedback}
         </p>
       )}
-
-      {(viewMode === 'guide' || tvRegion !== 'all' || tdtCategory !== 'all' || epgFilter !== 'all' || tvFavOnly || externalSearchQuery) && <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-400">
-        <span className="tabular-nums leading-snug">
-          {activeCatLabel}{viewMode === 'guide' && epgMadridClock ? ` · ${epgMadridClock} Madrid` : ''}
-        </span>
-        {(tvRegion !== 'all' || tdtCategory !== 'all' || epgFilter !== 'all' || tvFavOnly || Boolean(externalSearchQuery)) && (
-          <button
-            type="button"
-            onClick={resetAllFilters}
-            className="text-xs font-semibold text-[var(--text-secondary)] hover:text-white shrink-0 cursor-pointer"
-          >
-            {pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'Show all' })}
-          </button>
-        )}
-      </div>}
 
       {tvRegion === 'adrar_europa' && !tvFavOnly && (
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">

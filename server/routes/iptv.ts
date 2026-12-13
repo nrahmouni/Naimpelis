@@ -225,7 +225,7 @@ export function isExplicitPriorityChannelTrack(
     return /\/api\/providers\/live\/vod-4k\/397522(?:\.m3u8)?$/i.test(src);
   }
   if (channelId === 'dazn-laliga') {
-    return /\/api\/providers\/live\/(?:vod-4k\/397509|24tv\/182838)(?:\.m3u8)?$/i.test(src);
+    return /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src);
   }
   if (channelId === 'dazn-1') {
     return /\/api\/providers\/live\/(?:vod-4k\/397509|24tv\/182835)(?:\.m3u8)?$/i.test(src);
@@ -379,10 +379,8 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
                                           ? 900
                                           : channelId === 'mplus-golf' && /\/api\/providers\/live\/vod-4k\/397495(?:\.m3u8)?$/i.test(src)
                                             ? 700
-                                            : channelId === 'dazn-laliga' && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src)
+                                            : channelId === 'dazn-laliga' && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src)
                                               ? 900
-                                              : channelId === 'dazn-laliga' && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src)
-                                                ? 500
                                                 : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)
                                                   ? 1_500
                                                   : channelId === 'mplus-laliga' && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src)

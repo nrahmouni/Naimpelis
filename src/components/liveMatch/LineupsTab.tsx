@@ -55,7 +55,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
               { id: 'rating', es: 'Rendimiento', ca: 'Rendiment', en: 'Rating' },
               { id: 'club', es: 'Club', ca: 'Club', en: 'Club' },
               { id: 'age', es: 'Edad', ca: 'Edat', en: 'Age' },
-              { id: 'marketValue', es: 'Valor de mercado', ca: 'Valor de mercat', en: 'Market value' },
+              { id: 'marketValue', es: 'Valor', ca: 'Valor', en: 'Value' },
               ...(hasAnyHeight ? [{ id: 'height' as const, es: 'Altura', ca: 'Alçada', en: 'Height' }] : []),
             ] as const
           ).map((m) => (
@@ -66,10 +66,10 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
                 triggerHaptic('light');
                 setLineupMetric(m.id);
               }}
-              className={`min-h-10 px-3 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-9 px-3 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                 lineupMetric === m.id
                   ? 'bg-[var(--brand-primary)] text-white'
-                  : 'bg-[var(--bg-elevated)] hover:bg-[#313746] text-zinc-300 border border-white/[0.08]'
+                  : 'bg-[#16161F] hover:bg-[#1E1E2A] text-zinc-300'
               }`}
             >
               {pickLang(lang, m)}
@@ -77,7 +77,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
           ))}
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl bg-[#1D212B] p-1 border border-white/[0.06] shrink-0">
+        <div className="flex items-center gap-1 rounded-xl bg-[#16161F] p-1 shrink-0">
           {(
             [
               { id: 'both', label: pickLang(lang, { es: 'Ambos', ca: 'Ambdós', en: 'Both' }) },
@@ -89,7 +89,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
               key={v.id}
               type="button"
               onClick={() => setLineupTeamView(v.id)}
-              className={`min-h-10 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+              className={`min-h-9 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                 lineupTeamView === v.id
                   ? 'bg-[var(--brand-primary)] text-white'
                   : 'text-zinc-400 hover:text-white'

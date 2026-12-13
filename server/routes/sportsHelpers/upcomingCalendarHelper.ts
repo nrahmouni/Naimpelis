@@ -338,7 +338,7 @@ export async function fetchExtendedFootballCalendar(
   const cached = extendedCalendarCache.get(cacheKey);
   if (cached) return cached;
 
-  await ensureEpgScheduleReady(3500);
+  await ensureEpgScheduleReady(800);
 
   const itemsMap = new Map<string, any>();
   let validScheduleResponses = 0;
@@ -408,17 +408,19 @@ export async function fetchExtendedFootballCalendar(
   } else {
     const leagueMeta = findLeagueMeta(scope.slug);
     const nowYear = new Date().getUTCFullYear();
-    const [wlCurr, wlNext, defaultBoard] = await Promise.all([
-      fetchJsonSafe(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${scope.slug}/calendar/whitelist?dates=${nowYear}`),
-      fetchJsonSafe(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${scope.slug}/calendar/whitelist?dates=${nowYear + 1}`),
-      fetchJsonSafe(`https://site.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?lang=es&region=es`),
+    const [wlCurr, defaultBoard] = await Promise.all([
+      fetchJsonSafe(
+        `https://sports.core.api.espn.com/v2/sports/soccer/leagues/${scope.slug}/calendar/whitelist?dates=${nowYear}`,
+        6500
+      ),
+      fetchJsonSafe(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?lang=es&region=es`,
+        5500
+      ),
     ]);
 
     const dateKeySet = new Set<string>();
-    const rawWhitelist: string[] = [
-      ...(Array.isArray(wlCurr?.eventDate?.dates) ? wlCurr.eventDate.dates : []),
-      ...(Array.isArray(wlNext?.eventDate?.dates) ? wlNext.eventDate.dates : []),
-    ];
+    const rawWhitelist: string[] = Array.isArray(wlCurr?.eventDate?.dates) ? wlCurr.eventDate.dates : [];
     for (const iso of rawWhitelist) {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) continue;
@@ -436,6 +438,17 @@ export async function fetchExtendedFootballCalendar(
           const k = getDateKeyInTimeZone(d, safeTz);
           if (k >= yesterdayKey) dateKeySet.add(k);
         }
+      } else if (entry && typeof entry === 'object' && Array.isArray((entry as { entries?: unknown[] }).entries)) {
+        for (const sub of (entry as { entries: Array<{ startDate?: string; endDate?: string }> }).entries) {
+          for (const rawDate of [sub?.startDate, sub?.endDate]) {
+            if (!rawDate) continue;
+            const d = new Date(rawDate);
+            if (!Number.isNaN(d.getTime())) {
+              const k = getDateKeyInTimeZone(d, safeTz);
+              if (k >= yesterdayKey) dateKeySet.add(k);
+            }
+          }
+        }
       }
     }
 
@@ -445,21 +458,20 @@ export async function fetchExtendedFootballCalendar(
       }
     }
 
-    // Fetch up to 45 upcoming/season matchdays in clean batches of 15 for full-season coverage
-    const upcomingKeys = Array.from(dateKeySet).sort().slice(0, 45);
+    // Fetch up to 12 upcoming matchdays in parallel so league filters stay fast and avoid upstream throttling
+    const upcomingKeys = Array.from(dateKeySet).sort().slice(0, 12);
     const scoreboards: any[] = [defaultBoard];
-    for (let i = 0; i < upcomingKeys.length; i += 15) {
-      const chunk = upcomingKeys.slice(i, i + 15);
-      const batch = await Promise.all(
-        chunk.map((dk) =>
-          fetchJsonSafe(
-            `https://site.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?dates=${dk}&lang=es&region=es`
-          )
+    const batch = await Promise.all(
+      upcomingKeys.map((dk) =>
+        fetchJsonSafe(
+          `https://site.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?dates=${dk}&lang=es&region=es`,
+          5000
         )
-      );
-      scoreboards.push(...batch);
-    }
+      )
+    );
+    scoreboards.push(...batch);
 
+    const recentFinishedFallback: any[] = [];
     for (const board of scoreboards) {
       const espnLeagueLogo = String(board?.leagues?.[0]?.logos?.[0]?.href || '').trim() || undefined;
       if (Array.isArray(board?.events)) validScheduleResponses++;
@@ -479,8 +491,17 @@ export async function fetchExtendedFootballCalendar(
         const evDateKey = mapped.kickoffMs
           ? getDateKeyInTimeZone(new Date(mapped.kickoffMs), safeTz)
           : todayKey;
-        if (mapped.statusState === 'finished' && evDateKey < todayKey) continue;
+        if (mapped.statusState === 'finished' && evDateKey < todayKey) {
+          recentFinishedFallback.push(mapped);
+          continue;
+        }
         itemsMap.set(eventId, mapped);
+      }
+    }
+
+    if (itemsMap.size === 0 && recentFinishedFallback.length > 0) {
+      for (const item of recentFinishedFallback.slice(0, 16)) {
+        itemsMap.set(item.eventId, item);
       }
     }
   }
@@ -497,17 +518,17 @@ export async function fetchExtendedFootballCalendar(
     return (a.kickoffMs || 0) - (b.kickoffMs || 0);
   });
 
-  // Verify real TV programming ONLY for active/near-term fixtures (next 10 days)
+  // Verify real TV programming ONLY for active/near-term fixtures (next 7 days; external lookups only within 48h)
   const nearTermItems = rawList.filter((it) => {
     if (it.statusState === 'finished') return false;
     const diffDays = it.kickoffMs ? (it.kickoffMs - Date.now()) / 86_400_000 : 0;
-    return diffDays >= -1 && diffDays <= 10;
+    return diffDays >= -1 && diffDays <= 7;
   });
 
   if (nearTermItems.length > 0) {
     const nearDates = Array.from(
       new Set(nearTermItems.map((it) => getDateKeyInTimeZone(new Date(it.kickoffMs || Date.now()), 'Europe/Madrid')))
-    ).slice(0, 8);
+    ).slice(0, 4);
     const fotmobByDate = new Map<string, Awaited<ReturnType<typeof fetchFotmobDayIndex>>>();
     await Promise.all(
       nearDates.map(async (dk) => {
@@ -516,7 +537,7 @@ export async function fetchExtendedFootballCalendar(
       })
     );
 
-    await runWithConcurrency(nearTermItems, 8, async (it) => {
+    await runWithConcurrency(nearTermItems, 10, async (it) => {
       const dk = getDateKeyInTimeZone(new Date(it.kickoffMs || Date.now()), 'Europe/Madrid');
       const dayMatches = fotmobByDate.get(dk) || [];
       const itContext = `${it.leagueSlug || ''} ${it.leagueName || ''} ${it.homeTeam} ${it.awayTeam}`;
@@ -538,13 +559,14 @@ export async function fetchExtendedFootballCalendar(
         if (!it.homeLogo && fm.homeLogo) it.homeLogo = fm.homeLogo;
         if (!it.awayLogo && fm.awayLogo) it.awayLogo = fm.awayLogo;
       }
+      const hoursUntilKickoff = it.kickoffMs ? (it.kickoffMs - Date.now()) / 3_600_000 : 0;
       const verifiedSchedule = await verifySingleFixtureTvSchedule({
         homeTeam: it.homeTeam,
         awayTeam: it.awayTeam,
         kickoffMs: it.kickoffMs,
         fotmobMatchId: it.fotmobMatchId,
         espnBroadcasts: it._espnBroadcasts,
-        queryExternalListings: true,
+        queryExternalListings: it.statusState === 'live' || (hoursUntilKickoff >= -3 && hoursUntilKickoff <= 48),
       });
       it.spanishBroadcaster = resolveVerifiedSpanishBroadcasterBadge(verifiedSchedule);
       it.verifiedTvGuide = buildVerifiedTvGuideSummary(verifiedSchedule);

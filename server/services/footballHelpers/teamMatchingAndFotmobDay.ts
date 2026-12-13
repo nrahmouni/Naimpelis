@@ -242,13 +242,19 @@ const TEAM_NORMALIZE_ALIASES: Record<string, string[]> = {
   deportivo_alaves: ['alaves', 'deportivo alaves'],
   atletico: ['atletico madrid', 'atletico de madrid', 'atletico', 'at madrid'],
   atl_madrid: ['atletico madrid', 'atletico de madrid', 'atletico'],
+  atletico_madrid: ['atletico madrid', 'atletico de madrid', 'atletico'],
+  atletico_de_madrid: ['atletico madrid', 'atletico de madrid', 'atletico'],
   athletic: ['athletic club', 'athletic bilbao', 'athletic'],
+  athletic_club: ['athletic club', 'athletic bilbao', 'athletic'],
   ath_bilbao: ['athletic club', 'athletic bilbao', 'athletic'],
   rayo: ['rayo vallecano', 'rayo'],
   rayo_vallecano: ['rayo vallecano', 'rayo'],
+  psg: ['psg', 'paris saint germain', 'paris sg'],
   paris_saint_germain: ['psg', 'paris saint germain', 'paris sg'],
+  inter: ['inter', 'inter milan', 'internazionale'],
   inter_milan: ['inter', 'inter milan', 'internazionale'],
   milan: ['ac milan', 'milan'],
+  ac_milan: ['ac milan', 'milan'],
   frankfurt: ['eintracht frankfurt', 'frankfurt'],
   eintracht_frankfurt: ['eintracht frankfurt', 'frankfurt'],
   stuttgart: ['vfb stuttgart', 'stuttgart'],
@@ -411,6 +417,12 @@ function hasFotmobClubConflict(a: string, b: string): boolean {
   const bParisFc = /\bparis fc\b|\bpfc\b/.test(b);
   if ((aPsg && bParisFc) || (bPsg && aParisFc)) return true;
 
+  const aAtletico = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b|^atletico$/.test(a);
+  const bAtletico = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b|^atletico$/.test(b);
+  const aAthletic = /\b(?:athletic club|athletic bilbao|ath bilbao)\b|^athletic$/.test(a);
+  const bAthletic = /\b(?:athletic club|athletic bilbao|ath bilbao)\b|^athletic$/.test(b);
+  if ((aAtletico && bAthletic) || (bAtletico && aAthletic)) return true;
+
   return false;
 }
 
@@ -461,6 +473,16 @@ export function getMadridDateKey(dayOffset = 0): string {
     .replace(/-/g, '');
 }
 
+let fotmobAuthBlockedUntil = 0;
+
+export function isFotmobAuthBlocked(): boolean {
+  return Date.now() < fotmobAuthBlockedUntil;
+}
+
+export function markFotmobAuthBlocked(durationMs = 10 * 60 * 1000): void {
+  fotmobAuthBlockedUntil = Math.max(fotmobAuthBlockedUntil, Date.now() + durationMs);
+}
+
 export async function fetchFotmobDayIndex(dateKeyInput?: string): Promise<FotmobMatchSummary[]> {
   const madridToday = getMadridDateKey(0);
   const dateKey =
@@ -472,12 +494,19 @@ export async function fetchFotmobDayIndex(dateKeyInput?: string): Promise<Fotmob
   if (cached && Date.now() - cached.ts < ttlMs) {
     return cached.matches;
   }
+  if (isFotmobAuthBlocked()) {
+    return cached?.matches || [];
+  }
 
   try {
     const res = await fetch(`https://www.fotmob.com/api/data/matches?date=${dateKey}`, {
       headers: FOTMOB_HEADERS,
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(4000),
     });
+    if (res.status === 401 || res.status === 403) {
+      markFotmobAuthBlocked();
+      return cached?.matches || [];
+    }
     if (!res.ok) return cached?.matches || [];
     const data = (await res.json()) as { leagues?: any[] };
     const leagues = Array.isArray(data?.leagues) ? data.leagues : [];

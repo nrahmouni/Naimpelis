@@ -305,11 +305,11 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto mt-2 px-2.5 sm:px-3">
-      <div className="rounded-2xl bg-[#101016] overflow-hidden">
+    <div className="w-full max-w-6xl mx-auto mt-2.5 px-2.5 sm:px-3">
+      <div className="rounded-2xl bg-[#0D0D13] ring-1 ring-white/[0.06] overflow-hidden">
         {/* Compact Header Strip */}
         <div
-          className={`px-3 py-2.5 flex items-center justify-between gap-2 ${
+          className={`px-3.5 py-3 flex items-center justify-between gap-2.5 ${
             expanded ? 'border-b border-white/[0.06]' : ''
           }`}
         >
@@ -317,7 +317,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
-            className="min-h-9 flex-1 flex items-center gap-2 min-w-0 text-left cursor-pointer"
+            className="min-h-9 flex-1 flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
           >
             <img
               src="/logo-mark.png"
@@ -325,7 +325,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
               className="w-5 h-5 rounded-md shrink-0"
             />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white truncate">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-display font-bold text-white truncate">
                 <span>
                   {pickLang(lang, {
                     es: 'Galería de Goles',
@@ -333,19 +333,20 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                     en: 'Goal Replays',
                   })}
                 </span>
-                <span className="text-[11px] text-[#A78BFA] tabular-nums">
+                <span className="text-xs font-sans font-semibold text-[#C4B5FD] tabular-nums">
                   ({totalItemsCount})
                 </span>
                 {visibleGoalSync && !expanded && (
                   <span
-                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1.5 shrink-0 ${
+                    className={`text-xs font-sans font-semibold inline-flex items-center gap-1 shrink-0 ${
                       visibleGoalSync.stage === 'var_cancelled'
-                        ? 'bg-amber-500/20 text-amber-300'
+                        ? 'text-amber-300'
                         : visibleGoalSync.stage === 'saved'
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-[#9146FF]/20 text-[#E9D5FF]'
+                        ? 'text-emerald-300'
+                        : 'text-[#C4B5FD]'
                     }`}
                   >
+                    <span aria-hidden="true" className="text-zinc-600">·</span>
                     {visibleGoalSync.stage === 'rendering' && (
                       <Loader2 className="w-3 h-3 animate-spin" />
                     )}
@@ -384,11 +385,6 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              {isBackgroundMonitoredMatch ? 'DVR 24/7 FCB · RMA' : 'Captura manual'}
-            </span>
-
             <button
               type="button"
               disabled={isCapturingGoal}
@@ -396,7 +392,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                 triggerHaptic('medium');
                 onCaptureGoalReplay();
               }}
-              className="h-9 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-55 border border-emerald-400/45 text-emerald-300 text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="h-9 px-3.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-55 text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors"
             >
               {isCapturingGoal ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -423,60 +419,58 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
         </div>
 
         {expanded && (
-          <div className="p-2.5 sm:p-3 space-y-2.5 bg-[#000000]">
+          <div className="p-3 sm:p-4 space-y-3 bg-[#09090D]">
             {/* Format + Smart Crop Selector & Highlights Compiler */}
             {(onChangeAspectRatio || onChangeCropMode || (onCompileHighlights && validGoalsCount >= 2)) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-white/[0.06]">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {onChangeAspectRatio && onChangeCropMode && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeAspectRatio('16:9');
-                        }}
-                        className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          preferredAspect === '16:9'
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
-                        }`}
-                      >
-                        16:9 TV
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeAspectRatio('9:16');
-                          onChangeCropMode('letterbox');
-                        }}
-                        className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          preferredAspect === '9:16' && cropMode === 'letterbox'
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
-                        }`}
-                      >
-                        9:16 Completo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onChangeAspectRatio('9:16');
-                          onChangeCropMode('smart_pan');
-                        }}
-                        className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          preferredAspect === '9:16' && cropMode === 'smart_pan'
-                            ? 'bg-[#9146FF] text-white border-[#A78BFA]'
-                            : 'bg-white/[0.05] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
-                        }`}
-                      >
-                        9:16 Acción
-                      </button>
-                    </>
-                  )}
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06]">
+                {onChangeAspectRatio && onChangeCropMode && (
+                  <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#14141C]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onChangeAspectRatio('16:9');
+                      }}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        preferredAspect === '16:9'
+                          ? 'bg-white text-zinc-950'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      16:9 TV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onChangeAspectRatio('9:16');
+                        onChangeCropMode('letterbox');
+                      }}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        preferredAspect === '9:16' && cropMode === 'letterbox'
+                          ? 'bg-white text-zinc-950'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      9:16 Completo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onChangeAspectRatio('9:16');
+                        onChangeCropMode('smart_pan');
+                      }}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        preferredAspect === '9:16' && cropMode === 'smart_pan'
+                          ? 'bg-[#9146FF] text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      9:16 Acción
+                    </button>
+                  </div>
+                )}
 
                 {onCompileHighlights && validGoalsCount >= 2 && (
                   <button
@@ -486,7 +480,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                       triggerHaptic('medium');
                       void onCompileHighlights();
                     }}
-                    className="h-8 px-3 rounded-lg bg-[#9146FF]/25 hover:bg-[#9146FF]/40 disabled:opacity-55 border border-[#A78BFA]/50 text-[#E9D5FF] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-3.5 rounded-xl bg-[#1E1633] hover:bg-[#2A1F47] disabled:opacity-55 text-[#E9D5FF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     {isCompilingHighlights ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -507,10 +501,10 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
               <div
                 className={`p-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
                   visibleGoalSync.stage === 'var_cancelled'
-                    ? 'bg-amber-950/35 text-amber-200'
+                    ? 'bg-amber-950/30 text-amber-200'
                     : visibleGoalSync.stage === 'saved'
-                    ? 'bg-emerald-950/35 text-emerald-200'
-                    : 'bg-[#171722] text-zinc-100'
+                    ? 'bg-emerald-950/25 text-emerald-200'
+                    : 'bg-[#14141D] text-zinc-100'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -535,8 +529,8 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                   </div>
 
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-bold text-white">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="font-bold text-white">
                         {visibleGoalSync.stage === 'var_cancelled'
                           ? 'VAR: Gol anulado'
                           : visibleGoalSync.stage === 'saved'
@@ -546,13 +540,13 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                           : 'Gol detectado en directo'}
                       </span>
                       {visibleGoalSync.minuteLabel && (
-                        <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-white/10 text-zinc-200 tabular-nums">
-                          {visibleGoalSync.minuteLabel}
+                        <span className="text-zinc-300 font-semibold tabular-nums">
+                          · {visibleGoalSync.minuteLabel}
                         </span>
                       )}
                       {visibleGoalSync.homeScore && visibleGoalSync.awayScore && (
-                        <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-white/10 text-white tabular-nums">
-                          {visibleGoalSync.homeScore} - {visibleGoalSync.awayScore}
+                        <span className="text-white font-mono font-bold tabular-nums">
+                          · {visibleGoalSync.homeScore} - {visibleGoalSync.awayScore}
                         </span>
                       )}
                     </div>

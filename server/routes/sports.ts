@@ -313,6 +313,12 @@ export async function getFootballBoardMatches(opts?: {
       };
     } catch (err) {
       logger.warn({ err, scope: calendarScope.key }, 'extended_football_calendar_error');
+      return {
+        dateKey,
+        timeZone: safeTz,
+        calendarScope: calendarScope.key,
+        matches: [],
+      };
     }
   }
 

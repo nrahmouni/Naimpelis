@@ -1,9 +1,16 @@
 import React from 'react';
-import { Clapperboard, Compass, Home, Trophy, Tv } from 'lucide-react';
+import { Compass } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  RiffanCinemaIcon,
+  RiffanHomeIcon,
+  RiffanSportsIcon,
+  RiffanTvIcon,
+  type RiffanNavIconProps as RiffanIconProps,
+} from '../ui/RiffanNavIcons';
 
 export type MainPillarId = 'entry' | 'tv' | 'futbol' | 'cine' | 'mas';
 
@@ -50,7 +57,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
       id: MainPillarId;
       target: 'entry' | PrimaryWorldId;
       label: string;
-      icon: React.ComponentType<{ className?: string }>;
+      icon: React.ComponentType<RiffanIconProps>;
       hasLiveDot?: boolean;
     }>
   >(
@@ -59,26 +66,26 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
         id: 'entry',
         target: 'entry',
         label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home', zh: '首页' }),
-        icon: Home,
+        icon: RiffanHomeIcon,
       },
       {
         id: 'tv',
         target: 'tv',
         label: pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live TV', zh: '直播' }),
-        icon: Tv,
+        icon: RiffanTvIcon,
       },
       {
         id: 'futbol',
         target: 'futbol',
         label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports', zh: '体育' }),
-        icon: Trophy,
+        icon: RiffanSportsIcon,
         hasLiveDot: liveMatchesCount > 0,
       },
       {
         id: 'cine',
         target: 'cine',
         label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema', zh: '影视' }),
-        icon: Clapperboard,
+        icon: RiffanCinemaIcon,
       },
       {
         id: 'mas',
@@ -132,8 +139,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
               )}
               <span className="relative inline-flex items-center justify-center">
                 <Icon
-                  className={`w-[19px] h-[19px] shrink-0 transition-colors ${
-                    isActive ? 'text-[var(--brand-glow)]' : 'text-zinc-400'
+                  filled={isActive}
+                  className={`w-[20px] h-[20px] shrink-0 transition-colors ${
+                    isActive ? 'text-[#C4B5FD]' : 'text-zinc-400'
                   }`}
                 />
                 {item.hasLiveDot && (

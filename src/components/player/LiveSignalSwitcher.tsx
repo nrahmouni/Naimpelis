@@ -53,17 +53,17 @@ function getSignalHealthBadge(
   resLabel: string,
   lang: AppLanguage,
   visualStatus?: VisualFeedStatus
-): { label: string; badgeClass: string } {
+): { label: string; textClass: string } {
   if (visualStatus === 'promo_trap') {
     return {
       label: pickLang(lang, { es: 'Señal trampa (1001)', ca: 'Senyal trampa (1001)', en: 'Promo trap (1001)' }),
-      badgeClass: 'bg-rose-500/20 border-rose-500/50 text-rose-300',
+      textClass: 'text-rose-400',
     };
   }
   if (track.health?.status === 'down' || track.health?.failureReason === 'promo_trap_1001') {
     return {
       label: pickLang(lang, { es: 'No disponible', ca: 'No disponible', en: 'Unavailable' }),
-      badgeClass: 'bg-zinc-800/80 border-zinc-700/80 text-zinc-400',
+      textClass: 'text-zinc-500',
     };
   }
   const url = String(track.sourceUrl || '').toLowerCase();
@@ -76,36 +76,36 @@ function getSignalHealthBadge(
       label: is50fps
         ? pickLang(lang, { es: 'Principal · 50 fps', ca: 'Principal · 50 fps', en: 'Top · 50 fps' })
         : pickLang(lang, { es: 'Recomendada #1', ca: 'Recomanada #1', en: 'Recommended #1' }),
-      badgeClass: 'bg-white/10 border-white/15 text-zinc-200',
+      textClass: 'text-[#C4B5FD]',
     };
   }
   if (is50fps) {
     return {
       label: pickLang(lang, { es: '50 fps Fluido', ca: '50 fps Fluid', en: '50 fps Smooth' }),
-      badgeClass: 'bg-[#9146FF]/20 border-[#A78BFA]/40 text-[#C4B5FD]',
+      textClass: 'text-[#C4B5FD]',
     };
   }
   if (isVod4k) {
     return {
       label: pickLang(lang, { es: 'Respaldo HD', ca: 'Còpia HD', en: 'HD Backup' }),
-      badgeClass: 'bg-blue-500/15 border-blue-500/40 text-blue-300',
+      textClass: 'text-sky-300',
     };
   }
   if (url.includes('/api/futbolvivo/live/') || rawLbl.startsWith('futbolvivo')) {
     return {
       label: pickLang(lang, { es: 'FutbolVivo · Directo', ca: 'FutbolVivo · Directe', en: 'FutbolVivo · Live' }),
-      badgeClass: 'bg-teal-500/15 border-teal-500/40 text-teal-300',
+      textClass: 'text-emerald-300',
     };
   }
   if (/pig\.footunder|streamxhd|footunder|tilinhd/i.test(url)) {
     return {
       label: pickLang(lang, { es: 'Sat / Web', ca: 'Sat / Web', en: 'Sat / Web' }),
-      badgeClass: 'bg-zinc-800/60 border-zinc-700/60 text-zinc-300',
+      textClass: 'text-zinc-400',
     };
   }
   return {
     label: `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} #${idx + 1}`,
-    badgeClass: 'bg-white/[0.06] border-white/10 text-zinc-300',
+    textClass: 'text-zinc-400',
   };
 }
 
@@ -240,10 +240,10 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         }}
         aria-expanded={drawerOpen}
         aria-haspopup="dialog"
-        className={`h-10 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-2 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
+        className={`h-10 px-3 rounded-xl text-xs font-semibold whitespace-nowrap inline-flex items-center gap-2 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
           drawerOpen
-            ? 'bg-[var(--brand-primary)] border-[#B48EFF]/60 text-white'
-            : 'bg-[#111116] hover:bg-[#191920] border-white/[0.09] text-white'
+            ? 'bg-[#9146FF] text-white'
+            : 'bg-[#14141A] hover:bg-[#1C1C24] text-white'
         }`}
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
@@ -286,12 +286,12 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 ca: 'Senyals trobats',
                 en: 'Discovered live feeds',
               })}
-              className="rtv-source-sheet rtv-live-source-sheet fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
+              className="rtv-source-sheet rtv-live-source-sheet fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
             >
-              <div className="rtv-source-heading px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+              <div className="rtv-source-heading px-4 py-3 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Radio className="w-4 h-4 text-[#EB0400] shrink-0" />
-                  <span className="text-xs font-extrabold tracking-wide text-white truncate">
+                  <span className="text-sm font-display font-bold tracking-tight text-white truncate">
                     {pickLang(lang, {
                       es: `Señales en directo (${enriched.length})`,
                       ca: `Senyals en directe (${enriched.length})`,
@@ -304,22 +304,22 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                   onClick={() => setDrawerOpen(false)}
                   data-tv-close="true"
                   aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-                  className="min-w-11 min-h-11 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {availableLangs.length > 1 && (
-                <div className="rtv-source-filters px-3 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto shrink-0">
+                <div className="rtv-source-filters px-3.5 py-2 border-b border-white/[0.05] flex items-center gap-1.5 overflow-x-auto shrink-0">
                   <button
                     type="button"
                     aria-pressed={langFilter === 'ALL'}
                     onClick={() => setLangFilter('ALL')}
-                    className={`min-h-11 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`min-h-9 px-3 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                       langFilter === 'ALL'
-                        ? 'bg-[#9146FF] text-white'
-                        : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
+                        ? 'bg-white text-zinc-950'
+                        : 'bg-[#14141B] text-zinc-300 hover:bg-[#1C1C26]'
                     }`}
                   >
                     {pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })} · {enriched.length}
@@ -334,25 +334,25 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setLangFilter(code)}
-                        className={`min-h-11 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        className={`min-h-9 px-3 rounded-xl text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[#9146FF] text-white'
-                            : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
+                            ? 'bg-white text-zinc-950'
+                            : 'bg-[#14141B] text-zinc-300 hover:bg-[#1C1C26]'
                         }`}
                       >
                         <FlagBadgeSvg code={info.flag} className="w-3.5 h-2.5 shrink-0" />
                         <span>{info.short}</span>
-                        <span className="opacity-75 font-mono tabular-nums">{count}</span>
+                        <span className="opacity-70 font-mono tabular-nums">{count}</span>
                       </button>
                     );
                   })}
                 </div>
               )}
 
-              <div className="px-3 py-2 text-xs text-zinc-300 border-b border-white/10" aria-live="polite">
+              <div className="px-4 py-2 text-xs text-zinc-400 border-b border-white/[0.05]" aria-live="polite">
                 {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredSignals.length} / {enriched.length} · {pickLang(lang, { es: 'No todas comprobadas', ca: 'No totes comprovades', en: 'Not all verified' })}
               </div>
-              <div className="rtv-source-list flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
+              <div className="rtv-source-list flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
                 {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
                   const active = idx === activeTrackIndex;
                   const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
@@ -367,10 +367,10 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                         onSelectTrack(idx, 0);
                         setDrawerOpen(false);
                       }}
-                      className={`w-full min-h-12 px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all border ${
+                      className={`w-full min-h-12 px-3.5 py-2.5 rounded-2xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all ${
                         active
-                          ? 'bg-[#9146FF]/25 border-[#A78BFA] text-white'
-                          : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.06] text-zinc-200'
+                          ? 'bg-[#1B152B] ring-1 ring-[#9146FF]/60 text-white'
+                          : 'bg-[#121218] hover:bg-[#1A1A23] text-zinc-200'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -380,14 +380,13 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                             <span className="text-xs font-bold leading-snug text-white break-words">
                               {displayTitle}
                             </span>
-                            <span
-                              className={`px-1.5 py-0.5 rounded-md text-[9px] font-mono font-semibold border ${healthBadge.badgeClass}`}
-                            >
-                              {healthBadge.label}
-                            </span>
                             <SourceHealthLabel track={tr} lang={lang}/>
                           </div>
-                          <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5">
+                          <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span className={`font-sans font-semibold ${healthBadge.textClass}`}>
+                              {healthBadge.label}
+                            </span>
+                            <span aria-hidden="true">·</span>
                             <span>{info.short}</span>
                             <span aria-hidden="true">·</span>
                             <span className={resLabel === '4K' ? 'text-amber-300 font-bold' : ''}>

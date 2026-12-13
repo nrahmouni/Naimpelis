@@ -243,6 +243,14 @@ function hasAmbiguousClubConflict(boardSpace: string, candSpace: string): boolea
     }
   }
 
+  const bIsAtleticoMadrid = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b|^atletico$/.test(boardSpace);
+  const cIsAtleticoMadrid = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b|^atletico$/.test(candSpace);
+  const bIsAthleticBilbao = /\b(?:athletic club|athletic bilbao|ath bilbao)\b|^athletic$/.test(boardSpace);
+  const cIsAthleticBilbao = /\b(?:athletic club|athletic bilbao|ath bilbao)\b|^athletic$/.test(candSpace);
+  if ((bIsAtleticoMadrid && cIsAthleticBilbao) || (cIsAtleticoMadrid && bIsAthleticBilbao)) {
+    return true;
+  }
+
   return false;
 }
 
@@ -257,25 +265,17 @@ export function doesSingleTeamMatchCandidate(
   if (!boardSpace || !candSpace) return false;
   if (hasAmbiguousClubConflict(boardSpace, candSpace)) return false;
 
-  if (
-    candSpace === boardSpace ||
-    hasWholeWordOrPhrase(candSpace, boardSpace) ||
-    hasWholeWordOrPhrase(boardSpace, candSpace)
-  ) {
-    if (GENERIC_TEAM_STOPWORDS.has(candSpace) || GENERIC_TEAM_STOPWORDS.has(boardSpace)) {
-      return candSpace === boardSpace;
-    }
-    return true;
-  }
-
+  // Check explicit bilingual/short-name aliases BEFORE generic stopword checks so
+  // ESPN short names like "Atlético", "Athletic", "Inter", "Milan", "Sporting" match
+  // their canonical full names (e.g., "Atletico de Madrid") deterministically.
   const boardAliases = BILINGUAL_TEAM_ALIASES[boardSlug];
   if (
     boardAliases &&
     boardAliases.some(
       (al) =>
         candSpace === al ||
-        hasWholeWordOrPhrase(candSpace, al) ||
-        hasWholeWordOrPhrase(al, candSpace)
+        (!GENERIC_TEAM_STOPWORDS.has(al) &&
+          (hasWholeWordOrPhrase(candSpace, al) || hasWholeWordOrPhrase(al, candSpace)))
     )
   ) {
     return true;
@@ -286,10 +286,21 @@ export function doesSingleTeamMatchCandidate(
     candAliases.some(
       (al) =>
         boardSpace === al ||
-        hasWholeWordOrPhrase(boardSpace, al) ||
-        hasWholeWordOrPhrase(al, boardSpace)
+        (!GENERIC_TEAM_STOPWORDS.has(al) &&
+          (hasWholeWordOrPhrase(boardSpace, al) || hasWholeWordOrPhrase(al, boardSpace)))
     )
   ) {
+    return true;
+  }
+
+  if (
+    candSpace === boardSpace ||
+    hasWholeWordOrPhrase(candSpace, boardSpace) ||
+    hasWholeWordOrPhrase(boardSpace, candSpace)
+  ) {
+    if (GENERIC_TEAM_STOPWORDS.has(candSpace) || GENERIC_TEAM_STOPWORDS.has(boardSpace)) {
+      return candSpace === boardSpace;
+    }
     return true;
   }
 
@@ -815,12 +826,14 @@ function mapConfirmedSpanishBroadcasterToTracks(
   const b = broadcasterName.toLowerCase();
 
   if (allowServerFallback && /\bdazn\s*laliga\b/.test(b)) {
+    // Never alias vod-4k/397509 here (that stream ID is DAZN 1 Premier League, not DAZN LaLiga).
+    // Use the dedicated DAZN LaLiga 24TV stream (182838) alongside warm provider DAZN LaLiga lookups.
     pushTrack({
-      id: `${matchId}-es-daznll-vod4k`,
-      label: 'DAZN LaLiga FHD · VOD 4K',
+      id: `${matchId}-es-daznll-24tv`,
+      label: 'DAZN LaLiga HD · 24TV',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      sourceUrl: '/api/providers/live/24tv/182838.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -882,14 +895,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
   }
   if (allowServerFallback && /\bdazn\s*3\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-dazn3-vod4k`,
-      label: 'DAZN 3 FHD · VOD 4K',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
       id: `${matchId}-es-dazn3`,
       label: 'DAZN 3 FHD · Shark Pro',
       lang: 'ES',
@@ -900,22 +905,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     return;
   }
   if (allowServerFallback && /\bdazn\s*4\b/.test(b)) {
-    pushTrack({
-      id: `${matchId}-es-dazn4-vod4k`,
-      label: 'DAZN 4 FHD · VOD 4K',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-dazn4`,
-      label: 'DAZN 4 FHD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
-      resolverType: 'tdt_hls',
-    });
+    // Resolved dynamically via warm provider catalog; never alias DAZN 1 or DAZN 2 onto DAZN 4.
     return;
   }
 
@@ -930,14 +920,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-mucl-sharkpro`,
-      label: 'M+ Liga de Campeones FHD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -962,14 +944,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-mhyper2`,
-      label: 'LaLiga Hypermotion HD · Shark Pro',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1274,7 +1248,7 @@ export function buildFootballMatchChannels(params: {
       if (/dazn\s*la\s*liga/.test(low)) {
         return numSuffix
           ? [`dazn laliga ${numSuffix}`, `dazn la liga ${numSuffix}`]
-          : ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga'];
+          : ['dazn laliga', 'dazn la liga', 'm+ laliga'];
       }
       if (/m\+\s*la\s*liga|movistar\s*la\s*liga/.test(low)) {
         return numSuffix
@@ -1309,7 +1283,7 @@ export function buildFootballMatchChannels(params: {
       }
       if (/dazn\s*[1-4]/.test(low)) return [low.replace(/\s+/g, ' ').trim()];
       if (/vamos/.test(low)) return numSuffix ? [`vamos ${numSuffix}`] : ['movistar vamos', 'vamos'];
-      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ['movistar plus', 'm+ plus', 'm+ 2 plus', 'm+'];
+      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ['movistar plus', 'm+ plus', 'm+ 2 plus', 'movistar+'];
       if (/\bgol\b|gol\s*play|gol\s*mundial/.test(low)) return ['gol play', 'gol mundial', 'gol'];
       if (/la 1/.test(low)) return ['la 1', 'tve 1'];
       if (/teledeporte|\btdp\b/.test(low)) return ['teledeporte', 'tdp'];
@@ -1400,7 +1374,7 @@ export function buildFootballMatchChannels(params: {
   if (!hasEsIptvYet && !(verifiedSchedule?.esBroadcasterNames && verifiedSchedule.esBroadcasterNames.length > 0)) {
     let leagueEsKeywords: string[] = [];
     if (slugForFallback === 'esp.1') {
-      leagueEsKeywords = ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga', 'movistar laliga', 'laliga tv'];
+      leagueEsKeywords = ['dazn laliga', 'dazn la liga', 'm+ laliga', 'movistar laliga', 'laliga tv'];
     } else if (slugForFallback === 'esp.2') {
       leagueEsKeywords = ['hypermotion', 'laliga hypermotion'];
     } else if (slugForFallback.includes('copa_del_rey') || slugForFallback.includes('super_cup')) {
@@ -1578,16 +1552,6 @@ export function buildFootballMatchChannels(params: {
 
   if (channels.length === 0) return [];
 
-  const hasDaznLaLigaSchedule = allEsNames.some((n) => /dazn\s*la\s*liga/i.test(n));
-  const hasMovistarLaLigaSchedule = allEsNames.some((n) => /movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(n));
-  let finalChannels = channels;
-  if (hasDaznLaLigaSchedule && !hasMovistarLaLigaSchedule) {
-    finalChannels = channels.filter((tr) => !/movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(tr.label || ''));
-  } else if (hasMovistarLaLigaSchedule && !hasDaznLaLigaSchedule) {
-    finalChannels = channels.filter((tr) => !/dazn\s*la\s*liga/i.test(tr.label || ''));
-  }
-
-  // Order by FutbolVivo & RBTV priority first, then preferred language and verified broadcasters.
   const isPriorityMatchTrack = (c: TrackRecord) => {
     const idLow = String(c.id || '').toLowerCase();
     const lblLow = String(c.label || '').toLowerCase();
@@ -1601,6 +1565,32 @@ export function buildFootballMatchChannels(params: {
       /\brbtv\b/i.test(lblLow)
     );
   };
+
+  const hasDaznLaLigaSchedule = allEsNames.some((n) => /dazn\s*la\s*liga/i.test(n));
+  const hasMovistarLaLigaSchedule = allEsNames.some((n) => /movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(n));
+  const hasExplicitDaznNumberedEpg = epgMatches.some((e) => /\bdazn\s*[1-4]\b/i.test(e.channelLabel || ''));
+  let finalChannels = channels;
+  if (slugForFallback === 'esp.1' && !hasExplicitDaznNumberedEpg) {
+    // DAZN 1-4 in Spain air Premier League / Bundesliga / Serie A, NEVER LaLiga Primera.
+    finalChannels = finalChannels.filter((tr) => {
+      if (isPriorityMatchTrack(tr)) return true;
+      const lbl = String(tr.label || '');
+      const isNumberedDazn = /\bdazn\s*[1-4]\b/i.test(lbl) && !/la\s*liga/i.test(lbl);
+      const isDazn1KnownId = /\/(?:vod-4k\/397509|shark-pro\/729724)\b/i.test(String(tr.sourceUrl || ''));
+      return !isNumberedDazn && !isDazn1KnownId;
+    });
+  }
+  if (hasDaznLaLigaSchedule && !hasMovistarLaLigaSchedule) {
+    finalChannels = finalChannels.filter(
+      (tr) => isPriorityMatchTrack(tr) || !/movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(tr.label || '')
+    );
+  } else if (hasMovistarLaLigaSchedule && !hasDaznLaLigaSchedule) {
+    finalChannels = finalChannels.filter(
+      (tr) => isPriorityMatchTrack(tr) || !/dazn\s*la\s*liga/i.test(tr.label || '')
+    );
+  }
+
+  // Order by FutbolVivo & RBTV priority first, then preferred language and verified broadcasters.
   const sorted = sortTracksWithDaznPriority(
     finalChannels.filter((c) => !isRetiredOctopusSportsSignal(c)),
     league.slug,

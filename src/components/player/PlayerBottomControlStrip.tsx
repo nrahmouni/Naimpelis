@@ -154,9 +154,9 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   };
 
   return (
-    <div className="rtv-player-control-dock bg-[#070709] border-t border-white/[0.06] px-3 sm:px-5 py-2.5">
-      <div className="rtv-player-dock-layout flex items-center justify-between gap-2 min-w-0 flex-wrap">
-        {/* Left: Compact single-pill Signal/Server Dropdown Selector */}
+    <div className="rtv-player-control-dock bg-[#07070A] border-t border-white/[0.06] px-2.5 sm:px-5 py-2">
+      <div className="rtv-player-dock-layout flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
+        {/* Left: Compact single-line Signal/Server Dropdown Selector */}
         <div className="rtv-player-dock-source flex items-center min-w-0 flex-1">
           {!videoState.isLive && (videoState.tracks || []).length > 0 ? (
             <VodSignalSwitcher
@@ -187,7 +187,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             />
           ) : (
             <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-zinc-300 min-w-0">
-              <Radio size={17} aria-hidden="true" className={videoState.isLive ? "text-red-500 shrink-0" : "shrink-0"}/>
+              <Radio size={16} aria-hidden="true" className={videoState.isLive ? "text-red-500 shrink-0" : "shrink-0"}/>
               <span className="truncate">
                 {(videoState.isLive
                     ? pickLang(lang, { es: 'Señal en directo', ca: 'Senyal en directe', en: 'Live feed' })
@@ -197,8 +197,8 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
           )}
         </div>
 
-        {/* Right: Single-line Compact Action Group — [HDR+] [Resumir 10m] [Sala] [···] [Ajustes] */}
-        <div className="rtv-player-dock-actions flex items-center justify-end gap-1 sm:gap-2 max-w-full flex-wrap">
+        {/* Right: Single-line Compact Action Group — [Imagen] [Sala] [···] [Ajustes] */}
+        <div className="rtv-player-dock-actions flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
           <ImageEnhancerQuickControl
             lang={lang}
             category={enhancerCategory}
@@ -270,7 +270,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                   >
                     <div className="flex items-center justify-between gap-3 px-2 pb-2 border-b border-white/[0.06]">
                       <h2 className="font-display font-bold text-base text-white">{pickLang(lang, { es: 'Acciones del reproductor', ca: 'Accions del reproductor', en: 'Player actions' })}</h2>
-                      <button type="button" className="min-h-10 min-w-10 rounded-full bg-white/10 hover:bg-white/18 text-white cursor-pointer" data-tv-close="true" onClick={() => setMoreOpen(false)} aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}>×</button>
+                      <button type="button" className="min-h-10 min-w-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white cursor-pointer transition-colors" data-tv-close="true" onClick={() => setMoreOpen(false)} aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}>×</button>
                     </div>
                     <button
                       type="button"

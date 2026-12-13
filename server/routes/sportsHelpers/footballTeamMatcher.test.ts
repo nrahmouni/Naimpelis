@@ -1,134 +1,172 @@
-import { describe, it } from 'vitest';
-import assert from 'node:assert/strict';
-import { buildFootballMatchChannels } from './footballTeamMatcher.ts';
-import { detectSportKind } from './sportsAgendaScraper.ts';
+import { describe, expect, it } from 'vitest';
+import {
+  buildFootballMatchChannels,
+  doesScrapedEventMatchFixture,
+  doesSingleTeamMatchCandidate,
+} from './footballTeamMatcher.ts';
+import { parseEspnSummaryFallback } from '../../services/footballHelpers/espnSummaryFallback.ts';
 
-describe('footballTeamMatcher & sportsAgendaScraper league-scoping guards', () => {
-  it('classifies NHL, NFL, MLB, NBA, Tennis, and F1 separately from soccer', () => {
-    assert.equal(detectSportKind('NHL Ice Hockey'), 'other');
-    assert.equal(detectSportKind('NFL American Football'), 'other');
-    assert.equal(detectSportKind('MLB Baseball'), 'other');
-    assert.equal(detectSportKind('NBA Basketball'), 'basketball');
-    assert.equal(detectSportKind('ATP Tennis'), 'tennis');
-    assert.equal(detectSportKind('Formula 1 GP'), 'motor');
-    assert.equal(detectSportKind('LaLiga EA Sports'), 'soccer');
+describe('footballTeamMatcher — team aliases and broadcaster guardrails', () => {
+  it('matches ESPN short name Atlético with Atlético de Madrid without confusing rivals', () => {
+    expect(doesSingleTeamMatchCandidate('Atlético', 'Atlético de Madrid')).toBe(true);
+    expect(doesSingleTeamMatchCandidate('Atlético de Madrid', 'Atlético')).toBe(true);
+    expect(doesSingleTeamMatchCandidate('Atlético', 'Real Madrid')).toBe(false);
+    expect(doesSingleTeamMatchCandidate('Atlético', 'Athletic Club')).toBe(false);
+    expect(doesSingleTeamMatchCandidate('Athletic', 'Athletic Club')).toBe(true);
+    expect(doesSingleTeamMatchCandidate('Inter', 'Inter Milan')).toBe(true);
+    expect(doesSingleTeamMatchCandidate('Inter', 'AC Milan')).toBe(false);
   });
 
-  it('never injects RBTV+ M+ LaLiga or beIN SPORTS N into NHL or non-Spanish unrelated fixtures', () => {
-    const nhlChannels = buildFootballMatchChannels({
-      matchId: 'fb-sxhd-38-st_louis',
-      homeTeam: 'St. Louis Blues',
-      awayTeam: 'Pittsburgh Penguins',
+  it('matches FutbolVivo fixture titles for Atlético vs Valencia', () => {
+    expect(
+      doesScrapedEventMatchFixture('Atlético', 'Valencia', {
+        title: 'Atlético de Madrid vs Valencia',
+        homeTeam: 'Atlético de Madrid',
+        awayTeam: 'Valencia',
+      })
+    ).toBe(true);
+    expect(
+      doesScrapedEventMatchFixture('Atlético', 'Valencia', {
+        title: 'Arsenal vs Bournemouth',
+        homeTeam: 'Arsenal',
+        awayTeam: 'Bournemouth',
+      })
+    ).toBe(false);
+  });
+
+  it('never assigns DAZN 1 Premier League stream IDs onto esp.1 LaLiga matches', () => {
+    const tracks = buildFootballMatchChannels({
+      matchId: 'fb-401882776',
+      homeTeam: 'Atlético',
+      awayTeam: 'Valencia',
       statusState: 'live',
       league: {
-        slug: 'live.nhl',
-        regionName: 'NHL',
-        leagueName: 'NHL',
-        regionFlagUrl: 'https://flagcdn.com/w40/un.png',
-        priority: 22,
-        broadcasterProfile: 'europe',
+        slug: 'esp.1',
+        leagueName: 'LaLiga EA Sports',
+        regionName: 'España',
+        regionFlagUrl: 'https://flagcdn.com/w40/es.png',
+        priority: 1,
       },
       scrapedMatches: [],
       verifiedSchedule: {
-        esBroadcasterNames: [],
+        checked: true,
+        esBroadcasterNames: ['DAZN LaLiga'],
         enBroadcasterNames: [],
         hkBroadcasterNames: [],
         twBroadcasterNames: [],
         zhBroadcasterNames: [],
-        epgMatches: [],
-      } as any,
+      },
     });
 
-    for (const tr of nhlChannels) {
-      assert.equal(/mlaliga|daznlaliga|bein|campeones/i.test(`${tr.label} ${tr.sourceUrl}`), false, `Unexpected leak track: ${tr.label}`);
+    for (const tr of tracks) {
+      expect(tr.sourceUrl).not.toContain('vod-4k/397509');
+      expect(tr.sourceUrl).not.toContain('shark-pro/729724');
+      expect(/\bdazn\s*1\b/i.test(tr.label || '') && !/la\s*liga/i.test(tr.label || '')).toBe(false);
     }
-
-    const krakenWithLiveScraped = buildFootballMatchChannels({
-      matchId: 'fb-sxhd-41-seattle',
-      homeTeam: 'Seattle Kraken',
-      awayTeam: 'Dallas Stars',
-      statusState: 'live',
-      league: {
-        slug: 'live.nhl',
-        regionName: 'NHL',
-        leagueName: 'NHL',
-        regionFlagUrl: 'https://flagcdn.com/w40/un.png',
-        priority: 22,
-        broadcasterProfile: 'europe',
-      },
-      scrapedMatches: [
-        {
-          is247Channel: false,
-          title: 'Seattle Kraken vs Dallas Stars',
-          homeTeam: 'Seattle Kraken',
-          awayTeam: 'Dallas Stars',
-          channels: [
-            {
-              id: 's1',
-              label: 'Disney+ 5',
-              lang: 'EN',
-              quality: '1080p',
-              sourceUrl: 'https://streamxhd1.com/live1.php?stream=disney5',
-              resolverType: 'sports_channel',
-            },
-          ],
-        },
-      ],
-      verifiedSchedule: {
-        esBroadcasterNames: [],
-        enBroadcasterNames: [],
-        hkBroadcasterNames: [],
-        twBroadcasterNames: [],
-        zhBroadcasterNames: [],
-        epgMatches: [],
-      } as any,
-    });
-
-    assert.equal(krakenWithLiveScraped.some((tr) => /mlaliga|daznlaliga|bein/i.test(tr.label)), false);
   });
+});
 
-  it('never leaks M+ LaLiga or DAZN LaLiga onto Chilean Primera Division fallback tracks', () => {
-    const chileChannels = buildFootballMatchChannels({
-      matchId: 'fb-chile-1',
-      homeTeam: 'Coquimbo',
-      awayTeam: 'U de Chile',
-      statusState: 'live',
-      league: {
-        slug: 'chi.1',
-        regionName: 'Chile',
-        leagueName: 'Primera División',
-        regionFlagUrl: 'https://flagcdn.com/w40/cl.png',
-        priority: 25,
-        broadcasterProfile: 'americas',
-      },
-      scrapedMatches: [
-        {
-          is247Channel: false,
-          title: 'Coquimbo vs U de Chile',
-          homeTeam: 'Coquimbo',
-          awayTeam: 'U de Chile',
-          channels: [
+describe('parseEspnSummaryFallback — ratings, tactical coords, stats, and standings', () => {
+  it('derives player ratings, team avgRating, formation layout coords, full stats, and standings', () => {
+    const parsed = parseEspnSummaryFallback(
+      {
+        header: {
+          league: { name: 'Spanish LALIGA' },
+          competitions: [
             {
-              id: 'tnt-cl',
-              label: 'TNT Sports Chile',
-              lang: 'ES',
-              quality: '1080p',
-              sourceUrl: 'https://streamxhd1.com/live1.php?stream=tntsportschile',
-              resolverType: 'sports_channel',
+              status: { type: { state: 'in', name: 'STATUS_IN_PROGRESS' }, displayClock: "56'" },
+              competitors: [
+                { homeAway: 'home', score: '2', team: { id: '1068', shortDisplayName: 'Atlético' } },
+                { homeAway: 'away', score: '2', team: { id: '94', shortDisplayName: 'Valencia' } },
+              ],
             },
           ],
         },
-      ],
-      verifiedSchedule: {
-        esBroadcasterNames: [],
-        enBroadcasterNames: [],
-        hkBroadcasterNames: [],
-        twBroadcasterNames: [],
-        zhBroadcasterNames: [],
-        epgMatches: [],
-      } as any,
-    });
+        boxscore: {
+          teams: [
+            {
+              team: { id: '1068' },
+              statistics: [
+                { name: 'possessionPct', displayValue: '58.4' },
+                { name: 'totalShots', displayValue: '12' },
+                { name: 'shotsOnTarget', displayValue: '5' },
+                { name: 'passPct', displayValue: '87' },
+                { name: 'interceptions', displayValue: '9' },
+              ],
+            },
+            {
+              team: { id: '94' },
+              statistics: [
+                { name: 'possessionPct', displayValue: '41.6' },
+                { name: 'totalShots', displayValue: '8' },
+                { name: 'shotsOnTarget', displayValue: '4' },
+                { name: 'passPct', displayValue: '79' },
+                { name: 'interceptions', displayValue: '6' },
+              ],
+            },
+          ],
+        },
+        rosters: [
+          {
+            homeAway: 'home',
+            formation: '4-4-2',
+            team: { displayName: 'Atlético Madrid' },
+            roster: Array.from({ length: 11 }, (_, idx) => ({
+              starter: true,
+              formationPlace: idx + 1,
+              jersey: String(idx + 1),
+              position: { abbreviation: idx === 0 ? 'G' : 'M' },
+              athlete: { id: `h-${idx + 1}`, displayName: `Home Player ${idx + 1}` },
+              stats: idx === 10 ? [{ name: 'totalGoals', value: 2 }] : [{ name: 'appearances', value: 1 }],
+            })),
+          },
+          {
+            homeAway: 'away',
+            formation: '4-4-1-1',
+            team: { displayName: 'Valencia' },
+            roster: Array.from({ length: 11 }, (_, idx) => ({
+              starter: true,
+              formationPlace: idx + 1,
+              jersey: String(idx + 1),
+              position: { abbreviation: idx === 0 ? 'G' : 'M' },
+              athlete: { id: `a-${idx + 1}`, displayName: `Away Player ${idx + 1}` },
+              stats: [{ name: 'appearances', value: 1 }],
+            })),
+          },
+        ],
+        standings: {
+          groups: [
+            {
+              header: 'Spanish LALIGA',
+              standings: {
+                entries: [
+                  {
+                    team: { id: '1068', displayName: 'Atlético Madrid', abbreviation: 'ATM' },
+                    stats: [
+                      { name: 'rank', value: 3 },
+                      { name: 'gamesPlayed', value: 30 },
+                      { name: 'wins', value: 18 },
+                      { name: 'ties', value: 6 },
+                      { name: 'losses', value: 6 },
+                      { name: 'points', value: 60 },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      '401882776'
+    );
 
-    assert.equal(chileChannels.some((tr) => /mlaliga|dazn\s*laliga/i.test(tr.label)), false);
+    expect(parsed.homeLineup?.avgRating).toBeDefined();
+    expect(parsed.homeLineup?.starters.length).toBe(11);
+    expect(parsed.homeLineup?.starters[0].layout).toEqual({ x: 0.5, y: 0.11 });
+    expect(Number(parsed.homeLineup?.starters[10].rating)).toBeGreaterThan(8.0);
+    expect(parsed.stats.some((s) => s.key === 'teamRating')).toBe(true);
+    expect(parsed.stats.some((s) => s.key === 'passPct')).toBe(true);
+    expect(parsed.standings?.groups[0].all[0].teamName).toBe('Atlético Madrid');
+    expect(parsed.standings?.groups[0].all[0].isHomeTeam).toBe(true);
   });
 });

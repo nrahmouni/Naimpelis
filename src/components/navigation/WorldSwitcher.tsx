@@ -1,22 +1,20 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import {
-  ChevronDown,
-  Clapperboard,
-  Compass,
-  Gamepad2,
-  Globe,
-  Home,
-  Music2,
-  Server,
-  Trophy,
-  Tv,
-  Users,
-} from 'lucide-react';
+import { ChevronDown, Compass, Globe, Server } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
+import {
+  RiffanCinemaIcon,
+  RiffanGamesIcon,
+  RiffanHomeIcon,
+  RiffanMusicIcon,
+  RiffanPartyIcon,
+  RiffanSportsIcon,
+  RiffanTvIcon,
+  type RiffanNavIconProps as RiffanIconProps,
+} from '../ui/RiffanNavIcons';
 
 interface WorldSwitcherProps {
   lang: AppLanguage;
@@ -29,7 +27,7 @@ interface SwitcherItem {
   id: WorldId;
   label: string;
   group: 'primary' | 'platform';
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<RiffanIconProps>;
 }
 
 export const WorldSwitcher: React.FC<WorldSwitcherProps> = React.memo(({
@@ -92,61 +90,61 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = React.memo(({
       id: 'entry',
       label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home', zh: '首页' }),
       group: 'primary',
-      icon: Home,
+      icon: RiffanHomeIcon,
     },
     {
       id: 'cine',
       label: pickLang(lang, { es: 'Cine y Series', ca: 'Cinema i Sèries', en: 'Movies & TV', zh: '影视' }),
       group: 'primary',
-      icon: Clapperboard,
+      icon: RiffanCinemaIcon,
     },
     {
       id: 'tv',
       label: pickLang(lang, { es: 'TV en Directo', ca: 'TV en Directe', en: 'Live TV', zh: '直播' }),
       group: 'primary',
-      icon: Tv,
+      icon: RiffanTvIcon,
     },
     {
       id: 'futbol',
       label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football', zh: '足球' }),
       group: 'primary',
-      icon: Trophy,
+      icon: RiffanSportsIcon,
     },
     {
       id: 'champions',
       label: 'Champions 4x',
       group: 'primary',
-      icon: Trophy,
+      icon: RiffanSportsIcon,
     },
     {
       id: 'music',
       label: 'Riffan Music',
       group: 'primary',
-      icon: Music2,
+      icon: RiffanMusicIcon,
     },
     {
       id: 'juegos',
       label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games', zh: '游戏' }),
       group: 'primary',
-      icon: Gamepad2,
+      icon: RiffanGamesIcon,
     },
     {
       id: 'sala',
       label: pickLang(lang, { es: 'Sala Party', ca: 'Sala Party', en: 'Watch Party', zh: '房间' }),
       group: 'primary',
-      icon: Users,
+      icon: RiffanPartyIcon,
     },
     {
       id: 'movistardazn',
       label: 'DAZN & M+',
       group: 'platform',
-      icon: Trophy,
+      icon: RiffanSportsIcon,
     },
     {
       id: 'atresplayer',
       label: 'Atresmedia',
       group: 'platform',
-      icon: Tv,
+      icon: RiffanTvIcon,
     },
     {
       id: 'clipbox',
@@ -211,10 +209,10 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = React.memo(({
                   triggerHaptic('light');
                   onSelectWorld(item.id);
                 }}
-                className={`min-h-9 px-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-9 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/45 text-white'
-                    : 'border border-transparent text-zinc-300 hover:text-white hover:bg-white/[0.07]'
+                    ? 'bg-white text-zinc-950'
+                    : 'text-zinc-300 hover:text-white hover:bg-white/[0.07]'
                 }`}
               >
                 {item.label}
@@ -233,13 +231,13 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = React.memo(({
           triggerHaptic('light');
           setOpen((v) => !v);
         }}
-        className={`min-h-9 px-2.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+        className={`min-h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
           open
-            ? 'bg-[var(--brand-primary)]/22 border-[var(--brand-glow)]/50 text-white'
-            : 'bg-white/[0.05] hover:bg-white/[0.1] border-[var(--border-subtle)] text-zinc-200 hover:text-white'
+            ? 'bg-white/[0.14] text-white'
+            : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 hover:text-white'
         }`}
       >
-        <Compass className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
+        <Compass className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
         <span className="hidden sm:inline">
           {pickLang(lang, { es: 'Mundos', ca: 'Mons', en: 'Worlds', zh: '频道' })}
         </span>
@@ -252,7 +250,7 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = React.memo(({
           id={popoverId}
           role="dialog"
           aria-label={pickLang(lang, { es: 'Selector de mundos', ca: 'Selector de mons', en: 'World switcher' })}
-          className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[min(92vw,340px)] rounded-[var(--radius-lg)] bg-[#000000]/96 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.92)] p-3 space-y-3 z-50 animate-fade-in"
+          className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[min(92vw,340px)] rounded-2xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.92)] p-3 space-y-3 z-50 animate-fade-in"
         >
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold text-[var(--text-muted)] px-1">

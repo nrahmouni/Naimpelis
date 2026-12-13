@@ -3,11 +3,13 @@
  * @description World 4 (YouTube) quick-topic chips and video search grid view.
  */
 import React from 'react';
-import { Loader2, Play, Plus, Youtube } from 'lucide-react';
+import { Play, Plus, Youtube } from 'lucide-react';
 import type { AppLanguage, RoomQueueItem, YouTubeSearchItem } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { PosterImage } from '../ui/PosterImage';
+import { RiffanSubBrandLockup } from '../ui/RiffanIcons';
+import { VideoGridSkeleton } from '../ui/Skeleton';
 import { YOUTUBE_QUICK_TOPICS } from './catalogConstants';
 
 interface YouTubeWorldViewProps {
@@ -33,47 +35,55 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-        {YOUTUBE_QUICK_TOPICS.map((topic) => {
-          const label =
-            lang === 'zh'
-              ? topic.labelZh
-              : lang === 'ca'
-              ? topic.labelCa
-              : lang === 'en'
-              ? topic.labelEn
-              : topic.labelEs;
-          const active = debouncedQuery === topic.q;
-          return (
-            <button
-              key={topic.q}
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onSelectTopic(topic.q);
-              }}
-              className={`min-h-10 px-3.5 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
-                  : 'bg-white/[0.05] border-white/[0.09] text-zinc-200 hover:bg-white/[0.1]'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <RiffanSubBrandLockup brand="youtube" size="sm" className="shrink-0" />
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 flex-1 min-w-0">
+          {YOUTUBE_QUICK_TOPICS.map((topic) => {
+            const label =
+              lang === 'zh'
+                ? topic.labelZh
+                : lang === 'ca'
+                ? topic.labelCa
+                : lang === 'en'
+                ? topic.labelEn
+                : topic.labelEs;
+            const active = debouncedQuery === topic.q;
+            return (
+              <button
+                key={topic.q}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onSelectTopic(topic.q);
+                }}
+                className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-white text-black'
+                    : 'bg-[#12121A] text-[#C8CCD8] hover:bg-[#1B1B27] hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loading ? (
-        <div className="py-10 flex justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[var(--brand-primary)]" />
-        </div>
+        <VideoGridSkeleton
+          count={6}
+          ariaLabel={pickLang(lang, {
+            es: 'Cargando vídeos...',
+            ca: 'Carregant vídeos...',
+            en: 'Loading videos...',
+          })}
+        />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {results.map((vid) => (
-            <div
+            <article
               key={vid.id}
-              className="rounded-lg overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08] flex flex-col justify-between"
+              className="rounded-2xl overflow-hidden bg-[#101018] hover:bg-[#151520] flex flex-col justify-between transition-colors"
             >
               <button
                 type="button"
@@ -83,39 +93,39 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
                 }}
                 className="text-left group cursor-pointer"
               >
-                <div className="relative aspect-video bg-[#090A0F]">
+                <div className="relative aspect-video bg-[#08080D] overflow-hidden">
                   <PosterImage
                     src={vid.thumbnail}
                     alt={vid.title}
                     aspect="video"
                     fallbackTitle={vid.title}
-                    fallbackIcon={<Youtube className="w-7 h-7 text-[var(--brand-glow)]" />}
+                    fallbackIcon={<Youtube className="w-7 h-7 text-[#A4A8B8]" />}
                   />
                   {vid.duration && (
-                    <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                    <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/85 text-[11px] font-mono tabular-nums text-white">
                       {vid.duration}
                     </span>
                   )}
                 </div>
-                <div className="p-3 space-y-1">
-                  <h4 className="font-display font-bold text-sm text-white line-clamp-2 leading-snug">
+                <div className="p-3.5 space-y-1">
+                  <h4 className="font-display font-bold text-sm text-white line-clamp-2 leading-snug group-hover:text-white">
                     {vid.title}
                   </h4>
-                  <p className="text-xs text-zinc-400 truncate">
+                  <p className="text-xs text-[#A4A8B8] truncate">
                     {vid.channel}
                     {vid.views ? ` · ${vid.views}` : ''}
                   </p>
                 </div>
               </button>
 
-              <div className="px-3 pb-3 flex items-center gap-2">
+              <div className="px-3.5 pb-3.5 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     triggerHaptic('success');
                     onPlayVideo(vid);
                   }}
-                  className="flex-1 min-h-10 rounded-xl bg-[var(--brand-primary)] hover:bg-[#7C2AE8] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-10 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })}</span>
@@ -133,12 +143,12 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
                     });
                   }}
                   aria-label={t.addToQueue}
-                  className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 flex items-center justify-center cursor-pointer"
+                  className="min-w-10 min-h-10 rounded-xl bg-[#1A1A26] hover:bg-[#242434] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}

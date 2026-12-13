@@ -483,7 +483,10 @@ describe('Dokploy & Live TV production hardening', () => {
     expect(daznLaLiga).toBeDefined();
     expect(
       (daznLaLiga?.channels || []).some(
-        (tr) => tr.id === 'daznll-sharkpro' || tr.sourceUrl.includes('/shark-pro/729724')
+        (tr) =>
+          tr.id === 'daznll-sharkpro' ||
+          tr.sourceUrl.includes('/shark-pro/729724') ||
+          tr.sourceUrl.includes('/vod-4k/397509')
       )
     ).toBe(false);
 
@@ -494,8 +497,7 @@ describe('Dokploy & Live TV production hardening', () => {
     ];
     for (const isTvClient of [false, true]) {
       const sortedDazn = sortTdtTracksForProfile(daznLaLigaTracks, 'dazn-laliga', { isTvClient });
-      expect(sortedDazn[0].sourceUrl).toBe('/api/providers/live/vod-4k/397509.m3u8');
-      expect(sortedDazn[1].sourceUrl).toBe('/api/providers/live/24tv/182838.m3u8');
+      expect(sortedDazn[0].sourceUrl).toBe('/api/providers/live/24tv/182838.m3u8');
       expect(sortedDazn[sortedDazn.length - 1].sourceUrl).toBe('/api/providers/live/shark-pro/729724.m3u8');
     }
 

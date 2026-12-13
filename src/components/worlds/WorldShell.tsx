@@ -368,137 +368,176 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             : `w-full max-w-[1600px] mx-auto focus:outline-none ${
                 fullHeight
                   ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
-                  : 'px-4 sm:px-8 lg:px-12 pt-4 sm:pt-7 pb-24 md:pb-12'
+                  : 'px-3 sm:px-6 lg:px-10 pt-2 sm:pt-5 pb-24 md:pb-12'
               }`
         }
       >
-        {!isMusicWorld && (
-          <div className={`rtv-world-heading mb-3 sm:mb-5 space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}>
-            <div className="rtv-world-heading-row flex items-center justify-between gap-3">
-              <h1 className="rtv-world-title font-semibold text-2xl sm:text-3xl lg:text-4xl text-[var(--text-primary)] tracking-tight break-words min-w-0">
-                {title}
-              </h1>
+        {!isMusicWorld && (() => {
+          const isBottomNavWorld =
+            world === 'inicio' ||
+            world === 'cine' ||
+            world === 'tv' ||
+            world === 'futbol' ||
+            world === 'perfil';
+          const hasInlineSearchTrigger = Boolean(onSearchChange && !sharedHeaderSearch);
 
-              <div className="rtv-world-actions flex items-center gap-1 shrink-0">
-                {onSearchChange && !sharedHeaderSearch && (
-                  <>
-                    <div className="hidden sm:block relative w-64 md:w-80">
-                      <RiffanSearchIcon
-                        size={14}
-                        animate="none"
-                        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-500"
-                      />
-                      <input
-                        ref={desktopSearchInputRef}
-                        type="search"
-                        aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
-                        value={searchValue}
-                        onChange={(e) => onSearchChange(e.target.value)}
-                        placeholder={
-                          searchPlaceholder ||
-                          pickLang(lang, {
-                            es: 'Buscar aquí...',
-                            ca: 'Cercar aquí...',
-                            en: 'Search here...',
-                          })
-                        }
-                        className="w-full h-12 pl-9 pr-12 rounded-xl bg-[#09090D] border border-white/[0.09] focus:border-white/35 text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
-                      />
-                      {searchValue.trim().length > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleClearSearchAndClose}
-                          aria-label={pickLang(lang, { es: 'Limpiar búsqueda', ca: 'Netejar cerca', en: 'Clear search' })}
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-11 min-h-11 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
-                        >
-                          <RiffanCloseIcon size={13} animate="none" />
-                        </button>
-                      )}
-                    </div>
+          const dockInlineOnMobile = world === 'futbol' && !searchOpen && !searchValue.trim();
+          const hideRowOnMobile =
+            (isBottomNavWorld && !hasInlineSearchTrigger && !quickActions && !hasSecondaryActions) ||
+            (world === 'tv' && !hasInlineSearchTrigger && !quickActions && !searchOpen && !searchValue.trim());
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchOpen((prev) => {
-                          const next = !prev;
-                          if (next) {
-                            window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
-                          }
-                          return next;
-                        });
-                      }}
-                      aria-expanded={searchOpen || searchValue.trim().length > 0}
-                      aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
-                      className={`sm:hidden min-w-11 min-h-11 rounded-lg border-0 flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
-                        searchOpen || searchValue.trim().length > 0
-                          ? 'bg-white/10 text-white'
-                          : 'bg-transparent hover:bg-white/10 text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <RiffanSearchIcon size={15} animate="none" />
-                    </button>
-                  </>
-                )}
-
-                {quickActions}
-
-                {hasSecondaryActions && (
-                  <div ref={moreMenuRef} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setMoreMenuOpen((v) => !v)}
-                      aria-expanded={moreMenuOpen}
-                      aria-haspopup="menu"
-                      aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
-                      className={`min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
-                        moreMenuOpen
-                          ? 'bg-white/[0.16] text-white'
-                          : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white'
-                      }`}
-                    >
-                      <MoreHorizontal className="w-4 h-4" />
-                    </button>
-                    {renderMoreMenuDropdown()}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {onSearchChange && (searchOpen || searchValue.trim().length > 0) && (
-              <div className={sharedHeaderSearch ? "rtv-context-search relative" : "sm:hidden relative"}>
-                <RiffanSearchIcon
-                  size={15}
-                  animate="none"
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
-                />
-                <input
-                  ref={mobileSearchInputRef}
-                  type="search"
-                  aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
-                  value={searchValue}
-                  onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder={
-                    searchPlaceholder ||
-                    pickLang(lang, {
-                      es: 'Buscar aquí...',
-                      ca: 'Cercar aquí...',
-                      en: 'Search here...',
-                    })
-                  }
-                  className="w-full h-11 pl-10 pr-10 rounded-xl bg-[#13131A] border border-white/[0.08] focus:border-[#9146FF] text-sm text-white placeholder:text-[#9CA3B5] focus-visible:outline-2 focus-visible:outline-[#C4B5FD] transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={searchValue.trim() ? handleClearSearchAndClose : handleCollapseSearchBar}
-                  aria-label={pickLang(lang, { es: 'Cerrar búsqueda', ca: 'Tancar cerca', en: 'Close search' })}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-9 min-h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+          return (
+            <div
+              className={`rtv-world-heading ${
+                dockInlineOnMobile
+                  ? 'mb-0 lg:mb-4 relative z-10 lg:static'
+                  : hideRowOnMobile
+                  ? 'mb-0 lg:mb-4'
+                  : 'mb-2 sm:mb-4'
+              } space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}
+            >
+              <div
+                className={`rtv-world-heading-row flex items-center justify-between gap-2 ${
+                  hideRowOnMobile
+                    ? 'hidden lg:flex'
+                    : dockInlineOnMobile
+                    ? 'h-11 -mb-11 lg:h-auto lg:mb-0 pointer-events-none lg:pointer-events-auto'
+                    : ''
+                }`}
+              >
+                <h1
+                  className={`rtv-world-title font-semibold text-2xl sm:text-3xl lg:text-[32px] text-[var(--text-primary)] tracking-tight break-words min-w-0 ${
+                    isBottomNavWorld ? 'sr-only lg:not-sr-only' : ''
+                  }`}
                 >
-                  <RiffanCloseIcon size={14} animate="none" />
-                </button>
+                  {title}
+                </h1>
+
+                <div
+                  className={`rtv-world-actions flex items-center gap-1.5 shrink-0 pointer-events-auto ${
+                    isBottomNavWorld ? 'ml-auto' : ''
+                  }`}
+                >
+                  {onSearchChange && !sharedHeaderSearch && (
+                    <>
+                      <div className="hidden sm:block relative w-64 md:w-80">
+                        <RiffanSearchIcon
+                          size={14}
+                          animate="none"
+                          className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-500"
+                        />
+                        <input
+                          ref={desktopSearchInputRef}
+                          type="search"
+                          aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
+                          value={searchValue}
+                          onChange={(e) => onSearchChange(e.target.value)}
+                          placeholder={
+                            searchPlaceholder ||
+                            pickLang(lang, {
+                              es: 'Buscar aquí...',
+                              ca: 'Cercar aquí...',
+                              en: 'Search here...',
+                            })
+                          }
+                          className="w-full h-11 pl-9 pr-11 rounded-xl bg-[#0E0E14] text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
+                        />
+                        {searchValue.trim().length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleClearSearchAndClose}
+                            aria-label={pickLang(lang, { es: 'Limpiar búsqueda', ca: 'Netejar cerca', en: 'Clear search' })}
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                          >
+                            <RiffanCloseIcon size={13} animate="none" />
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen((prev) => {
+                            const next = !prev;
+                            if (next) {
+                              window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
+                            }
+                            return next;
+                          });
+                        }}
+                        aria-expanded={searchOpen || searchValue.trim().length > 0}
+                        aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
+                        className={`sm:hidden min-w-10 min-h-10 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
+                          searchOpen || searchValue.trim().length > 0
+                            ? 'bg-white/12 text-white'
+                            : 'bg-[#12121A] hover:bg-white/10 text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <RiffanSearchIcon size={15} animate="none" />
+                      </button>
+                    </>
+                  )}
+
+                  {quickActions}
+
+                  {hasSecondaryActions && (
+                    <div ref={moreMenuRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setMoreMenuOpen((v) => !v)}
+                        aria-expanded={moreMenuOpen}
+                        aria-haspopup="menu"
+                        aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
+                        className={`min-w-9 min-h-9 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
+                          moreMenuOpen
+                            ? 'bg-white/[0.16] text-white'
+                            : 'bg-[#12121A] hover:bg-white/[0.12] text-zinc-200 hover:text-white'
+                        }`}
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+                      {renderMoreMenuDropdown()}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-        )}
+
+              {onSearchChange && (searchOpen || searchValue.trim().length > 0) && (
+                <div className={sharedHeaderSearch ? 'rtv-context-search relative' : 'sm:hidden relative'}>
+                  <RiffanSearchIcon
+                    size={15}
+                    animate="none"
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
+                  />
+                  <input
+                    ref={mobileSearchInputRef}
+                    type="search"
+                    aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
+                    value={searchValue}
+                    onChange={(e) => onSearchChange(e.target.value)}
+                    placeholder={
+                      searchPlaceholder ||
+                      pickLang(lang, {
+                        es: 'Buscar aquí...',
+                        ca: 'Cercar aquí...',
+                        en: 'Search here...',
+                      })
+                    }
+                    className="w-full h-11 pl-10 pr-10 rounded-xl bg-[#13131A] text-sm text-white placeholder:text-[#9CA3B5] focus-visible:outline-2 focus-visible:outline-[#C4B5FD] transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={searchValue.trim() ? handleClearSearchAndClose : handleCollapseSearchBar}
+                    aria-label={pickLang(lang, { es: 'Cerrar búsqueda', ca: 'Tancar cerca', en: 'Close search' })}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 min-w-9 min-h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                  >
+                    <RiffanCloseIcon size={14} animate="none" />
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <AppErrorBoundary resetKey={world}>
           <React.Suspense

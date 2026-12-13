@@ -52,7 +52,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
   return (
     <div className="space-y-4">
       {/* Period Filter */}
-      <div className="grid grid-cols-3 rounded-full bg-[#1C202B] p-1 border border-white/[0.07] max-w-sm">
+      <div className="grid grid-cols-3 rounded-xl bg-[#16161F] p-1 max-w-sm">
         {(
           [
             { id: 'all', label: pickLang(lang, { es: 'TODOS', ca: 'TOTS', en: 'ALL' }), enabled: true },
@@ -68,7 +68,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
               triggerHaptic('light');
               setStatsPeriod(p.id);
             }}
-            className={`min-h-10 rounded-full text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+            className={`min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
               statsPeriod === p.id
                 ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-300 hover:text-white'
@@ -79,9 +79,9 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         {/* Left Card: Match Summary */}
-        <div className="rounded-lg bg-[#1A1E29] border border-white/[0.07] p-4 space-y-3.5">
+        <div className="rounded-2xl bg-[#12121A] p-4 space-y-3.5">
           <h4 className="font-display font-bold text-sm text-white text-center">
             {pickLang(lang, {
               es: 'Resumen del partido',
@@ -93,17 +93,17 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
           {possessionStat && (
             <div className="space-y-1.5 pb-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-white font-mono font-extrabold tabular-nums">
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-white font-mono font-extrabold tabular-nums">
                   {possessionStat.homeValue}
                 </span>
                 <span className="font-semibold text-zinc-200">
                   {possessionStat.label}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-indigo-400 text-[#0B0D14] font-mono font-extrabold tabular-nums">
+                <span className="px-2 py-0.5 rounded-md bg-indigo-400 text-[#0B0D14] font-mono font-extrabold tabular-nums">
                   {possessionStat.awayValue}
                 </span>
               </div>
-              <div className="h-2.5 rounded-full bg-white/[0.08] overflow-hidden flex gap-0.5">
+              <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden flex gap-0.5">
                 <div
                   style={{ width: `${possessionStat.homePct}%` }}
                   className="bg-emerald-500 h-full rounded-l-full transition-all duration-500"
@@ -118,7 +118,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
 
           {otherStats.length > 0 ? (
             <div className="space-y-3">
-              {otherStats.slice(0, 14).map((st) => (
+              {otherStats.slice(0, 18).map((st) => (
                 <div key={st.key} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-mono font-bold tabular-nums text-white">
@@ -166,9 +166,9 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
         </div>
 
         {/* Right Card: Shots + Shot Map + Goal Frame */}
-        <div className="rounded-lg bg-[#1A1E29] border border-white/[0.07] p-4 space-y-3.5">
+        <div className="rounded-2xl bg-[#12121A] p-4 space-y-3.5">
           <h4 className="font-display font-bold text-sm text-white text-center">
-            {pickLang(lang, { es: 'Tiros', ca: 'Xuts', en: 'Shots' })}
+            {pickLang(lang, { es: 'Tiros y precisión', ca: 'Xuts i precisió', en: 'Shots & accuracy' })}
           </h4>
 
           {(shotsTotalStat || shotsOnTargetStat) && (
@@ -203,75 +203,91 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
             </div>
           )}
 
-          {/* All | On target */}
-          <div className="flex items-center gap-2 pt-1">
-            {(
-              [
-                {
-                  id: 'all',
-                  label: `${pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })} (${details?.shotsMap?.length || 0})`,
-                },
-                {
-                  id: 'onTarget',
-                  label: `${pickLang(lang, {
-                    es: 'Tiros a puerta',
-                    ca: 'Xuts a porteria',
-                    en: 'On target',
-                  })} (${(details?.shotsMap || []).filter((s) => s.onTarget).length})`,
-                },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setShotFilter(f.id)}
-                className={`min-h-10 px-3.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                  shotFilter === f.id
-                    ? 'bg-[var(--brand-primary)] text-white'
-                    : 'bg-[#252A37] text-zinc-300 hover:text-white'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Tactical Horizontal Shot Map */}
-          <div className="relative w-full h-44 sm:h-48 rounded-xl bg-[#3D5942] border border-white/20 overflow-hidden shadow-inner">
-            <div className="absolute inset-2 border border-white/40 rounded pointer-events-none" />
-            <div className="absolute left-1/2 top-2 bottom-2 w-[1px] bg-white/40 pointer-events-none" />
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 border border-white/40 rounded-full pointer-events-none" />
-            <div className="absolute left-2 top-1/2 -translate-y-1/2 w-10 h-24 border-r border-y border-white/40 pointer-events-none" />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-24 border-l border-y border-white/40 pointer-events-none" />
-
-            {visibleShots.length > 0 ? (
-              visibleShots.map((sh, sIdx) => (
-                <button
-                  key={sh.id || sIdx}
-                  type="button"
-                  onClick={() => setSelectedShot(sh)}
-                  aria-label={`${sh.minute} · ${sh.player}${sh.xG ? ` · xG ${sh.xG}` : ''}`}
-                  title={`${sh.minute} · ${sh.player}${sh.xG ? ` · xG ${sh.xG}` : ''}`}
-                  style={{ left: `${sh.x}%`, top: `${sh.y}%` }}
-                  className={`absolute w-3.5 h-3.5 rounded-full -translate-x-1/2 -translate-y-1/2 border transition-transform hover:scale-125 cursor-pointer ${
-                    sh.isGoal
-                      ? 'bg-emerald-400 border-white ring-2 ring-emerald-300/70 shadow-lg z-20'
-                      : sh.onTarget
-                      ? 'bg-white border-emerald-600 z-10'
-                      : 'bg-zinc-900/75 border-white/75'
-                  }`}
-                />
-              ))
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-[11px] font-medium text-white/80 bg-black/25">
-                {pickLang(lang, {
-                  es: 'Sin disparos registrados aún en el campo',
-                  ca: 'Sense xuts registrats encara al camp',
-                  en: 'No shots recorded on the pitch yet',
-                })}
+          {(details?.shotsMap?.length || 0) > 0 ? (
+            <>
+              {/* All | On target */}
+              <div className="flex items-center gap-2 pt-1">
+                {(
+                  [
+                    {
+                      id: 'all',
+                      label: `${pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })} (${details?.shotsMap?.length || 0})`,
+                    },
+                    {
+                      id: 'onTarget',
+                      label: `${pickLang(lang, {
+                        es: 'Tiros a puerta',
+                        ca: 'Xuts a porteria',
+                        en: 'On target',
+                      })} (${(details?.shotsMap || []).filter((s) => s.onTarget).length})`,
+                    },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setShotFilter(f.id)}
+                    className={`min-h-9 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                      shotFilter === f.id
+                        ? 'bg-[var(--brand-primary)] text-white'
+                        : 'bg-[#1B1B26] text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
+
+              {/* Tactical Horizontal Shot Map */}
+              <div className="relative w-full h-44 sm:h-48 rounded-xl bg-[#273A2C] overflow-hidden shadow-inner">
+                <div className="absolute inset-2 border border-white/30 rounded pointer-events-none" />
+                <div className="absolute left-1/2 top-2 bottom-2 w-[1px] bg-white/30 pointer-events-none" />
+                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 border border-white/30 rounded-full pointer-events-none" />
+                <div className="absolute left-2 top-1/2 -translate-y-1/2 w-10 h-24 border-r border-y border-white/30 pointer-events-none" />
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-24 border-l border-y border-white/30 pointer-events-none" />
+
+                {visibleShots.map((sh, sIdx) => (
+                  <button
+                    key={sh.id || sIdx}
+                    type="button"
+                    onClick={() => setSelectedShot(sh)}
+                    aria-label={`${sh.minute} · ${sh.player}${sh.xG ? ` · xG ${sh.xG}` : ''}`}
+                    title={`${sh.minute} · ${sh.player}${sh.xG ? ` · xG ${sh.xG}` : ''}`}
+                    style={{ left: `${sh.x}%`, top: `${sh.y}%` }}
+                    className={`absolute w-3.5 h-3.5 rounded-full -translate-x-1/2 -translate-y-1/2 border transition-transform hover:scale-125 cursor-pointer ${
+                      sh.isGoal
+                        ? 'bg-emerald-400 border-white ring-2 ring-emerald-300/70 shadow-lg z-20'
+                        : sh.onTarget
+                        ? 'bg-white border-emerald-600 z-10'
+                        : 'bg-zinc-900/75 border-white/75'
+                    }`}
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            otherStats.length > 6 && (
+              <div className="space-y-3 pt-2 border-t border-white/[0.06]">
+                {otherStats.slice(6, 14).map((st) => (
+                  <div key={`extra-${st.key}`} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono font-bold tabular-nums text-white">{st.homeValue}</span>
+                      <span className="text-zinc-300 font-medium text-center px-2">{st.label}</span>
+                      <span className="font-mono font-bold tabular-nums text-white">{st.awayValue}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 h-1.5">
+                      <div className="bg-white/[0.07] rounded-l-full overflow-hidden flex justify-end">
+                        <div style={{ width: `${st.homePct}%` }} className="bg-emerald-500 h-full rounded-l-full" />
+                      </div>
+                      <div className="bg-white/[0.07] rounded-r-full overflow-hidden flex justify-start">
+                        <div style={{ width: `${st.awayPct}%` }} className="bg-indigo-400 h-full rounded-r-full" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
 
           {/* Selected Shot Tooltip */}
           {selectedShot && (

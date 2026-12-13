@@ -210,12 +210,12 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 {formatTimecode(showDvrScrubber ? Math.max(0, clampedVal - minSec) : clampedVal)}
               </span>
             )}
-            <div className="rtv-seek-track relative w-full h-1.5 group-hover/scrub:h-2 transition-all rounded-full bg-white/25 pointer-events-none">
+            <div className="rtv-seek-track relative w-full h-1.5 group-hover/scrub:h-2 transition-all rounded-full bg-white/22 pointer-events-none">
               <div
                 className={`h-full rounded-full ${
                   showDvrScrubber
                     ? 'bg-[#E50914]'
-                    : 'bg-white shadow-[0_0_12px_rgba(255,255,255,0.45)]'
+                    : 'bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8] shadow-[0_0_12px_rgba(145,70,255,0.45)]'
                 }`}
                 style={{ width: `${pct}%` }}
               />
@@ -288,7 +288,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           <button
             type="button"
             onClick={onTogglePlay}
-            className="hidden sm:flex min-h-[42px] min-w-[42px] rounded-full hover:bg-white/15 items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
+            className="hidden sm:flex min-h-[40px] min-w-[40px] rounded-xl hover:bg-white/14 items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
             title={
               localPlaying
                 ? pickLang(lang, { es: 'Pausar (Espacio)', ca: 'Pausar (Espai)', en: 'Pause (Space)' })
@@ -311,7 +311,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             <button
               type="button"
               onClick={onToggleMute}
-              className="min-h-11 min-w-11 rounded-full hover:bg-white/15 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer"
+              className="min-h-10 min-w-10 rounded-xl hover:bg-white/14 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer"
               title={isMuted || volume === 0 ? pickLang(lang,{es:'Activar sonido (M)',ca:'Activar so (M)',en:'Unmute (M)'}) : pickLang(lang,{es:'Silenciar (M)',ca:'Silenciar (M)',en:'Mute (M)'})}
               aria-label={isMuted || volume === 0 ? pickLang(lang,{es:'Activar sonido',ca:'Activar so',en:'Unmute'}) : pickLang(lang,{es:'Silenciar',ca:'Silenciar',en:'Mute'})}
             >
@@ -343,10 +343,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                   ca: 'Anar al directe',
                   en: 'Jump to live edge',
                 })}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   isBehindLive
                     ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200'
-                    : 'hover:bg-white/15 text-white'
+                    : 'hover:bg-white/14 text-white'
                 }`}
               >
                 <span
@@ -382,7 +382,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                     ca: 'Repetició instantània -25s',
                     en: 'Instant replay -25s',
                   })}
-                  className="rtv-replay-action min-h-[38px] px-3 rounded-full bg-white/12 hover:bg-white/22 backdrop-blur-md text-xs font-semibold tabular-nums text-white inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap"
+                  className="rtv-replay-action min-h-[38px] px-3 rounded-xl bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-xs font-semibold tabular-nums text-white inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span>-25s</span>
@@ -410,7 +410,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               }}
               aria-label={pickLang(lang,{es:'Crear clip',ca:'Crear clip',en:'Create clip'})}
               title="Crear Clip MP4 con marca de agua RiffanTV"
-              className="min-h-10 px-3 rounded-full bg-white/12 hover:bg-white/22 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+              className="min-h-10 px-3 rounded-xl bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-xs font-semibold text-white flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <Scissors className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Clip</span>
@@ -428,10 +428,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 title={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
                 aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
                 aria-expanded={activeHudMenu === 'cc'}
-                className={`min-h-10 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-10 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'cc' || activeSubTrack
                     ? 'bg-white text-black'
-                    : 'bg-white/12 hover:bg-white/22 backdrop-blur-md text-white'
+                    : 'bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-white'
                 }`}
               >
                 <Subtitles className="w-3.5 h-3.5 shrink-0" />
@@ -562,10 +562,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 title={t.audioTrackLabel}
                 aria-label={t.audioTrackLabel}
                 aria-expanded={activeHudMenu === 'audio'}
-                className={`min-h-10 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-10 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'audio'
                     ? 'bg-white text-black'
-                    : 'bg-white/12 hover:bg-white/22 backdrop-blur-md text-white'
+                    : 'bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-white'
                 }`}
               >
                 <AudioLines className="w-3.5 h-3.5 shrink-0" />
@@ -625,10 +625,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 title={t.qualityLabel}
                 aria-label={t.qualityLabel}
                 aria-expanded={activeHudMenu === 'quality'}
-                className={`min-h-10 px-3 rounded-full text-xs font-semibold tabular-nums flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-10 px-3 rounded-xl text-xs font-semibold tabular-nums flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'quality'
                     ? 'bg-white text-black'
-                    : 'bg-white/12 hover:bg-white/22 backdrop-blur-md text-white'
+                    : 'bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-white'
                 }`}
               >
                 <Settings2 className="w-3.5 h-3.5 shrink-0" />
@@ -705,10 +705,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             <button
               type="button"
               onClick={onToggleLandscapeRotation}
-              className={`min-h-11 min-w-11 rounded-full flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
+              className={`min-h-10 min-w-10 rounded-xl flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
                 forceLandscapeRotation
                   ? 'bg-white text-black'
-                  : 'hover:bg-white/15 text-white'
+                  : 'hover:bg-white/14 text-white'
               }`}
               title={pickLang(lang, {
                 es: 'Girar pantalla en horizontal (16:9)',
@@ -728,7 +728,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           <button
             type="button"
             onClick={onToggleFullscreen}
-            className="min-h-11 min-w-11 rounded-full hover:bg-white/15 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
+            className="min-h-10 min-w-10 rounded-xl hover:bg-white/14 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
             title={pickLang(lang, {
               es: 'Pantalla completa horizontal',
               ca: 'Pantalla completa horitzontal',

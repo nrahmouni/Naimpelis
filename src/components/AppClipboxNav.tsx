@@ -1,20 +1,12 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import {
-  Bookmark,
   ChevronLeft,
-  Film,
-  Gamepad2,
   HardDrive,
-  Home,
   Landmark,
   Menu,
-  Music,
   Search,
   Server,
   Settings,
-  Trophy,
-  Tv,
-  Users,
   X,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
@@ -25,6 +17,18 @@ import { useBackInterceptor } from '../lib/backInterceptor';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { RiffanBrandLogo } from './NaimBrandLogo';
 import { getMonogramInitials } from './MobileViewportGuard';
+import {
+  RiffanCinemaIcon,
+  RiffanGamesIcon,
+  RiffanHomeIcon,
+  RiffanMusicIcon,
+  RiffanPartyIcon,
+  RiffanSportsIcon,
+  RiffanStudioIcon,
+  RiffanTvIcon,
+  RiffanWatchlistIcon,
+  type RiffanNavIconProps as RiffanIconProps,
+} from './ui/RiffanNavIcons';
 
 export type ClipboxTabKey =
   | 'inicio'
@@ -226,7 +230,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               }}
               className="rtv-header-party hidden xl:inline-flex h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] items-center gap-1.5 text-xs font-medium text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <Users className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <RiffanPartyIcon className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <span className="tabular-nums">
                 {sessionMode === 'party'
                   ? `Sala · ${Math.max(1, participantsCount)}`
@@ -248,7 +252,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               ca: 'Cercar',
               en: 'Search',
             })}
-            className="w-10 h-10 lg:w-auto lg:px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] flex items-center justify-center lg:justify-start gap-2 text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+            className="w-10 h-10 lg:w-auto lg:px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center lg:justify-start gap-2 text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-4 h-4 shrink-0 text-zinc-300" aria-hidden="true" />
             <span className="hidden lg:inline text-xs font-medium">
@@ -343,34 +347,34 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   const primaryItems: Array<{
     id: ClipboxTabKey;
     label: string;
-    Icon: React.FC<{ className?: string }>;
+    Icon: React.FC<RiffanIconProps>;
   }> = [
-    { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: Film },
-    { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }), Icon: Tv },
-    { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: Trophy },
-    { id: 'music', label: pickLang(lang,{es:'Música',ca:'Música',en:'Music'}), Icon: Music },
-    { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
-    { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },
+    { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: RiffanHomeIcon },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
+    { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }), Icon: RiffanTvIcon },
+    { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
+    { id: 'music', label: pickLang(lang,{es:'Música',ca:'Música',en:'Music'}), Icon: RiffanMusicIcon },
+    { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: RiffanGamesIcon },
+    { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: RiffanWatchlistIcon },
   ];
 
   const creativeAndSocialWorlds: Array<{
     world: PrimaryWorldId;
     label: string;
     subtitle: string;
-    Icon: React.FC<{ className?: string }>;
+    Icon: React.FC<RiffanIconProps>;
   }> = [
     {
       world: 'sala',
       label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }),
       subtitle: pickLang(lang, { es: 'Ver juntos en tiempo real', ca: 'Veure junts en directe', en: 'Watch together live' }),
-      Icon: Users,
+      Icon: RiffanPartyIcon,
     },
     {
       world: 'cinestudio',
       label: 'CineStudio',
       subtitle: pickLang(lang, { es: 'Edición y clips', ca: 'Edició i clips', en: 'Clips & studio' }),
-      Icon: Film,
+      Icon: RiffanStudioIcon,
     },
   ];
 
@@ -610,15 +614,15 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     Array<{
       id: ClipboxTabKey;
       label: string;
-      Icon: React.FC<{ className?: string }>;
+      Icon: React.FC<RiffanIconProps>;
     }>
   >(
     () => [
-      { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
-      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: Film },
-      { id: 'tv', label: 'TV', Icon: Tv },
-      { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: Trophy },
-      { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },
+      { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: RiffanHomeIcon },
+      { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
+      { id: 'tv', label: 'TV', Icon: RiffanTvIcon },
+      { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
+      { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: RiffanWatchlistIcon },
     ],
     [lang]
   );
@@ -626,9 +630,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   return (
     <nav
       aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-      className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#07070A]/96 backdrop-blur-xl border-t border-white/[0.08] before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-[#07070A]/90 before:to-transparent"
+      className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#07070A]/96 backdrop-blur-xl border-t border-white/[0.06]"
     >
-      <div className="max-w-lg mx-auto min-h-[64px] grid grid-cols-5 items-center px-1.5">
+      <div className="max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
         {items.map(({ id, label, Icon }) => {
           const isActive = activeTab === id || (id === 'peliculas' && activeTab === 'series');
           return (
@@ -645,16 +649,22 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                 isActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <span
-                className={`inline-flex items-center justify-center w-10 h-7 rounded-full transition-colors ${
-                  isActive ? 'bg-[#9146FF]/22 text-[#E9D5FF]' : ''
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8]"
+                />
+              )}
+              <Icon
+                aria-hidden="true"
+                filled={isActive}
+                className={`w-[21px] h-[21px] transition-colors ${
+                  isActive ? 'text-[#C4B5FD]' : 'text-[#8C90A1]'
                 }`}
-              >
-                <Icon aria-hidden="true" className={`w-[20px] h-[20px] ${isActive ? 'stroke-[2.2] text-[#E9D5FF]' : 'stroke-[1.7]'}`} />
-              </span>
+              />
               <span
                 className={`text-[11px] leading-tight text-center max-w-full px-0.5 ${
-                  isActive ? 'font-semibold text-white' : 'font-medium text-[#A1A5B5]'
+                  isActive ? 'font-semibold text-white' : 'font-medium text-[#8C90A1]'
                 }`}
               >
                 {label}

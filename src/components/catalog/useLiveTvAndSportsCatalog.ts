@@ -65,7 +65,7 @@ function writePersistedLiveTvSnapshot(channels: SpanishTdtChannel[]): void {
     return;
   }
   try {
-    const slim = channels.slice(0, 160).map((ch) => ({
+    const slim = channels.slice(0, 320).map((ch) => ({
       ...ch,
       channels: Array.isArray(ch.channels) ? ch.channels.slice(0, 3) : [],
     }));
@@ -82,7 +82,7 @@ let cachedLiveTvChannels: SpanishTdtChannel[] = readPersistedLiveTvSnapshot();
 
 async function fetchJsonWithTimeout(
   url: string,
-  timeoutMs = 7000
+  timeoutMs = 12000
 ): Promise<{ iptvMeta?: { warmProviderCount?: number }; channels?: SpanishTdtChannel[] } | null> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -222,8 +222,12 @@ export function useLiveTvAndSportsCatalog({
       };
       let resolvedCount = 0;
 
+      const previousCached = cachedLiveTvChannels;
+      let baseResolved = false;
+
       const emitMerged = () => {
-        const combined = [...buckets.base, ...buckets.rbtv, ...buckets.belix, ...buckets.world];
+        const baseOrFallback = buckets.base.length > 0 ? buckets.base : previousCached;
+        const combined = [...baseOrFallback, ...buckets.rbtv, ...buckets.belix, ...buckets.world];
         if (combined.length === 0) return;
         const seenIds = new Set<string>();
         const merged: SpanishTdtChannel[] = [];
@@ -240,16 +244,23 @@ export function useLiveTvAndSportsCatalog({
           }
           tdtRetryCountRef.current = 0;
           setTdtChannels(merged);
-          setLoadingTdt(false);
+          if (baseResolved || previousCached.length > 0) {
+            setLoadingTdt(false);
+          }
         }
       };
 
       try {
         const fetchBucket = (url: string, key: keyof typeof buckets) =>
-          fetchJsonWithTimeout(url, 7000).then((json) => {
+          fetchJsonWithTimeout(url, 12000).then((json) => {
+            if (key === 'base') {
+              baseResolved = true;
+            }
             if (Array.isArray(json?.channels) && json.channels.length > 0) {
               buckets[key] = json.channels;
               emitMerged();
+            } else if (key === 'base' && resolvedCount > 0) {
+              setLoadingTdt(false);
             }
             if (key === 'base' && json?.iptvMeta) {
               const warmCount = Number(json.iptvMeta.warmProviderCount || 0);
@@ -283,9 +294,9 @@ export function useLiveTvAndSportsCatalog({
         // Keep cached channels
       } finally {
         fetchTdtInFlightRef.current = null;
+        const missingBase = buckets.base.length === 0 && previousCached.length === 0;
         const shouldRetry =
-          resolvedCount === 0 &&
-          cachedLiveTvChannels.length === 0 &&
+          (resolvedCount === 0 || missingBase) &&
           needsTdtRef.current &&
           tdtRetryCountRef.current < 3;
         if (shouldRetry) {
@@ -597,7 +608,8 @@ export function useLiveTvAndSportsCatalog({
 
       if (tvFavOnly && !favoriteKeySet.has(favIdKey)) continue;
 
-      if (tvRegion !== 'all') {
+      const isExplicitCategory = tdtCategory !== 'all' && tdtCategory !== 'tdt_all';
+      if (tvRegion !== 'all' && !isExplicitCategory) {
         if (region !== tvRegion) continue;
         if (tvRegion === 'adrar_europa' && adrarCountryFilter !== 'all') {
           const cCode = (ch.countryCode || '').toLowerCase();

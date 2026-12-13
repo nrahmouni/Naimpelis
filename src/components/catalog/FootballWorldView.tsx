@@ -1,5 +1,5 @@
 import React from 'react';
-import { Loader2, Play, SlidersHorizontal, Star } from 'lucide-react';
+import { Play, SlidersHorizontal, Star } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
@@ -18,6 +18,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
 import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
+import { ChannelRowSkeleton } from '../ui/Skeleton';
 import type { FootballBrandFilter } from './useLiveTvAndSportsCatalog';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { FootballMatchboard } from '../FootballMatchboard';
@@ -231,7 +232,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   };
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-broadcast-world space-y-5 sm:space-y-7">
+    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-broadcast-world space-y-2.5 sm:space-y-4">
       {pull.pullDistance > 10 && (
         <div className="text-center text-xs text-[#A78BFA] font-semibold py-1">
           {pull.isRefreshing
@@ -376,11 +377,9 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
       ) : (
         <div className="space-y-4">
           {loadingTdt && footballSectionLiveChannels.length === 0 ? (
-            <div className="py-10 flex justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-[#9146FF]" />
-            </div>
+            <ChannelRowSkeleton rows={6} />
           ) : favChannels.length === 0 && regularChannels.length === 0 ? (
-            <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center text-sm text-zinc-400">
+            <div className="py-10 px-4 rounded-2xl bg-[#12121A] text-center text-sm text-zinc-400">
               {futbolFavOnly
                 ? pickLang(lang, {
                     es: 'No tienes canales de fútbol favoritos todavía.',

@@ -7,6 +7,8 @@ import type {
 import {
   FOTMOB_HEADERS,
   doFootballTeamNamesMatch,
+  isFotmobAuthBlocked,
+  markFotmobAuthBlocked,
 } from './teamMatchingAndFotmobDay.ts';
 
 export interface StandingsParseContext {
@@ -77,14 +79,18 @@ interface EspnStatRaw {
 }
 
 interface EspnEntryRaw {
-  team?: {
-    id?: string | number;
-    displayName?: string;
-    shortDisplayName?: string;
-    abbreviation?: string;
-    name?: string;
-    logos?: Array<{ href?: string }>;
-  };
+  id?: string | number;
+  logo?: Array<{ href?: string }>;
+  team?:
+    | string
+    | {
+        id?: string | number;
+        displayName?: string;
+        shortDisplayName?: string;
+        abbreviation?: string;
+        name?: string;
+        logos?: Array<{ href?: string }>;
+      };
   stats?: EspnStatRaw[];
   note?: { color?: string };
 }
@@ -99,6 +105,12 @@ interface EspnStandingsPayloadRaw {
   name?: string;
   shortName?: string;
   children?: EspnChildStandingsRaw[];
+  groups?: Array<{
+    header?: string;
+    name?: string;
+    abbreviation?: string;
+    standings?: { entries?: EspnEntryRaw[] };
+  }>;
   standings?: { entries?: EspnEntryRaw[] };
 }
 
@@ -298,9 +310,15 @@ export function parseEspnStandingsFallback(
   const raw = rawInput as EspnStandingsPayloadRaw | undefined;
   const children: EspnChildStandingsRaw[] = Array.isArray(raw?.children)
     ? raw.children
-    : raw?.standings
-      ? [{ standings: raw.standings }]
-      : [];
+    : Array.isArray(raw?.groups)
+      ? raw.groups.map((g) => ({
+          name: g.header || g.name,
+          abbreviation: g.abbreviation,
+          standings: g.standings,
+        }))
+      : raw?.standings
+        ? [{ standings: raw.standings }]
+        : [];
   const groups: FootballStandingsGroup[] = [];
 
   for (let i = 0; i < children.length; i++) {
@@ -311,11 +329,23 @@ export function parseEspnStandingsFallback(
     if (entries.length === 0) continue;
 
     const rows: FootballStandingRow[] = entries.map((entry, idx): FootballStandingRow => {
+      const teamObj = typeof entry?.team === 'object' && entry.team !== null ? entry.team : null;
       const teamName = String(
-        entry?.team?.displayName || entry?.team?.shortDisplayName || entry?.team?.name || ''
+        typeof entry?.team === 'string'
+          ? entry.team
+          : teamObj?.displayName || teamObj?.shortDisplayName || teamObj?.name || ''
       ).trim();
-      const shortName = String(entry?.team?.shortDisplayName || entry?.team?.abbreviation || teamName).trim();
-      const logo = entry?.team?.logos?.[0]?.href ? String(entry.team.logos[0].href) : undefined;
+      const shortName = String(
+        teamObj?.shortDisplayName || teamObj?.abbreviation || teamName
+      ).trim();
+      const rawTeamId = teamObj?.id ?? entry?.id;
+      const teamId = rawTeamId !== undefined && rawTeamId !== null && String(rawTeamId).trim()
+        ? String(rawTeamId).trim()
+        : undefined;
+      const logo =
+        (teamObj?.logos?.[0]?.href ? String(teamObj.logos[0].href) : undefined) ||
+        (entry?.logo?.[0]?.href ? String(entry.logo[0].href) : undefined) ||
+        (teamId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${teamId}.png` : undefined);
       const statsMap = new Map<string, number>();
       for (const st of Array.isArray(entry?.stats) ? entry.stats : []) {
         if (st?.name) statsMap.set(String(st.name), Number(st.value ?? st.displayValue ?? 0));
@@ -337,7 +367,7 @@ export function parseEspnStandingsFallback(
       const ga = statsMap.get('pointsAgainst') ?? 0;
       return {
         rank: statsMap.get('rank') || idx + 1,
-        teamId: entry?.team?.id ? String(entry.team.id) : undefined,
+        teamId,
         teamName,
         shortName: shortName || undefined,
         logo,
@@ -446,22 +476,28 @@ export async function fetchLeagueStandings(
     }
   }
 
-  for (const id of candidateIds) {
-    try {
-      const res = await fetch(`https://www.fotmob.com/api/data/tltable?leagueId=${id}`, {
-        headers: FOTMOB_HEADERS,
-        signal: AbortSignal.timeout(4500),
-      });
-      if (!res.ok) continue;
-      const text = await res.text();
-      if (!text || !text.trim()) continue;
-      const parsed = parseFotmobTltableStandings(JSON.parse(text), params);
-      if (parsed) {
-        standingsCache.set(cacheKey, { data: parsed, ts: Date.now() });
-        return parsed;
+  if (!isFotmobAuthBlocked()) {
+    for (const id of candidateIds) {
+      try {
+        const res = await fetch(`https://www.fotmob.com/api/data/tltable?leagueId=${id}`, {
+          headers: FOTMOB_HEADERS,
+          signal: AbortSignal.timeout(4000),
+        });
+        if (res.status === 401 || res.status === 403) {
+          markFotmobAuthBlocked();
+          break;
+        }
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (!text || !text.trim()) continue;
+        const parsed = parseFotmobTltableStandings(JSON.parse(text), params);
+        if (parsed) {
+          standingsCache.set(cacheKey, { data: parsed, ts: Date.now() });
+          return parsed;
+        }
+      } catch {
+        // try next league id or ESPN fallback
       }
-    } catch {
-      // try next league id or ESPN fallback
     }
   }
 

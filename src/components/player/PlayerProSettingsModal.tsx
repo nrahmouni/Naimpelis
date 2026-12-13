@@ -355,19 +355,19 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
         aria-labelledby="naim-player-pro-settings-title"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`rtv-settings-sheet pointer-events-auto rounded-2xl bg-[#101014] border border-white/[0.12] shadow-[0_14px_40px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
+        className={`rtv-settings-sheet pointer-events-auto rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
           inStageFullscreen
             ? 'w-[min(420px,calc(100%-0.5rem))] max-h-[calc(100%-0.75rem)] sm:max-h-[86%]'
             : 'w-[min(480px,calc(100vw-1.25rem))] max-h-[min(82vh,680px)]'
         }`}
       >
-        <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <div className="w-6 h-6 rounded-lg bg-[#9146FF]/20 border border-[#A78BFA]/35 flex items-center justify-center text-[#A78BFA] shrink-0">
-              <SlidersHorizontal className="w-3 h-3" />
+        <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-xl bg-[#9146FF]/18 flex items-center justify-center text-[#C4B5FD] shrink-0">
+              <SlidersHorizontal className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0">
-              <h3 id="naim-player-pro-settings-title" className="text-base font-semibold text-white tracking-tight leading-snug">
+              <h3 id="naim-player-pro-settings-title" className="text-base font-display font-bold text-white tracking-tight leading-snug">
                 {pickLang(lang, {
                   es: 'Ajustes rápidos',
                   ca: 'Ajustos ràpids',
@@ -382,7 +382,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             data-tv-focusable="true"
             data-tv-close="true"
             onClick={onClose}
-            className="min-w-11 min-h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-300 cursor-pointer shrink-0 tv-focus-ring"
+            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer shrink-0 transition-colors tv-focus-ring"
             aria-label={t.closeModal}
           >
             <X className="w-4 h-4" />
@@ -409,7 +409,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             if (actionCount === 0) return null;
             return (
               <div
-                className={`grid gap-1.5 ${
+                className={`grid gap-2 ${
                   actionCount >= 4
                     ? 'grid-cols-2'
                     : actionCount === 3
@@ -424,10 +424,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       triggerHaptic('light');
                       onToggleCinemaMode();
                     }}
-                    className={`min-h-11 px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+                    className={`min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                       isCinemaMode
-                        ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
-                        : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
+                        ? 'bg-amber-400/20 ring-1 ring-amber-400/45 text-amber-200'
+                        : 'bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200'
                     }`}
                   >
                     {isCinemaMode ? (
@@ -446,10 +446,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onTogglePiP(e);
                       onClose();
                     }}
-                    className={`min-h-11 px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+                    className={`min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                       isInPiP
-                        ? 'bg-[#9146FF]/25 border-[#A78BFA]/60 text-white'
-                        : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
+                        ? 'bg-[#1E1633] ring-1 ring-[#9146FF]/60 text-white'
+                        : 'bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200'
                     }`}
                   >
                     <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -465,10 +465,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onClose();
                       onOpenInstantClip();
                     }}
-                    className="min-h-11 px-2 py-1 rounded-xl border bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border-[#A78BFA]/45 text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="min-h-11 px-3 py-2 rounded-xl bg-[#1C152E] hover:bg-[#271D40] text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     title="Crear Clip MP4 (Gol o momento favorito)"
                   >
-                    <Scissors className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                    <Scissors className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
                     <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
                   </button>
                 )}

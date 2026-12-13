@@ -490,17 +490,11 @@ function buildQuickActionDock() {
     playTdtChannelOnTv(ch, 0);
   }
   if (resumeCh) {
-    addAction('btn-quick-resume', SVG_ICON_PLAY, tvT('quickResumePre') + resumeCh.name, function () { tune(resumeCh, this); }, true);
-  } else if (dial54Ch) {
-    addAction('btn-quick-dial54', SVG_ICON_TV, 'DIAL 54 · ' + dial54Ch.name, function () { tune(dial54Ch, this); }, true);
+    addAction('btn-quick-resume', SVG_ICON_PLAY, tvT('quickResumePre') + resumeCh.name, function () { tune(resumeCh, this); }, false);
   } else {
-    addAction('btn-quick-tdt', SVG_ICON_TV, tvT('quickTdtBtn'), function () { selectHubTabProgrammatic('tdt', 'es_tdt'); }, true);
+    addAction('btn-quick-tdt', SVG_ICON_TV, tvT('quickTdtBtn'), function () { selectHubTabProgrammatic('tdt', 'es_tdt'); }, false);
   }
-  if (resumeCh && dial54Ch) {
-    addAction('btn-quick-dial54', SVG_ICON_TV, 'DIAL 54 · ' + dial54Ch.name, function () { tune(dial54Ch, this); }, false);
-  } else {
-    addAction('btn-quick-futbol', SVG_ICON_SPORTS, tvEpgCopy('Deportes en directo', 'Esports en directe', 'Live sports'), function () { selectHubTabProgrammatic('futbol'); }, false);
-  }
+  addAction('btn-quick-futbol', SVG_ICON_SPORTS, tvEpgCopy('Deportes en directo', 'Esports en directe', 'Live sports'), function () { selectHubTabProgrammatic('futbol'); }, false);
   addAction('btn-quick-guide', SVG_ICON_TV, tvEpgCopy('Guía EPG en directo', 'Guia EPG en directe', 'Live EPG guide'), function () { window.__riffanTvLiveViewMode = 'epg'; selectHubTabProgrammatic('tdt'); }, false);
   addAction('btn-quick-pair', SVG_ICON_PHONE, tvT('quickPairBtn'), function () { switchTvScreen('pairing'); }, false);
   section.appendChild(dock);

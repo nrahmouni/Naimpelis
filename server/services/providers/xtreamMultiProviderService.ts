@@ -2342,6 +2342,15 @@ export function findWarmSportsChannelTracks(
       if (kwNumMatch && entryNumMatch && kwNumMatch[1] !== entryNumMatch[1]) {
         continue;
       }
+      const kwAsksLaLiga = /\blaliga\b/.test(kwCompact);
+      const entryHasLaLiga = /\blaliga\b/.test(entry.hayCompact);
+      const kwAsksNumberedDazn = /\bdazn\s*[1-4]\b/.test(kw) && !kwAsksLaLiga;
+      if (kwAsksLaLiga && !entryHasLaLiga) {
+        continue;
+      }
+      if (kwAsksNumberedDazn && (entryHasLaLiga || /\bhypermotion\b/.test(entry.hayCompact))) {
+        continue;
+      }
       const isExact = entry.hay === kw || entry.hayCompact === kwCompact;
       const isIncl = entry.hay.includes(kw) || entry.hayCompact.includes(kwCompact);
       if (isExact) {
