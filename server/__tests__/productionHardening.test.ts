@@ -515,7 +515,7 @@ describe('Dokploy & Live TV production hardening', () => {
     ).toBe(true);
     expect(
       (mplusLaLiga?.channels || []).some((tr) => tr.sourceUrl.includes('/octopus-tv/729724'))
-    ).toBe(true);
+    ).toBe(false);
 
     const mplusLaLigaTracks = [
       { id: 'mlaliga-24tv', label: 'Señal 2 M+ LaLiga FHD · 24TV', lang: 'ES', quality: '1080p', sourceUrl: '/api/providers/live/24tv/182848.m3u8', resolverType: 'tdt_hls' as const },
@@ -526,6 +526,7 @@ describe('Dokploy & Live TV production hardening', () => {
       const sortedLaLiga = sortTdtTracksForProfile(mplusLaLigaTracks, 'mplus-laliga', { isTvClient });
       expect(sortedLaLiga[0].sourceUrl).toBe('/api/providers/live/vod-4k/397519.m3u8');
       expect(sortedLaLiga[1].sourceUrl).toBe('/api/providers/live/24tv/182848.m3u8');
+      expect(sortedLaLiga.some(tr => tr.id === 'mlaliga-octopus')).toBe(false);
     }
 
     const providersRouteSrc = fs.readFileSync(
