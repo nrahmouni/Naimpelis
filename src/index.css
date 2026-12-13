@@ -1472,3 +1472,50 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 }
 @media(min-width:1200px) { .rtv-home-content { padding-inline:40px; } .rtv-home-poster-rail { gap:16px; } .rtv-match-scoreboard { padding-inline:12px; } }
 @media(prefers-reduced-motion:reduce) { .rtv-home-hero img,.rtv-cine-feature img,.rtv-poster-tile,.rtv-match-card,.rtv-channel-row { transition:none; } }
+
+/* Episode discovery and playback controls: clear hierarchy and safe touch sizing. */
+.rtv-series-sheet { border-radius:16px;background:var(--bg-surface,#0d0d12); }
+.rtv-series-title h3 { font-weight:650;letter-spacing:-.035em;text-shadow:none; }
+.rtv-series-actions { flex-wrap:wrap; }
+.rtv-series-actions .rtv-cta-primary { background:#f4f4f5;color:#111;box-shadow:none;border-radius:8px; }
+.rtv-series-actions .rtv-cta-primary:hover { background:#e4e4e7; }
+.rtv-episode-scroll { min-height:0;overscroll-behavior:contain; }
+.rtv-episode-card { border-radius:10px;padding:12px; }
+.rtv-episode-thumbnail { border-radius:7px; }
+.rtv-episode-play { background:#f4f4f5;color:#111;box-shadow:none; }
+.rtv-episode-card h4 { font-size:14px;letter-spacing:-.012em; }
+.rtv-episode-card:focus-within { outline:2px solid #fff;outline-offset:2px; }
+.rtv-source-sheet { background:#111114; }
+.rtv-source-heading { min-height:52px;padding:6px 12px; }
+.rtv-source-heading span { font-size:14px;font-weight:650;letter-spacing:0; }
+.rtv-source-heading button { min-width:44px;min-height:44px; }
+.rtv-source-filters { gap:4px; }
+.rtv-source-filters button { min-height:44px;font-size:12px; }
+.rtv-source-sheet button[aria-pressed="true"] { border-color:#a1a1aa; }
+.rtv-source-list { overscroll-behavior:contain;padding:8px; }
+.rtv-source-entry { min-height:58px;border-radius:9px; }
+.rtv-source-entry:focus-visible { outline:2px solid #fff;outline-offset:-2px; }
+.rtv-player-dock-source { min-width:0; }
+.rtv-player-dock-source > * { max-width:100%;min-width:0; }
+.rtv-player-dock-actions { flex:0 1 auto; }
+.rtv-player-actions,.rtv-settings-sheet { border-radius:12px; }
+.rtv-broadcast-timeline .rtv-timeline-program { border-radius:5px; }
+.rtv-broadcast-timeline .rtv-timeline-channel:focus-visible,.rtv-broadcast-timeline .rtv-timeline-program:focus-visible { outline:2px solid #fff;outline-offset:-2px; }
+@media(max-width:600px) {
+  .rtv-series-sheet { border-radius:16px 16px 0 0; }
+  .rtv-series-title h3 { font-size:24px;line-height:1.15; }
+  .rtv-episode-search { padding-inline:12px; }
+  .rtv-episode-search input { min-height:44px; }
+  .rtv-episode-scroll { padding:10px 12px max(16px,env(safe-area-inset-bottom)); }
+  .rtv-episode-card { padding:9px;gap:10px; }
+  .rtv-episode-thumbnail { width:clamp(88px,30vw,120px); }
+  .rtv-player-dock-layout { display:flex;flex-direction:column;align-items:stretch;gap:5px; }
+  .rtv-player-dock-source { flex:0 1 auto;min-height:44px; }
+  .rtv-player-dock-actions { justify-content:flex-start;gap:4px; }
+  .rtv-player-dock-actions > * { flex-shrink:0; }
+  .rtv-source-sheet { left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));max-height:82dvh; }
+}
+@media(min-width:601px) {
+  .rtv-player-dock-layout { flex-wrap:wrap; }
+  .rtv-player-dock-source { flex:1 1 200px; }
+}
