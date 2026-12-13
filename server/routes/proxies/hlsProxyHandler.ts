@@ -223,28 +223,52 @@ async function fetchUpstreamHlsManifestWithFallback(
         });
         if (
           (upstream.status === 403 || upstream.status === 401) &&
-          (cleanHeaders['Origin'] || cleanHeaders['Referer']) &&
+          (cleanHeaders['Origin'] || cleanHeaders['Referer'] || cleanHeaders['Accept-Language']) &&
           !hdrCtrl.signal.aborted
         ) {
           void upstream.body?.cancel?.().catch(() => {});
-          const strippedHeaders = enforceRangePolicy(
-            targetUrl,
-            stripProxyAndInternalHeaders({
-              'User-Agent': cleanHeaders['User-Agent'] || getPreferredUpstreamUa(targetUrl),
-              Accept: '*/*',
-            }),
-            { isManifest: true }
-          );
-          const retryClean = await streamingFetch(targetUrl, {
-            headers: strippedHeaders,
-            signal: hdrCtrl.signal,
-            timeoutMs: 5000,
-            stageHint: 'manifest_http',
-          }).catch(() => null);
-          if (retryClean && retryClean.ok) {
-            upstream = retryClean;
-          } else if (retryClean) {
-            void retryClean.body?.cancel?.().catch(() => {});
+          if (cleanHeaders['Referer'] && (cleanHeaders['Origin'] || cleanHeaders['Accept-Language'])) {
+            const refOnlyHeaders = enforceRangePolicy(
+              targetUrl,
+              stripProxyAndInternalHeaders({
+                'User-Agent': cleanHeaders['User-Agent'] || getPreferredUpstreamUa(targetUrl),
+                Accept: '*/*',
+                Referer: cleanHeaders['Referer'],
+              }),
+              { isManifest: true }
+            );
+            const retryRef = await streamingFetch(targetUrl, {
+              headers: refOnlyHeaders,
+              signal: hdrCtrl.signal,
+              timeoutMs: 4_500,
+              stageHint: 'manifest_http',
+            }).catch(() => null);
+            if (retryRef && retryRef.ok) {
+              upstream = retryRef;
+            } else if (retryRef) {
+              void retryRef.body?.cancel?.().catch(() => {});
+            }
+          }
+          if (!upstream.ok && !hdrCtrl.signal.aborted) {
+            const strippedHeaders = enforceRangePolicy(
+              targetUrl,
+              stripProxyAndInternalHeaders({
+                'User-Agent': cleanHeaders['User-Agent'] || getPreferredUpstreamUa(targetUrl),
+                Accept: '*/*',
+              }),
+              { isManifest: true }
+            );
+            const retryClean = await streamingFetch(targetUrl, {
+              headers: strippedHeaders,
+              signal: hdrCtrl.signal,
+              timeoutMs: 5000,
+              stageHint: 'manifest_http',
+            }).catch(() => null);
+            if (retryClean && retryClean.ok) {
+              upstream = retryClean;
+            } else if (retryClean) {
+              void retryClean.body?.cancel?.().catch(() => {});
+            }
           }
         }
         clearTimeout(hdrTimer);

@@ -5,6 +5,8 @@
 import {
   buildHlsProxyUrl,
   buildTsProxyUrl,
+  getPreferredUpstreamUa,
+  resolveKnownUpstreamReferer,
   type ExtractedStreamResult,
   type SubtitleTrackOutput,
   type TrackRecord,
@@ -21,6 +23,8 @@ import {
 } from '../../extractors/gnulaHdExtractor.ts';
 import { sniffStreamWithHeadless } from '../../extractors/sportsExtractor.ts';
 import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiProviderService.ts';
+import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
+import { streamingFetch } from '../../utils/tlsFetch.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -35,6 +39,46 @@ function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<
     p.catch(() => fallback),
     new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
   ]);
+}
+
+async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 2_400): Promise<boolean> {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST) return true;
+  if (!/^\/api\/hls-proxy\//i.test(proxyUrl)) return true;
+  try {
+    const parsedProxy = new URL(proxyUrl, 'http://localhost');
+    const targetUrl = String(parsedProxy.searchParams.get('url') || '').trim();
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return false;
+    await assertSafeProxyUrl(targetUrl);
+    const rawRef = String(parsedProxy.searchParams.get('referer') || '').trim();
+    const effectiveRef = resolveKnownUpstreamReferer(targetUrl, rawRef);
+    const headers: Record<string, string> = {
+      'User-Agent': getPreferredUpstreamUa(targetUrl),
+      Accept: '*/*',
+    };
+    if (effectiveRef && /^https?:\/\//i.test(effectiveRef)) {
+      headers.Referer = effectiveRef;
+      try {
+        headers.Origin = new URL(effectiveRef).origin;
+      } catch {
+        // ignore invalid referer origin
+      }
+    }
+    const res = await streamingFetch(targetUrl, {
+      headers,
+      timeoutMs: Math.min(2_800, Math.max(1_000, timeoutMs)),
+    });
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {});
+      return false;
+    }
+    const text = (await res.text()).slice(0, 2048);
+    if (!text.includes('#EXTM3U') || /^\s*<(?:!doctype|html)/i.test(text)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function resolveMovidyTracksForCatalog(opts: {
@@ -199,6 +243,17 @@ export async function resolveOrderedCandidateTracks(opts: {
           markDead(idx, candidate);
           return null;
         }
+      } else if (/^\/api\/hls-proxy\//i.test(u)) {
+        if (Date.now() >= deadlineAt) return null;
+        const alive = await withExtractTimeout(
+          probeHlsProxyManifestAlive(u, remainingBudget(2400)),
+          remainingBudget(2500),
+          false
+        );
+        if (!alive) {
+          markDead(idx, candidate);
+          return null;
+        }
       }
       return {
         idx,
@@ -219,9 +274,16 @@ export async function resolveOrderedCandidateTracks(opts: {
         null
       );
       if (resolvedMv?.mode === 'hls') {
-        const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
-        orderedTracks[idx] = updatedTrack;
-        return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
+        const alive = await withExtractTimeout(
+          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(2200)),
+          remainingBudget(2300),
+          false
+        );
+        if (alive) {
+          const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
+          orderedTracks[idx] = updatedTrack;
+          return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
+        }
       }
       markDead(idx, candidate);
       return null;
@@ -234,9 +296,16 @@ export async function resolveOrderedCandidateTracks(opts: {
         null
       );
       if (unpacked) {
-        const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
-        orderedTracks[idx] = updatedTrack;
-        return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
+        const alive = await withExtractTimeout(
+          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(2200)),
+          remainingBudget(2300),
+          false
+        );
+        if (alive) {
+          const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
+          orderedTracks[idx] = updatedTrack;
+          return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
+        }
       }
       markDead(idx, candidate);
       return null;

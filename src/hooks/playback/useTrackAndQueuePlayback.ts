@@ -120,7 +120,7 @@ export function createTrackAndQueuePlaybackHandlers(
   const handleSelectTrack = async (
     trackIndex: number,
     resumeTimeSec: number,
-    selectOpts?: { isAutoFailover?: boolean }
+    selectOpts?: { isAutoFailover?: boolean; skipPreProbe?: boolean }
   ): Promise<boolean> => {
     if (!canChangeMedia) {
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
@@ -144,7 +144,7 @@ export function createTrackAndQueuePlaybackHandlers(
       videoState.isLive &&
       Boolean(
         targetTrack.sourceUrl &&
-          (/^\/api\/(?:providers\/(?:live|stream)|belix\/stream|xtream\/stream|iptv\/live|dvb-live|hls-proxy|stream\b)/i.test(
+          (/^\/api\/(?:providers\/(?:live|stream)|belix\/stream|xtream\/stream|iptv\/live|dvb-live|hls-proxy|futbolvivo\/live|stream\b)/i.test(
             targetTrack.sourceUrl
           ) ||
             /(\.m3u8|\.mp4)(\?|$)/i.test(targetTrack.sourceUrl))
@@ -200,6 +200,7 @@ export function createTrackAndQueuePlaybackHandlers(
         const { reqSeq, signal } = beginMediaExtraction();
         const shouldProbeLivePlaylist =
           isAutoFailover &&
+          !selectOpts?.skipPreProbe &&
           videoState.isLive &&
           /^\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|futbolvivo\/live)\b/i.test(
             chosenTrackUrl
@@ -215,7 +216,7 @@ export function createTrackAndQueuePlaybackHandlers(
           let probeStatus = 0;
           try {
             const timeoutCtrl = new AbortController();
-            const timer = setTimeout(() => timeoutCtrl.abort(), 5_500);
+            const timer = setTimeout(() => timeoutCtrl.abort(), 3_000);
             signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
             try {
               const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
@@ -498,77 +499,138 @@ export function createTrackAndQueuePlaybackHandlers(
       failedProviderGroups.add(initialProviderGroup);
     }
 
-    const maxAttempts = Math.min(6, Math.max(1, videoState.tracks.length - 1));
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const failedSet = new Set<string>(failedMap.keys());
-      let nextIdx = -1;
-      if (videoState.isLive) {
-        nextIdx = pickBestCleanSatelliteTrackIndex(
+    if (videoState.isLive) {
+      // Collect up to 3 diverse live backup candidates and probe their manifests IN PARALLEL
+      // so failover completes in <= 3 seconds instead of 30-55 seconds sequentially.
+      const candidateIndices: number[] = [];
+      const tempFailed = new Set<string>(failedMap.keys());
+      const tempGroups = new Set<string>(failedProviderGroups);
+      for (let i = 0; i < 3; i++) {
+        const pickedIdx = pickBestCleanSatelliteTrackIndex(
           videoState.tracks,
           videoState.activeTrackIndex,
-          failedSet,
-          failedProviderGroups
+          tempFailed,
+          tempGroups
         );
-        if (nextIdx === -1 && attempt === 0 && videoState.tracks.length > 1) {
-          const oldestBackup = videoState.tracks
-            .map((tr, idx) => ({
-              tr,
-              idx,
-              failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
-            }))
-            .filter(
-              ({ tr, idx }) =>
-                idx !== videoState.activeTrackIndex &&
-                Boolean(tr.sourceUrl) &&
-                tr.resolverType !== 'cloud_browser'
-            )
-            .sort((a, b) => a.failedAt - b.failedAt)[0];
-          if (
-            oldestBackup &&
-            (oldestBackup.failedAt === 0 ||
-              nowMs - oldestBackup.failedAt >= LIVE_TRACK_FAILURE_COOLDOWN_MS)
-          ) {
-            failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
-            nextIdx = oldestBackup.idx;
-          }
+        if (pickedIdx === -1 || candidateIndices.includes(pickedIdx)) break;
+        candidateIndices.push(pickedIdx);
+        const pickedUrl = normalizeFailureTrackUrl(videoState.tracks[pickedIdx]?.sourceUrl);
+        if (pickedUrl) {
+          tempFailed.add(pickedUrl);
+          const g = extractLiveProviderGroup(pickedUrl);
+          if (g) tempGroups.add(g);
         }
-      } else {
-        nextIdx = pickNextVodBackupTrackIndex(
+      }
+      if (candidateIndices.length === 0 && videoState.tracks.length > 1) {
+        const oldestBackup = videoState.tracks
+          .map((tr, idx) => ({
+            tr,
+            idx,
+            failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
+          }))
+          .filter(
+            ({ tr, idx }) =>
+              idx !== videoState.activeTrackIndex &&
+              Boolean(tr.sourceUrl) &&
+              tr.resolverType !== 'cloud_browser'
+          )
+          .sort((a, b) => a.failedAt - b.failedAt)[0];
+        if (
+          oldestBackup &&
+          (oldestBackup.failedAt === 0 ||
+            nowMs - oldestBackup.failedAt >= LIVE_TRACK_FAILURE_COOLDOWN_MS)
+        ) {
+          failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
+          candidateIndices.push(oldestBackup.idx);
+        }
+      }
+
+      const probeLiveCandidate = async (idx: number): Promise<number | null> => {
+        const tr = videoState.tracks[idx];
+        const raw = String(tr?.resolvedStreamUrl || tr?.sourceUrl || '').trim();
+        if (!raw) return null;
+        const safeUrl = toHttpsSafeLiveStreamUrl(raw);
+        if (!/^\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|futbolvivo\/live)\b/i.test(safeUrl)) {
+          return idx;
+        }
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 3_000);
+        try {
+          const r = await fetch(safeUrl, { signal: ctrl.signal });
+          if (!r.ok) return null;
+          const body = await r.text();
+          return body.includes('#EXTM3U') && !/<!doctype|<html\b/i.test(body) ? idx : null;
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(t);
+        }
+      };
+
+      if (candidateIndices.length > 0) {
+        const winnerIdx = await new Promise<number | null>((resolve) => {
+          let pending = candidateIndices.length;
+          let settled = false;
+          for (const idx of candidateIndices) {
+            void probeLiveCandidate(idx).then((okIdx) => {
+              if (!settled && okIdx !== null) {
+                settled = true;
+                resolve(okIdx);
+                return;
+              }
+              if (okIdx === null) {
+                const deadUrl = normalizeFailureTrackUrl(videoState.tracks[idx]?.sourceUrl);
+                if (deadUrl) failedMap!.set(deadUrl, Date.now());
+              }
+              pending -= 1;
+              if (pending <= 0 && !settled) {
+                settled = true;
+                resolve(null);
+              }
+            });
+          }
+        });
+
+        if (winnerIdx !== null) {
+          const backupTrack = videoState.tracks[winnerIdx];
+          showLanguageNotice({
+            type: 'warning',
+            title: '⚡ Señal alternativa activada',
+            subtitle: `Cambiando a ${backupTrack?.label || 'otra señal'}...`,
+          });
+          const switched = await handleSelectTrack(winnerIdx, 0, {
+            isAutoFailover: true,
+            skipPreProbe: true,
+          });
+          if (switched) return true;
+        }
+      }
+    } else {
+      const maxAttempts = Math.min(4, Math.max(1, videoState.tracks.length - 1));
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const failedSet = new Set<string>(failedMap.keys());
+        const nextIdx = pickNextVodBackupTrackIndex(
           videoState.tracks,
           videoState.activeTrackIndex,
           failedSet
         );
-      }
+        if (nextIdx === -1) break;
 
-      if (nextIdx === -1) break;
+        const backupTrack = videoState.tracks[nextIdx];
+        showLanguageNotice({
+          type: 'warning',
+          title: '⚡ Servidor alternativo activado',
+          subtitle: `Probando automáticamente ${backupTrack.label}.`,
+        });
 
-      const backupTrack = videoState.tracks[nextIdx];
-      const wasManualPick =
-        Boolean(videoState.manualTrackSelectedAt) &&
-        Date.now() - Number(videoState.manualTrackSelectedAt) < 30_000;
-      showLanguageNotice({
-        type: 'warning',
-        title: videoState.isLive
-          ? wasManualPick && currentTrack?.label
-            ? `⚠️ ${currentTrack.label} no respondió`
-            : '⚡ Señal alternativa activada'
-          : '⚡ Servidor alternativo activado',
-        subtitle: videoState.isLive
-          ? `Conmutando a ${backupTrack.label}...`
-          : `Probando automáticamente ${backupTrack.label}.`,
-      });
+        const switched = await handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
+        if (switched) {
+          return true;
+        }
 
-      const switched = await handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
-      if (switched) {
-        return true;
-      }
-
-      const failedCandidateUrl = normalizeFailureTrackUrl(backupTrack?.sourceUrl);
-      if (failedCandidateUrl) {
-        failedMap.set(failedCandidateUrl, Date.now());
-        const failedGroup = extractLiveProviderGroup(failedCandidateUrl);
-        if (failedGroup) {
-          failedProviderGroups.add(failedGroup);
+        const failedCandidateUrl = normalizeFailureTrackUrl(backupTrack?.sourceUrl);
+        if (failedCandidateUrl) {
+          failedMap.set(failedCandidateUrl, Date.now());
         }
       }
     }

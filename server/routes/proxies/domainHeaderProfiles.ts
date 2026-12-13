@@ -25,7 +25,7 @@ export interface DomainHeaderProfile {
 }
 
 const DEFAULT_BROWSER_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const DEFAULT_DVB_UA = 'VLC/3.0.20 LibVLC/3.0.20';
 const DEFAULT_XTREAM_UA = 'IPTVSmartersPlayer';
 
@@ -259,18 +259,38 @@ export function resolveDomainHeaderProfile(
     }
   }
 
+  const explicitAcceptLanguage = getHeaderCaseInsensitive(sanitizedExplicit, 'accept-language');
+  const isFastreamHost = /(?:^|\.)fastream\.[a-z]+$/i.test(host);
+  const needsLocaleHeader =
+    profileId === 'rtve' ||
+    profileId === 'ccma-3cat' ||
+    profileId === 'atresplayer' ||
+    profileId === 'easybroadcast';
+
   const merged: Record<string, string> = {
     'User-Agent': userAgent,
     Accept: '*/*',
-    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
   };
+  if (!isFastreamHost) {
+    const resolvedAcceptLang =
+      explicitAcceptLanguage || (needsLocaleHeader ? 'es-ES,es;q=0.9,en;q=0.8' : undefined);
+    if (resolvedAcceptLang) {
+      merged['Accept-Language'] = resolvedAcceptLang;
+    }
+  }
   if (referer) merged['Referer'] = referer;
   if (origin) merged['Origin'] = origin;
   if (explicitCookie) merged['Cookie'] = explicitCookie;
 
   for (const [k, v] of Object.entries(sanitizedExplicit)) {
     const lower = k.toLowerCase();
-    if (lower === 'user-agent' || lower === 'referer' || lower === 'origin' || lower === 'cookie') {
+    if (
+      lower === 'user-agent' ||
+      lower === 'referer' ||
+      lower === 'origin' ||
+      lower === 'cookie' ||
+      lower === 'accept-language'
+    ) {
       continue;
     }
     merged[k] = v;

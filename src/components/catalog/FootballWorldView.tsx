@@ -23,17 +23,9 @@ import type { FootballBrandFilter } from './useLiveTvAndSportsCatalog';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { FootballMatchboard } from '../FootballMatchboard';
 
-interface PullState {
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  pullHandlers: Record<string, unknown>;
-  pullDistance: number;
-  isRefreshing: boolean;
-}
-
 interface FootballWorldViewProps {
   lang: AppLanguage;
   shareRoomId?: string;
-  pull: PullState;
   effectiveFutbolTab: 'matches' | 'channels';
   setEffectiveFutbolTab: (tab: 'matches' | 'channels') => void;
   futbolFiltersOpen: boolean;
@@ -67,7 +59,6 @@ interface FootballWorldViewProps {
 export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   lang,
   shareRoomId,
-  pull,
   effectiveFutbolTab,
   setEffectiveFutbolTab,
   futbolFiltersOpen,
@@ -238,22 +229,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   };
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-broadcast-world space-y-2.5 sm:space-y-4">
-      {pull.pullDistance > 10 && (
-        <div className="text-center text-xs text-[#A78BFA] font-semibold py-1">
-          {pull.isRefreshing
-            ? pickLang(lang, {
-                es: 'Actualizando...',
-                ca: 'Actualitzant...',
-                en: 'Refreshing...',
-              })
-            : pickLang(lang, {
-                es: 'Suelta para actualizar',
-                ca: 'Deixa anar per actualitzar',
-                en: 'Release to refresh',
-              })}
-        </div>
-      )}
+    <div className="rtv-broadcast-world space-y-2.5 sm:space-y-4">
 
       <div className="flex items-center justify-between gap-2">
         <SegmentedControl

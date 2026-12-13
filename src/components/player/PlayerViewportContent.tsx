@@ -766,7 +766,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         />
       )}
 
-      {!p.isMinimized && (p.videoState.mode === 'hls' || p.videoState.mode === 'direct') && (
+      {!p.isMinimized && !p.streamError && (p.videoState.mode === 'hls' || p.videoState.mode === 'direct') && (
         <PlayerTransportBar
           lang={p.lang}
           mode={p.videoState.mode}

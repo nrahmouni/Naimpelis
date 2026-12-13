@@ -192,7 +192,8 @@ app.use(
         p.endsWith('.mp4') ||
         p.endsWith('.woff2') ||
         p.endsWith('.wasm') ||
-        p.startsWith('/api/iptv/') ||
+        p.startsWith('/api/iptv/live') ||
+        p.startsWith('/api/iptv/logo') ||
         p.startsWith('/api/ts-proxy') ||
         p.startsWith('/api/hls-proxy') ||
         p.startsWith('/api/live-replay') ||

@@ -34,9 +34,11 @@ export function registerWorldTvRoutes(app: Express): void {
       void refreshFamelackAndWorldCatalog(false).catch(() => undefined);
     }
 
+    const includeAll = req.query.includeAll === '1' || req.query.includeAll === 'true';
+    const includeFullBelix = includeAll || hubFilter === 'belix' || Boolean(countryFilter);
     let filtered = [
       ...worldChannels,
-      ...getBelixLiveChannels({ includeAll: true }),
+      ...getBelixLiveChannels({ includeAll: includeFullBelix }),
       ...getCuratedRbtvChannels(),
     ].filter((c) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(c.name || '')));
     if (countryFilter) {
@@ -49,7 +51,10 @@ export function registerWorldTvRoutes(app: Express): void {
       filtered = filtered.filter((c) => (c.sourceHub || '').toLowerCase() === hubFilter);
     }
 
-    const prioritized = channelHealthMonitor.prioritizeChannels(filtered).map((ch) => ({
+    const hasExplicitFilter = Boolean(countryFilter || categoryFilter || hubFilter || includeAll);
+    const prioritizedAll = channelHealthMonitor.prioritizeChannels(filtered);
+    const sliced = hasExplicitFilter ? prioritizedAll : prioritizedAll.slice(0, 500);
+    const prioritized = sliced.map((ch) => ({
       ...ch,
       logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
     }));

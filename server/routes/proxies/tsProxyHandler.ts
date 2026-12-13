@@ -334,9 +334,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       (headers['Origin'] || headers['Referer'] || headers['Range'])
     ) {
       void upstream.body?.cancel?.().catch(() => {});
-      if (headers['Origin'] || (headers['Range'] && (upstream.status === 403 || upstream.status === 416))) {
+      if (
+        headers['Origin'] ||
+        headers['Accept-Language'] ||
+        (headers['Range'] && (upstream.status === 403 || upstream.status === 416))
+      ) {
         const retryBaseHeaders: Record<string, string> = { ...headers };
         delete retryBaseHeaders['Origin'];
+        delete retryBaseHeaders['Accept-Language'];
         const noOriginHeaders = enforceRangePolicy(targetUrl, retryBaseHeaders, {
           stripRangeOnRetry: upstream.status === 403 || upstream.status === 416,
         });

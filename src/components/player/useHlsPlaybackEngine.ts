@@ -577,15 +577,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
         abrEwmaDefaultEstimate: adaptiveAbrEstimate,
-        manifestLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 6_500 : 4_500) : 6_000,
+        manifestLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 9_000 : 7_500) : 8_000,
         manifestLoadingMaxRetry: videoState.isLive ? 2 : 3,
-        manifestLoadingRetryDelay: 180,
-        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 6_500 : 4_500) : 6_000,
+        manifestLoadingRetryDelay: 250,
+        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 9_000 : 7_500) : 8_000,
         levelLoadingMaxRetry: 2,
-        levelLoadingRetryDelay: 180,
-        fragLoadingTimeOut: videoState.isLive ? 9_000 : 12_000,
+        levelLoadingRetryDelay: 250,
+        fragLoadingTimeOut: videoState.isLive ? 14_000 : 15_000,
         fragLoadingMaxRetry: 3,
-        fragLoadingRetryDelay: 200,
+        fragLoadingRetryDelay: 300,
       });
       hlsRef.current = hls;
 
@@ -598,8 +598,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         hlsDvrBufferRef.current = dvrBuf;
       }
 
+      let manifestParsed = false;
+      let fragLoadedCount = 0;
+
       let preManifestTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-        if (cancelled || hlsRef.current !== hls) return;
+        if (cancelled || hlsRef.current !== hls || manifestParsed) return;
         if (video.readyState < 2 || video.videoWidth === 0) {
           reportQoeLiveFailover('manifest_startup_timeout');
           if (!triggerBackupSwitch('manifest_startup_timeout', () => {
@@ -622,13 +625,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             );
           }
         }
-      }, videoState.isLive ? (isDvbLiveUrl ? 6_500 : 3_800) : 5_500);
+      }, videoState.isLive ? (isDvbLiveUrl ? 10_000 : 8_500) : 9_000);
       const clearPreManifestTimer = () => {
         if (preManifestTimer) {
           clearTimeout(preManifestTimer);
           preManifestTimer = null;
         }
       };
+
+      hls.on(Hls.Events.FRAG_LOADED, () => {
+        fragLoadedCount += 1;
+        clearPreManifestTimer();
+      });
 
       hls.loadSource(playbackUrl);
       hls.attachMedia(video);
@@ -666,6 +674,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        manifestParsed = true;
         clearPreManifestTimer();
         playlistTracker.reset();
         ptsGuard.reset();
@@ -760,15 +769,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           const isAudioOnlyBlack =
             !video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0;
           if (isStuckStartup || isAudioOnlyBlack) {
-            try {
-              if (!videoState.isLive && (hls.levels?.length || 0) > 1 && hls.currentLevel !== 0) {
-                hls.nextLevel = 0;
+            // Only intervene with recoverMediaError if fragments already downloaded or video is black-audio-only;
+            // never abort an active first 1080p segment download on mobile connections.
+            if (fragLoadedCount > 0 || isAudioOnlyBlack) {
+              try {
+                if (!videoState.isLive && (hls.levels?.length || 0) > 1 && hls.currentLevel !== 0) {
+                  hls.nextLevel = 0;
+                }
+                hls.startLoad(-1);
+                hls.recoverMediaError();
+                void startPlaybackSafely();
+              } catch {
+                // ignore
               }
-              hls.startLoad(-1);
-              hls.recoverMediaError();
-              void startPlaybackSafely();
-            } catch {
-              // ignore
             }
             videoWatchdogTimer = setTimeout(() => {
               if (cancelled || !video || hlsRef.current !== hls) return;
@@ -807,9 +820,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   );
                 }
               }
-            }, videoState.isLive ? 2_000 : 2_200);
+            }, videoState.isLive ? 4_500 : 4_200);
           }
-        }, videoState.isLive ? 2_600 : 3_200);
+        }, videoState.isLive ? 7_500 : 6_500);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
@@ -1667,6 +1680,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const canUpgradeToRemux =
         isProviderDirectUrl && !/[?&]remux=1\b/i.test(initialDirectUrl);
       let remuxRetryAttempted = shouldStartWithRemux;
+      let activeDirectSrcUrl = initialDirectUrl;
+      let directFailInFlight = false;
       const stallMs = isMatroskaOrAvi ? 10_500 : isProviderDirectUrl ? 10_000 : 8_500;
       let directStalledTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1688,13 +1703,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         directStalledTimer = setTimeout(() => {
           if (cancelled) return;
           if (video.readyState < 2 && video.currentTime <= 0.1) {
-            handleDirectFailure(stallReason);
+            void handleDirectFailure(stallReason);
           }
         }, ms);
       };
 
       const handleDirectFailure = async (reason: string) => {
-        if (cancelled) return;
+        if (cancelled || directFailInFlight) return;
+        directFailInFlight = true;
         const mediaErr = video.error;
         let resolvedFailure = classifyHttpOrMediaFailure({
           mediaErrorCode: mediaErr?.code,
@@ -1706,13 +1722,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           detail: reason,
         });
 
-        // Probe real HTTP status & Accept-Ranges header when URL fails to start
+        const isRemuxStream = /[?&]remux=1\b/i.test(activeDirectSrcUrl);
+        // Probe real HTTP status only on non-remux direct URLs (FFmpeg remux streams always return HTTP 200)
         if (
-          playbackUrl.startsWith('http') ||
-          playbackUrl.startsWith('/api/')
+          !isRemuxStream &&
+          (playbackUrl.startsWith('http') || playbackUrl.startsWith('/api/'))
         ) {
           const probeCtrl = new AbortController();
-          const probeTimer = setTimeout(() => probeCtrl.abort(), 3200);
+          const probeTimer = setTimeout(() => probeCtrl.abort(), 2800);
           const onEffectAbort = () => probeCtrl.abort();
           effectAbortCtrl.signal.addEventListener('abort', onEffectAbort, { once: true });
           try {
@@ -1721,10 +1738,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               headers: { Range: 'bytes=0-1' },
               signal: probeCtrl.signal,
             });
-            resolvedFailure = classifyHttpOrMediaFailure({
+            const probed = classifyHttpOrMediaFailure({
               httpStatus: probeRes.status,
               acceptRangesHeader: probeRes.headers.get('accept-ranges'),
-              isRangeRequest: true,
+              isRangeRequest: !isProviderDirectUrl,
               mediaErrorCode: mediaErr?.code,
               mediaErrorMessage: mediaErr?.message,
               isCrossOrigin:
@@ -1733,6 +1750,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 !playbackUrl.startsWith(window.location.origin),
               detail: reason,
             });
+            resolvedFailure = probed;
           } catch {
             // keep initial classification on opaque/network probe fail
           } finally {
@@ -1740,7 +1758,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             effectAbortCtrl.signal.removeEventListener('abort', onEffectAbort);
           }
         }
-        if (cancelled) return;
+        if (cancelled) {
+          directFailInFlight = false;
+          return;
+        }
 
         if (
           canUpgradeToRemux &&
@@ -1750,12 +1771,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           remuxRetryAttempted = true;
           const sep = videoState.url.includes('?') ? '&' : '?';
           const seekParam = targetResumeSec > 3 ? `&t=${targetResumeSec}` : '';
+          activeDirectSrcUrl = `${videoState.url}${sep}remux=1${seekParam}`;
           setStreamError(null);
           setStreamRefreshPhase('recovering');
           setIsBuffering(true);
+          directFailInFlight = false;
           armDirectStallTimer(11_500, 'direct_remux_stall');
           try {
-            video.src = `${videoState.url}${sep}remux=1${seekParam}`;
+            video.src = activeDirectSrcUrl;
             video.load();
             video.play().catch(() => {});
           } catch {
@@ -1763,17 +1786,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
           return;
         }
+        const safeUserErrorMsg =
+          resolvedFailure.kind === 'range_unsupported'
+            ? directUnavailableMsg
+            : resolvedFailure.message || directUnavailableMsg;
         if (
           triggerBackupSwitch(resolvedFailure.kind, () => {
-            setStreamError(resolvedFailure.message || directUnavailableMsg);
+            directFailInFlight = false;
+            setStreamError(safeUserErrorMsg);
           })
         ) {
           setIsBuffering(true);
           return;
         }
+        directFailInFlight = false;
         setStreamRefreshPhase('idle');
         setIsBuffering(false);
-        setStreamError(resolvedFailure.message || directUnavailableMsg);
+        setStreamError(safeUserErrorMsg);
       };
 
       armDirectStallTimer(stallMs, isMatroskaOrAvi ? 'direct_mkv_stall' : 'direct_mp4_stall');
@@ -1785,6 +1814,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
       const onDirectPlaying = () => {
         clearDirectTimer();
+        directFailInFlight = false;
         setStreamRefreshPhase('idle');
         setIsBuffering(false);
       };
@@ -1799,10 +1829,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         video.removeEventListener('canplay', onDirectPlaying);
         video.removeEventListener('error', onDirectError);
       };
-      video.addEventListener('loadedmetadata', onDirectLoaded, { once: true });
-      video.addEventListener('playing', onDirectPlaying, { once: true });
-      video.addEventListener('canplay', onDirectPlaying, { once: true });
-      video.addEventListener('error', onDirectError, { once: true });
+      video.addEventListener('loadedmetadata', onDirectLoaded);
+      video.addEventListener('playing', onDirectPlaying);
+      video.addEventListener('canplay', onDirectPlaying);
+      video.addEventListener('error', onDirectError);
       video.src = initialDirectUrl;
     }
 

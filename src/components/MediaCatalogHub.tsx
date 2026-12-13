@@ -24,7 +24,6 @@ import type {
 } from '../types';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
-import { usePullToRefresh } from '../lib/viewTransition';
 import { isSameCatalogItem } from '../utils/storage';
 import { useAppStore, type PlaybackReturnContext } from '../store/useAppStore';
 import {
@@ -368,14 +367,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
   );
 
   const activePillar = normalizeCatalogPillar(activeSection, showWatchlistOnly);
-
-  const futbolPull = usePullToRefresh(async () => {
-    await liveTv.fetchTdtCatalog();
-  }, worldMode === 'futbol');
-
-  const tvPull = usePullToRefresh(async () => {
-    await Promise.all([liveTv.fetchTdtCatalog(), liveTv.fetchLiveEpg(true)]);
-  }, worldMode === 'tv');
 
   return (
     <div
@@ -770,7 +761,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           <FootballWorldView
             lang={lang}
             shareRoomId={shareRoomId}
-            pull={futbolPull}
             effectiveFutbolTab={effectiveFutbolTab}
             setEffectiveFutbolTab={setEffectiveFutbolTab}
             futbolFiltersOpen={liveTv.futbolFiltersOpen}
@@ -811,7 +801,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           <LiveTvWorldView
             lang={lang}
             shareRoomId={shareRoomId}
-            pull={tvPull}
             tdtChannels={liveTv.tdtChannels}
             filteredChannels={liveTv.filteredTdtChannels}
             loadingTdt={liveTv.loadingTdt}

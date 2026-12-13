@@ -34,17 +34,9 @@ import { useBackInterceptor } from '../../lib/backInterceptor';
 const RECENT_TV_STORAGE_KEY = 'riffan_recent_tv_v1';
 const CHANNELS_BATCH_SIZE = 60;
 
-interface PullRefreshHandlers {
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  pullDistance: number;
-  isRefreshing: boolean;
-  pullHandlers: Record<string, unknown>;
-}
-
 interface LiveTvWorldViewProps {
   lang: AppLanguage;
   shareRoomId?: string;
-  pull: PullRefreshHandlers;
   tdtChannels: SpanishTdtChannel[];
   filteredChannels: SpanishTdtChannel[];
   loadingTdt: boolean;
@@ -78,7 +70,6 @@ interface LiveTvWorldViewProps {
 
 export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   lang,
-  pull,
   tdtChannels,
   filteredChannels,
   loadingTdt,
@@ -286,22 +277,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   );
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="rtv-live-world space-y-2.5 sm:space-y-4">
-      {pull.pullDistance > 10 && (
-        <div className="text-center text-xs text-[var(--text-secondary)] font-semibold py-1">
-          {pull.isRefreshing
-            ? pickLang(lang, {
-                es: 'Actualizando guía...',
-                ca: 'Actualitzant guia...',
-                en: 'Refreshing guide...',
-              })
-            : pickLang(lang, {
-                es: 'Suelta para actualizar',
-                ca: 'Deixa anar per actualitzar',
-                en: 'Release to refresh',
-              })}
-        </div>
-      )}
+    <div className="rtv-live-world space-y-2.5 sm:space-y-4">
 
       {/* Row 1: View mode switch + compact Dial & Filter controls (always 1 single horizontal line) */}
       <div className="flex items-center justify-between gap-2">

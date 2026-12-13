@@ -153,17 +153,17 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
   const friendlyStreamErrorTitle = (() => {
     if (!streamError) return '';
-    if (/unable to play media|media_err|network|decode|src_not_supported|failed to load/i.test(streamError)) {
+    if (/unable to play media|media_err|network|decode|src_not_supported|failed to load|http\s*206|lectura por rangos/i.test(streamError)) {
       return pickLang(lang, {
-        es: 'No se pudo reproducir este título',
-        ca: 'No s’ha pogut reproduir aquest títol',
-        en: 'Unable to play this title',
+        es: 'No se pudo reproducir esta señal',
+        ca: 'No s’ha pogut reproduir aquest senyal',
+        en: 'Unable to play this stream',
       });
     }
     return sanitizeUserFacingSourceLabel(streamError.replace(/^⚠️\s*/u, ''), pickLang(lang, {
-      es: 'No se pudo reproducir este título',
-      ca: 'No s’ha pogut reproduir aquest títol',
-      en: 'Unable to play this title',
+      es: 'No se pudo reproducir esta señal',
+      ca: 'No s’ha pogut reproduir aquest senyal',
+      en: 'Unable to play this stream',
     }));
   })();
 
@@ -198,9 +198,10 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {activeLanguagePopup &&
         !isMinimized &&
+        !streamError &&
         !(
           activeLanguagePopup.type === 'connecting' &&
-          (isBuffering || streamRefreshPhase !== 'idle' || Boolean(streamError))
+          (isBuffering || streamRefreshPhase !== 'idle')
         ) && (
         <div
           onClick={(e) => {
@@ -615,7 +616,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               className={`pointer-events-none absolute z-25 flex items-center gap-3 bg-[#101016]/90 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.78)] ${
                 isMinimized
                   ? 'top-2 left-2 p-1.5 rounded-lg'
-                  : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3.5 py-2.5 rounded-xl max-w-[calc(100%-24px)]'
+                  : 'bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
               }`}
             >
               <RiffanLoaderR size={isMinimized ? 20 : 26} className="shrink-0" />
@@ -664,15 +665,15 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {streamError && !isExtracting && !isMinimized && (
-        <div className="absolute inset-0 z-30 bg-[#07070B]/96 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
+        <div className="absolute inset-0 z-40 bg-[#07070B]/96 backdrop-blur-md flex flex-col items-center p-2.5 sm:p-6 overflow-y-auto">
           <ErrorState
             lang={lang}
             compact
             title={friendlyStreamErrorTitle}
             cause={pickLang(lang, {
-              es: 'La fuente no respondió a tiempo o tu conexión se interrumpió. Puedes reintentar o probar otra fuente disponible.',
-              ca: 'La font no ha respost a temps o la connexió s’ha interromput. Pots reintentar o provar una altra font disponible.',
-              en: 'The stream did not respond in time or your connection dropped. Retry or switch to another source.',
+              es: 'La fuente no respondió a tiempo o se interrumpió la conexión.',
+              ca: 'La font no ha respost a temps o s’ha interromput la connexió.',
+              en: 'The stream did not respond in time or the connection dropped.',
             })}
             retryLabel={pickLang(lang, {
               es: 'Reintentar',
@@ -694,7 +695,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 ? () => onSelectTrack(recoveryTrackIndex, currentTime)
                 : undefined
             }
-            className="w-full max-w-md bg-[#0E0F16]/95 border-white/12 shadow-2xl"
+            className="my-auto w-full max-w-md bg-[#0E0F16]/95 border-white/12 shadow-2xl"
           >
             {videoRef && (videoState.mode === 'hls' || videoState.mode === 'direct') && (
               <div className="w-full pt-1">
@@ -702,6 +703,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                   lang={lang}
                   videoRef={videoRef}
                   track={videoState.tracks[videoState.activeTrackIndex]}
+                  className="max-w-none"
                 />
               </div>
             )}

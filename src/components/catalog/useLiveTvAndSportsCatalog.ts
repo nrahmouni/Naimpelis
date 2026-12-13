@@ -287,9 +287,13 @@ export function useLiveTvAndSportsCatalog({
         await Promise.allSettled([
           fetchBucket(tdtCatalogUrl, 'base'),
           fetchBucket('/api/rbtv/channels', 'rbtv'),
-          fetchBucket('/api/belix/channels?includeAll=1', 'belix'),
-          fetchBucket('/api/catalog/world-tv', 'world'),
+          fetchBucket('/api/belix/channels', 'belix'),
         ]);
+        if (buckets.base.length > 0 || resolvedCount > 0) {
+          setLoadingTdt(false);
+        }
+        // Load international channels in background so mobile TV & Cine remain instant
+        void fetchBucket('/api/catalog/world-tv', 'world').catch(() => {});
       } catch {
         // Keep cached channels
       } finally {
