@@ -42,7 +42,7 @@ export function parseAuthorizedVodFeed(payload: unknown, identity: VodIdentity, 
       id:'authorized-vod-'+result.tracks.length,
       label:'Proveedor VOD · '+(typeof entry.label==='string' && entry.label.trim()?entry.label.trim().slice(0,70):lang),
       lang, quality:typeof entry.quality==='string'?entry.quality.slice(0,24):undefined,
-      sourceUrl:url.href, resolvedStreamUrl:hls?buildHlsProxyUrl(url.href):buildTsProxyUrl(url.href),
+      sourceUrl:url.href, resolvedStreamUrl:hls?buildHlsProxyUrl(url.href,''):buildTsProxyUrl(url.href,''),
       resolverType:hls?'direct_hls':'direct_mp4'
     });
   }
@@ -73,7 +73,7 @@ export async function getAuthorizedVodFeed(identity:VodIdentity):Promise<Authori
       (identity.mediaType==='tv'&&(!Number.isInteger(identity.season)||identity.season!<0||!Number.isInteger(identity.episode)||identity.episode!<1)))return empty();
   try{
     const safe=await validateSafeOutboundUrl(endpoint);
-    if(!safe.safe||safe.url.protocol!=='https:')return empty();
+    if(!safe.safe||safe.url.protocol!=='https:'||(safe.url.port&&safe.url.port!=='443'))return empty();
     const url=safe.url;
     url.searchParams.set('mediaType',identity.mediaType);url.searchParams.set('tmdbId',identity.tmdbId);
     if(identity.mediaType==='tv'){url.searchParams.set('season',String(identity.season));url.searchParams.set('episode',String(identity.episode));}
