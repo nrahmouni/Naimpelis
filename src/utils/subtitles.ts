@@ -205,3 +205,10 @@ export async function translateSubtitleCues(
   }
   return out;
 }
+
+/** Correct cumulative subtitle drift without mutating the original cue timestamps. */
+export function scaleSubtitleTiming(cues: ParsedSubtitleCue[], timingRate: number): ParsedSubtitleCue[] {
+  const rate = Number.isFinite(timingRate) ? Math.max(0.9, Math.min(1.1,timingRate)) : 1;
+  if (rate === 1) return cues;
+  return cues.map(cue=>({...cue,startSec:cue.startSec*rate,endSec:cue.endSec*rate}));
+}
