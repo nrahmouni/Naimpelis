@@ -1,0 +1,76 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { discoveryGate } from '../server/routes/streamExtractHelpers/discoveryGate';
+import { chooseLiveBackup, rankLiveBackups } from '../src/hooks/playback/liveBackup';
+import { pickNextVodBackupTrackIndex } from '../src/utils/playbackFailureState';
+import type { StreamTrack } from '../src/types';
+
+const url = (i: number) => '/api/hls-proxy/stream.m3u8?url=' + i;
+const tracks: StreamTrack[] = [0,1,2,3,4].map(i => ({
+  sourceUrl: url(i), id: String(i), lang: 'ES', label: String(i), resolverType: 'direct_hls', quality: 'HD'
+}));
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it('reaches a working fourth alternative after three definitive failures', async () => {
+  const request = vi.fn(async (u: string) => u === url(4) ? new Response('#EXTM3U\n#EXTINF:4,\na.ts') : new Response('', {status:424}));
+  vi.stubGlobal('fetch',request);
+  expect(await chooseLiveBackup([1,2,3,4],url,()=>true)).toBe(4);
+  expect(request).toHaveBeenCalledTimes(4);
+});
+it('does not open a second connection to a single-slot provider', async () => {
+  const request = vi.fn();
+  vi.stubGlobal('fetch',request);
+  expect(await chooseLiveBackup([1,2],()=>'/api/providers/live/test/channel',()=>true)).toBe(1);
+  expect(request).not.toHaveBeenCalled();
+});
+it('ignores HTML and aborts unfinished probes as soon as the manifest wins', async () => {
+  let aborted = false;
+  vi.stubGlobal('fetch', async (u: string, init: RequestInit) => {
+    if (u === url(3)) return new Promise((_,reject) => init.signal?.addEventListener('abort',()=>{aborted=true;reject();}));
+    return new Response(u===url(1) ? '<html>#EXTM3U' : '#EXTM3U\n#EXT-X-VERSION:3');
+  });
+  expect(await chooseLiveBackup([1,2,3],url,()=>true)).toBe(2);
+  expect(aborted).toBe(true);
+});
+it('lets the decoder try a slow source without treating a timeout as a dead URL', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', (_: string,init: RequestInit) => new Promise((_,reject)=>init.signal?.addEventListener('abort',()=>reject())));
+  const selected = chooseLiveBackup([1],url,()=>true);
+  await vi.advanceTimersByTimeAsync(1700);
+  expect(await selected).toBe(1);
+});
+it('stops issuing requests when the viewer changes channels', async () => {
+  const request = vi.fn();
+  vi.stubGlobal('fetch',request);
+  expect(await chooseLiveBackup([1,2],url,()=>false)).toBeUndefined();
+  expect(request).not.toHaveBeenCalled();
+});
+it('does not ban siblings on the same origin or retry duplicate resolved URLs', () => {
+  const list = [...tracks,{...tracks[1],resolvedStreamUrl:url(0),sourceUrl:url(5)}];
+  expect(rankLiveBackups(list,0,new Map([[url(0),1]])).sort()).toEqual([1,2,3,4]);
+  expect(pickNextVodBackupTrackIndex(list,0,new Set([url(0),url(1)]))).toBe(2);
+});
+it('verifies a preferred movie or episode before unrelated slow jobs finish', async () => {
+  let finish!: () => void;
+  const slow = new Promise<void>(resolve => {finish=resolve;});
+  let complete = false;
+  const gate = discoveryGate([Promise.reject(new Error('missing')), Promise.resolve(), slow],()=>true);
+  void gate.all.then(()=>{complete=true;});
+  await gate.early;
+  expect(complete).toBe(false);
+  finish();
+  await gate.all;
+  expect(complete).toBe(true);
+});
+
+it('retries failed preparation and coalesces successful lookups by language', async () => {
+  const { warmCatalog } = await import('../src/utils/warmCatalog');
+  vi.useFakeTimers();
+  const request = vi.fn().mockResolvedValueOnce(new Response('',{status:503}))
+    .mockImplementation(async()=>Response.json({success:true}));
+  vi.stubGlobal('fetch',request);
+  for (const lang of ['ES','ES','ES','EN']) {
+    warmCatalog(new URLSearchParams({tmdbId:'12',preferLang:lang}));
+    await vi.advanceTimersByTimeAsync(150);
+  }
+  expect(request).toHaveBeenCalledTimes(3);
+});

@@ -5,7 +5,7 @@ import { addWatchHistoryItem, sanitizeItemKey } from '../../utils/storage';
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
 import { useAppStore } from '../../store/useAppStore';
-import { safeFetchJson } from '../../utils/safeFetchJson';
+import { fetchVodSearchJson, safeFetchJson } from '../../utils/safeFetchJson';
 import type {
   CatalaEpisodeItem,
   CatalaSeriesDetails,
@@ -147,7 +147,7 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
         title: meta.seriesTitle,
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const { ok: resOk, data } = await safeFetchJson<{
+      const { ok: resOk, data } = await fetchVodSearchJson<{
         success?: boolean;
         streamUrl?: string;
         mode?: VideoState['mode'];
@@ -157,9 +157,7 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       if (reqSeq !== extractionReqSeqRef.current) return;
       if (!resOk || !data?.success || !data?.streamUrl) {
         setExtractionError(
-          delta > 0
-            ? 'No hay más episodios disponibles en esta temporada.'
-            : 'No se pudo cargar el capítulo anterior.'
+          'No se pudo cargar este episodio. Vuelve a intentarlo.'
         );
         return;
       }
@@ -243,9 +241,9 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
           preferLang,
           title: meta.seriesTitle,
           ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
-          prefetch: '1',
         });
         window.setTimeout(() => {
+          if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
           fetch(`/api/extract/stream?${nextPreParams.toString()}`, { priority: 'low' }).catch(() => {});
         }, 1600);
       }

@@ -116,6 +116,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   playbackSpeedRef.current = playbackSpeed;
   const latestVideoStateRef = useRef<VideoState>(videoState);
   latestVideoStateRef.current = videoState;
+  const switchTrackRef = useRef(onAutoSwitchBackupTrack);
+  switchTrackRef.current = onAutoSwitchBackupTrack;
   const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
   const ultraLowLatencyEnabled = useAppStore((s) => s.ultraLowLatencyEnabled);
 
@@ -204,6 +206,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let networkRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let nativeRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let cleanupUnmuteListener: (() => void) | null = null;
+    let switchingTrack = false;
     let didTriggerBackupSwitch = false;
     let lastBackupSwitchAt = 0;
     let manifestHasAudioCodec = false;
@@ -303,7 +306,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
     };
 
+    const videoStateUrl = videoState.url;
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
+      if (cancelled || latestVideoStateRef.current.url !== videoStateUrl) return false;
+      // Concurrent HLS errors belong to the same recovery, not to an exhausted source.
+      if (switchingTrack) return true;
+      const onAutoSwitchBackupTrack = switchTrackRef.current;
+      const videoState = latestVideoStateRef.current;
       const isLinearTvDial = isTvMode || Boolean(videoState.channelId && /^tdt-/.test(videoState.channelId));
       const hasBackups = (videoState.tracks?.length || 0) > 1 || Boolean(videoState.backupStreamUrl);
       if (videoState.isLive && isLinearTvDial && !hasBackups) {
@@ -320,7 +329,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         lastBackupSwitchAt = now;
         setStreamRefreshPhase('switching');
         setIsBuffering(true);
+        switchingTrack = true;
         const switchSafetyTimer = setTimeout(() => {
+          switchingTrack = false;
           if (!cancelled) {
             didTriggerBackupSwitch = false;
             setIsBuffering(false);
@@ -336,24 +347,27 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>)
             .then((switched) => {
+              switchingTrack = false;
               clearTimeout(switchSafetyTimer);
               if (!cancelled && switched === false) {
                 didTriggerBackupSwitch = false;
                 setIsBuffering(false);
                 setStreamRefreshPhase('idle');
-                onExhausted?.();
+                if (video.readyState < 2 || video.videoWidth === 0 || video.error) onExhausted?.();
               }
             })
             .catch(() => {
+              switchingTrack = false;
               clearTimeout(switchSafetyTimer);
               if (!cancelled) {
                 didTriggerBackupSwitch = false;
                 setIsBuffering(false);
                 setStreamRefreshPhase('idle');
-                onExhausted?.();
+                if (video.readyState < 2 || video.videoWidth === 0 || video.error) onExhausted?.();
               }
             });
         } else if (res === false) {
+          switchingTrack = false;
           clearTimeout(switchSafetyTimer);
           didTriggerBackupSwitch = false;
           setIsBuffering(false);
@@ -538,6 +552,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         : netProfile.maxMaxBufferLength;
       const hls = new Hls({
         enableWorker: !isTvClient,
+        // A small first segment on mobile; ABR remains automatic after startup.
+        ...(netProfile.tier === 'saver' || netProfile.tier === 'congested' || isAndroidChromeBrowser(uaNow)
+          ? { startLevel: 0 } : {}),
         progressive: true,
         lowLatencyMode: useLowLatency && !isDvbLiveUrl,
         startFragPrefetch: !isTvClient && netProfile.allowPrefetch,
@@ -600,6 +617,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
       let manifestParsed = false;
       let fragLoadedCount = 0;
+      let startupComplete = false;
 
       let preManifestTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
         if (cancelled || hlsRef.current !== hls || manifestParsed) return;
@@ -644,6 +662,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const onHlsCanPlayOrPlaying = () => {
         if (cancelled || hlsRef.current !== hls) return;
         clearPreManifestTimer();
+        if (video.readyState >= 2 && video.videoWidth > 0) {
+          startupComplete = true;
+          if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
+          setStreamError(null);
+        }
         applyPendingVodResumeIfReady();
         if (
           latestVideoStateRef.current.isPlaying &&
@@ -754,7 +777,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         // Watchdog: detect black-screen startup stalls (readyState < 2 or videoWidth===0) on BOTH live and VOD
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
-          if (cancelled || !video || hlsRef.current !== hls) return;
+          if (cancelled || !video || hlsRef.current !== hls || startupComplete ||
+              video.dataset.riffanUserPaused === '1') return;
           if (
             latestVideoStateRef.current.isPlaying &&
             video.dataset.riffanUserPaused !== '1' &&
@@ -784,7 +808,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }
             }
             videoWatchdogTimer = setTimeout(() => {
-              if (cancelled || !video || hlsRef.current !== hls) return;
+              if (cancelled || !video || hlsRef.current !== hls || startupComplete ||
+                  video.dataset.riffanUserPaused === '1') return;
               const stillStuckStartup =
                 video.readyState < 2 ||
                 video.videoWidth === 0 ||
@@ -1043,6 +1068,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (cancelled || hlsRef.current !== hls) return;
         const errResponseCode = (data as { response?: { code?: number } }).response?.code;
         const errFrag = (data as { frag?: { level?: number; sn?: number | string } }).frag;
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
@@ -1162,6 +1188,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
         }
 
+        // A rejected playlist cannot benefit from fragment retries. Leave
+        // segment failures to hls.js: a single segment can age out of a live window.
+        if (!startupComplete && !data.fatal && (latestVideoStateRef.current.tracks?.length || 0) > 1 &&
+            (data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR || data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR) &&
+            [404, 410, 424].includes(errResponseCode || 0) &&
+            triggerBackupSwitch('playlist_rejected', () => {
+              clearBufferingIndicator();
+              setStreamError(pickLang(lang, { es: 'La fuente no responde. Vuelve a intentarlo.', ca: 'La font no respon. Torna-ho a provar.', en: 'Source unavailable. Try again.' }));
+            })) return;
         if (!data.fatal) {
           if (
             videoState.isLive &&

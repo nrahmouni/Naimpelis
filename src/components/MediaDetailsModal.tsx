@@ -1,3 +1,4 @@
+import { warmCatalog } from '../utils/warmCatalog';
 import { movieRequest } from '../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -38,7 +39,7 @@ import {
 
 export type MovieAudioLangPreference = 'ES' | 'LAT' | 'VOSE' | 'EN';
 
-const prewarmedMovieKeys = new Map<string, number>();
+
 
 interface MediaDetailsModalProps {
   item: CatalogMovie | null;
@@ -349,28 +350,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       }, selectedAudioLang, checkIsNestedSandboxFrame());
     }
 
-    const preKey = params.toString();
-    if ((prewarmedMovieKeys.get(preKey) ?? 0) > Date.now()) return;
-
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      if (prewarmedMovieKeys.size >= 80) prewarmedMovieKeys.clear();
-      const until = Date.now() + 90_000;
-      prewarmedMovieKeys.set(preKey, until);
-      const invalidate = () => {
-        if (prewarmedMovieKeys.get(preKey) === until) prewarmedMovieKeys.delete(preKey);
-      };
-      fetch(`/api/extract/stream?${preKey}&prefetch=1`, {
-        signal: ctrl.signal, priority: 'low',
-      }).then(async response => {
-        if (!response.ok || !(await response.json())?.success) invalidate();
-      }).catch(invalidate);
-    }, 120);
-
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
+    return warmCatalog(params);
   }, [item, details, selectedAudioLang]);
 
   const handleForceSpanishSearch = useCallback(async () => {

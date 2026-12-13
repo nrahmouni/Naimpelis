@@ -1,3 +1,4 @@
+import { discoveryGate } from './discoveryGate.ts';
 import type express from 'express';
 import { ENV } from '../../config/env.ts';
 import { logger } from '../../utils/logger.ts';
@@ -501,7 +502,7 @@ export async function handleCatalogMediaExtract(
     })
     .catch(() => {});
 
-  const primaryAllPromise = Promise.all([
+  const discoveryJobs = [
     movidyP,
     gnulaP,
     providerP,
@@ -514,12 +515,8 @@ export async function handleCatalogMediaExtract(
     clipboxP,
     vidrockP,
     bingetrixP,
-  ]);
-  primaryAllPromise.catch(() => {});
-
-  const fullDiscoveryPromise = Promise.allSettled([primaryAllPromise, trackedAuthorizedVodP]).then(() => {
-    allDiscoverySettled = true;
-  });
+    trackedAuthorizedVodP,
+  ];
 
   const buildRankedSnapshot = () => {
     const alreadyHasClickedProvider =
@@ -651,9 +648,15 @@ export async function handleCatalogMediaExtract(
     });
   };
 
-  // Wave 1 (Fast Start): wait up to 3.8s (or less if all providers settle sooner) and try resolving
-  // preferred-language candidates immediately so healthy titles start fast without waiting on slow mirrors.
-  await withExtractTimeout(fullDiscoveryPromise, 3800, undefined);
+  const { early, all } = discoveryGate(discoveryJobs, () => {
+    const { orderedTracks } = buildRankedSnapshot();
+    return orderedTracks.length >= 2 && orderedTracks.some(track =>
+      track.resolvedStreamUrl && track.lang === preferLang &&
+      (track.resolverType === 'direct_hls' || track.resolverType === 'direct_mp4')
+    );
+  });
+  const fullDiscoveryPromise = all.then(() => { allDiscoverySettled = true; });
+  await withExtractTimeout(early, 3800, undefined);
 
   const deadUrls = new Set<string>();
   let orderedTracks: TrackRecord[] = [];

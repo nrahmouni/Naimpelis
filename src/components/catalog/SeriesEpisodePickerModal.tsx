@@ -1,3 +1,5 @@
+import { warmCatalog } from '../../utils/warmCatalog';
+import { checkIsNestedSandboxFrame } from '../../utils/appSessionHelpers';
 /**
  * @module SeriesEpisodePickerModal
  * @description Unified Series Screen: Hero Header + Season Switcher + Episode Picker
@@ -37,7 +39,7 @@ import { PosterImage } from '../ui/PosterImage';
 import { formatShortTime } from './catalogConstants';
 import { SeriesPickerHeader } from './SeriesPickerHeader';
 
-const prewarmedSeriesEpKeys = new Set<string>();
+
 
 interface SeriesEpisodePickerModalProps {
   lang: AppLanguage;
@@ -194,36 +196,21 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
       savedInSeason?.episode ||
       episodes[0]?.episodeNumber ||
       1;
-    const preKey = `tv|${selectedSeries.tmdbId}|${selectedSeries.activeSeason}|${targetEp}|${seriesModalLang}`;
-    if (prewarmedSeriesEpKeys.has(preKey)) return;
-
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      prewarmedSeriesEpKeys.add(preKey);
-      if (prewarmedSeriesEpKeys.size > 80) prewarmedSeriesEpKeys.clear();
-      const q = new URLSearchParams({
-        mediaType: 'tv',
-        tmdbId: String(selectedSeries.tmdbId),
-        season: String(selectedSeries.activeSeason),
-        episode: String(targetEp),
-        preferLang: seriesModalLang || 'ES',
-        title: selectedSeries.title || '',
-        prefetch: '1',
-      });
-      fetch(`/api/extract/stream?${q.toString()}`, {
-        signal: ctrl.signal,
-        priority: 'low' as RequestInit['priority'],
-      }).catch(() => {});
-    }, 320);
-
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
+    if (forceSpanishSeriesActive) return; // Explicit fresh lookup bypasses the shared cache.
+    return warmCatalog(new URLSearchParams({
+      mediaType: 'tv',
+      tmdbId: String(selectedSeries.tmdbId),
+      season: String(selectedSeries.activeSeason),
+      episode: String(targetEp),
+      preferLang: seriesModalLang || 'ES',
+      title: selectedSeries.title || '',
+      ...(checkIsNestedSandboxFrame() ? { sandboxed: '1' } : {}),
+    }));
   }, [
     selectedSeries,
     loadingSeriesDetails,
     highlightedEpisodeNumber,
+    forceSpanishSeriesActive,
     seriesModalLang,
     watchHistory,
   ]);

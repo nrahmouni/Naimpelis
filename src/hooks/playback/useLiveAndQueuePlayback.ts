@@ -625,14 +625,6 @@ export function useLiveAndQueuePlayback(
     const getNextFailedSet = (curFailed: Set<number>): Set<number> => {
       const nextFailed = new Set(curFailed);
       nextFailed.add(signalIndex);
-      const deadHostKey = extractTrackHostKey(chosenSignal.sourceUrl);
-      if (deadHostKey) {
-        effectiveTdtCh.channels.forEach((sig, idx) => {
-          if (extractTrackHostKey(sig.sourceUrl) === deadHostKey) {
-            nextFailed.add(idx);
-          }
-        });
-      }
       return nextFailed;
     };
 
@@ -803,27 +795,20 @@ export function useLiveAndQueuePlayback(
               if (prev.title !== effectiveTdtCh.name || !prev.isLive) return prev;
               const verifiedProg = vInfo?.epgCurrentProgram || liveProgramHint;
               const langTag = vInfo?.resolvedLang ? ` · ${vInfo.resolvedLang}` : '';
-              const nextTracks = prev.tracks.filter(
-                (tr, idx) =>
-                  (shouldSwitchToVerified
-                    ? tr.sourceUrl === verifiedUrl || !discardedBg.has(tr.sourceUrl)
-                    : idx === prev.activeTrackIndex || !discardedBg.has(tr.sourceUrl))
-              );
-              const nextIdx = shouldSwitchToVerified && verifiedUrl
-                ? Math.max(
-                    0,
-                    nextTracks.findIndex(
-                      (tr) => tr.sourceUrl === verifiedUrl || tr.resolvedStreamUrl === verifiedUrl
-                    )
-                  )
-                : prev.activeTrackIndex;
+              // Keep stable indices when background verification drops an earlier track.
+              // A verified proxy URL may differ from the original channel URL.
+              const switching = shouldSwitchToVerified && prev.url === optimisticUrl;
+              const selected = switching ? pickedCandidate?.sig.sourceUrl : prev.tracks[prev.activeTrackIndex]?.sourceUrl;
+              const nextTracks = prev.tracks.filter(tr => tr.sourceUrl === selected || !discardedBg.has(tr.sourceUrl));
+              const nextIdx = nextTracks.findIndex(tr => tr.sourceUrl === selected);
+              if (nextIdx < 0) return prev;
+              if (switching) nextTracks[nextIdx] = { ...nextTracks[nextIdx], resolvedStreamUrl: verifiedUrl };
               return {
                 ...prev,
                 ...(shouldSwitchToVerified && verifiedUrl && prev.url === optimisticUrl
                   ? {
                       url: verifiedUrl,
                       rawSourceUrl: pickedCandidate?.sig.sourceUrl || prev.rawSourceUrl,
-                      activeTrackIndex: nextIdx,
                       lastUpdated: Date.now(),
                     }
                   : {}),
@@ -832,6 +817,7 @@ export function useLiveAndQueuePlayback(
                   ? `En emisión: ${verifiedProg} · ${effectiveTdtCh.network}${langTag}`
                   : prev.subtitle,
                 tracks: nextTracks,
+                activeTrackIndex: nextIdx,
                 verification: vInfo
                   ? {
                       signalVerified: vInfo.signalVerified,

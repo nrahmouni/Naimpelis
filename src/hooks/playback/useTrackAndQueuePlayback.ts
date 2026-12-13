@@ -16,11 +16,7 @@ import type {
   YouTubeSearchItem,
 } from '../../types';
 import type { PlaybackCoreContext } from './playbackTypes';
-import {
-  extractLiveProviderGroup,
-  pickBestCleanSatelliteTrackIndex,
-} from '../../components/player/hlsHealthWatchdog';
-import { extractTrackHostKey } from '../../utils/customTdtSources';
+import { rankLiveBackups, chooseLiveBackup } from './liveBackup';
 import { isGoogleTvEnvironment } from '../../utils/tvSpatialNav';
 import { recordTvTrackFailure } from '../../utils/tvTrackPreferences';
 import {
@@ -42,7 +38,7 @@ import {
 } from '../../utils/videoPlaybackStateMachine';
 
 const failedRuntimeUrlsByStream = new Map<string, Map<string, number>>();
-const LIVE_TRACK_FAILURE_COOLDOWN_MS = 30_000;
+const TRACK_FAILURE_COOLDOWN_MS = 30_000;
 
 interface TrackQueueDeps {
   handlePlayYouTubeVideo: (item: YouTubeSearchItem) => void;
@@ -120,7 +116,7 @@ export function createTrackAndQueuePlaybackHandlers(
   const handleSelectTrack = async (
     trackIndex: number,
     resumeTimeSec: number,
-    selectOpts?: { isAutoFailover?: boolean; skipPreProbe?: boolean }
+    selectOpts?: { isAutoFailover?: boolean }
   ): Promise<boolean> => {
     if (!canChangeMedia) {
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
@@ -197,64 +193,8 @@ export function createTrackAndQueuePlaybackHandlers(
           }
         }
 
-        const { reqSeq, signal } = beginMediaExtraction();
-        const shouldProbeLivePlaylist =
-          isAutoFailover &&
-          !selectOpts?.skipPreProbe &&
-          videoState.isLive &&
-          /^\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|futbolvivo\/live)\b/i.test(
-            chosenTrackUrl
-          );
-
-        if (shouldProbeLivePlaylist) {
-          showLanguageNotice({
-            type: 'connecting',
-            title: `⏳ Comprobando señal: ${targetTrack.label}`,
-            subtitle: 'Verificando que esté activa antes de cambiar...',
-          });
-          let probeOk = false;
-          let probeStatus = 0;
-          try {
-            const timeoutCtrl = new AbortController();
-            const timer = setTimeout(() => timeoutCtrl.abort(), 3_000);
-            signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
-            try {
-              const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
-              probeStatus = probeRes.status;
-              if (probeRes.ok) {
-                const body = await probeRes.text();
-                probeOk = body.includes('#EXTM3U') && !/<!doctype|<html\b/i.test(body);
-              }
-            } finally {
-              clearTimeout(timer);
-            }
-          } catch {
-            probeOk = false;
-          }
-          if (reqSeq !== extractionReqSeqRef.current) return false;
-          if (!probeOk) {
-            isExtractingRef.current = false;
-            setIsExtracting(false);
-            if (!selectOpts?.isAutoFailover) {
-              const isBusySingleSlot =
-                probeStatus === 424 ||
-                probeStatus === 502 ||
-                probeStatus === 503 ||
-                /sult[\s-]*vo/i.test(targetTrack.label);
-              showLanguageNotice({
-                type: 'warning',
-                title: isBusySingleSlot
-                  ? `⚠️ Señal ocupada o sin emisión: ${targetTrack.label}`
-                  : `⚠️ Señal inactiva ahora mismo: ${targetTrack.label}`,
-                subtitle: isBusySingleSlot
-                  ? 'Este servidor tiene el límite de conexiones lleno o está caído. Probando alternativa...'
-                  : 'No responde en origen ahora mismo. Probando siguiente servidor...',
-              });
-            }
-            return false;
-          }
-        }
-
+        beginMediaExtraction();
+        clearExtractionSnapshot();
         isExtractingRef.current = false;
         setIsExtracting(false);
         const instantState: VideoState = {
@@ -273,7 +213,7 @@ export function createTrackAndQueuePlaybackHandlers(
         videoStateUrlRef.current = instantState.url;
         setVideoState(instantState);
         commitVideoStateSync('change_url', instantState);
-        showLanguageNotice({
+        if (!isAutoFailover) showLanguageNotice({
           type: 'connecting',
           title: `⏳ Conectando fuente: ${targetTrack.label}`,
           subtitle:
@@ -298,7 +238,7 @@ export function createTrackAndQueuePlaybackHandlers(
         ? `Conectando señal: ${targetTrack.label}...`
         : `Cambiando idioma a ${targetTrack.label}...`
     );
-    showLanguageNotice({
+    if (!selectOpts?.isAutoFailover) showLanguageNotice({
       type: 'connecting',
       title: videoState.isLive
         ? `⏳ Conectando señal: ${targetTrack.label}...`
@@ -314,8 +254,13 @@ export function createTrackAndQueuePlaybackHandlers(
         title: videoState.title,
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-      const data = await res.json().catch(() => null);
+      const res = await safeFetchJson<{
+        success?: boolean; streamUrl?: string; mode?: VideoState['mode']; tracks?: StreamTrack[];
+        backupStreamUrl?: string; subtitles?: VideoState['subtitles'];
+      }>(`/api/extract/stream?${params.toString()}`, {
+        signal, retries: 1, timeoutMs: selectOpts?.isAutoFailover ? 5000 : 16000,
+      });
+      const data = res.data;
       if (reqSeq !== extractionReqSeqRef.current) return false;
 
       if (!res.ok || !data?.success || !data?.streamUrl) {
@@ -330,20 +275,8 @@ export function createTrackAndQueuePlaybackHandlers(
           return false;
         }
 
-        const requestedLang = String(targetTrack.lang || '').toUpperCase();
-        const sameLangIdx = videoState.tracks.findIndex(
-          (tr, idx) =>
-            idx !== trackIndex && String(tr.lang || '').toUpperCase() === requestedLang
-        );
-        if (sameLangIdx !== -1) {
-          isExtractingRef.current = false;
-          setIsExtracting(false);
-          setTimeout(() => {
-            void handleSelectTrack(sameLangIdx, resumeAt);
-          }, 10);
-          return true;
-        }
-
+        // The outer failover loop owns retries. Recursing by language can ping-pong forever.
+        if (selectOpts?.isAutoFailover) return false;
         const msg = `El servidor de "${targetTrack.label}" no responde ahora mismo.`;
         setExtractionError(msg);
         showLanguageNotice({
@@ -384,7 +317,7 @@ export function createTrackAndQueuePlaybackHandlers(
       videoStateUrlRef.current = nextState.url;
       setVideoState(nextState);
       commitVideoStateSync('change_url', nextState);
-      showLanguageNotice({
+      if (!selectOpts?.isAutoFailover) showLanguageNotice({
         type: 'connecting',
         title: `⏳ Conectando fuente: ${targetTrack.label}`,
         subtitle: videoState.isLive
@@ -393,7 +326,7 @@ export function createTrackAndQueuePlaybackHandlers(
       });
       return true;
     } catch (err: unknown) {
-      if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return false;
+      if (selectOpts?.isAutoFailover || isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return false;
       if (!videoState.isLive) {
         setExtractionError('Error al cambiar de fuente.');
       }
@@ -428,16 +361,16 @@ export function createTrackAndQueuePlaybackHandlers(
     let failedMap = failedRuntimeUrlsByStream.get(streamKey);
     if (!failedMap) {
       failedMap = new Map<string, number>();
+      if (failedRuntimeUrlsByStream.size >= 128) {
+        const oldest = failedRuntimeUrlsByStream.keys().next().value;
+        if (oldest !== undefined) failedRuntimeUrlsByStream.delete(oldest);
+      }
       failedRuntimeUrlsByStream.set(streamKey, failedMap);
     }
 
     const nowMs = Date.now();
-    if (videoState.isLive) {
-      for (const [urlKey, failedAt] of failedMap.entries()) {
-        if (nowMs - failedAt > LIVE_TRACK_FAILURE_COOLDOWN_MS) {
-          failedMap.delete(urlKey);
-        }
-      }
+    for (const [urlKey, failedAt] of failedMap) {
+      if (nowMs - failedAt > TRACK_FAILURE_COOLDOWN_MS) failedMap.delete(urlKey);
     }
 
     const currentTrack = videoState.tracks[videoState.activeTrackIndex];
@@ -461,21 +394,6 @@ export function createTrackAndQueuePlaybackHandlers(
       if (isGoogleTvEnvironment()) {
         recordTvTrackFailure(videoState.title, currentRawUrl, reason);
       }
-      // Never mark all same-origin /api/... proxy routes as dead, and skip host-wide poisoning on transient startup timeouts
-      const isLocalProxyRoute =
-        currentRawUrl.startsWith('/') ||
-        /\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|dvb-live)\b/i.test(currentRawUrl);
-      const isTransientStartupTimeout = reason === 'manifest_startup_timeout';
-      const deadHostKey =
-        isLocalProxyRoute || isTransientStartupTimeout ? '' : extractTrackHostKey(currentRawUrl);
-      if (deadHostKey) {
-        for (const tr of videoState.tracks) {
-          const normTrackUrl = normalizeFailureTrackUrl(tr.sourceUrl);
-          if (normTrackUrl && extractTrackHostKey(normTrackUrl) === deadHostKey) {
-            failedMap.set(normTrackUrl, nowMs);
-          }
-        }
-      }
       fetch('/api/metrics/qoe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -493,116 +411,24 @@ export function createTrackAndQueuePlaybackHandlers(
       ? 0
       : Math.max(0, Math.floor(atSec ?? (videoState.currentTime || 0)));
 
-    const failedProviderGroups = new Set<string>();
-    const initialProviderGroup = extractLiveProviderGroup(currentRawUrl);
-    if (initialProviderGroup) {
-      failedProviderGroups.add(initialProviderGroup);
-    }
-
     if (videoState.isLive) {
-      // Collect up to 3 diverse live backup candidates and probe their manifests IN PARALLEL
-      // so failover completes in <= 3 seconds instead of 30-55 seconds sequentially.
-      const candidateIndices: number[] = [];
-      const tempFailed = new Set<string>(failedMap.keys());
-      const tempGroups = new Set<string>(failedProviderGroups);
-      for (let i = 0; i < 3; i++) {
-        const pickedIdx = pickBestCleanSatelliteTrackIndex(
-          videoState.tracks,
-          videoState.activeTrackIndex,
-          tempFailed,
-          tempGroups
-        );
-        if (pickedIdx === -1 || candidateIndices.includes(pickedIdx)) break;
-        candidateIndices.push(pickedIdx);
-        const pickedUrl = normalizeFailureTrackUrl(videoState.tracks[pickedIdx]?.sourceUrl);
-        if (pickedUrl) {
-          tempFailed.add(pickedUrl);
-          const g = extractLiveProviderGroup(pickedUrl);
-          if (g) tempGroups.add(g);
-        }
-      }
-      if (candidateIndices.length === 0 && videoState.tracks.length > 1) {
-        const oldestBackup = videoState.tracks
-          .map((tr, idx) => ({
-            tr,
-            idx,
-            failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
-          }))
-          .filter(
-            ({ tr, idx }) =>
-              idx !== videoState.activeTrackIndex &&
-              Boolean(tr.sourceUrl) &&
-              tr.resolverType !== 'cloud_browser'
-          )
-          .sort((a, b) => a.failedAt - b.failedAt)[0];
-        if (
-          oldestBackup &&
-          (oldestBackup.failedAt === 0 ||
-            nowMs - oldestBackup.failedAt >= LIVE_TRACK_FAILURE_COOLDOWN_MS)
-        ) {
-          failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
-          candidateIndices.push(oldestBackup.idx);
-        }
-      }
-
-      const probeLiveCandidate = async (idx: number): Promise<number | null> => {
-        const tr = videoState.tracks[idx];
-        const raw = String(tr?.resolvedStreamUrl || tr?.sourceUrl || '').trim();
-        if (!raw) return null;
-        const safeUrl = toHttpsSafeLiveStreamUrl(raw);
-        if (!/^\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|futbolvivo\/live)\b/i.test(safeUrl)) {
-          return idx;
-        }
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 3_000);
-        try {
-          const r = await fetch(safeUrl, { signal: ctrl.signal });
-          if (!r.ok) return null;
-          const body = await r.text();
-          return body.includes('#EXTM3U') && !/<!doctype|<html\b/i.test(body) ? idx : null;
-        } catch {
-          return null;
-        } finally {
-          clearTimeout(t);
-        }
-      };
-
-      if (candidateIndices.length > 0) {
-        const winnerIdx = await new Promise<number | null>((resolve) => {
-          let pending = candidateIndices.length;
-          let settled = false;
-          for (const idx of candidateIndices) {
-            void probeLiveCandidate(idx).then((okIdx) => {
-              if (!settled && okIdx !== null) {
-                settled = true;
-                resolve(okIdx);
-                return;
-              }
-              if (okIdx === null) {
-                const deadUrl = normalizeFailureTrackUrl(videoState.tracks[idx]?.sourceUrl);
-                if (deadUrl) failedMap!.set(deadUrl, Date.now());
-              }
-              pending -= 1;
-              if (pending <= 0 && !settled) {
-                settled = true;
-                resolve(null);
-              }
-            });
-          }
-        });
-
-        if (winnerIdx !== null) {
-          const backupTrack = videoState.tracks[winnerIdx];
-          showLanguageNotice({
-            type: 'warning',
-            title: '⚡ Señal alternativa activada',
-            subtitle: `Cambiando a ${backupTrack?.label || 'otra señal'}...`,
-          });
-          const switched = await handleSelectTrack(winnerIdx, 0, {
-            isAutoFailover: true,
-            skipPreProbe: true,
-          });
-          if (switched) return true;
+      const sequence = extractionReqSeqRef.current;
+      const isCurrent = () => sequence === extractionReqSeqRef.current && videoStateUrlRef.current === videoState.url;
+      const candidates = rankLiveBackups(videoState.tracks, videoState.activeTrackIndex, failedMap);
+      const winner = await chooseLiveBackup(candidates, index => {
+        const track = videoState.tracks[index];
+        return toHttpsSafeLiveStreamUrl(track.resolvedStreamUrl || track.sourceUrl);
+      }, isCurrent);
+      if (!isCurrent()) return true; // new user selection owns the UI
+      if (winner !== undefined) {
+        const pendingSwitch = handleSelectTrack(winner, 0, { isAutoFailover: true });
+        const attemptSeq = extractionReqSeqRef.current;
+        if (await pendingSwitch || attemptSeq !== extractionReqSeqRef.current) return true;
+        // A non-HLS source may need extraction. Do not stop on its first failed lookup.
+        for (const index of candidates.filter(index => index !== winner).slice(0, 3)) {
+          const pending = handleSelectTrack(index, 0, { isAutoFailover: true });
+          const nextSeq = extractionReqSeqRef.current;
+          if (await pending || nextSeq !== extractionReqSeqRef.current) return true;
         }
       }
     } else {
@@ -617,13 +443,10 @@ export function createTrackAndQueuePlaybackHandlers(
         if (nextIdx === -1) break;
 
         const backupTrack = videoState.tracks[nextIdx];
-        showLanguageNotice({
-          type: 'warning',
-          title: '⚡ Servidor alternativo activado',
-          subtitle: `Probando automáticamente ${backupTrack.label}.`,
-        });
-
-        const switched = await handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
+        const pendingSwitch = handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
+        const sequence = extractionReqSeqRef.current;
+        const switched = await pendingSwitch;
+        if (sequence !== extractionReqSeqRef.current) return true;
         if (switched) {
           return true;
         }
@@ -642,11 +465,6 @@ export function createTrackAndQueuePlaybackHandlers(
         'Ninguno de los servidores disponibles respondió para este título. Prueba otra versión o título.'
       );
     }
-    showLanguageNotice({
-      type: 'error',
-      title: '⚠️ Sin servidores adicionales operativos',
-      subtitle: 'Se probaron las fuentes alternativas disponibles.',
-    });
     return false;
   };
 

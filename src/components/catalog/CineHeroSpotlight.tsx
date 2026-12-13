@@ -1,3 +1,6 @@
+import { warmCatalog } from '../../utils/warmCatalog';
+import { movieRequest } from '../../utils/movieRequest';
+import { checkIsNestedSandboxFrame } from '../../utils/appSessionHelpers';
 import React, { useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Check, ChevronLeft, ChevronRight, Info, Play, Plus } from 'lucide-react';
@@ -55,7 +58,14 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   const activeHeroIdx = heroSlides.length > 0 ? heroSlideIndex % heroSlides.length : 0;
   const activeHeroSlide = heroSlides[activeHeroIdx] || null;
 
+  const warmup = useRef<(() => void) | undefined>(undefined);
+  React.useEffect(() => () => warmup.current?.(), [activeHeroSlide, cineAudioOverride, effectiveCineCastellano]);
   if (!activeHeroSlide) return null;
+  const prepareMovie = () => {
+    if (isSeriesTab || effectiveCineCastellano || !activeHeroSlide.tmdbId) return;
+    warmup.current?.();
+    warmup.current = warmCatalog(movieRequest(activeHeroSlide, cineAudioOverride, checkIsNestedSandboxFrame()));
+  };
 
   const heroHasTrueBackdrop = hasDistinctBackdrop(activeHeroSlide.backdrop, activeHeroSlide.poster);
   const heroArtSrc = upgradeCineArtworkUrl(activeHeroSlide.backdrop || activeHeroSlide.poster);
@@ -160,6 +170,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           <div className="rtv-cine-hero-buttons flex items-center gap-2.5">
             <button
               type="button"
+              onPointerEnter={prepareMovie}
+              onFocus={prepareMovie}
               onClick={() => {
                 triggerHaptic('success');
                 if (isSeriesTab && activeHeroSlide.tmdbId) {

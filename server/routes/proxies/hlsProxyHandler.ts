@@ -475,8 +475,10 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         requestAbortCtrl.abort();
       }
     };
-    req.once('close', onReqClose);
-    res.once('finish', () => req.off('close', onReqClose));
+    // On modern Node, request 'close' also fires after a fully read GET.
+    // Only abandon a waiter when its response connection actually closes.
+    res.once('close', onReqClose);
+    res.once('finish', () => res.off('close', onReqClose));
 
     runtimeMetrics.recordMediaRequest('hls');
     evaluateDirectPlayEligibility(targetUrl, { referer, forceAac });
@@ -549,7 +551,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       } else {
         const flightKey = `${targetUrl}|${referer}`;
         let flight = inFlightRawManifestMap.get(flightKey);
-        if (!flight) {
+        if (!flight || flight.abortCtrl.signal.aborted) {
           const sharedAbortCtrl = new AbortController();
           const sharedTimer = setTimeout(() => sharedAbortCtrl.abort(), 10_000);
           sharedTimer.unref?.();
@@ -559,7 +561,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
             sharedAbortCtrl.signal
           ).finally(() => {
             clearTimeout(sharedTimer);
-            inFlightRawManifestMap.delete(flightKey);
+            if (inFlightRawManifestMap.get(flightKey)?.abortCtrl === sharedAbortCtrl) inFlightRawManifestMap.delete(flightKey);
           });
           flight = { promise, abortCtrl: sharedAbortCtrl, waiters: 0 };
           inFlightRawManifestMap.set(flightKey, flight);
@@ -617,7 +619,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
             hlsUrlFailureCooldown.set(targetUrl, {
               status: st || fetched.status,
               reason: fetched.diagnosticReason,
-            });
+            }, st === 503 || st === 424 || fetched.diagnosticReason === 'timeout' ? 2000 : 20_000);
           }
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           const hlsKey = `hls:${targetUrl}`;
