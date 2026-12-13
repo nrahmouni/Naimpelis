@@ -438,7 +438,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         !isExtracting &&
         !streamError && (
           <div
-            className={`pointer-events-none absolute inset-0 z-35 flex items-center justify-center gap-6 sm:gap-10 transition-opacity duration-150 ${
+            className={`rtv-center-transport pointer-events-none absolute inset-0 z-35 flex items-center justify-center gap-6 sm:gap-10 transition-opacity duration-150 ${
               showControls ? 'opacity-100' : 'opacity-0'
             }`}
           >
