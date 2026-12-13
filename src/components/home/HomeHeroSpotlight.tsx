@@ -407,12 +407,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
+      data-hero-kind={activeSlide.kind}
       className="rtv-home-hero group relative w-full min-h-[400px] sm:min-h-[440px] lg:min-h-[520px] rounded-xl sm:rounded-2xl overflow-hidden bg-[#060609] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="w-full h-full bg-[#111518]" />
+          <div className="rtv-hero-match-art w-full h-full bg-[#111518]" />
         ) : activeSlide.backdrop ? (
           <img
             src={activeSlide.backdrop}
@@ -588,7 +589,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             </div>
 
             {slides.length > 1 && (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="rtv-hero-carousel-controls flex items-center gap-2 shrink-0">
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -620,7 +621,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         </div>
 
         {activeSlide.kind === 'match' && (
-          <div className="hidden md:flex shrink-0 w-72 rounded-2xl bg-black/70 border border-white/15 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
+          <div className="rtv-hero-score-desktop hidden md:flex shrink-0 w-72 rounded-2xl bg-black/70 border border-white/15 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
             <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 text-center">
               {activeSlide.competition}
             </div>

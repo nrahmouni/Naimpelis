@@ -90,12 +90,12 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/60 to-transparent" />
       <div className="hidden sm:block absolute inset-0 bg-gradient-to-r from-black/85 via-black/25 to-transparent" />
 
-      {heroSlides.length > 1 && <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-xl bg-black/65 p-0.5 text-white">
+      {heroSlides.length > 1 && <div className="rtv-cine-carousel absolute top-2 right-2 z-10 flex items-center gap-1 rounded-xl bg-black/65 p-0.5 text-white">
         <button type="button" aria-label={pickLang(lang,{es:'Anterior',ca:'Anterior',en:'Previous'})} onClick={()=>onChangeHeroSlideIndex(prev=>(prev-1+heroSlides.length)%heroSlides.length)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-white/15"><ChevronLeft size={20}/></button>
         <span className="text-xs tabular-nums" aria-live="polite">{activeHeroIdx+1}/{heroSlides.length}</span>
         <button type="button" aria-label={pickLang(lang,{es:'Siguiente',ca:'Següent',en:'Next'})} onClick={()=>onChangeHeroSlideIndex(prev=>(prev+1)%heroSlides.length)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-white/15"><ChevronRight size={20}/></button>
       </div>}
-      <div className="absolute inset-x-0 bottom-0 p-3.5 sm:p-7 flex flex-col gap-2.5 sm:gap-3 max-w-2xl">
+      <div className="rtv-cine-feature-content absolute inset-x-0 bottom-0 p-3.5 sm:p-7 flex flex-col gap-2.5 sm:gap-3 max-w-2xl">
         <button
           type="button"
           onClick={() =>

@@ -1519,3 +1519,29 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-player-dock-layout { flex-wrap:wrap; }
   .rtv-player-dock-source { flex:1 1 200px; }
 }
+
+/* Sports and cinema use distinct editorial compositions, not one oversized card. */
+.rtv-home-hero[data-hero-kind="match"] { min-height:0; }
+.rtv-home-hero[data-hero-kind="match"] .rtv-hero-content { align-items:center; }
+.rtv-hero-match-art { background:radial-gradient(ellipse at 85% 12%,#18362e 0%,#101918 43%,#090b0c 82%); }
+.rtv-hero-score-desktop { border-radius:12px;background:rgba(0,0,0,.4);box-shadow:none;padding:22px; }
+.rtv-hero-carousel-controls { margin-left:auto; }
+.rtv-home-hero[data-hero-kind="match"] .rtv-hero-content h2 { font-size:clamp(28px,3.8vw,48px); }
+.rtv-cine-carousel { background:rgba(0,0,0,.7); }
+.rtv-cine-feature-content { min-width:0; }
+.rtv-fixture-date { border-radius:9px; }
+.rtv-fixture-date button { min-width:44px; }
+@media(max-width:600px) {
+  .rtv-home-hero[data-hero-kind="match"] .rtv-hero-content { padding:16px; }
+  .rtv-home-hero[data-hero-kind="match"] .rtv-hero-content h2 { font-size:26px;line-height:1.12; }
+  .rtv-hero-score { padding:10px 6px; }
+  .rtv-hero-carousel-controls { width:100%;margin-left:0;justify-content:flex-end; }
+  .rtv-home-hero:not([data-hero-kind="match"]) { min-height:360px; }
+  .rtv-cine-feature { min-height:320px;max-height:none; }
+  .rtv-cine-feature-content { padding:14px; }
+  .rtv-cine-feature-content h3 { font-size:26px;line-height:1.1; }
+  .rtv-fixture-toolbar .rtv-fixture-competitions { flex:1 1 100%;min-width:0; }
+}
+@media(min-width:768px) {
+  .rtv-home-hero[data-hero-kind="match"] .rtv-hero-content { min-height:340px; }
+}
