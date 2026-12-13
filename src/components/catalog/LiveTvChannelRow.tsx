@@ -64,10 +64,8 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         onFocus={handleWarmChannel}
         onClick={() => onPlayChannel(ch, chEpg?.now?.title)}
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
-        className="absolute inset-0 z-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-      />
-
-      <div className="relative z-10 flex-1 min-w-0 flex items-center gap-3 pointer-events-none">
+        className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
+      >
         <div className="shrink-0 flex flex-col items-center gap-1">
           <ChannelLogoBadge channel={ch} size="md" />
           {ch.dial != null && <span className="text-xs font-mono font-bold text-zinc-300 tabular-nums">{ch.dial}</span>}
@@ -113,9 +111,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             </div>
           )}
         </div>
-      </div>
+      </button>
 
-      <div className="relative z-10 flex items-center gap-1 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={(e) => {
