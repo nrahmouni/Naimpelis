@@ -1545,3 +1545,52 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 @media(min-width:768px) {
   .rtv-home-hero[data-hero-kind="match"] .rtv-hero-content { min-height:340px; }
 }
+
+/* Live discovery: compact channel cards, readable guide and match centre. */
+.rtv-similar-channels { padding:0; border:0; background:transparent; box-shadow:none; }
+.rtv-similar-channels h3 { font-size:16px; font-weight:650; letter-spacing:-.02em; }
+.rtv-similar-rail { padding:4px 2px 8px; gap:10px; }
+.rtv-similar-card { width:244px; min-height:0; border-radius:10px; background:#141417; box-shadow:none; }
+.rtv-similar-station { min-height:64px; padding:9px 10px; background-color:#141417; }
+.rtv-similar-program { background:#101013; padding:9px 10px; gap:5px; }
+.rtv-similar-program p { font-weight:550; }
+.rtv-guide-panel { border-radius:12px; box-shadow:none; }
+.rtv-guide-header { background:var(--bg-surface,#111114); padding:10px 12px; }
+.rtv-guide-header h3 { font-size:14px; font-weight:650; }
+.rtv-guide-actions button { border-radius:8px; }
+.rtv-guide-directory input { min-height:44px; border-radius:9px; }
+.rtv-guide-directory-row { border-radius:10px; padding:11px; }
+.rtv-current-program { border-radius:10px; background:var(--bg-elevated,#17171a); }
+.rtv-program-art { border-radius:8px; }
+.rtv-match-room-hero { border-radius:14px; }
+.rtv-match-room-score h1,.rtv-match-room-score h2 { font-weight:650; letter-spacing:-.035em; }
+.rtv-match-room-actions .rtv-cta-primary { background:#f4f4f5; color:#111; box-shadow:none; border-radius:9px; }
+.rtv-match-room-actions .rtv-cta-primary:disabled { opacity:.5; }
+.rtv-universal-results { min-width:0; }
+.rtv-search-poster { border-radius:9px; background:var(--bg-surface,#111114); }
+.rtv-search-poster:focus-visible { outline:2px solid white; outline-offset:2px; }
+.rtv-search-poster > div:last-child > p { font-weight:600; font-size:13px; }
+.rtv-desktop-rail .rtv-rail-group button[aria-current="page"] { color:var(--text-primary,#fff); font-weight:650; background:var(--bg-elevated,#1a1a1e); border-radius:9px; }
+@media(max-width:600px) {
+  .rtv-live-guide { padding:0 10px; }
+  .rtv-similar-rail { gap:8px; }
+  .rtv-similar-card { width:clamp(190px,64vw,244px); }
+  .rtv-similar-station { min-height:62px; gap:5px; }
+  .rtv-similar-program { padding:8px; }
+  .rtv-guide-header { flex-wrap:wrap; gap:6px; }
+  .rtv-guide-header > div:first-child { flex:1 1 100%; }
+  .rtv-guide-actions { width:100%; justify-content:flex-end; }
+  .rtv-guide-actions button { min-width:44px; min-height:44px; }
+  .rtv-guide-directory-row { gap:8px; }
+  .rtv-current-program { flex-direction:row; align-items:flex-start; padding:10px; gap:10px; }
+  .rtv-program-art { width:clamp(84px,30vw,120px); aspect-ratio:4/3; }
+  .rtv-match-room { padding-inline:10px; }
+  .rtv-match-room-hero > div:last-child { padding:14px; }
+  .rtv-match-room-score { gap:5px; }
+  .rtv-match-room-score h1,.rtv-match-room-score h2 { font-size:15px; }
+  .rtv-match-room-actions > div:first-child > button { flex:1 1 auto; justify-content:center; min-height:44px; white-space:normal; }
+}
+@media(min-width:1000px) {
+  .rtv-similar-card { width:264px; }
+  .rtv-similar-rail { gap:12px; }
+}
