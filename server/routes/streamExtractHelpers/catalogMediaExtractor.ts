@@ -899,11 +899,13 @@ export async function handleCatalogMediaExtract(
       });
     }
     if (tmdbOriginalLanguage === 'es' && preferLang === 'ES') {
-      return sendUnavailable(404, {
+      return sendUnavailable(503, {
         success: false,
+        code: 'LANGUAGE_SOURCE_UNCONFIRMED',
+        retryable: true,
         canUseCloudBrowser: false,
         error:
-          'Este capítulo no tiene señal activa en Castellano en este momento. Prueba otro capítulo o inténtalo más tarde.',
+          'No se pudo confirmar una fuente en castellano en esta búsqueda. Puedes reintentar.',
       });
     }
   }
