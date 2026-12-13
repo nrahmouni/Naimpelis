@@ -259,7 +259,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 6_500 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 3_000 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',

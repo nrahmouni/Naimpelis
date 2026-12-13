@@ -577,12 +577,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
         abrEwmaDefaultEstimate: adaptiveAbrEstimate,
-        manifestLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 9_000 : 7_500) : 8_000,
-        manifestLoadingMaxRetry: videoState.isLive ? 2 : 3,
-        manifestLoadingRetryDelay: 250,
-        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 9_000 : 7_500) : 8_000,
-        levelLoadingMaxRetry: 2,
-        levelLoadingRetryDelay: 250,
+        manifestLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 7_500 : 4_800) : 6_500,
+        manifestLoadingMaxRetry: videoState.isLive
+          ? /^\/api\/(?:providers\/live|belix\/stream)\//.test(playbackUrl)
+            ? 0
+            : 1
+          : 2,
+        manifestLoadingRetryDelay: 200,
+        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 7_500 : 4_800) : 6_500,
+        levelLoadingMaxRetry: videoState.isLive ? 1 : 2,
+        levelLoadingRetryDelay: 200,
         fragLoadingTimeOut: videoState.isLive ? 14_000 : 15_000,
         fragLoadingMaxRetry: 3,
         fragLoadingRetryDelay: 300,
@@ -625,7 +629,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             );
           }
         }
-      }, videoState.isLive ? (isDvbLiveUrl ? 10_000 : 8_500) : 9_000);
+      }, videoState.isLive ? (isDvbLiveUrl ? 8_000 : 5_500) : 7_500);
       const clearPreManifestTimer = () => {
         if (preManifestTimer) {
           clearTimeout(preManifestTimer);
@@ -1046,6 +1050,45 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           return;
         }
 
+        const isHtmlManifestError =
+          data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
+          /<!doctype|<html\b|manifestparsing/i.test(`${errMsg} ${String(data.details || '')}`);
+        const isFastFailProviderStatus =
+          videoState.isLive &&
+          (errResponseCode === 424 ||
+            errResponseCode === 410 ||
+            errResponseCode === 502 ||
+            errResponseCode === 503 ||
+            errResponseCode === 404 ||
+            isHtmlManifestError) &&
+          (video.videoWidth === 0 || (video.currentTime || 0) < 0.5);
+        if (isFastFailProviderStatus) {
+          reportClientTelemetryEvent({
+            component: 'stream',
+            severity: 'error',
+            source: `hls:fast_fail_${errResponseCode || 'html'}`,
+            message: `${videoState.title || 'Canal'}: fallo rápido HTTP ${errResponseCode || 'HTML'} (${String(data.details || '')})`,
+          });
+          clearPreManifestTimer();
+          const showUnavailableError = () => {
+            clearBufferingIndicator();
+            setStreamError(
+              pickLang(lang, {
+                es: 'Esta señal no está disponible en este momento. Pulsa Reintentar o elige otra señal.',
+                ca: 'Aquest senyal no està disponible en aquest moment. Prem Reintentar o tria un altre senyal.',
+                en: 'This stream is unavailable right now. Press Retry or select another channel.',
+              })
+            );
+          };
+          if (triggerBackupSwitch(`live_http_${errResponseCode || 'html'}`, showUnavailableError)) {
+            return;
+          }
+          if (data.fatal) {
+            showUnavailableError();
+          }
+          return;
+        }
+
         if (
           data.details === Hls.ErrorDetails.BUFFER_FULL_ERROR ||
           /QuotaExceededError/i.test(errMsg)
@@ -1222,43 +1265,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           Boolean(video.canPlayType('application/vnd.apple.mpegurl'))
         );
         const maxMediaRecoveries = isAndroidChrome ? 2 : 3;
-
-        const isHtmlManifestError =
-          data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
-          /<!doctype|<html\b|manifestparsing/i.test(`${errMsg} ${String(data.details || '')}`);
-        const isFastFailProviderStatus =
-          videoState.isLive &&
-          ((errResponseCode === 424 ||
-            errResponseCode === 410 ||
-            errResponseCode === 502 ||
-            errResponseCode === 503 ||
-            errResponseCode === 404 ||
-            isHtmlManifestError) &&
-            (video.videoWidth === 0 || (video.currentTime || 0) < 0.5));
-        if (isFastFailProviderStatus) {
-          reportClientTelemetryEvent({
-            component: 'stream',
-            severity: 'error',
-            source: `hls:fast_fail_${errResponseCode || 'html'}`,
-            message: `${videoState.title || 'Canal'}: fallo rápido HTTP ${errResponseCode || 'HTML'} (${String(data.details || '')})`,
-          });
-          clearPreManifestTimer();
-          const showUnavailableError = () => {
-            clearBufferingIndicator();
-            setStreamError(
-              pickLang(lang, {
-                es: 'Esta señal no está disponible en este momento. Pulsa Reintentar o elige otra señal.',
-                ca: 'Aquest senyal no està disponible en aquest moment. Prem Reintentar o tria un altre senyal.',
-                en: 'This stream is unavailable right now. Press Retry or select another channel.',
-              })
-            );
-          };
-          if (triggerBackupSwitch(`live_http_${errResponseCode || 'html'}`, showUnavailableError)) {
-            return;
-          }
-          showUnavailableError();
-          return;
-        }
 
         const maxNetRecoveries = videoState.isLive ? (video.videoWidth === 0 ? 1 : 2) : 5;
         const isRecoverableMedia = data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries;
@@ -1664,7 +1670,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let remuxRetryAttempted = shouldStartWithRemux;
       let activeDirectSrcUrl = initialDirectUrl;
       let directFailInFlight = false;
-      const stallMs = isMatroskaOrAvi ? 10_500 : isProviderDirectUrl ? 10_000 : 8_500;
+      const stallMs = isMatroskaOrAvi ? 8_500 : isProviderDirectUrl ? 8_000 : 7_000;
       let directStalledTimer: ReturnType<typeof setTimeout> | null = null;
 
       const clearDirectTimer = () => {
@@ -1705,13 +1711,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         });
 
         const isRemuxStream = /[?&]remux=1\b/i.test(activeDirectSrcUrl);
-        // Probe real HTTP status only on non-remux direct URLs (FFmpeg remux streams always return HTTP 200)
         if (
           !isRemuxStream &&
+          !(isProviderDirectUrl && mediaErr) &&
           (playbackUrl.startsWith('http') || playbackUrl.startsWith('/api/'))
         ) {
           const probeCtrl = new AbortController();
-          const probeTimer = setTimeout(() => probeCtrl.abort(), 2800);
+          const probeTimer = setTimeout(() => probeCtrl.abort(), 1_800);
           const onEffectAbort = () => probeCtrl.abort();
           effectAbortCtrl.signal.addEventListener('abort', onEffectAbort, { once: true });
           try {

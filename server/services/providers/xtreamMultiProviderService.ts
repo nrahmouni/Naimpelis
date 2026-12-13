@@ -2695,10 +2695,13 @@ export async function findBestWarmProviderStreams(opts: {
   }
 
   seriesCandidates.sort((a, b) => b.score - a.score);
-  const topSeries = seriesCandidates.slice(0, 16);
+  const topSeries = seriesCandidates.slice(0, 6);
   const infoResults = await Promise.all(
     topSeries.map(({ item }) =>
-      fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null)
+      Promise.race([
+        fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_200)),
+      ])
     )
   );
 
@@ -3938,8 +3941,8 @@ export async function resolveProviderLiveManifest(
     typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0
       ? options.maxBudgetMs
       : allowDvbTranscode
-      ? 14_000
-      : 4_200;
+      ? 7_500
+      : 2_800;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || provider.enabled === false || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
@@ -5437,7 +5440,7 @@ export async function streamProviderVodOrSeries(
     req.method !== 'HEAD' &&
     req.query.raw !== '1' &&
     !forceRemux &&
-    ext === 'mp4' &&
+    (ext === 'mp4' || ext === 'mkv' || ext === 'avi') &&
     !vodCodecProbeCache.get(probeCacheKey)
   ) {
     const firstAcc = getRotatedAccountOrder(provider)[0];
@@ -5447,7 +5450,10 @@ export async function streamProviderVodOrSeries(
       )}/${encodeURIComponent(firstAcc.account.password)}/${encodeURIComponent(streamId)}.${ext}`;
       try {
         await assertSafeProxyUrl(probeTarget);
-        const probed = await probeVodCodecCached(probeCacheKey, probeTarget, referer);
+        const probed = await Promise.race([
+          probeVodCodecCached(probeCacheKey, probeTarget, referer),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_800)),
+        ]);
         if (probed) {
           strategy = decideVodPlaybackStrategy(ext, probed);
         }
@@ -5488,7 +5494,7 @@ export async function streamProviderVodOrSeries(
           '-headers',
           `Referer: ${referer}\r\n`,
           '-rw_timeout',
-          '8000000',
+          '5000000',
           '-reconnect',
           '1',
           '-reconnect_streamed',
@@ -5578,7 +5584,7 @@ export async function streamProviderVodOrSeries(
             killChild();
             resolve('failed');
           }
-        }, 12_000);
+        }, 8_000);
 
         const cleanupListeners = () => {
           clearTimeout(startupTimer);

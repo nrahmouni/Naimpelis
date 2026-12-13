@@ -136,7 +136,7 @@ export function useVodCatalogState({
     }
     const timer = setTimeout(
       () => setDebouncedHomeQuery((prev) => (prev === clean ? prev : clean)),
-      260
+      150
     );
     return () => clearTimeout(timer);
   }, [homeQuery]);
@@ -149,7 +149,7 @@ export function useVodCatalogState({
         setMoviePage(1);
         return clean;
       });
-    }, 280);
+    }, 160);
     return () => clearTimeout(timer);
   }, [movieQuery]);
 
@@ -161,7 +161,7 @@ export function useVodCatalogState({
         setSeriesPage(1);
         return clean;
       });
-    }, 280);
+    }, 160);
     return () => clearTimeout(timer);
   }, [seriesQuery]);
 

@@ -7,6 +7,7 @@ import { buildTmdbImageUrl, fetchTmdbJson } from '../tmdbService.ts';
 import { CHROME_UA } from '../../extractors/httpHelpers.ts';
 import { extractClipboxDirectStreams } from '../../extractors/clipboxDirectExtractor.ts';
 import {
+  extractBingetrixEnglishTracks,
   extractMovidyPageTracks,
   extractVidRockHlsTracks,
   findMovidyUrlByTitle,
@@ -403,6 +404,39 @@ export async function resolveClipboxTitleStreams(params: {
               url: tr.resolvedStreamUrl,
               rawUrl: tr.resolvedStreamUrl,
               note: 'Flujo HLS nativo estable sin ventanas externas.',
+            });
+          }
+        } catch {
+          // ignore cleanly
+        }
+      })()
+    );
+
+    enrichTasks.push(
+      (async () => {
+        try {
+          const bingetrixTracks = await Promise.race([
+            extractBingetrixEnglishTracks({
+              tmdbId: idStr,
+              mediaType: isSeriesLike ? 'tv' : 'movie',
+              season,
+              episode,
+            }),
+            new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 3500)),
+          ]);
+          for (const tr of bingetrixTracks) {
+            const url = String(tr.resolvedStreamUrl || '').trim();
+            if (!url || !/^\/api\//.test(url)) continue;
+            tracks.push({
+              id: tr.id,
+              provider: 'Bingetrix Native HLS',
+              label: tr.label,
+              lang: tr.lang,
+              quality: tr.quality || '1080p',
+              mode: tr.resolverType === 'direct_mp4' ? 'direct' : 'hls',
+              url,
+              rawUrl: url,
+              note: 'Flujo HLS nativo directo en versión original / multi.',
             });
           }
         } catch {

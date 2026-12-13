@@ -102,10 +102,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     setLoadingRemote(true);
 
     const timer = window.setTimeout(() => {
-      let pending = 3;
-      const doneOne = () => {
-        pending -= 1;
-        if (active && pending <= 0) {
+      let pendingPrimary = 2;
+      const donePrimary = () => {
+        pendingPrimary -= 1;
+        if (active && pendingPrimary <= 0) {
           setLoadingRemote(false);
         }
       };
@@ -127,7 +127,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         .catch(() => {
           if (active && !controller.signal.aborted) setRemoteMovies([]);
         })
-        .finally(doneOne);
+        .finally(donePrimary);
 
       fetch(
         `/api/catalog/series?provider=all&category=trending&page=1&lang=${lang === 'en' ? 'en' : 'es'}&query=${encodeURIComponent(clean)}`,
@@ -146,7 +146,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         .catch(() => {
           if (active && !controller.signal.aborted) setRemoteSeries([]);
         })
-        .finally(doneOne);
+        .finally(donePrimary);
 
       fetch(`/api/providers/search?q=${encodeURIComponent(clean)}&limit=10`, {
         signal: controller.signal,
@@ -164,9 +164,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           if (active && !controller.signal.aborted) {
             setProviderHits({ live: [], movies: [], series: [] });
           }
-        })
-        .finally(doneOne);
-    }, 180);
+        });
+    }, 110);
 
     return () => {
       active = false;

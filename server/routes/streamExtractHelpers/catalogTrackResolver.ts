@@ -41,7 +41,7 @@ function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<
   ]);
 }
 
-async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 2_400): Promise<boolean> {
+async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_800): Promise<boolean> {
   if (process.env.NODE_ENV === 'test' || process.env.VITEST) return true;
   if (!/^\/api\/hls-proxy\//i.test(proxyUrl)) return true;
   try {
@@ -65,7 +65,7 @@ async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 2_400): 
     }
     const res = await streamingFetch(targetUrl, {
       headers,
-      timeoutMs: Math.min(2_800, Math.max(1_000, timeoutMs)),
+      timeoutMs: Math.min(2_200, Math.max(900, timeoutMs)),
     });
     if (!res.ok) {
       void res.body?.cancel().catch(() => {});
@@ -246,8 +246,8 @@ export async function resolveOrderedCandidateTracks(opts: {
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(u, remainingBudget(2400)),
-          remainingBudget(2500),
+          probeHlsProxyManifestAlive(u, remainingBudget(1800)),
+          remainingBudget(1900),
           false
         );
         if (!alive) {
@@ -270,13 +270,13 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'movidy_embed') {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        remainingBudget(4800),
+        remainingBudget(3000),
         null
       );
       if (resolvedMv?.mode === 'hls') {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(2200)),
-          remainingBudget(2300),
+          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1600)),
+          remainingBudget(1700),
           false
         );
         if (alive) {
@@ -292,13 +292,13 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        remainingBudget(4800),
+        remainingBudget(3000),
         null
       );
       if (unpacked) {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(2200)),
-          remainingBudget(2300),
+          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1600)),
+          remainingBudget(1700),
           false
         );
         if (alive) {
@@ -318,7 +318,7 @@ export async function resolveOrderedCandidateTracks(opts: {
       }
       const sniffed = await withExtractTimeout(
         sniffStreamWithHeadless(candidate.sourceUrl),
-        remainingBudget(3600),
+        remainingBudget(2800),
         null
       );
       if (sniffed) {
@@ -384,9 +384,9 @@ export async function resolveOrderedCandidateTracks(opts: {
       }
     }
 
-    for (let b = 0; b < tierIndices.length; b += 4) {
+    for (let b = 0; b < tierIndices.length; b += 6) {
       if (Date.now() >= deadlineAt && b > 0) break;
-      const batchIndices = tierIndices.slice(b, b + 4);
+      const batchIndices = tierIndices.slice(b, b + 6);
       const winner = await raceBatchForFirstWinner(batchIndices);
       if (winner) {
         primaryStreamUrl = winner.streamUrl;

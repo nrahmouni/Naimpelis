@@ -11905,10 +11905,13 @@ async function findBestWarmProviderStreams(opts) {
     }
   }
   seriesCandidates.sort((a, b) => b.score - a.score);
-  const topSeries = seriesCandidates.slice(0, 16);
+  const topSeries = seriesCandidates.slice(0, 6);
   const infoResults = await Promise.all(
     topSeries.map(
-      ({ item }) => fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null)
+      ({ item }) => Promise.race([
+        fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2200))
+      ])
     )
   );
   const episodeCandidates = [];
@@ -12831,7 +12834,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
   const manualSelection = Boolean(options?.manualSelection);
   const skipReplacements = Boolean(options?.skipReplacements) || manualSelection;
   const isBackgroundProbe = Boolean(options?.isBackgroundProbe);
-  const maxBudgetMs = typeof options?.maxBudgetMs === "number" && options.maxBudgetMs > 0 ? options.maxBudgetMs : allowDvbTranscode ? 14e3 : 4200;
+  const maxBudgetMs = typeof options?.maxBudgetMs === "number" && options.maxBudgetMs > 0 ? options.maxBudgetMs : allowDvbTranscode ? 7500 : 2800;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
   if (!provider || provider.enabled === false || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
@@ -14106,7 +14109,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
   const probeCacheKey = `${providerId}:${kind}:${streamId}.${ext}`;
   const forceRemux = req.query.remux === "1";
   let strategy = forceRemux ? "ffmpeg_remux_aac" : decideVodPlaybackStrategy(ext, vodCodecProbeCache.get(probeCacheKey) || null);
-  if (req.method !== "HEAD" && req.query.raw !== "1" && !forceRemux && ext === "mp4" && !vodCodecProbeCache.get(probeCacheKey)) {
+  if (req.method !== "HEAD" && req.query.raw !== "1" && !forceRemux && (ext === "mp4" || ext === "mkv" || ext === "avi") && !vodCodecProbeCache.get(probeCacheKey)) {
     const firstAcc = getRotatedAccountOrder(provider)[0];
     if (firstAcc) {
       const probeTarget = `${cleanOrigin}/${kind}/${encodeURIComponent(
@@ -14114,7 +14117,10 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       )}/${encodeURIComponent(firstAcc.account.password)}/${encodeURIComponent(streamId)}.${ext}`;
       try {
         await assertSafeProxyUrl(probeTarget);
-        const probed = await probeVodCodecCached(probeCacheKey, probeTarget, referer);
+        const probed = await Promise.race([
+          probeVodCodecCached(probeCacheKey, probeTarget, referer),
+          new Promise((resolve) => setTimeout(() => resolve(null), 2800))
+        ]);
         if (probed) {
           strategy = decideVodPlaybackStrategy(ext, probed);
         }
@@ -14147,7 +14153,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           `Referer: ${referer}\r
 `,
           "-rw_timeout",
-          "8000000",
+          "5000000",
           "-reconnect",
           "1",
           "-reconnect_streamed",
@@ -14230,7 +14236,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
             killChild();
             resolve("failed");
           }
-        }, 12e3);
+        }, 8e3);
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
           if (vodIdleTimer) {

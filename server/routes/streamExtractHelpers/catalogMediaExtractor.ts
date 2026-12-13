@@ -650,13 +650,18 @@ export async function handleCatalogMediaExtract(
 
   const { early, all } = discoveryGate(discoveryJobs, () => {
     const { orderedTracks } = buildRankedSnapshot();
-    return orderedTracks.length >= 2 && orderedTracks.some(track =>
-      track.resolvedStreamUrl && track.lang === preferLang &&
-      (track.resolverType === 'direct_hls' || track.resolverType === 'direct_mp4')
+    if (orderedTracks.length === 0) return false;
+    const hasPreferredDirect = orderedTracks.some(
+      (track) =>
+        track.resolvedStreamUrl &&
+        track.lang === preferLang &&
+        (track.resolverType === 'direct_hls' || track.resolverType === 'direct_mp4')
     );
+    if (hasPreferredDirect) return true;
+    return Date.now() - extractStartedAt >= 900 && orderedTracks.length >= 2;
   });
   const fullDiscoveryPromise = all.then(() => { allDiscoverySettled = true; });
-  await withExtractTimeout(early, 3800, undefined);
+  await withExtractTimeout(early, 1800, undefined);
 
   const deadUrls = new Set<string>();
   let orderedTracks: TrackRecord[] = [];
@@ -673,7 +678,7 @@ export async function handleCatalogMediaExtract(
         getTrackHealthScore: snap1.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: 4200,
+        maxResolveBudgetMs: 3200,
         deadUrls,
       });
       if (wave1Result) {
@@ -685,21 +690,21 @@ export async function handleCatalogMediaExtract(
           resolvedSelection = wave1Result;
           orderedTracks = snap1.orderedTracks;
         } else {
-          // Keep as guaranteed fallback while Wave 2 waits for preferred-language providers
+          // Keep as guaranteed fallback while Wave 2 waits briefly for preferred-language providers
           wave1FallbackSelection = wave1Result;
         }
       }
     }
   }
 
-  // Wave 2 (Guaranteed Rescue): wait for all remaining providers with full timeouts so transient
-  // latency spikes never cause false "No hemos encontrado un enlace activo" errors.
+  // Wave 2 (Bounded Rescue): wait briefly for remaining providers instead of blocking 10-25s on dead mirrors.
   if (!resolvedSelection) {
-    await fullDiscoveryPromise;
+    const wave2WaitMs = wave1FallbackSelection ? 1800 : 3500;
+    await withExtractTimeout(fullDiscoveryPromise, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
 
-    const maxResolveBudgetMs = Math.max(3000, Math.min(12_000, 25_000 - (Date.now() - extractStartedAt)));
+    const maxResolveBudgetMs = Math.max(2500, Math.min(6000, 14_000 - (Date.now() - extractStartedAt)));
     resolvedSelection = await resolveOrderedCandidateTracks({
       orderedTracks: snap2.orderedTracks,
       getLangScore: snap2.getLangScore,
@@ -711,13 +716,13 @@ export async function handleCatalogMediaExtract(
       deadUrls,
     });
 
-    // If Wave 2 didn't find a better link, use the valid Wave 1 stream rather than returning 503
+    // If Wave 2 didn't find a better link, use the valid Wave 1 stream rather than delaying/503
     if (!resolvedSelection && wave1FallbackSelection) {
       resolvedSelection = wave1FallbackSelection;
     }
 
     // Last-chance fast rescue if all sources returned empty/timed out on first try and budget remains
-    if (!resolvedSelection && Date.now() - extractStartedAt < 18_000) {
+    if (!resolvedSelection && Date.now() - extractStartedAt < 11_000) {
       const retryTasks: Array<Promise<void>> = [];
       if (resolvedTmdbId && clipboxExtracted.tracks.length === 0) {
         retryTasks.push(
@@ -730,7 +735,7 @@ export async function handleCatalogMediaExtract(
               originalLanguage: tmdbOriginalLanguage,
               skipStreamProbe: true,
             }),
-            5000,
+            3500,
             { tracks: [], subtitles: [] } as ClipboxDirectExtractResult
           ).then((res) => {
             if (res.tracks.length > 0) {
@@ -762,7 +767,7 @@ export async function handleCatalogMediaExtract(
               effectiveEpisode,
               preferLang,
             }),
-            5500,
+            3500,
             [] as TrackRecord[]
           ).then((res) => {
             if (res.length > 0) gnulaTracks = res;
@@ -783,7 +788,7 @@ export async function handleCatalogMediaExtract(
               season: effectiveSeason,
               episode: effectiveEpisode,
             }),
-            5500,
+            3500,
             [] as TrackRecord[]
           ).then((res) => {
             if (res.length > 0) movidyTracks = res;
@@ -802,7 +807,7 @@ export async function handleCatalogMediaExtract(
             getTrackHealthScore: snap3.getTrackHealthScore,
             isSandboxedFrame,
             directOnly: true,
-            maxResolveBudgetMs: Math.max(2500, 25_000 - (Date.now() - extractStartedAt)),
+            maxResolveBudgetMs: Math.max(2500, 14_500 - (Date.now() - extractStartedAt)),
             deadUrls,
           });
         }

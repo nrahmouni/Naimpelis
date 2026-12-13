@@ -791,15 +791,16 @@ export function useLiveAndQueuePlayback(
           preferLang: chosenSignal.lang || 'ES',
           expectedProgram: liveProgramHint || '',
           preferSelectedSignal: signalIndex > 0,
-          tracks: orderedCandidates.map(({ sig }) => ({
-            id: sig.id,
-            label: sig.label,
-            lang: sig.lang || 'ES',
-            sourceUrl: sig.sourceUrl,
-            resolverType: sig.resolverType || 'tdt_hls',
-          })),
-          signal,
-        });
+            tracks: orderedCandidates.map(({ sig }) => ({
+              id: sig.id,
+              label: sig.label,
+              lang: sig.lang || 'ES',
+              sourceUrl: sig.sourceUrl,
+              resolverType: sig.resolverType || 'tdt_hls',
+            })),
+            fastMode: true,
+            signal,
+          });
         if (reqSeq !== extractionReqSeqRef.current) return;
 
         let activeCandidatePool = orderedCandidates;
@@ -826,6 +827,7 @@ export function useLiveAndQueuePlayback(
                 sourceUrl: sig.sourceUrl,
                 resolverType: sig.resolverType || 'tdt_hls',
               })),
+              fastMode: true,
               signal,
             });
             if (reqSeq !== extractionReqSeqRef.current) return;
@@ -885,6 +887,7 @@ export function useLiveAndQueuePlayback(
                 resolverType: 'tdt_hls',
               },
             ],
+            fastMode: true,
             signal,
           });
           if (reqSeq !== extractionReqSeqRef.current) return;

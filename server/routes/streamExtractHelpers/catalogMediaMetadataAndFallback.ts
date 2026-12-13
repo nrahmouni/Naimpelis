@@ -178,10 +178,23 @@ export async function resolveCatalogMediaMetadata(opts: {
   let isUnreleasedEpisode = false;
   const tmdbAltTitles: string[] = [];
 
+  const metaPreFetchBudgetMs = resolvedTmdbId || titleHint ? 2_200 : 4_800;
+  const raceMetaFetch = <T>(p: Promise<T>, fallback: T): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      p.catch(() => fallback),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), metaPreFetchBudgetMs);
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  };
+
   await Promise.all([
     (async () => {
       if (!effectiveMovidyUrl) return;
-      extractedMovidyMeta = await fetchMovidyPageMetadata(effectiveMovidyUrl);
+      extractedMovidyMeta = await raceMetaFetch(fetchMovidyPageMetadata(effectiveMovidyUrl), null);
       if (extractedMovidyMeta) {
         if (!mediaTypeParam && extractedMovidyMeta.isTvShow) {
           effectiveMediaType = 'tv';
@@ -192,7 +205,7 @@ export async function resolveCatalogMediaMetadata(opts: {
     })(),
     (async () => {
       if (!effectiveGnulaUrl) return;
-      extractedGnulaMeta = await fetchGnulaPageMetadata(effectiveGnulaUrl);
+      extractedGnulaMeta = await raceMetaFetch(fetchGnulaPageMetadata(effectiveGnulaUrl), null);
       if (extractedGnulaMeta) {
         if (!mediaTypeParam && extractedGnulaMeta.isTvShow) {
           effectiveMediaType = 'tv';
@@ -203,9 +216,12 @@ export async function resolveCatalogMediaMetadata(opts: {
     })(),
     (async () => {
       if (!effectiveVestUrl) return;
-      extractedVestDetail = await fetchVestDetailPage(
-        effectiveVestUrl,
-        episodeParam && episodeParam > 0 ? episodeParam : undefined
+      extractedVestDetail = await raceMetaFetch(
+        fetchVestDetailPage(
+          effectiveVestUrl,
+          episodeParam && episodeParam > 0 ? episodeParam : undefined
+        ),
+        null
       );
       if (extractedVestDetail) {
         if (!mediaTypeParam) effectiveMediaType = extractedVestDetail.mediaType;

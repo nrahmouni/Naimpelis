@@ -881,7 +881,16 @@ export function registerIptvAndTdtRoutes(
       const cachedWarmCount = Number(
         (cachedPayload?.iptvMeta as { warmProviderCount?: number } | undefined)?.warmProviderCount || 0
       );
-      if (cachedPayload && cachedWarmCount >= currentWarmLiveCount) {
+      if (cachedPayload) {
+        if (cachedWarmCount < currentWarmLiveCount) {
+          void buildFreshTdtCatalogPayload({
+            cacheKey,
+            isTvClient,
+            belixActive,
+            belixSessionKey,
+            searchQuery,
+          }).catch(() => undefined);
+        }
         res.setHeader('Cache-Control', 'public, max-age=60');
         return res.json(reprioritizeCachedTdtPayload(cachedPayload, isTvClient, belixActive, cacheKey));
       }

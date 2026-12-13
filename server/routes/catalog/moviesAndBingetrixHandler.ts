@@ -214,12 +214,24 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         { movies: [], hasMore: false }
       );
 
-    const [movidyData, gnulaData, tmdbData, authorizedPage] = await Promise.all([
-      scrapeMovidyMoviesFast(),
-      scrapeGnulaMoviesFast(),
+    const movidyPromise = scrapeMovidyMoviesFast();
+    const gnulaPromise = scrapeGnulaMoviesFast();
+
+    const [tmdbData, authorizedPage] = await Promise.all([
       fetchTmdbMovieCatalog({ lang: 'es-ES', category, sort, page, query: searchQueryForScrapers, provider }),
-      loadAuthorizedPage(),
+      raceWithTimerCleanup(loadAuthorizedPage(), 900, { items: [], hasMore: false }),
     ]);
+
+    const hasPrimaryCatalog = tmdbData.movies.length > 0 || authorizedPage.items.length > 0;
+    const scraperGraceMs = hasPrimaryCatalog ? (query ? 220 : 350) : (query ? 1400 : 1800);
+    const [movidyData, gnulaData] = await raceWithTimerCleanup(
+      Promise.all([movidyPromise, gnulaPromise]),
+      scraperGraceMs,
+      [
+        { movies: [], hasMore: false } as MovidyMovieResult,
+        { items: [], hasMore: false } as GnulaCatalogResult,
+      ]
+    );
 
     const seenNormTitles = new Set<string>();
     const seenTmdbIds = new Set<number>();
@@ -307,15 +319,14 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         0
       );
       const topMovieHasMovidy = Boolean(combinedMovies[0]?.movidyUrl);
-      const shouldBlockOnLiveFallback =
-        combinedMovies.length === 0 || (topExistingScore < 130 && indexedHits.length === 0);
+      const shouldBlockOnLiveFallback = combinedMovies.length === 0 && indexedHits.length === 0;
       if (!shouldBlockOnLiveFallback && (topExistingScore < 240 || !topMovieHasMovidy)) {
         void liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []);
       }
       const fallbackHits = shouldBlockOnLiveFallback
         ? await raceWithTimerCleanup(
             liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []),
-            1200,
+            750,
             []
           )
         : [];
@@ -548,14 +559,17 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
         0
       );
       const topHasMovidy = Boolean(movies[0]?.movidyUrl);
-      const fallbackHits =
-        topScore < 240 || !topHasMovidy
-          ? await raceWithTimerCleanup(
-              liveOnDemandFallbackSearch(cleanBingQuery, 'all').catch(() => []),
-              3200,
-              []
-            )
-          : [];
+      const shouldBlockBingetrixFallback = movies.length === 0 && indexedHits.length === 0;
+      if (!shouldBlockBingetrixFallback && (topScore < 240 || !topHasMovidy)) {
+        void liveOnDemandFallbackSearch(cleanBingQuery, 'all').catch(() => []);
+      }
+      const fallbackHits = shouldBlockBingetrixFallback
+        ? await raceWithTimerCleanup(
+            liveOnDemandFallbackSearch(cleanBingQuery, 'all').catch(() => []),
+            900,
+            []
+          )
+        : [];
 
       const seenIds = new Set<string>(
         movies.map((m) => `${m.mediaType || 'movie'}:${m.tmdbId || m.id}`)

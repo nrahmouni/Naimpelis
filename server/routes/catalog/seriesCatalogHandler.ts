@@ -527,14 +527,36 @@ export async function handleSeriesCatalogRequest(
       ]);
     };
 
-    const [movidySeriesData, gnulaSeriesData, curatedAnimeRaw, oJson, json] = await Promise.all([
-      scrapeMovidySeriesFast(),
-      scrapeGnulaSeriesFast(),
+    const movidySeriesPromise = scrapeMovidySeriesFast();
+    const gnulaSeriesPromise = scrapeGnulaSeriesFast();
+    const boundedAuthorizedPromise = Promise.race([
+      authorizedPagePromise,
+      new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
+        setTimeout(() => resolve({ items: [], hasMore: false }), 900)
+      ),
+    ]);
+
+    const [curatedAnimeRaw, oJson, json] = await Promise.all([
       curatedAnimeSeedPromise.catch(() => []),
       originalsBoostEndpoint
         ? tmdbUrlJson<any>(originalsBoostEndpoint, 5 * 60 * 1000).catch(() => null)
         : Promise.resolve(null),
       tmdbUrlJson<any>(endpoint, 5 * 60 * 1000).catch(() => null),
+    ]);
+
+    const hasPrimarySeries =
+      curatedAnimeRaw.length > 0 ||
+      (Array.isArray(oJson?.results) && oJson.results.length > 0) ||
+      (Array.isArray(json?.results) && json.results.length > 0);
+    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 220 : 350) : (query ? 1200 : 1800);
+    const [movidySeriesData, gnulaSeriesData] = await Promise.race([
+      Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
+      new Promise<[MovidySeriesResult, GnulaSeriesResult]>((resolve) =>
+        setTimeout(
+          () => resolve([{ series: [], hasMore: false }, { items: [], hasMore: false }]),
+          seriesScraperGraceMs
+        )
+      ),
     ]);
 
     const curatedLead = curatedAnimeRaw.map(mapTmdbSeriesItem);
@@ -734,15 +756,14 @@ export async function handleSeriesCatalogRequest(
         0
       );
       const topSeriesHasMovidy = Boolean(combinedSeries[0]?.movidyUrl);
-      const shouldBlockOnLiveFallback =
-        combinedSeries.length === 0 || (topScore < 130 && indexedTv.length === 0);
+      const shouldBlockOnLiveFallback = combinedSeries.length === 0 && indexedTv.length === 0;
       if (!shouldBlockOnLiveFallback && (topScore < 240 || !topSeriesHasMovidy)) {
         void liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []);
       }
       const fallbackTv = shouldBlockOnLiveFallback
         ? await Promise.race([
             liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []),
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1200)),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 750)),
           ])
         : [];
 
@@ -879,7 +900,7 @@ export async function handleSeriesCatalogRequest(
       }
     }
 
-    const authorizedPage = await authorizedPagePromise;
+    const authorizedPage = await boundedAuthorizedPromise;
     const mergedSeries = mergeAuthorizedVodCatalog(combinedSeries,authorizedPage.items);
     if (mergedSeries.length === 0) {
       const stale = staleCache.get(cacheKey);

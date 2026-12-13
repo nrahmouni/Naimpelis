@@ -15290,10 +15290,13 @@ async function findBestWarmProviderStreams(opts) {
     }
   }
   seriesCandidates.sort((a, b) => b.score - a.score);
-  const topSeries = seriesCandidates.slice(0, 16);
+  const topSeries = seriesCandidates.slice(0, 6);
   const infoResults = await Promise.all(
     topSeries.map(
-      ({ item }) => fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null)
+      ({ item }) => Promise.race([
+        fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2200))
+      ])
     )
   );
   const episodeCandidates = [];
@@ -16216,7 +16219,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
   const manualSelection = Boolean(options?.manualSelection);
   const skipReplacements = Boolean(options?.skipReplacements) || manualSelection;
   const isBackgroundProbe = Boolean(options?.isBackgroundProbe);
-  const maxBudgetMs = typeof options?.maxBudgetMs === "number" && options.maxBudgetMs > 0 ? options.maxBudgetMs : allowDvbTranscode ? 14e3 : 4200;
+  const maxBudgetMs = typeof options?.maxBudgetMs === "number" && options.maxBudgetMs > 0 ? options.maxBudgetMs : allowDvbTranscode ? 7500 : 2800;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
   if (!provider || provider.enabled === false || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
@@ -17491,7 +17494,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
   const probeCacheKey = `${providerId}:${kind}:${streamId}.${ext}`;
   const forceRemux = req.query.remux === "1";
   let strategy = forceRemux ? "ffmpeg_remux_aac" : decideVodPlaybackStrategy(ext, vodCodecProbeCache.get(probeCacheKey) || null);
-  if (req.method !== "HEAD" && req.query.raw !== "1" && !forceRemux && ext === "mp4" && !vodCodecProbeCache.get(probeCacheKey)) {
+  if (req.method !== "HEAD" && req.query.raw !== "1" && !forceRemux && (ext === "mp4" || ext === "mkv" || ext === "avi") && !vodCodecProbeCache.get(probeCacheKey)) {
     const firstAcc = getRotatedAccountOrder(provider)[0];
     if (firstAcc) {
       const probeTarget = `${cleanOrigin}/${kind}/${encodeURIComponent(
@@ -17499,7 +17502,10 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       )}/${encodeURIComponent(firstAcc.account.password)}/${encodeURIComponent(streamId)}.${ext}`;
       try {
         await assertSafeProxyUrl(probeTarget);
-        const probed = await probeVodCodecCached(probeCacheKey, probeTarget, referer);
+        const probed = await Promise.race([
+          probeVodCodecCached(probeCacheKey, probeTarget, referer),
+          new Promise((resolve) => setTimeout(() => resolve(null), 2800))
+        ]);
         if (probed) {
           strategy = decideVodPlaybackStrategy(ext, probed);
         }
@@ -17532,7 +17538,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           `Referer: ${referer}\r
 `,
           "-rw_timeout",
-          "8000000",
+          "5000000",
           "-reconnect",
           "1",
           "-reconnect_streamed",
@@ -17615,7 +17621,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
             killChild();
             resolve("failed");
           }
-        }, 12e3);
+        }, 8e3);
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
           if (vodIdleTimer) {
@@ -73605,7 +73611,16 @@ function registerIptvAndTdtRoutes(app2, deps) {
       const cachedWarmCount = Number(
         cachedPayload?.iptvMeta?.warmProviderCount || 0
       );
-      if (cachedPayload && cachedWarmCount >= currentWarmLiveCount) {
+      if (cachedPayload) {
+        if (cachedWarmCount < currentWarmLiveCount) {
+          void buildFreshTdtCatalogPayload({
+            cacheKey,
+            isTvClient,
+            belixActive,
+            belixSessionKey,
+            searchQuery
+          }).catch(() => void 0);
+        }
         res.setHeader("Cache-Control", "public, max-age=60");
         return res.json(reprioritizeCachedTdtPayload(cachedPayload, isTvClient, belixActive, cacheKey));
       }
@@ -82876,12 +82891,29 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             )
           ]);
         };
-        const [movidySeriesData, gnulaSeriesData, curatedAnimeRaw, oJson, json] = await Promise.all([
-          scrapeMovidySeriesFast(),
-          scrapeGnulaSeriesFast(),
+        const movidySeriesPromise = scrapeMovidySeriesFast();
+        const gnulaSeriesPromise = scrapeGnulaSeriesFast();
+        const boundedAuthorizedPromise = Promise.race([
+          authorizedPagePromise,
+          new Promise(
+            (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), 900)
+          )
+        ]);
+        const [curatedAnimeRaw, oJson, json] = await Promise.all([
           curatedAnimeSeedPromise.catch(() => []),
           originalsBoostEndpoint ? tmdbUrlJson(originalsBoostEndpoint, 5 * 60 * 1e3).catch(() => null) : Promise.resolve(null),
           tmdbUrlJson(endpoint, 5 * 60 * 1e3).catch(() => null)
+        ]);
+        const hasPrimarySeries = curatedAnimeRaw.length > 0 || Array.isArray(oJson?.results) && oJson.results.length > 0 || Array.isArray(json?.results) && json.results.length > 0;
+        const seriesScraperGraceMs = hasPrimarySeries ? query ? 220 : 350 : query ? 1200 : 1800;
+        const [movidySeriesData, gnulaSeriesData] = await Promise.race([
+          Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
+          new Promise(
+            (resolve) => setTimeout(
+              () => resolve([{ series: [], hasMore: false }, { items: [], hasMore: false }]),
+              seriesScraperGraceMs
+            )
+          )
         ]);
         const curatedLead = curatedAnimeRaw.map(mapTmdbSeriesItem);
         let originalsLead = [];
@@ -83045,13 +83077,13 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             0
           );
           const topSeriesHasMovidy = Boolean(combinedSeries[0]?.movidyUrl);
-          const shouldBlockOnLiveFallback = combinedSeries.length === 0 || topScore < 130 && indexedTv.length === 0;
+          const shouldBlockOnLiveFallback = combinedSeries.length === 0 && indexedTv.length === 0;
           if (!shouldBlockOnLiveFallback && (topScore < 240 || !topSeriesHasMovidy)) {
             void liveOnDemandFallbackSearch(cleanSeriesQ, "tv").catch(() => []);
           }
           const fallbackTv = shouldBlockOnLiveFallback ? await Promise.race([
             liveOnDemandFallbackSearch(cleanSeriesQ, "tv").catch(() => []),
-            new Promise((resolve) => setTimeout(() => resolve([]), 1200))
+            new Promise((resolve) => setTimeout(() => resolve([]), 750))
           ]) : [];
           for (const extra of [...indexedTv, ...fallbackTv]) {
             if (extra.tmdbId) {
@@ -83170,7 +83202,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             });
           }
         }
-        const authorizedPage = await authorizedPagePromise;
+        const authorizedPage = await boundedAuthorizedPromise;
         const mergedSeries = mergeAuthorizedVodCatalog(combinedSeries, authorizedPage.items);
         if (mergedSeries.length === 0) {
           const stale = staleCache.get(cacheKey);
@@ -83371,12 +83403,22 @@ async function handleMoviesCatalogRequest(req, res) {
         query ? 2400 : 2800,
         { movies: [], hasMore: false }
       );
-      const [movidyData, gnulaData, tmdbData, authorizedPage] = await Promise.all([
-        scrapeMovidyMoviesFast(),
-        scrapeGnulaMoviesFast(),
+      const movidyPromise = scrapeMovidyMoviesFast();
+      const gnulaPromise = scrapeGnulaMoviesFast();
+      const [tmdbData, authorizedPage] = await Promise.all([
         fetchTmdbMovieCatalog({ lang: "es-ES", category, sort, page, query: searchQueryForScrapers, provider }),
-        loadAuthorizedPage()
+        raceWithTimerCleanup(loadAuthorizedPage(), 900, { items: [], hasMore: false })
       ]);
+      const hasPrimaryCatalog = tmdbData.movies.length > 0 || authorizedPage.items.length > 0;
+      const scraperGraceMs = hasPrimaryCatalog ? query ? 220 : 350 : query ? 1400 : 1800;
+      const [movidyData, gnulaData] = await raceWithTimerCleanup(
+        Promise.all([movidyPromise, gnulaPromise]),
+        scraperGraceMs,
+        [
+          { movies: [], hasMore: false },
+          { items: [], hasMore: false }
+        ]
+      );
       const seenNormTitles = /* @__PURE__ */ new Set();
       const seenTmdbIds = /* @__PURE__ */ new Set();
       const combinedMovies = [];
@@ -83447,13 +83489,13 @@ async function handleMoviesCatalogRequest(req, res) {
           0
         );
         const topMovieHasMovidy = Boolean(combinedMovies[0]?.movidyUrl);
-        const shouldBlockOnLiveFallback = combinedMovies.length === 0 || topExistingScore < 130 && indexedHits.length === 0;
+        const shouldBlockOnLiveFallback = combinedMovies.length === 0 && indexedHits.length === 0;
         if (!shouldBlockOnLiveFallback && (topExistingScore < 240 || !topMovieHasMovidy)) {
           void liveOnDemandFallbackSearch(searchQueryForScrapers, "movie").catch(() => []);
         }
         const fallbackHits2 = shouldBlockOnLiveFallback ? await raceWithTimerCleanup(
           liveOnDemandFallbackSearch(searchQueryForScrapers, "movie").catch(() => []),
-          1200,
+          750,
           []
         ) : [];
         for (const extra of [...indexedHits, ...fallbackHits2]) {
@@ -83658,9 +83700,13 @@ async function handleBingetrixCatalogRequest(req, res) {
         0
       );
       const topHasMovidy = Boolean(movies[0]?.movidyUrl);
-      const fallbackHits2 = topScore < 240 || !topHasMovidy ? await raceWithTimerCleanup(
+      const shouldBlockBingetrixFallback = movies.length === 0 && indexedHits.length === 0;
+      if (!shouldBlockBingetrixFallback && (topScore < 240 || !topHasMovidy)) {
+        void liveOnDemandFallbackSearch(cleanBingQuery, "all").catch(() => []);
+      }
+      const fallbackHits2 = shouldBlockBingetrixFallback ? await raceWithTimerCleanup(
         liveOnDemandFallbackSearch(cleanBingQuery, "all").catch(() => []),
-        3200,
+        900,
         []
       ) : [];
       const seenIds = new Set(
@@ -86763,10 +86809,22 @@ async function resolveCatalogMediaMetadata(opts) {
   let resolvedEpisodeTitle = "";
   let isUnreleasedEpisode = false;
   const tmdbAltTitles = [];
+  const metaPreFetchBudgetMs = resolvedTmdbId || titleHint ? 2200 : 4800;
+  const raceMetaFetch = (p, fallback) => {
+    let timer;
+    return Promise.race([
+      p.catch(() => fallback),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(fallback), metaPreFetchBudgetMs);
+      })
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  };
   await Promise.all([
     (async () => {
       if (!effectiveMovidyUrl) return;
-      extractedMovidyMeta = await fetchMovidyPageMetadata(effectiveMovidyUrl);
+      extractedMovidyMeta = await raceMetaFetch(fetchMovidyPageMetadata(effectiveMovidyUrl), null);
       if (extractedMovidyMeta) {
         if (!mediaTypeParam && extractedMovidyMeta.isTvShow) {
           effectiveMediaType = "tv";
@@ -86777,7 +86835,7 @@ async function resolveCatalogMediaMetadata(opts) {
     })(),
     (async () => {
       if (!effectiveGnulaUrl) return;
-      extractedGnulaMeta = await fetchGnulaPageMetadata(effectiveGnulaUrl);
+      extractedGnulaMeta = await raceMetaFetch(fetchGnulaPageMetadata(effectiveGnulaUrl), null);
       if (extractedGnulaMeta) {
         if (!mediaTypeParam && extractedGnulaMeta.isTvShow) {
           effectiveMediaType = "tv";
@@ -86788,9 +86846,12 @@ async function resolveCatalogMediaMetadata(opts) {
     })(),
     (async () => {
       if (!effectiveVestUrl) return;
-      extractedVestDetail = await fetchVestDetailPage(
-        effectiveVestUrl,
-        episodeParam && episodeParam > 0 ? episodeParam : void 0
+      extractedVestDetail = await raceMetaFetch(
+        fetchVestDetailPage(
+          effectiveVestUrl,
+          episodeParam && episodeParam > 0 ? episodeParam : void 0
+        ),
+        null
       );
       if (extractedVestDetail) {
         if (!mediaTypeParam) effectiveMediaType = extractedVestDetail.mediaType;
@@ -86974,7 +87035,7 @@ function withExtractTimeout(p, ms, fallback) {
     new Promise((resolve) => setTimeout(() => resolve(fallback), ms))
   ]);
 }
-async function probeHlsProxyManifestAlive(proxyUrl, timeoutMs = 2400) {
+async function probeHlsProxyManifestAlive(proxyUrl, timeoutMs = 1800) {
   if (process.env.NODE_ENV === "test" || process.env.VITEST) return true;
   if (!/^\/api\/hls-proxy\//i.test(proxyUrl)) return true;
   try {
@@ -86997,7 +87058,7 @@ async function probeHlsProxyManifestAlive(proxyUrl, timeoutMs = 2400) {
     }
     const res = await streamingFetch(targetUrl, {
       headers,
-      timeoutMs: Math.min(2800, Math.max(1e3, timeoutMs))
+      timeoutMs: Math.min(2200, Math.max(900, timeoutMs))
     });
     if (!res.ok) {
       void res.body?.cancel().catch(() => {
@@ -87110,8 +87171,8 @@ async function resolveOrderedCandidateTracks(opts) {
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(u, remainingBudget(2400)),
-          remainingBudget(2500),
+          probeHlsProxyManifestAlive(u, remainingBudget(1800)),
+          remainingBudget(1900),
           false
         );
         if (!alive) {
@@ -87132,13 +87193,13 @@ async function resolveOrderedCandidateTracks(opts) {
     if (candidate.resolverType === "movidy_embed") {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        remainingBudget(4800),
+        remainingBudget(3e3),
         null
       );
       if (resolvedMv?.mode === "hls") {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(2200)),
-          remainingBudget(2300),
+          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1600)),
+          remainingBudget(1700),
           false
         );
         if (alive) {
@@ -87153,13 +87214,13 @@ async function resolveOrderedCandidateTracks(opts) {
     if (candidate.resolverType === "vidhide_hls") {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        remainingBudget(4800),
+        remainingBudget(3e3),
         null
       );
       if (unpacked) {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(2200)),
-          remainingBudget(2300),
+          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1600)),
+          remainingBudget(1700),
           false
         );
         if (alive) {
@@ -87178,7 +87239,7 @@ async function resolveOrderedCandidateTracks(opts) {
       }
       const sniffed = await withExtractTimeout(
         sniffStreamWithHeadless(candidate.sourceUrl),
-        remainingBudget(3600),
+        remainingBudget(2800),
         null
       );
       if (sniffed) {
@@ -87232,9 +87293,9 @@ async function resolveOrderedCandidateTracks(opts) {
         tierIndices.push(i);
       }
     }
-    for (let b = 0; b < tierIndices.length; b += 4) {
+    for (let b = 0; b < tierIndices.length; b += 6) {
       if (Date.now() >= deadlineAt && b > 0) break;
-      const batchIndices = tierIndices.slice(b, b + 4);
+      const batchIndices = tierIndices.slice(b, b + 6);
       const winner = await raceBatchForFirstWinner(batchIndices);
       if (winner) {
         primaryStreamUrl = winner.streamUrl;
@@ -87795,14 +87856,17 @@ async function handleCatalogMediaExtract(params) {
   };
   const { early, all } = discoveryGate(discoveryJobs, () => {
     const { orderedTracks: orderedTracks2 } = buildRankedSnapshot();
-    return orderedTracks2.length >= 2 && orderedTracks2.some(
+    if (orderedTracks2.length === 0) return false;
+    const hasPreferredDirect = orderedTracks2.some(
       (track) => track.resolvedStreamUrl && track.lang === preferLang && (track.resolverType === "direct_hls" || track.resolverType === "direct_mp4")
     );
+    if (hasPreferredDirect) return true;
+    return Date.now() - extractStartedAt >= 900 && orderedTracks2.length >= 2;
   });
   const fullDiscoveryPromise = all.then(() => {
     allDiscoverySettled = true;
   });
-  await withExtractTimeout2(early, 3800, void 0);
+  await withExtractTimeout2(early, 1800, void 0);
   const deadUrls = /* @__PURE__ */ new Set();
   let orderedTracks = [];
   let resolvedSelection = null;
@@ -87817,7 +87881,7 @@ async function handleCatalogMediaExtract(params) {
         getTrackHealthScore: snap1.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: 4200,
+        maxResolveBudgetMs: 3200,
         deadUrls
       });
       if (wave1Result) {
@@ -87833,10 +87897,11 @@ async function handleCatalogMediaExtract(params) {
     }
   }
   if (!resolvedSelection) {
-    await fullDiscoveryPromise;
+    const wave2WaitMs = wave1FallbackSelection ? 1800 : 3500;
+    await withExtractTimeout2(fullDiscoveryPromise, wave2WaitMs, void 0);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
-    const maxResolveBudgetMs = Math.max(3e3, Math.min(12e3, 25e3 - (Date.now() - extractStartedAt)));
+    const maxResolveBudgetMs = Math.max(2500, Math.min(6e3, 14e3 - (Date.now() - extractStartedAt)));
     resolvedSelection = await resolveOrderedCandidateTracks({
       orderedTracks: snap2.orderedTracks,
       getLangScore: snap2.getLangScore,
@@ -87850,7 +87915,7 @@ async function handleCatalogMediaExtract(params) {
     if (!resolvedSelection && wave1FallbackSelection) {
       resolvedSelection = wave1FallbackSelection;
     }
-    if (!resolvedSelection && Date.now() - extractStartedAt < 18e3) {
+    if (!resolvedSelection && Date.now() - extractStartedAt < 11e3) {
       const retryTasks = [];
       if (resolvedTmdbId && clipboxExtracted.tracks.length === 0) {
         retryTasks.push(
@@ -87863,7 +87928,7 @@ async function handleCatalogMediaExtract(params) {
               originalLanguage: tmdbOriginalLanguage,
               skipStreamProbe: true
             }),
-            5e3,
+            3500,
             { tracks: [], subtitles: [] }
           ).then((res) => {
             if (res.tracks.length > 0) {
@@ -87893,7 +87958,7 @@ async function handleCatalogMediaExtract(params) {
               effectiveEpisode,
               preferLang
             }),
-            5500,
+            3500,
             []
           ).then((res) => {
             if (res.length > 0) gnulaTracks = res;
@@ -87914,7 +87979,7 @@ async function handleCatalogMediaExtract(params) {
               season: effectiveSeason,
               episode: effectiveEpisode
             }),
-            5500,
+            3500,
             []
           ).then((res) => {
             if (res.length > 0) movidyTracks = res;
@@ -87933,7 +87998,7 @@ async function handleCatalogMediaExtract(params) {
             getTrackHealthScore: snap3.getTrackHealthScore,
             isSandboxedFrame,
             directOnly: true,
-            maxResolveBudgetMs: Math.max(2500, 25e3 - (Date.now() - extractStartedAt)),
+            maxResolveBudgetMs: Math.max(2500, 14500 - (Date.now() - extractStartedAt)),
             deadUrls
           });
         }
@@ -89526,6 +89591,37 @@ async function resolveClipboxTitleStreams(params) {
               url: tr.resolvedStreamUrl,
               rawUrl: tr.resolvedStreamUrl,
               note: "Flujo HLS nativo estable sin ventanas externas."
+            });
+          }
+        } catch {
+        }
+      })()
+    );
+    enrichTasks.push(
+      (async () => {
+        try {
+          const bingetrixTracks = await Promise.race([
+            extractBingetrixEnglishTracks({
+              tmdbId: idStr,
+              mediaType: isSeriesLike ? "tv" : "movie",
+              season,
+              episode
+            }),
+            new Promise((resolve) => setTimeout(() => resolve([]), 3500))
+          ]);
+          for (const tr of bingetrixTracks) {
+            const url = String(tr.resolvedStreamUrl || "").trim();
+            if (!url || !/^\/api\//.test(url)) continue;
+            tracks.push({
+              id: tr.id,
+              provider: "Bingetrix Native HLS",
+              label: tr.label,
+              lang: tr.lang,
+              quality: tr.quality || "1080p",
+              mode: tr.resolverType === "direct_mp4" ? "direct" : "hls",
+              url,
+              rawUrl: url,
+              note: "Flujo HLS nativo directo en versi\xF3n original / multi."
             });
           }
         } catch {
