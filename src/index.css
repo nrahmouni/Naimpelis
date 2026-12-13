@@ -1646,3 +1646,8 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-brand-lockup[data-anim="none"] .rtv-brand-reveal { animation:none; }
 .rtv-brand-loader[data-anim="always"] { animation:rtv-brand-pulse 1.15s ease-in-out infinite; }
 @media(prefers-reduced-motion:reduce) { .rtv-brand-reveal,.rtv-brand-loader[data-anim="always"] { animation:none; } }
+
+.rtv-brand-lockup .rtv-brand-reveal { animation:rtv-brand-pulse-once .32s ease-out both; }
+@keyframes rtv-brand-pulse-once { from {opacity:0} to {opacity:1} }
+.rtv-brand-lockup[data-anim="none"] .rtv-brand-reveal { animation:none; }
+@media(prefers-reduced-motion:reduce) { .rtv-brand-lockup .rtv-brand-reveal { animation:none; } }
