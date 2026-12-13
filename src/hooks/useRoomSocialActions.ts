@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { User } from '../firebase';
 import type {
@@ -44,6 +44,7 @@ import { socketService } from '../services/socket';
 import { useAppStore } from '../store/useAppStore';
 import { playCinemaSound } from '../utils/haptics';
 import { SAVED_ROOMS_CACHE_KEY } from '../utils/appSessionHelpers';
+import { requestCatalogPart } from '../utils/requestCatalogPart';
 
 interface UseRoomSocialActionsParams {
   lang: AppLanguage;
@@ -124,57 +125,50 @@ export function useRoomSocialActions({
   inviteFeedbackTimerRef,
   rememberSessionPin,
 }: UseRoomSocialActionsParams) {
+  const quickPoolRequestInFlight = useRef(false);
   const loadQuickPool = useCallback(async () => {
+    if (quickPoolRequestInFlight.current) return;
+    quickPoolRequestInFlight.current = true;
     setQuickPoolLoading(true);
     try {
       const apiLang = lang === 'en' ? 'en' : 'es';
-      const [mRes, sRes, tRes, lrRes] = await Promise.all([
-        fetch('/api/catalog/movies?category=trending&page=1').then((r) =>
-          r.ok ? r.json() : null
-        ),
-        fetch(`/api/catalog/series?category=trending&page=1&lang=${apiLang}`).then((r) =>
-          r.ok ? r.json() : null
-        ),
-        fetch('/api/catalog/tdt').then((r) => (r.ok ? r.json() : null)),
-        fetch(`/api/catalog/latest-releases?lang=${apiLang}`).then((r) =>
-          r.ok ? r.json() : null
-        ),
-      ]);
-
-      const rawMovies: CatalogMovie[] = [
-        ...(Array.isArray(mRes?.movies) ? (mRes.movies as CatalogMovie[]) : []),
-        ...(Array.isArray(lrRes?.cinemaReleases)
-          ? (lrRes.cinemaReleases as CatalogMovie[])
-          : []),
-        ...(Array.isArray(mRes?.results) ? (mRes.results as CatalogMovie[]) : []),
-      ];
-      const rawSeries: CatalogMovie[] = [
-        ...(Array.isArray(sRes?.series) ? (sRes.series as CatalogMovie[]) : []),
-        ...(Array.isArray(lrRes?.newSeasons) ? (lrRes.newSeasons as CatalogMovie[]) : []),
-        ...(Array.isArray(sRes?.results) ? (sRes.results as CatalogMovie[]) : []),
-      ];
-
       const dedupeById = (items: CatalogMovie[]) => {
         const seen = new Set<string>();
-        const out: CatalogMovie[] = [];
-        for (const it of items) {
-          if (!it || !it.title) continue;
-          const key = `${it.mediaType || 'movie'}:${it.tmdbId || it.id}`;
-          if (seen.has(key)) continue;
+        return items.filter((item) => {
+          if (!item || !item.title) return false;
+          const key = `${item.mediaType || 'movie'}:${item.tmdbId || item.id}`;
+          if (seen.has(key)) return false;
           seen.add(key);
-          out.push(it);
-        }
-        return out;
+          return true;
+        });
       };
-
-      setQuickPool({
-        movies: dedupeById(rawMovies),
-        series: dedupeById(rawSeries),
-        tdt: Array.isArray(tRes?.channels) ? (tRes.channels as SpanishTdtChannel[]) : [],
-      });
+      const readList = (value: unknown): CatalogMovie[] => Array.isArray(value) ? value : [];
+      await Promise.all([
+        requestCatalogPart<any>('/api/catalog/movies?category=trending&page=1', (data) => {
+          const movies = [...readList(data?.movies), ...readList(data?.results)];
+          setQuickPool((previous) => ({ ...previous, movies: dedupeById([...previous.movies, ...movies]) }));
+        }),
+        requestCatalogPart<any>(`/api/catalog/series?category=trending&page=1&lang=${apiLang}`, (data) => {
+          const series = [...readList(data?.series), ...readList(data?.results)];
+          setQuickPool((previous) => ({ ...previous, series: dedupeById([...previous.series, ...series]) }));
+        }),
+        requestCatalogPart<any>('/api/catalog/tdt', (data) => {
+          if (Array.isArray(data?.channels)) {
+            setQuickPool((previous) => ({ ...previous, tdt: data.channels }));
+          }
+        }),
+        requestCatalogPart<any>(`/api/catalog/latest-releases?lang=${apiLang}`, (data) => {
+          setQuickPool((previous) => ({
+            ...previous,
+            movies: dedupeById([...previous.movies, ...readList(data?.cinemaReleases)]),
+            series: dedupeById([...previous.series, ...readList(data?.newSeasons)]),
+          }));
+        }),
+      ]);
     } catch {
       // keep existing pool
     } finally {
+      quickPoolRequestInFlight.current = false;
       setQuickPoolLoading(false);
     }
   }, [lang, setQuickPool, setQuickPoolLoading]);
