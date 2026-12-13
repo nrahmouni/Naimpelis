@@ -52,6 +52,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
 
   return (
     <div
+      data-playing={isPlaying}
       className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[88px] p-3 rounded-lg border flex items-center justify-between gap-2 sm:gap-3 transition-colors ${
         isPlaying
           ? 'border-[var(--text-secondary)] bg-[var(--bg-elevated)]'

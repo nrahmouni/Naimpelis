@@ -1,3 +1,4 @@
+import { PosterRail } from './PosterRail';
 /**
  * @module CineWorldView
  * @description World 1 (Cine) view — Flagship Movies & Series discovery with
@@ -567,7 +568,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
+                <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
                   {(isSeriesTab ? seriesList : movies).slice(0, 14).map((item) => (
                     <CinePosterCard
                       lang={lang}
@@ -580,7 +581,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                       className="scroll-snap-item w-[136px] sm:w-[162px] shrink-0"
                     />
                   ))}
-                </div>
+                </PosterRail>
               </motion.section>
 
               <motion.div

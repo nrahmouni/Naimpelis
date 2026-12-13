@@ -1,3 +1,4 @@
+import { PosterRail } from './catalog/PosterRail';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Clapperboard, Music2, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
@@ -129,7 +130,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   loadingItemId = null,
   isAuthenticated = false,
 }) => {
-  const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
+  const [preferredTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
   const [recentChannels, setRecentChannels] = useState<RecentLiveChannel[]>(() =>
     getLocalRecentChannels()
   );
@@ -181,14 +182,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     });
   }, [liveMatches]);
 
-  useEffect(() => {
-    const hasLiveNow = featuredFootballMatches.some(
-      (m) => m.isLive || m.matchMeta?.statusState === 'live'
-    );
-    if (hasLiveNow && recommendedTdtChannels.length === 0) {
-      setLiveSectionTab('futbol');
-    }
-  }, [featuredFootballMatches, recommendedTdtChannels.length]);
+  const liveSectionTab = !recommendedTdtChannels.length ? 'futbol'
+    : !featuredFootballMatches.length ? 'tv' : preferredTab;
+  const dial54 = tdtChannels.find(ch => ch.id === 'mplus-laliga' && ch.channels.length)
+    ?? tdtChannels.find(ch => ch.dial === 54 && ch.channels.length);
 
   const handleWorldNavigate = (
     worldId: PrimaryWorldId,
@@ -270,6 +267,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
         </section>}
 
+        {dial54 && <button type="button" className="dial-feature" onClick={() => handlePlayChannelWithSync(dial54)}>
+          <span>DIAL 54</span><strong>{dial54.name}</strong>
+          <Play size={16} fill="currentColor" aria-hidden="true" />
+        </button>}
         {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
         {watchHistory.length > 0 && (
           <section className="space-y-3">
@@ -425,6 +426,20 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMatch={onPlayMatch}
         />
 
+        {/* Separate editorial shelves: no tabs hiding available content. */}
+        {([{kind:'movies',items:movies,select:onOpenMovieDetails},{kind:'series',items:series,select:onOpenSeriesPage}] as const).map(({kind,items,select})=>items.length>0&&(
+          <section key={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">{kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}</h2>
+              <button type="button" onClick={()=>openCineSection(kind)} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={17} aria-hidden="true"/>
+              </button>
+            </div>
+            <PosterRail lang={lang} className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
+              {items.slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
+            </PosterRail>
+          </section>
+        ))}
         {/* 3. EN DIRECTO: TV & FÚTBOL */}
         {(recommendedTdtChannels.length > 0 || featuredFootballMatches.length > 0) && (
           <section className="min-w-0 space-y-3">
@@ -440,6 +455,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
                 <div
                   role="tablist"
+                  hidden={!recommendedTdtChannels.length || !featuredFootballMatches.length}
                   aria-label={pickLang(lang, { es: 'Tipo de directo', ca: 'Tipus de directe', en: 'Live type' })}
                   className="inline-flex items-center bg-[#0B0B10] border border-white/[0.08] rounded-lg p-0.5 shrink-0"
                 >
@@ -521,10 +537,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   const awayTeam = match.matchMeta?.awayTeam || match.title.split(/\s+vs\s+/i)[1] || '';
                   const scoreOrTime =
                     isLive &&
-                    match.matchMeta?.homeScore !== undefined &&
-                    match.matchMeta?.awayScore !== undefined
-                      ? `${match.matchMeta.homeScore} – ${match.matchMeta.awayScore}`
-                      : match.matchMeta?.kickoffTime || match.time || 'HOY';
+                    Number.isFinite(match.matchMeta?.homeScore) &&
+                    Number.isFinite(match.matchMeta?.awayScore)
+                      ? `${match.matchMeta?.homeScore} – ${match.matchMeta?.awayScore}`
+                      : isLive ? '' : match.matchMeta?.kickoffTime || match.time || '';
 
                   return (
                     <button
@@ -541,7 +557,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                           {match.matchMeta?.leagueName || match.competition || 'Fútbol'}
                         </span>
                         <span className={`font-mono font-bold tabular-nums shrink-0 ${isLive ? 'text-[#A78BFA]' : 'text-zinc-300'}`}>
-                          {isLive ? `EN VIVO · ${scoreOrTime}` : scoreOrTime}
+                          {isLive ? ['EN VIVO', scoreOrTime].filter(Boolean).join(' · ') : scoreOrTime}
                         </span>
                       </div>
                       <p className="font-display font-bold text-sm text-white truncate">
@@ -556,20 +572,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        {/* Separate editorial shelves: no tabs hiding available content. */}
-        {([{kind:'movies',items:movies,select:onOpenMovieDetails},{kind:'series',items:series,select:onOpenSeriesPage}] as const).map(({kind,items,select})=>items.length>0&&(
-          <section key={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}>
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">{kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}</h2>
-              <button type="button" onClick={()=>openCineSection(kind)} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={17} aria-hidden="true"/>
-              </button>
-            </div>
-            <div className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
-              {items.slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
-            </div>
-          </section>
-        ))}
         {(movies.length>0||series.length>0)&&<div className="flex justify-center pt-2">
           <button type="button" onClick={()=>{triggerHaptic('light');onOpenSurpriseMe();}} className="min-h-12 px-5 rounded-lg border border-[var(--border-subtle)] inline-flex items-center gap-2 text-sm font-medium hover:bg-[var(--bg-elevated)]">
             <Sparkles size={18} aria-hidden="true"/>{pickLang(lang,{es:'Sorpréndeme',ca:'Sorprèn-me',en:'Surprise me'})}

@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
-import { CalendarClock, ChevronLeft, ChevronRight, Info, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, Info, Pause, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -96,6 +96,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   const [focusWithin, setFocusWithin] = useState(false);
   const reduceMotion = useReducedMotion();
   const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef(0);
   const nowMs = externalNowMs ?? Date.now();
 
   const slides = useMemo<HeroSlide[]>(() => {
@@ -299,7 +300,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         match: activeMatch,
       };
       if (isSpecialToday || isLiveNow) {
-        out.unshift(matchSlide);
+        out.splice(1, 0, matchSlide);
       } else {
         out.push(matchSlide);
       }
@@ -392,13 +393,15 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       onTouchCancel={() => { touchStartXRef.current = null; setPaused(false); }}
       onTouchStart={(e) => {
         setPaused(true);
-        touchStartXRef.current = e.touches[0]?.clientX ?? null;
+        touchStartXRef.current = e.touches.length === 1 ? e.touches[0].clientX : null;
+        touchStartYRef.current = e.touches[0]?.clientY ?? 0;
       }}
       onTouchEnd={(e) => {
         if (touchStartXRef.current !== null && slides.length > 1) {
           const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
           const dx = endX - touchStartXRef.current;
-          if (Math.abs(dx) > 40) {
+          const dy = (e.changedTouches[0]?.clientY ?? 0) - touchStartYRef.current;
+          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
             setSlideIndex((prev) =>
               dx < 0 ? (prev + 1) % slides.length : (prev - 1 + slides.length) % slides.length
             );
@@ -408,6 +411,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         setPaused(false);
       }}
       data-hero-kind={activeSlide.kind}
+      data-long-title={activeSlide.title.length > 30}
       className="rtv-home-hero group relative w-full min-h-[400px] sm:min-h-[440px] lg:min-h-[520px] rounded-xl sm:rounded-2xl overflow-hidden bg-[#060609] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
@@ -419,6 +423,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </div>
         ) : activeSlide.backdrop ? (
           <img
+            key={activeSlide.id}
+            fetchPriority="high"
+            onError={event => {
+              const image = event.currentTarget;
+              if (activeSlide.poster && image.getAttribute('src') !== activeSlide.poster) image.src = activeSlide.poster;
+              else image.hidden = true;
+            }}
             src={activeSlide.backdrop}
             alt=""
             aria-hidden="true"
@@ -435,8 +446,16 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
         {/* Dual Pure-Black Scrims for Effortless Text Contrast */}
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-transparent" />
-        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/90 via-black/30 to-transparent" />
+        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/60 via-black/10 to-transparent" />
       </div>
+
+      {slides.length > 1 && <div className="feature-strip">
+        {slides.map((slide,index) => <button type="button" key={slide.id} aria-label={slide.title}
+          aria-pressed={index === activeIdx} onClick={() => setSlideIndex(index)}>
+          {slide.kind === 'match' ? <Trophy aria-hidden="true" size={20}/> :
+            <img src={slide.backdrop} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+        </button>)}
+      </div>}
 
       {/* Foreground Content */}
       <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
@@ -614,8 +633,10 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
                 <span className="text-sm text-zinc-300 tabular-nums" aria-live="polite">{activeIdx + 1} / {slides.length}</span>
                 {!reduceMotion && (
-                  <button type="button" aria-pressed={autoRotate} onClick={() => setAutoRotate((value) => !value)} className="min-h-11 px-3 rounded-lg bg-white/10 text-xs font-semibold text-white">
-                    {autoRotate ? pickLang(lang, { es: 'Pausar', ca: 'Pausar', en: 'Pause' }) : pickLang(lang, { es: 'Automático', ca: 'Automàtic', en: 'Auto' })}
+                  <button type="button" aria-pressed={autoRotate}
+                    aria-label={pickLang(lang,{es:'Rotación automática',ca:'Rotació automàtica',en:'Automatic rotation'})}
+                    onClick={() => setAutoRotate(value => !value)} className="w-11 h-11 grid place-items-center text-white">
+                    {autoRotate ? <Pause size={15} aria-hidden="true"/> : <Play size={15} aria-hidden="true"/>}
                   </button>
                 )}
               </div>

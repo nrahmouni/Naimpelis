@@ -190,3 +190,68 @@
 .rtv-live-world .rtv-channel-row [role="progressbar"] { height: 3px; margin-top: 6px; }
 .rtv-home-match-item, .rtv-home-channel-item { border-radius: 12px; background: #101015; }
 .rtv-home-match-item:hover, .rtv-home-channel-item:hover { border-color: #9c7dce; background: #18151e; }
+
+/* Edge-to-edge cover and a filmstrip for direct selection. */
+.rtv-home-content { --gutter:clamp(16px,3vw,48px); padding:0 var(--gutter) 110px; }
+.rtv-home-content .rtv-home-hero {
+  width:calc(100% + 2 * var(--gutter)); margin-inline:calc(-1 * var(--gutter));
+  border:0; border-radius:0; min-height:clamp(470px,57vh,700px);
+}
+.rtv-home-hero > div:first-child::after {
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(0deg,#000,transparent 39%),linear-gradient(90deg,rgba(0,0,0,.62),transparent 80%);
+}
+.rtv-home-hero .rtv-hero-content { padding:48px var(--gutter) 26px; }
+.rtv-home-hero .rtv-hero-synopsis { display:-webkit-box; -webkit-line-clamp:2; overflow:hidden; }
+.feature-strip { position:absolute; z-index:12; right:var(--gutter); bottom:30px; display:flex; gap:7px; }
+.feature-strip button { width:clamp(64px,6vw,112px); aspect-ratio:1.55; min-height:44px; display:grid; place-items:center;
+  border-radius:7px; overflow:hidden; background:#201b2b; opacity:.65; cursor:pointer; }
+.feature-strip img { width:100%; height:100%; object-fit:cover; }
+.feature-strip button:is(:hover,[aria-pressed=true]) { opacity:1; outline:2px solid white; outline-offset:1px; }
+.rtv-home-hero .rtv-hero-carousel-controls { position:absolute; top:18px; right:var(--gutter); width:auto; margin:0; border:0; border-radius:30px; background:#0009; }
+.rtv-home-hero .rtv-hero-carousel-controls button:hover { color:#dac6ff; }
+.rtv-home-content .dial-feature {
+  display:flex; align-items:center; gap:14px; width:100%; padding:14px 0; margin-top:0;
+  border-bottom:1px solid #ffffff20; color:white; cursor:pointer; text-align:left;
+}
+.dial-feature span { color:#ceb6ff; font-size:11px; letter-spacing:.12em; font-weight:700; flex:none; }
+.dial-feature strong { font-size:15px; font-weight:600; }
+.dial-feature svg { margin-left:auto; flex:none; }
+.dial-feature:hover { color:#ceb6ff; }
+.poster-shelf { position:relative; min-width:0; }
+.poster-shelf > div { scrollbar-width:none; scroll-snap-type:x proximity; }
+.poster-shelf > div::-webkit-scrollbar { display:none; }
+.shelf-step { position:absolute; z-index:3; top:37%; width:44px; height:56px; display:grid; place-items:center; background:#101016ed;
+  border:1px solid #ffffff35; border-radius:12px; color:white; cursor:pointer; }
+.shelf-step:first-child { left:-12px; }
+.shelf-step:last-child { right:-12px; }
+.shelf-step:disabled { visibility:hidden; }
+.shelf-step:hover { background:white; color:black; }
+.rtv-channel-row[data-playing=true] { border-color:#c4a4ff; background:#191324; }
+@media(max-width:1100px) { .feature-strip { display:none; } }
+@media(pointer:coarse) { .shelf-step { display:none; } }
+@media(max-width:700px) {
+  .rtv-home-content .rtv-home-hero { min-height:clamp(420px,55svh,575px); }
+  .rtv-home-hero .rtv-hero-content { padding:88px 18px 22px; }
+  .rtv-home-hero[data-hero-kind="match"] .rtv-hero-content { padding-top:88px; }
+  .rtv-home-hero .rtv-hero-meta > span:first-child { width:100%; }
+  .rtv-home-hero .rtv-hero-actions { margin-top:2px; }
+  .rtv-home-hero .rtv-hero-meta > span:first-child + span { font-size:12px; }
+  .rtv-home-content > section { margin-bottom:18px; }
+  .rtv-home-content .rtv-home-hero { margin-bottom:0; }
+  .rtv-live-world .rtv-channel-actions button { min-width:44px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .rtv-poster-tile:hover .rtv-poster-art { transform:none; transition:none; }
+}
+.rtv-home-hero .rtv-hero-title, .rtv-cine-feature .rtv-cine-feature-content h3 {
+  display:block; overflow-wrap:anywhere; max-width:100%; line-height:1.07; overflow:visible;
+}
+.rtv-home-hero[data-long-title=true] .rtv-hero-title { font-size:clamp(28px,3.8vw,54px); }
+@media(min-width:1101px) {
+  .rtv-home-hero .rtv-hero-cta-group { max-width:calc(100% - 190px); flex-wrap:wrap; }
+}
+@media(max-width:700px) {
+  .rtv-home-hero .rtv-hero-carousel-controls { top:12px; transform-origin:right top; }
+  .poster-shelf .shelf-step { display:none; }
+}
