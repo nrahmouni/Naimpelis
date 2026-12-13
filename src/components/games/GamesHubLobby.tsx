@@ -92,11 +92,11 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       category: 'arcade',
       title: pickLang(lang, { es: 'Nitro GP', ca: 'Nitro GP', en: 'Nitro GP' }),
       meta: pickLang(lang, {
-        es: 'WebGL 3D / Motor 2.5D TV · Giroscopio móvil',
-        ca: 'WebGL 3D / Motor 2.5D TV · Giroscopi mòbil',
-        en: 'WebGL 3D / TV 2.5D Engine · Phone gyro sync',
+        es: 'Gráficos 3D · Carreras arcade',
+        ca: 'Gràfics 3D · Curses arcade',
+        en: '3D Graphics · Arcade racing',
       }),
-      playersHint: '3D / TV',
+      playersHint: '3D · 1P',
       accentBorder: 'hover:border-cyan-400/70',
       backdropClass: 'from-[#160D38] via-[#0E1B3A] to-[#0B0D14]',
     },
@@ -425,18 +425,24 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
         <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-zinc-300">
           <span className="font-semibold text-white">
             {hubMode === 'online'
-              ? pickLang(lang, {
-                  es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'}`,
-                  ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'}`,
-                  en: `Live room · ${participants.length} connected`,
-                })
+              ? participants.length > 0
+                ? pickLang(lang, {
+                    es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'}`,
+                    ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'}`,
+                    en: `Live room · ${participants.length} connected`,
+                  })
+                : pickLang(lang, {
+                    es: 'Crea una sala y juega con amigos',
+                    ca: 'Crea una sala i juga amb amics',
+                    en: 'Create a room and play with friends',
+                  })
               : pickLang(lang, {
-                  es: 'Modo entrenamiento offline contra IA',
-                  ca: 'Mode entrenament offline contra IA',
-                  en: 'Offline practice vs AI',
+                  es: 'Modo práctica contra la IA',
+                  ca: 'Mode pràctica contra la IA',
+                  en: 'Practice mode vs AI',
                 })}
           </span>
-          <span className="text-zinc-500 tabular-nums">
+          <span className="text-[#C2C6D4] tabular-nums">
             · {gameCatalog.length} {pickLang(lang, { es: 'títulos', ca: 'títols', en: 'titles' })}
             {library.favorites.length > 0
               ? ` · ${library.favorites.length} ${pickLang(lang, { es: 'favoritos', ca: 'preferits', en: 'favorites' })}`
@@ -500,7 +506,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       </div>
 
       {/* 2. CATEGORY FILTER TABS */}
-      <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-2">
+      <div className="rtv-scroll-fade-x flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         {(
           [
             { id: 'all', label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' }) },
@@ -519,10 +525,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 triggerHaptic('light');
                 setActiveCategory(tab.id);
               }}
-              className={`min-h-10 px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+              className={`min-h-11 px-4 rounded-xl text-[13px] font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
                 active
                   ? 'bg-white text-zinc-950'
-                  : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-300'
+                  : 'bg-[#121218] hover:bg-[#1a1a22] text-[#C2C6D4]'
               }`}
             >
               {tab.label} ({categoryCounts[tab.id]})
@@ -653,7 +659,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       )}
 
       {/* 4. RESPONSIVE GAME CARDS GRID */}
-      <div ref={gridRef} className="rtv-arcade-library grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+      <div ref={gridRef} className="rtv-arcade-library grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {filteredGames.map((game) => {
           const live = isLiveGame(game.id);
           const isFav = library.favorites.includes(game.id);
@@ -672,7 +678,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                   className="w-full h-full motion-safe:group-hover:scale-[1.04] transition-transform duration-300"
                 />
                 {live && (
-                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
+                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-400 text-zinc-950 text-xs font-black uppercase tracking-wider shadow-md">
                     {pickLang(lang, { es: 'En sala', ca: 'En sala', en: 'Live' })}
                   </span>
                 )}
@@ -683,13 +689,13 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                   <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-tight leading-snug break-words">
                     {game.title}
                   </h3>
-                  <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                  <ChevronRight className="w-4 h-4 text-[#C2C6D4] group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
                 </div>
 
-                <p className="text-xs sm:text-sm text-zinc-400 leading-snug break-words tabular-nums">
+                <p className="text-[13px] text-[#C2C6D4] leading-snug break-words tabular-nums">
                   {game.meta}
                 </p>
-                <span className="text-xs font-semibold text-[var(--brand-glow)]">{game.playersHint}</span>
+                <span className="text-[13px] font-semibold text-[var(--brand-glow)]">{game.playersHint}</span>
               </div>
               </button>
               <button
@@ -697,7 +703,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 aria-pressed={isFav}
                 aria-label={`${pickLang(lang, { es: 'Favorito', ca: 'Preferit', en: 'Favorite' })}: ${game.title}`}
                 onClick={() => { triggerHaptic('light'); setLibrary((previous) => toggleGameFavorite(previous, game.id)); }}
-                className={`absolute top-2 right-2 w-9 h-9 flex items-center justify-center rounded-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] ${
+                className={`absolute top-2 right-2 w-11 h-11 flex items-center justify-center rounded-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] ${
                   isFav
                     ? 'bg-[#9146FF] text-white opacity-100'
                     : 'bg-black/60 backdrop-blur-sm text-white/85 hover:bg-[#9146FF] hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100'

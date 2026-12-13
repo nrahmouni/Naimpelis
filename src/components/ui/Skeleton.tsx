@@ -137,3 +137,88 @@ export const VideoGridSkeleton: React.FC<{ count?: number; ariaLabel?: string }>
   )
 );
 VideoGridSkeleton.displayName = 'VideoGridSkeleton';
+
+export const MatchListSkeleton: React.FC<{ count?: number }> = React.memo(({ count = 5 }) => (
+  <div role="status" aria-busy="true" aria-label="Cargando partidos..." className="space-y-2.5">
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl bg-[#111218] min-h-[88px]"
+      >
+        <div className="flex-1 min-w-0 space-y-2">
+          <Skeleton variant="text" className="w-28 h-3 opacity-60" />
+          <div className="flex items-center gap-2.5">
+            <Skeleton variant="circle" className="w-7 h-7 shrink-0" />
+            <Skeleton variant="text" className="w-36 h-4" />
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Skeleton variant="circle" className="w-7 h-7 shrink-0" />
+            <Skeleton variant="text" className="w-32 h-4" />
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-2 shrink-0">
+          <Skeleton className="w-20 h-9" rounded="lg" />
+          <Skeleton variant="text" className="w-14 h-3 opacity-60" />
+        </div>
+      </div>
+    ))}
+  </div>
+));
+MatchListSkeleton.displayName = 'MatchListSkeleton';
+
+export const GameGridSkeleton: React.FC<{ count?: number }> = React.memo(({ count = 8 }) => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label="Cargando juegos..."
+    className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div key={i} className="rounded-xl bg-[#111218] overflow-hidden p-3 space-y-2.5">
+        <Skeleton className="aspect-[16/10] w-full" rounded="md" />
+        <Skeleton variant="text" className="w-3/4 h-4" />
+        <Skeleton variant="text" className="w-1/2 h-3 opacity-60" />
+      </div>
+    ))}
+  </div>
+));
+GameGridSkeleton.displayName = 'GameGridSkeleton';
+
+export const SearchResultsSkeleton: React.FC<{ count?: number }> = React.memo(({ count = 6 }) => (
+  <div role="status" aria-busy="true" aria-label="Buscando..." className="space-y-2.5 p-2">
+    {Array.from({ length: count }).map((_, i) => (
+      <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl bg-[#111218]">
+        <Skeleton className="w-12 h-16 shrink-0" rounded="md" />
+        <div className="flex-1 space-y-2">
+          <Skeleton variant="text" className="w-2/3 h-4" />
+          <Skeleton variant="text" className="w-1/3 h-3 opacity-60" />
+        </div>
+      </div>
+    ))}
+  </div>
+));
+SearchResultsSkeleton.displayName = 'SearchResultsSkeleton';
+
+export const DetailsCastSkeleton: React.FC<{ count?: number }> = React.memo(({ count = 6 }) => (
+  <div role="status" aria-busy="true" aria-label="Cargando reparto..." className="flex gap-3 overflow-hidden">
+    {Array.from({ length: count }).map((_, i) => (
+      <div key={i} className="w-24 shrink-0 flex flex-col items-center gap-2">
+        <Skeleton variant="circle" className="w-16 h-16" />
+        <Skeleton variant="text" className="w-20 h-3" />
+        <Skeleton variant="text" className="w-14 h-2.5 opacity-60" />
+      </div>
+    ))}
+  </div>
+));
+DetailsCastSkeleton.displayName = 'DetailsCastSkeleton';
+
+export const AppShellSkeleton: React.FC<{ label?: string }> = React.memo(
+  ({ label = 'Cargando sección...' }) => (
+    <div role="status" aria-busy="true" aria-label={label} className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-6">
+      <HeroSkeleton />
+      <RailSkeleton items={6} ariaLabel={label} />
+      <RailSkeleton items={6} ariaLabel={label} />
+    </div>
+  )
+);
+AppShellSkeleton.displayName = 'AppShellSkeleton';

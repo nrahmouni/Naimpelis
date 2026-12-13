@@ -27,28 +27,36 @@
   --color-world-games: #a855f7;
   --color-world-kids: #f59e0b;
 
-  /* Typography */
-  --font-display: "Manrope", "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif;
+  /* Typography — Single unified family (Plus Jakarta Sans) across all sections including Games */
+  --font-display: "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* 4 Official Radii Scale */
-  --radius-sm: 6px;
+  /* Type Scale (T-01 & T-02: >=13px metadata, 14px body) */
+  --text-meta: 0.8125rem;   /* 13px */
+  --text-body: 0.875rem;    /* 14px */
+  --text-base: 1rem;        /* 16px */
+  --text-title: 1.25rem;    /* 20px */
+  --text-heading: 1.75rem;  /* 28px */
+  --text-hero: 2.5rem;      /* 40px */
+
+  /* 4 Official Radii Scale (8, 12, 20, 999) */
+  --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 20px;
-  --radius-xl: 28px;
+  --radius-xl: 20px;
   --radius-card: 12px;
   --radius-card-lg: 20px;
-  --radius-sheet: 28px;
-  --radius-pill: 9999px;
+  --radius-sheet: 20px;
+  --radius-pill: 999px;
 
-  /* Elevation Shadows */
+  /* 3 Official Elevation Shadows */
   --shadow-elevation-1: 0 4px 16px rgba(0, 0, 0, 0.48);
   --shadow-elevation-2: 0 14px 38px rgba(0, 0, 0, 0.68);
   --shadow-elevation-3: 0 24px 64px rgba(0, 0, 0, 0.88);
   --shadow-brand-glow: 0 8px 28px rgba(145, 70, 255, 0.36);
 
-  /* Spacing & Motion */
+  /* Spacing Scale (4, 8, 12, 16, 24, 32, 48) & Motion */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -61,8 +69,8 @@
   --space-16: 64px;
 
   --duration-fast: 150ms;
-  --duration-base: 240ms;
-  --duration-slow: 360ms;
+  --duration-base: 220ms;
+  --duration-slow: 250ms;
   --ease-riffan: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -86,6 +94,7 @@
   --color-semantic-live: var(--semantic-live);
   --color-semantic-win: var(--semantic-win);
   --color-semantic-warn: var(--semantic-warn);
+  --color-semantic-error: var(--semantic-error);
   --color-live: var(--semantic-live);
   --color-connected: var(--semantic-win);
 }
@@ -97,16 +106,18 @@
   --bg-elevated: #141418;
 
   --brand-primary: #9146ff;
-  --brand-glow: #b48eff;
+  --brand-glow: #c4b5fd;
   --accent-cyan: #38bdf8;
 
+  /* WCAG AA Contrast Verified on #000000, #0B0B0E and #141418 (>= 4.5:1) */
   --text-primary: #f4f5f8;
-  --text-secondary: #b0b3c0;
-  --text-muted: #9397a6;
+  --text-secondary: #c2c6d4;
+  --text-muted: #a1a6b8;
 
-  --semantic-live: #e50914;
+  --semantic-live: #ef4444;
+  --semantic-error: #f87171;
   --semantic-win: #10b981;
-  --semantic-warn: #f59e0b;
+  --semantic-warn: #fbbf24;
 
   --world-cine: #9146ff;
   --world-tv: #38bdf8;
@@ -115,12 +126,12 @@
   --world-games: #a855f7;
   --world-kids: #f59e0b;
 
-  --glass-bg: rgba(9, 9, 12, 0.84);
+  --glass-bg: rgba(9, 9, 12, 0.86);
   --glass-blur: blur(14px) saturate(130%);
-  --glass-border: 1px solid rgba(255, 255, 255, 0.07);
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --border-oled-hairline: rgba(255, 255, 255, 0.06);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-oled-hairline: rgba(255, 255, 255, 0.08);
 
   /* Compatibility mappings for existing components */
   --nc-bg-canvas: var(--bg-obsidian);
@@ -131,12 +142,12 @@
   --nc-text-secondary: var(--text-secondary);
   --nc-accent: var(--brand-primary);
   --nc-accent-hover: #7c3aed;
-  --nc-border: rgba(255, 255, 255, 0.07);
+  --nc-border: rgba(255, 255, 255, 0.08);
   --ambient-poster-glow: rgba(145, 70, 255, 0.22);
   --nc-blur: 20px;
   --nc-density-pad: 1rem;
   --nc-duration-fast: 150ms;
-  --nc-duration-base: 240ms;
+  --nc-duration-base: 220ms;
   --nc-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -152,8 +163,8 @@
   --nc-bg-surface: #141418;
   --nc-bg-subtle: #1c1c22;
   --nc-text-primary: #f4f5f8;
-  --nc-text-secondary: #b0b3c0;
-  --nc-border: rgba(255, 255, 255, 0.07);
+  --nc-text-secondary: #c2c6d4;
+  --nc-border: rgba(255, 255, 255, 0.08);
 }
 
 :root[data-theme="oled"],

@@ -5,15 +5,14 @@ import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatCleanSynopsis } from '../../utils/editorialText';
+import {
+  buildTmdbBackdropSrcSet,
+  hasDistinctBackdrop,
+  upgradeTmdbArtwork,
+} from '../../utils/artworkUrl';
 
 function upgradeCineArtworkUrl(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  const trimmed = url.trim();
-  if (!trimmed) return undefined;
-  if (/image\.tmdb\.org\/t\/p\//i.test(trimmed)) {
-    return trimmed.replace(/\/t\/p\/(?:w\d+|original)\//i, '/t/p/w1280/');
-  }
-  return trimmed;
+  return upgradeTmdbArtwork(url, 'w1280');
 }
 
 interface CineHeroSpotlightProps {
@@ -58,7 +57,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 
   if (!activeHeroSlide) return null;
 
+  const heroHasTrueBackdrop = hasDistinctBackdrop(activeHeroSlide.backdrop, activeHeroSlide.poster);
   const heroArtSrc = upgradeCineArtworkUrl(activeHeroSlide.backdrop || activeHeroSlide.poster);
+  const heroPosterSrc = upgradeTmdbArtwork(activeHeroSlide.poster, 'w500');
   const cleanOverview = activeHeroSlide.overview
     ? formatCleanSynopsis(activeHeroSlide.overview, '', 155)
     : '';
@@ -96,17 +97,30 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     >
       <img
         src={heroArtSrc}
+        srcSet={heroHasTrueBackdrop ? buildTmdbBackdropSrcSet(activeHeroSlide.backdrop) : undefined}
+        sizes="(max-width: 768px) 100vw, 1280px"
         alt=""
         fetchPriority="high"
         decoding="async"
         referrerPolicy="no-referrer"
-        className={`rtv-cine-feature-art absolute inset-0 w-full h-full ${activeHeroSlide.backdrop ? 'object-cover object-[50%_22%]' : 'rtv-cine-poster-fallback object-contain'}`}
+        className={`rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-[50%_22%] ${
+          heroHasTrueBackdrop ? 'opacity-100' : 'opacity-40 blur-2xl scale-110'
+        }`}
       />
       {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
       <div className="rtv-cine-feature-scrim absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/55 to-transparent" />
-      <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-black/82 via-black/28 to-transparent" />
+      <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-black/84 via-black/32 to-transparent" />
 
-      <div className="rtv-cine-feature-content absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 flex flex-col gap-3 max-w-full">
+      <div className="rtv-cine-feature-content absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 flex items-end gap-5 max-w-full">
+        {!heroHasTrueBackdrop && heroPosterSrc && (
+          <img
+            src={heroPosterSrc}
+            alt={activeHeroSlide.title}
+            referrerPolicy="no-referrer"
+            className="hidden sm:block w-32 lg:w-40 aspect-[2/3] object-cover rounded-xl shadow-[0_20px_48px_rgba(0,0,0,0.85)] ring-1 ring-white/15 shrink-0"
+          />
+        )}
+        <div className="flex-1 min-w-0 flex flex-col gap-3">
         <div className="rtv-cine-feature-copy text-left space-y-1.5 max-w-2xl">
           <p className="text-xs sm:text-sm font-semibold text-[#D8B4FE]">
             {isSeriesTab
@@ -260,6 +274,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               </button>
             </div>
           )}
+        </div>
         </div>
       </div>
     </motion.div>

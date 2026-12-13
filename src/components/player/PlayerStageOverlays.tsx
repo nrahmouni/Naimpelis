@@ -13,6 +13,9 @@ import {
 import { pickLang } from '../../utils/i18n';
 import { chooseRecoveryTrack } from './playbackRecoveryPolicy';
 import { PlaybackDiagnostics } from './PlaybackDiagnostics';
+import { ErrorState } from '../ui/ErrorState';
+import { recordPlaybackErrorMetric } from '../../utils/uxQualityMetrics';
+import { sanitizeUserFacingSourceLabel } from './trackLabelUtils';
 import { triggerHaptic } from '../../utils/haptics';
 import { useAppStore } from '../../store/useAppStore';
 import { findActiveSubtitleText, ParsedSubtitleCue } from '../../utils/subtitles';
@@ -134,6 +137,36 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
   const canSeekStream = !videoState.isLive || liveDvrEnabled;
   const recoveryTrackIndex = streamError ? chooseRecoveryTrack(videoState.tracks, videoState.activeTrackIndex) : null;
+
+  React.useEffect(() => {
+    if (streamError) {
+      recordPlaybackErrorMetric(videoState.isLive ? 'live-player' : 'vod-player', streamError);
+    }
+  }, [streamError, videoState.isLive]);
+
+  const cleanLanguagePopupTitle = activeLanguagePopup?.title
+    ? sanitizeUserFacingSourceLabel(activeLanguagePopup.title.replace(/^⚠️\s*/u, ''), activeLanguagePopup.title.replace(/^⚠️\s*/u, ''))
+    : '';
+  const cleanLanguagePopupSub = activeLanguagePopup?.subtitle
+    ? sanitizeUserFacingSourceLabel(activeLanguagePopup.subtitle.replace(/^⚠️\s*/u, ''), activeLanguagePopup.subtitle.replace(/^⚠️\s*/u, ''))
+    : '';
+
+  const friendlyStreamErrorTitle = (() => {
+    if (!streamError) return '';
+    if (/unable to play media|media_err|network|decode|src_not_supported|failed to load/i.test(streamError)) {
+      return pickLang(lang, {
+        es: 'No se pudo reproducir este título',
+        ca: 'No s’ha pogut reproduir aquest títol',
+        en: 'Unable to play this title',
+      });
+    }
+    return sanitizeUserFacingSourceLabel(streamError.replace(/^⚠️\s*/u, ''), pickLang(lang, {
+      es: 'No se pudo reproducir este título',
+      ca: 'No s’ha pogut reproduir aquest títol',
+      en: 'Unable to play this title',
+    }));
+  })();
+
   return (
     <>
       {!isMinimized && !isCompressed && (
@@ -202,12 +235,12 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               )}
             </div>
             <div className="min-w-0 text-left">
-              <div className="font-display font-bold text-xs sm:text-sm text-white leading-snug">
-                {activeLanguagePopup.title}
+              <div className="font-display font-bold text-[13px] sm:text-sm text-white leading-snug">
+                {cleanLanguagePopupTitle}
               </div>
-              {activeLanguagePopup.subtitle && (
-                <div className="text-[11px] text-zinc-200/90 leading-snug mt-0.5">
-                  {activeLanguagePopup.subtitle}
+              {cleanLanguagePopupSub && (
+                <div className="text-[13px] text-[#C2C6D4] leading-snug mt-0.5">
+                  {cleanLanguagePopupSub}
                 </div>
               )}
             </div>
@@ -631,55 +664,48 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {streamError && !isExtracting && !isMinimized && (
-        <div
-          role="alert"
-          className="absolute inset-0 z-30 bg-[#000000] flex flex-col items-center justify-center p-5 text-center gap-2.5"
-        >
-          <RiffanWarningIcon size={34} animate="always" className="text-amber-400" />
-          <p className="text-xs sm:text-sm font-semibold text-zinc-100 max-w-md">{streamError}</p>
-          <p className="text-[11px] text-zinc-400 max-w-sm">
-            {pickLang(lang, {
-              es: 'Comprueba tu conexión o prueba otra señal disponible.',
-              ca: 'Comprova la connexió o prova un altre senyal disponible.',
-              en: 'Check your connection or try another available stream.',
+        <div className="absolute inset-0 z-30 bg-[#07070B]/96 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
+          <ErrorState
+            lang={lang}
+            compact
+            title={friendlyStreamErrorTitle}
+            cause={pickLang(lang, {
+              es: 'La fuente no respondió a tiempo o tu conexión se interrumpió. Puedes reintentar o probar otra fuente disponible.',
+              ca: 'La font no ha respost a temps o la connexió s’ha interromput. Pots reintentar o provar una altra font disponible.',
+              en: 'The stream did not respond in time or your connection dropped. Retry or switch to another source.',
             })}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={onForceReloadStream}
-              className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-xs font-extrabold text-black flex items-center gap-1.5 cursor-pointer"
-            >
-              <RiffanRetryIcon size={16} tone="current" />
-              <span>
-                {pickLang(lang, {
-                  es: 'Reintentar señal',
-                  ca: 'Reintentar senyal',
-                  en: 'Retry stream',
-                })}
-              </span>
-            </button>
-            {recoveryTrackIndex !== null && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTrack(
-                    recoveryTrackIndex,
-                    currentTime
-                  );
-                }}
-                className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
-              >
-                {pickLang(lang, {
-                  es: 'Probar otra señal',
-                  ca: 'Provar un altre senyal',
-                  en: 'Try another stream',
-                })}
-              </button>
+            retryLabel={pickLang(lang, {
+              es: 'Reintentar',
+              ca: 'Reintentar',
+              en: 'Retry',
+            })}
+            secondaryLabel={
+              recoveryTrackIndex !== null
+                ? pickLang(lang, {
+                    es: 'Probar otra fuente',
+                    ca: 'Provar una altra font',
+                    en: 'Try another source',
+                  })
+                : undefined
+            }
+            onRetry={onForceReloadStream}
+            onSecondaryAction={
+              recoveryTrackIndex !== null
+                ? () => onSelectTrack(recoveryTrackIndex, currentTime)
+                : undefined
+            }
+            className="w-full max-w-md bg-[#0E0F16]/95 border-white/12 shadow-2xl"
+          >
+            {videoRef && (videoState.mode === 'hls' || videoState.mode === 'direct') && (
+              <div className="w-full pt-1">
+                <PlaybackDiagnostics
+                  lang={lang}
+                  videoRef={videoRef}
+                  track={videoState.tracks[videoState.activeTrackIndex]}
+                />
+              </div>
             )}
-          </div>
-          {videoRef && (videoState.mode === 'hls' || videoState.mode === 'direct') && <PlaybackDiagnostics lang={lang} videoRef={videoRef} track={videoState.tracks[videoState.activeTrackIndex]}/>}
+          </ErrorState>
         </div>
       )}
     </>

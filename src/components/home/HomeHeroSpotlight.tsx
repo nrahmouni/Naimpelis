@@ -13,6 +13,11 @@ import { triggerHaptic } from '../../utils/haptics';
 import { formatLocalKickoffTime } from '../../utils/localMatchTime';
 import { formatCleanSynopsis } from '../../utils/editorialText';
 import {
+  buildTmdbBackdropSrcSet,
+  hasDistinctBackdrop,
+  upgradeTmdbArtwork,
+} from '../../utils/artworkUrl';
+import {
   formatSpecialMatchCountdown,
   getPreferredBarcaMadridChannelIndex,
   isBlocked1001TrackLabel,
@@ -26,20 +31,14 @@ interface HomeHeroSpotlightProps {
   liveMatches: SportsMatch[];
   nowMs?: number;
   onPlayMovie: (movie: CatalogMovie) => void;
+  onOpenMovieDetails?: (movie: CatalogMovie) => void;
   onOpenSeries: (series: CatalogMovie) => void;
   onPlayMatch: (match: SportsMatch, channelIndex?: number) => void;
   onOpenSpecialMatch?: (match: SportsMatch) => void;
 }
 
 function upgradeHeroArtworkUrl(url: string | undefined, variant: 'backdrop' | 'poster'): string | undefined {
-  if (!url || typeof url !== 'string') return undefined;
-  const trimmed = url.trim();
-  if (!trimmed) return undefined;
-  if (/image\.tmdb\.org\/t\/p\//i.test(trimmed)) {
-    const targetSize = variant === 'backdrop' ? 'w1280' : 'w780';
-    return trimmed.replace(/\/t\/p\/(?:w\d+|original)\//i, `/t/p/${targetSize}/`);
-  }
-  return trimmed;
+  return upgradeTmdbArtwork(url, variant === 'backdrop' ? 'w1280' : 'w780');
 }
 
 type HeroSlide =
@@ -87,6 +86,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   liveMatches,
   nowMs: externalNowMs,
   onPlayMovie,
+  onOpenMovieDetails,
   onOpenSeries,
   onPlayMatch,
   onOpenSpecialMatch,
@@ -163,7 +163,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
     for (const m of featuredMovies) {
       const upgradedBackdrop = upgradeHeroArtworkUrl(m.backdrop, 'backdrop');
       const upgradedPoster = upgradeHeroArtworkUrl(m.poster, 'poster');
-      const hasTrueBackdrop = Boolean(upgradedBackdrop && upgradedBackdrop !== upgradedPoster);
+      const hasTrueBackdrop = hasDistinctBackdrop(m.backdrop, m.poster);
       out.push({
         kind: 'movie',
         id: `hero-mov-${m.id}`,
@@ -315,7 +315,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
     for (const s of featuredSeries) {
       const upgradedBackdrop = upgradeHeroArtworkUrl(s.backdrop, 'backdrop');
       const upgradedPoster = upgradeHeroArtworkUrl(s.poster, 'poster');
-      const hasTrueBackdrop = Boolean(upgradedBackdrop && upgradedBackdrop !== upgradedPoster);
+      const hasTrueBackdrop = hasDistinctBackdrop(s.backdrop, s.poster);
       out.push({
         kind: 'series',
         id: `hero-ser-${s.id}`,
@@ -413,7 +413,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       }}
       data-hero-kind={activeSlide.kind}
       data-long-title={activeSlide.title.length > 30}
-      className="rtv-home-hero group relative w-full min-h-[400px] sm:min-h-[440px] lg:min-h-[520px] rounded-xl sm:rounded-2xl overflow-hidden bg-[#060609] flex items-stretch"
+      className="rtv-home-hero group relative w-full min-h-[360px] sm:min-h-[420px] lg:min-h-[480px] max-h-[60vh] rounded-xl sm:rounded-2xl overflow-hidden bg-[#060609] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -426,6 +426,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           <img
             key={activeSlide.id}
             fetchPriority="high"
+            decoding="async"
+            srcSet={activeSlide.hasTrueBackdrop ? buildTmdbBackdropSrcSet(activeSlide.backdrop) : undefined}
+            sizes="(max-width: 768px) 100vw, 1280px"
             onError={event => {
               const image = event.currentTarget;
               if (activeSlide.poster && image.getAttribute('src') !== activeSlide.poster) image.src = activeSlide.poster;
@@ -435,10 +438,10 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover object-[50%_22%] transition-transform duration-700 ${
+            className={`w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ${
               activeSlide.hasTrueBackdrop
                 ? 'opacity-100'
-                : 'opacity-50'
+                : 'opacity-40 blur-2xl scale-110'
             }`}
           />
         ) : (
@@ -446,8 +449,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         )}
 
         {/* Dual Pure-Black Scrims for Effortless Text Contrast */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/38 to-transparent" />
-        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/68 via-black/15 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent" />
+        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/78 via-black/25 to-transparent" />
       </div>
 
       {slides.length > 1 && <div className="feature-strip">
@@ -458,13 +461,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               {slide.homeLogo ? (
                 <img src={slide.homeLogo} alt="" loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
               ) : (
-                <span className="text-[10px] font-bold text-white/90">{slide.homeTeam.slice(0, 3).toUpperCase()}</span>
+                <span className="text-[11px] font-bold text-white/90">{slide.homeTeam.slice(0, 3).toUpperCase()}</span>
               )}
-              <span className="text-[9px] font-semibold text-zinc-400">vs</span>
+              <span className="text-[11px] font-semibold text-zinc-300">vs</span>
               {slide.awayLogo ? (
                 <img src={slide.awayLogo} alt="" loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
               ) : (
-                <span className="text-[10px] font-bold text-white/90">{slide.awayTeam.slice(0, 3).toUpperCase()}</span>
+                <span className="text-[11px] font-bold text-white/90">{slide.awayTeam.slice(0, 3).toUpperCase()}</span>
               )}
             </span>
           ) : (
@@ -474,7 +477,15 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       </div>}
 
       {/* Foreground Content */}
-      <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
+      <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-8 lg:p-10 flex items-end justify-between gap-6">
+        {activeSlide.kind !== 'match' && !activeSlide.hasTrueBackdrop && activeSlide.poster && (
+          <img
+            src={activeSlide.poster}
+            alt={activeSlide.title}
+            referrerPolicy="no-referrer"
+            className="hidden sm:block w-32 lg:w-40 aspect-[2/3] object-cover rounded-xl shadow-[0_20px_48px_rgba(0,0,0,0.85)] ring-1 ring-white/15 shrink-0"
+          />
+        )}
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
           {/* Clean Editorial Metadata Line */}
           <div className="rtv-hero-meta flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm font-medium">
@@ -607,27 +618,49 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
           {/* Action Row: Crisp White Primary CTA + Glass Secondary + Unified Carousel Controls */}
           <div className="rtv-hero-actions flex flex-wrap items-center justify-between gap-3 pt-1.5">
-            <div className="rtv-hero-cta-group flex items-center gap-2.5">
+            <div className="rtv-hero-cta-group flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handlePrimaryAction}
-                className="min-h-12 px-4 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
+                className="min-h-11 px-5 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
               >
                 {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch ? (
                   <Trophy className="w-4 h-4 shrink-0" />
-                ) : activeSlide.kind === 'match' ? (
+                ) : (
                   <Play className="w-4 h-4 fill-current shrink-0" />
-                ) : <Info size={18} aria-hidden="true"/>}
+                )}
                 <span>
                   {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch
                     ? pickLang(lang, {
-                        es: 'Abrir Especial',
-                        ca: 'Obrir Especial',
-                        en: 'Open Special Room',
+                        es: 'Ver partido',
+                        ca: 'Veure partit',
+                        en: 'Watch match',
                       })
-                    : activeSlide.kind === 'match' ? pickLang(lang, { es: 'Comprobar emisión', ca: 'Comprovar emissió', en: 'Check broadcast' }) : pickLang(lang, { es: 'Ver detalles', ca: 'Veure detalls', en: 'View details' })}
+                    : activeSlide.kind === 'match'
+                    ? pickLang(lang, { es: 'Ver emisión', ca: 'Veure emissió', en: 'Watch live' })
+                    : pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })}
                 </span>
               </button>
+
+              {activeSlide.kind !== 'match' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    if (activeSlide.kind === 'series') {
+                      onOpenSeries(activeSlide.item);
+                    } else if (onOpenMovieDetails) {
+                      onOpenMovieDetails(activeSlide.item);
+                    } else {
+                      onPlayMovie(activeSlide.item);
+                    }
+                  }}
+                  className="min-h-11 px-4 rounded-xl bg-white/12 hover:bg-white/20 border border-white/18 backdrop-blur-md text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+                >
+                  <Info size={16} aria-hidden="true" />
+                  <span>{pickLang(lang, { es: 'Más información', ca: 'Més informació', en: 'More info' })}</span>
+                </button>
+              )}
 
               {activeSlide.kind === 'match' && activeSlide.isLive && activeSlide.isSpecialToday && onOpenSpecialMatch && (
                 <button
@@ -636,10 +669,10 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     triggerHaptic('light');
                     onPlayMatch(activeSlide.match, activeSlide.preferredChannelIndex);
                   }}
-                  className="min-h-12 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-semibold text-white inline-flex items-center gap-2"
+                  className="min-h-11 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" aria-hidden="true"/>
-                  {pickLang(lang, { es: 'Comprobar emisión', ca: 'Comprovar emissió', en: 'Check broadcast' })}
+                  {pickLang(lang, { es: 'Abrir señal directa', ca: 'Obrir senyal directa', en: 'Open live stream' })}
                 </button>
               )}
             </div>

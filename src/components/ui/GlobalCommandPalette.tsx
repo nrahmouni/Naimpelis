@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clapperboard,
+  Clock,
   Film,
   Gamepad2,
   Music,
@@ -15,6 +16,33 @@ import {
   type CommandItemKind,
   type CommandPaletteItem,
 } from '../../../shared/commandPaletteEngine';
+
+const RECENT_SEARCHES_KEY = 'rtv_recent_searches_v1';
+const QUICK_SUGGESTIONS = ['LaLiga', 'Champions', 'Movistar', 'Nitro GP'];
+
+function loadRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 6)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSearch(term: string): string[] {
+  const clean = term.trim();
+  if (!clean) return loadRecentSearches();
+  const next = [clean, ...loadRecentSearches().filter((s) => s.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
 
 export interface GlobalCommandPaletteProps {
   open: boolean;
@@ -63,7 +91,18 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<CommandItemKind | 'all'>('all');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [recentSearches, setRecentSearches] = useState<string[]>(loadRecentSearches);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleSelectItem = (item: CommandPaletteItem) => {
+    if (query.trim()) {
+      setRecentSearches(saveRecentSearch(query));
+    } else if (item.title) {
+      setRecentSearches(saveRecentSearch(item.title));
+    }
+    onSelect(item);
+    onClose();
+  };
 
   const results = useMemo(
     () => queryUnifiedCommands(items, query, { kindFilter, limit: 12 }),
@@ -107,13 +146,12 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
       }
       if (e.key === 'Enter' && results[activeIndex]) {
         e.preventDefault();
-        onSelect(results[activeIndex].item);
-        onClose();
+        handleSelectItem(results[activeIndex].item);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, results, activeIndex, onClose, onSelect]);
+  }, [open, results, activeIndex, onClose, onSelect, query]);
 
   if (!open) return null;
 
@@ -143,13 +181,13 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar buscador"
-            className="w-9 h-9 rounded-lg hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+            className="min-w-11 min-h-11 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-[#C2C6D4] hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-4 py-2 border-b border-white/[0.06] flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <div className="px-4 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {FILTER_TABS.map((tab) => {
             const active = kindFilter === tab.id;
             return (
@@ -157,10 +195,10 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setKindFilter(tab.id)}
-                className={`h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                className={`min-h-10 px-3.5 rounded-xl text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                   active
                     ? 'bg-white text-black font-semibold'
-                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                    : 'text-[#C2C6D4] hover:text-white hover:bg-white/[0.06]'
                 }`}
               >
                 {tab.label}
@@ -169,10 +207,93 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
           })}
         </div>
 
+        {!query.trim() && (recentSearches.length > 0 || QUICK_SUGGESTIONS.length > 0) && (
+          <div className="px-4 py-3 border-b border-white/[0.06] space-y-2.5">
+            {recentSearches.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-[#A1A6B8]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                    Búsquedas recientes
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecentSearches([]);
+                      try {
+                        localStorage.removeItem(RECENT_SEARCHES_KEY);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="text-[#C4B5FD] hover:text-white cursor-pointer font-semibold"
+                  >
+                    Borrar
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {recentSearches.map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      onClick={() => setQuery(term)}
+                      className="min-h-9 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[13px] font-medium text-zinc-200 cursor-pointer transition-colors"
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-[#A1A6B8] mr-1">Sugerencias:</span>
+              {QUICK_SUGGESTIONS.map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => setQuery(term)}
+                  className="min-h-9 px-3 rounded-lg bg-[#9146FF]/12 hover:bg-[#9146FF]/22 text-[13px] font-medium text-[#D8B4FE] cursor-pointer transition-colors"
+                >
+                  {term}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="max-h-[52vh] overflow-y-auto py-1.5">
           {results.length === 0 ? (
-            <div className="px-5 py-10 text-center text-sm text-zinc-400">
-              Sin coincidencias para "{query}". Prueba con el dial 54, LaLiga, Champions o un juego.
+            <div className="px-5 py-10 text-center space-y-3">
+              <p className="text-sm font-semibold text-white">
+                No hay resultados para &laquo;{query}&raquo;
+              </p>
+              <p className="text-[13px] text-[#C2C6D4]">
+                Prueba con otro término o explora una categoría diferente.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {kindFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setKindFilter('all')}
+                    className="min-h-10 px-4 rounded-xl bg-white text-black text-[13px] font-semibold cursor-pointer"
+                  >
+                    Buscar en todo
+                  </button>
+                )}
+                {QUICK_SUGGESTIONS.slice(0, 3).map((term) => (
+                  <button
+                    key={`empty-${term}`}
+                    type="button"
+                    onClick={() => {
+                      setKindFilter('all');
+                      setQuery(term);
+                    }}
+                    className="min-h-10 px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-[13px] font-semibold text-zinc-200 cursor-pointer"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             results.map((entry, idx) => {
@@ -182,11 +303,8 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
                   key={`${entry.item.kind}-${entry.item.id}`}
                   type="button"
                   onMouseEnter={() => setActiveIndex(idx)}
-                  onClick={() => {
-                    onSelect(entry.item);
-                    onClose();
-                  }}
-                  className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+                  onClick={() => handleSelectItem(entry.item)}
+                  className={`w-full min-h-12 px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
                     selected ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
                   }`}
                 >
@@ -197,21 +315,21 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
                         {entry.item.title}
                       </div>
                       {entry.item.subtitle && (
-                        <div className="text-xs text-[#A1A1AA] truncate">
+                        <div className="text-[13px] text-[#C2C6D4] truncate">
                           {entry.item.subtitle}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs text-zinc-400 shrink-0 tabular-nums">
+                  <div className="flex items-center gap-2 text-[13px] text-[#C2C6D4] shrink-0 tabular-nums">
                     {typeof entry.item.dial === 'number' && (
-                      <span className="font-mono text-zinc-300">DIAL {entry.item.dial}</span>
+                      <span className="font-mono text-zinc-300">Dial {entry.item.dial}</span>
                     )}
                     {entry.item.isLive && (
                       <span className="inline-flex items-center gap-1 text-[#FF3B30] font-semibold">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#FF3B30]" />
-                        EN VIVO
+                        En directo
                       </span>
                     )}
                   </div>

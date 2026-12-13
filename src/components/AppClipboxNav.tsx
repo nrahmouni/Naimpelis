@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronLeft,
+  Grid2x2,
   HardDrive,
   Landmark,
   Menu,
@@ -39,7 +39,8 @@ export type ClipboxTabKey =
   | 'music'
   | 'juegos'
   | 'servidores'
-  | 'mi_lista';
+  | 'mi_lista'
+  | 'sala';
 
 export function resolveActiveClipboxTab(params: {
   activeWorld: WorldId;
@@ -55,6 +56,8 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'juegos') return 'juegos';
   if (activeWorld === 'server') return 'servidores';
+  if (activeWorld === 'mi_lista') return 'mi_lista';
+  if (activeWorld === 'sala') return 'sala';
   if (activeWorld === 'cine') {
     if (showWatchlistOnly) return 'mi_lista';
     return cineTab === 'series' ? 'series' : 'peliculas';
@@ -101,8 +104,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   onOpenSearch,
   onOpenProfile,
 }) => {
-  const showBackArrow = activeWorld !== 'entry';
-
   const desktopTabs = useMemo<Array<{ id: ClipboxTabKey; label: string }>>(
     () => [
       { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }) },
@@ -131,7 +132,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   return (
     <header className="rtv-premium-header shrink-0 z-30 h-16 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)]">
       <div className="max-w-[1600px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-        {/* Zone 1: Clean single navigation trigger + Brand (no back-vs-menu collision on mobile) */}
+        {/* Zone 1: Fixed-position navigation trigger + Brand (T-18: zero logo shift) */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
@@ -142,26 +143,12 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               triggerHaptic('light');
               onOpenDrawer();
             }}
+            title={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
             aria-label={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
             className="lg:hidden w-11 h-11 rounded-xl bg-transparent hover:bg-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
           >
             <Menu className="w-5 h-5" aria-hidden="true"/>
           </button>
-
-          {showBackArrow && (
-            <button
-              type="button"
-              data-tv-focusable="true"
-              onClick={() => {
-                triggerHaptic('light');
-                onBackStep();
-              }}
-              aria-label={pickLang(lang, { es: 'Volver atrás', ca: 'Tornar enrere', en: 'Go back' })}
-              className="hidden sm:flex w-10 h-10 rounded-xl bg-transparent hover:bg-white/[0.07] items-center justify-center text-zinc-400 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
-            >
-              <ChevronLeft className="w-5 h-5" aria-hidden="true"/>
-            </button>
-          )}
 
           <button
             type="button"
@@ -170,7 +157,8 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               triggerHaptic('light');
               onLogoClick();
             }}
-            aria-label="RiffanTV"
+            title="RiffanTV"
+            aria-label="RiffanTV — Inicio"
             className="h-11 px-1 flex items-center cursor-pointer shrink-0"
           >
             <RiffanBrandLogo variant="full" size={28} withFrame={false} />
@@ -247,15 +235,16 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               const handled = !window.dispatchEvent(new CustomEvent('rtv:open-section-search', { detail: activeWorld, cancelable: true }));
               if (!handled) onOpenSearch();
             }}
+            title={pickLang(lang, { es: 'Buscar (/)', ca: 'Cercar (/)', en: 'Search (/)' })}
             aria-label={pickLang(lang, {
               es: 'Buscar',
               ca: 'Cercar',
               en: 'Search',
             })}
-            className="w-10 h-10 lg:w-auto lg:px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center lg:justify-start gap-2 text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+            className="w-11 h-11 lg:w-auto lg:px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center lg:justify-start gap-2 text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-4 h-4 shrink-0 text-zinc-300" aria-hidden="true" />
-            <span className="hidden lg:inline text-xs font-medium">
+            <span className="hidden lg:inline text-[13px] font-medium">
               {pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
             </span>
           </button>
@@ -267,6 +256,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               triggerHaptic('light');
               onOpenProfile();
             }}
+            title={profileAriaLabel}
             aria-label={profileAriaLabel}
             className="h-11 min-w-11 px-1 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
           >
@@ -366,7 +356,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   }> = [
     {
       world: 'sala',
-      label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }),
+      label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
       subtitle: pickLang(lang, { es: 'Ver juntos en tiempo real', ca: 'Veure junts en directe', en: 'Watch together live' }),
       Icon: RiffanPartyIcon,
     },
@@ -603,16 +593,20 @@ interface ClipboxBottomNavProps {
   lang: AppLanguage;
   activeTab: ClipboxTabKey | null;
   onSelectTab: (tab: ClipboxTabKey) => void;
+  onOpenSettings?: () => void;
 }
 
 export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   lang,
   activeTab,
   onSelectTab,
+  onOpenSettings,
 }) => {
+  const [moreOpen, setMoreOpen] = useState(false);
+
   const items = useMemo<
     Array<{
-      id: ClipboxTabKey;
+      id: 'inicio' | 'peliculas' | 'tv' | 'futbol';
       label: string;
       Icon: React.FC<RiffanIconProps>;
     }>
@@ -622,58 +616,200 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
       { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
       { id: 'tv', label: 'TV', Icon: RiffanTvIcon },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
-      { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: RiffanWatchlistIcon },
     ],
     [lang]
   );
 
+  const isMoreSectionActive =
+    moreOpen ||
+    activeTab === 'music' ||
+    activeTab === 'juegos' ||
+    activeTab === 'mi_lista' ||
+    activeTab === 'sala';
+
+  const moreDestinations: Array<{
+    id: ClipboxTabKey | 'ajustes';
+    label: string;
+    subtitle: string;
+    Icon: React.FC<{ className?: string }>;
+  }> = [
+    {
+      id: 'music',
+      label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),
+      subtitle: pickLang(lang, { es: 'Canciones, listas y radios', ca: 'Cançons, llistes i ràdios', en: 'Songs, playlists & radio' }),
+      Icon: RiffanMusicIcon,
+    },
+    {
+      id: 'juegos',
+      label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }),
+      subtitle: pickLang(lang, { es: 'Arcade y multijugador', ca: 'Arcade i multijugador', en: 'Arcade & multiplayer' }),
+      Icon: RiffanGamesIcon,
+    },
+    {
+      id: 'mi_lista',
+      label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }),
+      subtitle: pickLang(lang, { es: 'Guardados, canales e historial', ca: 'Desats, canals i historial', en: 'Saved, channels & history' }),
+      Icon: RiffanWatchlistIcon,
+    },
+    {
+      id: 'sala',
+      label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
+      subtitle: pickLang(lang, { es: 'Salas sincronizadas con chat', ca: 'Sales sincronitzades amb xat', en: 'Synced rooms with chat' }),
+      Icon: RiffanPartyIcon,
+    },
+    {
+      id: 'ajustes',
+      label: pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' }),
+      subtitle: pickLang(lang, { es: 'Idioma, reproducción y privacidad', ca: 'Idioma, reproducció i privadesa', en: 'Language, playback & privacy' }),
+      Icon: Settings,
+    },
+  ];
+
   return (
-    <nav
-      aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-      className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#07070A]/96 backdrop-blur-xl border-t border-white/[0.06]"
-    >
-      <div className="max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
-        {items.map(({ id, label, Icon }) => {
-          const isActive = activeTab === id || (id === 'peliculas' && activeTab === 'series');
-          return (
-            <button
-              key={id}
-              type="button"
-              data-tv-focusable="true"
-              onClick={() => {
-                triggerHaptic('light');
-                onSelectTab(id);
-              }}
-              aria-current={isActive ? 'page' : undefined}
-              className={`relative min-w-0 min-h-[44px] h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
-                isActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8]"
-                />
-              )}
-              <Icon
-                aria-hidden="true"
-                filled={isActive}
-                className={`w-[21px] h-[21px] transition-colors ${
-                  isActive ? 'text-[#C4B5FD]' : 'text-[#8C90A1]'
-                }`}
-              />
-              <span
-                className={`text-[11px] leading-tight text-center max-w-full px-0.5 ${
-                  isActive ? 'font-semibold text-white' : 'font-medium text-[#8C90A1]'
+    <>
+      {moreOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-[120] bg-black/70 backdrop-blur-md flex items-end"
+          onClick={() => setMoreOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={pickLang(lang, { es: 'Más secciones', ca: 'Més seccions', en: 'More sections' })}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full rounded-t-2xl bg-[#0F1016] border-t border-white/12 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 shadow-2xl animate-fade-in"
+          >
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <h2 className="font-display text-base font-bold text-white">
+                {pickLang(lang, { es: 'Más en RiffanTV', ca: 'Més a RiffanTV', en: 'More in RiffanTV' })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
+                className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-200 cursor-pointer"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              {moreDestinations.map(({ id, label, subtitle, Icon }) => {
+                const selected = id !== 'ajustes' && activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setMoreOpen(false);
+                      if (id === 'ajustes') {
+                        onOpenSettings?.();
+                      } else {
+                        onSelectTab(id);
+                      }
+                    }}
+                    className={`w-full min-h-13 px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-colors ${
+                      selected
+                        ? 'bg-[#9146FF]/20 border border-[#9146FF]/45 text-white'
+                        : 'bg-white/[0.04] hover:bg-white/[0.09] text-white'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5 text-[#C4B5FD] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-white leading-tight">{label}</span>
+                      <span className="block text-[13px] text-[#C2C6D4] truncate">{subtitle}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <nav
+        aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
+        className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#07070A]/96 backdrop-blur-xl border-t border-white/[0.06]"
+      >
+        <div className="max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
+          {items.map(({ id, label, Icon }) => {
+            const isActive = !moreOpen && (activeTab === id || (id === 'peliculas' && activeTab === 'series'));
+            return (
+              <button
+                key={id}
+                type="button"
+                data-tv-focusable="true"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setMoreOpen(false);
+                  onSelectTab(id);
+                }}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative min-w-0 min-h-[44px] h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  isActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                {label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </nav>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8]"
+                  />
+                )}
+                <Icon
+                  aria-hidden="true"
+                  filled={isActive}
+                  className={`w-[21px] h-[21px] transition-colors ${
+                    isActive ? 'text-[#C4B5FD]' : 'text-[#A1A6B8]'
+                  }`}
+                />
+                <span
+                  className={`text-[12px] leading-tight text-center max-w-full px-0.5 ${
+                    isActive ? 'font-semibold text-white' : 'font-medium text-[#A1A6B8]'
+                  }`}
+                >
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              triggerHaptic('light');
+              setMoreOpen((v) => !v);
+            }}
+            aria-expanded={moreOpen}
+            aria-haspopup="dialog"
+            aria-label={pickLang(lang, { es: 'Más secciones', ca: 'Més seccions', en: 'More sections' })}
+            className={`relative min-w-0 min-h-[44px] h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+              isMoreSectionActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {isMoreSectionActive && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8]"
+              />
+            )}
+            <Grid2x2
+              aria-hidden="true"
+              className={`w-[21px] h-[21px] transition-colors ${
+                isMoreSectionActive ? 'text-[#C4B5FD]' : 'text-[#A1A6B8]'
+              }`}
+            />
+            <span
+              className={`text-[12px] leading-tight text-center max-w-full px-0.5 ${
+                isMoreSectionActive ? 'font-semibold text-white' : 'font-medium text-[#A1A6B8]'
+              }`}
+            >
+              {pickLang(lang, { es: 'Más', ca: 'Més', en: 'More' })}
+            </span>
+          </button>
+        </div>
+      </nav>
+    </>
   );
 });
 ClipboxBottomNav.displayName = 'ClipboxBottomNav';

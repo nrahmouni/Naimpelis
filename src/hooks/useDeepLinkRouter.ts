@@ -474,10 +474,10 @@ export function useDeepLinkRouter({
       });
       nextRoute = packSlug
         ? buildCanonicalRoute({ kind: 'pack', packSlug })
-        : '/directo';
+        : '/tv';
     } else if (activeWorld === 'futbol') {
       if (futbolTab === 'channels') {
-        nextRoute = '/futbol/canales';
+        nextRoute = '/deportes/canales';
       } else {
         let matchedScope: string | undefined;
         if (futbolDayOffset === 1) matchedScope = 'manana';
@@ -494,8 +494,12 @@ export function useDeepLinkRouter({
         }
         nextRoute = matchedScope
           ? buildCanonicalRoute({ kind: 'footballScope', scope: matchedScope })
-          : '/futbol';
+          : '/deportes';
       }
+    } else if (activeWorld === 'mi_lista') {
+      nextRoute = '/mi-lista';
+    } else if (activeWorld === 'sala') {
+      nextRoute = '/ver-en-compania';
     } else if (activeWorld === 'juegos') {
       nextRoute = '/juegos';
     } else if (activeWorld === 'youtube') {
@@ -609,32 +613,33 @@ export function useDeepLinkRouter({
       'meta[name="apple-mobile-web-app-title"]'
     );
     if (appleTitle) {
-      appleTitle.setAttribute('content', isMusic ? 'Riffan Music' : 'RiffanTV');
+      appleTitle.setAttribute('content', 'RiffanTV');
     }
 
     const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute('content', isMusic ? '#05080D' : '#060608');
+      themeMeta.setAttribute('content', '#060608');
     }
 
     const WORLD_TITLES: Partial<Record<WorldId, string>> = {
       entry: 'RiffanTV',
       cine: 'RiffanTV · Cine y Series',
-      tv: 'RiffanTV · TV en Directo',
-      futbol: 'RiffanTV · Fútbol en Directo',
+      tv: 'RiffanTV · TV en directo',
+      futbol: 'RiffanTV · Deportes',
+      mi_lista: 'RiffanTV · Mi lista',
       champions: 'RiffanTV · Champions MultiView',
-      juegos: 'Riffan Play · Juegos',
-      sala: 'RiffanTV · Sala Watch Party',
-      music: 'Riffan Music — Audio 8D, Letras y Radios',
+      juegos: 'RiffanTV · Juegos',
+      sala: 'RiffanTV · Ver en compañía',
+      music: 'RiffanTV · Música y radios',
       atresplayer: 'RiffanTV · Atresmedia',
-      movistardazn: 'RiffanTV · DAZN & Movistar+',
-      belix: 'RiffanTV · Belix TV',
+      movistardazn: 'RiffanTV · Deportes Premium',
+      belix: 'RiffanTV · Canales internacionales',
       hktw: 'RiffanTV · Hong Kong & Taiwán',
       china: 'RiffanTV · China TV & Deportes',
-      server: 'RiffanTV · Catálogo de Servidores',
-      mas: 'RiffanTV · Más Mundos',
+      server: 'RiffanTV · Catálogo',
+      mas: 'RiffanTV · Más secciones',
       drive: 'RiffanTV · Mi Drive y Resúmenes',
-      cinestudio: 'Riffan CineStudio Pro · Editor NLE de Resúmenes',
+      cinestudio: 'RiffanTV · Estudio',
       elecciones29n: 'RiffanTV · Especial 29N',
       especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',

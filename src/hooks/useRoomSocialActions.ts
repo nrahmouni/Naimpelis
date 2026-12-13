@@ -14,6 +14,7 @@ import type {
 } from '../types';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
+import { showActionToast } from '../utils/actionToast';
 import {
   clearWatchHistory,
   dismissGuestPopupForRoom,
@@ -243,8 +244,34 @@ export function useRoomSocialActions({
           () => {}
         );
       }
+      showActionToast({
+        message: res.added
+          ? pickLang(lang, {
+              es: 'Añadido a Mi lista',
+              ca: 'Afegit a La meva llista',
+              en: 'Added to My List',
+            })
+          : pickLang(lang, {
+              es: 'Eliminado de Mi lista',
+              ca: 'Eliminat de La meva llista',
+              en: 'Removed from My List',
+            }),
+        undoLabel: pickLang(lang, { es: 'Deshacer', ca: 'Desfer', en: 'Undo' }),
+        onUndo: () => {
+          const reverted = toggleWatchlistItem(item);
+          setWatchlist(reverted.list);
+          if (reverted.added) {
+            upsertCloudCatalogFavorite(reverted.canonicalItem).catch(() => {});
+          } else {
+            deleteCloudCatalogFavoriteAndDuplicates(
+              reverted.canonicalItem,
+              reverted.removedKeys
+            ).catch(() => {});
+          }
+        },
+      });
     },
-    [setWatchlist]
+    [setWatchlist, lang]
   );
 
   const handleToggleChannelFavorite = useCallback(
@@ -256,8 +283,31 @@ export function useRoomSocialActions({
       } else {
         deleteCloudFavoriteById(res.item.favId).catch(() => {});
       }
+      showActionToast({
+        message: res.added
+          ? pickLang(lang, {
+              es: 'Añadido a Favoritos',
+              ca: 'Afegit a Favorits',
+              en: 'Added to Favorites',
+            })
+          : pickLang(lang, {
+              es: 'Eliminado de Favoritos',
+              ca: 'Eliminat de Favorits',
+              en: 'Removed from Favorites',
+            }),
+        undoLabel: pickLang(lang, { es: 'Deshacer', ca: 'Desfer', en: 'Undo' }),
+        onUndo: () => {
+          const reverted = toggleFavoriteChannel(entry);
+          setFavoriteChannels(reverted.list);
+          if (reverted.added) {
+            upsertCloudChannelFavorite(reverted.item).catch(() => {});
+          } else {
+            deleteCloudFavoriteById(reverted.item.favId).catch(() => {});
+          }
+        },
+      });
     },
-    [setFavoriteChannels]
+    [setFavoriteChannels, lang]
   );
 
   const handleAddFriend = useCallback(

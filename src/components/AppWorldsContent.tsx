@@ -1,5 +1,4 @@
 import React from 'react';
-import { Bookmark, Star } from 'lucide-react';
 import type { RoomGameInviteType } from '../shared/protocol';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
@@ -81,6 +80,16 @@ const CineStudioProWorldView = lazyWithRetry(() =>
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
   import('./sports/SpecialMatchRoomWorldView').then((m) => ({
     default: m.SpecialMatchRoomWorldView,
+  }))
+);
+const MyListWorldView = lazyWithRetry(() =>
+  import('./watchlist/MyListWorldView').then((m) => ({
+    default: m.MyListWorldView,
+  }))
+);
+const WatchTogetherWorldView = lazyWithRetry(() =>
+  import('./party/WatchTogetherWorldView').then((m) => ({
+    default: m.WatchTogetherWorldView,
   }))
 );
 
@@ -253,18 +262,24 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           ? { kind: 'footballScope', scope: matchedScope }
           : { kind: 'world', world: 'futbol', futbolTab: 'matches' };
       }
-      title = 'RiffanTV · Fútbol en Directo';
+      title = 'RiffanTV · Deportes';
     } else if (activeWorld === 'juegos') {
       target = roomState.activeHubGameRef.current
         ? { kind: 'game', gameId: roomState.activeHubGameRef.current }
         : { kind: 'world', world: 'juegos' };
-      title = 'Riffan Play · Juegos';
+      title = 'RiffanTV · Juegos';
+    } else if (activeWorld === 'mi_lista') {
+      target = { kind: 'world', world: 'mi_lista' };
+      title = 'RiffanTV · Mi lista';
+    } else if (activeWorld === 'sala') {
+      target = { kind: 'world', world: 'sala' };
+      title = 'RiffanTV · Ver en compañía';
     } else if (activeWorld === 'youtube') {
       target = { kind: 'world', world: 'youtube' };
       title = 'RiffanTV · YouTube';
     } else if (activeWorld === 'belix') {
       target = { kind: 'world', world: 'belix' };
-      title = 'RiffanTV · Belix TV Xtream';
+      title = 'RiffanTV · Canales internacionales';
     } else if (activeWorld === 'hktw') {
       target = { kind: 'world', world: 'hktw' };
       title = 'RiffanTV · Hong Kong & Taiwán';
@@ -276,10 +291,10 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       title = 'RiffanTV · Atresmedia en Directo y Programas';
     } else if (activeWorld === 'movistardazn') {
       target = { kind: 'world', world: 'movistardazn' };
-      title = 'RiffanTV · DAZN & Movistar Plus+';
+      title = 'RiffanTV · Deportes Premium';
     } else if (activeWorld === 'music') {
       target = { kind: 'world', world: 'music' };
-      title = 'Riffan Music · Toda la música y radios 24/7';
+      title = 'RiffanTV · Música y radios';
     } else if (activeWorld === 'champions') {
       target = { kind: 'world', world: 'champions' };
       title = 'RiffanTV · Champions League & Multi-Partido';
@@ -302,13 +317,13 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       title = 'Especial Champions League · Directo y Señales — RiffanTV';
     } else if (activeWorld === 'mas') {
       target = { kind: 'world', world: 'mas' };
-      title = 'RiffanTV · Más y Servidores';
+      title = 'RiffanTV · Más secciones';
     } else if (activeWorld === 'drive') {
       target = { kind: 'world', world: 'drive' };
       title = 'RiffanTV · Mi Drive y Resúmenes';
     } else if (activeWorld === 'cinestudio') {
       target = { kind: 'world', world: 'cinestudio' };
-      title = 'Riffan CineStudio Pro · Editor NLE de Resúmenes';
+      title = 'RiffanTV · Estudio';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -444,23 +459,119 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
+  if (activeWorld === 'mi_lista') {
+    return (
+      <WorldShell
+        world="mi_lista"
+        title={pickLang(lang, {
+          es: 'Mi lista',
+          ca: 'La meva llista',
+          en: 'My list',
+        })}
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <MyListWorldView
+          lang={lang}
+          watchlist={watchlist}
+          favoriteChannels={favoriteChannels}
+          watchHistory={watchHistory}
+          suggestedMovies={quickPool.movies}
+          tdtChannels={quickPool.tdt}
+          onOpenMovieDetails={(movieItem) => {
+            const store = useAppStore.getState();
+            store.setRequestedSeriesModal(null);
+            store.setRequestedMovieModal(movieItem);
+          }}
+          onOpenSeriesDetails={(seriesItem) => {
+            const store = useAppStore.getState();
+            const resolvedTmdbId = Number(
+              seriesItem.tmdbId || String(seriesItem.id || '').replace(/[^\d]/g, '') || 0
+            );
+            if (resolvedTmdbId > 0) {
+              store.setRequestedMovieModal(null);
+              store.setRequestedSeriesModal({
+                series: { ...seriesItem, tmdbId: resolvedTmdbId, mediaType: 'tv' },
+                season: seriesItem.seasonNumber || 1,
+              });
+              return;
+            }
+            store.setRequestedSeriesModal(null);
+            store.setRequestedMovieModal(seriesItem);
+          }}
+          onRemoveWatchlistItem={(item) => {
+            socialActions.handleToggleCatalogFavorite(item);
+          }}
+          onPlayChannel={(ch) => {
+            void playback.handlePlayTdtChannel(ch, 0);
+          }}
+          onToggleFavoriteChannel={(ch) => {
+            socialActions.handleToggleChannelFavorite({
+              favId: ch.favId,
+              title: ch.title,
+              channelLabel: ch.channelLabel,
+              channelUrl: ch.channelUrl,
+              competition: ch.competition,
+              sport: ch.sport,
+              poster: ch.poster,
+            });
+          }}
+          onResumeHistoryItem={(item) => {
+            void playback.handleReplayHistoryItem(item, false);
+          }}
+          onExploreCine={() => {
+            setShowWatchlistOnly(false);
+            setCineTab('movies');
+            enterWorld('cine');
+          }}
+          onExploreTv={() => {
+            setShowWatchlistOnly(false);
+            enterWorld('tv');
+          }}
+        />
+      </WorldShell>
+    );
+  }
+
   if (activeWorld === 'sala') {
     return (
       <WorldShell
         world="sala"
         title={pickLang(lang, {
-          es: 'Sala con Amigos',
-          ca: 'Sala amb Amics',
-          en: 'Watch Party',
+          es: 'Ver en compañía',
+          ca: 'Veure en companyia',
+          en: 'Watch together',
         })}
         lang={lang}
+        sessionMode={sessionMode}
+        onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        fullHeight
+        fullHeight={sessionMode === 'party'}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
-        {renderPartySidebar()}
+        <WatchTogetherWorldView
+          lang={lang}
+          sessionMode={sessionMode}
+          roomId={roomId}
+          participantsCount={roomState.participants.length}
+          onCreateRoom={() => {
+            void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: false });
+          }}
+          onJoinRoomCode={(code) => {
+            lifecycle.handleSwitchActiveRoom(code);
+          }}
+          renderActivePartySidebar={renderPartySidebar}
+        />
       </WorldShell>
     );
   }
@@ -758,7 +869,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     return (
       <WorldShell
         world="music"
-        title="Riffan Music"
+        title={pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' })}
         lang={lang}
         sessionMode={sessionMode}
         onUpgradeSoloToParty={() =>
@@ -1106,67 +1217,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       onBack={goBackWorld}
       onGoHome={goHome}
       onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-      quickActions={
-        catalogWorld === 'futbol' ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setFutbolFavOnly(!futbolFavOnly);
-            }}
-            aria-pressed={futbolFavOnly}
-            aria-label={pickLang(lang, {
-              es: 'Solo favoritos',
-              ca: 'Només favorits',
-              en: 'Favorites only',
-            })}
-            title={pickLang(lang, {
-              es: 'Solo favoritos',
-              ca: 'Només favorits',
-              en: 'Favorites only',
-            })}
-            className={`min-w-10 min-h-10 sm:px-3.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
-              futbolFavOnly
-                ? 'bg-[#9146FF] text-white'
-                : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white'
-            }`}
-          >
-            <Star className={`w-4 h-4 shrink-0 ${futbolFavOnly ? 'fill-current nc-pop-spring' : ''}`} />
-            <span className="hidden sm:inline">
-              {pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' })}
-            </span>
-          </button>
-        ) : catalogWorld === 'cine' ? (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setShowWatchlistOnly(!showWatchlistOnly);
-            }}
-            aria-pressed={showWatchlistOnly}
-            aria-label={pickLang(lang, {
-              es: 'Mi lista guardada',
-              ca: 'La meva llista',
-              en: 'Saved list',
-            })}
-            title={pickLang(lang, {
-              es: 'Mi lista guardada',
-              ca: 'La meva llista',
-              en: 'Saved list',
-            })}
-            className={`min-w-10 min-h-10 sm:px-3.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
-              showWatchlistOnly
-                ? 'bg-[#9146FF] text-white'
-                : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white'
-            }`}
-          >
-            <Bookmark className={`w-4 h-4 shrink-0 ${showWatchlistOnly ? 'fill-current nc-pop-spring' : ''}`} />
-            <span className="hidden sm:inline">
-              {pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })}
-            </span>
-          </button>
-        ) : undefined
-      }
+      quickActions={undefined}
       searchValue={worldSearchQuery}
       onSearchChange={setWorldSearchQuery}
       searchPlaceholder={

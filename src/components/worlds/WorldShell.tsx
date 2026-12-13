@@ -10,12 +10,12 @@ import {
   tryConsumeBackInterceptor,
   useBackInterceptor,
 } from '../../lib/backInterceptor';
-import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { AppErrorBoundary } from '../AppErrorBoundary';
-import { MatchRowSkeleton, SkeletonPosterGrid } from '../ui/DesignSystem';
-import { ChannelRowSkeleton } from '../ui/Skeleton';
-import { RiffanBackIcon, RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';
+import { SkeletonPosterGrid } from '../ui/DesignSystem';
+import { ChannelRowSkeleton, GameGridSkeleton, MatchListSkeleton } from '../ui/Skeleton';
+import { RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';
 import { applyAmbientTint } from '../../utils/ambientBackdrop';
+import { recordSectionAbandonMetric, recordSectionLoadMetric } from '../../utils/uxQualityMetrics';
 
 interface WorldShellProps {
   world: Exclude<WorldId, 'entry'>;
@@ -90,6 +90,17 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 
   useEffect(() => {
     applyAmbientTint(world);
+    const enteredAt = performance.now();
+    const raf = window.requestAnimationFrame(() => {
+      recordSectionLoadMetric(world, performance.now() - enteredAt);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      const dwellMs = performance.now() - enteredAt;
+      if (dwellMs > 200 && dwellMs < 2500) {
+        recordSectionAbandonMetric(world, dwellMs);
+      }
+    };
   }, [world]);
 
   useEffect(() => {
@@ -259,9 +270,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 
   return (
     <div
+      key={world}
       {...swipeHandlers}
       data-world={world}
-      className={`rtv-world-shell relative w-full flex flex-col ${
+      className={`rtv-world-shell rtv-view-transition relative w-full flex flex-col ${
         fullHeight
           ? 'flex-1 min-h-0 h-full overflow-hidden'
           : isMusicWorld
@@ -277,87 +289,6 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             'radial-gradient(ellipse 68% 90% at 50% 0%, var(--ambient-poster-glow, rgba(145, 70, 255, 0.14)) 0%, rgba(0, 0, 0, 0) 76%)',
         }}
       />
-      {isMusicWorld && (
-        <header className="relative z-30 shrink-0 px-3 sm:px-6 pt-2 pb-1 pointer-events-none">
-          <div className="w-full flex items-center justify-between gap-2">
-            {searchOpen && onSearchChange ? (
-              <div className="pointer-events-auto w-full max-w-md ml-auto flex items-center gap-1 min-h-12 px-2 rounded-xl bg-[#111116]/95 border border-[#9146FF]/45">
-                <RiffanSearchIcon size={14} animate="always" className="text-zinc-400 shrink-0" />
-                <input
-                  ref={mobileSearchInputRef}
-                  type="search"
-                  aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
-                  value={searchValue}
-                  onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder={searchPlaceholder || 'Buscar música...'}
-                  className="w-full h-7 px-1 bg-transparent text-xs text-white placeholder:text-zinc-400 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={searchValue.trim() ? handleClearSearchAndClose : handleCollapseSearchBar}
-                  aria-label={pickLang(lang, { es: "Cerrar búsqueda", ca: "Tancar cerca", en: "Close search" })}
-                  className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer shrink-0"
-                >
-                  <RiffanCloseIcon size={14} animate="none" />
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="pointer-events-auto inline-flex items-center gap-1 min-h-12 pl-1 pr-2.5 rounded-xl bg-[#0C0C0F]/90  border border-white/10">
-                  <button
-                    type="button"
-                    onClick={handleHeaderBack}
-                    aria-label={pickLang(lang, { es: 'Volver', ca: 'Tornar', en: 'Back' })}
-                    className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
-                  >
-                    <RiffanBackIcon size={14} animate="none" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onGoHome}
-                    aria-label="Riffan Music"
-                    className="flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RiffanMusicLogo variant="full" size={15} withFrame={false} animated />
-                  </button>
-                </div>
-
-                <div className="pointer-events-auto inline-flex items-center gap-1 min-h-12 px-1 rounded-xl bg-[#0C0C0F]/90  border border-white/10">
-                  {quickActions}
-                  {onSearchChange && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchOpen(true);
-                        window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
-                      }}
-                      aria-label={pickLang(lang, { es: 'Buscar en esta sección', ca: 'Cercar en aquesta secció', en: 'Search this section' })}
-                      className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
-                    >
-                      <RiffanSearchIcon size={14} animate="none" />
-                    </button>
-                  )}
-                  {hasSecondaryActions && (
-                    <div ref={moreMenuRef} className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setMoreMenuOpen((v) => !v)}
-                        aria-expanded={moreMenuOpen}
-                        aria-haspopup="menu"
-                        aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
-                        className="w-11 h-11 rounded-xl hover:bg-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
-                      >
-                        <MoreHorizontal className="w-3.5 h-3.5" />
-                      </button>
-                      {renderMoreMenuDropdown()}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </header>
-      )}
 
       <main
         id="main-world-content"
@@ -545,7 +476,9 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 {world === 'tv' ? (
                   <ChannelRowSkeleton rows={6} />
                 ) : world === 'futbol' ? (
-                  <MatchRowSkeleton rows={4} />
+                  <MatchListSkeleton count={5} />
+                ) : world === 'juegos' ? (
+                  <GameGridSkeleton count={8} />
                 ) : (
                   <SkeletonPosterGrid count={10} aspect="poster" />
                 )}

@@ -816,7 +816,9 @@ export type DedicatedWorldId =
   | 'drive'
   | 'cinestudio'
   | 'elecciones29n'
-  | 'especial';
+  | 'especial'
+  | 'mi_lista'
+  | 'sala';
 
 export type ParsedAppRoute =
   | { kind: 'home' }
@@ -1012,8 +1014,28 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
       motionCode: rawMotionCode.length === 4 ? rawMotionCode : undefined,
     };
   }
-  if (params.get('tvpair') === '1' || seg0 === 'tv' || seg0 === 'tvlg' || seg0 === 'lgtv') {
+  const isSmartTvUa =
+    typeof navigator !== 'undefined' &&
+    /Tizen|SMART-TV|SmartTV|Web0S|webOS|NetCast|BRAVIA|AFT|HbbTV|Viera|Android TV|Google TV/i.test(
+      navigator.userAgent || ''
+    );
+  if (
+    params.get('tvpair') === '1' ||
+    seg0 === 'receptor-tv' ||
+    seg0 === 'tvlg' ||
+    seg0 === 'lgtv' ||
+    (seg0 === 'tv' && isSmartTvUa)
+  ) {
     return { kind: 'system', systemType: 'tv', roomId: queryRoomId };
+  }
+  if (seg0 === 'tv') {
+    if (seg1) {
+      const pack = resolveTvPackMapping(seg1);
+      if (pack) {
+        return { kind: 'pack', packSlug: pack.slug, pack, roomId: queryRoomId };
+      }
+    }
+    return { kind: 'world', world: 'tv', roomId: queryRoomId };
   }
 
   if (segments.length === 0) {
@@ -1107,7 +1129,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
     };
   }
 
-  if (seg0 === 'futbol') {
+  if (seg0 === 'futbol' || seg0 === 'deportes') {
     if (seg1) {
       const cfg = FOOTBALL_SCOPE_MAP[slugify(seg1)] || FOOTBALL_SCOPE_MAP[seg1];
       if (cfg) {
@@ -1223,6 +1245,12 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'especial-partido' || seg0 === 'especial' || seg0 === 'barca-city') {
     return { kind: 'world', world: 'especial', roomId: queryRoomId };
   }
+  if (seg0 === 'mi-lista' || seg0 === 'lista' || seg0 === 'guardados') {
+    return { kind: 'world', world: 'mi_lista', roomId: queryRoomId };
+  }
+  if (seg0 === 'ver-en-compania' || seg0 === 'en-compania' || seg0 === 'compania') {
+    return { kind: 'world', world: 'sala', roomId: queryRoomId };
+  }
 
   if (segments.length === 1) {
     const norm = slugify(seg0);
@@ -1283,11 +1311,15 @@ export function buildCanonicalRoute(
         const root = input.cineTab === 'series' ? '/series' : '/cine';
         basePath = input.cineCategory ? `${root}/${slugify(input.cineCategory)}` : root;
       } else if (input.world === 'futbol') {
-        basePath = input.futbolTab === 'channels' ? '/futbol/canales' : '/futbol';
+        basePath = input.futbolTab === 'channels' ? '/deportes/canales' : '/deportes';
       } else if (input.world === 'champions') {
         basePath = '/champions';
       } else if (input.world === 'tv') {
-        basePath = '/directo';
+        basePath = '/tv';
+      } else if (input.world === 'mi_lista') {
+        basePath = '/mi-lista';
+      } else if (input.world === 'sala') {
+        basePath = '/ver-en-compania';
       } else if (input.world === 'juegos') {
         basePath = '/juegos';
       } else if (input.world === 'youtube') {
@@ -1295,7 +1327,7 @@ export function buildCanonicalRoute(
       } else if (input.world === 'clipbox') {
         basePath = '/cine';
       } else if (input.world === 'rbtv') {
-        basePath = '/futbol';
+        basePath = '/deportes';
       } else if (input.world === 'belix') {
         basePath = '/belix';
       } else if (input.world === 'hktw') {

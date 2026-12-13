@@ -101,14 +101,9 @@ function getVodResolutionBadge(track: StreamTrack): string {
 }
 
 function cleanVodTrackTitle(track: StreamTrack, idx: number, lang: AppLanguage): string {
-  const raw = String(track.label || '').trim();
   const baseName = extractDistinguishingTrackName(track, idx, lang);
-  if (!raw) return baseName;
-  const cleaned = raw
-    .replace(/\s*\(\s*via[^)]*\)/gi, '')
-    .replace(/\s*·\s*(?:MKV|AVI|HLS|MP4)\b/gi, '')
-    .trim();
-  return cleaned || baseName;
+  const res = getVodResolutionBadge(track);
+  return `${baseName} · ${res}`;
 }
 
 export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
@@ -271,28 +266,23 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
         }`}
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
-        <span className="truncate max-w-[125px] sm:max-w-[170px]">
+        <span className="truncate max-w-[140px] sm:max-w-[190px]">
           {activeLangInfo.short} · {activeEntry.shortName}
         </span>
         <span
-          className={`font-mono text-[10px] tabular-nums shrink-0 ${
+          className={`font-mono text-xs tabular-nums shrink-0 ${
             activeEntry.resLabel === '4K'
               ? 'text-amber-300'
               : drawerOpen
               ? 'text-white/90'
-              : 'text-[#A78BFA]'
+              : 'text-[#C4B5FD]'
           }`}
         >
           {activeEntry.resLabel}
         </span>
-        {tracks.length > 1 && (
-          <span className="font-mono text-[10px] text-zinc-400 tabular-nums shrink-0">
-            ({tracks.length})
-          </span>
-        )}
         {subtitleTracks.length > 0 && (
-          <span className="hidden md:inline-flex items-center px-1 py-0.2 rounded bg-sky-500/20 text-sky-300 font-mono text-[9px] shrink-0">
-            CC
+          <span className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[11px] shrink-0">
+            SUB
           </span>
         )}
         <ChevronDown
@@ -327,11 +317,11 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
               <div className="rtv-source-heading px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Server className="w-4 h-4 text-[#A78BFA] shrink-0" />
-                  <span className="text-xs font-extrabold tracking-wide text-white truncate">
+                  <span className="text-sm font-bold tracking-tight text-white truncate">
                     {pickLang(lang, {
-                      es: `Servidores e idioma (${tracks.length})`,
-                      ca: `Servidors i idioma (${tracks.length})`,
-                      en: `Servers & language (${tracks.length})`,
+                      es: `Fuentes e idioma (${tracks.length})`,
+                      ca: `Fonts i idioma (${tracks.length})`,
+                      en: `Sources & language (${tracks.length})`,
                     })}
                   </span>
                 </div>

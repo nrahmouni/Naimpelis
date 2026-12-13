@@ -54,16 +54,16 @@ interface ShortcutDef {
 }
 
 const KEYBOARD_SHORTCUTS: ShortcutDef[] = [
-  { keys: ['⌘K', '/'], label: { es: 'Abrir búsqueda rápida y paleta de comandos', ca: 'Obrir cerca ràpida i paleta de comandes', en: 'Open quick search & command palette', rif: 'Ldi anadi arurad' } },
-  { keys: ['Space', 'K'], label: { es: 'Reproducir / Pausar vídeo o música', ca: 'Reproduir / Pausar vídeo o música', en: 'Play / Pause video or music', rif: 'Cɛel / Ḥbes lvidyu niɣ lmusiqa' } },
-  { keys: ['J', '←'], label: { es: 'Retroceder 10 segundos', ca: 'Retrocedir 10 segons', en: 'Rewind 10 seconds', rif: 'Ɛeqeb 10 n tsnin' } },
-  { keys: ['L', '→'], label: { es: 'Avanzar 10 segundos', ca: 'Avançar 10 segons', en: 'Forward 10 seconds', rif: 'Zid 10 n tsnin' } },
-  { keys: ['M'], label: { es: 'Silenciar / Activar sonido', ca: 'Silenciar / Activar so', en: 'Mute / Unmute audio', rif: 'Semmet / Cɛel ṣṣut' } },
+  { keys: ['/', 'Ctrl+K'], label: { es: 'Abrir buscador rápido', ca: 'Obrir cercador ràpid', en: 'Open quick search', rif: 'Ldi anadi arurad' } },
+  { keys: ['Espacio', 'K'], label: { es: 'Reproducir o pausar vídeo y música', ca: 'Reproduir o pausar vídeo i música', en: 'Play or pause video and music', rif: 'Cɛel / Ḥbes lvidyu niɣ lmusiqa' } },
+  { keys: ['←', '→'], label: { es: 'Retroceder o avanzar 10 segundos', ca: 'Retrocedir o avançar 10 segons', en: 'Seek backward or forward 10 seconds', rif: 'Ɛeqeb / Zid 10 n tsnin' } },
+  { keys: ['↑', '↓'], label: { es: 'Subir o bajar volumen', ca: 'Pujar o baixar volum', en: 'Volume up or down', rif: 'Sali / Sader ṣṣut' } },
+  { keys: ['M'], label: { es: 'Silenciar o activar sonido', ca: 'Silenciar o activar so', en: 'Mute or unmute audio', rif: 'Semmet / Cɛel ṣṣut' } },
   { keys: ['F'], label: { es: 'Pantalla completa', ca: 'Pantalla completa', en: 'Fullscreen mode', rif: 'Ccaca ikemmlen' } },
   { keys: ['P'], label: { es: 'Imagen en imagen (PiP)', ca: 'Imatge en imatge (PiP)', en: 'Picture-in-Picture (PiP)', rif: 'Tawlaft di tawlaft (PiP)' } },
   { keys: ['C'], label: { es: 'Alternar subtítulos', ca: 'Commutar subtítols', en: 'Toggle captions / subtitles', rif: 'Beddel tirra' } },
-  { keys: ['?'], label: { es: 'Mostrar / Ocultar esta guía de atajos', ca: 'Mostrar / Amagar aquesta guia', en: 'Show / Hide shortcuts guide', rif: 'Sken / Ffer imsefra' } },
-  { keys: ['Esc'], label: { es: 'Cerrar menú o modal activo', ca: 'Tancar menú o modal actiu', en: 'Close active menu or dialog', rif: 'Qqen umuɣ niɣ modal' } },
+  { keys: ['?'], label: { es: 'Mostrar u ocultar esta guía de atajos', ca: 'Mostrar o amagar aquesta guia', en: 'Show or hide shortcuts guide', rif: 'Sken / Ffer imsefra' } },
+  { keys: ['Esc'], label: { es: 'Cerrar menú o ventana activa', ca: 'Tancar menú o finestra activa', en: 'Close active menu or dialog', rif: 'Qqen umuɣ niɣ modal' } },
 ];
 
 export const GlobalA11yHost: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
@@ -154,12 +154,12 @@ export const GlobalA11yHost: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
           <div
             ref={dialogRef}
             tabIndex={-1}
-            className="w-full max-w-lg rounded-2xl bg-[#07070B] border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.96)] p-5 sm:p-6 space-y-4 outline-none"
+            className="w-full max-w-lg rounded-2xl bg-[#0B0B10] border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.96)] p-5 sm:p-6 space-y-4 outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-lg bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/40 flex items-center justify-center text-[#C4B5FD]">
+                <span className="w-10 h-10 rounded-xl bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/40 flex items-center justify-center text-[#C4B5FD]">
                   <Keyboard className="w-4 h-4" />
                 </span>
                 <div>
@@ -171,7 +171,7 @@ export const GlobalA11yHost: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
                       rif: 'Imsefra n tufrawt',
                     })}
                   </h2>
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-[13px] text-[#C2C6D4]">
                     {pickLang(lang, {
                       es: 'Control rápido de reproducción y navegación',
                       ca: 'Control ràpid de reproducció i navegació',
@@ -186,7 +186,7 @@ export const GlobalA11yHost: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
                 autoFocus
                 aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
                 onClick={() => setShortcutsOpen(false)}
-                className="min-h-10 min-w-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                className="min-h-11 min-w-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -195,14 +195,14 @@ export const GlobalA11yHost: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
             <div className="divide-y divide-white/[0.06] max-h-[65dvh] overflow-y-auto custom-scrollbar">
               {KEYBOARD_SHORTCUTS.map((sc) => (
                 <div key={sc.keys.join('+')} className="py-2.5 flex items-center justify-between gap-3">
-                  <span className="text-xs sm:text-sm text-zinc-200">
+                  <span className="text-[13px] sm:text-sm text-zinc-200">
                     {pickLang(lang, sc.label)}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {sc.keys.map((k) => (
                       <kbd
                         key={k}
-                        className="px-2 py-1 rounded-lg bg-[#000000] border border-white/15 text-[11px] font-mono font-semibold text-white shadow-sm"
+                        className="px-2.5 py-1 rounded-lg bg-[#000000] border border-white/15 text-xs font-mono font-semibold text-white shadow-sm"
                       >
                         {k}
                       </kbd>

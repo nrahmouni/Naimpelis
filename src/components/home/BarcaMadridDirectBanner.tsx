@@ -83,10 +83,10 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
               rif: 'Xzar lexxu',
             });
         const tapHintText = pickLang(lang, {
-          es: 'Toca para reproducir directo en Riffan',
-          ca: 'Toca per reproduir en directe a Riffan',
-          en: 'Tap to play live on Riffan',
-          rif: 'Ttek i ad txzared direkt di Riffan',
+          es: 'Toca para ver en directo en RiffanTV',
+          ca: 'Toca per veure en directe a RiffanTV',
+          en: 'Tap to watch live on RiffanTV',
+          rif: 'Ttek i ad txzared direkt di RiffanTV',
         });
 
         return (
@@ -103,37 +103,37 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
               triggerHaptic('medium');
               onPlayMatch(match, preferredIdx);
             }}
-            className="w-full text-left rounded-lg bg-gradient-to-r from-white/[0.06] via-white/[0.035] to-white/[0.025] hover:from-white/[0.09] hover:to-white/[0.045] border border-white/[0.1] hover:border-white/[0.22] p-3.5 sm:p-4 shadow-[0_14px_36px_rgba(0,0,0,0.45)] cursor-pointer transition-all group tv-focus-ring"
+            className="w-full text-left rounded-2xl bg-[#11131D] hover:bg-[#171A28] border border-white/[0.14] hover:border-white/[0.26] p-4 sm:p-5 shadow-[0_14px_36px_rgba(0,0,0,0.45)] cursor-pointer transition-all group tv-focus-ring"
           >
             {/* Top status + broadcaster bar */}
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                     display.isLiveNow
-                      ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+                      ? 'bg-[#EF4444] shadow-[0_0_8px_#EF4444]'
                       : 'bg-emerald-400 shadow-[0_0_8px_#34D399]'
                   }`}
                 />
                 <span
-                  className={`text-[11px] font-bold tracking-wide truncate ${
-                    display.isLiveNow ? 'text-rose-400' : 'text-emerald-300'
+                  className={`text-[13px] font-bold tracking-wide truncate ${
+                    display.isLiveNow ? 'text-rose-300' : 'text-emerald-300'
                   }`}
                 >
                   {display.statusHeadline}
                 </span>
               </div>
 
-              <span className="text-[11px] font-semibold text-zinc-300 truncate shrink-0 max-w-[48%] flex items-center gap-1.5">
-                <Radio className="w-3 h-3 text-sky-400 shrink-0" />
+              <span className="text-[13px] font-semibold text-[#D4D8E5] truncate shrink-0 max-w-[48%] flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" aria-hidden="true" />
                 <span className="truncate">{display.channelLabel}</span>
               </span>
             </div>
 
-            {/* Teams + Score (full width on mobile so names never collapse) + Direct Play CTA */}
+            {/* Teams + Score + Direct Play CTA */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-4 min-w-0 w-full sm:flex-1">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <CrestBadge
                     src={meta.homeLogo}
                     shortCode={meta.homeShort || meta.homeTeam}
@@ -144,19 +144,19 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                   </span>
                 </div>
 
-                <div className="shrink-0 px-2.5 py-1 rounded-xl bg-black/50 border border-white/[0.08] text-center min-w-[54px]">
+                <div className="shrink-0 px-3 py-1.5 rounded-xl bg-[#090A10] border border-white/[0.12] text-center min-w-[60px]">
                   {display.isLiveNow && display.hasScore ? (
                     <span className="font-display font-extrabold text-sm sm:text-base text-white tabular-nums">
                       {display.homeScore} - {display.awayScore}
                     </span>
                   ) : (
-                    <span className="font-display font-bold text-xs text-zinc-300 tabular-nums">
+                    <span className="font-display font-bold text-[13px] text-zinc-200 tabular-nums">
                       {display.kickoffTimeLabel || 'VS'}
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center justify-end gap-2 min-w-0">
+                <div className="flex items-center justify-end gap-2.5 min-w-0">
                   <span className="font-display font-bold text-sm sm:text-base text-white leading-tight line-clamp-2 text-right">
                     {meta.awayTeam}
                   </span>
@@ -168,23 +168,23 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2.5 pt-2.5 border-t border-white/[0.06] sm:pt-0 sm:border-t-0 sm:shrink-0">
-                <span className="text-[11px] text-zinc-400 truncate sm:hidden">
+              <div className="flex items-center justify-between gap-2.5 pt-2.5 border-t border-white/[0.08] sm:pt-0 sm:border-t-0 sm:shrink-0">
+                <span className="text-[13px] text-[#C2C6D4] truncate sm:hidden">
                   {display.competitionLabel}
                 </span>
 
-                <span className="shrink-0 min-h-9 sm:min-h-10 px-4 rounded-full rtv-cta-primary font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-all whitespace-nowrap">
+                <span className="shrink-0 min-h-11 px-5 rounded-xl rtv-cta-primary font-display font-bold text-sm inline-flex items-center gap-1.5 transition-all whitespace-nowrap">
                   {isStarting ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <Play className="w-4 h-4 fill-current" />
                   )}
                   <span>{ctaText}</span>
                 </span>
               </div>
             </div>
 
-            <p className="hidden sm:block mt-2 text-[11px] text-zinc-400 truncate">
+            <p className="hidden sm:block mt-2.5 text-[13px] text-[#C2C6D4] truncate">
               {display.competitionLabel} · {tapHintText}
             </p>
           </motion.button>

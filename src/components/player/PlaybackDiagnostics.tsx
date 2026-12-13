@@ -3,6 +3,8 @@ import { Activity, ChevronDown } from 'lucide-react';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { SourceHealthLabel } from './SourceHealthLabel';
+import { extractTechnicalSourceInfo } from './trackLabelUtils';
+import { getUxQualitySummary } from '../../utils/uxQualityMetrics';
 
 interface Snapshot {
   online: boolean;
@@ -47,16 +49,26 @@ export function PlaybackDiagnostics({lang,videoRef,track}:Props) {
     return()=>{window.clearInterval(timer);window.removeEventListener('online',update);window.removeEventListener('offline',update);};
   },[open,videoRef]);
   const unknown=pickLang(lang,{es:'No disponible',ca:'No disponible',en:'Not available'});
+  const techInfo = extractTechnicalSourceInfo(track);
+  const metrics = open ? getUxQualitySummary() : null;
   return <div className="w-full max-w-sm rounded-xl border border-white/15 bg-white/5 text-left">
-    <button type="button" className="w-full min-h-11 px-3 flex items-center justify-between gap-2 text-sm text-zinc-200" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
-      <Activity size={17} aria-hidden="true"/><span className="flex-1">{pickLang(lang,{es:'Diagnóstico de reproducción',ca:'Diagnòstic de reproducció',en:'Playback diagnostics'})}</span><ChevronDown size={18} aria-hidden="true" className={open?'rotate-180':''}/>
+    <button type="button" className="w-full min-h-11 px-3 flex items-center justify-between gap-2 text-sm text-zinc-200 cursor-pointer" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
+      <Activity size={17} aria-hidden="true"/><span className="flex-1">{pickLang(lang,{es:'Diagnóstico técnico',ca:'Diagnòstic tècnic',en:'Technical diagnostics'})}</span><ChevronDown size={18} aria-hidden="true" className={open?'rotate-180 transition-transform':'transition-transform'}/>
     </button>
-    {open&&<dl className="grid grid-cols-2 gap-2 px-3 pb-3 text-xs">
-      <dt className="text-zinc-400">{pickLang(lang,{es:'Conexión del dispositivo',ca:'Connexió del dispositiu',en:'Device connection'})}</dt><dd className={snapshot.online?'text-zinc-200':'text-amber-300'}>{snapshot.online?pickLang(lang,{es:'Red disponible',ca:'Xarxa disponible',en:'Network available'}):pickLang(lang,{es:'Sin conexión',ca:'Sense connexió',en:'Offline'})}</dd>
-      <dt className="text-zinc-400">{pickLang(lang,{es:'Resolución real',ca:'Resolució real',en:'Actual resolution'})}</dt><dd>{snapshot.resolution||unknown}</dd>
-      <dt className="text-zinc-400">{pickLang(lang,{es:'Búfer disponible',ca:'Memòria intermèdia',en:'Buffered ahead'})}</dt><dd>{snapshot.bufferedSeconds===null?unknown:snapshot.bufferedSeconds.toFixed(1)+' s'}</dd>
-      <dt className="text-zinc-400">{pickLang(lang,{es:'Código de error',ca:'Codi d’error',en:'Media error code'})}</dt><dd>{snapshot.errorCode??'—'}</dd>
-      {track&&<><dt className="text-zinc-400">{pickLang(lang,{es:'Estado de la fuente',ca:'Estat de la font',en:'Source status'})}</dt><dd><SourceHealthLabel track={track} lang={lang}/></dd></>}
+    {open&&<dl className="grid grid-cols-2 gap-2 px-3 pb-3 text-[13px]">
+      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Conexión',ca:'Connexió',en:'Connection'})}</dt><dd className={snapshot.online?'text-zinc-200':'text-amber-300'}>{snapshot.online?pickLang(lang,{es:'Red disponible',ca:'Xarxa disponible',en:'Network available'}):pickLang(lang,{es:'Sin conexión',ca:'Sense connexió',en:'Offline'})}</dd>
+      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Resolución real',ca:'Resolució real',en:'Actual resolution'})}</dt><dd>{snapshot.resolution||unknown}</dd>
+      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Búfer',ca:'Búfer',en:'Buffered'})}</dt><dd>{snapshot.bufferedSeconds===null?unknown:snapshot.bufferedSeconds.toFixed(1)+' s'}</dd>
+      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Código de error',ca:'Codi d’error',en:'Error code'})}</dt><dd>{snapshot.errorCode??'—'}</dd>
+      {track&&<>
+        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Proveedor técnico',ca:'Proveïdor tècnic',en:'Provider'})}</dt><dd className="truncate font-mono text-zinc-200">{techInfo.provider}</dd>
+        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Host',ca:'Host',en:'Host'})}</dt><dd className="truncate font-mono text-zinc-300">{techInfo.host}</dd>
+        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Estado de la fuente',ca:'Estat de la font',en:'Source status'})}</dt><dd><SourceHealthLabel track={track} lang={lang}/></dd>
+      </>}
+      {metrics&&<>
+        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Errores sesión',ca:'Errors sessió',en:'Session errors'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.playbackErrors}</dd>
+        {metrics.avgSectionLoadMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Carga media',ca:'Càrrega mitjana',en:'Avg load'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.avgSectionLoadMs} ms</dd></>}
+      </>}
     </dl>}
   </div>;
 }

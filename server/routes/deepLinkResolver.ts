@@ -29,6 +29,7 @@ import {
   parseAppRoute,
   PUBLIC_PRODUCTION_ORIGIN,
   slugify,
+  type DedicatedWorldId,
   type FootballScopeConfig,
   type TvPackMapping,
 } from '../../src/shared/dedicatedRoutes.ts';
@@ -69,7 +70,7 @@ export interface ResolvedDeepLinkResult {
   game?: { gameId: string; gameSlug: string; title: string };
   goalClip?: any;
   world?: {
-    world: 'cine' | 'futbol' | 'champions' | 'especial' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n';
+    world: DedicatedWorldId;
     cineTab?: 'movies' | 'series';
     cineCategory?: string;
     futbolTab?: 'matches' | 'channels';
@@ -631,6 +632,7 @@ export async function resolveDeepLinkTarget(
         cinestudio: 'CineStudio Pro NLE — Editor Multipista de Resúmenes de Películas',
         elecciones29n: 'Especial 29N — Escrutinio, Pactómetro 176 y TV en Directo',
         especial: 'Especial Champions League — Directo y Señales Verificadas',
+        mi_lista: 'Mi lista — Películas, Series y Canales Guardados',
       };
       const title = `${worldLabels[target.world] || 'RiffanTV'} — RiffanTV`;
       result = {

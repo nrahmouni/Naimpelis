@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
-import { RiffanLoaderR } from './components/ui/RiffanIcons';
+import { ChannelRowSkeleton } from './components/ui/Skeleton';
 import { pickLang } from './utils/i18n';
 import { socketService } from './services/socket';
 import { triggerHaptic } from './utils/haptics';
@@ -28,6 +28,9 @@ import {
 } from './components/AppClipboxNav';
 import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
 import { SkipToContentLink } from './components/ui/A11yUtilities';
+import { AppFooter } from './components/ui/AppFooter';
+import { CookieConsentBanner } from './components/ui/CookieConsentBanner';
+import { BetaFeatureIntroModal } from './components/ui/BetaFeatureIntroModal';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 
 const PartySidebar = lazyWithRetry(() =>
@@ -105,6 +108,29 @@ export function App() {
     };
   }, [activeWorld]);
 
+  useEffect(() => {
+    const onGlobalShortcut = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const isEditable =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        Boolean(target?.isContentEditable);
+      if (isEditable) return;
+
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShowCommandSearch(true);
+      } else if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setShowCommandSearch(true);
+      }
+    };
+    window.addEventListener('keydown', onGlobalShortcut);
+    return () => window.removeEventListener('keydown', onGlobalShortcut);
+  }, [setShowCommandSearch]);
+
   const activeClipboxTab = resolveActiveClipboxTab({
     activeWorld,
     cineTab,
@@ -144,9 +170,11 @@ export function App() {
         useAppStore.getState().setServerTab('overview');
         enterWorld('server');
       } else if (tab === 'mi_lista') {
-        setCineTab('movies');
-        setShowWatchlistOnly(true);
-        enterWorld('cine', { keepWatchlist: true });
+        setShowWatchlistOnly(false);
+        enterWorld('mi_lista');
+      } else if (tab === 'sala') {
+        setShowWatchlistOnly(false);
+        enterWorld('sala');
       }
     },
     [enterWorld, setCineTab, setShowWatchlistOnly]
@@ -258,8 +286,8 @@ export function App() {
   const renderPartySidebar = () => (
     <React.Suspense
       fallback={
-        <div className="flex-1 flex items-center justify-center p-6 text-zinc-400">
-          <RiffanLoaderR size={40} />
+        <div className="flex-1 p-4">
+          <ChannelRowSkeleton rows={5} />
         </div>
       }
     >
@@ -368,7 +396,7 @@ export function App() {
             ? { height: `${visualViewportHeight}px` }
             : undefined
         }
-        data-desktop-rail={isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame && !(isPlayerActive && !isDockedMini) ? 'true' : undefined}
+        data-desktop-rail={isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame ? 'true' : undefined}
         className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)] text-[var(--text-primary)] ${
           isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
         }`}
@@ -422,8 +450,16 @@ export function App() {
               isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
             }`}
           >
-            {isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame && !(isPlayerActive && !isDockedMini) && (
-              <DesktopNavigationRail lang={lang} activeTab={activeClipboxTab} onSelectTab={handleSelectClipboxTab} onSearch={handleOpenSearch} onParty={handleOpenSala}/>
+            {isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame && (
+              <DesktopNavigationRail
+                lang={lang}
+                activeTab={activeClipboxTab}
+                onSelectTab={handleSelectClipboxTab}
+                onSearch={handleOpenSearch}
+                onParty={handleOpenSala}
+                onOpenSettings={handleOpenSettings}
+                onOpenProfile={handleOpenProfile}
+              />
             )}
             <div
               ref={mainScrollRef}
@@ -621,6 +657,9 @@ export function App() {
                   <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
                     <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
                   </SectionErrorBoundary>
+                  {!roomState.isInActiveGame && !isPlayerFullscreenStage && activeWorld !== 'sala' && (
+                    <AppFooter lang={lang} />
+                  )}
                 </div>
               )}
             </div>
@@ -656,6 +695,7 @@ export function App() {
                 lang={lang}
                 activeTab={activeClipboxTab}
                 onSelectTab={handleSelectClipboxTab}
+                onOpenSettings={handleOpenSettings}
               />
             )}
 
@@ -665,6 +705,8 @@ export function App() {
             exitToastVisible={exitToastVisible}
             shareToast={shareToast}
           />
+          {!isTvMode && !isPlayerFullscreenStage && <CookieConsentBanner lang={lang} />}
+          <BetaFeatureIntroModal lang={lang} />
         </div>
       </div>
       )}

@@ -19,6 +19,7 @@ import { ChannelLogoBadge, type TvRegionId } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
 import { SegmentedControl } from '../ui/DesignSystem';
 import { ChannelRowSkeleton } from '../ui/Skeleton';
+import { ErrorState } from '../ui/ErrorState';
 import {
   ADRAR_COUNTRY_FILTERS,
   ALL_LIVE_CATEGORIES,
@@ -319,17 +320,17 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <details className="rtv-tv-dial relative">
-            <summary className="min-h-10 px-3 rounded-xl bg-[#12121A] hover:bg-[#1a1a24] flex items-center gap-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
+            <summary className="min-h-11 px-3.5 rounded-xl bg-[#12121A] hover:bg-[#1a1a24] flex items-center gap-1.5 text-[13px] font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
               <Hash size={14} aria-hidden="true" />
-              <span>{pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Dial' })}</span>
+              <span>{pickLang(lang, { es: 'Ir al canal', ca: 'Anar al canal', en: 'Go to channel' })}</span>
             </summary>
             <form
               onSubmit={handleDirectDialSubmit}
-              className="mt-2 absolute right-0 top-full z-20 flex w-48 items-center gap-1 rounded-xl bg-[#0B0B10] ring-1 ring-white/[0.1] focus-within:ring-white/30 px-2.5 min-h-11 shadow-2xl transition-all"
+              className="mt-2 absolute right-0 top-full z-20 flex w-52 items-center gap-1.5 rounded-xl bg-[#0B0B10] ring-1 ring-white/[0.12] focus-within:ring-white/30 px-2.5 min-h-11 shadow-2xl transition-all"
             >
-              <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <Hash aria-hidden="true" className="w-3.5 h-3.5 text-[#C2C6D4] shrink-0" />
               <label htmlFor="rtv-direct-dial-input" className="sr-only">
-                {pickLang(lang, { es: 'Ir al dial', ca: 'Anar al dial', en: 'Direct dial number' })}
+                {pickLang(lang, { es: 'Número de canal', ca: 'Número de canal', en: 'Channel number' })}
               </label>
               <input
                 id="rtv-direct-dial-input"
@@ -339,13 +340,13 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                 maxLength={3}
                 value={dialInput}
                 onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
-                placeholder="54"
-                className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
+                placeholder={pickLang(lang, { es: 'Ej. 54', ca: 'Ex. 54', en: 'e.g. 54' })}
+                className="flex-1 min-w-0 bg-transparent text-[13px] font-semibold text-white placeholder:text-[#8E93A6] focus:outline-none tabular-nums"
               />
               <button
                 type="submit"
                 disabled={!dialInput}
-                className="min-h-9 px-2.5 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-xs font-bold cursor-pointer disabled:cursor-default transition-colors"
+                className="min-h-9 px-3 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[13px] font-bold cursor-pointer disabled:cursor-default transition-colors"
               >
                 {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
               </button>
@@ -359,16 +360,16 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               triggerHaptic('light');
               onTvFiltersOpenChange(true);
             }}
-            className={`min-h-10 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
+            className={`min-h-11 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
               tvFilterCount > 0
                 ? 'bg-white text-black'
                 : 'bg-[#12121A] hover:bg-[#1a1a24] text-zinc-200 hover:text-white'
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-current" />
+            <SlidersHorizontal className="w-4 h-4 text-current" />
             <span className="guide-filter-label">{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
             {tvFilterCount > 0 && (
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-black/15 text-black text-[11px] font-bold leading-none tabular-nums">
+              <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1 rounded-md bg-black/15 text-black text-xs font-bold leading-none tabular-nums">
                 {tvFilterCount}
               </span>
             )}
@@ -468,7 +469,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               {pickLang(lang, { es: 'Vistos recientemente', ca: 'Vistos recentment', en: 'Recently watched' })}
             </h3>
           </div>
-          <div className="rtv-editorial-rail flex items-center gap-3 overflow-x-auto snap-x custom-scrollbar py-1">
+          <div className="rtv-editorial-rail rtv-scroll-fade-x flex items-center gap-3 overflow-x-auto snap-x no-scrollbar py-1">
             {recentChannels.map((ch) => {
               const chEpg = getChannelLiveEpg(ch.id);
               const isPlaying = Boolean(
@@ -512,10 +513,16 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               </h3>
             </div>
             {epgMadridClock && (
-              <span className="text-xs font-medium text-[#B0B3C0] tabular-nums">{epgMadridClock}</span>
+              <span className="text-[13px] font-medium text-[#C2C6D4] tabular-nums">
+                {pickLang(lang, {
+                  es: `Ahora, ${epgMadridClock}`,
+                  ca: `Ara, ${epgMadridClock}`,
+                  en: `Now, ${epgMadridClock}`,
+                })}
+              </span>
             )}
           </div>
-          <div className="flex items-stretch gap-3 overflow-x-auto snap-x custom-scrollbar pb-1">
+          <div className="rtv-scroll-fade-x flex items-stretch gap-3 overflow-x-auto snap-x no-scrollbar pb-1">
             {liveSpotlightChannels.map(({ ch, epg }) => {
               const tone = ch.brandTone || '#9146FF';
               const pct = Number.isFinite(epg.progressPct)
@@ -564,47 +571,52 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
       {(loadingTdt && (searchScopedChannels.length === 0 || tdtChannels.length === 0)) ? (
         <ChannelRowSkeleton rows={6} />
       ) : searchScopedChannels.length === 0 ? (
-        <div className="py-10 px-4 rounded-2xl bg-[#121218] text-center space-y-3">
-          <p className="text-sm font-semibold text-zinc-200">
-            {tvFavOnly
-              ? pickLang(lang, {
-                  es: 'Todavía no tienes canales favoritos guardados.',
-                  ca: 'Encara no tens canals favorits desats.',
-                  en: 'You have no favorite channels saved yet.',
-                })
-              : tdtChannels.length === 0
-              ? pickLang(lang, {
-                  es: 'No se pudo cargar la guía de canales en este momento.',
-                  ca: 'No s’ha pogut carregar la guia de canals en aquest moment.',
-                  en: 'Could not load the live channel guide right now.',
-                })
-              : pickLang(lang, {
-                  es: 'No hay canales con este filtro o búsqueda.',
-                  ca: 'No hi ha canals amb aquest filtre o cerca.',
-                  en: 'No channels match this filter or search.',
-                })}
-          </p>
-          <button
-            type="button"
-            onClick={tdtChannels.length === 0 && !tvFavOnly ? () => {
+        tdtChannels.length === 0 && !tvFavOnly ? (
+          <ErrorState
+            lang={lang}
+            title={pickLang(lang, {
+              es: 'No se pudo cargar la guía de canales',
+              ca: 'No s’ha pogut carregar la guia de canals',
+              en: 'Could not load the channel guide',
+            })}
+            cause={pickLang(lang, {
+              es: 'Revisa tu conexión o vuelve a intentarlo en unos segundos.',
+              ca: 'Revisa la connexió o torna-ho a provar en uns segons.',
+              en: 'Check your connection or try again in a few seconds.',
+            })}
+            onRetry={() => {
               triggerHaptic('light');
               onRetryTdtCatalog?.();
-            } : resetAllFilters}
-            className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black cursor-pointer active:scale-95 transition-all"
-          >
-            {tdtChannels.length === 0 && !tvFavOnly
-              ? pickLang(lang, {
-                  es: 'Reintentar cargar canales',
-                  ca: 'Reintentar carregar canals',
-                  en: 'Retry loading channels',
-                })
-              : pickLang(lang, {
-                  es: 'Ver todos los canales',
-                  ca: 'Veure tots els canals',
-                  en: 'Show all channels',
-                })}
-          </button>
-        </div>
+            }}
+          />
+        ) : (
+          <div className="py-10 px-4 rounded-2xl bg-[#121218] text-center space-y-3">
+            <p className="text-sm font-semibold text-zinc-200">
+              {tvFavOnly
+                ? pickLang(lang, {
+                    es: 'Todavía no tienes canales favoritos guardados.',
+                    ca: 'Encara no tens canals favorits desats.',
+                    en: 'You have no favorite channels saved yet.',
+                  })
+                : pickLang(lang, {
+                    es: 'No hay canales con este filtro o búsqueda.',
+                    ca: 'No hi ha canals amb aquest filtre o cerca.',
+                    en: 'No channels match this filter or search.',
+                  })}
+            </p>
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black cursor-pointer active:scale-95 transition-all"
+            >
+              {pickLang(lang, {
+                es: 'Ver todos los canales',
+                ca: 'Veure tots els canals',
+                en: 'Show all channels',
+              })}
+            </button>
+          </div>
+        )
       ) : viewMode === 'guide' ? (
         <div className="space-y-4">
           <BroadcastTimeline lang={lang} channels={[...pinnedFavorites, ...displayedRemaining]} getChannelLiveEpg={getChannelLiveEpg} onPlayChannel={handlePlayAndRecord} onOpenDetails={onOpenEpgModal}/>

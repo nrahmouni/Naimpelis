@@ -360,15 +360,15 @@ export const OfflineIndicator: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
     <div
       role="alert"
       aria-live="assertive"
-      className="fixed top-16 left-1/2 -translate-x-1/2 z-[125] flex items-center gap-2.5 rounded-lg bg-amber-500/95 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-xl"
+      className="fixed top-16 left-1/2 -translate-x-1/2 z-[125] max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 rounded-xl bg-amber-400/96 border border-amber-200/60 px-4 py-2 text-[13px] font-bold text-zinc-950 shadow-2xl"
     >
-      <span className="h-2 w-2 rounded-full bg-zinc-950 shrink-0" />
-      <span className="whitespace-nowrap">
+      <WifiOff className="w-4 h-4 text-zinc-950 shrink-0" aria-hidden="true" />
+      <span className="leading-snug">
         {pickLang(lang, {
-          es: 'Sin conexión',
-          ca: 'Sense connexió',
-          en: 'Offline',
-          zh: '已离线',
+          es: 'Sin conexión — revisa tu red',
+          ca: 'Sense connexió — revisa la xarxa',
+          en: 'Offline — check your connection',
+          zh: '已离线 — 请检查网络',
         })}
       </span>
       <button
@@ -377,7 +377,7 @@ export const OfflineIndicator: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
           triggerHaptic('light');
           window.location.reload();
         }}
-        className="px-2.5 py-1 rounded-lg bg-zinc-950 text-amber-300 text-[11px] font-bold hover:bg-zinc-900 cursor-pointer whitespace-nowrap shrink-0"
+        className="min-h-9 px-3 rounded-lg bg-zinc-950 text-amber-300 text-xs font-bold hover:bg-zinc-900 cursor-pointer whitespace-nowrap shrink-0"
       >
         {pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry', zh: '重试' })}
       </button>

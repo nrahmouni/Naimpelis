@@ -174,7 +174,11 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   }`}
                 >
                   <RiffanCastIcon size={16} tone="current" />
-                  <span className={shouldRotate90 ? 'hidden' : 'hidden sm:inline'}>{isCastingToTv ? 'En TV' : 'Cast'}</span>
+                  <span className={shouldRotate90 ? 'hidden' : 'hidden sm:inline'}>
+                    {isCastingToTv
+                      ? pickLang(lang, { es: 'En TV', ca: 'A la TV', en: 'On TV' })
+                      : pickLang(lang, { es: 'Enviar a TV', ca: 'Enviar a TV', en: 'Send to TV' })}
+                  </span>
                 </button>
               )}
 

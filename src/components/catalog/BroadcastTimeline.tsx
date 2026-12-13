@@ -30,12 +30,14 @@ export function BroadcastTimeline({ lang, channels, getChannelLiveEpg, onPlayCha
       <div className="rtv-timeline-toolbar">
         <div>
           <h2 className="font-display font-semibold text-xl sm:text-2xl">{pickLang(lang, { es: 'Programación', ca: 'Programació', en: 'Programme guide' })}</h2>
-          <p className="text-sm text-[var(--text-secondary)]">{new Date(start).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { weekday: 'long', month: 'short', day: 'numeric' })} · {time(start)} – {time(end)} · {pickLang(lang, { es: 'Hora local', ca: 'Hora local', en: 'Local time' })}</p>
+          <p className="text-[13px] text-[#C2C6D4] tabular-nums">
+            {pickLang(lang, { es: `Ahora, ${time(now)}`, ca: `Ara, ${time(now)}`, en: `Now, ${time(now)}` })} · {new Date(start).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { weekday: 'long', month: 'short', day: 'numeric' })} · {time(start)} – {time(end)}
+          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" className="rtv-timeline-control" disabled={offset <= -6} onClick={() => setOffset(v => Math.max(-6, v-3))} aria-label={pickLang(lang, { es: 'Horas anteriores', ca: 'Hores anteriors', en: 'Earlier hours' })}><ChevronLeft size={20}/></button>
-          <button type="button" className="rtv-timeline-control" onClick={() => {setNow(Date.now()); setOffset(0);}}><Clock size={17}/>{pickLang(lang, { es: 'Ahora', ca: 'Ara', en: 'Now' })}</button>
-          <button type="button" className="rtv-timeline-control" disabled={offset >= 12} onClick={() => setOffset(v => Math.min(12, v+3))} aria-label={pickLang(lang, { es: 'Horas siguientes', ca: 'Hores següents', en: 'Later hours' })}><ChevronRight size={20}/></button>
+          <button type="button" className="rtv-timeline-control min-h-11 min-w-11" disabled={offset <= -6} onClick={() => setOffset(v => Math.max(-6, v-3))} aria-label={pickLang(lang, { es: 'Horas anteriores', ca: 'Hores anteriors', en: 'Earlier hours' })}><ChevronLeft size={20}/></button>
+          <button type="button" className="rtv-timeline-control min-h-11" onClick={() => {setNow(Date.now()); setOffset(0);}}><Clock size={17}/>{pickLang(lang, { es: 'Ahora', ca: 'Ara', en: 'Now' })}</button>
+          <button type="button" className="rtv-timeline-control min-h-11 min-w-11" disabled={offset >= 12} onClick={() => setOffset(v => Math.min(12, v+3))} aria-label={pickLang(lang, { es: 'Horas siguientes', ca: 'Hores següents', en: 'Later hours' })}><ChevronRight size={20}/></button>
         </div>
       </div>
       <div className="rtv-timeline-scroll custom-scrollbar" tabIndex={0} role="region" aria-label={pickLang(lang, { es: 'Desplazar programación horizontalmente', ca: 'Desplaçar programació horitzontalment', en: 'Scroll programme schedule horizontally' })}>
@@ -46,10 +48,17 @@ export function BroadcastTimeline({ lang, channels, getChannelLiveEpg, onPlayCha
           </div>
           {channels.map(channel => {
             const epg = getChannelLiveEpg(channel.id);
-            const blocks = getTimelineBlocks([epg?.now, epg?.next, ...(epg?.upcoming ?? [])], start, end, now);
+            const rawBlocks = getTimelineBlocks([epg?.now, epg?.next, ...(epg?.upcoming ?? [])], start, end, now);
+            const seenKeys = new Set<string>();
+            const blocks = rawBlocks.filter(({ program }) => {
+              const k = `${program.startMs}:${program.title.trim().toLowerCase()}`;
+              if (seenKeys.has(k)) return false;
+              seenKeys.add(k);
+              return true;
+            });
             return <div key={channel.id} className="rtv-timeline-row">
               <button type="button" className="rtv-timeline-channel" onClick={() => onPlayChannel(channel, epg?.now?.title)} title={channel.name}>
-                <ChannelLogoBadge channel={channel} size="sm"/><span className="min-w-0"><span className="block font-semibold truncate">{channel.name}</span><span className="block text-xs text-[var(--text-secondary)]">{channel.dial ? 'Dial ' + channel.dial : channel.network}</span></span><Play size={15} className="shrink-0 ml-auto" aria-hidden="true"/>
+                <ChannelLogoBadge channel={channel} size="sm"/><span className="min-w-0"><span className="block font-semibold truncate">{channel.name}</span><span className="block text-[13px] text-[#C2C6D4]">{channel.dial ? 'Dial ' + channel.dial : channel.network}</span></span><Play size={15} className="shrink-0 ml-auto" aria-hidden="true"/>
               </button>
               <div className="rtv-timeline-track">
                 {blocks.length === 0 && <span className="rtv-timeline-missing">{missing}</span>}
@@ -59,7 +68,7 @@ export function BroadcastTimeline({ lang, channels, getChannelLiveEpg, onPlayCha
                   aria-label={channel.name + ': ' + program.title + ', ' + time(program.startMs) + ' – ' + time(program.stopMs)}
                   title={program.title + ' · ' + time(program.startMs) + ' – ' + time(program.stopMs)}
                   onClick={() => live ? onPlayChannel(channel, program.title) : onOpenDetails(channel)}
-                ><span className="truncate font-semibold">{program.title}</span><span className="truncate text-xs">{time(program.startMs)} – {time(program.stopMs)}</span></button>)}
+                ><span className="truncate font-semibold inline-flex items-center gap-1.5">{live && <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] shrink-0" aria-hidden="true" />}{program.title}</span><span className="truncate text-[13px] text-[#C2C6D4]">{live ? pickLang(lang, { es: 'En directo · ', ca: 'En directe · ', en: 'Live · ' }) : ''}{time(program.startMs)} – {time(program.stopMs)}</span></button>)}
                 {now >= start && now < end && <span aria-hidden="true" className="rtv-timeline-now" style={{ left: (now-start)/GUIDE_WINDOW_MS*100 + '%' }}/>}
               </div>
             </div>;

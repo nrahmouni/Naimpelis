@@ -98,7 +98,7 @@ export const RiffanCommandPaletteHost: React.FC<RiffanCommandPaletteHostProps> =
       },
       {
         id: 'nav-music',
-        label: 'Riffan Music Hi-Fi',
+        label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),
         subtitle: pickLang(lang, { es: 'Audio 8D, letras en vivo y radios 24/7', ca: 'Àudio 8D, lletres i ràdios', en: '8D Audio, lyrics & live radio' }),
         group: pickLang(lang, { es: 'Mundos', ca: 'Mons', en: 'Worlds' }),
         shortcut: 'G M',

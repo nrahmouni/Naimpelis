@@ -38,9 +38,9 @@ export function getChannelRegionMeta(
       region: 'belix',
       flagCode: 'es',
       langTag: 'ES',
-      countryEs: 'Belix TV · Canales Estables HD',
-      countryCa: 'Belix TV · Canals Estables HD',
-      countryEn: 'Belix TV · Stable Live HD',
+      countryEs: 'Canales estables HD',
+      countryCa: 'Canals estables HD',
+      countryEn: 'Stable live HD channels',
     };
   }
   if (ch.category === 'rbtv_sports' || ch.id.startsWith('rbtv-')) {
@@ -48,9 +48,9 @@ export function getChannelRegionMeta(
       region: 'rbtv',
       flagCode: 'all',
       langTag: 'ES',
-      countryEs: 'RBTV+ · Deportes en Directo',
-      countryCa: 'RBTV+ · Esports en Directe',
-      countryEn: 'RBTV+ · Live Sports',
+      countryEs: 'Deportes en directo',
+      countryCa: 'Esports en directe',
+      countryEn: 'Live sports',
     };
   }
   if (ch.category === 'world_cricket' || ch.id.startsWith('sport-') || ch.id.startsWith('fl-sport-')) {

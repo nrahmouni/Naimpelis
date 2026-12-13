@@ -15,7 +15,7 @@ import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { FlagBadgeSvg, LANGUAGE_LABELS, type UnifiedLanguageCode } from '../ui/LanguageBadge';
-import { parseTrackQualityScore, resolveTrackLang } from './trackLabelUtils';
+import { parseTrackQualityScore, resolveTrackLang, sanitizeUserFacingSourceLabel } from './trackLabelUtils';
 
 import type { VisualFeedStatus, VisualStatusEntry } from '../../hooks/playback/useLiveVisualWatchdog';
 import { lookupVisualStatus } from '../../hooks/playback/useLiveVisualWatchdog';
@@ -40,11 +40,11 @@ function getResolutionBadge(track: StreamTrack): string {
 }
 
 function formatSignalDisplayTitle(track: StreamTrack, idx: number, lang: AppLanguage): string {
-  const raw = String(track.label || '').trim();
-  if (!raw) {
-    return `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} ${idx + 1}`;
-  }
-  return raw.replace(/\s*\(\s*via[^)]*\)/gi, '').trim();
+  const fallback =
+    idx === 0
+      ? pickLang(lang, { es: 'Señal principal', ca: 'Senyal principal', en: 'Primary feed' })
+      : `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} ${idx + 1}`;
+  return sanitizeUserFacingSourceLabel(track.label, fallback);
 }
 
 function getSignalHealthBadge(
@@ -56,36 +56,36 @@ function getSignalHealthBadge(
 ): { label: string; textClass: string } {
   if (visualStatus === 'promo_trap') {
     return {
-      label: pickLang(lang, { es: 'Señal trampa (1001)', ca: 'Senyal trampa (1001)', en: 'Promo trap (1001)' }),
+      label: pickLang(lang, { es: 'Emisión promocional', ca: 'Emissió promocional', en: 'Promo feed' }),
       textClass: 'text-rose-400',
     };
   }
   if (track.health?.status === 'down' || track.health?.failureReason === 'promo_trap_1001') {
     return {
       label: pickLang(lang, { es: 'No disponible', ca: 'No disponible', en: 'Unavailable' }),
-      textClass: 'text-zinc-500',
+      textClass: 'text-zinc-400',
     };
   }
   const url = String(track.sourceUrl || '').toLowerCase();
   const rawLbl = String(track.label || '').toLowerCase();
   const is50fps = /50fps|60fps/i.test(rawLbl);
-  const isVod4k = /\/vod-4k\//i.test(url) || /vod\s*4k/i.test(rawLbl);
+  const isBackup = /\/vod-4k\//i.test(url) || /vod\s*4k/i.test(rawLbl);
 
   if (idx === 0) {
     return {
       label: is50fps
         ? pickLang(lang, { es: 'Principal · 50 fps', ca: 'Principal · 50 fps', en: 'Top · 50 fps' })
-        : pickLang(lang, { es: 'Recomendada #1', ca: 'Recomanada #1', en: 'Recommended #1' }),
+        : pickLang(lang, { es: 'Recomendada', ca: 'Recomanada', en: 'Recommended' }),
       textClass: 'text-[#C4B5FD]',
     };
   }
   if (is50fps) {
     return {
-      label: pickLang(lang, { es: '50 fps Fluido', ca: '50 fps Fluid', en: '50 fps Smooth' }),
+      label: pickLang(lang, { es: '50 fps fluido', ca: '50 fps fluid', en: '50 fps smooth' }),
       textClass: 'text-[#C4B5FD]',
     };
   }
-  if (isVod4k) {
+  if (isBackup) {
     return {
       label: pickLang(lang, { es: 'Respaldo HD', ca: 'Còpia HD', en: 'HD Backup' }),
       textClass: 'text-sky-300',
@@ -93,19 +93,13 @@ function getSignalHealthBadge(
   }
   if (url.includes('/api/futbolvivo/live/') || rawLbl.startsWith('futbolvivo')) {
     return {
-      label: pickLang(lang, { es: 'FutbolVivo · Directo', ca: 'FutbolVivo · Directe', en: 'FutbolVivo · Live' }),
+      label: pickLang(lang, { es: 'Directo HD', ca: 'Directe HD', en: 'Live HD' }),
       textClass: 'text-emerald-300',
     };
   }
-  if (/pig\.footunder|streamxhd|footunder|tilinhd/i.test(url)) {
-    return {
-      label: pickLang(lang, { es: 'Sat / Web', ca: 'Sat / Web', en: 'Sat / Web' }),
-      textClass: 'text-zinc-400',
-    };
-  }
   return {
-    label: `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} #${idx + 1}`,
-    textClass: 'text-zinc-400',
+    label: `${pickLang(lang, { es: 'Alternativa', ca: 'Alternativa', en: 'Backup' })} ${resLabel}`,
+    textClass: 'text-[#C2C6D4]',
   };
 }
 

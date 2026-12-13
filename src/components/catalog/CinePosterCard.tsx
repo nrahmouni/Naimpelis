@@ -7,7 +7,7 @@ import {
   scheduleFocusDwellPrewarm,
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
-import { Bookmark } from 'lucide-react';
+import { Bookmark, Play } from 'lucide-react';
 
 export interface CinePosterCardProps {
   item: CatalogMovie;
@@ -22,6 +22,13 @@ export interface CinePosterCardProps {
   onSelect: (item: CatalogMovie) => void;
   onToggleBookmark?: (item: CatalogMovie, e: React.MouseEvent) => void;
   className?: string;
+}
+
+function formatRatingTen(raw?: string | number | null): string | null {
+  if (raw == null) return null;
+  const num = Number(String(raw).replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return `${num.toFixed(1).replace('.', ',')}/10`;
 }
 
 export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
@@ -39,9 +46,30 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
 }) => {
   const normalized: CatalogMovie = forcedKind ? { ...item, mediaType: forcedKind } : item;
   const is4kCard = normalized.is4k === true;
+  const ratingFormatted = formatRatingTen(normalized.rating);
+  const genreOrDuration =
+    normalized.genres && normalized.genres.length > 0 ? normalized.genres[0] : '';
 
   const primaryLabel =
-    subtitleOverride || normalized.year || (normalized.seasonNumber ? `T${normalized.seasonNumber}` : '');
+    subtitleOverride ||
+    [normalized.year || (normalized.seasonNumber ? `T${normalized.seasonNumber}` : ''), genreOrDuration]
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(' · ');
+
+  const kindLabel =
+    normalized.mediaType === 'tv'
+      ? pickLang(lang, { es: 'serie', ca: 'sèrie', en: 'series' })
+      : pickLang(lang, { es: 'película', ca: 'pel·lícula', en: 'movie' });
+
+  const accessibleLabel = [
+    normalized.title,
+    kindLabel,
+    normalized.year ? String(normalized.year) : '',
+    ratingFormatted ? `nota ${ratingFormatted}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   const handleWarmIntent = () => {
     if (!normalized.tmdbId) return;
@@ -66,6 +94,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
       <div className="relative">
         <button
           type="button"
+          aria-label={accessibleLabel}
           onPointerEnter={handleWarmIntent}
           onFocus={handleWarmIntent}
           onPointerLeave={handleCancelWarm}
@@ -83,10 +112,20 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 alt={normalized.title}
                 aspect="poster"
                 priority={priority}
-                imgClassName="motion-safe:group-hover:scale-[1.03] transition-transform duration-300"
+                imgClassName="motion-safe:group-hover:scale-[1.03] transition-transform duration-200"
                 fallbackTitle={normalized.title}
                 fallbackIcon={fallbackIcon}
               />
+
+              {/* Subtle hover play cue */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-200 flex items-center justify-center"
+              >
+                <span className="w-11 h-11 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 shadow-lg">
+                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                </span>
+              </div>
 
               {typeof rankIndex === 'number' && (
                 <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
@@ -103,19 +142,26 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
 
           <div className="rtv-poster-caption px-0.5 pt-2 min-w-0">
-            <h4 className="font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] leading-snug line-clamp-2">
+            <h4 className="font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] leading-snug line-clamp-2 min-h-[2.6em]">
               {normalized.title}
             </h4>
-            {(primaryLabel || normalized.rating) && (
-              <p className="flex items-center gap-1.5 text-xs text-[#A8ACB9] mt-1 tabular-nums leading-none">
-                {primaryLabel && <span>{primaryLabel}</span>}
-                {primaryLabel && normalized.rating && (
-                  <span aria-hidden="true" className="text-zinc-600">·</span>
+            {(primaryLabel || ratingFormatted) && (
+              <p className="flex items-center gap-1.5 text-[13px] text-[#C2C6D4] mt-1 tabular-nums leading-tight truncate">
+                {primaryLabel && <span className="truncate">{primaryLabel}</span>}
+                {primaryLabel && ratingFormatted && (
+                  <span aria-hidden="true" className="text-zinc-500 shrink-0">·</span>
                 )}
-                {normalized.rating && (
-                  <span className="inline-flex items-center gap-0.5 text-zinc-200 font-medium">
+                {ratingFormatted && (
+                  <span
+                    title={pickLang(lang, {
+                      es: `Valoración media: ${ratingFormatted}`,
+                      ca: `Valoració mitjana: ${ratingFormatted}`,
+                      en: `Average rating: ${ratingFormatted}`,
+                    })}
+                    className="inline-flex items-center gap-0.5 text-zinc-100 font-medium shrink-0"
+                  >
                     <span aria-hidden="true" className="text-amber-400">★</span>
-                    <span>{normalized.rating}</span>
+                    <span>{ratingFormatted}</span>
                   </span>
                 )}
               </p>
@@ -131,15 +177,16 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               triggerHaptic('light');
               onToggleBookmark(normalized, e);
             }}
-            aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' }) + ': ' + normalized.title}
+            aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar en mi lista', ca: 'Desar a la meva llista', en: 'Save to my list' }) + ': ' + normalized.title}
+            title={isBookmarked ? pickLang(lang, { es: 'Quitar de Mi lista', ca: 'Treure de La meva llista', en: 'Remove from My list' }) : pickLang(lang, { es: 'Guardar en Mi lista', ca: 'Desar a La meva llista', en: 'Save to My list' })}
             aria-pressed={isBookmarked}
-            className={`rtv-poster-save absolute top-2 right-2 z-20 w-8 h-8 rounded-full backdrop-blur-md flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-[#9146FF] text-white opacity-100 shadow-md'
-                : 'bg-black/60 text-white opacity-0 pointer-events-none sm:pointer-events-auto sm:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto hover:bg-black/85'
+                : 'bg-black/65 text-white opacity-0 pointer-events-none sm:pointer-events-auto sm:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto hover:bg-black/85'
             }`}
           >
-            <Bookmark size={14} fill={isBookmarked ? "currentColor" : "none"} aria-hidden="true" />
+            <Bookmark size={16} fill={isBookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
           </button>
         )}
       </div>

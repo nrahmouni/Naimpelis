@@ -266,99 +266,160 @@ interface MediaDetailsCastAndSimilarProps {
   lang: AppLanguage;
   isSeries: boolean;
   details: MediaRichDetails | null;
+  baseYear?: string | number;
+  baseGenres?: string[];
   onSelectSimilar: (movie: CatalogMovie) => void;
+}
+
+const TECHNICAL_CREW_RE =
+  /\b(gaffer|grip|key grip|boom operator|sound mixer|foley|colorist|stunt coordinator|best boy|camera operator|electrician|set dresser|script supervisor|unit production|visual effects|vfx)\b/i;
+
+function translateCastRole(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/\bSelf\b/gi, 'Él/Ella mismo/a')
+    .replace(/\((voice)\)/gi, '(voz)')
+    .replace(/\bvoice\b/gi, 'voz')
+    .replace(/\((uncredited)\)/gi, '')
+    .replace(/\bExecutive Producer\b/gi, 'Producción ejecutiva')
+    .replace(/\bDirector\b/gi, 'Dirección')
+    .trim();
 }
 
 export const MediaDetailsCastAndSimilar: React.FC<MediaDetailsCastAndSimilarProps> = ({
   lang,
   isSeries,
   details,
+  baseYear,
+  baseGenres = [],
   onSelectSimilar,
-}) => (
-  <>
-    {details?.cast && details.cast.length > 0 && (
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="font-display font-semibold text-xs sm:text-sm text-zinc-200 flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-[#A78BFA]" />
-            <span>
-              {pickLang(lang, { es: 'Reparto Principal', ca: 'Repartiment Principal', en: 'Top Cast' })}
-            </span>
+}) => {
+  const filteredCast = React.useMemo(() => {
+    if (!details?.cast) return [];
+    return details.cast
+      .filter((actor) => !TECHNICAL_CREW_RE.test(actor.character || ''))
+      .slice(0, 12);
+  }, [details?.cast]);
+
+  const sortedSimilar = React.useMemo(() => {
+    if (!details?.similar) return [];
+    const targetYear = Number(String(baseYear || '').slice(0, 4)) || 0;
+    const genreSet = new Set(baseGenres.map((g) => g.toLowerCase()));
+    return [...details.similar]
+      .sort((a, b) => {
+        const aGenreHits = (a.genres || []).filter((g) => genreSet.has(g.toLowerCase())).length;
+        const bGenreHits = (b.genres || []).filter((g) => genreSet.has(g.toLowerCase())).length;
+        if (bGenreHits !== aGenreHits) return bGenreHits - aGenreHits;
+        const aYear = Number(String(a.year || '').slice(0, 4)) || 0;
+        const bYear = Number(String(b.year || '').slice(0, 4)) || 0;
+        if (targetYear && aYear && bYear) {
+          return Math.abs(aYear - targetYear) - Math.abs(bYear - targetYear);
+        }
+        return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+      })
+      .slice(0, 8);
+  }, [details?.similar, baseYear, baseGenres]);
+
+  return (
+    <>
+      {filteredCast.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display font-semibold text-sm text-zinc-100 flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-[#A78BFA]" aria-hidden="true" />
+              <span>
+                {pickLang(lang, { es: 'Reparto principal', ca: 'Repartiment principal', en: 'Top Cast' })}
+              </span>
+            </h3>
+            {details?.directorOrCreator && (
+              <span className="text-[13px] text-[#C2C6D4]">
+                {isSeries
+                  ? pickLang(lang, { es: 'Creada por ', ca: 'Creada per ', en: 'Created by ' })
+                  : pickLang(lang, { es: 'Dirección: ', ca: 'Direcció: ', en: 'Dir. ' })}
+                <strong className="text-white font-semibold">{details.directorOrCreator}</strong>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar rtv-scroll-fade-x pb-1">
+            {filteredCast.map((actor) => {
+              const roleLabel = translateCastRole(actor.character);
+              return (
+                <div
+                  key={actor.id}
+                  className="w-[122px] sm:w-[136px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-3 flex flex-col items-center text-center gap-2"
+                >
+                  {actor.photo ? (
+                    <img
+                      src={actor.photo}
+                      alt={actor.name}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-14 h-14 rounded-full object-cover border border-white/10"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-full bg-white/[0.07] flex items-center justify-center text-xs font-bold text-zinc-200">
+                      {actor.name.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 w-full space-y-0.5">
+                    <div className="text-[13px] font-semibold text-white leading-snug line-clamp-2">{actor.name}</div>
+                    {roleLabel && (
+                      <div className="text-xs text-[#C2C6D4] leading-snug line-clamp-2">{roleLabel}</div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {sortedSimilar.length > 0 && (
+        <div className="space-y-2.5">
+          <h3 className="font-display font-semibold text-sm text-zinc-100">
+            {pickLang(lang, { es: 'Títulos similares', ca: 'Títols similars', en: 'More Like This' })}
           </h3>
-          {details.directorOrCreator && (
-            <span className="text-xs text-zinc-400">
-              {isSeries
-                ? pickLang(lang, { es: 'Creada por ', ca: 'Creada per ', en: 'Created by ' })
-                : 'Dir. '}
-              <strong className="text-zinc-200 font-medium">{details.directorOrCreator}</strong>
-            </span>
-          )}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {sortedSimilar.map((sim) => {
+              const simRatingNum = Number(String(sim.rating || '').replace(',', '.'));
+              const simRatingStr =
+                Number.isFinite(simRatingNum) && simRatingNum > 0
+                  ? `${simRatingNum.toFixed(1).replace('.', ',')}/10`
+                  : null;
+              return (
+                <button
+                  key={sim.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onSelectSimilar(sim);
+                  }}
+                  className="group text-left rounded-2xl overflow-hidden bg-[#0D0D12] nc-card-sheen border border-white/[0.08] hover:border-[#9146FF]/60 active:scale-95 transition-all cursor-pointer flex flex-col"
+                >
+                  <PosterImage
+                    src={sim.poster}
+                    alt={sim.title}
+                    aspect="poster"
+                    className="w-full"
+                    imgClassName="object-cover group-hover:scale-105 transition-transform duration-200"
+                    fallbackTitle={sim.title}
+                  />
+                  <div className="p-2.5 space-y-1">
+                    <div className="text-[13px] font-semibold text-white leading-snug line-clamp-2 min-h-[2.6em]">
+                      {sim.title}
+                    </div>
+                    <div className="text-xs text-[#C2C6D4] leading-snug tabular-nums">
+                      {sim.year}
+                      {simRatingStr ? ` · ★ ${simRatingStr}` : ''}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
-
-        <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
-          {details.cast.map((actor) => (
-            <div
-              key={actor.id}
-              className="w-[114px] sm:w-[126px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-2.5 flex flex-col items-center text-center gap-1.5"
-            >
-              {actor.photo ? (
-                <img
-                  src={actor.photo}
-                  alt={actor.name}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="w-14 h-14 rounded-full object-cover border border-white/10"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-full bg-white/[0.07] flex items-center justify-center text-xs font-bold text-zinc-300">
-                  {actor.name.slice(0, 2).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0 w-full space-y-0.5">
-                <div className="text-[11px] font-semibold text-white leading-snug break-words">{actor.name}</div>
-                <div className="text-[10px] text-zinc-400 leading-snug break-words">{actor.character}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    )}
-
-    {details?.similar && details.similar.length > 0 && (
-      <div className="space-y-2.5">
-        <h3 className="font-display font-semibold text-xs sm:text-sm text-zinc-200">
-          {pickLang(lang, { es: 'Títulos Similares', ca: 'Títols Similars', en: 'More Like This' })}
-        </h3>
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-          {details.similar.slice(0, 8).map((sim) => (
-            <button
-              key={sim.id}
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onSelectSimilar(sim);
-              }}
-              className="group text-left rounded-2xl overflow-hidden bg-[#0D0D12] nc-card-sheen border border-white/[0.08] hover:border-[#9146FF]/60 active:scale-95 transition-all cursor-pointer flex flex-col"
-            >
-              <PosterImage
-                src={sim.poster}
-                alt={sim.title}
-                aspect="poster"
-                className="w-full"
-                imgClassName="object-cover group-hover:scale-105 transition-transform duration-300"
-                fallbackTitle={sim.title}
-              />
-              <div className="p-2.5 space-y-0.5">
-                <div className="text-[11px] font-semibold text-white leading-snug break-words">{sim.title}</div>
-                <div className="text-[10px] text-zinc-400 leading-snug">
-                  {sim.year}
-                  {sim.rating ? ` · ★ ${sim.rating}` : ''}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-    )}
-  </>
-);
+      )}
+    </>
+  );
+};

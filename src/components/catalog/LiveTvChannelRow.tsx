@@ -50,18 +50,15 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
     }
   };
 
-  const fallbackProgramCopy =
-    ch.category === 'china_football'
-      ? pickLang(lang, {
-          es: 'Fútbol internacional en directo · HD',
-          ca: 'Futbol internacional en directe · HD',
-          en: 'Live international football · HD',
-        })
-      : pickLang(lang, {
-          es: `Emisión en directo · ${ch.network}`,
-          ca: `Emissió en directe · ${ch.network}`,
-          en: `Live broadcast · ${ch.network}`,
-        });
+  const fallbackProgramCopy = pickLang(lang, {
+    es: 'Sin programación',
+    ca: 'Sense programació',
+    en: 'No schedule',
+  });
+
+  const showDialBadge =
+    ch.dial != null &&
+    !new RegExp(`^0?${ch.dial}(?:\\b|[.\\s-])`).test(ch.name.trim());
 
   return (
     <div
@@ -86,8 +83,8 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
 
         <div className="rtv-channel-info min-w-0 flex-1 space-y-1">
           <div className="rtv-channel-name flex items-center gap-2 min-w-0">
-            {ch.dial != null && (
-              <span className="text-xs font-bold text-[#B0B3C0] tabular-nums shrink-0">
+            {showDialBadge && (
+              <span className="text-[13px] font-bold text-[#C2C6D4] tabular-nums shrink-0">
                 {String(ch.dial).padStart(2, '0')}
               </span>
             )}
@@ -95,25 +92,25 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
               {ch.name}
             </span>
             {isPlaying && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E50914] shrink-0">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E50914] shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#E50914]" aria-hidden="true" />
-                <span>{pickLang(lang, { es: 'En emisión', ca: 'En emissió', en: 'On air' })}</span>
+                <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
               </span>
             )}
           </div>
 
-          <div className="rtv-channel-program text-[13px] text-[var(--text-secondary)] leading-snug flex items-baseline gap-2 min-w-0">
+          <div className="rtv-channel-program text-[13px] text-[#C2C6D4] leading-snug flex items-baseline gap-2 min-w-0">
             {chEpg?.now ? (
               <>
                 <span className="rtv-channel-program-title text-zinc-200 truncate">
                   {chEpg.now.title}
                 </span>
-                <span className="rtv-channel-time text-xs tabular-nums text-[#B0B3C0] shrink-0">
+                <span className="rtv-channel-time text-[13px] tabular-nums text-[#C2C6D4] shrink-0">
                   {chEpg.now.startLabel}–{chEpg.now.stopLabel}
                 </span>
               </>
             ) : (
-              <span className="truncate text-[#B0B3C0]">{fallbackProgramCopy}</span>
+              <span className="truncate text-[#A1A6B8]">{fallbackProgramCopy}</span>
             )}
           </div>
 
@@ -155,9 +152,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             ca: `Programació de ${ch.name}`,
             en: `Programme guide for ${ch.name}`,
           })}
-          className="min-w-10 min-h-10 rounded-xl text-zinc-400 opacity-75 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+          className="min-w-11 min-h-11 rounded-xl text-[#C2C6D4] opacity-85 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
         >
-          <CalendarDays size={17} aria-hidden="true" />
+          <CalendarDays size={18} aria-hidden="true" />
         </button>
 
         <button
@@ -180,13 +177,13 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
           aria-pressed={faved}
           title={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' }) + ': ' + ch.name}
           aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' }) + ': ' + ch.name}
-          className={`min-w-10 min-h-10 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+          className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
             faved
               ? 'text-[#A78BFA] bg-[#9146FF]/15 opacity-100'
-              : 'text-zinc-400 opacity-75 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08]'
+              : 'text-[#C2C6D4] opacity-85 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08]'
           }`}
         >
-          <Star className={`w-[17px] h-[17px] ${faved ? 'fill-current' : ''}`} />
+          <Star className={`w-[18px] h-[18px] ${faved ? 'fill-current' : ''}`} />
         </button>
       </div>
     </div>

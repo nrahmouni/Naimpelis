@@ -1,6 +1,6 @@
 import { PosterRail } from './catalog/PosterRail';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Gamepad2, Music2, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
+import { ChevronRight, Clock, Gamepad2, Music2, Play, Radio, Trophy, Tv } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -115,7 +115,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   watchHistory,
   onResumeHistoryItem,
   onOpenContinueWatchingAll,
-  onOpenSurpriseMe,
   onSelectWorld,
   onOpenServerPortal,
   onPreloadWorld,
@@ -297,32 +296,113 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             series={effectiveHeroSeries}
             liveMatches={liveMatches}
             onPlayMovie={(m) => onOpenMovieDetails(m)}
+            onOpenMovieDetails={(m) => onOpenMovieDetails(m)}
             onOpenSeries={(s) => onOpenSeriesPage(s)}
             onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
             onOpenSpecialMatch={() => handleWorldNavigate('especial')}
           />
         )}
 
-        <section className="rtv-home-worlds" aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })}>
-            {showHeroSkeleton && (
-              <div className="rtv-home-worlds-heading">
-                <div><p>{pickLang(lang, { es: 'Descubre RiffanTV', ca: 'Descobreix RiffanTV', en: 'Discover RiffanTV' })}</p><h2>{pickLang(lang, { es: '¿Qué te apetece hoy?', ca: 'Què et ve de gust avui?', en: 'What are you in the mood for?' })}</h2></div>
+        <section
+          className="rtv-home-worlds"
+          aria-label={pickLang(lang, { es: 'Accesos rápidos', ca: 'Accessos ràpids', en: 'Quick highlights' })}
+        >
+          {showHeroSkeleton && (
+            <div className="rtv-home-worlds-heading">
+              <div>
+                <p>{pickLang(lang, { es: 'Descubre RiffanTV', ca: 'Descobreix RiffanTV', en: 'Discover RiffanTV' })}</p>
+                <h2>{pickLang(lang, { es: '¿Qué te apetece hoy?', ca: 'Què et ve de gust avui?', en: 'What are you in the mood for?' })}</h2>
               </div>
-            )}
-            <div className="rtv-home-worlds-grid">
-              {([
-                { id: 'tv', icon: Tv, label: pickLang(lang, { es: 'TV en directo', ca: 'TV en directe', en: 'Live TV' }), description: pickLang(lang, { es: 'Canales y guía EPG', ca: 'Canals i guia EPG', en: 'Channels & live guide' }) },
-                { id: 'futbol', icon: Trophy, label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), description: pickLang(lang, { es: 'Partidos y ligas en vivo', ca: 'Partits i lligues en directe', en: 'Live matches & leagues' }) },
-                { id: 'music', icon: Music2, label: 'Riffan Music', description: pickLang(lang, { es: 'Música, mezclas y radio', ca: 'Música, mescles i ràdio', en: 'Music, mixes & radio' }) },
-                { id: 'juegos', icon: Gamepad2, label: 'Riffan Games', description: pickLang(lang, { es: 'Originals y arcade local', ca: 'Originals i arcade local', en: 'Originals & local arcade' }) },
-              ] as const).map(({ id, icon: Icon, label, description }) => (
-                <button key={id} type="button" className="rtv-home-world-card" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)}>
-                  <span className="rtv-home-world-icon"><Icon size={20} aria-hidden="true" /></span>
-                  <span className="rtv-home-world-copy"><strong>{label}</strong><span>{description}</span></span>
-                  <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-                </button>
-              ))}
             </div>
+          )}
+          <div className="rtv-home-worlds-grid">
+            <button
+              type="button"
+              className="rtv-home-world-card"
+              onClick={() => {
+                if (watchHistory.length > 0) {
+                  triggerHaptic('light');
+                  onResumeHistoryItem(watchHistory[0]);
+                } else {
+                  handleWorldNavigate('cine');
+                }
+              }}
+              onPointerEnter={() => onPreloadWorld?.('cine')}
+            >
+              <span className="rtv-home-world-icon">
+                <Clock size={20} aria-hidden="true" />
+              </span>
+              <span className="rtv-home-world-copy">
+                <strong>
+                  {watchHistory.length > 0
+                    ? pickLang(lang, { es: 'Seguir viendo', ca: 'Seguir veient', en: 'Continue watching' })
+                    : pickLang(lang, { es: 'Estrenos de cine', ca: 'Estrenes de cinema', en: 'Cinema picks' })}
+                </strong>
+                <span>
+                  {watchHistory.length > 0
+                    ? watchHistory[0].title
+                    : pickLang(lang, { es: 'Películas y series destacadas', ca: 'Pel·lícules i sèries destacades', en: 'Featured movies & series' })}
+                </span>
+              </span>
+              <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              className="rtv-home-world-card"
+              onClick={(event) => handleWorldNavigate('futbol', event)}
+              onPointerEnter={() => onPreloadWorld?.('futbol')}
+            >
+              <span className="rtv-home-world-icon">
+                <Trophy size={20} aria-hidden="true" />
+              </span>
+              <span className="rtv-home-world-copy">
+                <strong>{pickLang(lang, { es: 'Partidos de hoy', ca: 'Partits d’avui', en: "Today's matches" })}</strong>
+                <span>
+                  {featuredFootballMatches.length > 0
+                    ? pickLang(lang, {
+                        es: `${featuredFootballMatches.length} encuentros en agenda`,
+                        ca: `${featuredFootballMatches.length} partits en agenda`,
+                        en: `${featuredFootballMatches.length} matches scheduled`,
+                      })
+                    : pickLang(lang, { es: 'Agenda y resultados en vivo', ca: 'Agenda i resultats en directe', en: 'Live schedule & scores' })}
+                </span>
+              </span>
+              <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              className="rtv-home-world-card"
+              onClick={(event) => handleWorldNavigate('music', event)}
+              onPointerEnter={() => onPreloadWorld?.('music')}
+            >
+              <span className="rtv-home-world-icon">
+                <Music2 size={20} aria-hidden="true" />
+              </span>
+              <span className="rtv-home-world-copy">
+                <strong>{pickLang(lang, { es: 'Radios populares', ca: 'Ràdios populars', en: 'Popular radios' })}</strong>
+                <span>{pickLang(lang, { es: 'Emisoras en directo y listas', ca: 'Emissores en directe i llistes', en: 'Live stations & mixes' })}</span>
+              </span>
+              <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              className="rtv-home-world-card"
+              onClick={(event) => handleWorldNavigate('juegos', event)}
+              onPointerEnter={() => onPreloadWorld?.('juegos')}
+            >
+              <span className="rtv-home-world-icon">
+                <Gamepad2 size={20} aria-hidden="true" />
+              </span>
+              <span className="rtv-home-world-copy">
+                <strong>{pickLang(lang, { es: 'Juego del día', ca: 'Joc del dia', en: 'Game of the day' })}</strong>
+                <span>{pickLang(lang, { es: 'Partidas rápidas y arcade', ca: 'Partides ràpides i arcade', en: 'Quick play & arcade' })}</span>
+              </span>
+              <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
+            </button>
+          </div>
         </section>
 
         {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
@@ -563,25 +643,31 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
             {liveSectionTab === 'tv' && recommendedTdtChannels.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {recommendedTdtChannels.slice(0, 8).map((ch) => (
-                  <button
-                    key={`home-ch-${ch.id}`}
-                    type="button"
-                    onClick={() => handlePlayChannelWithSync(ch)}
-                    className="rtv-home-channel-item min-h-[68px] p-3 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
-                  >
-                    <ChannelLogoBadge channel={ch} size="md" />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-display font-bold text-sm text-white truncate">
-                        {ch.name}
-                      </p>
-                      <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5 tabular-nums">
-                        {[ch.network, ch.quality].filter(Boolean).join(' · ')}
-                      </p>
-                    </div>
-                    <Radio className="w-4 h-4 text-zinc-300 shrink-0" />
-                  </button>
-                ))}
+                {recommendedTdtChannels.slice(0, 8).map((ch) => {
+                  const programSubtitle =
+                    ch.network?.trim() ||
+                    pickLang(lang, { es: 'En emisión', ca: 'En emissió', en: 'On air' });
+                  return (
+                    <button
+                      key={`home-ch-${ch.id}`}
+                      type="button"
+                      aria-label={`${ch.name}, ${programSubtitle}`}
+                      onClick={() => handlePlayChannelWithSync(ch)}
+                      className="rtv-home-channel-item min-h-[68px] p-3 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
+                    >
+                      <ChannelLogoBadge channel={ch} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-display font-bold text-sm text-white truncate">
+                          {ch.name}
+                        </p>
+                        <p className="text-[13px] text-[#C2C6D4] truncate mt-0.5">
+                          {programSubtitle}
+                        </p>
+                      </div>
+                      <Radio className="w-4 h-4 text-zinc-300 shrink-0" aria-hidden="true" />
+                    </button>
+                  );
+                })}
               </div>
             ) : featuredFootballMatches.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -606,8 +692,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       }}
                       className="rtv-home-match-item p-3.5 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-colors"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="text-[var(--text-secondary)] truncate">
+                      <div className="flex items-center justify-between gap-2 text-[13px]">
+                        <span className="text-[#C2C6D4] truncate">
                           {match.matchMeta?.leagueName || match.competition || 'Deportes'}
                         </span>
                         <span className={`font-semibold tabular-nums shrink-0 ${isLive ? 'text-[#E50914]' : 'text-zinc-200'}`}>
@@ -617,7 +703,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       <p className="font-display font-bold text-sm text-white truncate">
                         {homeTeam && awayTeam ? `${homeTeam} vs ${awayTeam}` : match.title}
                       </p>
-
                     </button>
                   );
                 })}
@@ -625,12 +710,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             ) : null}
           </section>
         )}
-
-        {(movies.length>0||series.length>0)&&<div className="flex justify-center pt-2">
-          <button type="button" onClick={()=>{triggerHaptic('light');onOpenSurpriseMe();}} className="min-h-12 px-5 rounded-xl bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white inline-flex items-center gap-2 text-sm font-semibold transition-colors cursor-pointer">
-            <Sparkles size={18} aria-hidden="true"/>{pickLang(lang,{es:'Sorpréndeme',ca:'Sorprèn-me',en:'Surprise me'})}
-          </button>
-        </div>}
       </div>
     </div>
   );

@@ -162,16 +162,16 @@ export const RiffanOriginalsCollection: React.FC = () => {
           <div className="flex items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Riffan Originals
+                Originales de RiffanTV
               </h2>
-              <p className="text-sm text-[#B0B3C0] mt-1">
+              <p className="text-sm text-[#C2C6D4] mt-1">
                 Cinco juegos exclusivos para jugar al instante sin descargas
               </p>
             </div>
             <Gamepad2 className="text-[#A78BFA]/70 shrink-0 hidden sm:block" size={26} aria-hidden="true" />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {RIFFAN_ORIGINAL_GAMES.map((g) => {
               const scoreStatus = formatOriginalScoreStatus(best(g.id), g.firstChallenge);
               return (

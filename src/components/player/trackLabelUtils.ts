@@ -1,11 +1,13 @@
 import type { AppLanguage, StreamTrack } from '../../types';
 import { unwrapEmbedUrl } from './embedWindowUtils';
 
-const KNOWN_HOST_LABELS: Array<[RegExp, string]> = [
+const TECHNICAL_PROVIDER_PATTERNS: Array<[RegExp, string]> = [
   [/gnulahd|gnula/i, 'GnulaHD'],
   [/seriesmetro/i, 'SeriesMetro'],
   [/movidy/i, 'Movidy'],
   [/clipbox/i, 'ClipBox'],
+  [/futbolvivo/i, 'FutbolVivo'],
+  [/rbtv\+|\brbtv\b/i, 'RBTV'],
   [/octopus\s*tv/i, 'Octopus TV'],
   [/shark\s*pro/i, 'Shark Pro'],
   [/dana\s*4k/i, 'Dana 4K'],
@@ -32,85 +34,91 @@ const KNOWN_HOST_LABELS: Array<[RegExp, string]> = [
   [/dood|d000d/i, 'Dood'],
   [/mixdrop/i, 'MixDrop'],
   [/mega\.nz/i, 'Mega'],
+  [/belix/i, 'Belix'],
+  [/pig\.footunder|streamxhd|footunder|tilinhd|bingetrix/i, 'External'],
 ];
 
+const PROVIDER_STRIP_REGEX =
+  /\b(?:gnulahd|gnula|seriesmetro|movidy|clipbox|futbolvivo|rbtv\+?|octopus\s*tv|shark\s*pro|dana\s*4k(?:\s*pro)?|vod\s*4k|ultra\s*vip|sult[\s-]*vo|24tv|vidfast|vidrock|vidsrccc|vidsrc|vidlink|embed69|bysevepoin|byse|fastream|vidara|vidhide|dhtpre|peymin|smoothpre|earnvids|voe\.sx|voe|streamwish|hglink|filelions|filemoon|ok\.ru|okru|d000d|dood|mixdrop|belix|footunder|streamxhd|tilinhd|bingetrix)\b/gi;
+
+/**
+ * Technical source inspector — ONLY used inside PlaybackDiagnostics (T-06).
+ */
+export function extractTechnicalSourceInfo(track?: {
+  label?: string;
+  sourceUrl?: string;
+  resolvedStreamUrl?: string;
+  resolverType?: string;
+} | null): { provider: string; host: string; rawLabel: string } {
+  if (!track) return { provider: '—', host: '—', rawLabel: '—' };
+  const rawLabel = String(track.label || '').trim() || '—';
+  const unwrapped = unwrapEmbedUrl(track.sourceUrl || track.resolvedStreamUrl || '');
+  let provider = 'Directa';
+  for (const [rx, pretty] of TECHNICAL_PROVIDER_PATTERNS) {
+    if (rx.test(rawLabel) || rx.test(unwrapped)) {
+      provider = pretty;
+      break;
+    }
+  }
+  let host = '—';
+  try {
+    if (unwrapped) {
+      host = new URL(unwrapped).hostname.replace(/^www\./, '');
+    }
+  } catch {
+    host = '—';
+  }
+  return { provider, host, rawLabel };
+}
+
+/**
+ * Strips any internal scraper/provider names from user-facing source strings (T-06).
+ */
+export function sanitizeUserFacingSourceLabel(
+  raw: string | undefined,
+  fallback: string
+): string {
+  const cleaned = String(raw || '')
+    .replace(/\s*\(\s*via[^)]*\)/gi, '')
+    .replace(PROVIDER_STRIP_REGEX, '')
+    .replace(/\b(?:MKV|AVI|HLS|MP4|Remux|Embed\s*Web)\b/gi, '')
+    .replace(/^[·\-\s|:]+|[·\-\s|:]+$/g, '')
+    .replace(/\s*[·|]\s*[·|]\s*/g, ' · ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || fallback;
+}
+
+/**
+ * Returns a clean, user-friendly neutral source label (`Fuente 1`, `Fuente 2`, etc.)
+ * without exposing scraper or third-party host branding in standard UI (T-06).
+ */
 export function extractDistinguishingTrackName(
   track: { label?: string; sourceUrl?: string; resolvedStreamUrl?: string; resolverType?: string },
   idx: number,
   lang: AppLanguage
 ): string {
   if (track.resolverType === 'youtube') {
-    const cleaned = (track.label || '').replace(/\s*\([^)]*\)/g, '').trim();
-    if (cleaned) return cleaned;
+    const cleaned = sanitizeUserFacingSourceLabel(track.label, '');
+    if (cleaned) return cleaned.length > 20 ? `${cleaned.slice(0, 19)}…` : cleaned;
   }
 
-  const rawLabel = (track.label || '').trim();
-  const parts = rawLabel
-    .split('·')
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  const genericFirst =
-    /^(?:servidor\s*(?:web|seleccionado)?|embed|web|stream|mirror|enlace|opci[oó]n|castellano(?:\s+hd)?|espa[ñn]ol(?:\s+latino)?(?:\s+hd)?|latino(?:\s+hd)?|subtitulado(?:\s+vose)?|english(?:\s+hd)?|vose|es|lat|en|directo)$/i;
-  let candidate = '';
-  if (parts.length >= 2) {
-    const meaningfulParts = parts.filter((p) => !genericFirst.test(p));
-    candidate = meaningfulParts[0] || parts[parts.length - 1];
-  } else if (parts.length === 1 && !genericFirst.test(parts[0])) {
-    candidate = parts[0];
-  }
-
-  const unwrapped = unwrapEmbedUrl(track.sourceUrl || track.resolvedStreamUrl || '');
-  for (const [rx, pretty] of KNOWN_HOST_LABELS) {
-    if (rx.test(candidate) || rx.test(rawLabel) || rx.test(unwrapped)) {
-      candidate = pretty;
-      break;
-    }
-  }
-
-  if (!candidate || /^servidor\s*web$/i.test(candidate)) {
-    try {
-      const host = new URL(unwrapped).hostname.replace(/^www\./, '').split('.')[0];
-      if (host && host.length >= 2 && host !== 'localhost') {
-        candidate = host.charAt(0).toUpperCase() + host.slice(1, 12);
-      }
-    } catch {
-      // ignore invalid url
-    }
-  }
-
-  if (!candidate) {
-    const prefix =
-      lang === 'zh'
-        ? '线路'
-        : lang === 'ca'
-        ? 'Servidor'
-        : lang === 'en'
-        ? 'Server'
-        : 'Servidor';
-    candidate = `${prefix} ${idx + 1}`;
-  }
-
-  return candidate.length > 18 ? `${candidate.slice(0, 17)}…` : candidate;
+  const prefix =
+    lang === 'zh'
+      ? '线路'
+      : lang === 'ca'
+      ? 'Font'
+      : lang === 'en'
+      ? 'Source'
+      : 'Fuente';
+  return `${prefix} ${idx + 1}`;
 }
 
 export function formatUniqueTrackChipLabels(
   tracks: Array<{ label?: string; sourceUrl?: string; resolvedStreamUrl?: string; resolverType?: string }>,
   lang: AppLanguage
 ): string[] {
-  const raw = tracks.map((tr, idx) => extractDistinguishingTrackName(tr, idx, lang));
-  const totals = new Map<string, number>();
-  for (const name of raw) {
-    totals.set(name, (totals.get(name) || 0) + 1);
-  }
-  const seen = new Map<string, number>();
-  return raw.map((name) => {
-    const count = totals.get(name) || 1;
-    if (count <= 1) return name;
-    const nextIdx = (seen.get(name) || 0) + 1;
-    seen.set(name, nextIdx);
-    return `${name} ${nextIdx}`;
-  });
+  return tracks.map((tr, idx) => extractDistinguishingTrackName(tr, idx, lang));
 }
 
 export type CanonicalTrackLang = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH' | 'OTHER';

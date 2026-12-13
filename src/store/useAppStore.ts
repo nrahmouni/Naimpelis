@@ -46,7 +46,8 @@ export type PrimaryWorldId =
   | 'drive'
   | 'cinestudio'
   | 'elecciones29n'
-  | 'especial';
+  | 'especial'
+  | 'mi_lista';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
 export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series' | 'china_sport';
 export type EleccionesSubTab = 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
@@ -121,6 +122,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'cinestudio',
   'elecciones29n',
   'especial',
+  'mi_lista',
 ];
 
 function loadLastUsedWorld(): PrimaryWorldId | null {

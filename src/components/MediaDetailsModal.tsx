@@ -28,7 +28,8 @@ import {
   type VideoModuleState,
 } from '../utils/videoPlaybackStateMachine';
 import { useBackInterceptor } from '../lib/backInterceptor';
-import { MediaLanguageSelector } from './ui/LanguageBadge';
+import { DetailsCastSkeleton } from './ui/Skeleton';
+import { upgradeTmdbArtwork } from '../utils/artworkUrl';
 import {
   AUDIO_LANGUAGE_OPTIONS,
   MediaDetailsCastAndSimilar,
@@ -424,32 +425,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const rating = details?.rating || item.rating;
   const overview = details?.overview || item.overview;
   const rawBackdrop = details?.backdrop || item.backdrop || item.poster;
-  const backdrop =
-    rawBackdrop && /image\.tmdb\.org\/t\/p\//i.test(rawBackdrop)
-      ? rawBackdrop.replace(/\/t\/p\/(?:w\d+|original)\//i, '/t/p/w1280/')
-      : rawBackdrop;
+  const backdrop = upgradeTmdbArtwork(rawBackdrop, 'w1280');
   const hasProbedLanguages = Array.isArray(details?.availableLanguages);
-  const directMappedLangs = Array.from(
-    new Set(
-      (item.languages || [])
-        .map((l): MovieAudioLangPreference | null => {
-          const upper = String(l || '').trim().toUpperCase();
-          if (upper === 'ES' || /CASTELLANO|ESPA[ÑN]OL|ESP/.test(upper)) return 'ES';
-          if (upper === 'LAT' || /LATINO/.test(upper)) return 'LAT';
-          if (upper === 'VOSE' || /VOSE|SUB/.test(upper)) return 'VOSE';
-          if (upper === 'EN' || /ENGLISH|INGL/.test(upper)) return 'EN';
-          return null;
-        })
-        .filter((l): l is MovieAudioLangPreference => l !== null)
-    )
-  );
-  const optimisticLangOptions = AUDIO_LANGUAGE_OPTIONS.filter((opt) =>
-    (directMappedLangs.length > 0 ? directMappedLangs : (['ES', 'LAT', 'VOSE'] as MovieAudioLangPreference[])).includes(opt.code)
-  );
   const probedLanguages = Array.isArray(details?.availableLanguages) ? details.availableLanguages : null;
-  const visibleAudioOptions = probedLanguages
-    ? AUDIO_LANGUAGE_OPTIONS.filter((opt) => probedLanguages.includes(opt.code))
-    : optimisticLangOptions;
+  const availableLangSet = new Set<MovieAudioLangPreference>(
+    probedLanguages && probedLanguages.length > 0
+      ? probedLanguages
+      : ['ES', 'LAT', 'VOSE', 'EN']
+  );
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
 
@@ -559,26 +542,63 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               </p>
             )}
 
-            {/* Pre-Screening Audio & Language Selector (natural human-readable labels) */}
-            <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
-              <MediaLanguageSelector
-                labelPrefix={pickLang(lang, { es: 'Audio', ca: 'Àudio', en: 'Audio' })}
-                selectedLang={selectedAudioLang}
-                availableLangs={
-                  visibleAudioOptions.length > 0
-                    ? visibleAudioOptions.map((opt) => ({
-                        code: opt.code,
-                        label: pickLang(lang, { es: opt.labelEs, ca: opt.labelCa, en: opt.labelEn }),
-                      }))
-                    : ['ES', 'LAT', 'VOSE', 'EN']
-                }
-                onSelectLang={(code) => {
-                  triggerHaptic('light');
-                  setSelectedAudioLang(code as MovieAudioLangPreference);
-                }}
-                probing={loading && !hasProbedLanguages}
-                size="md"
-              />
+            {/* Pre-Screening Audio & Language Selector — visibly disables unavailable tracks (T-05) */}
+            <div className="pt-1 space-y-2">
+              <div className="flex items-center gap-2 text-[13px] text-[#C2C6D4]">
+                <span className="font-semibold text-zinc-200">
+                  {pickLang(lang, { es: 'Idioma de audio', ca: "Idioma d'àudio", en: 'Audio language' })}
+                </span>
+                {loading && !hasProbedLanguages && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#A1A6B8]">
+                    <RiffanSpinner size={12} />
+                    {pickLang(lang, { es: 'Comprobando disponibilidad…', ca: 'Comprovant…', en: 'Checking availability…' })}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={pickLang(lang, { es: 'Idioma de audio', ca: "Idioma d'àudio", en: 'Audio language' })}>
+                {AUDIO_LANGUAGE_OPTIONS.map((opt) => {
+                  const isAvailable = !hasProbedLanguages || availableLangSet.has(opt.code);
+                  const isSelected = selectedAudioLang === opt.code;
+                  const label = pickLang(lang, { es: opt.labelEs, ca: opt.labelCa, en: opt.labelEn });
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      disabled={!isAvailable}
+                      title={
+                        isAvailable
+                          ? label
+                          : pickLang(lang, {
+                              es: `${label} no disponible para este título`,
+                              ca: `${label} no disponible per a aquest títol`,
+                              en: `${label} is not available for this title`,
+                            })
+                      }
+                      onClick={() => {
+                        if (!isAvailable) return;
+                        triggerHaptic('light');
+                        setSelectedAudioLang(opt.code);
+                      }}
+                      className={`min-h-11 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-2 transition-colors border ${
+                        !isAvailable
+                          ? 'bg-white/[0.02] border-white/[0.06] text-zinc-500 opacity-50 cursor-not-allowed line-through'
+                          : isSelected
+                          ? 'bg-[#9146FF] border-[#9146FF] text-white cursor-pointer'
+                          : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-100 cursor-pointer'
+                      }`}
+                    >
+                      <span>{label}</span>
+                      {!isAvailable && (
+                        <span className="text-[11px] no-underline font-normal text-zinc-400">
+                          ({pickLang(lang, { es: 'No disponible', ca: 'No disponible', en: 'Unavailable' })})
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Action Buttons Row */}
@@ -746,22 +766,22 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           {/* Secondary collapsible options below synopsis */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <details className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden">
-              <summary className="px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
-                <span>{pickLang(lang,{es:'Opciones de reproducción',ca:'Opcions de reproducció',en:'Playback options'})}</span>
+              <summary className="px-4 py-3 flex items-center justify-between gap-2 text-[13px] sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
+                <span>{pickLang(lang, { es: 'Audio y subtítulos', ca: 'Àudio i subtítols', en: 'Audio & subtitles' })}</span>
                 <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
               </summary>
               <div className="px-4 pb-4 pt-1">
-                <button type="button" disabled={forcingSpanish} onClick={()=>void handleForceSpanishSearch()} className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] flex items-center gap-2 text-xs sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
-                  {forcingSpanish?<RiffanSpinner size={16}/>:<RotateCw size={16} aria-hidden="true"/>}
-                  {forcingSpanish?pickLang(lang,{es:'Buscando…',ca:'Cercant…',en:'Searching…'}):pickLang(lang,{es:'Buscar de nuevo en castellano',ca:'Tornar a cercar en castellà',en:'Search again in Spanish'})}
+                <button type="button" disabled={forcingSpanish} onClick={() => void handleForceSpanishSearch()} className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] flex items-center gap-2 text-[13px] sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
+                  {forcingSpanish ? <RiffanSpinner size={16} /> : <RotateCw size={16} aria-hidden="true" />}
+                  {forcingSpanish ? pickLang(lang, { es: 'Buscando…', ca: 'Cercant…', en: 'Searching…' }) : pickLang(lang, { es: 'Buscar de nuevo en castellano', ca: 'Tornar a cercar en castellà', en: 'Search again in Spanish' })}
                 </button>
               </div>
             </details>
 
             {!isSeries && (
               <details className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden">
-                <summary className="px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
-                  <span>{pickLang(lang, { es: 'Herramientas de creación', ca: 'Eines de creació', en: 'Creator tools' })}</span>
+                <summary className="px-4 py-3 flex items-center justify-between gap-2 text-[13px] sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
+                  <span>{pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}</span>
                   <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
                 </summary>
                 <div className="flex flex-wrap gap-2 px-4 pb-4 pt-1">
@@ -781,7 +801,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                         poster: item.poster || details?.poster || '',
                       });
                     }}
-                    className="min-h-11 px-3.5 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/28 text-xs font-semibold text-[#E9D5FF] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="min-h-11 px-3.5 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/28 text-[13px] font-semibold text-[#E9D5FF] flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Clapperboard className="w-4 h-4 text-[#C4B5FD]" />
                     <span>
@@ -810,14 +830,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       onClose();
                       useAppStore.getState().setActiveWorld('cinestudio');
                     }}
-                    className="min-h-11 px-3.5 rounded-xl bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 text-xs font-semibold text-[#BAE6FD] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="min-h-11 px-3.5 rounded-xl bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 text-[13px] font-semibold text-[#BAE6FD] flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Sparkles className="w-4 h-4 text-[#38BDF8]" />
                     <span>
                       {pickLang(lang, {
-                        es: 'Abrir en CineStudio',
-                        ca: 'Obrir a CineStudio',
-                        en: 'Open in CineStudio',
+                        es: 'Abrir en Estudio',
+                        ca: 'Obrir a Estudi',
+                        en: 'Open in Studio',
                       })}
                     </span>
                   </button>
@@ -826,25 +846,18 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
             )}
           </div>
 
-          {loading && (
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
-              <RiffanSpinner size={16} />
-              <span>
-                {pickLang(lang, {
-                  es: 'Cargando reparto y recomendaciones...',
-                  ca: 'Carregant repartiment i recomanacions...',
-                  en: 'Loading cast & recommendations...',
-                })}
-              </span>
-            </div>
+          {loading ? (
+            <DetailsCastSkeleton />
+          ) : (
+            <MediaDetailsCastAndSimilar
+              lang={lang}
+              isSeries={isSeries}
+              details={details}
+              baseYear={year}
+              baseGenres={details?.genres || item.genres}
+              onSelectSimilar={onSelectSimilar}
+            />
           )}
-
-          <MediaDetailsCastAndSimilar
-            lang={lang}
-            isSeries={isSeries}
-            details={details}
-            onSelectSimilar={onSelectSimilar}
-          />
         </div>
       </div>
     </div>

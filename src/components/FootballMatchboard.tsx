@@ -44,6 +44,7 @@ import {
   readCachedFootballBoardSnapshotWithMeta,
   writeCachedFootballBoardSnapshot,
 } from '../hooks/useCatalogQueries';
+import { ErrorState } from './ui/ErrorState';
 
 interface FootballMatchboardProps {
   lang: AppLanguage;
@@ -682,7 +683,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
       <div className="space-y-3">
         {/* Single unified OLED competition carousel + compact date selector */}
         <div className="rtv-fixture-toolbar">
-          <div data-testid="football-filter-rail" className="rtv-fixture-competitions" role="group" aria-label={pickLang(lang,{es:'Competiciones',ca:'Competicions',en:'Competitions'})}>
+          <div data-testid="football-filter-rail" className="rtv-fixture-competitions rtv-scroll-fade-x no-scrollbar" role="group" aria-label={pickLang(lang,{es:'Competiciones',ca:'Competicions',en:'Competitions'})}>
             {competitionTabs.map((comp) => {
               const isActive =
                 comp.id === ''
@@ -709,10 +710,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       onSelectLeagueFilter?.(comp.id);
                     }
                   }}
-                  className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
+                  className={`min-h-11 px-3.5 rounded-xl text-[13px] font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
                     isActive
                       ? 'bg-white text-black shadow-sm'
-                      : 'bg-[#121218] text-zinc-300 hover:text-white hover:bg-[#1a1a22]'
+                      : 'bg-[#121218] text-[#C2C6D4] hover:text-white hover:bg-[#1a1a22]'
                   }`}
                 >
                   {comp.label}
@@ -763,7 +764,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   zh: '前一天',
                   rif: 'Ass iɛeddan',
                 })}
-                className="min-w-9 min-h-9 rounded-lg flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.07] cursor-pointer transition-colors shrink-0"
+                className="min-w-11 min-h-11 rounded-lg flex items-center justify-center text-[#C2C6D4] hover:text-white hover:bg-white/[0.07] cursor-pointer transition-colors shrink-0"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -785,10 +786,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                         setDayOffset(offsetVal);
                         setStatusTab('all');
                       }}
-                      className={`min-h-9 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                      className={`min-h-11 px-3 rounded-lg text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                         selected
                           ? 'bg-white text-black'
-                          : 'text-[#B0B3C0] hover:text-white hover:bg-white/[0.07]'
+                          : 'text-[#C2C6D4] hover:text-white hover:bg-white/[0.07]'
                       }`}
                     >
                       {lbl}
@@ -796,8 +797,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   );
                 })}
               </div>
-              <label className="relative px-2 min-h-9 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer hover:bg-white/[0.07] transition-colors shrink-0">
-                <Calendar className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+              <label className="relative px-2.5 min-w-11 min-h-11 rounded-lg flex items-center justify-center gap-1.5 text-[13px] font-semibold text-white whitespace-nowrap cursor-pointer hover:bg-white/[0.07] transition-colors shrink-0">
+                <Calendar className="w-4 h-4 text-[#A78BFA] shrink-0" />
                 {!(dayOffset >= -1 && dayOffset <= 1) && <span>{activeDateLabel}</span>}
                 <input
                   type="date"
@@ -834,7 +835,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   zh: '下一天',
                   rif: 'Ass i d-yegguren',
                 })}
-                className="min-w-9 min-h-9 rounded-lg flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.07] cursor-pointer transition-colors shrink-0"
+                className="min-w-11 min-h-11 rounded-lg flex items-center justify-center text-[#C2C6D4] hover:text-white hover:bg-white/[0.07] cursor-pointer transition-colors shrink-0"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -886,98 +887,121 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             </div>
           </div>
         ) : groupedCompetitions.length === 0 ? (
-          <div className="rtv-fixture-empty text-center space-y-4">
-            <Calendar aria-hidden="true" className="mx-auto w-9 h-9 text-[#C4B5FD]" />
-            <p className="text-sm text-zinc-200 font-semibold">
-              {fetchError
-                ? pickLang(lang, {
-                    es: 'No se pudo cargar la cartelera de partidos ahora.',
-                    ca: 'No s’ha pogut carregar la cartellera de partits ara.',
-                    en: 'Could not load the match schedule right now.',
-                  })
-                : favoritesOnly
-                ? pickLang(lang, {
-                    es: 'No tienes partidos favoritos guardados para este filtro.',
-                    ca: 'No tens partits favorits desats per a aquest filtre.',
-                    en: 'No favorite matches saved for this filter.',
-                  })
-                : statusTab === 'live'
-                ? pickLang(lang, {
-                    es: 'No hay partidos en directo ahora mismo.',
-                    ca: 'No hi ha partits en directe ara mateix.',
-                    en: 'No live matches right now.',
-                  })
-                : calendarScope
-                ? pickLang(lang, {
-                    es: 'No hay partidos programados en las próximas fechas con estos filtros.',
-                    ca: 'No hi ha partits programats en les pròximes dates amb aquests filtres.',
-                    en: 'No scheduled fixtures found in upcoming dates with these filters.',
-                  })
-                : pickLang(lang, {
-                    es: 'No hay partidos con estos filtros.',
-                    ca: 'No hi ha partits amb aquests filtres.',
-                    en: 'No matches match these filters.',
-                  })}
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {statusTab !== 'all' && matches.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setStatusTab('all')}
-                  className="min-h-11 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
-                >
-                  {pickLang(lang, {
-                    es: 'Ver todos los partidos',
-                    ca: 'Veure tots els partits',
-                    en: 'View all matches',
-                  })}
-                </button>
-              )}
-              {(Boolean(searchQuery.trim()) ||
-                Boolean(leagueFilter) ||
-                brandFilter !== 'all' ||
-                langFilter === 'ZH' ||
-                favoritesOnly ||
-                dayOffset !== 0) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setDayOffset(0);
-                    setStatusTab('all');
-                    if (onResetFilters) {
-                      onResetFilters();
-                    } else if (onClearCalendarScope) {
-                      onClearCalendarScope();
-                    } else {
-                      onSearchQueryChange('');
-                    }
-                  }}
-                  className="min-h-11 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
-                >
-                  {pickLang(lang, {
-                    es: 'Limpiar filtros',
-                    ca: 'Netejar filtres',
-                    en: 'Clear filters',
-                  })}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  void fetchBoard(false);
-                }}
-                className="min-h-11 px-4 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-100 text-xs font-bold cursor-pointer active:scale-95 transition-all"
-              >
-                {pickLang(lang, {
-                  es: 'Reintentar',
-                  ca: 'Reintentar',
-                  en: 'Retry',
-                })}
-              </button>
+          fetchError ? (
+            <ErrorState
+              lang={lang}
+              title={pickLang(lang, {
+                es: 'No se pudo cargar la cartelera de partidos',
+                ca: 'No s’ha pogut carregar la cartellera de partits',
+                en: 'Could not load the match schedule',
+              })}
+              cause={pickLang(lang, {
+                es: 'Comprueba tu conexión e inténtalo de nuevo.',
+                ca: 'Comprova la connexió i torna-ho a provar.',
+                en: 'Check your connection and try again.',
+              })}
+              onRetry={() => {
+                triggerHaptic('light');
+                void fetchBoard(false);
+              }}
+            />
+          ) : (
+            <div className="rtv-fixture-empty text-center space-y-4">
+              <Calendar aria-hidden="true" className="mx-auto w-9 h-9 text-[#C4B5FD]" />
+              <p className="text-sm text-zinc-200 font-semibold">
+                {favoritesOnly
+                  ? pickLang(lang, {
+                      es: 'No tienes partidos favoritos guardados para este filtro.',
+                      ca: 'No tens partits favorits desats per a aquest filtre.',
+                      en: 'No favorite matches saved for this filter.',
+                    })
+                  : statusTab === 'live'
+                  ? pickLang(lang, {
+                      es: 'No hay partidos en directo ahora mismo.',
+                      ca: 'No hi ha partits en directe ara mateix.',
+                      en: 'No live matches right now.',
+                    })
+                  : calendarScope
+                  ? pickLang(lang, {
+                      es: 'No hay partidos programados en las próximas fechas con estos filtros.',
+                      ca: 'No hi ha partits programats en les pròximes dates amb aquests filtres.',
+                      en: 'No scheduled fixtures found in upcoming dates with these filters.',
+                    })
+                  : !searchQuery.trim() && !leagueFilter && brandFilter === 'all'
+                  ? pickLang(lang, {
+                      es: 'No hay partidos este día.',
+                      ca: 'No hi ha partits aquest dia.',
+                      en: 'No matches scheduled on this day.',
+                    })
+                  : pickLang(lang, {
+                      es: 'No hay partidos con estos filtros.',
+                      ca: 'No hi ha partits amb aquests filtres.',
+                      en: 'No matches match these filters.',
+                    })}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {!calendarScope && !favoritesOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setDayOffset((d) => Math.min(365, d + 1));
+                      setStatusTab('all');
+                    }}
+                    className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-[13px] font-bold cursor-pointer active:scale-95 transition-all"
+                  >
+                    {pickLang(lang, {
+                      es: 'Ir al próximo día',
+                      ca: 'Anar al pròxim dia',
+                      en: 'Jump to next day',
+                    })}
+                  </button>
+                )}
+                {statusTab !== 'all' && matches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusTab('all')}
+                    className="min-h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-[13px] font-bold cursor-pointer active:scale-95 transition-all"
+                  >
+                    {pickLang(lang, {
+                      es: 'Ver todos los partidos',
+                      ca: 'Veure tots els partits',
+                      en: 'View all matches',
+                    })}
+                  </button>
+                )}
+                {(Boolean(searchQuery.trim()) ||
+                  Boolean(leagueFilter) ||
+                  brandFilter !== 'all' ||
+                  langFilter === 'ZH' ||
+                  favoritesOnly ||
+                  dayOffset !== 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setDayOffset(0);
+                      setStatusTab('all');
+                      if (onResetFilters) {
+                        onResetFilters();
+                      } else if (onClearCalendarScope) {
+                        onClearCalendarScope();
+                      } else {
+                        onSearchQueryChange('');
+                      }
+                    }}
+                    className="min-h-11 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-white text-[13px] font-bold cursor-pointer active:scale-95 transition-all"
+                  >
+                    {pickLang(lang, {
+                      es: 'Limpiar filtros',
+                      ca: 'Netejar filtres',
+                      en: 'Clear filters',
+                    })}
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <div className="space-y-4">
             {groupedCompetitions.map((group) => (

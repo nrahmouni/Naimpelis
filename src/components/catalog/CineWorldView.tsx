@@ -7,7 +7,7 @@ import { PosterRail } from './PosterRail';
  */
 import React, { useCallback, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { ChevronRight, Link2, Play, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronRight, Link2, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import type { CatalogGenreItem } from '../ExpandedDiscoverySection';
 import { UI_COPY, pickLang } from '../../utils/i18n';
@@ -15,7 +15,6 @@ import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { SegmentedControl } from '../ui/DesignSystem';
 import { LatestReleasesSection } from '../LatestReleasesSection';
-import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
 import { CinePosterCard } from './CinePosterCard';
 import { CineFilterSheet } from './CineFilterSheet';
 import { CineHeroSpotlight } from './CineHeroSpotlight';
@@ -202,14 +201,6 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
       : cineAudioOverride === 'EN'
       ? 'EN'
       : 'VOSE';
-  const activeAudioFlag: FlagCode =
-    activeAudioCode === 'ES'
-      ? 'es'
-      : activeAudioCode === 'EN'
-      ? 'uk'
-      : activeAudioCode === 'CAT'
-      ? 'ca'
-      : 'vose';
 
   const activeFilterCount =
     (activeAudioCode !== 'ES' ? 1 : 0) +
@@ -331,26 +322,41 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
             ]}
           />
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenSurpriseMe && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenSurpriseMe();
+                }}
+                className="min-h-11 px-3.5 rounded-xl bg-[#141418] hover:bg-[#1C1C22] text-[13px] font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors"
+              >
+                <Sparkles className="w-4 h-4 text-[#C4B5FD]" aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {pickLang(lang, { es: 'Sorpréndeme', ca: 'Sorprèn-me', en: 'Surprise me' })}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
                 onChangeCineFiltersOpen(true);
               }}
-              className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+              aria-label={pickLang(lang, { es: 'Abrir filtros', ca: 'Obrir filtres', en: 'Open filters' })}
+              className={`min-h-11 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
                 activeFilterCount > 0
                   ? 'bg-white text-black hover:bg-zinc-200'
                   : 'bg-[#141418] hover:bg-[#1C1C22] text-zinc-200 hover:text-white'
               }`}
             >
-              <SlidersHorizontal size={16} aria-hidden="true"/>
-              <FlagBadgeSvg code={activeAudioFlag} className="hidden sm:inline-block w-3.5 h-2.5 shrink-0" />
+              <SlidersHorizontal size={16} aria-hidden="true" />
               <span>
                 {pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}
               </span>
               {activeFilterCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-white text-zinc-950 text-[10px] font-bold leading-none">
+                <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-black text-white text-xs font-bold leading-none">
                   {activeFilterCount}
                 </span>
               )}
@@ -358,27 +364,72 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
           </div>
         </div>
 
-        {/* Single calm active-filter summary & reset */}
+        {/* Removable active filter chips */}
         {activeFilterCount > 0 && (
-          <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-            <span className="text-zinc-400 truncate">
-              {[
-                homeProvider !== 'all' ? homeProvider.toUpperCase() : '',
-                activeAudioCode !== 'ES'
-                  ? activeAudioCode === 'CAT'
-                    ? 'Català'
-                    : activeAudioCode
-                  : '',
-                currentSort !== 'trending' && activeSortMeta
-                  ? currentSort === '4k'
-                    ? '4K UHD'
-                    : pickLang(lang, activeSortMeta)
-                  : '',
-                currentGenre !== '' && activeGenreMeta ? pickLang(lang, activeGenreMeta) : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {homeProvider !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => onChangeHomeProvider?.('all')}
+                  className="min-h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[13px] font-medium text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{homeProvider.toUpperCase()}</span>
+                  <X className="w-3.5 h-3.5 text-zinc-300" aria-hidden="true" />
+                </button>
+              )}
+              {activeAudioCode !== 'ES' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeCineSpecialPortal('none');
+                    onChangeCineCastellano(true);
+                    onChangeCineAudioOverride('ES');
+                    onChangeSeriesLangMode('ES');
+                  }}
+                  className="min-h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[13px] font-medium text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{activeAudioCode === 'CAT' ? 'Català' : activeAudioCode}</span>
+                  <X className="w-3.5 h-3.5 text-zinc-300" aria-hidden="true" />
+                </button>
+              )}
+              {currentSort !== 'trending' && activeSortMeta && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSeriesTab) {
+                      onChangeSeriesSort('trending');
+                      onResetSeriesPage();
+                    } else {
+                      onChangeMovieSort('trending');
+                      onResetMoviePage();
+                    }
+                  }}
+                  className="min-h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[13px] font-medium text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{currentSort === '4k' ? '4K UHD' : pickLang(lang, activeSortMeta)}</span>
+                  <X className="w-3.5 h-3.5 text-zinc-300" aria-hidden="true" />
+                </button>
+              )}
+              {currentGenre !== '' && activeGenreMeta && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSeriesTab) {
+                      onChangeSeriesGenre('');
+                      onResetSeriesPage();
+                    } else {
+                      onChangeMovieGenre('');
+                      onResetMoviePage();
+                    }
+                  }}
+                  className="min-h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[13px] font-medium text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{pickLang(lang, activeGenreMeta)}</span>
+                  <X className="w-3.5 h-3.5 text-zinc-300" aria-hidden="true" />
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -395,10 +446,10 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onChangeSeriesGenre('');
                 onResetSeriesPage();
               }}
-              className="min-h-11 px-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+              className="min-h-11 px-3 rounded-xl text-[13px] font-medium text-[#C2C6D4] hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
-              <span>{pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Reset' })}</span>
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{pickLang(lang, { es: 'Limpiar todo', ca: 'Netejar tot', en: 'Clear all' })}</span>
             </button>
           </div>
         )}

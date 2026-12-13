@@ -189,12 +189,18 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                 · {regMeta.langTag}
               </span>
             </p>
-            <p className="text-xs text-zinc-400 leading-snug break-words">
+            <p className="text-[13px] text-[#C2C6D4] leading-snug break-words">
               {ch.category === 'china_football'
                 ? pickLang(lang, {
                     es: 'China · Fútbol Internacional HD',
                     ca: 'Xina · Futbol Internacional HD',
                     en: 'China · World Football HD',
+                  })
+                : ch.category === 'rbtv_sports' || /rbtv|xtream|belix/i.test(ch.network || '')
+                ? pickLang(lang, {
+                    es: 'Deportes internacionales',
+                    ca: 'Esports internacionals',
+                    en: 'International sports',
                   })
                 : ch.network}
             </p>
@@ -317,7 +323,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
               </p>
             </div>
           </div>
-          <span className="min-h-10 px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
+          <span className="min-h-11 px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-semibold text-[13px] sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
             <Play className="w-3.5 h-3.5 fill-current shrink-0" />
             <span>
               {pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })}
@@ -525,7 +531,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                   { id: 'dsports', flagCode: 'lat', label: 'DSports' },
                   { id: 'tnt_space', flagCode: 'lat', label: 'TNT y Space' },
                   { id: 'world_cricket', flagCode: 'all', label: 'Cricket & Mundial' },
-                  { id: 'rbtv_sports', flagCode: 'all', label: 'RBTV+ Deportes' },
+                  { id: 'rbtv_sports', flagCode: 'all', label: pickLang(lang, { es: 'Deportes internacionales', ca: 'Esports internacionals', en: 'International sports' }) },
                 ] as const
               ).map((br) => {
                 const netCount = footballNetworkCounts[br.id] ?? 0;

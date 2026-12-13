@@ -485,9 +485,9 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
                 triggerHaptic('light');
                 onOpenMusicWorld();
               }}
-              className="min-h-9 px-3 rounded-xl bg-[#3B82F6]/16 hover:bg-[#3B82F6]/28 text-xs font-bold text-[#93C5FD] cursor-pointer whitespace-nowrap transition-colors shrink-0"
+              className="min-h-10 px-3 rounded-xl bg-[#3B82F6]/16 hover:bg-[#3B82F6]/28 text-xs font-bold text-[#93C5FD] cursor-pointer whitespace-nowrap transition-colors shrink-0"
             >
-              Riffan Music
+              Música
             </button>
           )}
 
@@ -495,7 +495,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
             type="button"
             onClick={() => setShowNowPlayingModal(true)}
             title={m.playingNow}
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+            className="w-10 h-10 rounded-xl flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
           >
             <Maximize2 className="w-4 h-4" />
           </button>
@@ -511,9 +511,9 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
           <button type="button" onClick={()=>{setMobileToolsOpen(false);setShowDownloadDrawer(true);}}><FolderDown size={20}/>{m.downloadsTitle}</button>
           <button type="button" onClick={()=>{setMobileToolsOpen(false);setShowQueueDrawer(true);}}><ListMusic size={20}/>{m.queueTitle}</button>
           <button type="button" aria-pressed={shuffle} disabled={Boolean(activeRadio)} onClick={toggleShuffle}><Shuffle size={20}/>{m.shuffle}</button>
-          <button type="button" aria-pressed={repeatMode!=='off'} disabled={Boolean(activeRadio)} onClick={cycleRepeat}><Repeat size={20}/>Repeat: {repeatMode}</button>
+          <button type="button" aria-pressed={repeatMode!=='off'} disabled={Boolean(activeRadio)} onClick={cycleRepeat}><Repeat size={20}/>{repeatMode === 'off' ? 'Repetir: No' : repeatMode === 'one' ? 'Repetir: 1' : 'Repetir: Todas'}</button>
           <button type="button" onClick={()=>{setMobileToolsOpen(false);setDriveModeOpen(true);}}><Car size={20}/>{m.driveModeBtn}</button>
-          {onOpenMusicWorld&&<button type="button" onClick={()=>{setMobileToolsOpen(false);onOpenMusicWorld();}}><Radio size={20}/>Riffan Music</button>}
+          {onOpenMusicWorld&&<button type="button" onClick={()=>{setMobileToolsOpen(false);onOpenMusicWorld();}}><Radio size={20}/>Música</button>}
         </div>
       </BottomSheet>
     </div>

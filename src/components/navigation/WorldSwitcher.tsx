@@ -118,7 +118,7 @@ export const WorldSwitcher: React.FC<WorldSwitcherProps> = React.memo(({
     },
     {
       id: 'music',
-      label: 'Riffan Music',
+      label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music', zh: '音乐' }),
       group: 'primary',
       icon: RiffanMusicIcon,
     },
