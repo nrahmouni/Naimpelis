@@ -110,6 +110,18 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   goalTimelinePins = [],
 }) => {
   const transportRef = React.useRef<HTMLDivElement>(null);
+  const dragRef = React.useRef<{ pointerId: number; value: number; start: number; end: number } | null>(null);
+  const [previewTime, setPreviewTime] = React.useState<number | null>(null);
+  const pointerSupported = typeof window !== 'undefined' && 'PointerEvent' in window;
+  const finiteDuration = Number.isFinite(duration) && duration > 0;
+  const safeTime = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0;
+  const displayTime = previewTime ?? (finiteDuration && !isLive ? Math.min(duration, safeTime) : safeTime);
+  React.useEffect(() => {
+    if (!showControls || isTouchLocked) {
+      dragRef.current = null;
+      setPreviewTime(null);
+    }
+  }, [showControls, isTouchLocked]);
   const t = UI_COPY[lang];
   const controlsActive = showControls && !isTouchLocked;
   const isStageFullscreen = isFullscreen || isHorizontalFullscreen;
@@ -117,8 +129,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
     activeSubId && activeSubId !== 'off'
       ? subtitleTracks.find((s) => s.id === activeSubId)
       : undefined;
-  const showDvrScrubber = Boolean(isLive && liveDvrEnabled && dvrRange && dvrRange.end > dvrRange.start + 1);
-  const dvrBehindSec = showDvrScrubber && dvrRange ? Math.max(0, Math.round(dvrRange.end - currentTime)) : 0;
+  const showDvrScrubber = Boolean(isLive && liveDvrEnabled && dvrRange && Number.isFinite(dvrRange.start) && Number.isFinite(dvrRange.end) && dvrRange.end > dvrRange.start + 1);
+  const dvrBehindSec = showDvrScrubber && dvrRange ? Math.max(0, Math.round(dvrRange.end - safeTime)) : 0;
   const isBehindLive = showDvrScrubber && dvrBehindSec > 6;
 
   return (
@@ -135,48 +147,63 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
       } ${controlsActive ? 'opacity-100' : 'opacity-0 invisible'}`}
     >
       {/* Protected Legible Timeline Scrubber (VOD + Live DVR 10m, Rotation-aware for 90deg Landscape) */}
-      {((!isLive && duration > 0) || showDvrScrubber) && (() => {
+      {((!isLive && finiteDuration) || showDvrScrubber) && (() => {
         const minSec = showDvrScrubber && dvrRange ? dvrRange.start : 0;
-        const maxSec = showDvrScrubber && dvrRange ? dvrRange.end : Math.max(1, duration);
-        const span = Math.max(1, maxSec - minSec);
-        const clampedVal = Math.max(minSec, Math.min(maxSec, currentTime));
+        const maxSec = showDvrScrubber && dvrRange ? dvrRange.end : duration;
+        const span = Math.max(0.001, maxSec - minSec);
+        const clampedVal = Math.max(minSec, Math.min(maxSec, displayTime));
         const pct = Math.min(100, Math.max(0, ((clampedVal - minSec) / span) * 100));
         return (
           <div className="rtv-transport-timeline-row">
           <div
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!shouldRotate90) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = Math.max(
-                0,
-                Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))
-              );
-              onScrub(Math.round(minSec + ratio * span));
-            }}
-            onTouchMove={(e) => {
-              if (!shouldRotate90 || !e.touches[0]) return;
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              if (!pointerSupported || !controlsActive || e.button !== 0 || !e.isPrimary || (e.target as HTMLElement).closest('button')) return;
               e.stopPropagation();
               const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = Math.max(
-                0,
-                Math.min(1, (e.touches[0].clientY - rect.top) / Math.max(1, rect.height))
-              );
-              onScrub(Math.round(minSec + ratio * span));
+              const ratio = shouldRotate90 ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
+              const value = minSec + Math.max(0, Math.min(1, ratio)) * span;
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch { return; }
+              dragRef.current = { pointerId: e.pointerId, value, start: minSec, end: maxSec };
+              setPreviewTime(value);
+              revealControls();
             }}
+            onPointerMove={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = shouldRotate90 ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
+              drag.value = drag.start + Math.max(0, Math.min(1, ratio)) * (drag.end - drag.start);
+              setPreviewTime(drag.value);
+              revealControls();
+            }}
+            onPointerUp={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              e.stopPropagation();
+              dragRef.current = null;
+              setPreviewTime(null);
+              onScrub(Math.max(minSec, Math.min(maxSec, drag.value)));
+              revealControls();
+            }}
+            onPointerCancel={() => { dragRef.current = null; setPreviewTime(null); }}
+            onLostPointerCapture={() => { dragRef.current = null; setPreviewTime(null); }}
+            style={{ touchAction: pointerSupported ? 'none' : undefined }}
             className={`rtv-transport-scrubber relative h-7 flex items-center px-1 mb-0.5 ${
               controlsActive ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
           >
-            <div className="relative w-full h-1.5 rounded-full bg-white/25 overflow-hidden pointer-events-none ">
+            <div className="rtv-seek-track relative w-full h-1 rounded-full bg-white/30 pointer-events-none">
               <div
-                className={`h-full rounded-full transition-[width] duration-100 ${
+                className={`h-full rounded-full ${
                   showDvrScrubber
                     ? 'bg-red-500'
                     : 'bg-white'
                 }`}
                 style={{ width: `${pct}%` }}
               />
+              <span className="rtv-seek-thumb" style={{ left: `${pct}%`, position: 'absolute', top: '50%', width: 10, height: 10, borderRadius: '50%', background: 'white', transform: 'translate(-50%, -50%)' }} />
             </div>
             <input
               type="range"
@@ -185,7 +212,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               max={maxSec}
               step={1}
               value={clampedVal}
-              onChange={(e) => onScrub(Number(e.target.value))}
+              onChange={(e) => { if (!dragRef.current) onScrub(Number(e.target.value)); }}
+              style={{ pointerEvents: pointerSupported ? 'none' : undefined }}
               aria-label={
                 showDvrScrubber
                   ? pickLang(lang, { es: 'Línea de tiempo DVR 10m', ca: 'Línia DVR 10m', en: 'Live DVR timeline' })
@@ -195,7 +223,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             />
             {goalTimelinePins.length > 0 &&
               goalTimelinePins.map((pin) => {
-                if (pin.second < minSec || pin.second > maxSec) return null;
+                if (!Number.isFinite(pin.second) || pin.second < minSec || pin.second > maxSec) return null;
                 const pinPct = Math.min(100, Math.max(0, ((pin.second - minSec) / span) * 100));
                 return (
                   <button
@@ -215,7 +243,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 );
               })}
           </div>
-          {!isLive && <span className="rtv-compact-timecode tabular-nums" aria-hidden="true">{formatTimecode(currentTime)} / {formatTimecode(duration)}</span>}
+          {!isLive && <span className="rtv-compact-timecode tabular-nums" aria-hidden="true">{formatTimecode(displayTime)} / {(finiteDuration ? formatTimecode(duration) : '–:––')}</span>}
           </div>
         );
       })()}
@@ -324,9 +352,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             </div>
           ) : (
             <div className="rtv-transport-timecode text-[11px] sm:text-xs font-mono tabular-nums text-zinc-200 pl-0.5 whitespace-nowrap shrink-0">
-              {formatTimecode(currentTime)}
+              {formatTimecode(displayTime)}
               <span className="text-zinc-500 mx-0.5">/</span>
-              {formatTimecode(duration)}
+              {(finiteDuration ? formatTimecode(duration) : '–:––')}
             </div>
           )}
         </div>
