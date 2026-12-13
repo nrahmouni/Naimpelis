@@ -11,6 +11,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
+import { ClipboxSourceAuditPanel } from './ClipboxSourceAuditPanel';
 import { ClipBoxSearchTab } from './ClipBoxSearchTab';
 import { ClipBoxHostsVaultTab } from './ClipBoxHostsVaultTab';
 import { ClipBoxDecoderTab } from './ClipBoxDecoderTab';
@@ -108,9 +109,9 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
     setActiveTab('vault');
   }, []);
 
-  const totalUrls = inventory?.actualCounts.literalUrls ?? 574;
-  const totalHosts = inventory?.actualCounts.hosts ?? 440;
-  const totalRoutes = inventory?.actualCounts.routePatterns ?? 954;
+  const totalUrls = inventory?.sourceAudit?.declaredUrls ?? inventory?.actualCounts.literalUrls ?? 0;
+  const totalHosts = inventory?.sourceAudit?.hosts ?? inventory?.actualCounts.hosts ?? 0;
+  const totalRoutes = inventory?.sourceAudit?.routePatterns ?? inventory?.actualCounts.routePatterns ?? 0;
   const streamingHosts = inventory?.actualCounts.streamingHosts ?? 0;
 
   return (
@@ -128,9 +129,9 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             </h1>
             <p className="text-xs sm:text-[13px] text-zinc-400">
               {pickLang(lang, {
-                es: 'Búsqueda unificada, motores multi-servidor, subtítulos OpenSubtitles, AniSkip/IntroDB y descifrado completo.',
-                ca: 'Cerca unificada, motors multi-servidor, subtítols OpenSubtitles, AniSkip/IntroDB i desxifrat complet.',
-                en: 'Unified search, multi-provider stream engines, OpenSubtitles, AniSkip/IntroDB & full payload decoder.',
+                es: 'Búsqueda unificada, subtítulos e inventario técnico con procedencia.',
+                ca: 'Cerca unificada, subtítols i inventari tècnic amb procedència.',
+                en: 'Unified search, subtitles and technical inventory with provenance.',
               })}
             </p>
           </div>
@@ -153,7 +154,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
                 <span className="text-zinc-600">·</span>
                 <span>
                   <strong className="text-emerald-400 font-bold">{streamingHosts}</strong>{' '}
-                  {pickLang(lang, { es: 'Activos', ca: 'Actius', en: 'Active' })}
+                  {pickLang(lang, { es: 'Clasificados', ca: 'Classificats', en: 'Classified' })}
                 </span>
               </>
             )}
@@ -241,6 +242,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
       </div>
 
       {/* TAB CONTENT */}
+      {activeTab === 'vault' && <ClipboxSourceAuditPanel lang={lang} inventory={inventory}/>}
       {activeTab === 'search' ? (
         <ClipBoxSearchTab
           lang={lang}
