@@ -297,11 +297,10 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
       </div>
 
       {/* Single scope toolbar, direct dial tuner, and advanced filters. */}
-      <div className="rtv-tv-scope-toolbar grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-        <div className="min-w-0 w-full">
+      <div className="rtv-tv-scope-toolbar">
+        <div className="rtv-tv-scope-tabs min-w-0 w-full">
           <SegmentedControl
             layoutId="tv-main-tabs"
-            compact
             value={mainScopeTab}
             onChange={(next) => {
               triggerHaptic('light');
@@ -349,8 +348,6 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             </span>
           )}
         </button>
-      </div>
-
       <details className="rtv-tv-dial">
         <summary className="min-h-11 flex items-center gap-2 text-sm text-[var(--text-secondary)] cursor-pointer"><Hash size={16} aria-hidden="true"/>{pickLang(lang,{es:'Ir al dial',ca:'Anar al dial',en:'Go to channel'})}</summary>
         <form
@@ -383,6 +380,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
 
 
       </details>
+      </div>
 
       {dialFeedback && (
         <p role="status" className="px-1 text-xs font-semibold text-amber-300">
