@@ -4,15 +4,14 @@
  * SegmentedControl, ES/LAT/VOSE/EN/CAT language selector, 4K Ultra HD mode,
  * dual-scrim Cinema Hero Spotlight, unified search, and modular Filter sheet.
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { ChevronRight, Database, Link2, Play, X } from 'lucide-react';
+import { ChevronRight, Link2, Play, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import type { CatalogGenreItem } from '../ExpandedDiscoverySection';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
-import { ClipboxSourceAuditPanel } from '../clipbox/ClipboxSourceAuditPanel';
 import { SegmentedControl } from '../ui/DesignSystem';
 import {
   RiffanMoviesIcon,
@@ -310,7 +309,6 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
     { priority: 5 }
   );
 
-  const [inventoryOpen,setInventoryOpen] = useState(false);
   return (
     <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-8 sm:space-y-12 pb-12">
       {/* Movies / series and a single advanced-filter entry point. */}
@@ -418,10 +416,6 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
           </div>
         </div>
 
-        <button type="button" aria-expanded={inventoryOpen} onClick={()=>setInventoryOpen(v=>!v)} className="w-full min-h-11 flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] font-medium">
-          <Database size={18} aria-hidden="true"/><span className="flex-1 text-left">ClipBox · {pickLang(lang,{es:'Inventario de fuentes',ca:'Inventari de fonts',en:'Source inventory'})}</span><ChevronRight size={18} aria-hidden="true" className={inventoryOpen?'rotate-90':''}/>
-        </button>
-        {inventoryOpen&&<ClipboxSourceAuditPanel lang={lang} inventory={null}/>}
         {/* Single calm active-filter summary & reset */}
         {activeFilterCount > 0 && (
           <div className="flex items-center justify-between gap-2 pt-1 text-xs">
