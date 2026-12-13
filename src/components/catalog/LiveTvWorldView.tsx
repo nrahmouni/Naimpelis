@@ -199,13 +199,13 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   const recentChannels = useMemo(() => {
     if (recentIds.length === 0 || tvFavOnly || Boolean(externalSearchQuery)) return [];
     const byId = new Map<string, SpanishTdtChannel>();
-    for (const ch of tdtChannels) {
+    for (const ch of searchScopedChannels) {
       byId.set(ch.id, ch);
     }
     return recentIds
       .map((id) => byId.get(id))
       .filter((ch): ch is SpanishTdtChannel => Boolean(ch));
-  }, [recentIds, tdtChannels, tvFavOnly, externalSearchQuery]);
+  }, [recentIds, searchScopedChannels, tvFavOnly, externalSearchQuery]);
 
   const { pinnedFavorites, remainingChannels } = useMemo(() => {
     if (tvFavOnly) {
@@ -309,11 +309,13 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                 onTvFavOnlyChange(true);
               } else if (next === 'es') {
                 onTvFavOnlyChange(false);
+                onEpgFilterChange('all');
                 onTvRegionChange('es');
                 onTdtCategoryChange('all');
                 onAdrarCountryFilterChange?.('all');
               } else {
                 onTvFavOnlyChange(false);
+                onEpgFilterChange('all');
                 onTvRegionChange('all');
                 onTdtCategoryChange('all');
                 onAdrarCountryFilterChange?.('all');
@@ -343,7 +345,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             maxLength={3}
             value={dialInput}
             onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
-            placeholder={pickLang(lang, { es: 'Dial 54', ca: 'Dial 54', en: 'Dial 54' })}
+            placeholder={pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Channel' })}
             className="w-16 bg-transparent text-xs font-mono font-semibold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
           />
           <button
