@@ -617,7 +617,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
 
       let manifestParsed = false;
-      let fragLoadedCount = 0;
+      let mainMediaBuffered = false;
       let startupComplete = false;
 
       let preManifestTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
@@ -653,7 +653,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
 
       hls.on(Hls.Events.FRAG_LOADED, () => {
-        fragLoadedCount += 1;
         clearPreManifestTimer();
       });
 
@@ -801,7 +800,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           if (isStuckStartup || isAudioOnlyBlack) {
             // Only intervene with recoverMediaError if fragments already downloaded or video is black-audio-only;
             // never abort an active first 1080p segment download on mobile connections.
-            if (fragLoadedCount > 0 || isAudioOnlyBlack) {
+            if (mainMediaBuffered || isAudioOnlyBlack) {
               try {
                 if (!videoState.isLive && (hls.levels?.length || 0) > 1 && hls.currentLevel !== 0) {
                   hls.nextLevel = 0;
@@ -860,7 +859,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           liveHealthMonitor.reset();
           frameHealthInterval = setInterval(() => {
             if (cancelled || !video || hlsRef.current !== hls) return;
-            if (video.paused && video.readyState >= 2) return;
+            // The startup timer owns the first frame. Running the stall monitor
+            // here can cancel the first fragment at 3s and detach MediaSource at 6s.
+            const res = liveHealthMonitor.check(video, Date.now(), startupComplete && !switchingTrack);
+            if (!startupComplete || switchingTrack || video.paused) return;
             const decodedAudioBytes = (video as HTMLVideoElement & { webkitAudioDecodedByteCount?: number })
               .webkitAudioDecodedByteCount;
             if (
@@ -879,7 +881,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 return;
               }
             }
-            const res = liveHealthMonitor.check(video, Date.now());
             if (res.isStalled) {
               setIsBuffering(true);
             }
@@ -1048,7 +1049,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let liveExhaustedReconnects = 0;
       let lastNonFatalRecoverAt = 0;
 
-      hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      hls.on(Hls.Events.FRAG_BUFFERED, (_event, {frag}) => {
+        if (frag.type === 'main' && frag.sn !== 'initSegment') mainMediaBuffered = true;
         clearPreManifestTimer();
         networkRecoveries = 0;
         liveNetworkStallBurst = 0;
@@ -1213,6 +1215,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
           ) {
+            // hls.js owns non-fatal retries. startLoad aborts a pending segment.
+            if (!startupComplete || switchingTrack) return;
             const ranges = extractBufferedRanges(video.buffered);
             const holeJump = findNextBufferedGapJumpSec(ranges, video.currentTime || 0);
             if (holeJump !== null && data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
@@ -1226,14 +1230,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             }
             const isActuallyStarving =
               data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR || video.readyState < 3;
-            if (!isActuallyStarving) {
-              try {
-                hls.startLoad(-1);
-              } catch {
-                // ignore
-              }
-              return;
-            }
+            if (!isActuallyStarving) return;
             liveNetworkStallBurst += 1;
             if (liveNetworkStallBurst >= 2 && video.readyState < 3) {
               setStreamRefreshPhase(liveNetworkStallBurst >= 3 ? 'reconnecting' : 'recovering');
@@ -1249,12 +1246,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 } catch {
                   // ignore
                 }
-              }
-            } else {
-              try {
-                hls.startLoad(-1);
-              } catch {
-                // ignore
               }
             }
             return;

@@ -186,6 +186,7 @@ export function useVodCatalogState({
 
   // Showcase movies & series
   useEffect(() => {
+    if (worldMode !== 'cine' && (worldMode || activeSection !== 'home')) return;
     if (homeShowcaseMovies.length > 0 && homeShowcaseSeries.length > 0) return;
     let cancelled = false;
 
@@ -219,7 +220,7 @@ export function useVodCatalogState({
     return () => {
       cancelled = true;
     };
-  }, [homeShowcaseMovies.length, homeShowcaseSeries.length]);
+  }, [worldMode, activeSection, homeShowcaseMovies.length, homeShowcaseSeries.length]);
 
   // Unified Home/Cine Search
   useEffect(() => {

@@ -219,8 +219,9 @@ export function createLivePlaybackHealthMonitor() {
       stalledSinceMs = 0;
       lastStallActionTier = 0;
     },
-    check(video: HTMLVideoElement, nowMs = Date.now()): LiveHealthEvaluation {
-      if (!video || video.paused) {
+    check(video: HTMLVideoElement, nowMs = Date.now(), started = true): LiveHealthEvaluation {
+      if (!started || !video || video.paused) {
+        lastObservedTime = -1;
         stalledSinceMs = 0;
         lastStallActionTier = 0;
         return { action: 'healthy', isStalled: false, stallDurationMs: 0 };

@@ -126,10 +126,12 @@ export function useRoomSocialActions({
   inviteFeedbackTimerRef,
   rememberSessionPin,
 }: UseRoomSocialActionsParams) {
-  const quickPoolRequestInFlight = useRef(false);
+  const needsDiscovery = useAppStore(s => s.showCommandSearch || s.showSurpriseModal ||
+    !['tv', 'futbol', 'cine'].includes(s.activeWorld));
+  const quickPoolRequestInFlight = useRef(new Set<boolean>());
   const loadQuickPool = useCallback(async () => {
-    if (quickPoolRequestInFlight.current) return;
-    quickPoolRequestInFlight.current = true;
+    if (quickPoolRequestInFlight.current.has(needsDiscovery)) return;
+    quickPoolRequestInFlight.current.add(needsDiscovery);
     setQuickPoolLoading(true);
     try {
       const apiLang = lang === 'en' ? 'en' : 'es';
@@ -144,12 +146,14 @@ export function useRoomSocialActions({
         });
       };
       const readList = (value: unknown): CatalogMovie[] => Array.isArray(value) ? value : [];
+      // Keep TDT available for the player guide, but do not compete with
+      // playback for three home discovery requests on direct channel links.
       await Promise.all([
-        requestCatalogPart<any>('/api/catalog/movies?category=trending&page=1', (data) => {
+        needsDiscovery && requestCatalogPart<any>('/api/catalog/movies?category=trending&page=1', (data) => {
           const movies = [...readList(data?.movies), ...readList(data?.results)];
           setQuickPool((previous) => ({ ...previous, movies: dedupeById([...previous.movies, ...movies]) }));
         }),
-        requestCatalogPart<any>(`/api/catalog/series?category=trending&page=1&lang=${apiLang}`, (data) => {
+        needsDiscovery && requestCatalogPart<any>(`/api/catalog/series?category=trending&page=1&lang=${apiLang}`, (data) => {
           const series = [...readList(data?.series), ...readList(data?.results)];
           setQuickPool((previous) => ({ ...previous, series: dedupeById([...previous.series, ...series]) }));
         }),
@@ -158,7 +162,7 @@ export function useRoomSocialActions({
             setQuickPool((previous) => ({ ...previous, tdt: data.channels }));
           }
         }),
-        requestCatalogPart<any>(`/api/catalog/latest-releases?lang=${apiLang}`, (data) => {
+        needsDiscovery && requestCatalogPart<any>(`/api/catalog/latest-releases?lang=${apiLang}`, (data) => {
           setQuickPool((previous) => ({
             ...previous,
             movies: dedupeById([...previous.movies, ...readList(data?.cinemaReleases)]),
@@ -169,10 +173,10 @@ export function useRoomSocialActions({
     } catch {
       // keep existing pool
     } finally {
-      quickPoolRequestInFlight.current = false;
-      setQuickPoolLoading(false);
+      quickPoolRequestInFlight.current.delete(needsDiscovery);
+      setQuickPoolLoading(quickPoolRequestInFlight.current.size > 0);
     }
-  }, [lang, setQuickPool, setQuickPoolLoading]);
+  }, [lang, needsDiscovery, setQuickPool, setQuickPoolLoading]);
 
   useEffect(() => {
     if (!isAppEntered) return;

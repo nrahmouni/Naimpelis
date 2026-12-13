@@ -85,3 +85,15 @@ it('retunes to decoded video after failure, restoring dial priority after 30 sec
   expect(preferRecentLive('54',list,true,31000)[0]).toBe(list[0]);
   expect(preferRecentLive('54',list,false,130000)[0]).toBe(list[0]);
 });
+
+it('keeps the stall monitor off the first segment and still recovers a later freeze', async () => {
+  const {createLivePlaybackHealthMonitor} = await import('../src/components/player/hlsHealthWatchdog');
+  const monitor = createLivePlaybackHealthMonitor();
+  const video = { paused:false, readyState:1, currentTime:0, videoWidth:1280 } as HTMLVideoElement;
+  for (const ms of [3000,6000,9000,12000]) {
+    expect(monitor.check(video,ms,false).action).toBe('healthy');
+  }
+  video.currentTime = 3;
+  expect(monitor.check(video,15000,true).action).toBe('healthy');
+  expect(monitor.check(video,18000,true).action).toBe('recover_signal');
+});

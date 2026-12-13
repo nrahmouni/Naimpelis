@@ -37,6 +37,14 @@ const LegalPrivacyModal = lazyWithRetry(() =>
   import('../LegalPrivacyModal').then((m) => ({ default: m.LegalPrivacyModal }))
 );
 
+// Keep dialog state and exit transitions after first use, but avoid downloading
+// closed panels before the player on cold navigation.
+function useOpened(open: boolean) {
+  const [mounted, setMounted] = React.useState(open);
+  React.useEffect(() => { if (open) setMounted(true); }, [open]);
+  return mounted || open;
+}
+
 interface AppDiscoveryModalsGroupProps {
   lang: AppLanguage;
   roomId: string;
@@ -181,6 +189,11 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
     };
   }, [roomId, onSwitchRoom, enterWorld]);
 
+  const mountNotificationCenter = useOpened(showNotificationCenter);
+  const mountCommandSearch = useOpened(showCommandSearch);
+  const mountSurpriseModal = useOpened(showSurpriseModal);
+  const mountVoiceAssistant = useOpened(showVoiceAssistant);
+  const mountLegalModal = useOpened(showLegalModal);
   return (
   <>
     {(swUpdate || nativeApkUpdate || deferredAppUpdateVersion) && (
@@ -236,7 +249,7 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
     )}
 
     <React.Suspense fallback={null}>
-      <NotificationCenterSheet
+      {mountNotificationCenter && <NotificationCenterSheet
         isOpen={showNotificationCenter}
         onClose={() => setShowNotificationCenter(false)}
         lang={lang}
@@ -248,9 +261,9 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
             onSwitchRoom(item.roomId);
           }
         }}
-      />
+      />}
 
-      <CommandSearchModal
+      {mountCommandSearch && <CommandSearchModal
         isOpen={showCommandSearch}
         onClose={() => setShowCommandSearch(false)}
         lang={lang}
@@ -291,9 +304,9 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
           }));
           setShowSurpriseModal(true);
         }}
-      />
+      />}
 
-      <SurpriseMeModal
+      {mountSurpriseModal && <SurpriseMeModal
         isOpen={showSurpriseModal}
         onClose={() => setShowSurpriseModal(false)}
         lang={lang}
@@ -327,9 +340,9 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
             await onPlayMovie(item, 'ES');
           }
         }}
-      />
+      />}
 
-      <VoiceAssistantModal
+      {mountVoiceAssistant && <VoiceAssistantModal
         isOpen={showVoiceAssistant}
         onClose={() => setShowVoiceAssistant(false)}
         lang={lang}
@@ -409,13 +422,13 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
             }
           }
         }}
-      />
+      />}
 
-      <LegalPrivacyModal
+      {mountLegalModal && <LegalPrivacyModal
         isOpen={showLegalModal}
         onClose={() => setShowLegalModal(false)}
         lang={lang}
-      />
+      />}
     </React.Suspense>
   </>
   );
