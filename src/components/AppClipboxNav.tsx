@@ -23,6 +23,7 @@ import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { useFocusTrap } from '../utils/useFocusTrap';
+import { RiffanBrandLogo } from './NaimBrandLogo';
 import { getMonogramInitials } from './MobileViewportGuard';
 
 export type ClipboxTabKey =
@@ -168,7 +169,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             aria-label="RiffanTV"
             className="h-11 px-1 flex items-center cursor-pointer shrink-0"
           >
-            <span className="font-semibold text-lg sm:text-xl tracking-tight text-[var(--text-primary)]">RiffanTV</span>
+            <RiffanBrandLogo variant="full" size={30} withFrame={false} />
           </button>
         </div>
 
@@ -382,7 +383,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       >
         <div>
           <div className="h-14 px-4 border-b border-white/[0.08] flex items-center justify-between gap-2">
-            <span className="font-semibold text-xl tracking-tight text-[var(--text-primary)]">RiffanTV</span>
+            <RiffanBrandLogo variant="full" size={32} withFrame={false} />
             <button
               type="button"
               onClick={onClose}
