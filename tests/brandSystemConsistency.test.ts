@@ -81,15 +81,15 @@ test('DesignLogosTab exports genuine 3-fold Ribbon R vector paths (no raw <text>
   assert.match(logosTab, /M 156 96 H 214 L 184 416/);
 });
 
-test('Home version footer links to Design System overview documenting all v5.0.0 changes', () => {
+test('Consumer home does not expose design documentation', () => {
   assert.equal(RIFFAN_BRAND_PILLARS.length, 3);
   assert.equal(RIFFAN_TYPOGRAPHY_SPEC.length, 3);
   assert.ok(RIFFAN_SYSTEM_CHANGES.length >= 6);
 
   const entrySrc = fs.readFileSync(path.join(ROOT, 'src/components/EntryHomeScreen.tsx'), 'utf8');
-  assert.match(entrySrc, /data-testid="app-version-footer"/);
-  assert.match(entrySrc, /data-testid="footer-design-system-btn"/);
-  assert.match(entrySrc, /Design System/);
+  assert.doesNotMatch(entrySrc, /data-testid="app-version-footer"/);
+  assert.doesNotMatch(entrySrc, /data-testid="footer-design-system-btn"/);
+  assert.doesNotMatch(entrySrc, />Design System</);
 
   const showcaseSrc = fs.readFileSync(path.join(ROOT, 'src/components/DesignSystemShowcase.tsx'), 'utf8');
   assert.match(showcaseSrc, /DesignOverviewTab/);
