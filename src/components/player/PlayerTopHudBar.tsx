@@ -96,7 +96,8 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
               shouldRotate90
                 ? 'pl-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5 pb-3 items-center gap-1.5'
                 : 'px-3 sm:px-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-10 items-start gap-3'
-            } ${showControls ? 'opacity-100' : 'opacity-0'}`}
+            } ${showControls ? 'opacity-100' : 'opacity-0 invisible'}`}
+            aria-hidden={!showControls}
           >
             <div className={`min-w-0 flex-1 overflow-hidden ${shouldRotate90 ? 'pt-0' : 'pt-1'} transition-opacity ${isTouchLocked ? 'opacity-0' : 'opacity-100'}`}>
               <h2
@@ -128,7 +129,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
             </div>
 
             <div
-              className={`pointer-events-auto flex items-center justify-end shrink-0 ${
+              className={`${showControls ? 'pointer-events-auto' : 'pointer-events-none'} flex items-center justify-end shrink-0 ${
                 shouldRotate90 ? 'flex-nowrap gap-1 max-w-none' : 'flex-wrap gap-1 sm:gap-2 max-w-[68%] sm:max-w-none'
               }`}
             >
