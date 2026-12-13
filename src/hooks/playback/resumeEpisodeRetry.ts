@@ -1,5 +1,5 @@
 import { VOD_CLIENT_SEARCH_TIMEOUT_MS } from '../../../shared/playbackRequestTiming';
-import { safeFetchJson, type SafeJsonResult, type SafeJsonOptions } from '../../utils/safeFetchJson';
+import { fetchVodSearchJson, type SafeJsonResult, type SafeJsonOptions } from '../../utils/safeFetchJson';
 
 type EpisodeResponse = { success?: boolean; streamUrl?: string; unreleased?: boolean };
 type RequestEpisode<T> = (url: string, init: SafeJsonOptions) => Promise<SafeJsonResult<T>>;
@@ -30,7 +30,7 @@ export async function resolveHistoryEpisodeOnceWithRetry<T extends EpisodeRespon
   url: string,
   signal: AbortSignal,
   onRetry: () => void,
-  request: RequestEpisode<T> = (input, init) => safeFetchJson<T>(input, init),
+  request: RequestEpisode<T> = (input, init) => fetchVodSearchJson<T>(input, init),
   retryDelayMs = 700
 ): Promise<SafeJsonResult<T>> {
   abortIfNeeded(signal);
