@@ -2786,6 +2786,7 @@ export function injectPriorityXtreamTracksIntoChannels(
         }
         const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
         if (!targetId) continue;
+        if (targetId === 'mplus-laliga' && streamKey === 'octopus-tv:729724') continue;
         if ((targetId === 'mplus-laliga' || targetId === 'dazn-laliga') && streamKey === 'shark-pro:729724') {
           continue;
         }
