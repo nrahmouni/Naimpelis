@@ -147,7 +147,7 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
                   onTdtCategoryChange('all');
                   onResetAdrarCountry?.();
                 }}
-                className={`min-h-10 text-[11px] px-3 py-1 rounded-xl font-bold shrink-0 cursor-pointer active:scale-95 transition-all ${
+                className={`min-h-11 text-[11px] px-3 py-1 rounded-xl font-bold shrink-0 cursor-pointer active:scale-95 transition-all ${
                   isCurrentRegion && tdtCategory === 'all'
                     ? 'bg-[#9146FF] text-white'
                     : 'bg-white/[0.06] text-zinc-300 hover:text-white'
@@ -174,16 +174,16 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
                       onTdtCategoryChange(cat.id);
                       onResetAdrarCountry?.();
                     }}
-                    className={`min-h-10 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                    className={`min-h-11 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                       isCatActive
-                        ? 'bg-[#9146FF] text-white shadow-[0_4px_14px_rgba(145,70,255,0.3)]'
+                        ? 'bg-white text-black'
                         : 'bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1]'
                     }`}
                   >
                     <span>{pickLang(lang, cat)}</span>
                     <span
                       className={`text-[11px] font-mono tabular-nums ${
-                        isCatActive ? 'text-white/90' : 'text-zinc-400'
+                        isCatActive ? 'text-black/80' : 'text-zinc-400'
                       }`}
                     >
                       ({catCount})
@@ -237,7 +237,7 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
                 }}
                 className={`min-h-11 px-3 rounded-xl text-xs font-semibold border cursor-pointer active:scale-95 inline-flex items-center justify-center gap-1.5 transition-all ${
                   epgFilter === ef.id
-                    ? 'bg-[#9146FF] border-[#9146FF] text-white shadow-[0_4px_16px_rgba(145,70,255,0.3)]'
+                    ? 'bg-white border-white text-black'
                     : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
                 }`}
               >
@@ -248,6 +248,9 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
           })}
         </div>
       </div>
+      <button type="button" className="w-full min-h-11 rounded-lg border border-white/15 text-sm font-medium" onClick={()=>{onClose();window.dispatchEvent(new CustomEvent('riffan:open-vpn-gateway'));}}>
+        {pickLang(lang,{es:'Conexión VPN España',ca:'Connexió VPN Espanya',en:'Spain VPN connection'})}
+      </button>
     </div>
   </BottomSheet>
 );
