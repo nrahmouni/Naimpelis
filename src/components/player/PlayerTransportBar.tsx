@@ -126,7 +126,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
     <div
       data-player-transport-bar="true"
       aria-hidden={!controlsActive}
-      className={`rtv-transport-bar pointer-events-none absolute bottom-0 inset-x-0 ${
+      className={`rtv-transport-bar ${isLive ? 'rtv-transport-live' : 'rtv-transport-vod'} pointer-events-none absolute bottom-0 inset-x-0 ${
         activeHudMenu ? 'z-50' : 'z-30'
       } pt-3 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-300 ${
         shouldRotate90
@@ -142,6 +142,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
         const clampedVal = Math.max(minSec, Math.min(maxSec, currentTime));
         const pct = Math.min(100, Math.max(0, ((clampedVal - minSec) / span) * 100));
         return (
+          <div className="rtv-transport-timeline-row">
           <div
             onClick={(e) => {
               e.stopPropagation();
@@ -163,7 +164,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               );
               onScrub(Math.round(minSec + ratio * span));
             }}
-            className={`relative h-7 flex items-center px-1 mb-0.5 ${
+            className={`rtv-transport-scrubber relative h-7 flex items-center px-1 mb-0.5 ${
               controlsActive ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
           >
@@ -213,6 +214,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                   </button>
                 );
               })}
+          </div>
+          {!isLive && <span className="rtv-compact-timecode tabular-nums" aria-hidden="true">{formatTimecode(currentTime)} / {formatTimecode(duration)}</span>}
           </div>
         );
       })()}
@@ -320,7 +323,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               )}
             </div>
           ) : (
-            <div className="text-[11px] sm:text-xs font-mono tabular-nums text-zinc-200 pl-0.5 whitespace-nowrap shrink-0">
+            <div className="rtv-transport-timecode text-[11px] sm:text-xs font-mono tabular-nums text-zinc-200 pl-0.5 whitespace-nowrap shrink-0">
               {formatTimecode(currentTime)}
               <span className="text-zinc-500 mx-0.5">/</span>
               {formatTimecode(duration)}
