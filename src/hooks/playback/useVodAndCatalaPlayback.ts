@@ -145,11 +145,6 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       if (!resOk || !data?.success || !data?.streamUrl) {
         const errMsg = data?.error || jsonErr || 'No se pudo cargar esta película en este momento.';
         setExtractionError(errMsg);
-        showLanguageNotice({
-          type: 'error',
-          title: 'No se pudo completar la reproducción',
-          subtitle: errMsg,
-        });
         return;
       }
 
@@ -194,17 +189,8 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       if (data.languageFallbackUsed) {
         showLanguageNotice({
           type: 'warning',
-          title: `⚠️ Idioma ${requestedLangName} no disponible en esta película`,
-          subtitle: `Reproduciendo automáticamente en: ${activeLabel}`,
-        });
-      } else {
-        showLanguageNotice({
-          type: 'connecting',
-          title: `⏳ Conectando idioma: ${activeLabel}`,
-          subtitle:
-            tracks.length > 1
-              ? `${tracks.length} opciones de idioma disponibles en la barra del reproductor`
-              : `${movie.title} · Cargando reproducción...`,
+          title: `Idioma ${requestedLangName} no disponible en esta película`,
+          subtitle: `Reproduciendo en: ${activeLabel}`,
         });
       }
 
@@ -388,13 +374,6 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       if (!resOk || !data?.success || !data?.streamUrl) {
         const errMsg = data?.error || jsonErr || 'Este episodio aún no tiene señal directa disponible.';
         setExtractionError(errMsg);
-        showLanguageNotice({
-          type: 'warning',
-          title: data?.unreleased
-            ? 'Capítulo aún no estrenado'
-            : `${series.title} · ${episode.seasonNumber}x${String(episode.episodeNumber).padStart(2, '0')}`,
-          subtitle: errMsg,
-        });
         return;
       }
 
@@ -446,16 +425,8 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
             : 'Inglés / VOSE';
         showLanguageNotice({
           type: 'warning',
-          title: `⚠️ Idioma ${reqLabel} no disponible en este episodio`,
+          title: `Idioma ${reqLabel} no disponible en este episodio`,
           subtitle: `Reproduciendo en: ${activeEpLabel}`,
-        });
-      } else {
-        showLanguageNotice({
-          type: 'connecting',
-          title: `⏳ Conectando idioma: ${activeEpLabel}`,
-          subtitle: `${series.title} · ${episode.seasonNumber}x${String(
-            episode.episodeNumber
-          ).padStart(2, '0')}`,
         });
       }
 

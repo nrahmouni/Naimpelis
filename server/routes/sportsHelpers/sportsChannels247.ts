@@ -52,6 +52,14 @@ export function getPermanent247SportsMatches() {
           sourceUrl: '/api/providers/live/24tv/182848.m3u8',
           resolverType: 'tdt_hls',
         },
+        {
+          id: 'ch-hypermotion-vod4k',
+          label: 'LaLiga TV Hypermotion FHD · VOD 4K',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: '/api/providers/live/vod-4k/397468.m3u8',
+          resolverType: 'tdt_hls',
+        },
       ],
     },
     {

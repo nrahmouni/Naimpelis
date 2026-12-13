@@ -66,6 +66,78 @@ describe('footballTeamMatcher — team aliases and broadcaster guardrails', () =
       expect(/\bdazn\s*1\b/i.test(tr.label || '') && !/la\s*liga/i.test(tr.label || '')).toBe(false);
     }
   });
+
+  it('attaches RBTV+ curated channels and StreamXHD live feeds while respecting Movistar/DAZN exclusivity', () => {
+    const uclTracks = buildFootballMatchChannels({
+      matchId: 'fb-ucl-test',
+      homeTeam: 'Inter',
+      awayTeam: 'Bayern',
+      statusState: 'live',
+      league: {
+        slug: 'uefa.champions',
+        leagueName: 'Champions League',
+        regionName: 'Europa',
+        regionFlagUrl: '',
+        priority: 2,
+        broadcasterProfile: 'uefa',
+      },
+      scrapedMatches: [
+        {
+          title: 'Inter vs Bayern',
+          is247Channel: false,
+          channels: [
+            {
+              label: 'ESPN',
+              lang: 'ES',
+              quality: '1080p',
+              sourceUrl: 'https://streamxhd1.com/live1.php?stream=espn',
+              resolverType: 'sports_channel',
+            },
+          ],
+        },
+      ],
+      verifiedSchedule: {
+        checked: true,
+        esBroadcasterNames: ['M+ Liga de Campeones'],
+        enBroadcasterNames: [],
+        hkBroadcasterNames: [],
+        twBroadcasterNames: [],
+        zhBroadcasterNames: [],
+        epgMatches: [],
+      },
+    });
+
+    expect(uclTracks.some((tr) => tr.id.includes('-rbtv-') && tr.label.startsWith('RBTV+'))).toBe(true);
+    expect(uclTracks.some((tr) => tr.sourceUrl.includes('streamxhd1.com/live1.php?stream=espn'))).toBe(true);
+
+    const movistarOnlyTracks = buildFootballMatchChannels({
+      matchId: 'fb-laliga-mov-only',
+      homeTeam: 'Real Madrid',
+      awayTeam: 'Osasuna',
+      statusState: 'live',
+      league: {
+        slug: 'esp.1',
+        leagueName: 'LaLiga EA Sports',
+        regionName: 'España',
+        regionFlagUrl: '',
+        priority: 1,
+        broadcasterProfile: 'laliga',
+      },
+      scrapedMatches: [],
+      verifiedSchedule: {
+        checked: true,
+        esBroadcasterNames: ['M+ LaLiga'],
+        enBroadcasterNames: [],
+        hkBroadcasterNames: [],
+        twBroadcasterNames: [],
+        zhBroadcasterNames: [],
+        epgMatches: [],
+      },
+    });
+
+    expect(movistarOnlyTracks.some((tr) => tr.id.includes('-rbtv-'))).toBe(true);
+    expect(movistarOnlyTracks.some((tr) => /\bdazn\b/i.test(tr.label || ''))).toBe(false);
+  });
 });
 
 describe('parseEspnSummaryFallback — ratings, tactical coords, stats, and standings', () => {

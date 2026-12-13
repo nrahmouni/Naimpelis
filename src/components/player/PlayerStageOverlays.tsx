@@ -198,11 +198,9 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {activeLanguagePopup &&
         !isMinimized &&
+        !isExtracting &&
         !streamError &&
-        !(
-          activeLanguagePopup.type === 'connecting' &&
-          (isBuffering || streamRefreshPhase !== 'idle')
-        ) && (
+        activeLanguagePopup.type !== 'connecting' && (
         <div
           onClick={(e) => {
             e.stopPropagation();
@@ -212,8 +210,6 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           className={`pointer-events-auto absolute top-12 sm:top-14 left-1/2 -translate-x-1/2 z-45 w-[92%] max-w-[430px] px-3.5 py-2.5 rounded-2xl backdrop-blur-xl border shadow-[0_20px_50px_rgba(0,0,0,0.92)] flex items-start justify-between gap-2.5 cursor-pointer transition-all ${
             activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error'
               ? 'bg-[#19110B]/95 border-amber-400/55 text-amber-100'
-              : activeLanguagePopup.type === 'connecting'
-              ? 'bg-[#11121E]/95 border-[#9146FF]/55 text-zinc-100'
               : 'bg-[#0B1412]/95 border-emerald-400/50 text-emerald-50'
           }`}
         >
@@ -222,15 +218,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                 activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error'
                   ? 'bg-amber-500/25 text-amber-300'
-                  : activeLanguagePopup.type === 'connecting'
-                  ? 'bg-[#9146FF]/25 text-[#A78BFA]'
                   : 'bg-emerald-500/25 text-emerald-300'
               }`}
             >
               {activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error' ? (
                 <RiffanWarningIcon size={16} animate="always" tone="current" />
-              ) : activeLanguagePopup.type === 'connecting' ? (
-                <span className="w-3.5 h-3.5 rounded-full border-2 border-[#A78BFA]/30 border-t-[#A78BFA] animate-spin" />
               ) : (
                 <Check className="w-4 h-4" />
               )}
@@ -261,7 +253,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         </div>
       )}
 
-      {playerToast && !isMinimized && (
+      {playerToast && !isMinimized && !isExtracting && !streamError && !activeLanguagePopup && (
         <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[#18181B]/95 border border-white/15 text-xs font-medium text-white shadow-xl text-center max-w-[90%]">
           {playerToast}
         </div>
@@ -598,70 +590,34 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {!isExtracting &&
         !streamError &&
-        (isBuffering || streamRefreshPhase !== 'idle') &&
+        isBuffering &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') && (
-          <>
-            {videoState.isLive && !isMinimized && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 inset-x-0 z-25 h-[3px] overflow-hidden bg-white/[0.06]"
-              >
-                <div className="h-full w-[42%] bg-gradient-to-r from-transparent via-[#A78BFA] to-[#9146FF] rtv-signal-sweep" />
-              </div>
+          <div
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#101016]/88 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.72)] ${
+              isMinimized
+                ? 'top-2 left-2 p-1.5 rounded-lg'
+                : 'bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
+            }`}
+          >
+            <RiffanLoaderR size={isMinimized ? 18 : 22} className="shrink-0" />
+            {!isMinimized && (
+              <span className="font-display text-xs font-semibold text-white truncate">
+                {streamRefreshPhase === 'switching'
+                  ? pickLang(lang, {
+                      es: 'Cambiando señal…',
+                      ca: 'Canviant senyal…',
+                      en: 'Switching source…',
+                    })
+                  : pickLang(lang, {
+                      es: 'Cargando…',
+                      ca: 'Carregant…',
+                      en: 'Loading…',
+                    })}
+              </span>
             )}
-
-            <div
-              role="status"
-              aria-live="polite"
-              className={`pointer-events-none absolute z-25 flex items-center gap-3 bg-[#101016]/90 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.78)] ${
-                isMinimized
-                  ? 'top-2 left-2 p-1.5 rounded-lg'
-                  : 'bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
-              }`}
-            >
-              <RiffanLoaderR size={isMinimized ? 20 : 26} className="shrink-0" />
-              {!isMinimized && (
-                <div className="min-w-0 leading-snug">
-                  <div className="font-display text-xs sm:text-[13px] font-bold text-white truncate">
-                    {videoState.isLive
-                      ? streamRefreshPhase === 'switching'
-                        ? pickLang(lang, {
-                            es: 'Sintonizando emisión…',
-                            ca: 'Sintonitzant emissió…',
-                            en: 'Tuning live stream…',
-                          })
-                        : streamRefreshPhase === 'reconnecting'
-                        ? pickLang(lang, {
-                            es: 'Recuperando señal…',
-                            ca: 'Recuperant senyal…',
-                            en: 'Recovering signal…',
-                          })
-                        : streamRefreshPhase === 'recovering'
-                        ? pickLang(lang, {
-                            es: 'Estabilizando directo…',
-                            ca: 'Estabilitzant directe…',
-                            en: 'Stabilizing live feed…',
-                          })
-                        : pickLang(lang, {
-                            es: 'Preparando señal en directo…',
-                            ca: 'Preparant senyal en directe…',
-                            en: 'Preparing live stream…',
-                          })
-                      : pickLang(lang, {
-                          es: 'Cargando reproducción…',
-                          ca: 'Carregant reproducció…',
-                          en: 'Loading video…',
-                        })}
-                  </div>
-                  {videoState.title && (
-                    <div className="text-[11px] text-[#B0B3C0] truncate max-w-[240px]">
-                      {videoState.title}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </>
+          </div>
         )}
 
       {streamError && !isExtracting && !isMinimized && (

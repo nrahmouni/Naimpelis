@@ -61,7 +61,6 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
     activeHistoryIdRef,
     beginMediaExtraction,
     clearExtractionSnapshot,
-    showLanguageNotice,
     setExtractionLabel,
     setExtractionError,
     setLoadingItemId,
@@ -212,14 +211,6 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
       setVideoState(nextState);
       commitVideoStateSync('change_url', nextState);
       setLoadingItemId(null);
-      showLanguageNotice({
-        type: 'success',
-        title: `🎬 ${displayTitle}`,
-        subtitle:
-          baseSubtitleTracks.length > 0
-            ? `${track.provider} · ${baseSubtitleTracks.length} pistas de subtítulos integradas`
-            : `${track.provider} · Reproducción nativa directa`,
-      });
       playCinemaSound('play');
       return;
     }
@@ -266,11 +257,6 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
           jsonErr ||
           'No hay señal directa estable en nuestro reproductor para esta opción ahora mismo.';
         setExtractionError(msg);
-        showLanguageNotice({
-          type: 'warning',
-          title: `⚠️ ${displayTitle}`,
-          subtitle: msg,
-        });
         return;
       }
 
@@ -336,14 +322,6 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
       videoStateUrlRef.current = nextState.url;
       setVideoState(nextState);
       commitVideoStateSync('change_url', nextState);
-      showLanguageNotice({
-        type: 'success',
-        title: `🎬 ${displayTitle}`,
-        subtitle:
-          mergedSubtitles && mergedSubtitles.length > 0
-            ? `${mergedTracks[activeIdx]?.label || 'HD'} · ${mergedSubtitles.length} subtítulos listos`
-            : `${mergedTracks[activeIdx]?.label || 'HD'} · Señal directa lista`,
-      });
       playCinemaSound('play');
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;

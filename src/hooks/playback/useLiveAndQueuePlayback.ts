@@ -1,4 +1,3 @@
-import { preferRecentLive } from './liveBackup';
 import { socketService } from '../../services/socket';
 import { playCinemaSound } from '../../utils/haptics';
 import { isAbortError } from '../../utils/appSessionHelpers';
@@ -195,18 +194,29 @@ function triggerBackgroundZappingWarmup(channelId?: string): void {
   }).catch(() => {});
 }
 
+function extractBackupDiversityKey(sourceUrl: string): string {
+  const raw = String(sourceUrl || '').trim();
+  const providerMatch = raw.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
+  if (providerMatch?.[1]) {
+    return `provider://${decodeURIComponent(providerMatch[1]).toLowerCase()}`;
+  }
+  if (raw.startsWith('/api/futbolvivo/live/')) return 'futbolvivo://cdn';
+  if (raw.startsWith('/api/iptv/live/')) return 'iptv://registry';
+  return extractTrackHostKey(raw);
+}
+
 function pickDiverseBackupStreamUrl(
   primaryUrl: string,
   candidates: ReadonlyArray<{ url: string; resolverType?: string }>
 ): string | null {
-  const primaryHost = extractTrackHostKey(primaryUrl);
+  const primaryHost = extractBackupDiversityKey(primaryUrl);
   let sameHostFallback: string | null = null;
   for (const cand of candidates) {
     const u = String(cand.url || '').trim();
     if (!u || u === primaryUrl) continue;
     if (!isInstantDirectTdtStream(u, cand.resolverType || 'tdt_hls')) continue;
     const safeUrl = toHttpsSafeLiveStreamUrl(u);
-    const host = extractTrackHostKey(u);
+    const host = extractBackupDiversityKey(u);
     if (host && host !== primaryHost) {
       return safeUrl;
     }
@@ -437,7 +447,11 @@ export function useLiveAndQueuePlayback(
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!sportsPrecheck.ok) {
-        if (allowSameMatchMirrorFallback && match.channels.length > 1 && failedIndices.size === 0 && activeChannel.resolvedStreamUrl) {
+        if (
+          allowSameMatchMirrorFallback &&
+          match.channels.length > 1 &&
+          failedIndices.size < Math.min(4, match.channels.length - 1)
+        ) {
           const nextFailed = new Set(failedIndices);
           nextFailed.add(activeChannelIndex);
           const remaining = match.channels
@@ -456,7 +470,11 @@ export function useLiveAndQueuePlayback(
       }
 
       if (!resOk || !data?.success || !data?.streamUrl) {
-        if (allowSameMatchMirrorFallback && match.channels.length > 1 && activeChannel.resolvedStreamUrl) {
+        if (
+          allowSameMatchMirrorFallback &&
+          match.channels.length > 1 &&
+          failedIndices.size < Math.min(4, match.channels.length - 1)
+        ) {
           const nextFailed = new Set(failedIndices);
           nextFailed.add(activeChannelIndex);
           const remaining = match.channels
@@ -626,6 +644,14 @@ export function useLiveAndQueuePlayback(
     const getNextFailedSet = (curFailed: Set<number>): Set<number> => {
       const nextFailed = new Set(curFailed);
       nextFailed.add(signalIndex);
+      const deadHostKey = extractTrackHostKey(chosenSignal.sourceUrl);
+      if (deadHostKey) {
+        effectiveTdtCh.channels.forEach((sig, idx) => {
+          if (extractTrackHostKey(sig.sourceUrl) === deadHostKey) {
+            nextFailed.add(idx);
+          }
+        });
+      }
       return nextFailed;
     };
 
@@ -652,25 +678,20 @@ export function useLiveAndQueuePlayback(
         .map((sig, idx) => ({ sig, idx }))
         .filter(({ idx }) => !failedSignals.has(idx));
       const isTvEnv = isGoogleTvEnvironment();
-      const rankedCandidates =
+      const candidateSlice =
         isTvEnv && failedSignals.size === 0 && signalIndex === 0
           ? rankTdtTracksForTv(effectiveTdtCh.name || effectiveTdtCh.id, effectiveTdtCh.channels).map(({ tr, origIdx }) => ({
               sig: tr,
               idx: origIdx,
             }))
           : candidateSliceBase;
-      const autoTune = failedSignals.size === 0 && signalIndex === 0 && allowSameChannelBackup;
-      const candidateSlice = autoTune
-        ? preferRecentLive(effectiveTdtCh.id, rankedCandidates,
-            isTargetMovistarLaLigaChannel(effectiveTdtCh.id, effectiveTdtCh.dial))
-        : rankedCandidates;
       const primaryCandidate = candidateSlice[0];
-      if ((autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0 && primaryCandidate) {
+      if (isTvEnv && failedSignals.size === 0 && signalIndex === 0 && primaryCandidate) {
         resolvedSignalIndex = primaryCandidate.idx;
         resolvedSignal = primaryCandidate.sig;
       }
       const orderedCandidates =
-        (autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0
+        isTvEnv && failedSignals.size === 0 && signalIndex === 0
           ? candidateSlice
           : [
               ...candidateSlice.filter(({ idx }) => idx === signalIndex),
@@ -741,105 +762,6 @@ export function useLiveAndQueuePlayback(
         commitVideoStateSync('change_url', optimisticState);
         playCinemaSound('play');
         triggerBackgroundZappingWarmup(effectiveTdtCh.id);
-
-        // Avoid opening competing Xtream/Belix sockets in the background while the player is
-        // actively tuning a single-slot provider stream (prevents 403 token revocation & timeouts).
-        const isSingleSlotProviderZap = /^\/api\/(?:providers\/live|belix\/stream)\//i.test(
-          resolvedSignal.sourceUrl
-        );
-        const bgPreflightTracks = isSingleSlotProviderZap
-          ? orderedCandidates.filter(
-              ({ sig }) => !/^\/api\/(?:providers\/live|belix\/stream)\//i.test(sig.sourceUrl)
-            )
-          : orderedCandidates;
-
-        if (bgPreflightTracks.length > 0) {
-          // Non-blocking background verification: hydrate EPG + backup mirror without interrupting a playing stream
-          void verifyChannelPreplay({
-            channelId: effectiveTdtCh.id,
-            channelName: effectiveTdtCh.name,
-            preferLang: resolvedSignal.lang || 'ES',
-            expectedProgram: liveProgramHint || '',
-            fastMode: isSingleSlotProviderZap,
-            tracks: bgPreflightTracks.map(({ sig }) => ({
-              id: sig.id,
-              label: sig.label,
-              lang: sig.lang || 'ES',
-              sourceUrl: sig.sourceUrl,
-              resolverType: sig.resolverType || 'tdt_hls',
-            })),
-            signal,
-          })
-          .then((preflight) => {
-            if (signal.aborted || reqSeq !== extractionReqSeqRef.current) {
-              return;
-            }
-            if (!preflight.ok) {
-              return;
-            }
-            const vInfo = preflight.verification;
-            const discardedBg = new Set(preflight.discardedTrackUrls || []);
-            const pickedCandidate = bgPreflightTracks[preflight.selectedTrackIndex];
-            const verifiedUrl = preflight.resolvedStreamUrl || pickedCandidate?.sig.sourceUrl;
-            // Only swap URL if the optimistic signal was explicitly discarded (dead/slate/promo),
-            // never interrupt a healthy optimistic stream that is already decoding frames.
-            const activeVideoEl =
-              typeof document !== 'undefined' ? document.querySelector('video') : null;
-            const optimisticAlreadyDecoded =
-              Boolean(activeVideoEl && activeVideoEl.readyState >= 2 && activeVideoEl.videoWidth > 0);
-            const shouldSwitchToVerified =
-              Boolean(verifiedUrl) &&
-              verifiedUrl !== optimisticUrl &&
-              discardedBg.has(resolvedSignal.sourceUrl) &&
-              !optimisticAlreadyDecoded;
-
-            if (shouldSwitchToVerified && verifiedUrl) {
-              videoStateUrlRef.current = verifiedUrl;
-            }
-
-            setVideoState((prev) => {
-              if (prev.title !== effectiveTdtCh.name || !prev.isLive) return prev;
-              const verifiedProg = vInfo?.epgCurrentProgram || liveProgramHint;
-              const langTag = vInfo?.resolvedLang ? ` · ${vInfo.resolvedLang}` : '';
-              // Keep stable indices when background verification drops an earlier track.
-              // A verified proxy URL may differ from the original channel URL.
-              const switching = shouldSwitchToVerified && prev.url === optimisticUrl;
-              const selected = switching ? pickedCandidate?.sig.sourceUrl : prev.tracks[prev.activeTrackIndex]?.sourceUrl;
-              const nextTracks = prev.tracks.filter(tr => tr.sourceUrl === selected || !discardedBg.has(tr.sourceUrl));
-              const nextIdx = nextTracks.findIndex(tr => tr.sourceUrl === selected);
-              if (nextIdx < 0) return prev;
-              if (switching) nextTracks[nextIdx] = { ...nextTracks[nextIdx], resolvedStreamUrl: verifiedUrl };
-              return {
-                ...prev,
-                ...(shouldSwitchToVerified && verifiedUrl && prev.url === optimisticUrl
-                  ? {
-                      url: verifiedUrl,
-                      rawSourceUrl: pickedCandidate?.sig.sourceUrl || prev.rawSourceUrl,
-                      lastUpdated: Date.now(),
-                    }
-                  : {}),
-                backupStreamUrl: preflight.backupStreamUrl || prev.backupStreamUrl,
-                subtitle: verifiedProg
-                  ? `En emisión: ${verifiedProg} · ${effectiveTdtCh.network}${langTag}`
-                  : prev.subtitle,
-                tracks: nextTracks,
-                activeTrackIndex: nextIdx,
-                verification: vInfo
-                  ? {
-                      signalVerified: vInfo.signalVerified,
-                      langVerified: vInfo.langVerified,
-                      resolvedLang: vInfo.resolvedLang,
-                      epgVerified: vInfo.epgVerified,
-                      epgMatched: vInfo.epgMatched,
-                      epgCurrentProgram: vInfo.epgCurrentProgram,
-                      epgChannelName: vInfo.epgChannelName,
-                    }
-                  : prev.verification,
-              };
-            });
-          })
-          .catch(() => {});
-        }
         return;
       }
 

@@ -239,8 +239,9 @@ export function createLivePlaybackHealthMonitor() {
         const stallDurationMs = Math.max(0, nowMs - stalledSinceMs);
         const isBlackScreen = video.videoWidth === 0 || curTime === 0;
 
-        // Escalate smoothly: recover_signal at 2.4s, soft_reconnect at 5.0s, and switch_backup at 8.5s (black screen allows soft_reconnect through 10.5s)
-        if (isBlackScreen && stallDurationMs >= 10_500 && lastStallActionTier < 3) {
+        // Never punish normal mobile buffering: gentle nudge at 6.5s, soft reconnect at 15s,
+        // and only auto-switch backup if the stream NEVER rendered a frame (black screen startup failure).
+        if (isBlackScreen && stallDurationMs >= 15_000 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -249,16 +250,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (!isBlackScreen && stallDurationMs >= 8_500 && lastStallActionTier < 3) {
-          lastStallActionTier = 3;
-          return {
-            action: 'switch_backup',
-            reason: 'live_stream_stalled_timeout',
-            isStalled: true,
-            stallDurationMs,
-          };
-        }
-        if (stallDurationMs >= 5_000 && lastStallActionTier < 2) {
+        if (stallDurationMs >= 15_000 && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
             action: 'soft_reconnect',
@@ -267,7 +259,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 2_400 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 6_500 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',
@@ -286,107 +278,28 @@ export function createLivePlaybackHealthMonitor() {
         return { action: 'healthy', isStalled: false, stallDurationMs: 0 };
       }
 
-      const frameCheck = isRenderedFrameGreenOrCorrupt(video);
-      if (frameCheck.corrupt) {
-        consecutiveCorruptFrames += 1;
-      } else {
-        consecutiveCorruptFrames = 0;
-      }
-
-      const quality =
-        typeof video.getVideoPlaybackQuality === 'function'
-          ? video.getVideoPlaybackQuality()
-          : null;
-      if (quality) {
-        const total = Number(quality.totalVideoFrames || 0);
-        const dropped = Number(quality.droppedVideoFrames || 0);
-        if (total < prevTotalFrames || dropped < prevDroppedFrames) {
-          prevTotalFrames = total;
-          prevDroppedFrames = dropped;
-          consecutiveDropSpikes = 0;
-        } else {
-          const deltaTotal = total - prevTotalFrames;
-          const deltaDropped = dropped - prevDroppedFrames;
-          prevTotalFrames = total;
-          prevDroppedFrames = dropped;
-
-          if (deltaTotal >= 55 && deltaDropped / deltaTotal >= 0.6) {
-            consecutiveDropSpikes += 1;
-          } else {
-            consecutiveDropSpikes = 0;
-          }
-        }
-      }
-
-      const isReallyStalled = stalledSinceMs > 0 && nowMs - stalledSinceMs >= 8000;
-      const reason =
-        consecutiveCorruptFrames >= 5
-          ? frameCheck.reason || 'corrupt_frame'
-          : isReallyStalled && consecutiveDropSpikes >= 8
-            ? 'dropped_frame_burst'
-            : '';
-
-      if (!reason) {
-        return { action: 'healthy', isStalled: false, stallDurationMs: 0 };
-      }
-
-      consecutiveCorruptFrames = 0;
-      consecutiveDropSpikes = 0;
-
-      if (lastRecoveryAt === 0 || nowMs - lastRecoveryAt > 35_000) {
-        lastRecoveryAt = nowMs;
-        return { action: 'recover_media', reason, isStalled: true };
-      }
-      return { action: 'switch_backup', reason, isStalled: true };
+      // Do not hijack a playing live stream based on heuristic frame pixel sampling or mobile frame drops
+      // (football pitches, dark scenes, and mobile decoding bursts trigger false positives).
+      void consecutiveCorruptFrames;
+      void consecutiveDropSpikes;
+      void lastRecoveryAt;
+      void prevTotalFrames;
+      void prevDroppedFrames;
+      return { action: 'healthy', isStalled: false, stallDurationMs: 0 };
     },
   };
 }
 
 export function createVodPlaybackHealthMonitor() {
-  const shortStallTimestamps: number[] = [];
-  let prevTotalFrames = 0;
-  let prevDroppedFrames = 0;
-  let highDropWindows = 0;
-
   return {
     reset() {
-      shortStallTimestamps.length = 0;
-      prevTotalFrames = 0;
-      prevDroppedFrames = 0;
-      highDropWindows = 0;
+      // no-op: VOD playback never auto-switches servers on mobile stalls or dropped frames
     },
-    recordBufferStall(nowMs = Date.now()): boolean {
-      shortStallTimestamps.push(nowMs);
-      while (shortStallTimestamps.length > 0 && nowMs - shortStallTimestamps[0] > 20_000) {
-        shortStallTimestamps.shift();
-      }
-      return shortStallTimestamps.length >= 2;
+    recordBufferStall(_nowMs = Date.now()): boolean {
+      return false;
     },
-    checkDroppedFrames(video: HTMLVideoElement): boolean {
-      if (!video || video.paused || video.readyState < 2) return false;
-      const quality =
-        typeof video.getVideoPlaybackQuality === 'function'
-          ? video.getVideoPlaybackQuality()
-          : null;
-      if (!quality) return false;
-      const total = Number(quality.totalVideoFrames || 0);
-      const dropped = Number(quality.droppedVideoFrames || 0);
-      if (total < prevTotalFrames || dropped < prevDroppedFrames) {
-        prevTotalFrames = total;
-        prevDroppedFrames = dropped;
-        highDropWindows = 0;
-        return false;
-      }
-      const deltaTotal = total - prevTotalFrames;
-      const deltaDropped = dropped - prevDroppedFrames;
-      prevTotalFrames = total;
-      prevDroppedFrames = dropped;
-      if (deltaTotal >= 40 && deltaDropped / deltaTotal >= 0.35) {
-        highDropWindows += 1;
-      } else {
-        highDropWindows = 0;
-      }
-      return highDropWindows >= 3;
+    checkDroppedFrames(_video: HTMLVideoElement): boolean {
+      return false;
     },
   };
 }

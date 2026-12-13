@@ -2244,17 +2244,25 @@ function resolveDomainHeaderProfile(targetUrl, explicitHeaders) {
     } catch {
     }
   }
+  const explicitAcceptLanguage = getHeaderCaseInsensitive(sanitizedExplicit, "accept-language");
+  const isFastreamHost = /(?:^|\.)fastream\.[a-z]+$/i.test(host);
+  const needsLocaleHeader = profileId === "rtve" || profileId === "ccma-3cat" || profileId === "atresplayer" || profileId === "easybroadcast";
   const merged = {
     "User-Agent": userAgent,
-    Accept: "*/*",
-    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"
+    Accept: "*/*"
   };
+  if (!isFastreamHost) {
+    const resolvedAcceptLang = explicitAcceptLanguage || (needsLocaleHeader ? "es-ES,es;q=0.9,en;q=0.8" : void 0);
+    if (resolvedAcceptLang) {
+      merged["Accept-Language"] = resolvedAcceptLang;
+    }
+  }
   if (referer) merged["Referer"] = referer;
   if (origin) merged["Origin"] = origin;
   if (explicitCookie) merged["Cookie"] = explicitCookie;
   for (const [k, v] of Object.entries(sanitizedExplicit)) {
     const lower = k.toLowerCase();
-    if (lower === "user-agent" || lower === "referer" || lower === "origin" || lower === "cookie") {
+    if (lower === "user-agent" || lower === "referer" || lower === "origin" || lower === "cookie" || lower === "accept-language") {
       continue;
     }
     merged[k] = v;
@@ -2307,7 +2315,7 @@ var DEFAULT_BROWSER_UA, DEFAULT_DVB_UA, DEFAULT_XTREAM_UA, PROXY_LEAK_HEADER_RE,
 var init_domainHeaderProfiles = __esm({
   "server/routes/proxies/domainHeaderProfiles.ts"() {
     init_env();
-    DEFAULT_BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
+    DEFAULT_BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     DEFAULT_DVB_UA = "VLC/3.0.20 LibVLC/3.0.20";
     DEFAULT_XTREAM_UA = "IPTVSmartersPlayer";
     PROXY_LEAK_HEADER_RE = /^(?:x-forwarded-(?:for|host|proto|port|server)|forwarded|via|x-real-ip|x-proxy-[a-z0-9-]+|cf-connecting-ip|true-client-ip|x-client-ip|x-cluster-client-ip|x-original-forwarded-for|x-originating-ip)$/i;
@@ -22393,28 +22401,53 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
           timeoutMs: 4200,
           stageHint: "manifest_http"
         });
-        if ((upstream.status === 403 || upstream.status === 401) && (cleanHeaders["Origin"] || cleanHeaders["Referer"]) && !hdrCtrl.signal.aborted) {
+        if ((upstream.status === 403 || upstream.status === 401) && (cleanHeaders["Origin"] || cleanHeaders["Referer"] || cleanHeaders["Accept-Language"]) && !hdrCtrl.signal.aborted) {
           void upstream.body?.cancel?.().catch(() => {
           });
-          const strippedHeaders = enforceRangePolicy(
-            targetUrl,
-            stripProxyAndInternalHeaders({
-              "User-Agent": cleanHeaders["User-Agent"] || getPreferredUpstreamUa(targetUrl),
-              Accept: "*/*"
-            }),
-            { isManifest: true }
-          );
-          const retryClean = await streamingFetch(targetUrl, {
-            headers: strippedHeaders,
-            signal: hdrCtrl.signal,
-            timeoutMs: 5e3,
-            stageHint: "manifest_http"
-          }).catch(() => null);
-          if (retryClean && retryClean.ok) {
-            upstream = retryClean;
-          } else if (retryClean) {
-            void retryClean.body?.cancel?.().catch(() => {
-            });
+          if (cleanHeaders["Referer"] && (cleanHeaders["Origin"] || cleanHeaders["Accept-Language"])) {
+            const refOnlyHeaders = enforceRangePolicy(
+              targetUrl,
+              stripProxyAndInternalHeaders({
+                "User-Agent": cleanHeaders["User-Agent"] || getPreferredUpstreamUa(targetUrl),
+                Accept: "*/*",
+                Referer: cleanHeaders["Referer"]
+              }),
+              { isManifest: true }
+            );
+            const retryRef = await streamingFetch(targetUrl, {
+              headers: refOnlyHeaders,
+              signal: hdrCtrl.signal,
+              timeoutMs: 4500,
+              stageHint: "manifest_http"
+            }).catch(() => null);
+            if (retryRef && retryRef.ok) {
+              upstream = retryRef;
+            } else if (retryRef) {
+              void retryRef.body?.cancel?.().catch(() => {
+              });
+            }
+          }
+          if (!upstream.ok && !hdrCtrl.signal.aborted) {
+            const strippedHeaders = enforceRangePolicy(
+              targetUrl,
+              stripProxyAndInternalHeaders({
+                "User-Agent": cleanHeaders["User-Agent"] || getPreferredUpstreamUa(targetUrl),
+                Accept: "*/*"
+              }),
+              { isManifest: true }
+            );
+            const retryClean = await streamingFetch(targetUrl, {
+              headers: strippedHeaders,
+              signal: hdrCtrl.signal,
+              timeoutMs: 5e3,
+              stageHint: "manifest_http"
+            }).catch(() => null);
+            if (retryClean && retryClean.ok) {
+              upstream = retryClean;
+            } else if (retryClean) {
+              void retryClean.body?.cancel?.().catch(() => {
+              });
+            }
           }
         }
         clearTimeout(hdrTimer);
@@ -23407,9 +23440,10 @@ async function handleTsProxy(req, res) {
     if ((upstream.status === 400 || upstream.status === 401 || upstream.status === 403 || upstream.status === 406 || upstream.status === 416) && (headers["Origin"] || headers["Referer"] || headers["Range"])) {
       void upstream.body?.cancel?.().catch(() => {
       });
-      if (headers["Origin"] || headers["Range"] && (upstream.status === 403 || upstream.status === 416)) {
+      if (headers["Origin"] || headers["Accept-Language"] || headers["Range"] && (upstream.status === 403 || upstream.status === 416)) {
         const retryBaseHeaders = { ...headers };
         delete retryBaseHeaders["Origin"];
+        delete retryBaseHeaders["Accept-Language"];
         const noOriginHeaders = enforceRangePolicy(targetUrl, retryBaseHeaders, {
           stripRangeOnRetry: upstream.status === 403 || upstream.status === 416
         });
@@ -32021,6 +32055,14 @@ function getPermanent247SportsMatches() {
           quality: "1080p",
           sourceUrl: "/api/providers/live/24tv/182848.m3u8",
           resolverType: "tdt_hls"
+        },
+        {
+          id: "ch-hypermotion-vod4k",
+          label: "LaLiga TV Hypermotion FHD \xB7 VOD 4K",
+          lang: "ES",
+          quality: "1080p",
+          sourceUrl: "/api/providers/live/vod-4k/397468.m3u8",
+          resolverType: "tdt_hls"
         }
       ]
     },
@@ -39976,7 +40018,7 @@ function buildFootballMatchChannels(params) {
   const pushTrack = (track) => {
     const rawUrl = String(track.sourceUrl || "").trim();
     if (!rawUrl || seenUrls.has(rawUrl)) return;
-    if (track.resolverType === "web_embed" || /(?:vidrock|vidsrc|2embed|vidfast|vidlink|embed|streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd|rojadirecta)/i.test(rawUrl)) {
+    if (track.resolverType === "web_embed" || /(?:vidrock|vidsrc|2embed|vidfast|vidlink|embed)/i.test(rawUrl)) {
       return;
     }
     if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(String(track.label || ""))) {
@@ -40195,86 +40237,134 @@ function buildFootballMatchChannels(params) {
   };
   const hasPrimaryEsIptv = channels.some((tr) => tr.lang === "ES" && isPrimaryIptvOrTdtTrack(tr));
   const hasPrimaryEnIptv = channels.some((tr) => tr.lang === "EN" && isPrimaryIptvOrTdtTrack(tr));
-  const hasPrimaryIptvOrTdt = hasPrimaryEsIptv || hasPrimaryEnIptv;
-  if (!hasPrimaryIptvOrTdt) {
-    let feedCounter = 1;
-    for (const sm of scrapedMatches) {
-      if (sm.is247Channel) continue;
-      if (doesScrapedEventMatchFixture(homeTeam, awayTeam, sm)) {
-        for (const ch of sm.channels || []) {
-          const cleanedLabel = sanitizeScrapedChannelLabel(ch.label, feedCounter++);
-          pushTrack({
-            id: `${matchId}-live-${channels.length + 1}`,
-            label: cleanedLabel,
-            lang: ch.lang || "ES",
-            quality: ch.quality || "1080p",
-            sourceUrl: ch.sourceUrl,
-            resolverType: ch.resolverType || "sports_channel"
-          });
+  const slugLower = String(league.slug || "").toLowerCase();
+  const isSpanishLaLiga = slugLower === "esp.1";
+  const hasDaznGuide = allEsNames.some((n) => /dazn\s*la\s*liga/i.test(n));
+  const hasMovistarGuide = allEsNames.some((n) => /movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(n));
+  const hasExclusiveDaznGuide = isSpanishLaLiga && hasDaznGuide && !hasMovistarGuide;
+  const hasExclusiveMovistarGuide = isSpanishLaLiga && hasMovistarGuide && !hasDaznGuide;
+  let feedCounter = 1;
+  for (const sm of scrapedMatches) {
+    if (sm.is247Channel) continue;
+    if (doesScrapedEventMatchFixture(homeTeam, awayTeam, sm)) {
+      for (const ch of sm.channels || []) {
+        if (feedCounter > 4) break;
+        const cleanedLabel = sanitizeScrapedChannelLabel(ch.label, feedCounter);
+        if (hasExclusiveDaznGuide && /movistar|m\+\s*la\s*liga/i.test(cleanedLabel)) continue;
+        if (hasExclusiveMovistarGuide && /\bdazn\b/i.test(cleanedLabel)) continue;
+        const beforeCount = channels.length;
+        pushTrack({
+          id: `${matchId}-live-${channels.length + 1}`,
+          label: cleanedLabel,
+          lang: ch.lang || "ES",
+          quality: ch.quality || "1080p",
+          sourceUrl: ch.sourceUrl,
+          resolverType: ch.resolverType || "sports_channel"
+        });
+        if (channels.length > beforeCount) {
+          feedCounter += 1;
         }
       }
     }
-    if (channels.length > 0) {
-      try {
-        const nonFootballSportRe = /\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|nba|cricket|ufc|boxing|boxeo|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|hockey|mlb|baseball|beisbol|rugby)\b/i;
-        const slugLower = String(league.slug || "").toLowerCase();
-        const matchSportBlob = `${slugLower} ${league.leagueName || ""} ${league.regionName || ""}`.toLowerCase();
-        const isNonFootballMatch = nonFootballSportRe.test(matchSportBlob);
-        if (!isNonFootballMatch) {
-          const isSpanishLaLiga = slugLower === "esp.1";
-          const isSpanishHypermotion = slugLower === "esp.2";
-          const isSpanishCopa = slugLower.includes("copa_del_rey") || slugLower.includes("super_cup");
-          const isUefaComp = slugLower.startsWith("uefa.");
-          const isMajorEuroLeague = slugLower === "eng.1" || slugLower === "eng.fa" || slugLower === "ita.1" || slugLower === "ger.1" || slugLower === "fra.1";
-          const isAmericasComp = league.broadcasterProfile === "americas" || /^(?:arg|bra|chi|col|mex|per|uru|usa|conmebol|fifa\.worldq\.conmebol)\b/i.test(slugLower);
-          const isRelevantRbtvChannel = (chText) => {
-            if (nonFootballSportRe.test(chText)) return false;
-            if (isSpanishLaLiga) {
-              return /\b(dazn\s*la\s*liga|m\+\s*la\s*liga|movistar\s*la\s*liga|laliga)\b/i.test(chText) && !/hypermotion/i.test(chText);
+  }
+  if (channels.length > 0) {
+    try {
+      const nonFootballSportRe = /\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|motor|nba|cricket|ufc|boxing|boxeo|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|hockey|mlb|baseball|beisbol|rugby)\b/i;
+      const matchSportBlob = `${slugLower} ${league.leagueName || ""} ${league.regionName || ""}`.toLowerCase();
+      const isNonFootballMatch = nonFootballSportRe.test(matchSportBlob);
+      if (!isNonFootballMatch) {
+        const isSpanishHypermotion = slugLower === "esp.2";
+        const isSpanishCopa = slugLower.includes("copa_del_rey") || slugLower.includes("super_cup");
+        const isInternationalComp = slugLower.startsWith("uefa.nations") || slugLower.startsWith("uefa.euro") || slugLower.startsWith("fifa.") || slugLower.includes("caf");
+        const isUefaComp = slugLower.startsWith("uefa.") && !isInternationalComp;
+        const isMajorEuroLeague = slugLower === "eng.1" || slugLower === "eng.fa" || slugLower === "ita.1" || slugLower === "ger.1" || slugLower === "fra.1" || slugLower === "fra.coupe_de_france" || slugLower === "por.1" || slugLower === "ned.1";
+        const isAmericasComp = league.broadcasterProfile === "americas" || /^(?:arg|bra|chi|col|mex|per|uru|usa|conmebol|fifa\.worldq\.conmebol)\b/i.test(slugLower);
+        const hasNumberedCampeonesOnly = isUefaComp && allEsNames.some((n) => /(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/i.test(n)) && !allEsNames.some((n) => /(?:liga\s*de\s*campeones|campeones)\s*$/i.test(n.trim()));
+        const hasNumberedTntOnly = enNames.some((n) => /tnt\s*sports\s*(?:[2-9]|1\d)\b/i.test(n)) && !enNames.some((n) => /tnt\s*sports(?:\s*1)?\s*$/i.test(n.trim()));
+        const confirmedScheduleBroadcasters = [...allEsNames, ...enNames].map((n) => n.toLowerCase());
+        const matchesConfirmedScheduleBroadcaster = (chText) => {
+          if (confirmedScheduleBroadcasters.length === 0) return true;
+          if (/dazn\s*1\b/i.test(chText)) {
+            return confirmedScheduleBroadcasters.some((b) => /\bdazn\s*1\b/i.test(b));
+          }
+          if (/dazn\s*2\b/i.test(chText)) {
+            return confirmedScheduleBroadcasters.some((b) => /\bdazn\s*2\b/i.test(b));
+          }
+          if (/sky\s*sports/i.test(chText)) {
+            return confirmedScheduleBroadcasters.some((b) => /sky\s*sports/i.test(b));
+          }
+          if (/tnt\s*sports/i.test(chText)) {
+            return confirmedScheduleBroadcasters.some((b) => /tnt\s*sports/i.test(b)) && !hasNumberedTntOnly;
+          }
+          if (/campeones/i.test(chText)) {
+            return confirmedScheduleBroadcasters.some((b) => /campeones/i.test(b)) && !hasNumberedCampeonesOnly;
+          }
+          return false;
+        };
+        const isRelevantRbtvChannel = (chText, srcUrl = "") => {
+          if (nonFootballSportRe.test(chText)) return false;
+          if (isSpanishLaLiga) {
+            if (/\/(?:vod-4k\/397509|shark-pro\/729724)\b/i.test(srcUrl)) return false;
+            if (hasExclusiveDaznGuide) {
+              return /\bdazn\s*la\s*liga\b/i.test(chText) && !/movistar|m\+\s*la\s*liga/i.test(chText);
             }
-            if (isSpanishHypermotion) {
-              return /hypermotion/i.test(chText);
+            if (hasExclusiveMovistarGuide) {
+              return /(m\+\s*la\s*liga|movistar\s*la\s*liga)/i.test(chText) && !/\bdazn\b/i.test(chText);
             }
-            if (isSpanishCopa) {
-              return /(copa\s*del\s*rey|movistar\s*plus|m\+\s*vamos|la\s*1|teledeporte|gol)/i.test(chText);
-            }
-            if (isUefaComp) {
-              return /(campeones|champions|dazn\s*[12]\b|bein|tnt\s*sports)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
-            }
-            if (isMajorEuroLeague) {
-              return /(tnt\s*sports|sky\s*sports|dazn\s*[1-4]\b|eurosport)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
-            }
-            if (isAmericasComp) {
-              return /\b(espn\b|dsports|tnt\s*sports)\b/i.test(chText) && !/laliga|campeones|dazn|movistar|bein/i.test(chText);
-            }
-            return false;
-          };
-          const curatedRbtv = getCuratedRbtvChannels();
-          let addedRbtv = 0;
-          for (const rCh of curatedRbtv) {
-            if (addedRbtv >= 3) break;
-            const chText = `${rCh.name} ${rCh.network}`.toLowerCase();
-            if (!isRelevantRbtvChannel(chText)) continue;
-            const primaryTrack = (rCh.channels || []).find(
-              (tr) => !isDisallowedRbtvTrack(tr) && isRelevantRbtvChannel(String(tr.label || chText).toLowerCase())
-            );
-            if (!primaryTrack) continue;
-            const cleanLabel = String(primaryTrack.label || rCh.name).replace(/^RBTV\+\s*·\s*/i, "").trim();
-            const inferredLang = primaryTrack.lang || (/\b(uk|sky sports|tnt|espn\b|bein english|fox|cbs)\b/i.test(cleanLabel) ? "EN" : "ES");
-            const beforeLen = channels.length;
-            pushTrack({
-              ...primaryTrack,
-              id: `${matchId}-rbtv-${addedRbtv + 1}`,
-              label: `RBTV+ \xB7 ${cleanLabel}`,
-              lang: inferredLang
-            });
-            if (channels.length > beforeLen) {
-              addedRbtv += 1;
-            }
+            return /\b(dazn\s*la\s*liga|m\+\s*la\s*liga|movistar\s*la\s*liga|laliga)\b/i.test(chText) && !/hypermotion/i.test(chText);
+          }
+          if (isSpanishHypermotion) {
+            return /hypermotion/i.test(chText);
+          }
+          if (isSpanishCopa) {
+            return /(copa\s*del\s*rey|movistar\s*plus|m\+\s*vamos|la\s*1|teledeporte|gol)/i.test(chText);
+          }
+          if (isUefaComp) {
+            if (hasNumberedCampeonesOnly && /campeones|champions/i.test(chText)) return false;
+            if (hasNumberedTntOnly && /tnt\s*sports/i.test(chText)) return false;
+            return /(campeones|champions|dazn\s*[12]\b|bein|tnt\s*sports)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+          }
+          if (isInternationalComp) {
+            return /(la\s*1|teledeporte|rtve|bein|espn|dsports|eurosport|talksport)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+          }
+          if (isMajorEuroLeague) {
+            const leagueMatched = /(tnt\s*sports|sky\s*sports|dazn\s*[1-4]\b|eurosport|bein|sport1|mutv)/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+            if (!leagueMatched) return false;
+            return confirmedScheduleBroadcasters.length > 0 ? matchesConfirmedScheduleBroadcaster(chText) : true;
+          }
+          if (isAmericasComp) {
+            return /\b(espn\b|dsports|tnt\s*sports|bein)\b/i.test(chText) && !/laliga|campeones|hypermotion/i.test(chText);
+          }
+          return /\b(bein|espn|dsports|eurosport|teledeporte)\b/i.test(chText) && !/laliga|hypermotion/i.test(chText);
+        };
+        const curatedRbtv = getCuratedRbtvChannels();
+        let addedRbtv = 0;
+        for (const rCh of curatedRbtv) {
+          if (addedRbtv >= 4) break;
+          const chText = `${rCh.name} ${rCh.network}`.toLowerCase();
+          if (!isRelevantRbtvChannel(chText)) continue;
+          const matchingTrack = (rCh.channels || []).find((tr) => {
+            if (isDisallowedRbtvTrack(tr)) return false;
+            const trUrl = String(tr.sourceUrl || "");
+            if (seenUrls.has(trUrl)) return false;
+            return isRelevantRbtvChannel(String(tr.label || chText).toLowerCase(), trUrl);
+          });
+          if (!matchingTrack) continue;
+          const cleanLabel = String(matchingTrack.label || rCh.name).replace(/^RBTV\+\s*·\s*/i, "").trim();
+          const inferredLang = matchingTrack.lang || (/\b(uk|sky sports|tnt|espn\b|bein sports xtra|talksport|mutv|fox|cbs)\b/i.test(cleanLabel) ? "EN" : "ES");
+          const beforeLen = channels.length;
+          pushTrack({
+            ...matchingTrack,
+            id: `${matchId}-rbtv-${addedRbtv + 1}`,
+            label: `RBTV+ \xB7 ${cleanLabel}`,
+            lang: inferredLang
+          });
+          if (channels.length > beforeLen) {
+            addedRbtv += 1;
           }
         }
-      } catch {
       }
+    } catch {
     }
   }
   if (channels.length === 0) return [];
@@ -41089,7 +41179,6 @@ var cachedSportsSchedule = null;
 var cachedFootballBoard = null;
 var inFlightFootballBoards = /* @__PURE__ */ new Map();
 var BLOCKED_1001_TRACK_RE = /(?:^|[^0-9])1001(?:[^0-9]|$)/i;
-var THIRD_PARTY_SCRAPER_TRACK_RE = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd|rojadirecta)/i;
 function isBlocked1001Track(ch) {
   if (!ch) return true;
   return BLOCKED_1001_TRACK_RE.test(String(ch.label || "")) || /\b1001\b/i.test(String(ch.sourceUrl || ""));
@@ -41852,15 +41941,9 @@ async function fetchAndCacheFootballBoard(opts) {
           verifiedSchedule
         });
         const existingUrls = new Set(verifiedChannels.map((c) => c.sourceUrl));
-        const hasPrimaryDirectFeeds = verifiedChannels.some(
-          (c) => c.resolverType === "tdt_hls" && !THIRD_PARTY_SCRAPER_TRACK_RE.test(String(c.sourceUrl || ""))
-        );
         for (const extraCh of it.channels || []) {
           if (!extraCh?.sourceUrl || existingUrls.has(extraCh.sourceUrl)) continue;
           if (isBlocked1001Track(extraCh)) continue;
-          if (hasPrimaryDirectFeeds && (extraCh.resolverType === "sports_channel" || THIRD_PARTY_SCRAPER_TRACK_RE.test(String(extraCh.sourceUrl || "")))) {
-            continue;
-          }
           existingUrls.add(extraCh.sourceUrl);
           verifiedChannels.push(extraCh);
         }
@@ -41893,15 +41976,9 @@ async function fetchAndCacheFootballBoard(opts) {
           verifiedSchedule: fastSchedule
         });
         const seenFallback = new Set(fallbackChannels.map((c) => c.sourceUrl));
-        const hasPrimaryDirectFallback = fallbackChannels.some(
-          (c) => c.resolverType === "tdt_hls" && !THIRD_PARTY_SCRAPER_TRACK_RE.test(String(c.sourceUrl || ""))
-        );
         for (const extraCh of it.channels || []) {
           if (!extraCh?.sourceUrl || seenFallback.has(extraCh.sourceUrl)) continue;
           if (isBlocked1001Track(extraCh)) continue;
-          if (hasPrimaryDirectFallback && (extraCh.resolverType === "sports_channel" || THIRD_PARTY_SCRAPER_TRACK_RE.test(String(extraCh.sourceUrl || "")))) {
-            continue;
-          }
           seenFallback.add(extraCh.sourceUrl);
           fallbackChannels.push(extraCh);
         }

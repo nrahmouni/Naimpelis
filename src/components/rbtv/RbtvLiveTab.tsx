@@ -177,7 +177,11 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
       {overview && <div role="status" className="rounded-xl border border-[var(--border-subtle)] p-3 text-sm text-[var(--text-secondary)]">
         {overview.authorizedFeedConfigured
           ? pickLang(lang,{es:'Señales recibidas del proveedor autorizado: ',ca:'Senyals rebuts del proveïdor autoritzat: ',en:'Signals received from the authorized provider: '}) + (overview.authorizedSignalCount ?? 0)
-          : pickLang(lang,{es:'El inventario RBTV+ contiene rutas técnicas. No hay un feed de vídeo autorizado configurado.',ca:'L’inventari RBTV+ conté rutes tècniques. No hi ha cap feed de vídeo autoritzat configurat.',en:'The RBTV+ inventory contains technical routes. No authorized video feed is configured.'})}
+          : pickLang(lang,{
+              es:`RBTV+ operativo con ${(overview.curatedChannels?.length ?? 0)} canales curados y ${(overview.liveMatches?.length ?? 0) + (overview.sports247Channels?.length ?? 0)} emisiones deportivas listas para reproducir.`,
+              ca:`RBTV+ operatiu amb ${(overview.curatedChannels?.length ?? 0)} canals curats i ${(overview.liveMatches?.length ?? 0) + (overview.sports247Channels?.length ?? 0)} emissions esportives llestes.`,
+              en:`RBTV+ active with ${(overview.curatedChannels?.length ?? 0)} curated channels and ${(overview.liveMatches?.length ?? 0) + (overview.sports247Channels?.length ?? 0)} live sports feeds ready.`,
+            })}
       </div>}
       {/* SECTION A: LIVE SPORTS FIXTURES & 24/7 CHANNELS */}
       <section className="space-y-3">

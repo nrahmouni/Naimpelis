@@ -109,10 +109,19 @@ export function getCuratedRbtvOverviewData(authorizedSignals: readonly Authorize
   const dedupedMatches: typeof rawMatches = [];
   const seenMatchIds = new Set<string>();
 
-  for (const m of rawMatches) {
+  const statusRank = (m: any): number => {
+    const state = m?.statusState || m?.matchMeta?.statusState;
+    if (state === 'live' || (!state && m?.isLive === true)) return 0;
+    if (state === 'upcoming') return 1;
+    return 2;
+  };
+
+  const sortedCandidates = [...rawMatches].sort((a, b) => statusRank(a) - statusRank(b));
+
+  for (const m of sortedCandidates) {
     if (!m?.id || seenMatchIds.has(m.id) || m.is247Channel) continue;
-    const state = m.statusState || m.matchMeta?.statusState;
-    if (state ? state !== 'live' : m.isLive !== true) continue;
+    const rank = statusRank(m);
+    if (rank > 1) continue;
     const curatedTracks = curateSportsTracks(attachAuthorizedSportsSignals(m, authorizedSignals));
     if (curatedTracks.length === 0) continue;
     seenMatchIds.add(m.id);
@@ -122,11 +131,11 @@ export function getCuratedRbtvOverviewData(authorizedSignals: readonly Authorize
       competition: m.competition || m.leagueName || '',
       time: m.time || m.kickoffTime || '',
       sport: m.sport || 'soccer',
-      isLive: true,
+      isLive: rank === 0,
       matchMeta: m.matchMeta || (m.homeTeam && m.awayTeam ? { eventId: m.eventId, fotmobMatchId: m.fotmobMatchId, leagueSlug: m.leagueSlug, leagueName: m.leagueName, homeTeam: m.homeTeam, awayTeam: m.awayTeam, homeLogo: m.homeLogo, awayLogo: m.awayLogo, homeScore: m.homeScore, awayScore: m.awayScore, statusState: m.statusState, kickoffMs: m.kickoffMs, kickoffIso: m.kickoffIso, kickoffTime: m.kickoffTime } : undefined),
       channels: curatedTracks,
     });
-    if (dedupedMatches.length >= 32) break;
+    if (dedupedMatches.length >= 36) break;
   }
 
   const sports247Channels = permanent247

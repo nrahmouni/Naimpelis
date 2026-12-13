@@ -1042,21 +1042,9 @@ async function fetchAndCacheFootballBoard(opts: {
             verifiedSchedule,
           });
           const existingUrls = new Set(verifiedChannels.map((c) => c.sourceUrl));
-          const hasPrimaryDirectFeeds = verifiedChannels.some(
-            (c) =>
-              c.resolverType === 'tdt_hls' &&
-              !THIRD_PARTY_SCRAPER_TRACK_RE.test(String(c.sourceUrl || ''))
-          );
           for (const extraCh of it.channels || []) {
             if (!extraCh?.sourceUrl || existingUrls.has(extraCh.sourceUrl)) continue;
             if (isBlocked1001Track(extraCh)) continue;
-            if (
-              hasPrimaryDirectFeeds &&
-              (extraCh.resolverType === 'sports_channel' ||
-                THIRD_PARTY_SCRAPER_TRACK_RE.test(String(extraCh.sourceUrl || '')))
-            ) {
-              continue;
-            }
             existingUrls.add(extraCh.sourceUrl);
             verifiedChannels.push(extraCh);
           }
@@ -1090,21 +1078,9 @@ async function fetchAndCacheFootballBoard(opts: {
             verifiedSchedule: fastSchedule,
           });
           const seenFallback = new Set(fallbackChannels.map((c) => c.sourceUrl));
-          const hasPrimaryDirectFallback = fallbackChannels.some(
-            (c) =>
-              c.resolverType === 'tdt_hls' &&
-              !THIRD_PARTY_SCRAPER_TRACK_RE.test(String(c.sourceUrl || ''))
-          );
           for (const extraCh of it.channels || []) {
             if (!extraCh?.sourceUrl || seenFallback.has(extraCh.sourceUrl)) continue;
             if (isBlocked1001Track(extraCh)) continue;
-            if (
-              hasPrimaryDirectFallback &&
-              (extraCh.resolverType === 'sports_channel' ||
-                THIRD_PARTY_SCRAPER_TRACK_RE.test(String(extraCh.sourceUrl || '')))
-            ) {
-              continue;
-            }
             seenFallback.add(extraCh.sourceUrl);
             fallbackChannels.push(extraCh);
           }
