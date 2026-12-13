@@ -99,18 +99,18 @@ export const ImageEnhancerQuickControl: React.FC<ImageEnhancerQuickControlProps>
           en: 'HDR+ Image Enhancer',
         })}
         className={`${
-          tvHudStyle ? 'min-h-[44px] px-3 rounded-2xl' : 'h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl'
+          tvHudStyle ? 'min-h-[44px] px-3 rounded-2xl' : 'min-h-11 px-2 sm:px-3 rounded-lg'
         } border text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all tv-focus-ring ${
           config.enabled
-            ? 'bg-[#9146FF] border-[#A78BFA]/70 text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
+            ? 'bg-white border-white text-black'
             : open
-            ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-white'
+            ? 'bg-white/15 border-white/30 text-white'
             : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.1] text-zinc-200'
         }`}
       >
         <Sparkles
           className={`w-3.5 h-3.5 shrink-0 ${
-            config.enabled ? 'text-white' : 'text-[#A78BFA]'
+            config.enabled ? 'text-black' : 'text-zinc-300'
           }`}
         />
         <span>HDR+</span>
