@@ -15,6 +15,7 @@ precisiongolf: ['/tv/riffan-originals.js'],
 neonrally: ['/tv/riffan-originals.js'],
 motiontv: ['/tv/tv-game-sprites.js', '/tv/tv-games-motion.js'],
 racing3d: ['/tv/tv-game-sprites.js', '/tv/tv-games-racing.js'],
+forestdrive: ['/vendor/riffan-racing-3d.iife.js'],
 pingpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-pingpong.js'],
 soccerpong: ['/tv/tv-game-sprites.js', '/tv/tv-games-soccerpong.js'],
 gyrohockey: ['/tv/tv-game-sprites.js', '/tv/tv-games-gyro.js'],
@@ -187,6 +188,7 @@ return false;
 }
 window.handleTvGameKeyUp = handleTvGameKeyUp;
 function closeTvGame() {
+if (window.forestDriveHandle) { window.forestDriveHandle.destroy(); window.forestDriveHandle = null; }
 if (window.riffanOriginalHandle) { window.riffanOriginalHandle.destroy(); window.riffanOriginalHandle = null; }
 if (TV_GAME_RAF) {
 cancelAnimationFrame(TV_GAME_RAF);
@@ -413,7 +415,7 @@ list.unshift(id);
 try { localStorage.setItem('riffan_tv_recent_games_v1', JSON.stringify(list.slice(0, 8))); } catch (e) {}
 }
 function tvGameCategory(id) {
-if (id === 'racing3d' || id === 'hexgl') return 'racing';
+if (id === 'racing3d' || id === 'hexgl' || id === 'forestdrive') return 'racing';
 if (['pingpong','soccerpong','penalty','gyrohockey','gyrobowling','gyrotennis','headsoccer'].indexOf(id) !== -1) return 'sports';
 if (['motiontv','gyrospace','gyrolab'].indexOf(id) !== -1) return 'motion';
 if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzle';
@@ -423,6 +425,7 @@ function renderTvGamesCatalogInto(container) {
 if (!container) return;
 container.innerHTML = '';
 var games = [
+{id:'forestdrive',cls:'racing',badge:'Riffan Originals · WebGL 3D',title:'Forest Drive 3D',desc:'Explora el bosque, conduce libremente y completa rutas de control.',cta:'Conducir'},
 {"id":"velocityrush","cls":"racing","badge":"Riffan Originals · 1P","title":"Velocity Rush","desc":"Esquiva tráfico y recoge energía","cta":"Jugar"},
 {"id":"orbitdefender","cls":"space","badge":"Riffan Originals · 1P","title":"Orbit Defender","desc":"Defiende la estación de oleadas alienígenas","cta":"Jugar"},
 {"id":"crystalheist","cls":"puzzle","badge":"Riffan Originals · 1P","title":"Crystal Heist","desc":"Recupera cristales y evita centinelas","cta":"Jugar"},
@@ -610,6 +613,15 @@ window.riffanOriginalHandle=window.RiffanOriginals.mount(scr,gameId,closeTvGame,
 tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);};tvGameKeyUpHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,false);};return;}
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
 window.startTvMotionArenaGame(scr); return;
+}
+if (gameId === 'forestdrive') {
+scr.innerHTML = '<div id="forest-drive-host" style="position:relative;width:100%;height:100%;min-height:300px;flex:1"></div>';
+var forestHost=scr.querySelector('#forest-drive-host');
+if (!window.RiffanTvGames || !window.RiffanTvGames.mountForestDrive) throw new Error('Forest Drive engine unavailable');
+window.forestDriveHandle=window.RiffanTvGames.mountForestDrive(forestHost,{tv:true,onExit:closeTvGame});
+if (!window.forestDriveHandle) throw new Error('WebGL unavailable');
+tvGameKeyHandler=function(e,c){return window.forestDriveHandle && window.forestDriveHandle.key(e,c,true);};
+tvGameKeyUpHandler=function(e,c){return window.forestDriveHandle && window.forestDriveHandle.key(e,c,false);};return;
 }
 if (gameId === 'racing3d' && typeof window.startTvRacingGame === 'function') {
 window.startTvRacingGame(scr); return;
