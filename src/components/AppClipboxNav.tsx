@@ -526,7 +526,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     >
       <div className="max-w-lg mx-auto min-h-[68px] grid grid-cols-5 items-center px-1">
         {items.map(({ id, label, Icon }) => {
-          const isActive = activeTab === id || (id === 'peliculas' && (activeTab === 'series' || activeTab === 'mi_lista'));
+          const isActive = activeTab === id || (id === 'peliculas' && activeTab === 'series');
           return (
             <button
               key={id}
