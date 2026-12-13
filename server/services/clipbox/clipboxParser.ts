@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'node:crypto';
+import { CLIPBOX_SOURCE_AUDIT } from './clipboxSourceAudit.ts';
 import { CLIPBOX_EMBEDDED_RAW_TEXT } from './clipboxRawData.ts';
 
 export type ClipboxCategoryId =
@@ -56,6 +58,9 @@ export interface ClipboxMediaRef {
 
 export interface ClipboxParsedInventory {
   sourceFile: string;
+  sourceStatus: 'mounted' | 'missing' | 'invalid';
+  sourceSha256: string | null;
+  sourceAudit: typeof CLIPBOX_SOURCE_AUDIT;
   declaredSummary: {
     literalUrls: number;
     hosts: number;
@@ -295,7 +300,10 @@ const EXTRACTOR_REGEX =
   /(wish|vidhide|filelions|dhtpre|dhcplay|dood|d000d|do7go|dsvplay|myvidplay|mixdrop|m1xdrop|miixdrop|mxdrop|voe\.|filemoon|dropload|dr0pstream|streamtape|vidmoly|bigwarp|luluvid|videostr|megacloud|rabbitstream|ok\.ru|sibnet|uqload|mp4upload|pcloud|pixeldrain|dailymotion|yourupload|streamlare|streamruby|streamsb|streamhub|streamix|streamup|upns\.|strp2p|rpmstream|rpmvid|rpmplay|nupload|vidloft|vidoza|guccihide|ahvsh|sfastwish|flaswish|obeywish|cdnwish|asnwish|wishembed|strwish|embedwish|swiftplayers|hlswish|playerwish|vidcloud|fembed|hexupload|krakenfiles|send\.cm|mediafire|mega\.nz|goodstream|vembed|playerp2p|vidrift|zilla-networks|jeansaispasplus|\.sbs$)/i;
 
 function resolveClipboxTextFile(): string {
+  const configured = process.env.CLIPBOX_INVENTORY_FILE?.trim();
+  if (configured) return path.resolve(configured);
   const candidates = [
+    path.resolve(process.cwd(), 'rutas_clipbox.txt'),
     path.resolve(process.cwd(), 'public/assets/aistudio/rutas_clipbox_e2495d5e.txt'),
     path.resolve(process.cwd(), 'rutas_clipbox_e2495d5e.txt'),
   ];
@@ -586,12 +594,24 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
   if (cachedInventory && !forceReload) return cachedInventory;
 
   const filePath = resolveClipboxTextFile();
-  const raw = fs.existsSync(filePath)
-    ? fs.readFileSync(filePath, 'utf8')
-    : CLIPBOX_EMBEDDED_RAW_TEXT;
+  let raw = CLIPBOX_EMBEDDED_RAW_TEXT;
+  let sourceStatus: ClipboxParsedInventory['sourceStatus'] = 'missing';
+  let sourceSha256: string | null = null;
+  try {
+    if (fs.existsSync(filePath)) {
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw new Error('Invalid inventory file');
+      const bytes = fs.readFileSync(filePath);
+      const candidate = bytes.toString('utf8');
+      if (!candidate.includes('1) URLS LITERALES') || !candidate.includes('2) RUTAS Y ENDPOINTS')) throw new Error('Invalid inventory format');
+      raw = candidate;
+      sourceSha256 = createHash('sha256').update(bytes).digest('hex');
+      sourceStatus = 'mounted';
+    }
+  } catch { sourceStatus = 'invalid'; }
   const lines = raw.split(/\r?\n/);
 
-  let declaredSummary = { literalUrls: 574, hosts: 440, routePatterns: 954 };
+  let declaredSummary = { literalUrls: 0, hosts: 0, routePatterns: 0 };
   const hostGroups: Array<{ host: string; urls: string[] }> = [];
   const rawPatterns: string[] = [];
   const mediaRefs: ClipboxMediaRef[] = [];
@@ -706,7 +726,7 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
       language,
       role: cls.role,
       isBoilerplate: cls.isBoilerplate,
-      probeAllowed: cls.probeAllowed,
+      probeAllowed: cls.probeAllowed && (process.env.CLIPBOX_APPROVED_PROBE_HOSTS || '').split(',').some(h=>h.trim().toLowerCase()===grp.host.toLowerCase()),
       decodedNote: cls.decodedNote,
     };
     hosts.push(entry);
@@ -814,7 +834,10 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
   const sdkHosts = hosts.filter((h) => h.isBoilerplate).length;
 
   const inventory: ClipboxParsedInventory = {
-    sourceFile: 'rutas_clipbox_e2495d5e.txt',
+    sourceFile: sourceStatus === 'mounted' ? path.basename(filePath) : CLIPBOX_SOURCE_AUDIT.sourceFile,
+    sourceStatus,
+    sourceSha256,
+    sourceAudit: CLIPBOX_SOURCE_AUDIT,
     declaredSummary,
     actualCounts: {
       literalUrls: literalUrlCount,
