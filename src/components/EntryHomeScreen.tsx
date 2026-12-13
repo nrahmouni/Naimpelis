@@ -498,7 +498,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     key={`home-ch-${ch.id}`}
                     type="button"
                     onClick={() => handlePlayChannelWithSync(ch)}
-                    className="min-h-[68px] p-3 rounded-xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
+                    className="rtv-home-channel-item min-h-[68px] p-3 rounded-xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
                   >
                     <ChannelLogoBadge channel={ch} size="md" />
                     <div className="min-w-0 flex-1">
@@ -534,7 +534,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         triggerHaptic('medium');
                         onPlayMatch(match, 0);
                       }}
-                      className="p-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#9146FF]/65 text-left flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-colors"
+                      className="rtv-home-match-item p-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#9146FF]/65 text-left flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-colors"
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="text-zinc-400 truncate">

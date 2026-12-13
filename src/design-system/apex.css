@@ -188,3 +188,5 @@
 .rtv-channel-info > * + * { margin-top: 3px; }
 .rtv-channel-row { border-radius: 12px; }
 .rtv-live-world .rtv-channel-row [role="progressbar"] { height: 3px; margin-top: 6px; }
+.rtv-home-match-item, .rtv-home-channel-item { border-radius: 12px; background: #101015; }
+.rtv-home-match-item:hover, .rtv-home-channel-item:hover { border-color: #9c7dce; background: #18151e; }
