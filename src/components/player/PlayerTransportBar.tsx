@@ -214,9 +214,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               value={clampedVal}
               onChange={(e) => { if (!dragRef.current) onScrub(Number(e.target.value)); }}
               style={{ opacity: 0, pointerEvents: pointerSupported ? 'none' : undefined }}
+              aria-valuetext={formatTimecode(showDvrScrubber ? clampedVal - minSec : clampedVal)}
               aria-label={
                 showDvrScrubber
-                  ? pickLang(lang, { es: 'Línea de tiempo DVR 10m', ca: 'Línia DVR 10m', en: 'Live DVR timeline' })
+                  ? pickLang(lang, { es: 'Línea de tiempo DVR', ca: 'Línia DVR', en: 'Live DVR timeline' })
                   : pickLang(lang, { es: 'Línea de tiempo', ca: 'Línia de temps', en: 'Timeline' })
               }
               className="rtv-seek-input absolute inset-x-1 inset-y-0 w-[calc(100%-0.5rem)] h-full z-10"
@@ -234,7 +235,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                       triggerHaptic('medium');
                       onScrub(pin.second);
                     }}
-                    title={`⚽ ¡Gol! ${pin.title} (${pin.minuteLabel})`}
+                    title={`${pin.title} (${pin.minuteLabel})`}
+                    aria-label={`${pickLang(lang, { es: 'Gol', ca: 'Gol', en: 'Goal' })}: ${pin.title} (${pin.minuteLabel})`}
                     className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-20 w-4 h-4 rounded-full bg-amber-400 border border-black flex items-center justify-center text-[9px] shadow-[0_0_8px_rgba(251,191,36,0.8)] hover:scale-125 transition-transform cursor-pointer"
                     style={{ left: `${pinPct}%` }}
                   >
@@ -369,7 +371,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 triggerHaptic('light');
                 onOpenInstantClip(e);
               }}
-              aria-label="Crear Clip MP4"
+              aria-label={pickLang(lang,{es:'Crear clip',ca:'Crear clip',en:'Create clip'})}
               title="Crear Clip MP4 con marca de agua RiffanTV"
               className="min-h-11 px-2 sm:px-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
             >

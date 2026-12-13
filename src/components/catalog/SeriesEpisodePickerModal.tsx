@@ -344,7 +344,8 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
             <div className="relative flex-1 min-w-0">
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="text"
+                type="search"
+                aria-label={pickLang(lang,{es:'Buscar episodio',ca:'Cercar episodi',en:'Search episode'})}
                 value={episodeSearchQuery}
                 onChange={(e) => setEpisodeSearchQuery(e.target.value)}
                 placeholder={pickLang(lang, {
@@ -352,7 +353,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                   ca: `Anar al cap. # (1–${allSeasonEpisodes.length}) o cercar títol...`,
                   en: `Jump to ep # (1–${allSeasonEpisodes.length}) or search title...`,
                 })}
-                className="w-full h-10 pl-9 pr-8 rounded-xl bg-black border border-white/10 focus:border-[#9146FF]/70 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                className="w-full h-11 pl-9 pr-12 rounded-xl bg-black border border-white/10 focus:border-[#9146FF]/70 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
               />
               {episodeSearchQuery && (
                 <button
@@ -363,7 +364,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                     ca: 'Netejar cerca de capítol',
                     en: 'Clear episode search',
                   })}
-                  className="w-7 h-7 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                  className="w-11 h-11 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -391,7 +392,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                         setEpisodeRangeStart(startIdx);
                         episodeListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+                      className={`min-h-11 px-3 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
                         isCurrentChunk
                           ? 'bg-[#9146FF] text-white shadow-sm'
                           : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border border-white/[0.08]'
@@ -660,7 +661,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                                 ca: 'Compartir capítol',
                                 en: 'Share episode',
                               })}
-                              className="min-h-[38px] min-w-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                              className="min-h-11 min-w-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
                             >
                               <Share2 className="w-3.5 h-3.5 text-[#A78BFA]" />
                             </button>
@@ -685,7 +686,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                               }}
                               title={t.addToQueue}
                               aria-label={t.addToQueue}
-                              className="min-h-[38px] min-w-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                              className="min-h-11 min-w-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>

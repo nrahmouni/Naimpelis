@@ -340,7 +340,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                   onClick={() => setDrawerOpen(false)}
                   data-tv-close="true"
                   aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-                  className="min-w-8 min-h-8 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  className="min-w-11 min-h-11 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -374,7 +374,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                       type="button"
                       aria-pressed={active}
                       onClick={() => { setSourceGroupFilter(tab.id); setLangFilter('ALL'); }}
-                      className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`min-h-11 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         active
                           ? 'bg-[#9146FF] text-white'
                           : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -394,7 +394,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                     type="button"
                     aria-pressed={langFilter === 'ALL'}
                     onClick={() => { setLangFilter('ALL'); setSourceGroupFilter('ALL'); }}
-                    className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    className={`min-h-11 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       langFilter === 'ALL'
                         ? 'bg-[#9146FF] text-white shadow-[0_4px_12px_rgba(145,70,255,0.4)]'
                         : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -412,7 +412,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => { setLangFilter(code); setSourceGroupFilter('ALL'); }}
-                        className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        className={`min-h-11 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#9146FF] text-white shadow-[0_4px_12px_rgba(145,70,255,0.4)]'
                             : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -547,7 +547,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectSubtitleTrack('off')}
-                      className={`min-h-10 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                      className={`min-h-11 px-2.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                         activeSubId === 'off'
                           ? 'bg-[#9146FF] text-white'
                           : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
@@ -562,7 +562,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                           key={st.id}
                           type="button"
                           onClick={() => onSelectSubtitleTrack(st.id)}
-                          className={`min-h-10 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                          className={`min-h-11 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors ${
                             active
                               ? 'bg-sky-600 text-white'
                               : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'

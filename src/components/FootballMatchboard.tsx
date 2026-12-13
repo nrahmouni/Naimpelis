@@ -678,7 +678,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
       <div className="space-y-3">
         {/* Single unified OLED competition carousel + compact date selector */}
         <div className="rtv-fixture-toolbar">
-          <div data-testid="football-filter-rail" className="rtv-fixture-competitions" role="group" aria-label="Competiciones">
+          <div data-testid="football-filter-rail" className="rtv-fixture-competitions" role="group" aria-label={pickLang(lang,{es:'Competiciones',ca:'Competicions',en:'Competitions'})}>
             {competitionTabs.map((comp) => {
               const isActive =
                 comp.id === ''
@@ -750,7 +750,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   zh: '前一天',
                   rif: 'Ass iɛeddan',
                 })}
-                className="min-w-9 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                className="min-w-11 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -792,7 +792,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   zh: '下一天',
                   rif: 'Ass i d-yegguren',
                 })}
-                className="min-w-9 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                className="min-w-11 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
