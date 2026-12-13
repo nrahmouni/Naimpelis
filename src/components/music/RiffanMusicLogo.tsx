@@ -10,11 +10,9 @@ export interface RiffanMusicLogoProps {
 }
 
 /**
- * Riffan Music (RM) v4.0 — "La Cinta Acústica 3D"
- * - Obsidian tile (#18181F -> #0B0B0E -> #030304) with subtle specular rim
- * - Cobalt Stem (#3B82F6 -> #2563EB -> #1D4ED8)
- * - Liquid Chrome Ribbon (#FFFFFF -> #E2E8F0 -> #94A3B8)
- * - 4 Resonant Equalizer Bars (#60A5FA -> #3B82F6 -> #FF2D55)
+ * Riffan Music (RM) v5.0 — Unified Brand Family Acoustic Ribbon
+ * Shares the exact RiffanTV obsidian tile, electric violet stem, and liquid chrome ribbon,
+ * paired with 4 harmonic violet-magenta acoustic bars for unmistakable family cohesion.
  */
 export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
   size = 34,
@@ -39,9 +37,9 @@ export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
 
   const frameClass =
     resolvedFrame === 'glass'
-      ? 'rounded-[26%] bg-gradient-to-br from-[#18181F] via-[var(--bg-obsidian)] to-[#030304] border border-white/[0.16] shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_24px_rgba(59,130,246,0.22),inset_0_1px_0_rgba(255,255,255,0.16)] group-hover:border-[#3B82F6]/50 transition-all'
+      ? 'rounded-[26%] bg-gradient-to-br from-[#1C1C22] via-[var(--bg-surface)] to-[#050507] ring-1 ring-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_24px_rgba(145,70,255,0.22)] group-hover:ring-[#A78BFA]/50 transition-all'
       : resolvedFrame === 'obsidian'
-      ? 'rounded-[26%] bg-gradient-to-br from-[#18181F] via-[var(--bg-obsidian)] to-[#030304] border border-white/[0.16] shadow-[0_14px_38px_rgba(0,0,0,0.8)]'
+      ? 'rounded-[26%] bg-gradient-to-br from-[#1C1C22] via-[var(--bg-surface)] to-[#050507] ring-1 ring-white/[0.12] shadow-[0_14px_38px_rgba(0,0,0,0.8)]'
       : 'bg-transparent';
 
   const markEl = (
@@ -55,7 +53,7 @@ export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
       {resolvedFrame !== 'none' && !isMonochrome && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -top-1/2 -left-1/4 w-[150%] h-[85%] bg-gradient-to-b from-[#3B82F6]/22 via-[#60A5FA]/10 to-transparent blur-md"
+          className="pointer-events-none absolute -top-1/2 -left-1/4 w-[150%] h-[85%] bg-gradient-to-b from-[#9146FF]/24 via-[#C084FC]/10 to-transparent blur-md"
         />
       )}
 
@@ -74,24 +72,24 @@ export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
         {!isMonochrome && (
           <defs>
             <linearGradient id={tileId} x1="20" y1="20" x2="492" y2="492" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#18181F" />
+              <stop offset="0%" stopColor="#1C1C22" />
               <stop offset="50%" stopColor="#0B0B0E" />
-              <stop offset="100%" stopColor="#030304" />
+              <stop offset="100%" stopColor="#040406" />
             </linearGradient>
             <linearGradient id={stemId} x1="155" y1="148" x2="155" y2="396" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#3B82F6" />
-              <stop offset="52%" stopColor="#2563EB" />
-              <stop offset="100%" stopColor="#1D4ED8" />
+              <stop offset="0%" stopColor="#A78BFA" />
+              <stop offset="52%" stopColor="#9146FF" />
+              <stop offset="100%" stopColor="#6D28D9" />
             </linearGradient>
             <linearGradient id={ribbonId} x1="156" y1="96" x2="395" y2="264" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="58%" stopColor="#E2E8F0" />
-              <stop offset="100%" stopColor="#94A3B8" />
+              <stop offset="58%" stopColor="#E4E4EA" />
+              <stop offset="100%" stopColor="#A1A1AA" />
             </linearGradient>
             <linearGradient id={eqId} x1="230" y1="274" x2="396" y2="396" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#60A5FA" />
-              <stop offset="52%" stopColor="#3B82F6" />
-              <stop offset="100%" stopColor="#FF2D55" />
+              <stop offset="0%" stopColor="#D8B4FE" />
+              <stop offset="52%" stopColor="#9146FF" />
+              <stop offset="100%" stopColor="#E879F9" />
             </linearGradient>
             <filter id={shadowId} x="-15%" y="-15%" width="135%" height="135%">
               <feDropShadow dx="0" dy="8" stdDeviation="9" floodColor="#000000" floodOpacity="0.65" />
@@ -107,13 +105,13 @@ export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
             height="472"
             rx="116"
             fill={`url(#${tileId})`}
-            stroke="rgba(255,255,255,0.16)"
+            stroke="rgba(255,255,255,0.14)"
             strokeWidth="3"
           />
         )}
 
         <g id={`rm-acoustic-ribbon-${uid}`}>
-          {/* Cobalt Stem */}
+          {/* Electric Violet Stem */}
           <path
             fill={isMonochrome ? 'currentColor' : `url(#${stemId})`}
             opacity={isMonochrome ? 0.78 : 1}
@@ -176,11 +174,11 @@ export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
 
   const wordmark = (
     <span
-      className="font-display font-extrabold tracking-[-0.025em] leading-none inline-flex items-baseline select-none whitespace-nowrap"
+      className="font-display font-extrabold tracking-[-0.03em] leading-none inline-flex items-baseline select-none whitespace-nowrap"
       style={{ fontSize: fontSizeRem }}
     >
       <span className="text-[var(--text-primary)]">Riffan</span>
-      <span className="ml-[3px] font-black bg-gradient-to-r from-[#93C5FD] via-[#60A5FA] to-[#3B82F6] bg-clip-text text-transparent">
+      <span className="ml-[3px] font-black bg-gradient-to-r from-[#D8B4FE] via-[#A78BFA] to-[#9146FF] bg-clip-text text-transparent">
         Music
       </span>
     </span>

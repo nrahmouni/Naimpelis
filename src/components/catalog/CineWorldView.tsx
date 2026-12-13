@@ -338,10 +338,10 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 triggerHaptic('light');
                 onChangeCineFiltersOpen(true);
               }}
-              className={`min-h-11 px-2.5 sm:px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+              className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
                 activeFilterCount > 0
-                  ? 'bg-white/[0.11] border-white/25 text-white hover:bg-white/[0.16]'
-                  : 'bg-[#09090D] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
+                  ? 'bg-white text-black hover:bg-zinc-200'
+                  : 'bg-[#141418] hover:bg-[#1C1C22] text-zinc-200 hover:text-white'
               }`}
             >
               <SlidersHorizontal size={16} aria-hidden="true"/>
@@ -569,18 +569,21 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                   </button>
                 </div>
                 <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
-                  {(isSeriesTab ? seriesList : movies).slice(0, 14).map((item) => (
-                    <CinePosterCard
-                      lang={lang}
-                      key={item.id}
-                      item={item}
-                      forcedKind={isSeriesTab ? 'tv' : 'movie'}
-                      isBookmarked={isBookmarked(item)}
-                      onToggleBookmark={onToggleBookmark}
-                      onSelect={openPosterItem}
-                      className="scroll-snap-item w-[136px] sm:w-[162px] shrink-0"
-                    />
-                  ))}
+                  {(isSeriesTab ? seriesList : movies)
+                    .filter((item) => item.id !== heroSlides[0]?.id)
+                    .slice(0, 14)
+                    .map((item) => (
+                      <CinePosterCard
+                        lang={lang}
+                        key={item.id}
+                        item={item}
+                        forcedKind={isSeriesTab ? 'tv' : 'movie'}
+                        isBookmarked={isBookmarked(item)}
+                        onToggleBookmark={onToggleBookmark}
+                        onSelect={openPosterItem}
+                        className="scroll-snap-item w-[140px] sm:w-[168px] lg:w-[184px] shrink-0"
+                      />
+                    ))}
                 </PosterRail>
               </motion.section>
 

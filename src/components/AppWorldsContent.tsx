@@ -15,7 +15,6 @@ import { getDynamicProviderSummaryById } from '../hooks/useXtreamProvidersCatalo
 import { useAppStore } from '../store/useAppStore';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
-import { MusicLanguageDropdown } from './music/MusicLanguageDropdown';
 import type { useAppController } from '../hooks/useAppController';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
@@ -769,7 +768,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onBack={goBackWorld}
         onGoHome={goHome}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        quickActions={<MusicLanguageDropdown />}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <RiffanMusicWorldView

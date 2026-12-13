@@ -85,7 +85,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 alt={normalized.title}
                 aspect="poster"
                 priority={priority}
-                imgClassName=""
+                imgClassName="motion-safe:group-hover:scale-[1.03] transition-transform duration-300"
                 fallbackTitle={normalized.title}
                 fallbackIcon={fallbackIcon}
               />
@@ -97,7 +97,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               )}
 
               {is4kCard && (
-                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-black/85 text-[11px] font-semibold text-white">
+                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-xs text-[11px] font-semibold text-white">
                   4K
                 </span>
               )}
@@ -105,7 +105,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
 
           <div className="rtv-poster-caption px-0.5 pt-2 min-w-0">
-            <h4 className="font-semibold text-sm sm:text-base text-[var(--text-primary)] leading-snug line-clamp-2">
+            <h4 className="font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] leading-snug line-clamp-2">
               {normalized.title}
             </h4>
             {primaryMetaParts.length > 0 && (
@@ -126,13 +126,13 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             }}
             aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' }) + ': ' + normalized.title}
             aria-pressed={isBookmarked}
-            className={`rtv-poster-save absolute top-2 right-2 z-20 w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`rtv-poster-save absolute top-2 right-2 z-20 w-9 h-9 rounded-full backdrop-blur-md flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
-                ? 'bg-white border-white text-black opacity-100'
-                : 'bg-black/70 border-white/15 text-white opacity-90 group-hover:opacity-100 focus:opacity-100 hover:bg-black'
+                ? 'bg-[#9146FF] text-white opacity-100 shadow-md'
+                : 'bg-black/65 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/90'
             }`}
           >
-            <Bookmark size={19} fill={isBookmarked ? "currentColor" : "none"} aria-hidden="true" />
+            <Bookmark size={16} fill={isBookmarked ? "currentColor" : "none"} aria-hidden="true" />
           </button>
         )}
       </div>

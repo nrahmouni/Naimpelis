@@ -224,7 +224,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                 triggerHaptic('light');
                 onOpenSala();
               }}
-              className="rtv-header-party hidden xl:inline-flex h-11 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] items-center gap-1.5 text-xs font-medium text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="rtv-header-party hidden xl:inline-flex h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] items-center gap-1.5 text-xs font-medium text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <Users className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <span className="tabular-nums">
@@ -248,7 +248,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               ca: 'Cercar',
               en: 'Search',
             })}
-            className="h-11 min-w-11 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex items-center gap-2 text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+            className="h-10 min-w-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] flex items-center gap-2 text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
             <span className="hidden lg:inline text-xs font-medium">
@@ -273,7 +273,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                   ? {
                       background: profileColor
                         ? `linear-gradient(135deg, ${profileColor}, #271546)`
-                        : 'linear-gradient(135deg, #9146FF 0%, #3B82F6 100%)',
+                        : 'linear-gradient(135deg, #9146FF 0%, #4C1D95 100%)',
                     }
                   : undefined
               }
@@ -434,8 +434,8 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                   const isActive = activeTab === id;
                   const accentClass =
                     id === 'music'
-                      ? 'from-[#1D4ED8]/25 to-[#0B0B0E] text-[#93C5FD]'
-                      : 'from-[#9146FF]/25 to-[#0B0B0E] text-[#D8B4FE]';
+                      ? 'from-[#9146FF]/22 to-[#141418] text-[#D8B4FE]'
+                      : 'from-[#A78BFA]/20 to-[#141418] text-[#E9D5FF]';
                   return (
                     <button
                       key={id}
@@ -446,8 +446,8 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                         onSelectMainTab(id);
                         onClose();
                       }}
-                      className={`p-3.5 rounded-xl bg-gradient-to-br ${accentClass} border text-left flex flex-col gap-2 cursor-pointer transition-all ${
-                        isActive ? 'border-white/50 shadow-sm' : 'border-white/[0.08] hover:border-white/20'
+                      className={`p-3.5 rounded-xl bg-gradient-to-br ${accentClass} text-left flex flex-col gap-2 cursor-pointer transition-all ${
+                        isActive ? 'ring-1 ring-[#A78BFA]/60' : 'hover:bg-[#1C1C22]'
                       }`}
                     >
                       <Icon className="w-5 h-5" />

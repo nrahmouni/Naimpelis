@@ -545,7 +545,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
             {details?.tagline && (
               <p className="text-xs sm:text-sm italic text-zinc-400">
-                “{details.tagline}”
+                “{details.tagline.replace(/^["'«“”»\s]+|["'«“”»\s]+$/g, '')}”
               </p>
             )}
 

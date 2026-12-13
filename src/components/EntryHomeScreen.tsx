@@ -134,6 +134,38 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   const [recentChannels, setRecentChannels] = useState<RecentLiveChannel[]>(() =>
     getLocalRecentChannels()
   );
+  const [cachedHeroCatalog] = useState<{ movies: CatalogMovie[]; series: CatalogMovie[] }>(() => {
+    if (typeof window === 'undefined') return { movies: [], series: [] };
+    try {
+      const raw = window.localStorage.getItem('riffan_home_catalog_cache_v1');
+      if (!raw) return { movies: [], series: [] };
+      const parsed = JSON.parse(raw) as { movies?: CatalogMovie[]; series?: CatalogMovie[] };
+      return {
+        movies: Array.isArray(parsed.movies) ? parsed.movies : [],
+        series: Array.isArray(parsed.series) ? parsed.series : [],
+      };
+    } catch {
+      return { movies: [], series: [] };
+    }
+  });
+
+  useEffect(() => {
+    if (movies.length === 0 && series.length === 0) return;
+    try {
+      window.localStorage.setItem(
+        'riffan_home_catalog_cache_v1',
+        JSON.stringify({
+          movies: movies.slice(0, 12),
+          series: series.slice(0, 12),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [movies, series]);
+
+  const effectiveHeroMovies = movies.length > 0 ? movies : cachedHeroCatalog.movies;
+  const effectiveHeroSeries = series.length > 0 ? series : cachedHeroCatalog.series;
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -212,10 +244,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   };
 
   const showHeroSkeleton =
-    movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
+    effectiveHeroMovies.length === 0 &&
+    effectiveHeroSeries.length === 0 &&
+    featuredFootballMatches.length === 0;
 
   const heroLeadMovieId = useMemo(() => {
-    const candidates = [...movies].filter((m) => m.backdrop || m.poster);
+    const candidates = [...effectiveHeroMovies].filter((m) => m.backdrop || m.poster);
     if (candidates.length === 0) return null;
     candidates.sort((a, b) => {
       const score = (v: CatalogMovie) =>
@@ -228,24 +262,32 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       return score(b) - score(a);
     });
     return candidates[0]?.id ?? null;
-  }, [movies]);
+  }, [effectiveHeroMovies]);
 
   return (
     <div className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip">
       <div className="rtv-home-content w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-8 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
-          <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="rtv-home-fallback flex min-h-[200px] sm:min-h-[260px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-[var(--bg-surface)] p-6 sm:p-10">
-            <p className="rtv-home-fallback-eyebrow">RIFFANTV <span aria-hidden="true"> / </span> {pickLang(lang, { es: 'TU UNIVERSO', ca: 'EL TEU UNIVERS', en: 'YOUR UNIVERSE' })}</p>
-            <h1 className="mt-3 max-w-xl font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
+          <section
+            aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })}
+            className="rtv-home-fallback relative overflow-hidden flex min-h-[260px] sm:min-h-[340px] flex-col justify-end rounded-[20px] bg-gradient-to-br from-[#191229] via-[#101016] to-[#08080b] p-6 sm:p-10"
+          >
+            <div className="pointer-events-none absolute -top-24 -right-24 w-96 h-96 rounded-full bg-[#9146FF]/15 blur-3xl" aria-hidden="true" />
+            <p className="relative z-10 text-xs sm:text-sm font-semibold text-[#D8B4FE]">
+              RiffanTV
+            </p>
+            <h1 className="relative z-10 mt-2 max-w-xl font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl text-balance">
               {pickLang(lang, { es: 'Tu entretenimiento, en un solo lugar', ca: 'El teu entreteniment, en un sol lloc', en: 'Your entertainment, all in one place' })}
             </h1>
-            <p className="rtv-home-fallback-description">{pickLang(lang, { es: 'Directos, historias y deporte. Todo a tu manera.', ca: 'Directes, històries i esport. Tot a la teva manera.', en: 'Live TV, stories and sport. All your way.' })}</p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <button type="button" onClick={(event) => handleWorldNavigate('tv', event)} className="min-h-12 rounded-xl bg-white px-5 font-semibold text-black transition-colors hover:bg-zinc-200">
+            <p className="relative z-10 mt-2.5 max-w-lg text-sm sm:text-base text-[var(--text-secondary)]">
+              {pickLang(lang, { es: 'Cine, directos, deportes y música sin fricción.', ca: 'Cinema, directes, esports i música sense fricció.', en: 'Cinema, live TV, sports and music effortlessly.' })}
+            </p>
+            <div className="relative z-10 mt-6 flex flex-wrap gap-3">
+              <button type="button" onClick={(event) => handleWorldNavigate('tv', event)} className="min-h-12 rounded-xl bg-white px-6 font-bold text-sm text-black transition-colors hover:bg-zinc-200 cursor-pointer">
                 {pickLang(lang, { es: 'Ver TV en directo', ca: 'Veure TV en directe', en: 'Watch live TV' })}
               </button>
-              <button type="button" onClick={(event) => handleWorldNavigate('cine', event)} className="min-h-12 rounded-xl border border-white/25 bg-white/10 px-5 font-semibold text-white transition-colors hover:bg-white/20">
+              <button type="button" onClick={(event) => handleWorldNavigate('cine', event)} className="min-h-12 rounded-xl bg-white/[0.1] px-6 font-semibold text-sm text-white transition-colors hover:bg-white/[0.16] cursor-pointer">
                 {pickLang(lang, { es: 'Explorar cine', ca: 'Explorar cinema', en: 'Explore movies' })}
               </button>
             </div>
@@ -253,8 +295,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         ) : (
           <HomeHeroSpotlight
             lang={lang}
-            movies={movies}
-            series={series}
+            movies={effectiveHeroMovies}
+            series={effectiveHeroSeries}
             liveMatches={liveMatches}
             onPlayMovie={(m) => onOpenMovieDetails(m)}
             onOpenSeries={(s) => onOpenSeriesPage(s)}
@@ -415,19 +457,19 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       }
                       handleWorldNavigate('tv');
                     }}
-                    className="scroll-snap-item min-h-[60px] min-w-[180px] sm:min-w-[205px] px-3 py-2.5 rounded-xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0"
+                    className="scroll-snap-item min-h-[60px] min-w-[180px] sm:min-w-[205px] px-3 py-2.5 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0"
                   >
                     {matched ? (
                       <ChannelLogoBadge channel={matched} size="sm" />
                     ) : (
-                      <span className="w-9 h-9 rounded-lg bg-white/[0.06] border border-white/[0.1] text-xs font-mono font-bold text-zinc-200 flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-lg bg-white/[0.06] text-xs font-semibold text-zinc-200 flex items-center justify-center shrink-0 tabular-nums">
                         {recent.dial ? String(recent.dial) : 'TV'}
                       </span>
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-white truncate">{recent.channelName}</p>
-                      <p className="text-xs text-zinc-400 truncate tabular-nums">
-                        {recent.dial ? `DIAL ${recent.dial}` : 'Directo'}
+                      <p className="text-xs text-[var(--text-secondary)] truncate tabular-nums">
+                        {recent.dial ? `Dial ${recent.dial}` : 'Directo'}
                       </p>
                     </div>
                   </button>
@@ -532,18 +574,18 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     key={`home-ch-${ch.id}`}
                     type="button"
                     onClick={() => handlePlayChannelWithSync(ch)}
-                    className="rtv-home-channel-item min-h-[68px] p-3 rounded-xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
+                    className="rtv-home-channel-item min-h-[68px] p-3 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
                   >
                     <ChannelLogoBadge channel={ch} size="md" />
                     <div className="min-w-0 flex-1">
                       <p className="font-display font-bold text-sm text-white truncate">
                         {ch.name}
                       </p>
-                      <p className="text-xs text-zinc-400 truncate mt-0.5 tabular-nums">
+                      <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5 tabular-nums">
                         {[ch.network, ch.quality].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    <Radio className="w-4 h-4 text-zinc-200 shrink-0" />
+                    <Radio className="w-4 h-4 text-zinc-300 shrink-0" />
                   </button>
                 ))}
               </div>
@@ -568,14 +610,14 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         triggerHaptic('medium');
                         onPlayMatch(match, 0);
                       }}
-                      className="rtv-home-match-item p-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#9146FF]/65 text-left flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-colors"
+                      className="rtv-home-match-item p-3.5 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-colors"
                     >
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="text-zinc-400 truncate">
-                          {match.matchMeta?.leagueName || match.competition || 'Fútbol'}
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-[var(--text-secondary)] truncate">
+                          {match.matchMeta?.leagueName || match.competition || 'Deportes'}
                         </span>
-                        <span className={`font-mono font-bold tabular-nums shrink-0 ${isLive ? 'text-[#A78BFA]' : 'text-zinc-300'}`}>
-                          {isLive ? ['EN VIVO', scoreOrTime].filter(Boolean).join(' · ') : scoreOrTime}
+                        <span className={`font-semibold tabular-nums shrink-0 ${isLive ? 'text-[#E50914]' : 'text-zinc-200'}`}>
+                          {isLive ? ['En directo', scoreOrTime].filter(Boolean).join(' · ') : scoreOrTime}
                         </span>
                       </div>
                       <p className="font-display font-bold text-sm text-white truncate">
