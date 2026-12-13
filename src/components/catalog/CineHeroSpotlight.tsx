@@ -1,10 +1,9 @@
 import React, { useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { Check, Play, Plus } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Play, Plus } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
 
 interface CineHeroSpotlightProps {
   lang: AppLanguage;
@@ -77,7 +76,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       onMouseLeave={() => onHeroHoverChange(false)}
       onFocusCapture={() => onHeroHoverChange(true)}
       onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHeroHoverChange(false); }}
-      className="group relative w-full min-h-[320px] sm:min-h-[360px] aspect-[4/5] sm:aspect-[21/9] rounded-2xl sm:rounded-3xl overflow-hidden bg-black"
+      className="rtv-cine-feature group relative w-full min-h-[260px] sm:min-h-[360px] aspect-[5/4] sm:aspect-[21/9] rounded-xl sm:rounded-2xl overflow-hidden bg-black"
     >
       <img
         src={activeHeroSlide.backdrop || activeHeroSlide.poster}
@@ -85,36 +84,17 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         fetchPriority="high"
         decoding="async"
         referrerPolicy="no-referrer"
-        className="absolute inset-0 w-full h-full object-cover object-center motion-safe:sm:group-hover:scale-[1.02] transition-transform duration-700"
+        className="absolute inset-0 w-full h-full object-cover object-center"
       />
       {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
       <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/60 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/85 via-[#000000]/35 to-transparent" />
+      <div className="hidden sm:block absolute inset-0 bg-gradient-to-r from-black/85 via-black/25 to-transparent" />
 
-      {/* Desktop prev/next spotlight arrows */}
-      {heroSlides.length > 1 && (
-        <>
-          <button
-            type="button"
-            aria-label="Anterior"
-            onClick={() =>
-              onChangeHeroSlideIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
-            }
-            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#A78BFA] transition-opacity cursor-pointer"
-          >
-            <RiffanChevronLeftIcon size={18} tone="current" animate="none" />
-          </button>
-          <button
-            type="button"
-            aria-label="Siguiente"
-            onClick={() => onChangeHeroSlideIndex((prev) => (prev + 1) % heroSlides.length)}
-            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#A78BFA] transition-opacity cursor-pointer"
-          >
-            <RiffanChevronRightIcon size={18} tone="current" animate="none" />
-          </button>
-        </>
-      )}
-
+      {heroSlides.length > 1 && <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-xl bg-black/65 p-0.5 text-white">
+        <button type="button" aria-label={pickLang(lang,{es:'Anterior',ca:'Anterior',en:'Previous'})} onClick={()=>onChangeHeroSlideIndex(prev=>(prev-1+heroSlides.length)%heroSlides.length)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-white/15"><ChevronLeft size={20}/></button>
+        <span className="text-xs tabular-nums" aria-live="polite">{activeHeroIdx+1}/{heroSlides.length}</span>
+        <button type="button" aria-label={pickLang(lang,{es:'Siguiente',ca:'Següent',en:'Next'})} onClick={()=>onChangeHeroSlideIndex(prev=>(prev+1)%heroSlides.length)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-white/15"><ChevronRight size={20}/></button>
+      </div>}
       <div className="absolute inset-x-0 bottom-0 p-3.5 sm:p-7 flex flex-col gap-2.5 sm:gap-3 max-w-2xl">
         <button
           type="button"
@@ -123,12 +103,12 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           }
           className="text-left space-y-1.5 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-[#A78BFA]"
         >
-          <p className="text-[11px] font-bold uppercase tracking-widest text-[#A78BFA]">
+          <p className="text-xs font-medium text-zinc-200">
             {isSeriesTab
               ? pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' })
-              : pickLang(lang, { es: 'Estreno destacado', ca: 'Estrena destacada', en: 'Featured cinema' })}
+              : pickLang(lang, { es: 'Película destacada', ca: 'Pel·lícula destacada', en: 'Featured cinema' })}
           </p>
-          <h3 className="font-display font-black text-3xl sm:text-5xl lg:text-6xl text-white leading-tight text-balance line-clamp-3">
+          <h3 className="font-semibold text-2xl sm:text-4xl lg:text-5xl text-white leading-tight text-balance line-clamp-2">
             {activeHeroSlide.title}
           </h3>
           <p className="text-xs sm:text-sm text-zinc-200 tabular-nums break-words">
@@ -159,6 +139,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 triggerHaptic('success');
                 if (isSeriesTab && activeHeroSlide.tmdbId) {
                   onOpenSeriesDetails(activeHeroSlide.tmdbId, 1, activeHeroSlide);
+                } else if (isSeriesTab) {
+                  onOpenPosterItem({...activeHeroSlide,mediaType:'tv'});
                 } else {
                   onPlayMovie(
                     activeHeroSlide,
@@ -167,7 +149,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                   );
                 }
               }}
-              className="rtv-cta-primary min-h-[44px] px-5 sm:px-6 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="bg-white text-black hover:bg-zinc-200 min-h-11 px-5 sm:px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               <Play className="w-4 h-4 fill-current shrink-0" />
               <span>
@@ -199,9 +181,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 ca: 'La meva llista',
                 en: 'My List',
               })}
-              className={`min-h-[44px] min-w-[44px] px-3.5 rounded-2xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-[44px] min-w-[44px] px-3.5 rounded-lg border inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
                 isBookmarked(activeHeroSlide)
-                  ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                  ? 'bg-white border-white text-black'
                   : 'bg-black/55 hover:bg-white/15 border-white/20 text-white'
               }`}
             >
@@ -218,23 +200,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             </button>
           </div>
 
-          {heroSlides.length > 1 && (
-            <div className="flex items-center gap-1.5">
-              {heroSlides.map((s, idx) => {
-                const active = idx === activeHeroIdx;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => onChangeHeroSlideIndex(idx)}
-                    aria-label={s.title}
-                    aria-current={active ? 'true' : undefined}
-                    className="min-w-8 min-h-11 flex items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#A78BFA] cursor-pointer"
-                  ><span aria-hidden="true" className={`h-1.5 rounded-full transition-all ${active ? 'w-6 bg-[#9146FF]' : 'w-2 bg-white/50'}`} /></button>
-                );
-              })}
-            </div>
-          )}
+
         </div>
       </div>
     </motion.div>
