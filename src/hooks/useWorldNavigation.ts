@@ -142,9 +142,10 @@ export function useWorldNavigation({
     const noop = () => {
       preloadedWorldsCache.delete(world);
     };
-    if (world === 'futbol') {
+    if (world === 'futbol' || world === 'rbtv') {
       void import('../components/MediaCatalogHub').catch(noop);
       void import('../components/catalog/FootballWorldView').catch(noop);
+      void import('../components/rbtv/RbtvWorldView').catch(noop);
     } else if (world === 'tv') {
       void import('../components/MediaCatalogHub').catch(noop);
       void import('../components/catalog/LiveTvWorldView').catch(noop);
@@ -227,6 +228,9 @@ export function useWorldNavigation({
 
       navStore.setRequestedMovieModal(null);
       navStore.setRequestedSeriesModal(null);
+      if (requestedWorld === 'rbtv') {
+        navStore.setFutbolTab('rbtv');
+      }
       if (nextWorld === 'entry') {
         navStore.setCineSpecialPortal('none');
       }

@@ -22,12 +22,18 @@ import { ChannelRowSkeleton } from '../ui/Skeleton';
 import type { FootballBrandFilter } from './useLiveTvAndSportsCatalog';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { FootballMatchboard } from '../FootballMatchboard';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { RiffanLoaderR } from '../ui/RiffanIcons';
+
+const RbtvWorldView = lazyWithRetry(() =>
+  import('../rbtv/RbtvWorldView').then((m) => ({ default: m.RbtvWorldView }))
+);
 
 interface FootballWorldViewProps {
   lang: AppLanguage;
   shareRoomId?: string;
-  effectiveFutbolTab: 'matches' | 'channels';
-  setEffectiveFutbolTab: (tab: 'matches' | 'channels') => void;
+  effectiveFutbolTab: 'matches' | 'channels' | 'rbtv';
+  setEffectiveFutbolTab: (tab: 'matches' | 'channels' | 'rbtv') => void;
   futbolFiltersOpen: boolean;
   setFutbolFiltersOpen: (open: boolean) => void;
   futbolLeagueFilter: string;
@@ -111,6 +117,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
 
   const hasIntraFutbolState =
     effectiveFutbolTab === 'channels' ||
+    effectiveFutbolTab === 'rbtv' ||
     futbolLeagueFilter !== '' ||
     footballLiveBrand !== 'all' ||
     futbolLangFilter !== 'all';
@@ -125,7 +132,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         setFutbolLangFilter('all');
         return true;
       }
-      if (effectiveFutbolTab === 'channels') {
+      if (effectiveFutbolTab === 'channels' || effectiveFutbolTab === 'rbtv') {
         setEffectiveFutbolTab('matches');
         return true;
       }
@@ -243,6 +250,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           options={[
             { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
             { id: 'channels', label: pickLang(lang, { es: 'Canales TV', ca: 'Canals TV', en: 'TV Channels' }) },
+            { id: 'rbtv', label: 'RBTV+' },
           ]}
         />
 
@@ -356,6 +364,26 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             isChannelFavorited={isChannelFavorited}
             onToggleChannelFavorite={onToggleChannelFavorite}
           />
+      ) : effectiveFutbolTab === 'rbtv' ? (
+        <React.Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center">
+              <RiffanLoaderR size={36} />
+            </div>
+          }
+        >
+          <RbtvWorldView
+            lang={lang}
+            externalSearchQuery={sportsSearch}
+            activeVideoRawUrl={activeVideoRawUrl}
+            isChannelFavorited={isChannelFavorited}
+            onToggleChannelFavorite={onToggleChannelFavorite}
+            onPlaySportsMatch={onPlaySportsMatch}
+            onPlayTdtChannel={onPlayTdtChannel}
+            onPlaySecondaryChannel={onPlaySecondaryChannel}
+            onOpenMatchBoard={() => setEffectiveFutbolTab('matches')}
+          />
+        </React.Suspense>
       ) : (
         <div className="space-y-4">
           {loadingTdt && footballSectionLiveChannels.length === 0 ? (

@@ -7,6 +7,7 @@ import {
   HardDrive,
   Mic,
   Monitor,
+  Radio,
   Settings,
   Smartphone,
   Sparkles,
@@ -183,6 +184,21 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-[#9146FF]/60',
+    },
+    {
+      id: 'rbtv',
+      title: 'RBTV+ Deportes',
+      subtitle: pickLang(lang, {
+        es: 'Tu centro personalizado de partidos y canales 24/7',
+        ca: 'El teu centre personalitzat de partits i canals 24/7',
+        en: 'Your custom live sports & 24/7 channels hub',
+      }),
+      icon: (
+        <span className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+          <Radio className="w-5 h-5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-amber-400/60',
     },
   ];
 

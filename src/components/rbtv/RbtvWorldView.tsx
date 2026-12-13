@@ -1,12 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Calendar,
   Code2,
   Database,
   Radio,
   RefreshCw,
 } from 'lucide-react';
-import type { AppLanguage, SpanishTdtChannel, SportsMatch } from '../../types';
+import type {
+  AppLanguage,
+  FavoriteChannelItem,
+  MultiScreenSourceInput,
+  SpanishTdtChannel,
+  SportsMatch,
+} from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
@@ -23,16 +30,26 @@ export type RbtvSubTab = 'live' | 'vault' | 'decoder';
 interface RbtvWorldViewProps {
   lang: AppLanguage;
   externalSearchQuery?: string;
+  activeVideoRawUrl?: string;
+  isChannelFavorited?: (favId: string) => boolean;
+  onToggleChannelFavorite?: (entry: Omit<FavoriteChannelItem, 'addedAt'>) => void;
   onPlaySportsMatch: (match: SportsMatch, channelIndex: number) => void;
   onPlayTdtChannel: (channel: SpanishTdtChannel, signalIndex?: number) => void;
+  onPlaySecondaryChannel?: (opts: MultiScreenSourceInput) => void;
+  onOpenMatchBoard?: () => void;
   onPlayCustomUrl?: (url: string) => void;
 }
 
 export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
   lang,
   externalSearchQuery = '',
+  activeVideoRawUrl,
+  isChannelFavorited,
+  onToggleChannelFavorite,
   onPlaySportsMatch,
   onPlayTdtChannel,
+  onPlaySecondaryChannel,
+  onOpenMatchBoard,
 }) => {
   const activeTab = useAppStore((s) => s.rbtvTab);
   const setActiveTab = useAppStore((s) => s.setRbtvTab);
@@ -53,9 +70,9 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
         setLoadError(
           json?.error ||
             pickLang(lang, {
-              es: 'No se pudo cargar el catálogo RBTV+.',
-              ca: 'No s’ha pogut carregar el catàleg RBTV+.',
-              en: 'Could not load RBTV+ catalog.',
+              es: 'No se pudo cargar tu sección RBTV+.',
+              ca: 'No s’ha pogut carregar la teva secció RBTV+.',
+              en: 'Could not load your RBTV+ section.',
             })
         );
         return;
@@ -78,7 +95,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
     void fetchInventory();
   }, [fetchInventory]);
 
-  // Hierarchical Back button: vault/decoder -> live -> entry home
+  // Hierarchical Back button: vault/decoder -> live -> parent
   useBackInterceptor(
     activeTab !== 'live',
     'rbtv-subtab-return',
@@ -88,10 +105,13 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
     { priority: 4 }
   );
 
-  const handleSendToDecoder = useCallback((value: string) => {
-    setDecoderInitialInput(value);
-    setActiveTab('decoder');
-  }, [setActiveTab]);
+  const handleSendToDecoder = useCallback(
+    (value: string) => {
+      setDecoderInitialInput(value);
+      setActiveTab('decoder');
+    },
+    [setActiveTab]
+  );
 
   const coreHosts = useMemo(
     () => (inventory?.hosts || []).filter((h) => h.isCoreAppDomain),
@@ -101,27 +121,47 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
   const totalHosts = inventory?.actualCounts.hosts ?? 47;
 
   return (
-    <div className="w-full space-y-4">
-      {/* HEADER SUMMARY BAND + SEGMENTED CONTROL */}
-      <div className="rounded-2xl bg-[#101018] p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+    <div className="w-full space-y-5">
+      {/* HEADER BAR + SEGMENTED SUB-NAVIGATION */}
+      <div className="rounded-2xl bg-[#101018] border border-white/[0.07] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <RiffanSubBrandLockup brand="rbtv" size="md" />
             <h2 className="sr-only">
               {pickLang(lang, {
-                es: 'RBTV+ Deportes y canales en directo',
-                ca: 'RBTV+ Esports i canals en directe',
-                en: 'RBTV+ Live sports and channels',
+                es: 'RBTV+ Tu centro deportivo personalizado',
+                ca: 'RBTV+ El teu centre esportiu personalitzat',
+                en: 'RBTV+ Your personalized sports hub',
               })}
             </h2>
-            <p className="text-xs sm:text-sm text-[#B8BCCB]">
+            <p className="text-xs sm:text-sm text-[#C2C6D4]">
               {pickLang(lang, {
-                es: 'Señales deportivas prioritarias y canales 24/7 en directo.',
-                ca: 'Senyals esportius prioritaris i canals 24/7 en directe.',
-                en: 'Priority live sports signals and 24/7 channels.',
+                es: 'Tus partidos, canales favoritos y respaldos en vivo en un solo lugar.',
+                ca: 'Els teus partits, canals favorits i suports en directe en un sol lloc.',
+                en: 'Your matches, favorite channels and live backups in one place.',
               })}
             </p>
           </div>
+
+          {onOpenMatchBoard && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onOpenMatchBoard();
+              }}
+              className="min-h-11 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-100 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Calendar className="w-4 h-4 text-[#F59E0B] shrink-0" />
+              <span>
+                {pickLang(lang, {
+                  es: 'Agenda completa',
+                  ca: 'Agenda completa',
+                  en: 'Full schedule',
+                })}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* 3 SEGMENTED SUB-TABS (>=44px height) */}
@@ -132,7 +172,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             ca: 'Seccions de RBTV+',
             en: 'RBTV+ sections',
           })}
-          className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#09090F]"
+          className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#08080D]"
         >
           <button
             type="button"
@@ -142,7 +182,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
               triggerHaptic('light');
               setActiveTab('live');
             }}
-            className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+            className={`min-h-11 px-3 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'live'
                 ? 'bg-white text-black'
                 : 'text-[#A4A8B8] hover:text-white hover:bg-white/[0.05]'
@@ -150,7 +190,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
           >
             <Radio className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              {pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}
+              {pickLang(lang, { es: 'Para ti · Vivo', ca: 'Per a tu · Viu', en: 'For you · Live' })}
             </span>
           </button>
 
@@ -162,7 +202,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
               triggerHaptic('light');
               setActiveTab('vault');
             }}
-            className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors tabular-nums ${
+            className={`min-h-11 px-3 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors tabular-nums whitespace-nowrap ${
               activeTab === 'vault'
                 ? 'bg-white text-black'
                 : 'text-[#A4A8B8] hover:text-white hover:bg-white/[0.05]'
@@ -170,7 +210,11 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
           >
             <Database className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              {pickLang(lang, { es: `Fuentes (${totalHosts})`, ca: `Fonts (${totalHosts})`, en: `Sources (${totalHosts})` })}
+              {pickLang(lang, {
+                es: `Fuentes (${totalHosts})`,
+                ca: `Fonts (${totalHosts})`,
+                en: `Sources (${totalHosts})`,
+              })}
             </span>
           </button>
 
@@ -182,7 +226,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
               triggerHaptic('light');
               setActiveTab('decoder');
             }}
-            className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+            className={`min-h-11 px-3 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'decoder'
                 ? 'bg-white text-black'
                 : 'text-[#A4A8B8] hover:text-white hover:bg-white/[0.05]'
@@ -200,7 +244,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
       {loadingInventory && !inventory ? (
         <ChannelRowSkeleton rows={4} />
       ) : loadError && !inventory ? (
-        <div className="rounded-2xl bg-[#101018] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="rounded-2xl bg-[#101018] border border-white/[0.08] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -228,8 +272,12 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
           lang={lang}
           externalQuery={externalSearchQuery}
           coreHosts={coreHosts}
+          activeVideoRawUrl={activeVideoRawUrl}
+          isChannelFavorited={isChannelFavorited}
+          onToggleChannelFavorite={onToggleChannelFavorite}
           onPlaySportsMatch={onPlaySportsMatch}
           onPlayTdtChannel={onPlayTdtChannel}
+          onPlaySecondaryChannel={onPlaySecondaryChannel}
           onSendToDecoder={handleSendToDecoder}
         />
       ) : activeTab === 'vault' && inventory ? (

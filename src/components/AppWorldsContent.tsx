@@ -242,7 +242,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       target = packSlug ? { kind: 'pack', packSlug } : { kind: 'world', world: 'tv' };
       title = packSlug ? `RiffanTV · ${packSlug.toUpperCase()}` : 'RiffanTV · TV en Directo';
     } else if (activeWorld === 'futbol') {
-      if (futbolTab === 'channels') {
+      if (futbolTab === 'rbtv') {
+        target = { kind: 'world', world: 'futbol', futbolTab: 'rbtv' };
+      } else if (futbolTab === 'channels') {
         target = { kind: 'world', world: 'futbol', futbolTab: 'channels' };
       } else {
         let matchedScope: string | undefined;
@@ -262,7 +264,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           ? { kind: 'footballScope', scope: matchedScope }
           : { kind: 'world', world: 'futbol', futbolTab: 'matches' };
       }
-      title = 'RiffanTV · Deportes';
+      title = futbolTab === 'rbtv' ? 'RiffanTV · RBTV+ Deportes' : 'RiffanTV · Deportes';
     } else if (activeWorld === 'juegos') {
       target = roomState.activeHubGameRef.current
         ? { kind: 'game', gameId: roomState.activeHubGameRef.current }
@@ -1256,7 +1258,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onCineTabChange={setCineTab}
         cineCastellano={cineCastellano}
         onCineCastellanoChange={setCineCastellano}
-        futbolTab={futbolTab}
+        futbolTab={activeWorld === 'rbtv' ? 'rbtv' : futbolTab}
         onFutbolTabChange={setFutbolTab}
         activeSection={roomState.catalogSection}
         onChangeSection={(sec) => {

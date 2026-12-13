@@ -385,7 +385,7 @@ export interface FootballScopeConfig {
   leagueFilter?: string;
   searchQuery?: string;
   brandFilter?: string;
-  futbolTab: 'matches' | 'channels';
+  futbolTab: 'matches' | 'channels' | 'rbtv';
 }
 
 export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
@@ -876,7 +876,7 @@ export type ParsedAppRoute =
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
       cineCastellano?: boolean;
-      futbolTab?: 'matches' | 'channels';
+      futbolTab?: 'matches' | 'channels' | 'rbtv';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
       musicTrackParam?: string;
@@ -893,7 +893,7 @@ export type CanonicalLinkInput =
       world: DedicatedWorldId;
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
-      futbolTab?: 'matches' | 'channels';
+      futbolTab?: 'matches' | 'channels' | 'rbtv';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
     }
@@ -1131,6 +1131,9 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
 
   if (seg0 === 'futbol' || seg0 === 'deportes') {
     if (seg1) {
+      if (slugify(seg1) === 'rbtv') {
+        return { kind: 'world', world: 'futbol', futbolTab: 'rbtv', roomId: queryRoomId };
+      }
       const cfg = FOOTBALL_SCOPE_MAP[slugify(seg1)] || FOOTBALL_SCOPE_MAP[seg1];
       if (cfg) {
         return { kind: 'footballScope', scope: cfg.scope, config: cfg, roomId: queryRoomId };
@@ -1201,6 +1204,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'youtube') return { kind: 'world', world: 'youtube', roomId: queryRoomId };
   if (seg0 === 'clipbox') return { kind: 'world', world: 'cine', cineTab: 'movies', roomId: queryRoomId };
   if (seg0 === 'rbtv') return { kind: 'world', world: 'futbol', roomId: queryRoomId };
+  if (seg0 === 'rbtv-live') return { kind: 'world', world: 'futbol', futbolTab: 'rbtv', roomId: queryRoomId };
   if (seg0 === 'belix') return { kind: 'world', world: 'belix', roomId: queryRoomId };
   if (seg0 === 'hktw' || seg0 === 'hk-taiwan') return { kind: 'world', world: 'hktw', roomId: queryRoomId };
   if (seg0 === 'china' || seg0 === 'cn') return { kind: 'world', world: 'china', roomId: queryRoomId };
@@ -1311,7 +1315,12 @@ export function buildCanonicalRoute(
         const root = input.cineTab === 'series' ? '/series' : '/cine';
         basePath = input.cineCategory ? `${root}/${slugify(input.cineCategory)}` : root;
       } else if (input.world === 'futbol') {
-        basePath = input.futbolTab === 'channels' ? '/deportes/canales' : '/deportes';
+        basePath =
+          input.futbolTab === 'rbtv'
+            ? '/deportes/rbtv'
+            : input.futbolTab === 'channels'
+            ? '/deportes/canales'
+            : '/deportes';
       } else if (input.world === 'champions') {
         basePath = '/champions';
       } else if (input.world === 'tv') {

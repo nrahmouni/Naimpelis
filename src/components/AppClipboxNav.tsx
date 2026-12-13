@@ -4,6 +4,7 @@ import {
   HardDrive,
   Landmark,
   Menu,
+  Radio,
   Search,
   Server,
   Settings,
@@ -373,6 +374,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     label: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
+    { world: 'rbtv', label: 'RBTV+ Deportes', Icon: Radio },
     { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
     { world: 'drive', label: pickLang(lang, { es: 'Mi Drive y resúmenes', ca: 'El meu Drive i resums', en: 'My Drive & recaps' }), Icon: HardDrive },
     { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },

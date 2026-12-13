@@ -476,7 +476,9 @@ export function useDeepLinkRouter({
         ? buildCanonicalRoute({ kind: 'pack', packSlug })
         : '/tv';
     } else if (activeWorld === 'futbol') {
-      if (futbolTab === 'channels') {
+      if (futbolTab === 'rbtv') {
+        nextRoute = '/deportes/rbtv';
+      } else if (futbolTab === 'channels') {
         nextRoute = '/deportes/canales';
       } else {
         let matchedScope: string | undefined;
