@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ChannelRowSkeleton } from './components/ui/Skeleton';
 import { pickLang } from './utils/i18n';
@@ -76,36 +76,13 @@ export function App() {
   } = c;
 
   const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
-  const xtreamSyncScheduledRef = useRef(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
   useEffect(() => {
-    if (activeWorld === 'server') {
-      xtreamSyncScheduledRef.current = true;
-      ensureXtreamCatalogSyncStarted(false);
-      return;
-    }
-    if (xtreamSyncScheduledRef.current) return;
-    let idleId: number | null = null;
-    const timer = window.setTimeout(() => {
-      const start = () => {
-        if (xtreamSyncScheduledRef.current) return;
-        xtreamSyncScheduledRef.current = true;
-        ensureXtreamCatalogSyncStarted(false);
-      };
-      if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(start, { timeout: 4_000 });
-      } else {
-        start();
-      }
-    }, 12_000);
-    return () => {
-      window.clearTimeout(timer);
-      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
-        window.cancelIdleCallback(idleId);
-      }
-    };
+    // A cold device would otherwise sync every provider twelve seconds into
+    // playback. The full catalog is only consumed by the Servers portal.
+    if (activeWorld === 'server') ensureXtreamCatalogSyncStarted(false);
   }, [activeWorld]);
 
   useEffect(() => {
