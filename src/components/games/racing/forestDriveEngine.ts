@@ -124,7 +124,7 @@ export function mountForestDrive(host: HTMLElement, options: { onExit: () => voi
   const kd=(e:KeyboardEvent)=>{if(!options.tv)key(e,e.keyCode,true);};
   const ku=(e:KeyboardEvent)=>{if(!options.tv)key(e,e.keyCode,false);};
   const release=()=>{input={gas:false,brake:false,left:false,right:false,drift:false};};
-  const resize=()=>{const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
+  const resize=()=>{const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();map.style.width=w<440?'78px':'112px';map.style.height=w<440?'78px':'112px';map.style.bottom=w<440?'135px':'12px';hud.style.maxWidth=w<440?'45%':'60%';};
   const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(resize):null;ro?.observe(host);
   window.addEventListener('resize',resize);window.addEventListener('keydown',kd);window.addEventListener('keyup',ku);window.addEventListener('blur',release);document.addEventListener('visibilitychange',release);
   reset();resize();
@@ -132,8 +132,8 @@ export function mountForestDrive(host: HTMLElement, options: { onExit: () => voi
   const loop=(now:number)=>{
     if(destroyed)return;raf=requestAnimationFrame(loop);
     const dt=Math.min(.05,(now-last)/1000);last=now;
-    if(document.hidden)return;
-    const gp=navigator.getGamepads?.()[0];const axis=gp?.axes[0]||0;
+    if(document.hidden||renderer.getContext().isContextLost())return;
+    let gp:Gamepad|null=null;try{gp=navigator.getGamepads?.()[0]||null;}catch{/* Gamepad API may be unavailable on TV. */}const axis=gp?.axes[0]||0;
     const active:DriveInput={...input,gas:input.gas||!!gp?.buttons[7]?.pressed||!!gp?.buttons[0]?.pressed,brake:input.brake||!!gp?.buttons[6]?.pressed,left:input.left||axis<-.25,right:input.right||axis>.25,drift:input.drift||!!gp?.buttons[1]?.pressed};
     const next=stepDrive(state,active,dt);
     if(trees.some(t=>Math.hypot(t.x-next.x,t.z-next.z)<t.radius+1.0)){state={...state,yaw:next.yaw,speed:-next.speed*.18};}else state=next;
@@ -149,6 +149,7 @@ export function mountForestDrive(host: HTMLElement, options: { onExit: () => voi
     if(now-hudAt>100){hudAt=now;hud.textContent='FOREST DRIVE · '+Math.round(Math.abs(state.speed)*3.6)+' km/h · '+tr('Punto','Punt','Checkpoint')+' '+(state.checkpoint+1)+'/'+CHECKPOINTS.length+' · '+tr('Rutas','Rutes','Routes')+' '+state.laps;
       if(ctx){ctx.clearRect(0,0,112,112);const mp=(v:number)=>56+v/WORLD_LIMIT*51;ctx.fillStyle='#ffdc66';ctx.beginPath();ctx.arc(mp(p[0]),mp(p[1]),4,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(mp(state.x),mp(state.z),3,0,Math.PI*2);ctx.fill();}}
   };
+  renderer.domElement.addEventListener('webglcontextlost', e=>{e.preventDefault();release();hud.textContent=tr('Gráficos interrumpidos. Sal y vuelve a abrir el juego.','Gràfics interromputs. Surt i torna a obrir el joc.','Graphics interrupted. Exit and reopen the game.');});
   raf=requestAnimationFrame(loop);
   const destroy=()=>{if(destroyed)return;destroyed=true;cancelAnimationFrame(raf);ro?.disconnect();window.removeEventListener('resize',resize);window.removeEventListener('keydown',kd);window.removeEventListener('keyup',ku);window.removeEventListener('blur',release);document.removeEventListener('visibilitychange',release);scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});renderer.dispose();root.remove();};
   return {key,destroy};
