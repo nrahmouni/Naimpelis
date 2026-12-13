@@ -1,18 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clapperboard, Globe, MoreHorizontal, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { Cast, Clapperboard, Globe, MessageCircle, MoreHorizontal, Play, Radio, Settings, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useAppStore } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
-import {
-  RiffanCastIcon,
-  RiffanChatIcon,
-  RiffanLiveIcon,
-  RiffanPlayIcon,
-  RiffanSlidersIcon,
-} from '../ui/RiffanIcons';
 import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { LiveSignalSwitcher } from './LiveSignalSwitcher';
 import { VodSignalSwitcher } from './VodSignalSwitcher';
@@ -194,14 +187,9 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             />
           ) : (
             <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-zinc-300 min-w-0">
-              <RiffanLiveIcon
-                size={14}
-                animate={videoState.isLive ? 'always' : 'hover'}
-                className={videoState.isLive ? 'text-[#EB0400] shrink-0' : 'shrink-0'}
-              />
+              <Radio size={17} aria-hidden="true" className={videoState.isLive ? "text-red-500 shrink-0" : "shrink-0"}/>
               <span className="truncate">
-                {videoState.tracks[videoState.activeTrackIndex]?.label ||
-                  (videoState.isLive
+                {(videoState.isLive
                     ? pickLang(lang, { es: 'Señal en directo', ca: 'Senyal en directe', en: 'Live feed' })
                     : pickLang(lang, { es: 'Proyección activa', ca: 'Projecció activa', en: 'Now playing' }))}
               </span>
@@ -226,13 +214,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               }}
               aria-pressed={floatingChatOpen}
               aria-label={`${pickLang(lang, { es: "Sala", ca: "Sala", en: "Party" })} (${Math.max(1, participantCount)})`}
-              className={`relative min-h-11 px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
+              className={`relative min-h-11 px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
                 floatingChatOpen
-                  ? 'bg-[#9146FF] text-white border-[#A78BFA]/60 shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
+                  ? 'bg-white text-black border-white'
                   : 'bg-[#0D0D12] hover:bg-[#14141C] text-zinc-100 border-white/[0.1]'
               }`}
             >
-              <RiffanChatIcon size={14} tone={floatingChatOpen ? 'current' : 'brand'} />
+              <MessageCircle size={18} aria-hidden="true"/>
               <span className="tabular-nums hidden sm:inline">Sala · {Math.max(1, participantCount)}</span>
               <span className="tabular-nums sm:hidden">{Math.max(1, participantCount)}</span>
               {unreadChatCount > 0 && !floatingChatOpen && (
@@ -253,7 +241,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               aria-label={pickLang(lang, { es: 'Más acciones', ca: 'Més accions', en: 'More actions' })}
               className={`min-h-11 min-w-11 px-2.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                 moreOpen || isCastingToTv || batterySaverTvMode
-                  ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-white'
+                  ? 'bg-white/15 border-white/25 text-white'
                   : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.1] text-zinc-200'
               }`}
             >
@@ -270,7 +258,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                   <div
                     aria-hidden="true"
                     onClick={() => setMoreOpen(false)}
-                    className="fixed inset-0 z-[10049] bg-black/55 backdrop-blur-[2px]"
+                    className="fixed inset-0 z-[10049] bg-black/70"
                   />
                   <div
                     ref={moreMenuRef}
@@ -278,7 +266,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     aria-modal="true"
                     data-tv-modal="true"
                     aria-label={pickLang(lang, { es: "Acciones del reproductor", ca: "Accions del reproductor", en: "Player actions" })}
-                    className="rtv-player-actions fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-sm sm:w-96 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 border border-white/[0.12] shadow-xl p-3 space-y-1 z-[10050] animate-fade-in"
+                    className="rtv-player-actions fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-sm sm:w-96 max-h-[75vh] max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 border border-white/[0.12] shadow-xl p-3 space-y-1 z-[10050] animate-fade-in"
                   >
                     <div className="flex items-center justify-between gap-3 px-2 pb-2 border-b border-white/10">
                       <h2 className="font-semibold text-base text-white">{pickLang(lang, { es: 'Acciones del reproductor', ca: 'Accions del reproductor', en: 'Player actions' })}</h2>
@@ -292,15 +280,11 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                       }}
                       className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-white flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
-                      <RiffanCastIcon
-                        size={15}
-                        tone={isCastingToTv || hasConnectedSmartTv ? 'current' : 'brand'}
-                        className={isCastingToTv || hasConnectedSmartTv ? 'text-emerald-300' : ''}
-                      />
+                      <Cast size={18} aria-hidden="true" className={isCastingToTv || hasConnectedSmartTv ? "text-emerald-300" : ""}/>
                       <span>
                         {isCastingToTv
                           ? pickLang(lang, { es: 'Transmitiendo a TV', ca: 'Transmetent a TV', en: 'Casting to TV' })
-                          : 'Cast TV'}
+                          : pickLang(lang,{es:'Enviar a TV',ca:'Enviar a TV',en:'Cast to TV'})}
                       </span>
                     </button>
 
@@ -331,9 +315,9 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                           });
                           useAppStore.getState().setActiveWorld('cinestudio');
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-[#9146FF]/15 text-left text-sm font-medium text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-[#9146FF]/15 text-left text-sm font-medium text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
-                        <Sparkles className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                        <Sparkles className="w-4 h-4 text-zinc-300 shrink-0" />
                         <span>CineStudio Pro NLE</span>
                       </button>
                     )}
@@ -369,7 +353,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                         }}
                         className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-white flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
-                        <RiffanPlayIcon size={14} tone="brand" />
+                        <Play size={18} aria-hidden="true"/>
                         <span>
                           {isMobileExternal
                             ? pickLang(lang, { es: 'Abrir en pestaña', ca: 'Obrir en pestanya', en: 'Open in tab' })
@@ -390,7 +374,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                         className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Globe className="w-4 h-4 shrink-0" />
-                        <span>Cloud HD</span>
+                        <span>{pickLang(lang,{es:'Abrir navegador remoto',ca:'Obrir navegador remot',en:'Open remote browser'})}</span>
                       </button>
                     )}
 
@@ -403,7 +387,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                           setMoreOpen(false);
                           onUpgradeSoloToParty();
                         }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-[#A78BFA] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-zinc-200 flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Users className="w-4 h-4 shrink-0" />
                         <span>
@@ -426,7 +410,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                         }}
                         className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
-                        <Clapperboard className="w-4 h-4 text-[#C4B5FD] shrink-0" />
+                        <Clapperboard className="w-4 h-4 text-zinc-300 shrink-0" />
                         <span>
                           {pickLang(lang, {
                             es: 'Resumir película (10 min · Drive)',
@@ -496,7 +480,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             aria-label={pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
             className="min-h-11 px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.1] text-[11px] sm:text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
           >
-            <RiffanSlidersIcon size={14} tone="current" />
+            <Settings size={19} aria-hidden="true"/>
             <span className="hidden min-[380px]:inline">
               {pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
             </span>
