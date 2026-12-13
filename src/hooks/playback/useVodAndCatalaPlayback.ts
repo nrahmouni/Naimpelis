@@ -7,7 +7,7 @@ import {
 } from '../../utils/storage';
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
-import { safeFetchJson } from '../../utils/safeFetchJson';
+import { fetchVodSearchJson } from '../../utils/safeFetchJson';
 import { VOD_CLIENT_SEARCH_TIMEOUT_MS } from '../../../shared/playbackRequestTiming';
 import { resolveHistoryEpisodeOnceWithRetry } from './resumeEpisodeRetry';
 import {
@@ -143,7 +143,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         ...(forceSpanish ? { force: '1', forceSpanish: '1' } : {}),
       });
-      const { ok: resOk, data, error: jsonErr } = await safeFetchJson<{
+      const { ok: resOk, data, error: jsonErr } = await fetchVodSearchJson<{
         success?: boolean;
         streamUrl?: string;
         error?: string;
@@ -160,7 +160,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         setExtractionError(errMsg);
         showLanguageNotice({
           type: 'error',
-          title: `⚠️ Película no disponible en ${requestedLangName} ahora mismo`,
+          title: 'No se pudo completar la reproducción',
           subtitle: errMsg,
         });
         return;
@@ -375,7 +375,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         ...(forceSpanish ? { force: '1', forceSpanish: '1' } : {}),
       });
-      const { ok: resOk, data, error: jsonErr } = await safeFetchJson<{
+      const { ok: resOk, data, error: jsonErr } = await fetchVodSearchJson<{
         success?: boolean;
         streamUrl?: string;
         error?: string;
