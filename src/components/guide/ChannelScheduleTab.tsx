@@ -42,9 +42,9 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
   onBrowseAllChannels,
 }) => {
   return (
-    <div className="space-y-4">
+    <div className="rtv-channel-schedule space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <div className="lg:col-span-2 rounded-lg bg-[#161822]/90 border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3.5 relative overflow-hidden">
+        <div className="rtv-current-program lg:col-span-2 rounded-lg bg-[#161822]/90 border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3.5 relative overflow-hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full blur-3xl opacity-25"
@@ -53,7 +53,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
             }}
           />
 
-          <div className="relative w-full sm:w-36 aspect-video sm:aspect-[4/3] rounded-xl overflow-hidden bg-[#0B0C12] border border-white/[0.08] shrink-0 flex items-center justify-center">
+          <div className="rtv-program-art relative w-full sm:w-36 aspect-video sm:aspect-[4/3] rounded-xl overflow-hidden bg-[#0B0C12] border border-white/[0.08] shrink-0 flex items-center justify-center">
             {activeNow?.icon ? (
               <img
                 src={activeNow.icon}

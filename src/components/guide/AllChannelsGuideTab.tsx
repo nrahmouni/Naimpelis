@@ -62,7 +62,7 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
   const hiddenCount = Math.max(0, filteredGuideChannels.length - displayedChannels.length);
 
   return (
-    <div className="space-y-3">
+    <div className="rtv-guide-directory space-y-3">
       <div className="relative">
         <RiffanSearchIcon size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
@@ -155,7 +155,7 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
               return (
                 <div
                   key={ch.id}
-                  className={`cv-row-auto rounded-lg p-3.5 sm:p-4 border transition-[border-color,background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  className={`rtv-guide-directory-row cv-row-auto rounded-lg p-3.5 sm:p-4 border transition-[border-color,background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                     isCurrentlyPlaying
                       ? 'bg-[var(--brand-primary)]/15 border-[#8B5CF6]/60'
                       : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-white/[0.08]'

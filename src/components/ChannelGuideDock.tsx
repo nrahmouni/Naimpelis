@@ -313,9 +313,9 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
           ca: 'Guia del canal i programació',
           en: 'Channel Guide & TV Schedule',
         })}
-        className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.65)]"
+        className="rtv-guide-panel rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.65)]"
       >
-        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.015]">
+        <div className="rtv-guide-header px-3.5 py-2.5 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.015]">
           <div className="flex items-center gap-2.5 min-w-0">
             {headerChannel ? (
               <ChannelLogoBadge channel={headerChannel} size="sm" />
@@ -346,7 +346,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="rtv-guide-actions flex items-center gap-1.5 shrink-0">
             {madridClockLabel && (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/[0.05] border border-white/[0.08] text-[11px] font-mono font-semibold text-zinc-300 tabular-nums">
                 <Clock className="w-3 h-3 text-zinc-400" />

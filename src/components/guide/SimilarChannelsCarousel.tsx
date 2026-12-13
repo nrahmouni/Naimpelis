@@ -43,7 +43,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
         ca: 'Canals similars',
         en: 'Similar Channels',
       })}
-      className="rounded-lg bg-[#111218]/90 border border-white/[0.08] p-3.5 sm:p-4 space-y-3 shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
+      className="rtv-similar-channels rounded-lg bg-[#111218]/90 border border-white/[0.08] p-3.5 sm:p-4 space-y-3 shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-start gap-2 min-w-0">
@@ -58,9 +58,9 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
             </h3>
             <p className="text-[11px] text-zinc-400 leading-snug">
               {pickLang(lang, {
-                es: 'Desliza y toca cualquiera para cambiar de canal al instante',
-                ca: 'Llisca i toca qualsevol per canviar de canal a l’instant',
-                en: 'Swipe and tap any channel to zap instantly',
+                es: 'Desliza para explorar otros canales',
+                ca: 'Llisca per explorar altres canals',
+                en: 'Swipe to explore other channels',
               })}
             </p>
           </div>
@@ -86,7 +86,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
         </div>
       </div>
 
-      <div ref={carouselRef} className="scroll-snap-x flex gap-3 overflow-x-auto pb-1 no-scrollbar">
+      <div ref={carouselRef} className="rtv-similar-rail scroll-snap-x flex gap-3 overflow-x-auto pb-1 no-scrollbar">
         {similarChannels.map((ch) => {
           const snap = computeLiveProgramSnapshot(epgMap[ch.id], clockMs);
           const miniGuide = buildMiniGuideForChannel(ch, snap, clockMs);
@@ -97,10 +97,10 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
               key={ch.id}
               type="button"
               onClick={() => onZapChannel(ch)}
-              className="scroll-snap-item group w-[264px] sm:w-[284px] shrink-0 rounded-lg bg-[#161822] hover:bg-[#1D2030] border border-white/[0.08] hover:border-[var(--brand-primary)]/65 overflow-hidden text-left active:scale-[0.97] transition-all cursor-pointer shadow-md flex flex-col justify-between"
+              className="rtv-similar-card scroll-snap-item group w-[264px] sm:w-[284px] shrink-0 rounded-lg bg-[#161822] hover:bg-[#1D2030] border border-white/[0.08] hover:border-[var(--brand-primary)]/65 overflow-hidden text-left active:scale-[0.97] transition-all cursor-pointer shadow-md flex flex-col justify-between"
             >
               <div
-                className="relative min-h-[82px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-b border-white/[0.06]"
+                className="rtv-similar-station relative min-h-[82px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-b border-white/[0.06]"
                 style={{
                   background: ch.brandTone
                     ? `linear-gradient(135deg, ${ch.brandTone}38 0%, rgba(16,18,28,0.96) 72%)`
@@ -134,7 +134,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
                 </span>
               </div>
 
-              <div className="p-3 space-y-2 flex-1 flex flex-col justify-between bg-[#131520]/80">
+              <div className="rtv-similar-program p-3 space-y-2 flex-1 flex flex-col justify-between bg-[#131520]/80">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                     <span className="text-[var(--brand-glow)] font-bold tabular-nums">
