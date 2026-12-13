@@ -27,7 +27,7 @@ export function registerClipboxRoutes(app: express.Express): void {
     const kind = String(req.query.kind || 'all');
     const page = Math.max(1, Math.min(100, Math.floor(Number(req.query.page) || 1)));
     const rows = listClipboxSourceRows().filter(row=>kind==='all'||row.kind===kind);
-    res.json({success:true,sourceAudit:CLIPBOX_SOURCE_AUDIT,total:rows.length,page,pageSize:50,rows:rows.slice((page-1)*50,page*50)});
+    res.json({success:true,sourceAudit:CLIPBOX_SOURCE_AUDIT,sourceStatus:parseClipboxInventory().sourceStatus,total:rows.length,page,pageSize:50,rows:rows.slice((page-1)*50,page*50)});
   });
   // Full parsed + decoded ClipBox inventory
   app.get('/api/clipbox/inventory', (req, res) => {
