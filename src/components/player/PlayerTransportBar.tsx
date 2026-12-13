@@ -1,17 +1,9 @@
 import React from 'react';
-import { AudioLines, Check, RotateCcw, RotateCw, Scissors, Settings2, Subtitles, Upload } from 'lucide-react';
+import { AudioLines, Check, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Scissors, Settings2, Subtitles, Upload, Volume2, VolumeX } from 'lucide-react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatTimecode } from './playerTypes';
-import {
-  RiffanExitFullscreenIcon,
-  RiffanFullscreenIcon,
-  RiffanPauseIcon,
-  RiffanPlayIcon,
-  RiffanVolumeIcon,
-} from '../ui/RiffanIcons';
-
 interface PlayerTransportBarProps {
   lang: AppLanguage;
   mode: VideoState['mode'];
@@ -133,13 +125,14 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   return (
     <div
       data-player-transport-bar="true"
-      className={`pointer-events-none absolute bottom-0 inset-x-0 ${
+      aria-hidden={!controlsActive}
+      className={`rtv-transport-bar pointer-events-none absolute bottom-0 inset-x-0 ${
         activeHudMenu ? 'z-50' : 'z-30'
       } pt-3 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-300 ${
         shouldRotate90
           ? 'pl-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-bottom))] pb-2'
           : 'px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3'
-      } ${controlsActive ? 'opacity-100' : 'opacity-0'}`}
+      } ${controlsActive ? 'opacity-100' : 'opacity-0 invisible'}`}
     >
       {/* Protected Legible Timeline Scrubber (VOD + Live DVR 10m, Rotation-aware for 90deg Landscape) */}
       {((!isLive && duration > 0) || showDvrScrubber) && (() => {
@@ -226,7 +219,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`flex items-center justify-between gap-1.5 min-w-0 ${
+        className={`rtv-transport-groups flex flex-wrap items-center justify-between gap-1.5 min-w-0 ${
           controlsActive ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
@@ -243,9 +236,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             }
           >
             {localPlaying ? (
-              <RiffanPauseIcon size={20} tone="current" />
+              <Pause size={21} fill="currentColor" aria-hidden="true"/>
             ) : (
-              <RiffanPlayIcon size={20} tone="current" />
+              <Play size={21} fill="currentColor" aria-hidden="true"/>
             )}
           </button>
 
@@ -256,12 +249,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               className="min-h-11 min-w-11 rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer"
               aria-label={isMuted || volume === 0 ? pickLang(lang,{es:'Activar sonido',ca:'Activar so',en:'Unmute'}) : pickLang(lang,{es:'Silenciar',ca:'Silenciar',en:'Mute'})}
             >
-              <RiffanVolumeIcon
-                size={20}
-                muted={isMuted || volume === 0}
-                tone="current"
-                className={isMuted || volume === 0 ? 'text-rose-400' : ''}
-              />
+              {isMuted || volume === 0 ? <VolumeX size={21} aria-hidden="true"/> : <Volume2 size={21} aria-hidden="true"/>}
             </button>
             <input
               type="range"
@@ -341,7 +329,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
         </div>
 
         {/* Right Cluster: Clip MP4 + CC + HUD Audio Track + Video Quality + Orientation Rotate + Fullscreen */}
-        <div className="relative flex items-center gap-1 shrink-0">
+        <div className="rtv-transport-actions relative flex flex-wrap items-center justify-end gap-1 min-w-0 max-w-full">
           {onOpenInstantClip && (
             <button
               type="button"
@@ -352,7 +340,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               }}
               aria-label="Crear Clip MP4"
               title="Crear Clip MP4 con marca de agua RiffanTV"
-              className="min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-2xl bg-[#9146FF]/85 hover:bg-[#9146FF] text-[11px] font-bold text-white flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+              className="min-h-11 px-2 sm:px-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
             >
               <Scissors className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Clip</span>
@@ -369,7 +357,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 }}
                 aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
                 aria-expanded={activeHudMenu === 'cc'}
-                className={`min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-11 px-2 sm:px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'cc' || activeSubTrack
                     ? 'bg-white text-black'
                     : 'bg-white/10 hover:bg-white/18 text-zinc-100'
@@ -566,7 +554,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 }}
                 aria-label={t.qualityLabel}
                 aria-expanded={activeHudMenu === 'quality'}
-                className={`min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-11 px-2 sm:px-2.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'quality'
                     ? 'bg-white text-black'
                     : 'bg-white/10 hover:bg-white/18 text-zinc-100'
@@ -649,7 +637,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               onClick={onToggleLandscapeRotation}
               className={`min-h-11 min-w-11 rounded-2xl flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
                 forceLandscapeRotation
-                  ? 'bg-[#9146FF]/25 text-[#A78BFA] border border-[#9146FF]/50'
+                  ? 'bg-white/20 text-white border border-white/40'
                   : 'hover:bg-white/12 text-white'
               }`}
               title={pickLang(lang, {
@@ -670,7 +658,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           <button
             type="button"
             onClick={onToggleFullscreen}
-            className="min-h-[38px] sm:min-h-[42px] min-w-[36px] sm:min-w-[42px] rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
+            className="min-h-11 min-w-11 rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
             title={pickLang(lang, {
               es: 'Pantalla completa horizontal',
               ca: 'Pantalla completa horitzontal',
@@ -683,9 +671,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             })}
           >
             {isFullscreen || isHorizontalFullscreen ? (
-              <RiffanExitFullscreenIcon size={16} tone="current" />
+              <Minimize size={21} aria-hidden="true"/>
             ) : (
-              <RiffanFullscreenIcon size={16} tone="current" />
+              <Maximize size={21} aria-hidden="true"/>
             )}
           </button>
         </div>
