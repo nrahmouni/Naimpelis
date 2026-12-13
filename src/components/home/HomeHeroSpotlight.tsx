@@ -181,9 +181,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         synopsis: cleanHeroSynopsis(
           m.overview,
           pickLang(lang, {
-            es: 'Disponible para reproducir al instante con selección de servidor, idioma y subtítulos.',
-            ca: 'Disponible per reproduir a l’instant amb selecció de servidor, idioma i subtítols.',
-            en: 'Ready for instant streaming with server, language, and subtitle selection.',
+            es: 'Consulta la ficha y comprueba la disponibilidad de reproducción.',
+            ca: 'Consulta la fitxa i comprova la disponibilitat de reproducció.',
+            en: 'View details and check playback availability.',
           })
         ),
         backdrop: upgradedBackdrop || upgradedPoster,
