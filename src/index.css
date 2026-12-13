@@ -1219,3 +1219,17 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-media-details .rtv-media-advanced { border-radius:8px; }
 @media(min-width:1200px) { [data-desktop-rail="true"] .rtv-header-party { display:none; } }
 @media(max-width:380px) { .rtv-premium-header > div { gap:4px; padding-inline:8px; } .rtv-premium-header button { flex-shrink:0; } }
+
+/* Content-first live TV and playback: responsive controls, not overflowing action rows. */
+.rtv-live-world,.rtv-match-card { font-family:var(--font-sans,system-ui),sans-serif; }
+.rtv-live-world .rtv-live-view-switch { max-width:32rem; }
+.rtv-live-world .rtv-discovery-toolbar { align-items:center; }
+.rtv-match-card .rtv-match-scoreboard { background:transparent; border:0; box-shadow:none; }
+.rtv-match-card button:focus-visible,.rtv-live-world button:focus-visible { outline:2px solid var(--text-primary); outline-offset:2px; }
+.rtv-transport-actions button { min-width:40px; }
+.rtv-transport-bar button:focus-visible { outline:2px solid white; outline-offset:2px; }
+@media(max-width:480px) {
+  .rtv-transport-groups { row-gap:4px; }
+  .rtv-transport-actions { flex:1 1 100%; justify-content:flex-end; }
+}
+@media(prefers-reduced-motion:reduce) { .rtv-transport-bar *, .rtv-match-card * { transition:none; } }
