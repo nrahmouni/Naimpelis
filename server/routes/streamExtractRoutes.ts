@@ -131,6 +131,7 @@ export function registerStreamExtractRoute(
       }
     }
 
+    const requestDeadlineMs = 16_000;
     const runExtraction = async (): Promise<CoalescedExtractOutcome> => {
       let outcome: CoalescedExtractOutcome | null = null;
       const setCache = (k: string, val: ExtractedStreamResult) => {
@@ -222,11 +223,13 @@ export function registerStreamExtractRoute(
 
         return {
           ok: false,
-          status: 404,
+          status: 503,
           body: {
             success: false,
+            code: 'SOURCE_UNCONFIRMED',
+            retryable: true,
             canUseCloudBrowser: false,
-            error: 'No se encontró ninguna señal estable para reproducir dentro de la app.',
+            error: 'No se pudo confirmar una fuente reproducible en esta búsqueda. Puedes reintentar.',
           },
         };
       } catch (err) {
@@ -239,11 +242,13 @@ export function registerStreamExtractRoute(
           logger.debug({ tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_timeout');
           return {
             ok: false,
-            status: 404,
+            status: 504,
             body: {
               success: false,
+              code: 'SOURCE_SEARCH_TIMEOUT',
+              retryable: true,
               canUseCloudBrowser: false,
-              error: 'No se encontró ninguna señal activa para este título en este momento. Prueba otra fuente.',
+              error: 'La búsqueda de fuentes agotó el tiempo de espera. No significa que el contenido no esté disponible.',
             },
           };
         }
@@ -261,26 +266,22 @@ export function registerStreamExtractRoute(
     };
 
     const extractPromise = runExtraction();
-    if (!forceExtract) {
-      inFlightExtractMap.set(coalesceKey, extractPromise);
-    }
     let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+    const timeoutOutcome: CoalescedExtractOutcome = {
+      ok: false,
+      status: 504,
+      body: { success:false,code:'SOURCE_SEARCH_TIMEOUT',retryable:true,canUseCloudBrowser:false,error:'La búsqueda de fuentes agotó el tiempo de espera. Puedes reintentar.' },
+    };
+    // Joined requests must share the same bounded result, not wait indefinitely.
+    const boundedExtraction = Promise.race([
+      extractPromise,
+      new Promise<CoalescedExtractOutcome>(resolve=>{
+        deadlineTimer=setTimeout(()=>resolve(timeoutOutcome),requestDeadlineMs);
+      }),
+    ]);
+    if(!forceExtract)inFlightExtractMap.set(coalesceKey,boundedExtraction);
     try {
-      const timeoutOutcome: CoalescedExtractOutcome = {
-        ok: false,
-        status: 404,
-        body: {
-          success: false,
-          canUseCloudBrowser: false,
-          error: 'No se encontró ninguna señal activa para este título en este momento. Prueba otra fuente.',
-        },
-      };
-      const finalOutcome = await Promise.race([
-        extractPromise,
-        new Promise<CoalescedExtractOutcome>((resolve) => {
-          deadlineTimer = setTimeout(() => resolve(timeoutOutcome), 10_500);
-        }),
-      ]);
+      const finalOutcome = await boundedExtraction;
       if (finalOutcome.ok) {
         logger.info(
           {
@@ -291,7 +292,7 @@ export function registerStreamExtractRoute(
             episode: episodeParam || undefined,
             mode: finalOutcome.payload.mode,
             resolvedLang: finalOutcome.payload.resolvedLang,
-            streamUrl: finalOutcome.payload.streamUrl?.slice(0, 140),
+            hasStreamUrl: Boolean(finalOutcome.payload.streamUrl),
             trackCount: finalOutcome.payload.tracks?.length || 0,
           },
           'extract_stream_completed'
@@ -314,7 +315,7 @@ export function registerStreamExtractRoute(
       return res.status(finalOutcome.status).json(finalOutcome.body);
     } finally {
       if (deadlineTimer) clearTimeout(deadlineTimer);
-      if (!forceExtract && inFlightExtractMap.get(coalesceKey) === extractPromise) {
+      if (!forceExtract && inFlightExtractMap.get(coalesceKey) === boundedExtraction) {
         inFlightExtractMap.delete(coalesceKey);
       }
     }
