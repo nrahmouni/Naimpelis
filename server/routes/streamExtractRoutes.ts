@@ -106,6 +106,7 @@ export function registerStreamExtractRoute(
 
     const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);
     const cacheKey = `v6|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
+    if(req.query.pollId) res.set('Cache-Control','no-store');
     const cached = !forceExtract ? extractionCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       return res.json(formatResp(req, cached));
@@ -332,7 +333,7 @@ export function registerStreamExtractRoute(
           title: titleHint || undefined,
           season: seasonParam || undefined,
           episode: episodeParam || undefined,
-          rawUrl: rawInput ? rawInput.slice(0, 120) : undefined,
+          hasRawUrl: Boolean(rawInput),
           error: (finalOutcome.body as { error?: string })?.error,
         },
         'extract_stream_failed'
