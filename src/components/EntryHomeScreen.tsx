@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Film, Gamepad2, Music, Play, Radio, Server, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { ChevronRight, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -10,7 +10,6 @@ import type {
 } from '../types';
 import type { PrimaryWorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
-import { CLIENT_APP_VERSION } from '../utils/versionSync';
 import { triggerHaptic } from '../utils/haptics';
 import { PosterImage } from './ui/PosterImage';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
@@ -119,7 +118,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onSelectWorld,
   onOpenServerPortal,
   onPreloadWorld,
-  roomParticipantsCount,
   movies = [],
   series = [],
   tdtChannels = [],
@@ -129,12 +127,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onPlayChannel = () => {},
   onPlayMatch = () => {},
   loadingItemId = null,
-  onOpenDesignSystem,
-  sessionMode = 'party',
   isAuthenticated = false,
 }) => {
   const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
-  const [vodSectionTab, setVodSectionTab] = useState<'movies' | 'series'>('movies');
   const [recentChannels, setRecentChannels] = useState<RecentLiveChannel[]>(() =>
     getLocalRecentChannels()
   );
@@ -219,15 +214,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     onSelectWorld('cine');
   };
 
-  const dial54 = recommendedTdtChannels.find((channel) => channel.dial === 54 && channel.channels.length > 0);
-  const worldTiles = [
-    { id: 'cine', icon: Film, label: pickLang(lang, { es: 'Cine y series', ca: 'Cinema i sèries', en: 'Movies & series' }), tone: '#342153' },
-    { id: 'tv', icon: Tv, label: pickLang(lang, { es: 'TV en directo', ca: 'TV en directe', en: 'Live TV' }), tone: '#123447' },
-    { id: 'futbol', icon: Trophy, label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), tone: '#153b32' },
-    { id: 'music', icon: Music, label: 'Riffan Music', tone: '#192f53' },
-    { id: 'juegos', icon: Gamepad2, label: 'Riffan Games', tone: '#42244c' },
-  ] as const;
-
   const showHeroSkeleton =
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
@@ -236,8 +222,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-8 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
-          <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="flex min-h-[300px] sm:min-h-[440px] lg:min-h-[520px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-gradient-to-br from-[#211b30] via-[#0c0b10] to-black p-6 sm:p-10">
-            <p className="text-sm font-semibold text-violet-300">RiffanTV</p>
+          <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="flex min-h-[200px] sm:min-h-[260px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-[var(--bg-surface)] p-6 sm:p-10">
+            <p className="text-sm font-semibold text-[var(--text-secondary)]">RiffanTV</p>
             <h1 className="mt-3 max-w-xl font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
               {pickLang(lang, { es: 'Tu entretenimiento, en un solo lugar', ca: 'El teu entreteniment, en un sol lloc', en: 'Your entertainment, all in one place' })}
             </h1>
@@ -319,7 +305,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       onResumeHistoryItem(item);
                     }}
-                    className="scroll-snap-item w-[224px] sm:w-[280px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/65 overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
+                    className="scroll-snap-item w-[224px] sm:w-[280px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-white/30 overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
                   >
                     <div className="relative aspect-video w-full bg-[#060609]">
                       <PosterImage
@@ -332,12 +318,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
                       <span className="absolute inset-0 flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">
-                        <span className="w-9 h-9 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white group-hover:bg-[#9146FF] group-hover:border-[#9146FF] transition-colors">
+                        <span className="w-9 h-9 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white group-hover:bg-black transition-colors">
                           <Play className="w-4 h-4 fill-current ml-0.5" />
                         </span>
                       </span>
                       {pct !== null && <div role="progressbar" aria-label={item.title} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
-                        <div className="h-full bg-[#C4B5FD]" style={{ width: `${pct}%` }} />
+                        <div className="h-full bg-white" style={{ width: `${pct}%` }} />
                       </div>}
                     </div>
                     <div className="p-2.5">
@@ -411,21 +397,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        {/* World destination tiles shown on tablet/desktop (mobile already has full bottom bar) */}
-        <section className="space-y-3">
-          <h2 className="font-display font-semibold text-xl sm:text-2xl tracking-tight">{pickLang(lang, { es: 'Explora tus mundos', ca: 'Explora els teus mons', en: 'Explore your worlds' })}</h2>
-          <div className="rtv-world-destinations grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {worldTiles.map(({ id, icon: Icon, label, tone }) => (
-              <button key={id} type="button" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)} style={{ '--tile-tone': tone } as React.CSSProperties} className="rtv-world-tile rounded-2xl p-4 lg:p-5 text-left flex flex-col items-start justify-between gap-3 text-white cursor-pointer">
-                <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-zinc-100">
-                  <Icon aria-hidden="true" className="w-5 h-5" />
-                </span>
-                <span className="flex items-center justify-between gap-2 w-full text-sm lg:text-[15px] font-display font-semibold tracking-tight leading-tight">{label}<ChevronRight aria-hidden="true" className="w-4 h-4 shrink-0 text-zinc-500" /></span>
-              </button>
-            ))}
-          </div>
-        </section>
-
         <BarcaMadridDirectBannerWithClock
           lang={lang}
           liveMatches={liveMatches}
@@ -433,40 +404,11 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMatch={onPlayMatch}
         />
 
-        {dial54 && (
-          <button
-            type="button"
-            onClick={() => handlePlayChannelWithSync(dial54)}
-            className="w-full group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#09090D] hover:bg-[#101016] hover:border-white/20 px-4 py-3 text-left transition-colors cursor-pointer active:scale-[0.995]"
-          >
-            <ChannelLogoBadge channel={dial54} size="md" />
-            <span className="flex-1 min-w-0">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 truncate">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  Dial 54 · {pickLang(lang, { es: 'Acceso directo', ca: 'Accés directe', en: 'Quick tune' })}
-                  {dial54.quality ? ` · ${dial54.quality}` : ''}
-                </span>
-              </span>
-              <span className="block text-sm sm:text-base font-display font-bold text-white truncate mt-0.5">
-                {dial54.name}
-              </span>
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white text-zinc-950 group-hover:bg-zinc-200 text-xs font-bold shrink-0 transition-colors">
-              <Play aria-hidden="true" className="w-3.5 h-3.5 fill-current" />
-              <span>{pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}</span>
-            </span>
-            <span className="sm:hidden w-9 h-9 rounded-full bg-white text-zinc-950 flex items-center justify-center shrink-0">
-              <Play aria-hidden="true" className="w-4 h-4 fill-current ml-0.5" />
-            </span>
-          </button>
-        )}
-
         {/* 3. EN DIRECTO: TV & FÚTBOL */}
         {(recommendedTdtChannels.length > 0 || featuredFootballMatches.length > 0) && (
           <section className="min-w-0 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
                 <h2 className="font-display font-bold text-lg sm:text-2xl text-white tracking-tight whitespace-nowrap">
                   {pickLang(lang, {
                     es: 'En Directo',
@@ -488,7 +430,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       setLiveSectionTab('tv');
                     }}
-                    className={`min-h-7 sm:min-h-8 px-2.5 sm:px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-11 px-2.5 sm:px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       liveSectionTab === 'tv'
                         ? 'bg-white text-zinc-950'
                         : 'text-zinc-400 hover:text-white'
@@ -521,7 +463,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 type="button"
                 onClick={(e) => handleWorldNavigate(liveSectionTab === 'tv' ? 'tv' : 'futbol', e)}
                 onPointerEnter={() => onPreloadWorld?.(liveSectionTab === 'tv' ? 'tv' : 'futbol')}
-                className="min-h-9 px-1.5 sm:px-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="min-h-11 px-1.5 sm:px-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 <span>{pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'See all' })}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -546,7 +488,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         {ch.network} · {ch.quality || 'HD'}
                       </p>
                     </div>
-                    <Radio className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                    <Radio className="w-4 h-4 text-zinc-200 shrink-0" />
                   </button>
                 ))}
               </div>
@@ -584,9 +526,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       <p className="font-display font-bold text-sm text-white truncate">
                         {homeTeam && awayTeam ? `${homeTeam} vs ${awayTeam}` : match.title}
                       </p>
-                      <p className="text-xs text-zinc-400 truncate tabular-nums">
-                        {(match.channels?.[0]?.label || 'Multi-señal HD')} · {match.channels.length} fuentes
-                      </p>
+
                     </button>
                   );
                 })}
@@ -595,191 +535,25 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        {/* 4. CINE Y SERIES */}
-        {(movies.length > 0 || series.length > 0) && (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
-                  {pickLang(lang, {
-                    es: 'Cartelera y Series',
-                    ca: 'Cartellera i Sèries',
-                    en: 'Movies & Series',
-                  })}
-                </h2>
-
-                <div
-                  role="tablist"
-                  aria-label={pickLang(lang, { es: 'Catálogo VOD', ca: 'Catàleg VOD', en: 'VOD Catalog' })}
-                  className="inline-flex items-center bg-[#0D0D12] border border-white/[0.08] rounded-lg p-0.5"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={vodSectionTab === 'movies'}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setVodSectionTab('movies');
-                    }}
-                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-                      vodSectionTab === 'movies'
-                        ? 'bg-[#9146FF] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    <Film className="w-3.5 h-3.5 shrink-0" />
-                    <span>{pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' })}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={vodSectionTab === 'series'}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setVodSectionTab('series');
-                    }}
-                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-                      vodSectionTab === 'series'
-                        ? 'bg-[#9146FF] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    <span>Series</span>
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => openCineSection(vodSectionTab)}
-                onPointerEnter={() => onPreloadWorld?.('cine')}
-                className="min-h-11 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              >
-                <span>{pickLang(lang, { es: 'Explorar catálogo', ca: 'Explorar catàleg', en: 'Browse catalog' })}</span>
-                <ChevronRight className="w-4 h-4" />
+        {/* Separate editorial shelves: no tabs hiding available content. */}
+        {([{kind:'movies',items:movies,select:onOpenMovieDetails},{kind:'series',items:series,select:onOpenSeriesPage}] as const).map(({kind,items,select})=>items.length>0&&(
+          <section key={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">{kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}</h2>
+              <button type="button" onClick={()=>openCineSection(kind)} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={17} aria-hidden="true"/>
               </button>
             </div>
-
-            {vodSectionTab === 'movies' ? (
-              <div className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto no-scrollbar">
-                {movies.slice(0, 14).map((mov, idx) => (
-                  <CinePosterCard
-                    key={`home-mov-${mov.id}`}
-                    item={mov}
-                    forcedKind="movie"
-                    priority={idx === 0}
-                    onSelect={onOpenMovieDetails}
-                    className="rtv-home-poster-card scroll-snap-item shrink-0"
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto no-scrollbar">
-                {series.slice(0, 14).map((ser, idx) => (
-                  <CinePosterCard
-                    key={`home-ser-${ser.id}`}
-                    item={ser}
-                    forcedKind="tv"
-                    priority={idx === 0}
-                    onSelect={onOpenSeriesPage}
-                    className="rtv-home-poster-card scroll-snap-item shrink-0"
-                  />
-                ))}
-              </div>
-            )}
+            <div className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
+              {items.slice(0,14).map(item=><CinePosterCard key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
+            </div>
           </section>
-        )}
-
-        {/* 5. ACCESOS RÁPIDOS Y UTILIDADES (Servidores movidos fuera del escaparate principal) */}
-        <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={(e) => handleWorldNavigate('sala', e)}
-              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Users className="w-3.5 h-3.5 text-[#A78BFA]" />
-              <span>
-                {sessionMode === 'party' && roomParticipantsCount > 1
-                  ? `Sala (${roomParticipantsCount})`
-                  : pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' })}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => handleWorldNavigate('music', e)}
-              onPointerEnter={() => onPreloadWorld?.('music')}
-              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Music className="w-3.5 h-3.5 text-sky-400" />
-              <span>Riffan Music</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => handleWorldNavigate('server', e)}
-              onPointerEnter={() => onPreloadWorld?.('server')}
-              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Server className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{pickLang(lang, { es: 'Servidores y fuentes', ca: 'Servidors i fonts', en: 'Servers & sources' })}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => handleWorldNavigate('mas', e)}
-              onPointerEnter={() => onPreloadWorld?.('mas')}
-              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <span>{pickLang(lang, { es: 'Más herramientas', ca: 'Més eines', en: 'More tools' })}</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              onOpenSurpriseMe();
-            }}
-            className="min-h-10 px-4 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>
-              {pickLang(lang, {
-                es: 'Sorpréndeme',
-                ca: 'Sorprèn-me',
-                en: 'Surprise me',
-              })}
-            </span>
+        ))}
+        {(movies.length>0||series.length>0)&&<div className="flex justify-center pt-2">
+          <button type="button" onClick={()=>{triggerHaptic('light');onOpenSurpriseMe();}} className="min-h-12 px-5 rounded-lg border border-[var(--border-subtle)] inline-flex items-center gap-2 text-sm font-medium hover:bg-[var(--bg-elevated)]">
+            <Sparkles size={18} aria-hidden="true"/>{pickLang(lang,{es:'Sorpréndeme',ca:'Sorprèn-me',en:'Surprise me'})}
           </button>
-        </div>
-
-        <footer
-          data-testid="app-version-footer"
-          className="pt-2 pb-3 flex flex-wrap items-center justify-center gap-2.5 text-[11px] font-mono tracking-wider text-zinc-400"
-        >
-          <span className="select-none">RiffanTV v{CLIENT_APP_VERSION}</span>
-          <span aria-hidden="true" className="text-zinc-700 select-none">
-            ·
-          </span>
-          <button
-            type="button"
-            data-testid="footer-design-system-btn"
-            onClick={() => {
-              triggerHaptic('light');
-              if (onOpenDesignSystem) {
-                onOpenDesignSystem();
-              } else {
-                useAppStore.getState().setShowDesignSystem(true);
-              }
-            }}
-            className="min-h-8 px-2.5 py-1 rounded-[var(--radius-sm)] bg-white/[0.04] hover:bg-[#9146FF]/20 border border-white/[0.08] hover:border-[#9146FF]/50 text-[11px] font-mono font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <Sparkles className="w-3 h-3 text-[#A78BFA]" />
-            <span>Design System</span>
-          </button>
-        </footer>
+        </div>}
       </div>
     </div>
   );
