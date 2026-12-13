@@ -1,3 +1,4 @@
+import { isRetiredMovistarLaLigaOctopusSignal } from '../../../shared/retiredLiveSignals';
 /**
  * @module LiveSignalSwitcher
  * @description Compact, single-pill live-stream selector for PlayerBottomControlStrip.
@@ -157,6 +158,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang, visualEntry?.status);
         return { tr, idx, langCode, qualityScore, resLabel, displayTitle, visualEntry, healthBadge };
       })
+      .filter(({tr}) => !isRetiredMovistarLaLigaOctopusSignal(tr))
       .sort((a, b) => {
         const aIsTrap = a.visualEntry?.status === 'promo_trap' ? 1 : 0;
         const bIsTrap = b.visualEntry?.status === 'promo_trap' ? 1 : 0;
@@ -203,7 +205,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
     [enriched, activeTrackIndex]
   );
 
-  if (tracks.length === 0 || !activeEntry) return null;
+  if (enriched.length === 0 || !activeEntry) return null;
 
   const activeLangInfo =
     LANGUAGE_LABELS[activeEntry.langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
@@ -255,9 +257,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             · {pickLang(lang, { es: 'Publi 1001', ca: 'Publi 1001', en: 'Promo 1001' })}
           </span>
         )}
-        {tracks.length > 1 && (
+        {enriched.length > 1 && (
           <span className="font-mono text-[10px] text-zinc-400 tabular-nums shrink-0">
-            ({tracks.length})
+            ({enriched.length})
           </span>
         )}
         <ChevronDown
@@ -292,9 +294,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                   <Radio className="w-4 h-4 text-[#EB0400] shrink-0" />
                   <span className="text-xs font-extrabold tracking-wide text-white truncate">
                     {pickLang(lang, {
-                      es: `Señales en directo (${tracks.length})`,
-                      ca: `Senyals en directe (${tracks.length})`,
-                      en: `Live signals (${tracks.length})`,
+                      es: `Señales en directo (${enriched.length})`,
+                      ca: `Senyals en directe (${enriched.length})`,
+                      en: `Live signals (${enriched.length})`,
                     })}
                   </span>
                 </div>
@@ -320,7 +322,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                         : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
                     }`}
                   >
-                    {pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })} · {tracks.length}
+                    {pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })} · {enriched.length}
                   </button>
                   {availableLangs.map(({ code, count }) => {
                     const info =
