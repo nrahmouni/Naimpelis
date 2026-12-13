@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bookmark, Film, Gamepad2, Home, Music, Trophy, Tv, Users, Search } from 'lucide-react';
+import { Bookmark, Film, Gamepad2, Home, Music, Trophy, Tv, Users } from 'lucide-react';
 import type { AppLanguage } from '../types';
 import type { ClipboxTabKey } from './AppClipboxNav';
 import { pickLang } from '../utils/i18n';
@@ -14,7 +14,7 @@ interface Props {
 }
 
 /** Desktop-only navigation: keeps the reading area clear and all main destinations visible. */
-export function DesktopNavigationRail({lang, activeTab, onSelectTab, onSearch, onParty}: Props) {
+export function DesktopNavigationRail({lang, activeTab, onSelectTab, onParty}: Props) {
   const destinations = [
     {id:'inicio', icon:Home, text:pickLang(lang,{es:'Inicio',ca:'Inici',en:'Home'})},
     {id:'peliculas',icon:Film,text:pickLang(lang,{es:'Cine y series',ca:'Cinema i sèries',en:'Movies & series'})},
@@ -36,7 +36,6 @@ export function DesktopNavigationRail({lang, activeTab, onSelectTab, onSearch, o
       <p className="rtv-rail-heading">{pickLang(lang,{es:'Tu espacio',ca:'El teu espai',en:'Your space'})}</p>
       <button type="button" aria-current={activeTab === 'mi_lista' ? 'page' : undefined} onClick={() => select('mi_lista')}><Bookmark size={21}/><span>{pickLang(lang,{es:'Mi lista',ca:'La meva llista',en:'My list'})}</span></button>
       <button type="button" onClick={onParty}><Users size={21}/><span>{pickLang(lang,{es:'Ver en compañía',ca:'Veure en companyia',en:'Watch together'})}</span></button>
-      <button type="button" onClick={onSearch}><Search size={21}/><span>{pickLang(lang,{es:'Buscar',ca:'Cercar',en:'Search'})}</span></button>
     </nav>
   </aside>;
 }
