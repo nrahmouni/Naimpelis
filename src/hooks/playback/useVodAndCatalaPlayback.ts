@@ -8,6 +8,7 @@ import {
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
 import { safeFetchJson } from '../../utils/safeFetchJson';
+import { rememberSeriesSeason } from '../../utils/seriesSeasonCache';
 import { resolveHistoryEpisodeOnceWithRetry } from './resumeEpisodeRetry';
 import {
   normalizeAndValidateVideoSource,
@@ -151,7 +152,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         resolvedLabel?: string;
         languageFallbackUsed?: boolean;
         subtitles?: VideoState['subtitles'];
-      }>(`/api/extract/stream?${params.toString()}`, { signal });
+      }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: 20000, retries: 1 });
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!resOk || !data?.success || !data?.streamUrl) {
@@ -295,6 +296,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       typeof startOrOpts === 'object' && startOrOpts !== null
         ? Boolean(startOrOpts.forceSpanish)
         : false;
+    rememberSeriesSeason(series);
     const epLoadId = sanitizeItemKey(
       `tv-${series.tmdbId}-${episode.seasonNumber}-${episode.episodeNumber}`
     );
@@ -354,7 +356,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         : `${series.title} (${episode.seasonNumber}x${String(episode.episodeNumber).padStart(
             2,
             '0'
-          )}) · ${resumeAtSec > 5 ? 'Reanudando...' : 'Preparando HD...'}`
+          )}) · ${resumeAtSec > 5 ? 'Reanudando...' : 'Buscando una fuente de vídeo…'}`
     );
 
     try {
@@ -384,7 +386,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         resolvedLabel?: string;
         languageFallbackUsed?: boolean;
         subtitles?: VideoState['subtitles'];
-      }>(`/api/extract/stream?${params.toString()}`, { signal });
+      }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: 20000, retries: 1 });
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!resOk || !data?.success || !data?.streamUrl) {
