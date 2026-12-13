@@ -1233,3 +1233,26 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-transport-actions { flex:1 1 100%; justify-content:flex-end; }
 }
 @media(prefers-reduced-motion:reduce) { .rtv-transport-bar *, .rtv-match-card * { transition:none; } }
+
+/* Portrait inline player: reserve separate header, central controls and bottom HUD. */
+.rtv-compact-timecode { display:none; }
+@media (max-width:480px) and (orientation:portrait) {
+  [data-player-rotated-stage="false"] .rtv-transport-vod { display:flex; flex-direction:column; padding-top:4px; padding-bottom:4px; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-groups { order:0; flex-wrap:nowrap; gap:0; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions { flex:0 1 auto; flex-wrap:nowrap; gap:0; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions > button,
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions > div > button { min-width:44px; min-height:44px; padding-inline:5px; justify-content:center; border-radius:8px; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod:has(.rtv-transport-timeline-row) .rtv-transport-timecode { display:none; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-timeline-row { order:1; display:flex; align-items:center; gap:8px; min-width:0; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-scrubber { flex:1 1 0; min-width:0; height:24px; margin:0; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-compact-timecode { display:block; font-size:11px; color:#f4f4f5; white-space:nowrap; }
+  [data-player-rotated-stage="false"]:has(.rtv-transport-vod) .rtv-center-transport { top:40px; bottom:76px; gap:22px; }
+  [data-player-rotated-stage="false"]:has(.rtv-transport-vod) .rtv-center-transport > button { width:44px; height:44px; box-shadow:none; backdrop-filter:none; }
+  [data-player-rotated-stage="false"]:has(.rtv-transport-vod) .rtv-center-transport > button[aria-label="Pausar"],
+  [data-player-rotated-stage="false"]:has(.rtv-transport-vod) .rtv-center-transport > button[aria-label="Reproducir"] { width:54px; height:54px; }
+}
+@media (max-width:359px) and (orientation:portrait) {
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions > button,
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions > div > button { min-width:40px; padding-inline:3px; }
+  [data-player-rotated-stage="false"] .rtv-transport-vod .rtv-transport-actions > div > button > span { display:none; }
+}
