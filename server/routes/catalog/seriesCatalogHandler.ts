@@ -1,3 +1,4 @@
+import { authorizedCatalogConfigKey, getAuthorizedVodCatalog, mergeAuthorizedVodCatalog } from '../../services/providers/authorizedVodCatalog.ts';
 import type express from 'express';
 import { ENV } from '../../config/env.ts';
 import { logger } from '../../utils/logger.ts';
@@ -280,7 +281,7 @@ export async function handleSeriesCatalogRequest(
     const isSpanishCatalog = langParam === 'es-ES';
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
-    const cacheKey = `v9|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
+    const cacheKey = `v10|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
     const redisCacheKey = `catalog:series:${cacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
@@ -308,6 +309,7 @@ export async function handleSeriesCatalogRequest(
       if (existingFlight) return existingFlight;
 
       const buildTask = (async (): Promise<{ series: any[]; hasMore: boolean }> => {
+      const authorizedPagePromise = !isTestEnv && !deps?.fetchTmdbUrlJsonFn && provider === 'all' ? getAuthorizedVodCatalog({mediaType:'tv',query,category,sort,page,language:langParam}) : Promise.resolve({items:[],hasMore:false});
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const recentSimulcastIso = new Date(Date.now() - 75 * 24 * 60 * 60 * 1000)
@@ -877,7 +879,9 @@ export async function handleSeriesCatalogRequest(
       }
     }
 
-    if (combinedSeries.length === 0) {
+    const authorizedPage = await authorizedPagePromise;
+    const mergedSeries = mergeAuthorizedVodCatalog(combinedSeries,authorizedPage.items);
+    if (mergedSeries.length === 0) {
       const stale = staleCache.get(cacheKey);
       if (stale && stale.series.length > 0) {
         return { series: stale.series, hasMore: stale.hasMore };
@@ -890,16 +894,16 @@ export async function handleSeriesCatalogRequest(
 
     const hasMore =
       Boolean(movidySeriesData.hasMore || gnulaSeriesData.hasMore) ||
-      (page < totalPages && tmdbSeries.length > 0);
-    if (combinedSeries.length > 0) {
-      const entry = { series: combinedSeries, hasMore, ts: Date.now() };
+      (page < totalPages && tmdbSeries.length > 0) || authorizedPage.hasMore;
+    if (mergedSeries.length > 0) {
+      const entry = { series: mergedSeries, hasMore, ts: Date.now() };
       seriesCatalogCache.set(cacheKey, entry);
       staleCache.set(cacheKey, entry);
       if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
         void redisSetJson(redisCacheKey, entry, SERIES_REDIS_TTL_SEC).catch(() => {});
       }
     }
-    return { series: combinedSeries, hasMore };
+    return { series: mergedSeries, hasMore };
       })().finally(() => {
         if (!deps?.fetchTmdbUrlJsonFn && inFlightSeriesBuilds.get(cacheKey) === buildTask) {
           inFlightSeriesBuilds.delete(cacheKey);

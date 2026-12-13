@@ -42,6 +42,7 @@ import {
   resolveOrderedCandidateTracks,
 } from './catalogTrackResolver.ts';
 import type { RankCandidateTracksFn } from '../streamExtractRoutes.ts';
+import { getAuthorizedVodFeed } from '../../services/providers/authorizedVodFeed.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 
@@ -201,6 +202,7 @@ export async function handleCatalogMediaExtract(
   }
 
   const effectiveEpisodeTitleHint = resolvedEpisodeTitle || episodeTitleHint;
+  const authorizedVodPromise = resolvedTmdbId ? getAuthorizedVodFeed({ mediaType: effectiveMediaType, tmdbId: String(resolvedTmdbId), ...(effectiveMediaType === 'tv' ? { season: effectiveSeason, episode: effectiveEpisode } : {}) }) : Promise.resolve({tracks: [], subtitles: [], expiresAt: 0});
 
   const withExtractTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
     Promise.race([
@@ -745,6 +747,8 @@ export async function handleCatalogMediaExtract(
         ...vidrockTracks,
       ];
 
+  const authorizedVod = await withExtractTimeout(authorizedVodPromise, Math.max(50, Math.min(1200, 8000 - (Date.now() - extractStartedAt))), {tracks: [], subtitles: [], expiresAt: 0});
+  rawDiscovered.push(...authorizedVod.tracks);
   const seenTrackKeys = new Set<string>();
   const seenTrackIds = new Set<string>();
   const allDiscovered: TrackRecord[] = rawDiscovered
@@ -767,8 +771,9 @@ export async function handleCatalogMediaExtract(
       const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
       const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
       if (!dedupeKey) return true;
-      if (seenTrackKeys.has(dedupeKey)) return false;
-      seenTrackKeys.add(dedupeKey);
+      const languageKey = String(tr.id || '').startsWith('authorized-vod-') ? dedupeKey + '|' + tr.lang : dedupeKey;
+      if (seenTrackKeys.has(languageKey)) return false;
+      seenTrackKeys.add(languageKey);
       return true;
     })
     .map((tr, idx) => {
@@ -850,10 +855,11 @@ export async function handleCatalogMediaExtract(
       vestSubtitles,
       clipboxSubtitles: clipboxExtracted.subtitles || [],
       ghostflixSubtitles: [],
-      extraSubtitles: montepinarSubtitles,
+      extraSubtitles: [...montepinarSubtitles, ...authorizedVod.subtitles],
       resolvedTmdbId,
       subtitlesPromise,
     });
+    if (authorizedVod.expiresAt > 0) result.expiresAt = Math.min(result.expiresAt, authorizedVod.expiresAt);
     setCache(cacheKey, result);
     return sendOk(result);
   }

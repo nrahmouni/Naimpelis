@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import {
   ParsedSubtitleCue,
   parseSubtitleText,
   translateSubtitleCues,
+  scaleSubtitleTiming,
 } from '../../utils/subtitles';
 
 interface UsePlayerSubtitlesParams {
@@ -23,6 +24,8 @@ export function usePlayerSubtitles({
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrackItem[]>([]);
   const [activeSubId, setActiveSubId] = useState<string>('off');
   const [parsedCues, setParsedCues] = useState<ParsedSubtitleCue[]>([]);
+  const [subtitleTimingRate, setSubtitleTimingRate] = useState(1);
+  const correctedCues = useMemo(()=>scaleSubtitleTiming(parsedCues, subtitleTimingRate),[parsedCues,subtitleTimingRate]);
   const [subtitleOffsetSec, setSubtitleOffsetSec] = useState<number>(0);
   const [subtitleSize, setSubtitleSize] = useState<'sm' | 'md' | 'lg'>('sm');
   const [isTranslatingSubtitles, setIsTranslatingSubtitles] = useState<boolean>(false);
@@ -86,6 +89,7 @@ export function usePlayerSubtitles({
       setActiveSubId('off');
       setParsedCues([]);
       setSubtitleOffsetSec(0);
+      setSubtitleTimingRate(1);
       autoLoadedKeyRef.current = '';
       manualSelectionRef.current = false;
       onResetMenusRef.current();
@@ -445,7 +449,9 @@ export function usePlayerSubtitles({
   return {
     subtitleTracks,
     activeSubId,
-    parsedCues,
+    parsedCues: correctedCues,
+    subtitleTimingRate,
+    setSubtitleTimingRate,
     subtitleOffsetSec,
     setSubtitleOffsetSec,
     subtitleSize,

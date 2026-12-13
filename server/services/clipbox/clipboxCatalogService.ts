@@ -15,12 +15,15 @@ import {
 import { findBestWarmProviderStreams } from '../providers/xtreamMultiProviderService.ts';
 import { buildSubtitleProxyUrl, searchAggregatedSubtitles } from '../subtitleAggregator.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { authorizedCatalogConfigKey, getAuthorizedVodCatalog } from '../providers/authorizedVodCatalog.ts';
+import { getAuthorizedVodFeed } from '../providers/authorizedVodFeed.ts';
 
 export type ClipboxSearchScope = 'all' | 'anime' | 'cinema' | 'movies' | 'series';
 
 export interface ClipboxSearchItem {
   id: string;
-  source: 'tmdb' | 'kitsu' | 'archive';
+  source: 'tmdb' | 'kitsu' | 'archive' | 'authorized';
+  languages?: string[];
   mediaType: 'movie' | 'tv' | 'anime';
   title: string;
   originalTitle?: string;
@@ -117,7 +120,7 @@ export async function searchClipboxCatalog(
 ): Promise<ClipboxSearchItem[]> {
   const cleanQ = query.trim();
   const safePage = Math.max(1, Math.min(10, Math.floor(page) || 1));
-  const cacheKey = `${scope}:${safePage}:${cleanQ.toLowerCase()}`;
+  const cacheKey = `${authorizedCatalogConfigKey()}:${scope}:${safePage}:${cleanQ.toLowerCase()}`;
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
 
@@ -255,7 +258,14 @@ export async function searchClipboxCatalog(
     );
   }
 
+  const mediaTypes: Array<'movie'|'tv'> = scope === 'anime' ? [] : scope === 'movies' ? ['movie'] : scope === 'series' ? ['tv'] : ['movie','tv'];
+  const authorizedPages = Promise.all(mediaTypes.map(mediaType=>getAuthorizedVodCatalog({mediaType,query:cleanQ,category:'trending',sort:'',page:safePage,language:'es-ES'})));
   await Promise.all(tasks);
+  for(const page of await authorizedPages) for(const entry of page.items) {
+    const existing = results.find(item=>item.mediaType===entry.mediaType&&item.tmdbId===entry.tmdbId);
+    if(existing) { existing.languages=[...new Set([...(existing.languages||[]),...entry.languages])]; continue; }
+    results.push({...entry,source:'authorized'});
+  }
   if (results.length > 0) {
     searchCache.set(cacheKey, results);
   }
@@ -323,6 +333,12 @@ export async function resolveClipboxTitleStreams(params: {
   const subtitles: Array<{ lang: string; label: string; url: string; source: string }> = [];
   const enrichTasks: Promise<void>[] = [];
 
+  if (params.tmdbId && params.mediaType !== 'anime') {
+    enrichTasks.push(getAuthorizedVodFeed({mediaType:params.mediaType,tmdbId:String(params.tmdbId),...(isSeriesLike?{season,episode}:{})}).then(result=>{
+      for(const track of result.tracks) if(track.resolvedStreamUrl) tracks.push({id:track.id,provider:'Proveedor VOD autorizado',label:track.label,lang:track.lang,quality:track.quality||'',mode:track.resolverType==='direct_mp4'?'direct':'hls',url:track.resolvedStreamUrl,rawUrl:track.resolvedStreamUrl,note:'Fuente declarada por el proveedor; reproducción aún no comprobada.'});
+      for(const sub of result.subtitles) subtitles.push({lang:sub.lang,label:sub.label,url:sub.url,source:'authorized-vod'});
+    }).catch(()=>{}));
+  }
   if (resolvedTmdbId) {
     const idStr = String(resolvedTmdbId);
 
