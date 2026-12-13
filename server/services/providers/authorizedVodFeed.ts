@@ -1,5 +1,6 @@
 import type { TrackRecord, SubtitleTrackOutput } from '../../extractors/httpHelpers.ts';
 import { buildHlsProxyUrl, buildTsProxyUrl } from '../../extractors/httpHelpers.ts';
+import { buildSubtitleProxyUrl } from '../subtitleAggregator.ts';
 import { validateSafeOutboundUrl, isSafePublicHttpUrl } from '../../utils/ssrfGuard.ts';
 
 export interface VodIdentity { mediaType: 'movie' | 'tv'; tmdbId: string; season?: number; episode?: number }
@@ -86,6 +87,6 @@ export async function getAuthorizedVodFeed(identity:VodIdentity):Promise<Authori
     const tracks:TrackRecord[]=[];const subtitles:SubtitleTrackOutput[]=[];
     for(const track of parsed.tracks)if(await safeMedia(track.sourceUrl))tracks.push(track);
     for(const sub of parsed.subtitles)if(await safeMedia(sub.url))subtitles.push(sub);
-    return {...parsed,tracks,subtitles};
+    return {...parsed,tracks,subtitles:subtitles.map(sub=>({...sub,url:buildSubtitleProxyUrl(sub.url)}))};
   }catch{return empty();}
 }
