@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { VOD_SERVER_SEARCH_TIMEOUT_MS, DEFAULT_STREAM_SEARCH_TIMEOUT_MS, isVodSearch } from '../../shared/playbackRequestTiming.ts';
 import express from 'express';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
@@ -131,7 +132,7 @@ export function registerStreamExtractRoute(
       }
     }
 
-    const requestDeadlineMs = 16_000;
+    const requestDeadlineMs = isVodSearch(mediaTypeParam,tmdbIdParam,rawInput,titleHint,resolverType) ? VOD_SERVER_SEARCH_TIMEOUT_MS : DEFAULT_STREAM_SEARCH_TIMEOUT_MS;
     const runExtraction = async (): Promise<CoalescedExtractOutcome> => {
       let outcome: CoalescedExtractOutcome | null = null;
       const setCache = (k: string, val: ExtractedStreamResult) => {
