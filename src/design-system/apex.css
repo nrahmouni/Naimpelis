@@ -102,3 +102,6 @@
   .rtv-match-card { padding: 12px; }
   .rtv-match-scoreboard { padding: 12px; }
 }
+.rtv-broadcast-channel-name { line-height: 1.25; overflow-wrap: anywhere; }
+.rtv-broadcast-feature { background: linear-gradient(110deg, #13202b, #101015 70%); }
+.rtv-broadcast-feature:focus-visible { outline: 2px solid #d5c2ff; outline-offset: 3px; }

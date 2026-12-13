@@ -299,14 +299,9 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             54
           </span>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <p className="font-display font-bold text-sm sm:text-[15px] text-white truncate">
-                {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
-              </p>
-              <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[10px] font-mono font-semibold text-[#38BDF8] shrink-0">
-                DIAL 54
-              </span>
-            </div>
+            <p className="rtv-broadcast-channel-name font-display font-bold text-sm sm:text-[15px] text-white">
+              {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
+            </p>
             <p className="text-xs text-zinc-400 truncate mt-0.5">
               {pickLang(lang, {
                 es: 'Ver canal en directo',
