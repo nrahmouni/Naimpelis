@@ -1,3 +1,5 @@
+import { movieRequest } from '../utils/movieRequest';
+import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Heart, Plus, Share2, Clapperboard, Sparkles, RotateCw } from 'lucide-react';
 import { RiffanSpinner } from './ui/RiffanIcons';
@@ -35,7 +37,7 @@ import {
 
 export type MovieAudioLangPreference = 'ES' | 'LAT' | 'VOSE' | 'EN';
 
-const prewarmedMovieKeys = new Set<string>();
+const prewarmedMovieKeys = new Map<string, number>();
 
 interface MediaDetailsModalProps {
   item: CatalogMovie | null;
@@ -290,7 +292,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     };
   }, [item?.id, item?.tmdbId, item?.mediaType, item?.title, item?.movidyUrl, item?.gnulaUrl, item?.vestUrl, lang, defaultAudioLang]);
 
-  // Pre-warm movie extraction in background after opening detail modal (300ms debounce, deduped)
+  // Pre-warm movie extraction in background after opening detail modal (160ms debounce, deduped)
   useEffect(() => {
     if (!item || loading) return;
     const isSeriesMedia = (details?.mediaType || item.mediaType) === 'tv';
@@ -305,33 +307,28 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     ) {
       return;
     }
-    const preKey = `m|${resolvedTmdbId || item.id}|${selectedAudioLang}`;
-    if (prewarmedMovieKeys.has(preKey)) return;
+    const params = movieRequest({
+      ...item, tmdbId: resolvedTmdbId,
+      originalTitle: item.originalTitle || details?.originalTitle,
+      year: item.year && item.year !== 'HD' ? item.year : details?.year || item.year,
+    }, selectedAudioLang, checkIsNestedSandboxFrame());
+    const preKey = params.toString();
+    if ((prewarmedMovieKeys.get(preKey) ?? 0) > Date.now()) return;
 
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      prewarmedMovieKeys.add(preKey);
-      if (prewarmedMovieKeys.size > 80) prewarmedMovieKeys.clear();
-      const params = new URLSearchParams({
-        mediaType: 'movie',
-        tmdbId: resolvedTmdbId ? String(resolvedTmdbId) : '',
-        url: item.movidyUrl || item.gnulaUrl || item.vestUrl || '',
-        directUrl: item.directPlaybackUrl || '',
-        movidyUrl: item.movidyUrl || '',
-        gnulaUrl: item.gnulaUrl || '',
-        vestUrl: item.vestUrl || '',
-        preferLang: selectedAudioLang,
-        title: item.title || details?.title || '',
-        ...(item.originalTitle || details?.originalTitle
-          ? { origTitle: item.originalTitle || details?.originalTitle || '' }
-          : {}),
-        prefetch: '1',
-      });
-      fetch(`/api/extract/stream?${params.toString()}`, {
-        signal: ctrl.signal,
-        priority: 'low' as RequestInit['priority'],
-      }).catch(() => {});
-    }, 300);
+      if (prewarmedMovieKeys.size >= 80) prewarmedMovieKeys.clear();
+      const until = Date.now() + 60_000;
+      prewarmedMovieKeys.set(preKey, until);
+      const invalidate = () => {
+        if (prewarmedMovieKeys.get(preKey) === until) prewarmedMovieKeys.delete(preKey);
+      };
+      fetch('/api/extract/stream?' + preKey, {
+        signal: ctrl.signal, priority: 'low',
+      }).then(async response => {
+        if (!response.ok || !(await response.json())?.success) invalidate();
+      }).catch(invalidate);
+    }, 160);
 
     return () => {
       clearTimeout(timer);

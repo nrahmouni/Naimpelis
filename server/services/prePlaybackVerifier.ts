@@ -1,3 +1,4 @@
+import { collectVisualRound } from './visualStartup';
 import type { Express, Request, Response } from 'express';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
@@ -1441,18 +1442,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
           Math.min(5_400, 10_800 - (Date.now() - routeStartedAt))
         );
 
-        const firstRound = await Promise.race([
-          Promise.all(
-            preVisTargets.map((cand) =>
-              probeVisualStreamHealth({
-                sourceUrl: cand.tr.sourceUrl,
-                resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
-                resolverType: cand.tr.resolverType,
-              }).catch(() => null)
-            )
-          ),
-          new Promise<null>((r) => setTimeout(() => r(null), firstRoundBudgetMs)),
-        ]);
+        const inspectMotion = (cand: (typeof preVisPool)[number]) =>
+          probeVisualStreamHealth({
+            sourceUrl: cand.tr.sourceUrl,
+            resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
+            resolverType: cand.tr.resolverType,
+          }).catch(() => null);
+        const firstRound = await collectVisualRound(preVisTargets.map(inspectMotion), firstRoundBudgetMs);
 
         // If any checked tracks were slates/unknown and no confirmed live_match was found yet, probe remaining tracks too
         const hasConfirmedLiveMatch =
@@ -1468,18 +1464,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           );
         if (!hasConfirmedLiveMatch && hasSlateOrUnresolved && preVisPool.length > preVisTargets.length) {
           const restTargets = preVisPool.slice(preVisTargets.length, preVisTargets.length + 5);
-          await Promise.race([
-            Promise.all(
-              restTargets.map((cand) =>
-                probeVisualStreamHealth({
-                  sourceUrl: cand.tr.sourceUrl,
-                  resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
-                  resolverType: cand.tr.resolverType,
-                }).catch(() => null)
-              )
-            ),
-            new Promise<null>((r) => setTimeout(() => r(null), 3_000)),
-          ]);
+          await collectVisualRound(restTargets.map(inspectMotion), 3_000);
         }
       }
 

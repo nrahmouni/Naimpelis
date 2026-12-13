@@ -1,3 +1,4 @@
+import { movieRequest } from '../../utils/movieRequest';
 import { socketService } from '../../services/socket';
 import { playCinemaSound } from '../../utils/haptics';
 import {
@@ -128,21 +129,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
     );
 
     try {
-      const params = new URLSearchParams({
-        mediaType: 'movie',
-        tmdbId: movie.tmdbId ? String(movie.tmdbId) : '',
-        url: movie.movidyUrl || movie.gnulaUrl || movie.vestUrl || '',
-        directUrl: movie.directPlaybackUrl || '',
-        movidyUrl: movie.movidyUrl || '',
-        gnulaUrl: movie.gnulaUrl || '',
-        vestUrl: movie.vestUrl || '',
-        preferLang,
-        title: movie.title,
-        ...(movie.originalTitle ? { origTitle: movie.originalTitle } : {}),
-        ...(movie.year && /^\d{4}$/.test(movie.year) ? { year: movie.year } : {}),
-        ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
-        ...(forceSpanish ? { force: '1', forceSpanish: '1' } : {}),
-      });
+      const params = movieRequest(movie, preferLang, isNestedSandboxFrame, forceSpanish);
       const { ok: resOk, data, error: jsonErr } = await fetchVodSearchJson<{
         success?: boolean;
         streamUrl?: string;
