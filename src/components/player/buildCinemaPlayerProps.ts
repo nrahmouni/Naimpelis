@@ -34,6 +34,8 @@ export function buildCinemaProSettingsProps(args: {
   activeSubId: string;
   onSelectSubtitleTrack: (subId: string) => void;
   subtitleTracks: SubtitleTrackItem[];
+  subtitleTimingRate?: number;
+  setSubtitleTimingRate?: (rate:number)=>void;
   subtitleOffsetSec: number;
   setSubtitleOffsetSec: PlayerProSettingsModalProps['setSubtitleOffsetSec'];
   subtitleSize: 'sm' | 'md' | 'lg';
@@ -80,6 +82,8 @@ export function buildCinemaProSettingsProps(args: {
     activeSubId: args.activeSubId,
     onSelectSubtitleTrack: args.onSelectSubtitleTrack,
     subtitleTracks: args.subtitleTracks,
+    subtitleTimingRate: args.subtitleTimingRate,
+    setSubtitleTimingRate: args.setSubtitleTimingRate,
     subtitleOffsetSec: args.subtitleOffsetSec,
     setSubtitleOffsetSec: args.setSubtitleOffsetSec,
     subtitleSize: args.subtitleSize,
