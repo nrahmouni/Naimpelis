@@ -1,5 +1,5 @@
 import React from 'react';
-import { Star } from 'lucide-react';
+import { Bookmark, Star } from 'lucide-react';
 import type { RoomGameInviteType } from '../shared/protocol';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
@@ -1125,13 +1125,16 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
               ca: 'Només favorits',
               en: 'Favorites only',
             })}
-            className={`min-w-10 min-h-10 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+            className={`min-w-10 min-h-10 sm:px-3.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
               futbolFavOnly
-                ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
-                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
+                ? 'bg-[#9146FF] text-white'
+                : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white'
             }`}
           >
-            <Star className={`w-4 h-4 ${futbolFavOnly ? 'fill-current nc-pop-spring' : ''}`} />
+            <Star className={`w-4 h-4 shrink-0 ${futbolFavOnly ? 'fill-current nc-pop-spring' : ''}`} />
+            <span className="hidden sm:inline">
+              {pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' })}
+            </span>
           </button>
         ) : catalogWorld === 'cine' ? (
           <button
@@ -1151,13 +1154,16 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
               ca: 'La meva llista',
               en: 'Saved list',
             })}
-            className={`min-w-10 min-h-10 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+            className={`min-w-10 min-h-10 sm:px-3.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
               showWatchlistOnly
-                ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
-                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
+                ? 'bg-[#9146FF] text-white'
+                : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white'
             }`}
           >
-            <Star className={`w-4 h-4 ${showWatchlistOnly ? 'fill-current nc-pop-spring' : ''}`} />
+            <Bookmark className={`w-4 h-4 shrink-0 ${showWatchlistOnly ? 'fill-current nc-pop-spring' : ''}`} />
+            <span className="hidden sm:inline">
+              {pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })}
+            </span>
           </button>
         ) : undefined
       }

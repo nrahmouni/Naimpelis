@@ -524,7 +524,7 @@ const RenderChannelArtwork: React.FC<{
 };
 
 const DARK_INK_LOGO_ID_RE =
-  /^(?:mplus-(?:laliga|vamos|champions|deportes|golf|accion|comedia|drama|cine|estrenos)|dazn-f1|eurosport|rmtv|golplay|tdp|teledeporte|dmax|dkiss|trece|ten|paramount|neox|nova|mega|atreseries|divinity|energy|fdf|bemad|boing|clan|24h)/i;
+  /^(?:mplus-(?:vamos|champions|deportes|golf|accion|comedia|drama|cine|estrenos)|dazn-f1|eurosport|rmtv|golplay|tdp|teledeporte|dmax|dkiss|trece|ten|paramount|neox|nova|mega|atreseries|divinity|energy|fdf|bemad|boing|clan|24h)/i;
 
 export function usesLightLogoPlate(channelId: string): boolean {
   return DARK_INK_LOGO_ID_RE.test(channelId || '');

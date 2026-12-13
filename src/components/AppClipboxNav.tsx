@@ -248,9 +248,9 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               ca: 'Cercar',
               en: 'Search',
             })}
-            className="h-10 min-w-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] flex items-center gap-2 text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+            className="w-10 h-10 lg:w-auto lg:px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] flex items-center justify-center lg:justify-start gap-2 text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
           >
-            <Search className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
+            <Search className="w-4 h-4 shrink-0 text-zinc-300" aria-hidden="true" />
             <span className="hidden lg:inline text-xs font-medium">
               {pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
             </span>
@@ -264,16 +264,16 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               onOpenProfile();
             }}
             aria-label={profileAriaLabel}
-            className="h-11 min-w-11 px-1.5 rounded-xl hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer active:scale-95 transition-all shrink-0"
+            className="h-11 min-w-11 px-1 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
           >
             <span
-              className="relative w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white tracking-tight shadow-[0_2px_10px_rgba(145,70,255,0.28)] ring-1 ring-white/20"
+              className="relative w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white tracking-tight ring-1 ring-white/15"
               style={
                 !photoURL
                   ? {
                       background: profileColor
                         ? `linear-gradient(135deg, ${profileColor}, #271546)`
-                        : 'linear-gradient(135deg, #9146FF 0%, #4C1D95 100%)',
+                        : 'linear-gradient(135deg, #7C3AED 0%, #3B1869 100%)',
                     }
                   : undefined
               }
@@ -626,9 +626,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   return (
     <nav
       aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-      className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#07070A]/95 backdrop-blur-xl border-t border-white/[0.08]"
+      className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#07070A]/96 backdrop-blur-xl border-t border-white/[0.08] before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-[#07070A]/90 before:to-transparent"
     >
-      <div className="max-w-lg mx-auto min-h-[66px] grid grid-cols-5 items-center px-1.5">
+      <div className="max-w-lg mx-auto min-h-[64px] grid grid-cols-5 items-center px-1.5">
         {items.map(({ id, label, Icon }) => {
           const isActive = activeTab === id || (id === 'peliculas' && activeTab === 'series');
           return (
@@ -646,15 +646,15 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               }`}
             >
               <span
-                className={`inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors ${
-                  isActive ? 'bg-[var(--brand-primary)]/25 text-white' : ''
+                className={`inline-flex items-center justify-center w-10 h-7 rounded-full transition-colors ${
+                  isActive ? 'bg-[#9146FF]/22 text-[#E9D5FF]' : ''
                 }`}
               >
-                <Icon aria-hidden="true" className={`w-[20px] h-[20px] ${isActive ? 'stroke-[2.2] text-[#D8B4FE]' : 'stroke-[1.7]'}`} />
+                <Icon aria-hidden="true" className={`w-[20px] h-[20px] ${isActive ? 'stroke-[2.2] text-[#E9D5FF]' : 'stroke-[1.7]'}`} />
               </span>
               <span
                 className={`text-[11px] leading-tight text-center max-w-full px-0.5 ${
-                  isActive ? 'font-semibold text-white' : 'font-medium text-[var(--text-secondary)]'
+                  isActive ? 'font-semibold text-white' : 'font-medium text-[#A1A5B5]'
                 }`}
               >
                 {label}

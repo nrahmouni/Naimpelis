@@ -448,6 +448,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 type="button"
                 disabled={!showControls}
                 onClick={(e) => onSeekRelative(-10, e)}
+                title={pickLang(lang,{es:'Retroceder 10 segundos',ca:'Retrocedir 10 segons',en:'Back 10 seconds'})}
                 aria-label={pickLang(lang,{es:'Retroceder 10 segundos',ca:'Retrocedir 10 segons',en:'Back 10 seconds'})}
                 className={`relative z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#141418]/75 hover:bg-[#1F1F26]/90 backdrop-blur-xl border border-white/20 hover:border-white/35 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
                   showControls ? 'pointer-events-auto' : 'pointer-events-none'
@@ -464,6 +465,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               type="button"
               disabled={!showControls}
               onClick={onTogglePlay}
+              title={localPlaying ? pickLang(lang,{es:'Pausar',ca:'Pausar',en:'Pause'}) : pickLang(lang,{es:'Reproducir',ca:'Reproducir',en:'Play'})}
               aria-label={localPlaying ? pickLang(lang,{es:'Pausar',ca:'Pausar',en:'Pause'}) : pickLang(lang,{es:'Reproducir',ca:'Reproduir',en:'Play'})}
               data-player-primary-control="true"
               className={`relative z-40 w-15 h-15 sm:w-18 sm:h-18 rounded-full bg-[#141418]/80 hover:bg-[#9146FF] backdrop-blur-xl border border-white/25 hover:border-[#A78BFA]/70 flex items-center justify-center text-white shadow-[0_14px_40px_rgba(0,0,0,0.65)] hover:shadow-[0_10px_32px_rgba(145,70,255,0.45)] active:scale-90 transition-all cursor-pointer ${
@@ -482,6 +484,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 type="button"
                 disabled={!showControls}
                 onClick={(e) => onSeekRelative(10, e)}
+                title={pickLang(lang,{es:'Avanzar 10 segundos',ca:'Avançar 10 segons',en:'Forward 10 seconds'})}
                 aria-label={pickLang(lang,{es:'Avanzar 10 segundos',ca:'Avançar 10 segons',en:'Forward 10 seconds'})}
                 className={`relative z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#141418]/75 hover:bg-[#1F1F26]/90 backdrop-blur-xl border border-white/20 hover:border-white/35 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
                   showControls ? 'pointer-events-auto' : 'pointer-events-none'
@@ -576,7 +579,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className={`pointer-events-none absolute z-25 flex items-center gap-3 bg-[#0B0B0E]/88 backdrop-blur-xl border border-white/[0.14] shadow-[0_14px_38px_rgba(0,0,0,0.78)] ${
+              className={`pointer-events-none absolute z-25 flex items-center gap-3 bg-[#101016]/90 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.78)] ${
                 isMinimized
                   ? 'top-2 left-2 p-1.5 rounded-lg'
                   : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3.5 py-2.5 rounded-xl max-w-[calc(100%-24px)]'

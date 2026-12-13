@@ -208,7 +208,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             }}
             className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.07] text-left text-xs font-semibold text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
           >
-            <Mic className={`w-4 h-4 shrink-0 ${isMusicWorld ? 'text-[#60A5FA]' : 'text-[#A78BFA]'}`} />
+            <Mic className="w-4 h-4 shrink-0 text-[#C4B5FD]" />
             <span>
               {pickLang(lang, {
                 es: 'Asistente por voz',
@@ -281,7 +281,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         <header className="relative z-30 shrink-0 px-3 sm:px-6 pt-2 pb-1 pointer-events-none">
           <div className="w-full flex items-center justify-between gap-2">
             {searchOpen && onSearchChange ? (
-              <div className="pointer-events-auto w-full max-w-md ml-auto flex items-center gap-1 min-h-12 px-2 rounded-xl bg-[#0C0C0F]/94  border border-[#3B82F6]/45">
+              <div className="pointer-events-auto w-full max-w-md ml-auto flex items-center gap-1 min-h-12 px-2 rounded-xl bg-[#111116]/95 border border-[#9146FF]/45">
                 <RiffanSearchIcon size={14} animate="always" className="text-zinc-400 shrink-0" />
                 <input
                   ref={mobileSearchInputRef}
@@ -368,7 +368,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             : `w-full max-w-[1600px] mx-auto focus:outline-none ${
                 fullHeight
                   ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
-                  : 'px-4 sm:px-8 lg:px-12 pt-4 sm:pt-7 pb-10'
+                  : 'px-4 sm:px-8 lg:px-12 pt-4 sm:pt-7 pb-24 md:pb-12'
               }`
         }
       >
@@ -450,10 +450,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       aria-expanded={moreMenuOpen}
                       aria-haspopup="menu"
                       aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
-                      className={`min-w-11 min-h-11 rounded-lg border-0 flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
+                      className={`min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
                         moreMenuOpen
-                          ? 'bg-white/[0.14] border-white/25 text-white'
-                          : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] text-zinc-200 hover:text-white'
+                          ? 'bg-white/[0.16] text-white'
+                          : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white'
                       }`}
                     >
                       <MoreHorizontal className="w-4 h-4" />
@@ -485,13 +485,13 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       en: 'Search here...',
                     })
                   }
-                  className="w-full h-10 pl-10 pr-9 rounded-xl bg-[#050508] border border-white/[0.1] focus:border-[#9146FF] text-sm text-white placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
+                  className="w-full h-11 pl-10 pr-10 rounded-xl bg-[#13131A] border border-white/[0.08] focus:border-[#9146FF] text-sm text-white placeholder:text-[#9CA3B5] focus-visible:outline-2 focus-visible:outline-[#C4B5FD] transition-colors"
                 />
                 <button
                   type="button"
                   onClick={searchValue.trim() ? handleClearSearchAndClose : handleCollapseSearchBar}
                   aria-label={pickLang(lang, { es: 'Cerrar búsqueda', ca: 'Tancar cerca', en: 'Close search' })}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-8 min-h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-9 min-h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
                 >
                   <RiffanCloseIcon size={14} animate="none" />
                 </button>

@@ -148,7 +148,11 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       return { name: hkTwGuide.slice(0, 2).join(' · '), color: '#FB7185' };
     }
     if (primaryCh) {
-      return { name: formatFootballSignalInfo(primaryCh, lang).title, color: '#94A3B8' };
+      const cleanedTitle = formatFootballSignalInfo(primaryCh, lang).title
+        .replace(/^Se[ñn]al\s+(?:Principal|\d+)\s+/i, '')
+        .replace(/\s*\(Gu[ií]a TV\)\s*/gi, '')
+        .trim();
+      return { name: cleanedTitle || formatFootballSignalInfo(primaryCh, lang).title, color: '#94A3B8' };
     }
     return null;
   }, [recommendedSportsLang, item.verifiedTvGuide, item.spanishBroadcaster, primaryCh, lang]);
@@ -205,61 +209,78 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
     <article
       onMouseEnter={() => prewarmStreamHead(primaryCh?.sourceUrl)}
       onTouchStart={() => prewarmStreamHead(primaryCh?.sourceUrl)}
-      className={`rtv-match-card cv-row-auto relative rounded-xl p-3 sm:px-4 sm:py-3 border transition-colors ${
+      className={`rtv-match-card cv-row-auto relative rounded-xl p-3.5 sm:px-4 sm:py-3.5 transition-colors ${
         isPlayingThisMatch
-          ? 'bg-[var(--bg-elevated)] border-[var(--text-secondary)]'
+          ? 'bg-[#1C1829] ring-1 ring-[#9146FF]/60'
           : isFeaturedClub
-          ? 'bg-[var(--bg-surface)] border-white/20 hover:border-white/40'
-          : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-white/20'
+          ? 'bg-[#14141C] hover:bg-[#1A1A24]'
+          : 'bg-[#111117] hover:bg-[#181820]'
       }`}
     >
       {/* Responsive Broadcast Band: vertical on mobile, balanced horizontal on md+ */}
-      <div className="rtv-match-layout relative z-[1] flex flex-col lg:flex-row lg:items-center gap-3.5 lg:gap-5">
+      <div className="rtv-match-layout relative z-[1] flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5">
         {/* LEFT + CENTER ZONE: Match metadata + Teams/Scoreboard */}
         <div className="flex-1 min-w-0 space-y-2">
-          {/* Header Row: Time/Live + League + Matchday + Mobile Favorite */}
+          {/* Header Row: Time/Live + Minute + Anti-spoiler + League + Favorite */}
           <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="pointer-events-none flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 text-sm leading-snug">
+            <div className="pointer-events-none flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 text-xs sm:text-sm leading-snug">
               {item.statusState === 'live' ? (
-                <span className="inline-flex items-center gap-1.5 text-[var(--semantic-live)] font-bold tracking-wide">
+                <span className="inline-flex items-center gap-1.5 text-[#E50914] font-semibold">
                   <span
-                    className="inline-flex h-2 w-2 rounded-full bg-[var(--semantic-live)] shrink-0"
+                    className="inline-flex h-2 w-2 rounded-full bg-[#E50914] shrink-0"
                     aria-hidden="true"
                   />
                   <span>
-                    {pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE', zh: '直播中', rif: 'Srid' })}
-                    {!antiSpoilerEnabled && item.statusLabel && !/^en vivo$/i.test(item.statusLabel)
+                    {pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live', zh: '直播中', rif: 'Srid' })}
+                    {item.statusLabel && !/^(?:en vivo|en directo|live)$/i.test(item.statusLabel.trim())
                       ? ` · ${item.statusLabel}`
                       : ''}
                   </span>
                 </span>
               ) : (
-                <span className="font-bold tabular-nums text-[var(--text-primary)] inline-flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold tabular-nums text-[var(--text-primary)] inline-flex items-center gap-1.5 flex-wrap">
                   <span>
                     {localKickoffDateLabel && localKickoffDateLabel !== 'Hoy'
                       ? `${localKickoffDateLabel} · ${localKickoffTime}`
                       : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
                   </span>
                   {countdownLabel && (
-                    <span className="text-xs font-semibold px-1.5 py-0.5 rounded text-[var(--text-primary)] border border-[var(--text-secondary)]/30">
+                    <span className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-white/[0.07] text-zinc-200">
                       {countdownLabel}
                     </span>
                   )}
                 </span>
               )}
 
+              {maskMatchScore && (
+                <span
+                  aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] text-[11px] font-medium text-[#C4C7D4] shrink-0"
+                >
+                  <EyeOff className="w-3 h-3" aria-hidden="true" />
+                  <span>{pickLang(lang, { es: 'Oculto', ca: 'Ocult', en: 'Hidden' })}</span>
+                </span>
+              )}
+
               {showNonDefaultStatus && (
-                <span className="text-zinc-400 font-semibold">
+                <span className="text-[#A8ACB9] font-medium">
                   · {antiSpoilerEnabled && item.statusState === 'finished' ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Finished' }) : item.statusLabel}
                 </span>
               )}
 
               {showLeagueBadge && item.leagueName && (
-                <span className="text-[var(--text-secondary)] font-medium">· {item.leagueName}</span>
+                <span className="text-[#A8ACB9] font-medium">· {item.leagueName}</span>
               )}
 
               {showMatchday && (
-                <span className="text-zinc-400 font-medium">· {item.matchdayLabel}</span>
+                <span className="text-[#A8ACB9] font-medium">· {item.matchdayLabel}</span>
+              )}
+
+              {broadcasterHint && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-[#B8BCCB]">
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                  <span className="truncate max-w-[180px]">{broadcasterHint.name}</span>
+                </span>
               )}
             </div>
 
@@ -314,15 +335,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     </span>
                   )}
                 </div>
-                {maskMatchScore ? (
-                  <span
-                    aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] text-[11px] font-semibold text-[#B0B3C0] shrink-0"
-                  >
-                    <EyeOff className="w-3 h-3" aria-hidden="true" />
-                    <span>{pickLang(lang, { es: 'Oculto', ca: 'Ocult', en: 'Hidden' })}</span>
-                  </span>
-                ) : isLiveScoreStale && item.statusState === 'live' ? (
+                {maskMatchScore ? null : isLiveScoreStale && item.statusState === 'live' ? (
                   <span aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })} className="font-display text-2xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
                 ) : showNumericScore ? (
                   <span className="font-display text-2xl font-extrabold tabular-nums text-white shrink-0">{item.homeScore}</span>
@@ -398,7 +411,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 onMouseEnter={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onTouchStart={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
-                className={`min-h-[44px] w-full min-w-0 px-4 py-2 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99] ${
+                className={`min-h-[42px] w-full min-w-0 px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99] ${
                   activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
                     ? 'bg-[#9146FF] text-white'
                     : 'bg-white hover:bg-zinc-200 text-black'
@@ -414,6 +427,8 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     ? pickLang(lang, { es: 'Conectando…', ca: 'Connectant…', en: 'Connecting…' })
                     : isPlayingThisMatch
                     ? pickLang(lang, { es: 'En reproducción', ca: 'En reproducció', en: 'Playing' })
+                    : item.statusState === 'live'
+                    ? pickLang(lang, { es: 'Ver en directo', ca: 'Veure en directe', en: 'Watch live' })
                     : pickLang(lang, { es: 'Ver partido', ca: 'Veure partit', en: 'Watch match' })}
                 </span>
               </button>

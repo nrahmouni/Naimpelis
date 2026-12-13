@@ -1,6 +1,6 @@
 import { PosterRail } from './catalog/PosterRail';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Clapperboard, Gamepad2, Music2, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
+import { ChevronRight, Gamepad2, Music2, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -216,8 +216,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
   const liveSectionTab = !recommendedTdtChannels.length ? 'futbol'
     : !featuredFootballMatches.length ? 'tv' : preferredTab;
-  const dial54 = tdtChannels.find(ch => ch.id === 'mplus-laliga' && ch.channels.length)
-    ?? tdtChannels.find(ch => ch.dial === 54 && ch.channels.length);
 
   const handleWorldNavigate = (
     worldId: PrimaryWorldId,
@@ -327,10 +325,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
         </section>
 
-        {dial54 && <button type="button" className="dial-feature" onClick={() => handlePlayChannelWithSync(dial54)}>
-          <span>DIAL 54</span><strong>{dial54.name}</strong>
-          <Play size={16} fill="currentColor" aria-hidden="true" />
-        </button>}
         {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
         {watchHistory.length > 0 && (
           <section className="space-y-3">
@@ -387,7 +381,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       onResumeHistoryItem(item);
                     }}
-                    className="scroll-snap-item w-[224px] sm:w-[280px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-white/30 overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
+                    className="scroll-snap-item w-[224px] sm:w-[280px] shrink-0 rounded-2xl bg-[#121218] hover:bg-[#1a1a22] overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
                   >
                     <div className="relative aspect-video w-full bg-[#060609]">
                       <PosterImage
@@ -517,7 +511,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   role="tablist"
                   hidden={!recommendedTdtChannels.length || !featuredFootballMatches.length}
                   aria-label={pickLang(lang, { es: 'Tipo de directo', ca: 'Tipus de directe', en: 'Live type' })}
-                  className="inline-flex items-center bg-[#0B0B10] border border-white/[0.08] rounded-lg p-0.5 shrink-0"
+                  className="inline-flex items-center bg-[#121218] rounded-xl p-1 shrink-0"
                 >
                   <button
                     type="button"
@@ -527,7 +521,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       setLiveSectionTab('tv');
                     }}
-                    className={`min-h-11 px-2.5 sm:px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       liveSectionTab === 'tv'
                         ? 'bg-white text-zinc-950'
                         : 'text-zinc-400 hover:text-white'
@@ -544,7 +538,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       setLiveSectionTab('futbol');
                     }}
-                    className={`min-h-7 sm:min-h-8 px-2.5 sm:px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       liveSectionTab === 'futbol'
                         ? 'bg-white text-zinc-950'
                         : 'text-zinc-400 hover:text-white'
@@ -633,7 +627,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         )}
 
         {(movies.length>0||series.length>0)&&<div className="flex justify-center pt-2">
-          <button type="button" onClick={()=>{triggerHaptic('light');onOpenSurpriseMe();}} className="min-h-12 px-5 rounded-lg border border-[var(--border-subtle)] inline-flex items-center gap-2 text-sm font-medium hover:bg-[var(--bg-elevated)]">
+          <button type="button" onClick={()=>{triggerHaptic('light');onOpenSurpriseMe();}} className="min-h-12 px-5 rounded-xl bg-[#121218] hover:bg-[#1a1a22] text-zinc-200 hover:text-white inline-flex items-center gap-2 text-sm font-semibold transition-colors cursor-pointer">
             <Sparkles size={18} aria-hidden="true"/>{pickLang(lang,{es:'Sorpréndeme',ca:'Sorprèn-me',en:'Surprise me'})}
           </button>
         </div>}

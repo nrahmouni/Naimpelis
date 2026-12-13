@@ -248,7 +248,7 @@ export function registerStreamExtractRoute(
             code: 'SOURCE_UNCONFIRMED',
             retryable: true,
             canUseCloudBrowser: false,
-            error: 'No se pudo confirmar una fuente reproducible en esta búsqueda. Puedes reintentar.',
+            error: 'No hemos encontrado un enlace activo ahora mismo. Prueba otra versión o inténtalo de nuevo.',
           },
         };
       } catch (err) {

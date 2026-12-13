@@ -2322,6 +2322,7 @@ export function findWarmSportsChannelTracks(
   const asksMotorSports = normKeywords.some((kw) => /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(kw));
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
+    if (entry.item.providerId === 'octopus-tv') continue;
     if ((strictAsianOnly || strictLangMatch) && prefSet.size > 0 && !prefSet.has(entry.lang)) continue;
     if (entry.isTimedOrEventSlot) continue;
     if (!asksMotorSports && /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(entry.item.name)) {
@@ -2473,6 +2474,7 @@ export function findWarmMatchEventTracks(opts: {
   }> = [];
 
   for (const cat of catalogs) {
+    if (cat.providerId === 'octopus-tv') continue;
     for (const item of cat.liveStreams) {
       if (/^\s*end\s*\|/i.test(item.name)) continue;
       if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
@@ -2786,7 +2788,14 @@ export function injectPriorityXtreamTracksIntoChannels(
         }
         const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
         if (!targetId) continue;
-        if (targetId === 'mplus-laliga' && streamKey === 'octopus-tv:729724') continue;
+        if (
+          cat.providerId === 'octopus-tv' &&
+          /^(?:dazn|mplus-(?:laliga|hypermotion|champions|deportes|vamos|golf|eurosport)|bein|espn|dsports|tnt-sports)/i.test(
+            targetId
+          )
+        ) {
+          continue;
+        }
         if ((targetId === 'mplus-laliga' || targetId === 'dazn-laliga') && streamKey === 'shark-pro:729724') {
           continue;
         }

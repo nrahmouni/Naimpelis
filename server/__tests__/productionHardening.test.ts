@@ -306,7 +306,7 @@ describe('Dokploy & Live TV production hardening', () => {
     const daznF1 = TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS.find((ch) => ch.id === 'dazn-f1');
     expect(daznF1).toBeDefined();
     expect(daznF1?.channels.some((tr) => tr.sourceUrl.includes('/shark-pro/742674.m3u8'))).toBe(true);
-    expect(daznF1?.channels.some((tr) => tr.sourceUrl.includes('/octopus-tv/742674.m3u8'))).toBe(true);
+    expect(daznF1?.channels.some((tr) => tr.sourceUrl.includes('/octopus-tv/'))).toBe(false);
 
     const tlsSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/utils/tlsFetch.ts'), 'utf8');
     expect(tlsSrc).toContain('AbortSignal.any([init.signal, timeoutSignal])');
@@ -560,7 +560,7 @@ describe('Dokploy & Live TV production hardening', () => {
     clearProviderCircuits();
   });
 
-  it('prioritizes verified vod-4k TDT feeds and Octopus TV Hypermotion while blocking swapped Cuatro ID on laSexta', async () => {
+  it('prioritizes verified vod-4k TDT feeds and excludes Octopus TV Hypermotion while blocking swapped Cuatro ID on laSexta', async () => {
     const { sortTdtTracksForProfile } = await import('../routes/iptv.ts');
     const { clearProviderCircuits } = await import('../services/providerCircuitBreaker.ts');
     clearProviderCircuits();
@@ -572,8 +572,9 @@ describe('Dokploy & Live TV production hardening', () => {
     ];
     for (const isTvClient of [false, true]) {
       const sortedHm = sortTdtTracksForProfile(hypermotionTracks, 'mplus-hypermotion', { isTvClient });
-      expect(sortedHm[0].sourceUrl).toBe('/api/providers/live/octopus-tv/729724.m3u8');
-      expect(sortedHm[1].sourceUrl).toBe('/api/providers/live/shark-pro/729724.m3u8');
+      expect(sortedHm.some((tr) => tr.sourceUrl.includes('/octopus-tv/'))).toBe(false);
+      expect(sortedHm[0].sourceUrl).toBe('/api/providers/live/shark-pro/729724.m3u8');
+      expect(sortedHm[1].sourceUrl).toBe('/api/providers/live/vod-4k/397468.m3u8');
     }
 
     const laSextaTracks = [

@@ -562,10 +562,10 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                         onResetMoviePage();
                       }
                     }}
-                    className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    className="min-h-10 px-1.5 text-xs sm:text-sm font-semibold text-[#A8ACB9] hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
-                    <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'See all' })}</span>
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
                 <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">

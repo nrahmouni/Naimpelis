@@ -32,6 +32,7 @@ import {
 } from './sportsHelpers/sportsChannels247.ts';
 import { fetchLiveSportsAgendaFeeds } from './sportsHelpers/sportsAgendaScraper.ts';
 import { attachAuthorizedSportsSignals, getAuthorizedSportsSignals } from '../services/rbtv/authorizedSportsFeed.ts';
+import { isRetiredOctopusSportsSignal } from '../../shared/retiredLiveSignals.ts';
 import {
   normalizeTeamToken,
   resolveTeamBadgeUrl,
@@ -114,7 +115,9 @@ function orderBoardChannels(
   leagueSlug?: string,
   preferredLang: PreferredSportsTrackLang = 'ES'
 ) {
-  const clean = (channels || []).filter((c: any) => !isBlocked1001Track(c));
+  const clean = (channels || []).filter(
+    (c: any) => !isBlocked1001Track(c) && !isRetiredOctopusSportsSignal(c)
+  );
   const healthChecked = channelHealthMonitor.prioritizeTracks(clean);
   const alive = healthChecked.filter((c: any) => c.health?.status !== 'down');
   const down = healthChecked.filter((c: any) => c.health?.status === 'down');
@@ -125,9 +128,26 @@ function orderBoardChannels(
     if (st === 'degraded') return 1;
     return 2; // unknown / unchecked
   };
-  const isRbtv = (c: any) =>
-    String(c?.id || '').toLowerCase().includes('-rbtv-') ||
-    String(c?.label || '').toLowerCase().startsWith('rbtv+');
+  const matchSourcePriority = (c: any) => {
+    const idLow = String(c?.id || '').toLowerCase();
+    const lblLow = String(c?.label || '').toLowerCase();
+    const srcLow = String(c?.sourceUrl || '').toLowerCase();
+    if (
+      srcLow.startsWith('/api/futbolvivo/') ||
+      idLow.includes('futbolvivo') ||
+      lblLow.includes('futbolvivo')
+    ) {
+      return 0;
+    }
+    if (
+      idLow.includes('-rbtv-') ||
+      lblLow.startsWith('rbtv+') ||
+      /\brbtv\b/i.test(lblLow)
+    ) {
+      return 1;
+    }
+    return 2;
+  };
   const langOrder = (c: any) => {
     const l = String(c?.lang || 'ES').toUpperCase();
     if (preferredLang === 'EN') return l === 'EN' ? 0 : l === 'ES' ? 1 : 2;
@@ -137,14 +157,14 @@ function orderBoardChannels(
   const indexed = prioritized.map((c: any, idx: number) => ({
     c,
     idx,
-    rbtv: isRbtv(c) ? 1 : 0,
+    matchPrio: matchSourcePriority(c),
     langRank: langOrder(c),
     hRank: healthRank(c),
     latBucket: healthRank(c) === 0 ? Math.floor(Number(c?.health?.latencyMs || 1200) / 400) : 0,
   }));
   indexed.sort(
     (a, b) =>
-      a.rbtv - b.rbtv ||
+      a.matchPrio - b.matchPrio ||
       a.langRank - b.langRank ||
       a.hRank - b.hRank ||
       a.latBucket - b.latBucket ||

@@ -749,7 +749,7 @@ export async function handleCatalogMediaExtract(
         retryable: true,
         canUseCloudBrowser: false,
         error:
-          'No se pudo confirmar una fuente en castellano en esta búsqueda. Puedes reintentar.',
+          'No hemos encontrado enlace en castellano ahora mismo. Prueba VOSE o inténtalo en unos segundos.',
       });
     }
   }

@@ -444,7 +444,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center p-1 rounded-full bg-[var(--bg-surface)] border border-white/[0.08] self-start sm:self-auto shrink-0">
+        <div className="flex items-center p-1 rounded-xl bg-[#121218] self-start sm:self-auto shrink-0">
           <button
             type="button"
             aria-pressed={hubMode === 'online'}
@@ -452,10 +452,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               triggerHaptic('light');
               onChangeHubMode('online');
             }}
-            className={`min-h-11 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-10 px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
               hubMode === 'online'
-                ? 'rtv-cta-primary'
-                : 'text-zinc-300 hover:text-white'
+                ? 'bg-white text-zinc-950'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Users className="w-4 h-4 shrink-0" />
@@ -468,10 +468,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               triggerHaptic('light');
               onChangeHubMode('offline');
             }}
-            className={`min-h-11 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-10 px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
               hubMode === 'offline'
-                ? 'rtv-cta-primary'
-                : 'text-zinc-300 hover:text-white'
+                ? 'bg-white text-zinc-950'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Bot className="w-4 h-4 shrink-0" />
@@ -489,11 +489,11 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             onChange={(event) => setQuery(event.target.value)}
             aria-label={pickLang(lang, { es: 'Buscar juegos', ca: 'Cercar jocs', en: 'Search games' })}
             placeholder={pickLang(lang, { es: 'Buscar juegos', ca: 'Cercar jocs', en: 'Search games' })}
-            className="w-full min-h-12 rounded-2xl bg-[var(--bg-surface)] border border-white/10 pl-12 pr-10 text-sm text-white placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-[#A78BFA]"
+            className="w-full min-h-12 rounded-xl bg-[#121218] pl-12 pr-10 text-sm text-white placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-[#A78BFA]"
           />
-          {query && <button type="button" onClick={() => setQuery('')} aria-label={pickLang(lang, { es: 'Borrar búsqueda', ca: 'Esborrar cerca', en: 'Clear search' })} className="absolute right-0 top-0 h-12 w-11 flex items-center justify-center text-zinc-300 hover:text-white"><X className="w-4 h-4" /></button>}
+          {query && <button type="button" onClick={() => setQuery('')} aria-label={pickLang(lang, { es: 'Borrar búsqueda', ca: 'Esborrar cerca', en: 'Clear search' })} className="absolute right-0 top-0 h-12 w-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>}
         </div>
-        <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((value) => !value)} className={`min-h-12 px-4 rounded-2xl flex items-center gap-2 text-sm font-bold border focus-visible:outline-2 focus-visible:outline-[#A78BFA] ${favoritesOnly ? 'bg-[#9146FF] border-[#9146FF] text-white' : 'bg-[var(--bg-surface)] border-white/10 text-zinc-200'}`}>
+        <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((value) => !value)} className={`min-h-12 px-4 rounded-xl flex items-center gap-2 text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] ${favoritesOnly ? 'bg-[#9146FF] text-white' : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200'}`}>
           <Heart aria-hidden="true" className={`w-4 h-4 ${favoritesOnly ? 'fill-current' : ''}`} />
           {pickLang(lang, { es: 'Favoritos', ca: 'Preferits', en: 'Favorites' })}
         </button>
@@ -519,10 +519,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 triggerHaptic('light');
                 setActiveCategory(tab.id);
               }}
-              className={`min-h-11 px-4 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border tabular-nums ${
+              className={`min-h-10 px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
                 active
-                  ? 'rtv-cta-primary border-transparent'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 border-white/[0.08]'
+                  ? 'bg-white text-zinc-950'
+                  : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-300'
               }`}
             >
               {tab.label} ({categoryCounts[tab.id]})
@@ -534,9 +534,9 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       {/* 3. EDITORIAL SPOTLIGHT HERO CARD */}
       {showSpotlight && (
         <section
-          className={`group relative rounded-3xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
-            activeLiveGame ? 'border-emerald-400/45' : 'border-white/[0.09]'
-          } hover:border-white/25 p-6 sm:p-10 grid grid-cols-1 sm:grid-cols-[1fr_1fr] items-center gap-5 transition-colors rtv-games-spotlight`}
+          className={`group relative rounded-2xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} ${
+            activeLiveGame ? 'ring-1 ring-emerald-400/45' : ''
+          } p-6 sm:p-10 grid grid-cols-1 sm:grid-cols-[1fr_1fr] items-center gap-5 transition-colors rtv-games-spotlight`}
         >
           <div className="flex flex-col justify-between gap-4 min-w-0">
             <div className="space-y-1.5">
@@ -574,7 +574,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                     e.stopPropagation();
                     void onInviteGame(featuredGame.id);
                   }}
-                  className="min-h-11 px-4 rounded-full bg-black/45 hover:bg-black/65 border border-white/15 text-xs font-semibold text-zinc-100 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-12 px-4 rounded-xl bg-white/[0.12] hover:bg-white/[0.2] text-xs font-semibold text-white inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
                   {inviteCopied ? (
                     <Check className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -591,7 +591,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             </div>
           </div>
 
-          <div className="relative w-full aspect-[21/9] sm:aspect-video rounded-2xl bg-black/25 border border-white/[0.1] overflow-hidden shrink-0">
+          <div className="relative w-full aspect-[21/9] sm:aspect-video rounded-2xl bg-black/25 overflow-hidden shrink-0">
             <GameLogoArtwork
               gameId={featuredGame.id}
               className="w-full h-full motion-safe:group-hover:scale-[1.03] transition-transform duration-300"
@@ -604,10 +604,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
         <button
           type="button"
           onClick={() => openGame(dailyChallengeGame.id)}
-          className="w-full group flex items-center justify-between gap-4 rounded-2xl border border-amber-400/25 bg-gradient-to-r from-[#1a1308] via-[#110f1a] to-[#0c111d] p-4 text-left hover:border-amber-300/60 transition-all cursor-pointer"
+          className="w-full group flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#1c150c] via-[#13111c] to-[#0e121e] hover:brightness-110 p-4 text-left transition-all cursor-pointer"
         >
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
               <Flame aria-hidden="true" className="w-5 h-5 text-amber-300" />
             </div>
             <div className="min-w-0">
@@ -632,7 +632,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
           <h3 className="font-display font-bold text-xl text-white flex items-center gap-2"><History aria-hidden="true" className="w-5 h-5 text-[#A78BFA]" />{pickLang(lang, { es: 'Abiertos recientemente', ca: 'Oberts recentment', en: 'Recently opened' })}</h3>
           <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2">
             {recentGames.map((game) => (
-              <button key={game.id} type="button" onClick={() => openGame(game.id)} className="snap-start shrink-0 w-44 rounded-2xl overflow-hidden border border-white/10 bg-[var(--bg-surface)] text-left focus-visible:outline-2 focus-visible:outline-[#A78BFA]">
+              <button key={game.id} type="button" onClick={() => openGame(game.id)} className="snap-start shrink-0 w-44 rounded-2xl overflow-hidden bg-[#121218] hover:bg-[#1a1a22] text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA]">
                 <div className={`aspect-video bg-gradient-to-br ${game.backdropClass}`}><GameLogoArtwork gameId={game.id} /></div>
                 <span className="block p-3 text-sm font-bold text-white truncate">{game.title}</span>
               </button>
@@ -646,9 +646,9 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
         <span aria-live="polite" className="text-sm text-zinc-400 tabular-nums">{filteredGames.length} / {gameCatalog.length}</span>
       </div>
       {filteredGames.length === 0 && (
-        <div className="rounded-2xl border border-white/10 p-8 text-center text-zinc-300">
+        <div className="rounded-2xl bg-[#121218] p-8 text-center text-zinc-300">
           <p>{pickLang(lang, { es: 'No hay juegos para estos filtros.', ca: 'No hi ha jocs per a aquests filtres.', en: 'No games match these filters.' })}</p>
-          <button type="button" onClick={() => { setQuery(''); setFavoritesOnly(false); setActiveCategory('all'); }} className="mt-4 min-h-11 px-5 rounded-xl rtv-cta-primary font-bold">{pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'Show all' })}</button>
+          <button type="button" onClick={() => { setQuery(''); setFavoritesOnly(false); setActiveCategory('all'); }} className="mt-4 min-h-11 px-5 rounded-xl rtv-cta-primary font-bold cursor-pointer">{pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'Show all' })}</button>
         </div>
       )}
 
@@ -656,28 +656,29 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       <div ref={gridRef} className="rtv-arcade-library grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
         {filteredGames.map((game) => {
           const live = isLiveGame(game.id);
+          const isFav = library.favorites.includes(game.id);
           return (
-            <div key={game.id} className="nc-game-card group relative min-w-0 flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-white/10 hover:border-[#A78BFA]/60 transition-colors">
+            <div key={game.id} className="nc-game-card group relative min-w-0 flex flex-col rounded-2xl bg-[#121218] hover:bg-[#191922] transition-colors">
               <button
                 type="button"
                 onClick={() => setDetailGameId(game.id)}
                 className="w-full flex-1 rounded-2xl overflow-hidden text-left flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] motion-safe:active:scale-[0.98] transition-transform"
               >
               <div
-                className={`relative w-full aspect-video bg-gradient-to-br ${game.backdropClass} border-b border-white/[0.06] overflow-hidden`}
+                className={`relative w-full aspect-video bg-gradient-to-br ${game.backdropClass} overflow-hidden`}
               >
                 <GameLogoArtwork
                   gameId={game.id}
                   className="w-full h-full motion-safe:group-hover:scale-[1.04] transition-transform duration-300"
                 />
                 {live && (
-                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
+                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
                     {pickLang(lang, { es: 'En sala', ca: 'En sala', en: 'Live' })}
                   </span>
                 )}
               </div>
 
-              <div className="p-4 flex-1 flex flex-col justify-between gap-1.5 w-full min-w-0">
+              <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-1.5 w-full min-w-0">
                 <div className="flex items-start justify-between gap-2 min-w-0">
                   <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-tight leading-snug break-words">
                     {game.title}
@@ -691,8 +692,18 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 <span className="text-xs font-semibold text-[var(--brand-glow)]">{game.playersHint}</span>
               </div>
               </button>
-              <button type="button" aria-pressed={library.favorites.includes(game.id)} aria-label={`${pickLang(lang, { es: 'Favorito', ca: 'Preferit', en: 'Favorite' })}: ${game.title}`} onClick={() => { triggerHaptic('light'); setLibrary((previous) => toggleGameFavorite(previous, game.id)); }} className="absolute top-1.5 right-1.5 w-11 h-11 flex items-center justify-center rounded-full bg-black/80 border border-white/20 text-white hover:bg-[#9146FF] focus-visible:outline-2 focus-visible:outline-[#A78BFA]">
-                <Heart aria-hidden="true" className={`w-5 h-5 ${library.favorites.includes(game.id) ? 'fill-current text-[#C4B5FD]' : ''}`} />
+              <button
+                type="button"
+                aria-pressed={isFav}
+                aria-label={`${pickLang(lang, { es: 'Favorito', ca: 'Preferit', en: 'Favorite' })}: ${game.title}`}
+                onClick={() => { triggerHaptic('light'); setLibrary((previous) => toggleGameFavorite(previous, game.id)); }}
+                className={`absolute top-2 right-2 w-9 h-9 flex items-center justify-center rounded-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] ${
+                  isFav
+                    ? 'bg-[#9146FF] text-white opacity-100'
+                    : 'bg-black/60 backdrop-blur-sm text-white/85 hover:bg-[#9146FF] hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                }`}
+              >
+                <Heart aria-hidden="true" className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
               </button>
             </div>
           );

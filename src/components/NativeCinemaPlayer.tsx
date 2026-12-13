@@ -163,6 +163,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     }
   });
   const [activeGoalSync, setActiveGoalSync] = useState<ActiveGoalSyncStatus | null>(null);
+  const [goalCaptureFeedback, setGoalCaptureFeedback] = useState<string | null>(null);
   const [preferredClipAspect, setPreferredClipAspect] = useState<ClipAspectRatio>(() =>
     loadPreferredClipAspect()
   );
@@ -854,14 +855,18 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         if (opts?.goalKey) {
           recordedGoalKeysRef.current.delete(opts.goalKey);
         }
+        setGoalCaptureFeedback(
+          'Aún no hay suficientes segundos grabados de la señal. Espera unos instantes y pulsa Capturar gol.'
+        );
         if (opts?.openModalIfBufferEmpty) {
           setClipFromGoalTrigger(false);
           setInstantClipOpen(true);
         } else {
-          scheduleClearGoalSync('audio_sync', 3000);
+          scheduleClearGoalSync('audio_sync', 1500);
         }
         return;
       }
+      setGoalCaptureFeedback(null);
 
       const ratio = loadPreferredClipAspect();
       const activeCrop = loadPreferredCropMode();
@@ -980,7 +985,10 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         if (opts?.goalKey) {
           recordedGoalKeysRef.current.delete(opts.goalKey);
         }
-        scheduleClearGoalSync('rendering', 1_500);
+        setGoalCaptureFeedback(
+          'No se pudo generar el clip MP4 de esta señal. Pulsa "Capturar gol" para reintentar.'
+        );
+        scheduleClearGoalSync('rendering', 1_200);
         if (opts?.openModalIfBufferEmpty) {
           setClipFromGoalTrigger(false);
           setInstantClipOpen(true);
@@ -1833,9 +1841,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       const videoEl = videoRef.current;
       const isAudible = Boolean(videoEl && !videoEl.muted && !videoEl.paused);
 
-      // On 24/7 monitored matches (FCB/RMA), give the server DVR 78s head-start while keeping client fallback safety net
+      // On 24/7 monitored matches (FCB/RMA), give the server DVR an 18s head-start while keeping immediate client fallback
       if (isBackgroundMonitoredMatch) {
-        scheduleClearGoalSync('audio_sync', 85_000);
+        scheduleClearGoalSync('audio_sync', 32_000);
         if (!serverGoalFallbackTimersRef.current.has(expectedScoreLabel)) {
           const fallbackTimer = setTimeout(() => {
             serverGoalFallbackTimersRef.current.delete(expectedScoreLabel);
@@ -1843,29 +1851,15 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
               (r) => !r.isDisallowedVar && r.scoreLabel === expectedScoreLabel
             );
             if (alreadySaved) return;
-            if (goalAudioSyncRef.current) {
-              goalAudioSyncRef.current.queuePendingGoal(
-                {
-                  goalKey: scoreSig,
-                  minuteLabel,
-                  scorerLabel: scorerName || undefined,
-                  homeScore: String(homeScore),
-                  awayScore: String(awayScore),
-                  notifiedAtMs: Date.now(),
-                },
-                isAudible
-              );
-            } else {
-              void captureGoalToGallery({
-                minuteLabel,
-                scorerLabel: scorerName || undefined,
-                homeScore: String(homeScore),
-                awayScore: String(awayScore),
-                goalKey: scoreSig,
-                source: 'auto_goal',
-              });
-            }
-          }, 78_000);
+            void captureGoalToGallery({
+              minuteLabel,
+              scorerLabel: scorerName || undefined,
+              homeScore: String(homeScore),
+              awayScore: String(awayScore),
+              goalKey: scoreSig,
+              source: 'auto_goal',
+            });
+          }, 18_000);
           serverGoalFallbackTimersRef.current.set(expectedScoreLabel, fallbackTimer);
         }
         return;
@@ -2176,6 +2170,28 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
             rollingClipBufferRef.current?.getBufferedSeconds() || 0
           )}
           activeGoalSync={activeGoalSync}
+          captureFeedback={goalCaptureFeedback}
+          onForceCaptureNow={() => {
+            for (const timer of serverGoalFallbackTimersRef.current.values()) clearTimeout(timer);
+            serverGoalFallbackTimersRef.current.clear();
+            const triggered = goalAudioSyncRef.current?.triggerImmediateCapture();
+            if (!triggered) {
+              void captureGoalToGallery({
+                minuteLabel: activeGoalSync?.minuteLabel,
+                scorerLabel: activeGoalSync?.scorerLabel,
+                homeScore: activeGoalSync?.homeScore,
+                awayScore: activeGoalSync?.awayScore,
+                source: 'manual_goal',
+              });
+            }
+          }}
+          onCancelGoalSync={() => {
+            for (const timer of serverGoalFallbackTimersRef.current.values()) clearTimeout(timer);
+            serverGoalFallbackTimersRef.current.clear();
+            goalAudioSyncRef.current?.cancelPendingGoal();
+            setActiveGoalSync(null);
+            setGoalCaptureFeedback(null);
+          }}
           onCaptureGoalReplay={(hint) => {
             void captureGoalToGallery({
               minuteLabel: hint?.minuteLabel,

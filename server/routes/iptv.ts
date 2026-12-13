@@ -371,10 +371,10 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
                                   ? 900
                                   : channelId === 'mplus-champions' && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src)
                                     ? 500
-                                    : channelId === 'mplus-hypermotion' && /\/api\/providers\/live\/octopus-tv\/729724(?:\.m3u8)?$/i.test(src)
+                                    : channelId === 'mplus-hypermotion' && /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src)
                                       ? 900
-                                      : channelId === 'mplus-hypermotion' && /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src)
-                                        ? 600
+                                      : channelId === 'mplus-hypermotion' && /\/api\/providers\/live\/vod-4k\/397468(?:\.m3u8)?$/i.test(src)
+                                        ? 700
                                         : channelId === 'mplus-golf' && /\/api\/providers\/live\/vod-4k\/397496(?:\.m3u8)?$/i.test(src)
                                           ? 900
                                           : channelId === 'mplus-golf' && /\/api\/providers\/live\/vod-4k\/397495(?:\.m3u8)?$/i.test(src)

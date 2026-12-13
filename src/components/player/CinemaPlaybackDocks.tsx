@@ -277,14 +277,17 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
 
       {/* 6. EXTRACTION ERROR BANNER */}
       {extractionError && !isPlayerActive && (
-        <div className="p-3.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2 animate-fade-in">
-          <span>{extractionError}</span>
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-xl bg-[#241017] border border-rose-500/25 text-xs sm:text-sm text-rose-100 flex items-center justify-between gap-3 animate-fade-in"
+        >
+          <span className="leading-snug">{extractionError}</span>
           <button
             type="button"
             onClick={onClearExtractionError}
-            className="min-h-9 px-3 rounded-xl bg-rose-500/20 text-rose-200 font-semibold cursor-pointer"
+            className="min-h-9 px-3.5 rounded-lg bg-white/[0.1] hover:bg-white/[0.18] text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
-            OK
+            {pickLang(lang, { es: 'Entendido', ca: 'Entès', en: 'Dismiss' })}
           </button>
         </div>
       )}

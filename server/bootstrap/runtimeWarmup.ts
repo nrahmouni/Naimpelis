@@ -46,6 +46,10 @@ import {
   startCatalogRefreshScheduler,
 } from '../services/catalogRefreshService.ts';
 import { startTeamAutoGoalDvrService } from '../services/teamAutoGoalDvrService.ts';
+import {
+  getEditorialCollections,
+  getLatestCinemaAndSeasons,
+} from '../services/catalogDiscoveryService.ts';
 
 export interface WarmupSchedulerHandle {
   stop: () => void;
@@ -142,8 +146,8 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
         workerBridge.start();
         roomPubSubBridge.startSyncLoop();
 
-        // Phase 1 (2.2s): Fast live registries (Belix, IPTV playlists, FutbolVivo)
-        scheduleOnce(2_200, () => {
+        // Phase 1 (1.0s): Fast live registries (Belix, IPTV playlists, FutbolVivo) & Cinema discovery prewarm
+        scheduleOnce(1_000, () => {
           void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
           void refreshLiveIptvRegistry(false).catch((err) =>
             logger.warn({ err }, 'prewarm_iptv_failed')
@@ -151,11 +155,14 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
           void fetchFutbolVivoCatalog().catch((err) =>
             logger.warn({ err }, 'prewarm_futbolvivo_failed')
           );
+          void getLatestCinemaAndSeasons('es').catch((err) =>
+            logger.warn({ err }, 'prewarm_cinema_latest_failed')
+          );
         });
 
-        // Phase 2 (5.5s): Sports board, AutoGoal DVR, Movistar/DAZN home
-        scheduleOnce(5_500, () => {
-          void waitForWarmLiveCatalogs(2_400)
+        // Phase 2 (2.8s): Sports board, AutoGoal DVR, Movistar/DAZN home & editorial collections
+        scheduleOnce(2_800, () => {
+          void waitForWarmLiveCatalogs(2_000)
             .catch(() => [])
             .finally(() => {
               if (stopped) return;
@@ -165,6 +172,9 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             });
           startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
           void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
+          void getEditorialCollections('es').catch((err) =>
+            logger.warn({ err }, 'prewarm_cinema_editorial_failed')
+          );
         });
 
         // Phase 3 (10s / 16s / 24s): Heavy network catalogs staggered so Event Loop stays responsive

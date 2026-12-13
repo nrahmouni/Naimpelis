@@ -1,5 +1,5 @@
 import React from 'react';
-import { Loader2, Play, SlidersHorizontal, Star, Tv } from 'lucide-react';
+import { Loader2, Play, SlidersHorizontal, Star } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
@@ -166,10 +166,10 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
     return (
       <div
         key={ch.id}
-        className={`relative group min-h-[76px] p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+        className={`relative group min-h-[76px] p-4 rounded-xl flex items-center justify-between gap-3 transition-colors ${
           isPlaying
-            ? 'border-[#9146FF] bg-[#9146FF]/[0.14] shadow-[0_8px_24px_rgba(145,70,255,0.22)]'
-            : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20'
+            ? 'bg-[#9146FF]/16 ring-1 ring-[#9146FF]/60'
+            : 'bg-[#121218] hover:bg-[#191922]'
         }`}
       >
         <button
@@ -285,45 +285,45 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         )}
       </div>
 
-      {/* Flagship DIAL 54 broadcast card */}
-      <a
-        href="/movistar-laliga"
-        onClick={(event) => {
-          if (!laLigaDial54Channel || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          handleLaunchChannel(laLigaDial54Channel);
-        }}
-        className="rtv-broadcast-feature group w-full min-h-[76px] px-4 sm:px-5 py-3.5 rounded-xl bg-gradient-to-r from-[#0E1320] via-[#0B0B0E] to-[#130E22] hover:from-[#131A2C] hover:to-[#19122D] border border-white/[0.1] hover:border-[#9146FF]/55 flex items-center justify-between gap-3.5 text-left transition-all cursor-pointer active:scale-[0.99]"
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          {laLigaDial54Channel ? (
-            <ChannelLogoBadge channel={laLigaDial54Channel} size="md" />
-          ) : (
-            <span className="w-11 h-11 rounded-xl bg-[#141418] border border-white/15 text-white font-display font-extrabold text-base flex items-center justify-center shrink-0 tabular-nums">
-              54
-            </span>
-          )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E50914]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E50914]" aria-hidden="true" />
-                <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
+      {effectiveFutbolTab === 'channels' && (
+        <a
+          href="/movistar-laliga"
+          onClick={(event) => {
+            if (!laLigaDial54Channel || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            handleLaunchChannel(laLigaDial54Channel);
+          }}
+          className="rtv-broadcast-feature group w-full min-h-[72px] px-4 sm:px-5 py-3.5 rounded-xl bg-[#13131B] hover:bg-[#1B1B26] flex items-center justify-between gap-3.5 text-left transition-colors cursor-pointer active:scale-[0.99]"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            {laLigaDial54Channel ? (
+              <ChannelLogoBadge channel={laLigaDial54Channel} size="md" />
+            ) : (
+              <span className="w-11 h-11 rounded-xl bg-[#1A1A24] text-white font-display font-extrabold text-base flex items-center justify-center shrink-0 tabular-nums">
+                54
               </span>
-              <span className="text-xs font-semibold text-[#B0B3C0] tabular-nums">· Dial 54</span>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E50914]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#E50914]" aria-hidden="true" />
+                  <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
+                </span>
+                <span className="text-xs font-medium text-[#A8ACB9] tabular-nums">· Dial 54</span>
+              </div>
+              <p className="rtv-broadcast-channel-name font-display font-bold text-base sm:text-lg text-white leading-tight truncate mt-0.5">
+                {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
+              </p>
             </div>
-            <p className="rtv-broadcast-channel-name font-display font-bold text-base sm:text-lg text-white leading-tight truncate mt-0.5">
-              {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
-            </p>
           </div>
-        </div>
-        <span className="min-h-11 px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors">
-          <Play className="w-3.5 h-3.5 fill-current" />
-          <span className="hidden sm:inline">
-            {pickLang(lang, { es: 'Ver en directo', ca: 'Veure en directe', en: 'Watch live' })}
+          <span className="min-h-10 px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
+            <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+            <span>
+              {pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })}
+            </span>
           </span>
-          <Tv className="w-3.5 h-3.5 sm:hidden" />
-        </span>
-      </a>
+        </a>
+      )}
 
       {effectiveFutbolTab === 'matches' ? (
         <FootballMatchboard
@@ -551,7 +551,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                     <FlagBadgeSvg code={br.flagCode} className="w-4 h-2.5 shrink-0" />
                     <span>{br.label}</span>
                     <span
-                      className={`text-[11px] font-mono tabular-nums ${
+                      className={`text-[11px] tabular-nums ${
                         active ? 'text-white/90' : 'text-zinc-400'
                       }`}
                     >

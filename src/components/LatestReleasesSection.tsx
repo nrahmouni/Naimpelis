@@ -4,6 +4,7 @@ import type { AppLanguage, CatalogMovie } from '../types';
 import { pickLang } from '../utils/i18n';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { CinePosterCard } from './catalog/CinePosterCard';
+import { PosterRail } from './catalog/PosterRail';
 
 interface LatestReleasesSectionProps {
   lang: AppLanguage;
@@ -68,14 +69,14 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
         ca: 'Noves temporades i estrenes al cinema',
         en: 'New seasons and cinema releases',
       })}
-      className="space-y-8"
+      className="space-y-6"
     >
       {loading && (
         <div className="rtv-cine-rail flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="rtv-cine-rail-skeleton w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
+              className="rtv-cine-rail-skeleton w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-xl bg-white/[0.04] skeleton-shimmer"
             />
           ))}
         </div>
@@ -84,7 +85,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
       {!loading && showSeasons && newSeasons.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-baseline justify-between gap-2 px-0.5">
-            <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+            <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
               {pickLang(lang, {
                 es: 'Nuevas temporadas',
                 ca: 'Noves temporades',
@@ -96,16 +97,16 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => onViewAll('tv')}
-                  className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
+                  className="min-h-10 px-1.5 text-xs sm:text-sm font-semibold text-[#A8ACB9] hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'See all' })}</span>
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               )}
             </div>
           </div>
 
-          <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+          <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
             {newSeasons.map((show) => {
               const targetSeason = show.seasonNumber || 1;
               return (
@@ -119,18 +120,18 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
                   isBookmarked={isBookmarked?.(show)}
                   onToggleBookmark={onToggleBookmark}
                   onSelect={() => onSelectSeries(show, targetSeason)}
-                  className="scroll-snap-item w-[136px] sm:w-[162px] shrink-0"
+                  className="scroll-snap-item w-[136px] sm:w-[168px] lg:w-[184px] shrink-0"
                 />
               );
             })}
-          </div>
+          </PosterRail>
         </div>
       )}
 
       {!loading && showCinema && cinemaReleases.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-baseline justify-between gap-2 px-0.5">
-            <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+            <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
               {pickLang(lang, {
                 es: 'Estrenos recientes',
                 ca: 'Estrenes recents',
@@ -142,16 +143,16 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => onViewAll('movie')}
-                  className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
+                  className="min-h-10 px-1.5 text-xs sm:text-sm font-semibold text-[#A8ACB9] hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
                 >
-                  <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'See all' })}</span>
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               )}
             </div>
           </div>
 
-          <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+          <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
             {cinemaReleases.map((movie) => (
               <CinePosterCard
                 lang={lang}
@@ -161,10 +162,10 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
                 isBookmarked={isBookmarked?.(movie)}
                 onToggleBookmark={onToggleBookmark}
                 onSelect={(m) => onSelectMovie(m)}
-                className="scroll-snap-item w-[136px] sm:w-[162px] shrink-0"
+                className="scroll-snap-item w-[136px] sm:w-[168px] lg:w-[184px] shrink-0"
               />
             ))}
-          </div>
+          </PosterRail>
         </div>
       )}
     </section>

@@ -206,7 +206,7 @@ export class GoalAudioSyncController {
     const audioAlive = Boolean(task.isStreamAudible) && this.hasActiveAudioSignal(nowMs);
     const delayToFire = audioAlive
       ? Math.min(this.maxWaitMs, this.fallbackCaptureDelayMs)
-      : Math.min(68_000, this.fallbackCaptureDelayMs);
+      : Math.min(12_000, this.fallbackCaptureDelayMs);
 
     this.fallbackTimer = setTimeout(() => {
       if (!this.pendingTask || this.pendingTask.goalKey !== task.goalKey) return;
@@ -346,6 +346,33 @@ export class GoalAudioSyncController {
     this.clearTimers();
     this.pendingTask = null;
     this.recentTriggerWindow.length = 0;
+    return true;
+  }
+
+  public cancelPendingGoal(): boolean {
+    if (!this.pendingTask && this.pendingQueue.length === 0) return false;
+    this.clearTimers();
+    this.pendingTask = null;
+    this.pendingQueue.length = 0;
+    this.recentTriggerWindow.length = 0;
+    return true;
+  }
+
+  public triggerImmediateCapture(): boolean {
+    const task = this.pendingTask;
+    if (!task) return false;
+    const fireAtMs = Date.now();
+    const approxMediaSec =
+      this.lastKnownMediaTimeSec !== undefined && fireAtMs - this.lastMediaSampleAtMs < 8_000
+        ? Math.max(0, this.lastKnownMediaTimeSec - 8)
+        : undefined;
+    this.finalizeMatch({
+      task,
+      momentTimestampMs: fireAtMs - 8_000,
+      momentMediaTimeSec: approxMediaSec,
+      detectedVia: 'fallback_timeout',
+      peakRms: 0,
+    });
     return true;
   }
 

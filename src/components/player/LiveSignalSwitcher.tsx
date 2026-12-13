@@ -179,7 +179,25 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const vrDiff = visRank(b.visualEntry?.status) - visRank(a.visualEntry?.status);
         if (vrDiff !== 0) return vrDiff;
         const rank = { available: 0, degraded: 1, unchecked: 2, unavailable: 3 };
-        const healthDiff = rank[getFeedHealth(a.tr)] - rank[getFeedHealth(b.tr)];
+        const aHealth = rank[getFeedHealth(a.tr)];
+        const bHealth = rank[getFeedHealth(b.tr)];
+        if (aHealth === 3 && bHealth !== 3) return 1;
+        if (bHealth === 3 && aHealth !== 3) return -1;
+        const sourcePriority = (t: StreamTrack) => {
+          const idLow = String(t.id || '').toLowerCase();
+          const lblLow = String(t.label || '').toLowerCase();
+          const srcLow = String(t.sourceUrl || '').toLowerCase();
+          if (srcLow.startsWith('/api/futbolvivo/') || idLow.includes('futbolvivo') || lblLow.includes('futbolvivo')) {
+            return 0;
+          }
+          if (idLow.includes('-rbtv-') || lblLow.startsWith('rbtv+') || /\brbtv\b/i.test(lblLow)) {
+            return 1;
+          }
+          return 2;
+        };
+        const prioDiff = sourcePriority(a.tr) - sourcePriority(b.tr);
+        if (prioDiff !== 0) return prioDiff;
+        const healthDiff = aHealth - bHealth;
         if (healthDiff) return healthDiff;
         const aEs = a.langCode === 'ES' ? 1 : 0;
         const bEs = b.langCode === 'ES' ? 1 : 0;

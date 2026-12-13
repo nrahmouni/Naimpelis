@@ -370,9 +370,9 @@ export async function getEditorialCollections(lang = 'es'): Promise<EditorialCol
     },
     {
       id: 'hidden-gems-8plus',
-      titleEs: 'Joyas Imprescindibles (+8.0★)',
-      titleCa: 'Joies Imprescindibles (+8.0★)',
-      titleEn: 'Acclaimed Masterpieces (+8.0★)',
+      titleEs: 'Joyas mejor valoradas',
+      titleCa: 'Joies més ben valorades',
+      titleEn: 'Critically Acclaimed',
       subtitleEs: 'Obras maestras mejor valoradas por la crítica',
       subtitleCa: 'Obres mestres més ben valorades',
       subtitleEn: 'Critically acclaimed cinema essentials',

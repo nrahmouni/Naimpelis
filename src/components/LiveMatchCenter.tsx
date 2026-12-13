@@ -177,12 +177,12 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <div className="flex items-center gap-2 min-w-0">
               {resolvedState === 'live' ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 font-bold uppercase tracking-wider">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                  {pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE' })}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold text-[11px] whitespace-nowrap shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                  {pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}
                 </span>
               ) : (
-                <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] text-zinc-300 font-semibold">
+                <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] text-zinc-300 font-semibold whitespace-nowrap shrink-0">
                   {resolvedState === 'finished'
                     ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Finished' })
                     : pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview' })}

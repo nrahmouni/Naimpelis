@@ -2,7 +2,7 @@ import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 
 const COUNTRY_PREFIX_RE =
-  /^(?:[A-Z]{2,3}|UEFA|FIFA|INT|EUR|EU|UK|USA|LAT|ESP|ENG|ITA|GER|FRA|POR|NED|BEL|SCO|TUR|GRE|ARG|BRA|MEX|KSA)\s*[:|\-–—]\s*/i;
+  /^(?:[A-Z]{2,3}|UEFA|FIFA|INT|EUR|EU|UK|USA|LAT|ESP|ENG|ITA|GER|FRA|POR|NED|BEL|SCO|TUR|GRE|ARG|BRA|MEX|KSA|Espa[ñn]a|Spain|Inglaterra|England|Italia|Italy|Alemania|Germany|Francia|France|Portugal|Holanda|Pa[ií]ses\s+Bajos|Netherlands|B[eé]lgica|Belgium|Escocia|Scotland|Turqu[ií]a|Turkey|Grecia|Greece|Argentina|Brasil|Brazil|M[eé]xico|Mexico|Europa|Europe|Mundo|World|Internacional|International)\s*[:|\-–—]\s*/i;
 
 const CANONICAL_COMPETITIONS: Array<{
   pattern: RegExp;

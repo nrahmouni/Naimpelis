@@ -12,6 +12,7 @@ import {
   isDisallowedRbtvTrack,
 } from '../../services/rbtv/rbtvLiveCurator.ts';
 import { findFutbolVivoTracksForFixture } from '../../services/futbolVivoService.ts';
+import { isRetiredOctopusSportsSignal } from '../../../shared/retiredLiveSignals.ts';
 import type { SoccerLeagueFeedDef } from './sportsChannels247.ts';
 
 const COUNTRY_NAME_TO_ISO2: Record<string, string> = {
@@ -437,7 +438,14 @@ export function sortTracksWithDaznPriority<
         trLang === 'CAT' ||
         (!trLang && !isZh && !isEn && !isHk && !isTw);
       const isEpgVerifiedTrack = idLow.includes('-epg-') || lbl.includes('oficial · guía tv');
-      const isRbtvBackup = idLow.includes('-rbtv-') || lbl.startsWith('rbtv+');
+      const isFutbolVivoTrack =
+        srcLow.startsWith('/api/futbolvivo/') ||
+        idLow.includes('futbolvivo') ||
+        lbl.includes('futbolvivo');
+      const isRbtvTrack =
+        idLow.includes('-rbtv-') ||
+        lbl.startsWith('rbtv+') ||
+        /\brbtv\b/i.test(lbl);
       const isScrapedUnverified = /-live-\d+$/.test(idLow) || idLow.startsWith('sxhd-');
       const isDirectNative = tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls';
       const isWarmProviderServer =
@@ -545,29 +553,24 @@ export function sortTracksWithDaznPriority<
                 ? 1
                 : 2;
 
-      // RBTV+ always stays below primary confirmed broadcasters as an optional backup server
-      if (isRbtvBackup) {
-        if (preferredLang === 'EN') {
-          tier = Math.max(tier, isEn ? 2 : 3);
-        } else {
-          tier = Math.max(tier, isEn ? 4 : 3);
-        }
-      }
+      // Prioritize FutbolVivo (0) and RBTV (1) at the top of match signals as preferred reliable feeds
+      const preferredMatchSourceRank = isFutbolVivoTrack ? 0 : isRbtvTrack ? 1 : 2;
 
-      // Real warm IPTV servers & Official TDT streams ALWAYS outrank third-party HTML scrapers
-      const sourceTrustRank = isRbtvBackup
-        ? 4
-        : isOfficialTdt || isWarmProviderServer
+      const sourceTrustRank = isFutbolVivoTrack
+        ? 0
+        : isRbtvTrack
           ? 0
-          : isDirectNative && !isScraperHost
+          : isOfficialTdt || isWarmProviderServer
             ? 1
-            : isEpgVerifiedTrack || isScraperHost
-              ? isScrapedUnverified
-                ? 3
-                : 2
-              : isScrapedUnverified
-                ? 3
-                : 1;
+            : isDirectNative && !isScraperHost
+              ? 2
+              : isEpgVerifiedTrack || isScraperHost
+                ? isScrapedUnverified
+                  ? 4
+                  : 3
+                : isScrapedUnverified
+                  ? 4
+                  : 2;
 
       const isPrimaryMovistarLaLigaVod4k =
         /\/api\/providers\/live\/vod-4k\/397519(?:\.m3u8)?$/i.test(srcLow) ||
@@ -577,10 +580,10 @@ export function sortTracksWithDaznPriority<
       return {
         tr,
         langBucket,
+        preferredMatchSourceRank,
         tier,
         sourceTrustRank,
         mseRiskPenalty,
-        rbtvPenalty: isRbtvBackup ? 1 : 0,
         mplusLaLigaVod4kRank: isPrimaryMovistarLaLigaVod4k ? 0 : 1,
         directBonus: isDirectNative ? 0 : 1,
         qualityScore,
@@ -589,7 +592,7 @@ export function sortTracksWithDaznPriority<
     })
     .sort(
       (a, b) =>
-        a.rbtvPenalty - b.rbtvPenalty ||
+        a.preferredMatchSourceRank - b.preferredMatchSourceRank ||
         a.langBucket - b.langBucket ||
         a.sourceTrustRank - b.sourceTrustRank ||
         a.mseRiskPenalty - b.mseRiskPenalty ||
@@ -609,7 +612,7 @@ export function sortTracksWithDaznPriority<
     let end = cursor + 1;
     while (
       end < sorted.length &&
-      sorted[end].rbtvPenalty === head.rbtvPenalty &&
+      sorted[end].preferredMatchSourceRank === head.preferredMatchSourceRank &&
       sorted[end].langBucket === head.langBucket &&
       sorted[end].sourceTrustRank === head.sourceTrustRank &&
       sorted[end].mseRiskPenalty === head.mseRiskPenalty &&
@@ -617,7 +620,7 @@ export function sortTracksWithDaznPriority<
     ) {
       end += 1;
     }
-    if (end - cursor > 2 && head.sourceTrustRank === 0) {
+    if (end - cursor > 2 && head.sourceTrustRank === 1) {
       const bucket = sorted.slice(cursor, end);
       const queues = new Map<string, typeof bucket>();
       const queueOrder: string[] = [];
@@ -820,14 +823,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
       resolverType: 'tdt_hls',
     });
-    pushTrack({
-      id: `${matchId}-es-daznll-octopus`,
-      label: 'DAZN LaLiga FHD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
-      resolverType: 'tdt_hls',
-    });
     return;
   }
 
@@ -852,14 +847,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
       resolverType: 'tdt_hls',
     });
-    pushTrack({
-      id: `${matchId}-es-mplus-bk`,
-      label: 'Movistar Plus+ HD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8',
-      resolverType: 'tdt_hls',
-    });
     return;
   }
 
@@ -880,14 +867,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
       resolverType: 'tdt_hls',
     });
-    pushTrack({
-      id: `${matchId}-es-dazn1-octopus`,
-      label: 'DAZN 1 FHD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
-      resolverType: 'tdt_hls',
-    });
     return;
   }
   if (allowServerFallback && /\bdazn\s*2\b/.test(b)) {
@@ -897,14 +876,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/shark-pro/742788.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-dazn2-oct`,
-      label: 'DAZN 2 FHD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/742788.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -969,14 +940,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
       resolverType: 'tdt_hls',
     });
-    pushTrack({
-      id: `${matchId}-es-mucl-octopus`,
-      label: 'M+ Liga de Campeones FHD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8',
-      resolverType: 'tdt_hls',
-    });
     return;
   }
 
@@ -987,14 +950,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       lang: 'ES',
       quality: '1080p',
       sourceUrl: '/api/providers/live/shark-pro/742687.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    pushTrack({
-      id: `${matchId}-es-vamos-oct`,
-      label: 'Movistar Vamos FHD · Octopus TV',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: '/api/providers/live/octopus-tv/742687.m3u8',
       resolverType: 'tdt_hls',
     });
     return;
@@ -1244,6 +1199,9 @@ export function buildFootballMatchChannels(params: {
       return;
     }
     if (/(?:^|[^0-9])1001(?:[^0-9]|$)/i.test(String(track.label || '')) || /\b1001\b/i.test(rawUrl)) {
+      return;
+    }
+    if (isRetiredOctopusSportsSignal(track)) {
       return;
     }
     seenUrls.add(rawUrl);
@@ -1629,28 +1587,39 @@ export function buildFootballMatchChannels(params: {
     finalChannels = channels.filter((tr) => !/dazn\s*la\s*liga/i.test(tr.label || ''));
   }
 
-  // Order by preferred language and broadcaster priority without discarding any verified feed,
-  // keeping RBTV+ backup multiplexes strictly after primary & live-scraped match feeds.
-  const isRbtvBackupTrack = (c: TrackRecord) => {
+  // Order by FutbolVivo & RBTV priority first, then preferred language and verified broadcasters.
+  const isPriorityMatchTrack = (c: TrackRecord) => {
     const idLow = String(c.id || '').toLowerCase();
     const lblLow = String(c.label || '').toLowerCase();
-    return idLow.includes('-rbtv-') || lblLow.startsWith('rbtv+');
+    const srcLow = String(c.sourceUrl || '').toLowerCase();
+    return (
+      srcLow.startsWith('/api/futbolvivo/') ||
+      idLow.includes('futbolvivo') ||
+      lblLow.includes('futbolvivo') ||
+      idLow.includes('-rbtv-') ||
+      lblLow.startsWith('rbtv+') ||
+      /\brbtv\b/i.test(lblLow)
+    );
   };
-  const sorted = sortTracksWithDaznPriority(finalChannels, league.slug, preferredLang);
-  const primaryTracks = sorted.filter((c) => !isRbtvBackupTrack(c));
-  const rbtvBackups = sorted.filter((c) => isRbtvBackupTrack(c)).slice(0, 3);
-  const esTracks = primaryTracks.filter((c) => c.lang === 'ES').slice(0, 16);
-  const enTracks = primaryTracks.filter((c) => c.lang === 'EN').slice(0, 6);
-  const hkTwTracks = primaryTracks.filter((c) => c.lang === 'HK' || c.lang === 'TW').slice(0, 6);
-  const zhTracks = primaryTracks.filter((c) => c.lang === 'ZH').slice(0, 4);
-  const others = primaryTracks
+  const sorted = sortTracksWithDaznPriority(
+    finalChannels.filter((c) => !isRetiredOctopusSportsSignal(c)),
+    league.slug,
+    preferredLang
+  );
+  const priorityFeeds = sorted.filter((c) => isPriorityMatchTrack(c)).slice(0, 8);
+  const secondaryTracks = sorted.filter((c) => !isPriorityMatchTrack(c));
+  const esTracks = secondaryTracks.filter((c) => c.lang === 'ES').slice(0, 14);
+  const enTracks = secondaryTracks.filter((c) => c.lang === 'EN').slice(0, 6);
+  const hkTwTracks = secondaryTracks.filter((c) => c.lang === 'HK' || c.lang === 'TW').slice(0, 6);
+  const zhTracks = secondaryTracks.filter((c) => c.lang === 'ZH').slice(0, 4);
+  const others = secondaryTracks
     .filter((c) => c.lang !== 'ES' && c.lang !== 'EN' && c.lang !== 'ZH' && c.lang !== 'HK' && c.lang !== 'TW')
     .slice(0, 4);
 
   return preferredLang === 'EN'
-    ? [...enTracks, ...esTracks, ...hkTwTracks, ...zhTracks, ...others, ...rbtvBackups]
+    ? [...priorityFeeds, ...enTracks, ...esTracks, ...hkTwTracks, ...zhTracks, ...others]
     : preferredLang === 'ZH'
-      ? [...zhTracks, ...hkTwTracks, ...esTracks, ...enTracks, ...others, ...rbtvBackups]
-      : [...esTracks, ...enTracks, ...hkTwTracks, ...zhTracks, ...others, ...rbtvBackups];
+      ? [...priorityFeeds, ...zhTracks, ...hkTwTracks, ...esTracks, ...enTracks, ...others]
+      : [...priorityFeeds, ...esTracks, ...enTracks, ...hkTwTracks, ...zhTracks, ...others];
 }
 

@@ -61,12 +61,14 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
       {activeResults.length > 0 && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display font-bold text-base text-white">
-              {isSeriesTab
-                ? pickLang(lang, { es: 'Series', ca: 'Sèries', en: 'Series' })
-                : pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' })}
-              <span className="ml-2 text-xs font-mono text-zinc-400 tabular-nums">
-                ({activeResults.length})
+            <h3 className="font-display font-bold text-lg text-white flex items-baseline gap-2">
+              <span>
+                {isSeriesTab
+                  ? pickLang(lang, { es: 'Series', ca: 'Sèries', en: 'Series' })
+                  : pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' })}
+              </span>
+              <span className="text-sm font-medium text-[#A8ACB9] tabular-nums">
+                {activeResults.length}
               </span>
             </h3>
 
@@ -77,20 +79,20 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
                   triggerHaptic('light');
                   onSwitchTab(targetSwitchTab);
                 }}
-                className="min-h-9 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-[#A78BFA] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-10 px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-xs font-semibold text-[#D8B4FE] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {isSeriesTab
                     ? pickLang(lang, {
-                        es: `Ver ${otherResults.length} películas coincidentes`,
-                        ca: `Veure ${otherResults.length} pel·lícules coincidents`,
-                        en: `View ${otherResults.length} matching movies`,
+                        es: `Películas (${otherResults.length})`,
+                        ca: `Pel·lícules (${otherResults.length})`,
+                        en: `Movies (${otherResults.length})`,
                       })
                     : pickLang(lang, {
-                        es: `Ver ${otherResults.length} series coincidentes`,
-                        ca: `Veure ${otherResults.length} sèries coincidents`,
-                        en: `View ${otherResults.length} matching series`,
+                        es: `Series (${otherResults.length})`,
+                        ca: `Sèries (${otherResults.length})`,
+                        en: `Series (${otherResults.length})`,
                       })}
                 </span>
               </button>

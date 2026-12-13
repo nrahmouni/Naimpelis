@@ -40,10 +40,8 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   const normalized: CatalogMovie = forcedKind ? { ...item, mediaType: forcedKind } : item;
   const is4kCard = normalized.is4k === true;
 
-  const primaryMetaParts = [
-    subtitleOverride || normalized.year || (normalized.seasonNumber ? `T${normalized.seasonNumber}` : ''),
-    normalized.rating ? `★ ${normalized.rating}` : '',
-  ].filter(Boolean);
+  const primaryLabel =
+    subtitleOverride || normalized.year || (normalized.seasonNumber ? `T${normalized.seasonNumber}` : '');
 
   const handleWarmIntent = () => {
     if (!normalized.tmdbId) return;
@@ -64,7 +62,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   };
 
   return (
-    <div className={`group relative flex flex-col gap-2 min-w-0 rtv-cv-auto rtv-contain-card rtv-poster-tile ${className}`}>
+    <div className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile ${className}`}>
       <div className="relative">
         <button
           type="button"
@@ -76,9 +74,9 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             triggerHaptic('light');
             onSelect(normalized);
           }}
-          className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] rounded-lg"
+          className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] rounded-xl"
         >
-          <div className="rtv-poster-art relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[var(--bg-elevated)]">
+          <div className="rtv-poster-art relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[var(--bg-elevated)]">
             <div className="w-full h-full">
               <PosterImage
                 src={normalized.poster || normalized.backdrop}
@@ -108,9 +106,18 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             <h4 className="font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] leading-snug line-clamp-2">
               {normalized.title}
             </h4>
-            {primaryMetaParts.length > 0 && (
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums leading-snug">
-                {primaryMetaParts.join(' · ')}
+            {(primaryLabel || normalized.rating) && (
+              <p className="flex items-center gap-1.5 text-xs text-[#A8ACB9] mt-1 tabular-nums leading-none">
+                {primaryLabel && <span>{primaryLabel}</span>}
+                {primaryLabel && normalized.rating && (
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                )}
+                {normalized.rating && (
+                  <span className="inline-flex items-center gap-0.5 text-zinc-200 font-medium">
+                    <span aria-hidden="true" className="text-amber-400">★</span>
+                    <span>{normalized.rating}</span>
+                  </span>
+                )}
               </p>
             )}
           </div>
@@ -126,13 +133,13 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             }}
             aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' }) + ': ' + normalized.title}
             aria-pressed={isBookmarked}
-            className={`rtv-poster-save absolute top-2 right-2 z-20 w-9 h-9 rounded-full backdrop-blur-md flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`rtv-poster-save absolute top-2 right-2 z-20 w-8 h-8 rounded-full backdrop-blur-md flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-[#9146FF] text-white opacity-100 shadow-md'
-                : 'bg-black/65 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/90'
+                : 'bg-black/60 text-white opacity-0 pointer-events-none sm:pointer-events-auto sm:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto hover:bg-black/85'
             }`}
           >
-            <Bookmark size={16} fill={isBookmarked ? "currentColor" : "none"} aria-hidden="true" />
+            <Bookmark size={14} fill={isBookmarked ? "currentColor" : "none"} aria-hidden="true" />
           </button>
         )}
       </div>

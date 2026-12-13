@@ -557,14 +557,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
-        id: 'mvamos-octopus-1',
-        label: 'Señal 2 Vamos FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/743038.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'mvamos-mplus-bk',
         label: 'Señal 3 M+ Plus FHD · Belix',
         lang: 'ES',
@@ -614,14 +606,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     quality: '1080p HD',
     description: 'Toda LaLiga Hypermotion, Copa del Rey y fútbol español en directo 24/7',
     channels: [
-      {
-        id: 'mhyper-octopus',
-        label: 'Señal Principal Hypermotion FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/729724.m3u8',
-        resolverType: 'tdt_hls',
-      },
       {
         id: 'mhyper-sharkpro-alt',
         label: 'Señal 2 LaLiga / Hypermotion FHD · Shark Pro',
@@ -675,14 +659,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         sourceUrl: '/api/providers/live/shark-pro/742765.m3u8',
         resolverType: 'tdt_hls',
       },
-      {
-        id: 'mucl-octopus',
-        label: 'Señal 4 M+ Liga de Campeones FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8',
-        resolverType: 'tdt_hls',
-      },
     ],
   },
   {
@@ -702,14 +678,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742687.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
-        id: 'mdep1-octopus',
-        label: 'Señal 2 Movistar Deportes 1 FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/742687.m3u8',
         resolverType: 'tdt_hls',
       },
       {
@@ -765,14 +733,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         sourceUrl: '/api/providers/live/shark-pro/742687.m3u8',
         resolverType: 'tdt_hls',
       },
-      {
-        id: 'mdep2-octopus',
-        label: 'Señal 4 Movistar Deportes 2 FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/742686.m3u8',
-        resolverType: 'tdt_hls',
-      },
     ],
   },
   {
@@ -808,14 +768,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742723.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
-        id: 'mgolf-octopus',
-        label: 'Señal 4 Movistar Golf FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/742723.m3u8',
         resolverType: 'tdt_hls',
       },
       {
@@ -855,14 +807,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         sourceUrl: '/api/providers/live/vod-4k/397523.m3u8',
         resolverType: 'tdt_hls',
       },
-      {
-        id: 'euro1-octopus',
-        label: 'Señal 3 Eurosport 1 FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/742667.m3u8',
-        resolverType: 'tdt_hls',
-      },
     ],
   },
   {
@@ -890,14 +834,6 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'ES',
         quality: '1080p',
         sourceUrl: '/api/providers/live/shark-pro/742666.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
-        id: 'euro2-octopus',
-        label: 'Señal 3 Eurosport 2 FHD · Octopus TV',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/providers/live/octopus-tv/742666.m3u8',
         resolverType: 'tdt_hls',
       },
     ],

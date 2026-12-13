@@ -93,7 +93,7 @@ export function toSportsMatch(
     sport: 'soccer',
     time:
       item.statusState === 'live'
-        ? item.statusLabel || pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE' })
+        ? item.statusLabel || pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })
         : localKickoffTime,
     isLive: item.statusState === 'live',
     is247Channel: false,
@@ -226,7 +226,7 @@ export const RegionFlagImg: React.FC<{
           setStage('failed');
         }
       }}
-      className="w-5 h-3.5 rounded-[2px] object-cover shrink-0 border border-white/10"
+      className="w-5 h-3.5 rounded-[3px] object-cover shrink-0 ring-1 ring-white/15"
     />
   );
 };

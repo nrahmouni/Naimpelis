@@ -281,16 +281,16 @@ input:focus,
   margin-left: 6px;
 }
 .brand-sub {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  color: #A1A1AA;
+  color: #B4B4BF;
   margin-top: 2px;
   white-space: nowrap;
 }
 .brand-platform-tag {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
-  color: #A1A1AA;
+  color: #B4B4BF;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   margin-top: 2px;
@@ -463,9 +463,9 @@ input:focus,
   line-height: 1.15;
 }
 .stage-meta-line {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
-  color: #A1A1AA;
+  color: #B4B4BF;
   margin-left: 14px;
 }
 .stage-status-right {
@@ -666,7 +666,7 @@ input:focus,
   padding-right: 32px;
 }
 .tv-hero-meta {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 800;
   color: #A78BFA;
   text-transform: uppercase;
@@ -972,10 +972,10 @@ html.is-smart-tv .tv-chip-btn:focus {
 }
 .aircast-device-label {
   display: block;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: #A1A1AA;
+  color: #B4B4BF;
   margin-bottom: 4px;
 }
 .aircast-device-chip strong {
@@ -1021,9 +1021,9 @@ html.is-smart-tv .tv-chip-btn:focus {
   flex-shrink: 0;
 }
 .aircast-caps-line {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
-  color: #A1A1AA;
+  color: #B4B4BF;
   margin-bottom: 22px;
 }
 .aircast-actions-row {
@@ -1084,9 +1084,9 @@ html.is-smart-tv .tv-chip-btn:focus {
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 .aircast-senders-head {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 800;
-  color: #A1A1AA;
+  color: #B4B4BF;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   margin-bottom: 8px;
@@ -1096,7 +1096,7 @@ html.is-smart-tv .tv-chip-btn:focus {
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   color: #A7F3D0;
   margin-top: 6px;
@@ -1111,8 +1111,8 @@ html.is-smart-tv .tv-chip-btn:focus {
   flex-shrink: 0;
 }
 .aircast-empty-senders {
-  font-size: 14px;
-  color: #71717A;
+  font-size: 16px;
+  color: #A1A1AA;
 }
 
 /* Fullscreen Overlay */
@@ -1318,7 +1318,7 @@ html.is-smart-tv .tv-chip-btn:focus {
   border-radius: 8px;
   background: #9146FF;
   color: #FFFFFF;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.08em;
   white-space: nowrap;
@@ -1327,7 +1327,7 @@ html.is-smart-tv .tv-chip-btn:focus {
   min-width: 0;
 }
 .aircast-hud-title {
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 800;
   color: #FFFFFF;
   white-space: nowrap;
@@ -1335,7 +1335,7 @@ html.is-smart-tv .tv-chip-btn:focus {
   text-overflow: ellipsis;
 }
 .aircast-hud-sub {
-  font-size: 14px;
+  font-size: 16px;
   color: #D4D4D8;
 }
 .aircast-unmute-banner {
@@ -1519,8 +1519,8 @@ html[data-tv-tier="lite"] *::after {
   margin-bottom: 10px;
   padding: 16px 20px;
   border-radius: 16px;
-  background: #0B0B10;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #101016;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: #F5F5F7;
   cursor: pointer;
   text-align: left;
@@ -1533,7 +1533,7 @@ html[data-tv-tier="lite"] *::after {
 }
 .tv-epg-row:focus,
 .tv-epg-row:hover {
-  background: #171226;
+  background: #1B162C;
   border-color: #FFFFFF;
 }
 .tv-epg-row-ch {
@@ -1548,14 +1548,14 @@ html[data-tv-tier="lite"] *::after {
   flex-shrink: 0;
 }
 .tv-epg-dial {
-  min-width: 44px;
-  font-size: 16px;
+  min-width: 48px;
+  font-size: 17px;
   font-weight: 900;
   color: #A78BFA;
   font-variant-numeric: tabular-nums;
 }
 .tv-epg-ch-name {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 800;
   color: #FFFFFF;
   white-space: nowrap;
@@ -1569,7 +1569,7 @@ html[data-tv-tier="lite"] *::after {
   padding: 0 18px;
 }
 .tv-epg-now-title {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   color: #F5F5F7;
   white-space: nowrap;
@@ -1578,9 +1578,9 @@ html[data-tv-tier="lite"] *::after {
 }
 .tv-epg-row-next {
   width: 280px;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
-  color: #A1A1AA;
+  color: #B4B4BF;
   text-align: right;
   white-space: nowrap;
   overflow: hidden;

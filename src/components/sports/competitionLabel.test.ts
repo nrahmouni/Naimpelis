@@ -7,6 +7,7 @@ describe('formatLocalizedCompetitionTitle', () => {
     assert.equal(formatLocalizedCompetitionTitle('IT: Serie A', 'es'), 'Serie A');
     assert.equal(formatLocalizedCompetitionTitle('EN: Premier League', 'es'), 'Premier League');
     assert.equal(formatLocalizedCompetitionTitle('ES: LaLiga', 'es'), 'LaLiga EA Sports');
+    assert.equal(formatLocalizedCompetitionTitle('España: LaLiga EA Sports', 'es'), 'LaLiga EA Sports');
     assert.equal(formatLocalizedCompetitionTitle('EU: UEFA: Champions League', 'es'), 'UEFA Champions League');
   });
 

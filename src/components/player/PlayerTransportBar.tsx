@@ -182,6 +182,13 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               const drag = dragRef.current;
               if (!drag || drag.pointerId !== e.pointerId) return;
               e.stopPropagation();
+              try {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // Ignore pointer release errors when target detached
+              }
               dragRef.current = null;
               setPreviewTime(null);
               onScrub(Math.max(minSec, Math.min(maxSec, drag.value)));
@@ -282,6 +289,11 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             type="button"
             onClick={onTogglePlay}
             className="hidden sm:flex min-h-[42px] min-w-[42px] rounded-full hover:bg-white/15 items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
+            title={
+              localPlaying
+                ? pickLang(lang, { es: 'Pausar (Espacio)', ca: 'Pausar (Espai)', en: 'Pause (Space)' })
+                : pickLang(lang, { es: 'Reproducir (Espacio)', ca: 'Reproduir (Espai)', en: 'Play (Space)' })
+            }
             aria-label={
               localPlaying
                 ? pickLang(lang, { es: 'Pausar', ca: 'Pausar', en: 'Pause' })
@@ -300,6 +312,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               type="button"
               onClick={onToggleMute}
               className="min-h-11 min-w-11 rounded-full hover:bg-white/15 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer"
+              title={isMuted || volume === 0 ? pickLang(lang,{es:'Activar sonido (M)',ca:'Activar so (M)',en:'Unmute (M)'}) : pickLang(lang,{es:'Silenciar (M)',ca:'Silenciar (M)',en:'Mute (M)'})}
               aria-label={isMuted || volume === 0 ? pickLang(lang,{es:'Activar sonido',ca:'Activar so',en:'Unmute'}) : pickLang(lang,{es:'Silenciar',ca:'Silenciar',en:'Mute'})}
             >
               {isMuted || volume === 0 ? <VolumeX size={21} aria-hidden="true"/> : <Volume2 size={21} aria-hidden="true"/>}
@@ -330,7 +343,11 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                   ca: 'Anar al directe',
                   en: 'Jump to live edge',
                 })}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full hover:bg-white/15 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  isBehindLive
+                    ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200'
+                    : 'hover:bg-white/15 text-white'
+                }`}
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
@@ -408,6 +425,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                   revealControls();
                   setActiveHudMenu((prev) => (prev === 'cc' ? null : 'cc'));
                 }}
+                title={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
                 aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
                 aria-expanded={activeHudMenu === 'cc'}
                 className={`min-h-10 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
@@ -541,6 +559,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                   revealControls();
                   setActiveHudMenu((prev) => (prev === 'audio' ? null : 'audio'));
                 }}
+                title={t.audioTrackLabel}
                 aria-label={t.audioTrackLabel}
                 aria-expanded={activeHudMenu === 'audio'}
                 className={`min-h-10 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
@@ -603,6 +622,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                   revealControls();
                   setActiveHudMenu((prev) => (prev === 'quality' ? null : 'quality'));
                 }}
+                title={t.qualityLabel}
                 aria-label={t.qualityLabel}
                 aria-expanded={activeHudMenu === 'quality'}
                 className={`min-h-10 px-3 rounded-full text-xs font-semibold tabular-nums flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${

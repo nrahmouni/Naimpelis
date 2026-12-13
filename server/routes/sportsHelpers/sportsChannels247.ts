@@ -64,14 +64,6 @@ export function getPermanent247SportsMatches() {
       is247Channel: true,
       channels: [
         {
-          id: 'ch-f1-octopus',
-          label: 'DAZN 1 Motor FHD · Octopus TV',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
           id: 'ch-f1-sharkpro',
           label: 'DAZN 1 Motor FHD · Shark Pro (Belix)',
           lang: 'ES',
@@ -131,22 +123,6 @@ export function getPermanent247SportsMatches() {
           resolverType: 'tdt_hls',
         },
         {
-          id: 'ch-ucl-octopus-mucl',
-          label: 'M+ Liga de Campeones FHD · Octopus TV',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/octopus-tv/742765.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
-          id: 'ch-ucl-octopus',
-          label: 'DAZN 1 Champions FHD · Octopus TV',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/octopus-tv/742789.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
           id: 'ch-bein-es',
           label: 'beIN SPORTS Ñ 1080p',
           lang: 'ES',
@@ -179,14 +155,6 @@ export function getPermanent247SportsMatches() {
           lang: 'ES',
           quality: '1080p',
           sourceUrl: '/api/providers/live/vod-4k/397522.m3u8',
-          resolverType: 'tdt_hls',
-        },
-        {
-          id: 'ch-mdep-octopus',
-          label: 'Movistar Deportes FHD · Octopus TV',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: '/api/providers/live/octopus-tv/742687.m3u8',
           resolverType: 'tdt_hls',
         },
         {

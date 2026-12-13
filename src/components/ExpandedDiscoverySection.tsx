@@ -4,6 +4,7 @@ import type { AppLanguage, CatalogMovie, RoomQueueItem } from '../types';
 import { pickLang } from '../utils/i18n';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { CinePosterCard } from './catalog/CinePosterCard';
+import { PosterRail } from './catalog/PosterRail';
 import { VirtualizedPosterGrid } from './VirtualizedPosterGrid';
 
 export interface CatalogGenreItem {
@@ -295,7 +296,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="rtv-cine-rail-skeleton w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
+              className="rtv-cine-rail-skeleton w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-xl bg-white/[0.04] skeleton-shimmer"
             />
           ))}
         </div>
@@ -309,23 +310,23 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
 
           return (
             <section key={col.id} className="space-y-3">
-              <div className="flex items-center justify-between gap-2 px-0.5">
-                <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+              <div className="flex items-baseline justify-between gap-2 px-0.5">
+                <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight truncate">
                   {title}
                 </h3>
                 {onViewAllCollection && (
                   <button
                     type="button"
                     onClick={() => onViewAllCollection(col.mediaType)}
-                    className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    className="min-h-10 px-1.5 text-xs sm:text-sm font-semibold text-[#A8ACB9] hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
-                    <span>{pickLang(lang, { es: 'Explorar catálogo', ca: 'Explorar catàleg', en: 'Browse catalog' })}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'See all' })}</span>
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 )}
               </div>
 
-              <div className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1">
+              <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1">
                 {col.items.map((item) => (
                   <CinePosterCard
                     lang={lang}
@@ -335,10 +336,10 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
                     isBookmarked={isBookmarked?.(item)}
                     onToggleBookmark={onToggleBookmark ? (m) => onToggleBookmark(m) : undefined}
                     onSelect={(selected) => onSelectItem(selected)}
-                    className="scroll-snap-item w-[136px] sm:w-[162px] shrink-0"
+                    className="scroll-snap-item w-[136px] sm:w-[168px] lg:w-[184px] shrink-0"
                   />
                 ))}
-              </div>
+              </PosterRail>
             </section>
           );
         })
