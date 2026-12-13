@@ -368,7 +368,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
   const handleScrub = (nextSec: number) => {
     const video = videoRef.current;
     const liveDvrEnabled = useAppStore.getState().liveDvrEnabled;
-    if (!video || (videoState.isLive && !liveDvrEnabled)) return;
+    if (!video || !Number.isFinite(nextSec) || (videoState.isLive && !liveDvrEnabled)) return;
     if (videoState.isLive && liveDvrEnabled) {
       const bounds = getLiveDvrBounds(video);
       const clamped = bounds
@@ -391,9 +391,15 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
       setCurrentTime(clamped);
       return;
     }
-    video.currentTime = nextSec;
-    setCurrentTime(nextSec);
-    onSyncAction('seek', { currentTime: nextSec, isPlaying: !video.paused });
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+    const target = Math.max(0, Math.min(video.duration, nextSec));
+    try {
+      video.currentTime = target;
+    } catch {
+      return;
+    }
+    setCurrentTime(target);
+    onSyncAction('seek', { currentTime: target, isPlaying: !video.paused });
   };
 
   const handleJumpToLive = (e?: React.MouseEvent) => {
