@@ -1,3 +1,4 @@
+import { isRetiredMovistarLaLigaOctopusSignal } from '../../shared/retiredLiveSignals.ts';
 import { emitStructuredLog, logger } from '../utils/logger.ts';
 import { observability, redactSensitiveText } from './observabilityService.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
@@ -293,7 +294,7 @@ export class ChannelHealthMonitor {
     opts?: { discardDownTracks?: boolean }
   ): T[] {
     if (!Array.isArray(tracks) || tracks.length === 0) return [];
-    const indexed = tracks.map((track, originalIndex) => {
+    const indexed = tracks.filter(track => !isRetiredMovistarLaLigaOctopusSignal(track)).map((track, originalIndex) => {
       const unwrapped = unwrapProxyTargetUrl(track.sourceUrl);
       const rawHealthCandidate =
         this.getTrackHealth(track.sourceUrl) ??
@@ -456,7 +457,7 @@ export class ChannelHealthMonitor {
   prioritizeChannels<C extends HealthProbeChannel>(channels: C[]): C[] {
     if (!Array.isArray(channels)) return [];
     return channels.map((ch) => {
-      const sortedTracks = this.prioritizeTracks(ch.channels || []);
+      const sortedTracks = this.prioritizeTracks((ch.channels || []).filter(track => !isRetiredMovistarLaLigaOctopusSignal(track, String((ch as {id?: string}).id || ''))));
       let bestStatus: ChannelHealthStatus = 'unknown';
       let upCount = 0;
       let bestLatencyMs: number | undefined;
