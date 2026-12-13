@@ -300,6 +300,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
   return (
     <div
       data-player-rotated-stage={p.shouldRotate90 ? 'true' : 'false'}
+      data-player-inline={!p.isStageFullscreen && !p.isTvMode && !p.isMinimized && !p.shouldRotate90 ? 'true' : 'false'}
       style={
         p.shouldRotate90
           ? {

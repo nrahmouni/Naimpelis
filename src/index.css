@@ -1338,3 +1338,68 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 @media(prefers-reduced-motion:reduce) {
   .rtv-seek-track,.rtv-seek-thumb,.rtv-player-osd { transition:none; }
 }
+
+
+/* Compact inline video: three non-overlapping HUD zones, for both live and VOD. */
+.rtv-seek-input { opacity:0 !important; }
+@media (max-width:600px) and (orientation:portrait) {
+  [data-player-inline="true"] .rtv-player-osd {
+    padding:4px 8px 8px; align-items:center; gap:4px;
+    background:linear-gradient(to bottom,rgba(0,0,0,.84),transparent);
+  }
+  [data-player-inline="true"] .rtv-player-osd h2 {
+    display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; line-height:1.35;
+  }
+  [data-player-inline="true"] .rtv-player-osd h2 + div { display:none; }
+  [data-player-inline="true"] .rtv-player-osd-actions {
+    flex-wrap:nowrap; gap:2px; max-width:56%;
+  }
+  [data-player-inline="true"] .rtv-player-osd-actions > button {
+    min-width:36px; min-height:40px; padding:0 6px; border-radius:8px;
+    box-shadow:none; background:rgba(0,0,0,.35);
+  }
+  [data-player-inline="true"] .rtv-player-osd-actions > button > span:not(:only-child) { display:none; }
+  [data-player-inline="true"] .rtv-center-transport {
+    top:44px; bottom:68px; gap:16px;
+  }
+  [data-player-inline="true"] .rtv-center-transport > button {
+    width:40px; height:40px; flex:none; box-shadow:none; backdrop-filter:none;
+  }
+  [data-player-inline="true"] .rtv-center-transport > button[aria-label="Pausar"],
+  [data-player-inline="true"] .rtv-center-transport > button[aria-label="Reproducir"] {
+    width:48px; height:48px;
+  }
+  [data-player-inline="true"] .rtv-transport-bar {
+    display:flex; flex-direction:column; padding:0 8px 4px; gap:0;
+    background:linear-gradient(to top,rgba(0,0,0,.9),rgba(0,0,0,.55) 60%,transparent);
+  }
+  [data-player-inline="true"] .rtv-transport-bar .rtv-transport-timeline-row {
+    order:0; display:flex; align-items:center; gap:6px; min-width:0; padding:0;
+  }
+  [data-player-inline="true"] .rtv-transport-bar .rtv-transport-scrubber {
+    flex:1 1 0; min-width:0; height:22px; margin:0; padding-inline:5px;
+  }
+  [data-player-inline="true"] .rtv-transport-bar .rtv-transport-groups {
+    order:1; display:flex; flex-wrap:nowrap; align-items:center; gap:2px; min-width:0;
+  }
+  [data-player-inline="true"] .rtv-transport-left { gap:0; }
+  [data-player-inline="true"] .rtv-transport-left button { min-height:40px; }
+  [data-player-inline="true"] .rtv-live-status { gap:1px; }
+  [data-player-inline="true"] .rtv-live-long-label { display:none; }
+  [data-player-inline="true"] .rtv-replay-action { min-height:40px; padding-inline:5px; background:transparent; border:0; }
+  [data-player-inline="true"] .rtv-transport-bar .rtv-transport-actions {
+    flex:0 1 auto; flex-wrap:nowrap; min-width:0; gap:1px; overflow-x:auto; scrollbar-width:none;
+  }
+  [data-player-inline="true"] .rtv-transport-actions::-webkit-scrollbar { display:none; }
+  [data-player-inline="true"] .rtv-transport-bar .rtv-transport-actions > button,
+  [data-player-inline="true"] .rtv-transport-bar .rtv-transport-actions > div > button {
+    min-width:40px; min-height:40px; padding-inline:5px; flex:none; justify-content:center;
+    border-radius:7px; background:transparent;
+  }
+  [data-player-inline="true"] .rtv-transport-actions > div { flex:none; }
+  [data-player-inline="true"] .rtv-transport-actions > div > button > span { display:none; }
+  [data-player-inline="true"] .rtv-transport-bar .rtv-compact-timecode {
+    display:block; font-size:10px; white-space:nowrap; color:white;
+  }
+  [data-player-inline="true"] .rtv-transport-vod:has(.rtv-transport-timeline-row) .rtv-transport-timecode { display:none; }
+}

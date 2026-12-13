@@ -213,13 +213,13 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               step={1}
               value={clampedVal}
               onChange={(e) => { if (!dragRef.current) onScrub(Number(e.target.value)); }}
-              style={{ pointerEvents: pointerSupported ? 'none' : undefined }}
+              style={{ opacity: 0, pointerEvents: pointerSupported ? 'none' : undefined }}
               aria-label={
                 showDvrScrubber
                   ? pickLang(lang, { es: 'Línea de tiempo DVR 10m', ca: 'Línia DVR 10m', en: 'Live DVR timeline' })
                   : pickLang(lang, { es: 'Línea de tiempo', ca: 'Línia de temps', en: 'Timeline' })
               }
-              className="absolute inset-x-1 inset-y-0 w-[calc(100%-0.5rem)] h-full cinema-range cinema-range-overlay z-10"
+              className="rtv-seek-input absolute inset-x-1 inset-y-0 w-[calc(100%-0.5rem)] h-full z-10"
             />
             {goalTimelinePins.length > 0 &&
               goalTimelinePins.map((pin) => {
@@ -255,7 +255,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
         }`}
       >
         {/* Left Cluster: Play/Pause (desktop) + Mute/Volume + Timecode */}
-        <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 shrink-0">
+        <div className="rtv-transport-left flex items-center gap-0.5 sm:gap-1 min-w-0 shrink-0">
           <button
             type="button"
             onClick={onTogglePlay}
@@ -299,7 +299,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           </div>
 
           {isLive ? (
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="rtv-live-status flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={onJumpToLive}
@@ -317,12 +317,12 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 />
                 {isBehindLive ? (
                   <span className="font-mono tabular-nums text-amber-300">
-                    -{formatTimecode(dvrBehindSec)} · Ir al directo
+                    -{formatTimecode(dvrBehindSec)}<span className="rtv-live-long-label"> · {pickLang(lang, { es: 'Ir al directo', ca: 'Anar al directe', en: 'Go live' })}</span>
                   </span>
                 ) : (
                   <span>
                     {t.liveNow}
-                    {liveDvrEnabled ? ' · DVR' : ''}
+                    {liveDvrEnabled && <span className="rtv-live-long-label"> · DVR</span>}
                   </span>
                 )}
               </button>
@@ -343,7 +343,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                     ca: 'Repetició instantània -25s',
                     en: 'Instant replay -25s',
                   })}
-                  className="min-h-[38px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-mono font-bold text-white inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap"
+                  className="rtv-replay-action min-h-[38px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-mono font-bold text-white inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span>-25s</span>

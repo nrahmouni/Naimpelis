@@ -129,7 +129,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
             </div>
 
             <div
-              className={`${showControls ? 'pointer-events-auto' : 'pointer-events-none'} flex items-center justify-end shrink-0 ${
+              className={`rtv-player-osd-actions ${showControls ? 'pointer-events-auto' : 'pointer-events-none'} flex items-center justify-end shrink-0 ${
                 shouldRotate90 ? 'flex-nowrap gap-1 max-w-none' : 'flex-wrap gap-1 sm:gap-2 max-w-[68%] sm:max-w-none'
               }`}
             >
