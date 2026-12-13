@@ -71,7 +71,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
       className="space-y-8"
     >
       {loading && (
-        <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
+        <div className="rtv-cine-rail flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}

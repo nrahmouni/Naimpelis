@@ -1499,3 +1499,10 @@
 .tv-ucl-score { font-variant-numeric:tabular-nums;font-weight:700; }
 .tv-mv-hud { background:rgba(0,0,0,.82); }
 .mg-ch-row:focus,.mg-filter-btn:focus,.tv-ucl-mini-btn:focus,.tv-ucl-match-card:focus { outline:3px solid #fff !important;outline-offset:2px;box-shadow:none !important; }
+
+/* Remote control contrast and reading distance. */
+.tv-ucl-table td { font-size:16px; }
+.tv-ucl-score { font-variant-numeric:tabular-nums; }
+.mg-ch-row:focus,.tv-ucl-match-card:focus { outline:3px solid #fff; outline-offset:2px; }
+.mg-filter-btn,.tv-ucl-mini-btn { min-height:44px; }
+.tv-mv-hud { line-height:1.4; }

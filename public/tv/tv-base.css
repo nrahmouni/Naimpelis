@@ -1403,7 +1403,6 @@ html.is-smart-tv .aircast-dock {
 }
 
 /* Legacy-safe visual polish: no modern JS, filters or layout changes. */
-.tv-btn-primary { background: #7839d8; border-color: #c4b5fd; }
 .tv-btn-primary:focus { background: #ffffff; color: #000000; }
 @media (prefers-reduced-motion: reduce) {
   .tv-btn, .tv-btn-primary { transition: none; -webkit-transition: none; }
@@ -1751,3 +1750,12 @@ html[data-tv-tier="lite"] .ambient-glow { display:none; }
 .tv-epg-progress { height:4px; }
 .tv-epg-progress-fill { background:#f4f4f5; }
 .tv-card:focus,.tv-epg-row:focus,.tv-filter-pill:focus,.tv-quick-btn:focus,.tv-btn:focus { outline:3px solid #fff !important;outline-offset:3px;box-shadow:none !important; }
+
+/* Ten-foot usability: readable secondary information and clear remote focus. */
+.tv-side-rail .rail-item { min-height:48px; }
+.tv-hero-title { overflow-wrap:break-word; }
+.tv-hero-desc { line-height:1.45; }
+.tv-epg-row .tv-epg-dial { font-size:16px; }
+.tv-epg-row:focus-within { outline:3px solid #fff; outline-offset:2px; }
+.tv-card:focus-visible,.rail-item:focus-visible { outline:3px solid white; outline-offset:3px; }
+@media(max-width:1000px) { .tv-hero-desc { font-size:17px; } }
