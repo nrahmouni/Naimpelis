@@ -396,18 +396,18 @@ export const SkeletonPosterGrid: React.FC<{ count?: number; aspect?: 'poster' | 
     <div
       className={
         aspect === 'poster'
-          ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4'
+          ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-5 gap-3.5 sm:gap-4'
           : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
       }
     >
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className={`relative overflow-hidden rounded-2xl bg-white/[0.04] border border-white/[0.06] skeleton-shimmer ${
+          className={`relative overflow-hidden rounded-xl bg-[#141418] skeleton-shimmer ${
             aspect === 'poster' ? 'aspect-[2/3]' : 'aspect-video'
           }`}
         >
-          <div className="absolute inset-x-0 bottom-0 p-3.5 space-y-2 bg-gradient-to-t from-black/80 to-transparent">
+          <div className="absolute inset-x-0 bottom-0 p-3 space-y-2 bg-gradient-to-t from-black/75 to-transparent">
             <div className="h-3.5 w-3/4 rounded-full bg-white/10" />
             <div className="h-2.5 w-1/2 rounded-full bg-white/10" />
           </div>
@@ -416,6 +416,29 @@ export const SkeletonPosterGrid: React.FC<{ count?: number; aspect?: 'poster' | 
     </div>
   );
 };
+
+export const MatchRowSkeleton: React.FC<{ rows?: number }> = ({ rows = 4 }) => (
+  <div className="space-y-3" aria-busy="true">
+    {Array.from({ length: rows }).map((_, idx) => (
+      <div
+        key={idx}
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-4 sm:px-5 py-4 rounded-xl bg-[#141418] skeleton-shimmer"
+      >
+        <div className="flex items-center gap-4 min-w-0 flex-1">
+          <div className="h-5 w-14 rounded-md bg-white/[0.08] shrink-0" />
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-full bg-white/[0.08] shrink-0" />
+            <div className="h-4 w-28 rounded-md bg-white/[0.08]" />
+            <div className="h-6 w-14 rounded-lg bg-white/[0.1] shrink-0" />
+            <div className="h-4 w-28 rounded-md bg-white/[0.08]" />
+            <div className="w-9 h-9 rounded-full bg-white/[0.08] shrink-0 hidden sm:block" />
+          </div>
+        </div>
+        <div className="h-9 w-28 rounded-lg bg-white/[0.09] shrink-0" />
+      </div>
+    ))}
+  </div>
+);
 
 export interface EmptyStateCardProps {
   icon: React.ReactNode;

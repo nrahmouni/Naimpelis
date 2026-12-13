@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, ChevronDown, ChevronRight, Columns2, Loader2, Play, Star, Tv } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Columns2, EyeOff, Loader2, Play, Star, Tv } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
@@ -298,14 +298,14 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
             </button>
           </div>
 
-          {/* Scoreboard: stacked on mobile, sleek balanced horizontal matchup on md+ */}
-          <div className="rtv-match-scoreboard pointer-events-none w-full rounded-xl px-3 py-3 sm:px-4 sm:py-3.5">
+          {/* Scoreboard: stacked on mobile, sleek broadcast matchup on md+ */}
+          <div className="rtv-match-scoreboard pointer-events-none w-full rounded-xl px-2.5 py-2.5 sm:px-3.5 sm:py-3">
             {/* Mobile / Tablet Compact Stacked Matchup */}
             <div className="rtv-match-mobile-teams space-y-2.5 md:hidden">
               <div className="flex items-center justify-between gap-3 w-full">
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <TeamCrestImg src={item.homeLogo} shortCode={item.homeShort} alt={item.homeTeam} />
-                  <span className="text-base font-bold text-white leading-snug break-words">
+                  <span className="font-display text-base font-bold text-white leading-snug break-words">
                     {item.homeTeam}
                   </span>
                   {hasZhChannel && (
@@ -315,64 +315,71 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                   )}
                 </div>
                 {maskMatchScore ? (
-                  <span aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })} className="font-mono text-2xl font-extrabold tabular-nums text-zinc-500 shrink-0">•</span>
+                  <span
+                    aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] text-[11px] font-semibold text-[#B0B3C0] shrink-0"
+                  >
+                    <EyeOff className="w-3 h-3" aria-hidden="true" />
+                    <span>{pickLang(lang, { es: 'Oculto', ca: 'Ocult', en: 'Hidden' })}</span>
+                  </span>
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
-                  <span aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })} className="font-mono text-2xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
+                  <span aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })} className="font-display text-2xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
                 ) : showNumericScore ? (
-                  <span className="font-mono text-2xl font-extrabold tabular-nums text-white shrink-0">{item.homeScore}</span>
+                  <span className="font-display text-2xl font-extrabold tabular-nums text-white shrink-0">{item.homeScore}</span>
                 ) : null}
               </div>
 
               <div className="flex items-center justify-between gap-3 w-full">
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <TeamCrestImg src={item.awayLogo} shortCode={item.awayShort} alt={item.awayTeam} />
-                  <span className="text-base font-bold text-white leading-snug break-words">
+                  <span className="font-display text-base font-bold text-white leading-snug break-words">
                     {item.awayTeam}
                   </span>
                 </div>
-                {maskMatchScore ? (
-                  <span aria-hidden="true" className="font-mono text-2xl font-extrabold tabular-nums text-zinc-500 shrink-0">•</span>
-                ) : isLiveScoreStale && item.statusState === 'live' ? (
-                  <span aria-hidden="true" className="font-mono text-2xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
+                {maskMatchScore ? null : isLiveScoreStale && item.statusState === 'live' ? (
+                  <span aria-hidden="true" className="font-display text-2xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
                 ) : showNumericScore ? (
-                  <span className="font-mono text-2xl font-extrabold tabular-nums text-white shrink-0">{item.awayScore}</span>
+                  <span className="font-display text-2xl font-extrabold tabular-nums text-white shrink-0">{item.awayScore}</span>
                 ) : null}
               </div>
             </div>
 
-            {/* Desktop Broadcast Horizontal Matchup (Zero 900px Empty Void!) */}
+            {/* Desktop Broadcast Horizontal Matchup */}
             <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
-              <div className="flex items-center justify-end gap-3 min-w-0">
+              <div className="flex items-center justify-end gap-3.5 min-w-0">
                 {hasZhChannel && (
                   <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-xs font-bold shrink-0">
                     ZH
                   </span>
                 )}
-                <span className="text-base lg:text-[17px] font-bold text-white leading-snug text-right break-words">
+                <span className="font-display text-base lg:text-[18px] font-bold text-white leading-snug text-right break-words">
                   {item.homeTeam}
                 </span>
-                <TeamCrestImg src={item.homeLogo} shortCode={item.homeShort} alt={item.homeTeam} />
+                <TeamCrestImg src={item.homeLogo} shortCode={item.homeShort} alt={item.homeTeam} size="lg" />
               </div>
 
-              <div className="px-3.5 py-1.5 rounded-xl bg-black/45 border border-white/[0.08] text-center min-w-[78px]">
+              <div className="px-3.5 py-1.5 rounded-xl bg-black/55 border border-white/[0.08] text-center min-w-[92px]">
                 {maskMatchScore ? (
-                  <span className="font-mono text-xl font-extrabold tabular-nums text-zinc-500">• – •</span>
+                  <span className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#B0B3C0] whitespace-nowrap">
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{pickLang(lang, { es: 'Marcador oculto', ca: 'Marcador ocult', en: 'Score hidden' })}</span>
+                  </span>
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
-                  <span className="font-mono text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse">· – ·</span>
+                  <span className="font-display text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse">· – ·</span>
                 ) : showNumericScore ? (
-                  <span className="font-mono text-xl lg:text-2xl font-extrabold tabular-nums text-white tracking-tight">
+                  <span className="font-display text-xl lg:text-2xl font-extrabold tabular-nums text-white tracking-tight">
                     {item.homeScore} – {item.awayScore}
                   </span>
                 ) : (
-                  <span className="font-mono text-sm font-bold tabular-nums text-zinc-300">
+                  <span className="font-display text-sm font-bold tabular-nums text-zinc-200">
                     {localKickoffTime || 'VS'}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center justify-start gap-3 min-w-0">
-                <TeamCrestImg src={item.awayLogo} shortCode={item.awayShort} alt={item.awayTeam} />
-                <span className="text-base lg:text-[17px] font-bold text-white leading-snug text-left break-words">
+              <div className="flex items-center justify-start gap-3.5 min-w-0">
+                <TeamCrestImg src={item.awayLogo} shortCode={item.awayShort} alt={item.awayTeam} size="lg" />
+                <span className="font-display text-base lg:text-[18px] font-bold text-white leading-snug text-left break-words">
                   {item.awayTeam}
                 </span>
               </div>
@@ -380,8 +387,8 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
           </div>
         </div>
 
-        {/* RIGHT ZONE (Desktop) / BOTTOM ZONE (Mobile): Primary Watch CTA + Signals + Multi + Details */}
-        <div className="relative z-10 lg:w-[340px] xl:w-[380px] shrink-0 flex flex-col justify-center gap-2">
+        {/* RIGHT ZONE (Desktop) / BOTTOM ZONE (Mobile): Clear Primary Watch CTA + Quiet Secondary Controls */}
+        <div className="relative z-10 lg:w-[300px] xl:w-[330px] shrink-0 flex flex-col justify-center gap-1.5">
           {primaryEntry ? (
             <>
               <button
@@ -391,23 +398,27 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 onMouseEnter={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onTouchStart={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
-                className={`min-h-[44px] w-full min-w-0 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors active:scale-[0.99] border ${
+                className={`min-h-[44px] w-full min-w-0 px-4 py-2 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99] ${
                   activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
-                    ? 'bg-white border-white text-black'
-                    : 'bg-white hover:bg-zinc-200 text-black border-white'
+                    ? 'bg-[#9146FF] text-white'
+                    : 'bg-white hover:bg-zinc-200 text-black'
                 }`}
               >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  {isExtracting ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                  )}
-                  <span className="truncate">{isExtracting ? pickLang(lang,{es:'Cargando…',ca:'Carregant…',en:'Loading…'}) : isPlayingThisMatch ? pickLang(lang,{es:'En reproducción',ca:'En reproducció',en:'Playing'}) : pickLang(lang,{es:'Ver partido',ca:'Veure partit',en:'Watch match'})}</span>
+                {isExtracting ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current shrink-0" />
+                )}
+                <span className="truncate">
+                  {isExtracting
+                    ? pickLang(lang, { es: 'Conectando…', ca: 'Connectant…', en: 'Connecting…' })
+                    : isPlayingThisMatch
+                    ? pickLang(lang, { es: 'En reproducción', ca: 'En reproducció', en: 'Playing' })
+                    : pickLang(lang, { es: 'Ver partido', ca: 'Veure partit', en: 'Watch match' })}
                 </span>
               </button>
 
-              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <div className="flex items-center justify-between gap-1.5 flex-wrap sm:flex-nowrap">
                 {formattedSignals.length > 1 && (
                   <button
                     type="button"
@@ -418,24 +429,24 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                       triggerHaptic('light');
                       setSignalsOpen((prev) => !prev);
                     }}
-                    className={`min-h-[44px] flex-1 px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap ${
+                    className={`min-h-[38px] flex-1 px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                       signalsOpen
-                        ? 'bg-white/[0.12] border-white/25 text-white'
-                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-zinc-200 hover:text-white'
+                        ? 'bg-white/[0.12] text-white'
+                        : 'bg-transparent hover:bg-white/[0.07] text-[#B0B3C0] hover:text-white'
                     }`}
                   >
-                    <Tv className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                    <span className="tabular-nums">
+                    <Tv className="w-3.5 h-3.5 shrink-0" />
+                    <span>
                       {pickLang(lang, {
-                        es: 'Alternativas',
-                        ca: 'Alternatives',
-                        en: 'Alternatives',
+                        es: 'Señales',
+                        ca: 'Senyals',
+                        en: 'Streams',
                         zh: `信号 (${formattedSignals.length})`,
                         rif: `Lqanawat (${formattedSignals.length})`,
                       })}
                     </span>
                     <ChevronDown
-                      className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 shrink-0 ${
+                      className={`w-3.5 h-3.5 transition-transform duration-150 shrink-0 ${
                         signalsOpen ? 'rotate-180' : ''
                       }`}
                     />
@@ -456,19 +467,19 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                         sourceUrl: primaryCh.sourceUrl,
                         fallbackUrls,
                         title: `${item.homeTeam} vs ${item.awayTeam}`,
-                        subtitle: item.leagueName || item.groupTitle || 'Multi-Partido HD',
+                        subtitle: item.leagueName || item.groupTitle || 'Multipantalla HD',
                         matchId: item.id,
                       });
                     }}
                     aria-label={pickLang(lang, {
-                      es: 'Añadir a Multi-Partido',
-                      ca: 'Afegir a Multi-Partit',
-                      en: 'Add to Multi-View',
+                      es: 'Añadir a multipantalla',
+                      ca: 'Afegir a multipantalla',
+                      en: 'Add to multi-view',
                     })}
-                    className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 border whitespace-nowrap shrink-0 ${
+                    className={`min-h-[38px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 whitespace-nowrap shrink-0 ${
                       isInMultiScreen
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-white/[0.05] hover:bg-white/10 border-white/10 text-zinc-200'
+                        ? 'bg-emerald-500/18 text-emerald-300'
+                        : 'bg-transparent hover:bg-white/[0.07] text-[#B0B3C0] hover:text-white'
                     }`}
                   >
                     {isInMultiScreen ? (
@@ -478,8 +489,8 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     )}
                     <span>
                       {isInMultiScreen
-                        ? pickLang(lang, { es: 'En Multi', ca: 'En Multi', en: 'In Multi' })
-                        : '+ Multi'}
+                        ? pickLang(lang, { es: 'En pantalla', ca: 'En pantalla', en: 'In multi-view' })
+                        : pickLang(lang, { es: 'Multipantalla', ca: 'Multipantalla', en: 'Multi-view' })}
                     </span>
                   </button>
                 )}
@@ -490,10 +501,10 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     e.stopPropagation();
                     onOpenMatchSheet(item);
                   }}
-                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white transition-colors active:scale-95 whitespace-nowrap shrink-0"
+                  className="min-h-[38px] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer bg-transparent hover:bg-white/[0.07] text-[#B0B3C0] hover:text-white transition-colors active:scale-95 whitespace-nowrap shrink-0"
                 >
                   <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </>

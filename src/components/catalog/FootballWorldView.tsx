@@ -285,36 +285,41 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         )}
       </div>
 
-      {/* Direct launch uses the existing catalog only. */}
-      <a href="/movistar-laliga"
+      {/* Flagship DIAL 54 broadcast card */}
+      <a
+        href="/movistar-laliga"
         onClick={(event) => {
           if (!laLigaDial54Channel || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           handleLaunchChannel(laLigaDial54Channel);
         }}
-        className="rtv-broadcast-feature w-full min-h-[84px] px-4 sm:px-6 py-4 rounded-2xl bg-[#09090b] hover:bg-[#111114] border border-white/[0.12] hover:border-[#38BDF8]/60 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer active:scale-[0.99]"
+        className="rtv-broadcast-feature group w-full min-h-[76px] px-4 sm:px-5 py-3.5 rounded-xl bg-gradient-to-r from-[#0E1320] via-[#0B0B0E] to-[#130E22] hover:from-[#131A2C] hover:to-[#19122D] border border-white/[0.1] hover:border-[#9146FF]/55 flex items-center justify-between gap-3.5 text-left transition-all cursor-pointer active:scale-[0.99]"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="w-11 h-11 rounded-xl bg-[#00a8e8]/15 border border-[#00a8e8]/40 text-[#38BDF8] font-mono font-bold text-sm flex items-center justify-center shrink-0">
-            54
-          </span>
+        <div className="flex items-center gap-3.5 min-w-0">
+          {laLigaDial54Channel ? (
+            <ChannelLogoBadge channel={laLigaDial54Channel} size="md" />
+          ) : (
+            <span className="w-11 h-11 rounded-xl bg-[#141418] border border-white/15 text-white font-display font-extrabold text-base flex items-center justify-center shrink-0 tabular-nums">
+              54
+            </span>
+          )}
           <div className="min-w-0">
-            <p className="rtv-broadcast-channel-name font-display font-bold text-sm sm:text-[15px] text-white">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E50914]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E50914]" aria-hidden="true" />
+                <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
+              </span>
+              <span className="text-xs font-semibold text-[#B0B3C0] tabular-nums">· Dial 54</span>
+            </div>
+            <p className="rtv-broadcast-channel-name font-display font-bold text-base sm:text-lg text-white leading-tight truncate mt-0.5">
               {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
-            </p>
-            <p className="text-xs text-zinc-400 truncate mt-0.5">
-              {pickLang(lang, {
-                es: 'Ver canal en directo',
-                ca: 'Veure canal en directe',
-                en: 'Watch live channel',
-              })}
             </p>
           </div>
         </div>
-        <span className="min-h-11 px-3.5 rounded-xl bg-white text-black font-semibold text-xs inline-flex items-center gap-1.5 shrink-0">
+        <span className="min-h-11 px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors">
           <Play className="w-3.5 h-3.5 fill-current" />
           <span className="hidden sm:inline">
-            {pickLang(lang, { es: 'Ver ahora', ca: 'Veure ara', en: 'Watch now' })}
+            {pickLang(lang, { es: 'Ver en directo', ca: 'Veure en directe', en: 'Watch live' })}
           </span>
           <Tv className="w-3.5 h-3.5 sm:hidden" />
         </span>

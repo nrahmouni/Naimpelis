@@ -50,13 +50,26 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
     }
   };
 
+  const fallbackProgramCopy =
+    ch.category === 'china_football'
+      ? pickLang(lang, {
+          es: 'Fútbol internacional en directo · HD',
+          ca: 'Futbol internacional en directe · HD',
+          en: 'Live international football · HD',
+        })
+      : pickLang(lang, {
+          es: `Emisión en directo · ${ch.network}`,
+          ca: `Emissió en directe · ${ch.network}`,
+          en: `Live broadcast · ${ch.network}`,
+        });
+
   return (
     <div
       data-playing={isPlaying}
-      className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[88px] p-3 rounded-lg border flex items-center justify-between gap-2 sm:gap-3 transition-colors ${
+      className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[68px] px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
         isPlaying
-          ? 'border-[var(--text-secondary)] bg-[var(--bg-elevated)]'
-          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]'
+          ? 'border-[#9146FF]/55 bg-[#141418]'
+          : 'bg-[#0B0B0E] border-white/[0.06] hover:bg-[#141418] hover:border-white/[0.12]'
       }`}
     >
       <button
@@ -67,30 +80,43 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
         className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
       >
-        <div className="rtv-channel-brand shrink-0 flex flex-col items-center gap-1">
+        <div className="rtv-channel-brand shrink-0 flex items-center">
           <ChannelLogoBadge channel={ch} size="md" />
-          {ch.dial != null && <span className="text-xs font-mono font-bold text-zinc-300 tabular-nums">{ch.dial}</span>}
         </div>
 
-        <div className="rtv-channel-info min-w-0 flex-1 space-y-1.5">
-          <div className="rtv-channel-name font-semibold text-base text-[var(--text-primary)] leading-snug break-words flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5">
-            <span className="break-words">{ch.name}</span>
-
-          </div>
-          <div className="rtv-channel-program text-sm text-[var(--text-secondary)] leading-snug break-words">
-            {chEpg?.now ? (
-              <>
-                <span className="rtv-channel-program-title text-zinc-300">{chEpg.now.title}</span>
-                <span className="rtv-channel-time font-mono tabular-nums text-zinc-300">
-                  {chEpg.now.startLabel} – {chEpg.now.stopLabel}
-                </span>
-              </>
-            ) : ch.category === 'china_football' ? (
-              'China (中文 · 欧冠/西甲/英超)'
-            ) : (
-              ch.network
+        <div className="rtv-channel-info min-w-0 flex-1 space-y-1">
+          <div className="rtv-channel-name flex items-center gap-2 min-w-0">
+            {ch.dial != null && (
+              <span className="text-xs font-bold text-[#B0B3C0] tabular-nums shrink-0">
+                {String(ch.dial).padStart(2, '0')}
+              </span>
+            )}
+            <span className="font-display font-bold text-[15px] text-[var(--text-primary)] leading-snug truncate">
+              {ch.name}
+            </span>
+            {isPlaying && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E50914] shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E50914]" aria-hidden="true" />
+                <span>{pickLang(lang, { es: 'En emisión', ca: 'En emissió', en: 'On air' })}</span>
+              </span>
             )}
           </div>
+
+          <div className="rtv-channel-program text-[13px] text-[var(--text-secondary)] leading-snug flex items-baseline gap-2 min-w-0">
+            {chEpg?.now ? (
+              <>
+                <span className="rtv-channel-program-title text-zinc-200 truncate">
+                  {chEpg.now.title}
+                </span>
+                <span className="rtv-channel-time text-xs tabular-nums text-[#B0B3C0] shrink-0">
+                  {chEpg.now.startLabel}–{chEpg.now.stopLabel}
+                </span>
+              </>
+            ) : (
+              <span className="truncate text-[#B0B3C0]">{fallbackProgramCopy}</span>
+            )}
+          </div>
+
           {chEpg?.now && Number.isFinite(chEpg.progressPct) && (
             <div
               role="progressbar"
@@ -98,10 +124,10 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
               aria-valuemax={100}
               aria-valuenow={Math.round(Math.max(0, Math.min(100, chEpg.progressPct)))}
               aria-label={chEpg.now.title}
-              className="h-1.5 w-full max-w-[240px] rounded-full bg-white/[0.08] overflow-hidden"
+              className="h-1 w-full max-w-[200px] rounded-full bg-white/[0.09] overflow-hidden"
             >
               <div
-                className="h-full bg-white rounded-full transition-[width]"
+                className="h-full bg-[#9146FF] rounded-full transition-[width]"
                 style={{
                   width: `${Math.max(0, Math.min(100, chEpg.progressPct))}%`,
                 }}
@@ -111,7 +137,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         </div>
       </button>
 
-      <div className="rtv-channel-actions flex items-center gap-1 shrink-0">
+      <div className="rtv-channel-actions flex items-center gap-0.5 shrink-0">
         <button
           type="button"
           onClick={(e) => {
@@ -124,9 +150,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             ca: `Programació de ${ch.name}`,
             en: `Programme guide for ${ch.name}`,
           })}
-          className="min-w-11 min-h-11 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+          className="min-w-10 min-h-10 rounded-lg text-zinc-500 opacity-70 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
         >
-          <CalendarDays size={20} aria-hidden="true"/>
+          <CalendarDays size={17} aria-hidden="true" />
         </button>
 
         <button
@@ -148,13 +174,13 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
           }}
           aria-pressed={faved}
           aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' }) + ': ' + ch.name}
-          className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+          className={`min-w-10 min-h-10 rounded-lg flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
             faved
-              ? 'text-white bg-white/10'
-              : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+              ? 'text-[#A78BFA] bg-[#9146FF]/15 opacity-100'
+              : 'text-zinc-500 opacity-70 group-hover:opacity-100 hover:text-white hover:bg-white/[0.08]'
           }`}
         >
-          <Star className={`w-5 h-5 ${faved ? 'fill-current' : ''}`} />
+          <Star className={`w-[17px] h-[17px] ${faved ? 'fill-current' : ''}`} />
         </button>
       </div>
     </div>

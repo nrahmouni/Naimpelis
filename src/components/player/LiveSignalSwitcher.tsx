@@ -222,47 +222,27 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         }}
         aria-expanded={drawerOpen}
         aria-haspopup="dialog"
-        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
+        className={`h-10 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-2 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
           drawerOpen
-            ? 'bg-[#9146FF] border-[#A78BFA]/70 text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
-            : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.12] text-white'
+            ? 'bg-[var(--brand-primary)] border-[#B48EFF]/60 text-white'
+            : 'bg-[#111116] hover:bg-[#191920] border-white/[0.09] text-white'
         }`}
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
         <span className="truncate">
-          {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} {activeEntry.idx + 1}
+          {pickLang(lang, { es: 'Cambiar señal', ca: 'Canviar senyal', en: 'Switch feed' })}
         </span>
         <span
-          className={`font-mono text-[10px] tabular-nums shrink-0 ${
+          className={`text-[11px] font-semibold tabular-nums shrink-0 ${
             activeEntry.resLabel === '4K'
               ? 'text-amber-300'
               : drawerOpen
               ? 'text-white/90'
-              : 'text-[#A78BFA]'
+              : 'text-[#C4B5FD]'
           }`}
         >
           {activeEntry.resLabel}
         </span>
-        {activeEntry.visualEntry?.status === 'live_match' && (
-          <span className="hidden sm:inline text-[10px] font-bold text-emerald-400 shrink-0">
-            · {pickLang(lang, { es: 'En partido', ca: 'En partit', en: 'In match' })}
-          </span>
-        )}
-        {activeEntry.visualEntry?.status === 'slate_waiting' && (
-          <span className="text-[10px] font-bold text-amber-300 shrink-0">
-            · {pickLang(lang, { es: 'En espera', ca: 'En espera', en: 'Waiting' })}
-          </span>
-        )}
-        {activeEntry.visualEntry?.status === 'promo_trap' && (
-          <span className="text-[10px] font-bold text-rose-400 shrink-0">
-            · {pickLang(lang, { es: 'Publi 1001', ca: 'Publi 1001', en: 'Promo 1001' })}
-          </span>
-        )}
-        {enriched.length > 1 && (
-          <span className="font-mono text-[10px] text-zinc-400 tabular-nums shrink-0">
-            ({enriched.length})
-          </span>
-        )}
         <ChevronDown
           className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${
             drawerOpen ? 'rotate-180 text-white' : ''

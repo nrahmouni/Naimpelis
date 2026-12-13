@@ -38,6 +38,7 @@ import {
   getDeviceTimeZone,
 } from '../utils/localMatchTime';
 import { FootballMatchRow } from './sports/FootballMatchRow';
+import { formatLocalizedCompetitionTitle } from './sports/competitionLabel';
 import {
   queryClient,
   readCachedFootballBoardSnapshotWithMeta,
@@ -735,7 +736,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
               {pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })}
             </button>
           ) : (
-            <div className="rtv-fixture-date inline-flex items-center rounded-xl bg-[#09090b] border border-white/[0.08] shrink-0">
+            <div className="rtv-fixture-date inline-flex items-center gap-1 rounded-xl bg-[#0B0B0E] border border-white/[0.08] p-1 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -750,13 +751,42 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   zh: '前一天',
                   rif: 'Ass iɛeddan',
                 })}
-                className="min-w-11 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                className="min-w-9 min-h-9 rounded-lg flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.07] cursor-pointer transition-colors"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <label className="relative px-1.5 min-h-11 flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer hover:text-zinc-200 transition-colors">
-                <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                <span>{activeDateLabel}</span>
+              <div className="hidden sm:flex items-center gap-0.5">
+                {([-1, 0, 1] as const).map((offsetVal) => {
+                  const lbl =
+                    offsetVal === -1
+                      ? pickLang(lang, { es: 'Ayer', ca: 'Ahir', en: 'Yesterday' })
+                      : offsetVal === 0
+                      ? pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today' })
+                      : pickLang(lang, { es: 'Mañana', ca: 'Demà', en: 'Tomorrow' });
+                  const selected = dayOffset === offsetVal;
+                  return (
+                    <button
+                      key={offsetVal}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setDayOffset(offsetVal);
+                        setStatusTab('all');
+                      }}
+                      className={`min-h-9 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-white text-black'
+                          : 'text-[#B0B3C0] hover:text-white hover:bg-white/[0.07]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="relative px-2 min-h-9 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer hover:bg-white/[0.07] transition-colors">
+                <Calendar className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                <span className={dayOffset >= -1 && dayOffset <= 1 ? 'sm:hidden' : ''}>{activeDateLabel}</span>
                 <input
                   type="date"
                   value={activeDateInfo.isoDate}
@@ -792,7 +822,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   zh: '下一天',
                   rif: 'Ass i d-yegguren',
                 })}
-                className="min-w-11 min-h-11 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                className="min-w-9 min-h-9 rounded-lg flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.07] cursor-pointer transition-colors"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -801,9 +831,9 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         </div>
 
         {loading && matches.length === 0 ? (
-          <div className="space-y-3">
-            <div className="px-4 py-3 rounded-xl bg-[#09090b] border border-white/[0.08] flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
-              <span className="w-2 h-2 rounded-full bg-white shrink-0" />
+          <div className="space-y-3" role="status" aria-busy="true">
+            <div className="px-4 py-2.5 rounded-xl bg-[#0B0B0E] border border-white/[0.06] flex items-center gap-2.5 text-xs font-semibold text-[#B0B3C0]">
+              <span className="w-2 h-2 rounded-full bg-[#9146FF] animate-pulse shrink-0" />
               <span>
                 {calendarScope
                   ? pickLang(lang, {
@@ -812,24 +842,33 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       en: 'Loading upcoming fixtures for this competition...',
                     })
                   : pickLang(lang, {
-                      es: 'Cargando partidos...',
-                      ca: 'Carregant partits...',
-                      en: 'Loading matches...',
+                      es: 'Cargando agenda deportiva...',
+                      ca: 'Carregant agenda esportiva...',
+                      en: 'Loading sports schedule...',
                     })}
               </span>
             </div>
-            <div className="space-y-3">
-              {Array.from({ length: 5 }).map((_, idx) => (
+            <div className="space-y-2.5">
+              {Array.from({ length: 4 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-32 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 flex flex-col justify-between skeleton-shimmer"
+                  className="rounded-xl bg-[#0B0B0E] border border-white/[0.06] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 skeleton-shimmer"
                 >
-                  <div className="w-28 h-3.5 rounded bg-white/[0.06]" />
-                  <div className="space-y-2">
-                    <div className="w-48 h-4 rounded bg-white/[0.07]" />
-                    <div className="w-40 h-4 rounded bg-white/[0.05]" />
+                  <div className="flex-1 space-y-3">
+                    <div className="w-28 h-3 rounded bg-white/[0.07]" />
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2.5 flex-1">
+                        <div className="w-9 h-9 rounded-full bg-white/[0.08] shrink-0" />
+                        <div className="w-28 h-4 rounded bg-white/[0.08]" />
+                      </div>
+                      <div className="w-16 h-8 rounded-lg bg-white/[0.06] shrink-0" />
+                      <div className="flex items-center gap-2.5 flex-1 justify-end">
+                        <div className="w-28 h-4 rounded bg-white/[0.08]" />
+                        <div className="w-9 h-9 rounded-full bg-white/[0.08] shrink-0" />
+                      </div>
+                    </div>
                   </div>
-                  <div className="w-24 h-8 rounded-xl bg-white/[0.06]" />
+                  <div className="lg:w-[240px] h-11 rounded-xl bg-white/[0.08] shrink-0" />
                 </div>
               ))}
             </div>
@@ -931,14 +970,14 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           <div className="space-y-4">
             {groupedCompetitions.map((group) => (
               <section key={group.key} className="space-y-2.5">
-                <div className="px-0.5 pt-1 flex items-center gap-2">
+                <div className="px-0.5 pt-2 flex items-center gap-2.5">
                   <RegionFlagImg
                     src={group.regionFlagUrl}
                     alt={group.regionName}
                     groupTitle={group.groupTitle}
                   />
-                  <h3 className="text-xs sm:text-sm font-bold text-zinc-200 leading-snug break-words">
-                    {group.groupTitle}
+                  <h3 className="font-display text-sm sm:text-base font-bold text-white leading-snug tracking-tight break-words">
+                    {formatLocalizedCompetitionTitle(group.groupTitle, lang)}
                   </h3>
                 </div>
 

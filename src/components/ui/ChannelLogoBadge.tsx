@@ -523,6 +523,13 @@ const RenderChannelArtwork: React.FC<{
   );
 };
 
+const DARK_INK_LOGO_ID_RE =
+  /^(?:mplus-(?:laliga|vamos|champions|deportes|golf|accion|comedia|drama|cine|estrenos)|dazn-f1|eurosport|rmtv|golplay|tdp|teledeporte|dmax|dkiss|trece|ten|paramount|neox|nova|mega|atreseries|divinity|energy|fdf|bemad|boing|clan|24h)/i;
+
+export function usesLightLogoPlate(channelId: string): boolean {
+  return DARK_INK_LOGO_ID_RE.test(channelId || '');
+}
+
 export const ChannelLogoBadge: React.FC<ChannelLogoBadgeProps> = ({
   channel,
   size = 'md',
@@ -539,22 +546,27 @@ export const ChannelLogoBadge: React.FC<ChannelLogoBadgeProps> = ({
 
   const canTryOfficialImg = Boolean(officialLogoUrl && !imgFailed);
   const showOfficialSurface = canTryOfficialImg && imgLoaded;
+  const lightPlate = usesLightLogoPlate(channel.id);
   const tone = channel.brandTone || '#9146FF';
 
   return (
     <div
-      className={`relative shrink-0 select-none shadow-md ${SIZE_CLASSES[size]} ${className}`}
+      className={`relative shrink-0 select-none ${SIZE_CLASSES[size]} ${className}`}
     >
       <div
         className={`w-full h-full overflow-hidden rounded-[inherit] border flex items-center justify-center relative ${
-          showOfficialSurface
-            ? 'bg-white/[0.11] border-white/[0.18]'
-            : 'bg-[#121521] border-white/[0.14]'
+          showOfficialSurface && lightPlate
+            ? 'bg-[#F3F4F8] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]'
+            : 'bg-[#161820] border-white/[0.1]'
         }`}
         style={
-          showOfficialSurface
+          showOfficialSurface && lightPlate
             ? {
-                backgroundImage: `radial-gradient(circle at 50% 42%, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.07) 60%, ${tone}28 100%)`,
+                backgroundImage: `radial-gradient(circle at 50% 35%, #FFFFFF 0%, #ECEEF4 78%, ${tone}18 100%)`,
+              }
+            : showOfficialSurface
+            ? {
+                backgroundImage: `radial-gradient(circle at 50% 30%, #232634 0%, #14161E 85%)`,
               }
             : undefined
         }
@@ -582,7 +594,7 @@ export const ChannelLogoBadge: React.FC<ChannelLogoBadgeProps> = ({
               setImgLoaded(false);
               setImgFailed(true);
             }}
-            className={`relative z-[1] w-[82%] h-[82%] object-contain drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-opacity duration-200 ${
+            className={`relative z-[1] w-[76%] h-[76%] object-contain transition-opacity duration-200 ${
               imgLoaded ? 'opacity-100' : 'opacity-0'
             }`}
           />

@@ -15,7 +15,7 @@ export function normalizeMusicLang(appLang?: AppLanguage | string): MusicLang {
     return appLang;
   }
   if (appLang === 'rif') return 'fr';
-  return 'en';
+  return 'es';
 }
 
 export interface MusicCopy {

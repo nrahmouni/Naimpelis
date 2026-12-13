@@ -497,49 +497,65 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {isExtracting && (
-        <div className="pointer-events-auto absolute inset-0 z-25 bg-[#000000]/95 flex flex-col items-center justify-center p-4 text-center">
-          <RiffanLoaderR size={isMinimized ? 36 : 56} className="mb-2" />
-          {!isMinimized && (
-            <>
-              <p className="font-display font-semibold text-xs sm:text-base text-white max-w-md">
-                {extractionLabel || extractingTitleCopy}
-              </p>
-              <p className="text-[11px] sm:text-xs text-zinc-300 mt-1 max-w-sm">
-                {videoState.seriesMeta ? pickLang(lang,{es:'Buscando una fuente para este episodio. Puedes cancelar.',ca:'Cercant una font per a aquest episodi. Pots cancel·lar.',en:'Looking for a source for this episode. You can cancel.'}) : extractingSubCopy}
-              </p>
-            </>
+        <div className="pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
+          {videoState.poster && (
+            <img
+              src={videoState.poster}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-25 scale-105 blur-md"
+            />
           )}
-          {onCancelExtraction && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                triggerHaptic('light');
-                onCancelExtraction();
-              }}
-              aria-label={pickLang(lang, {
-                es: 'Cancelar carga',
-                ca: 'Cancel·lar càrrega',
-                en: 'Cancel loading',
-                zh: '取消加载',
-              })}
-              className={`pointer-events-auto cursor-pointer active:scale-95 transition-all inline-flex items-center justify-center gap-1.5 font-semibold border border-white/20 bg-white/[0.1] hover:bg-white/[0.18] text-white ${
-                isMinimized
-                  ? 'mt-1.5 h-7 px-2.5 rounded-lg text-[10px]'
-                  : 'mt-3.5 min-h-11 px-4 rounded-xl text-xs sm:text-sm'
-              }`}
-            >
-              <RiffanCloseIcon size={14} tone="current" />
-              <span>
-                {pickLang(lang, {
-                  es: 'Cancelar',
-                  ca: 'Cancel·lar',
-                  en: 'Cancel',
-                  zh: '取消',
+          <div className="relative z-10 flex flex-col items-center">
+            <RiffanLoaderR size={isMinimized ? 36 : 54} className="mb-2.5" />
+            {!isMinimized && (
+              <>
+                <p className="font-display font-bold text-sm sm:text-base text-white max-w-md tracking-tight">
+                  {extractionLabel || extractingTitleCopy}
+                </p>
+                <p className="text-xs text-[#B0B3C0] mt-1 max-w-sm leading-relaxed">
+                  {videoState.seriesMeta
+                    ? pickLang(lang, {
+                        es: 'Preparando la mejor fuente para este episodio.',
+                        ca: 'Preparant la millor font per a aquest episodi.',
+                        en: 'Preparing the best source for this episode.',
+                      })
+                    : extractingSubCopy}
+                </p>
+              </>
+            )}
+            {onCancelExtraction && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerHaptic('light');
+                  onCancelExtraction();
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Cancelar carga',
+                  ca: 'Cancel·lar càrrega',
+                  en: 'Cancel loading',
+                  zh: '取消加载',
                 })}
-              </span>
-            </button>
-          )}
+                className={`pointer-events-auto cursor-pointer active:scale-95 transition-all inline-flex items-center justify-center gap-1.5 font-semibold border border-white/15 bg-black/60 hover:bg-white/[0.14] backdrop-blur-md text-white ${
+                  isMinimized
+                    ? 'mt-1.5 h-7 px-2.5 rounded-lg text-[10px]'
+                    : 'mt-4 min-h-11 px-4 rounded-xl text-xs sm:text-sm'
+                }`}
+              >
+                <RiffanCloseIcon size={14} tone="current" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Cancelar',
+                    ca: 'Cancel·lar',
+                    en: 'Cancel',
+                    zh: '取消',
+                  })}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -551,48 +567,25 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             {videoState.isLive && !isMinimized && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 inset-x-0 z-25 h-[2.5px] overflow-hidden bg-white/[0.06]"
+                className="pointer-events-none absolute top-0 inset-x-0 z-25 h-[3px] overflow-hidden bg-white/[0.06]"
               >
-                <div className="h-full w-[42%] bg-gradient-to-r from-transparent via-[#38BDF8] to-[#9146FF] rtv-signal-sweep" />
+                <div className="h-full w-[42%] bg-gradient-to-r from-transparent via-[#A78BFA] to-[#9146FF] rtv-signal-sweep" />
               </div>
             )}
 
             <div
               role="status"
               aria-live="polite"
-              className={`pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#000000] border border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.85)] ${
+              className={`pointer-events-none absolute z-25 flex items-center gap-3 bg-[#0B0B0E]/88 backdrop-blur-xl border border-white/[0.14] shadow-[0_14px_38px_rgba(0,0,0,0.78)] ${
                 isMinimized
                   ? 'top-2 left-2 p-1.5 rounded-lg'
-                  : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3 py-2 rounded-xl max-w-[calc(100%-24px)]'
+                  : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3.5 py-2.5 rounded-xl max-w-[calc(100%-24px)]'
               }`}
             >
-              <div className="relative w-5 h-5 shrink-0 flex items-center justify-center">
-                <svg
-                  viewBox="0 0 24 24"
-                  className="w-5 h-5 animate-spin text-[#00F593]"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="12"
-                    cy="12"
-                    r="9"
-                    stroke="currentColor"
-                    strokeOpacity="0.2"
-                    strokeWidth="2.4"
-                  />
-                  <path
-                    d="M21 12a9 9 0 0 0-9-9"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <span className="w-1.5 h-1.5 rounded-full bg-[#9146FF] absolute" />
-              </div>
+              <RiffanLoaderR size={isMinimized ? 20 : 26} className="shrink-0" />
               {!isMinimized && (
-                <div className="min-w-0 leading-tight">
-                  <div className="text-[11px] sm:text-xs font-semibold text-white truncate">
+                <div className="min-w-0 leading-snug">
+                  <div className="font-display text-xs sm:text-[13px] font-bold text-white truncate">
                     {videoState.isLive
                       ? streamRefreshPhase === 'switching'
                         ? pickLang(lang, {
@@ -602,27 +595,32 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                           })
                         : streamRefreshPhase === 'reconnecting'
                         ? pickLang(lang, {
-                            es: 'Reconectando emisión…',
-                            ca: 'Reconnectant emissió…',
-                            en: 'Reconnecting stream…',
+                            es: 'Recuperando señal…',
+                            ca: 'Recuperant senyal…',
+                            en: 'Recovering signal…',
                           })
                         : streamRefreshPhase === 'recovering'
                         ? pickLang(lang, {
-                            es: 'Refrescando en directo…',
-                            ca: 'Refrescant en directe…',
-                            en: 'Refreshing live feed…',
+                            es: 'Estabilizando directo…',
+                            ca: 'Estabilitzant directe…',
+                            en: 'Stabilizing live feed…',
                           })
                         : pickLang(lang, {
-                            es: 'Conectando emisión en directo…',
-                            ca: 'Connectant emissió en directe…',
-                            en: 'Connecting live stream…',
+                            es: 'Preparando señal en directo…',
+                            ca: 'Preparant senyal en directe…',
+                            en: 'Preparing live stream…',
                           })
                       : pickLang(lang, {
-                          es: 'Cargando vídeo…',
-                          ca: 'Carregant vídeo…',
-                          en: 'Buffering…',
+                          es: 'Cargando reproducción…',
+                          ca: 'Carregant reproducció…',
+                          en: 'Loading video…',
                         })}
                   </div>
+                  {videoState.title && (
+                    <div className="text-[11px] text-[#B0B3C0] truncate max-w-[240px]">
+                      {videoState.title}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

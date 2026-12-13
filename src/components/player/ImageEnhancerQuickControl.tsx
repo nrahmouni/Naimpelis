@@ -99,21 +99,21 @@ export const ImageEnhancerQuickControl: React.FC<ImageEnhancerQuickControlProps>
           en: 'HDR+ Image Enhancer',
         })}
         className={`${
-          tvHudStyle ? 'min-h-[44px] px-3 rounded-2xl' : 'min-h-11 px-2 sm:px-3 rounded-lg'
-        } border text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all tv-focus-ring ${
+          tvHudStyle ? 'min-h-[44px] px-3 rounded-xl' : 'min-h-10 px-2.5 sm:px-3 rounded-xl'
+        } border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all tv-focus-ring ${
           config.enabled
-            ? 'bg-white border-white text-black'
+            ? 'bg-[var(--brand-primary)]/20 border-[#B48EFF]/45 text-[#E9D5FF]'
             : open
-            ? 'bg-white/15 border-white/30 text-white'
-            : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.1] text-zinc-200'
+            ? 'bg-white/12 border-white/25 text-white'
+            : 'bg-[#111116] hover:bg-[#191920] border-white/[0.08] text-zinc-200'
         }`}
       >
         <Sparkles
           className={`w-3.5 h-3.5 shrink-0 ${
-            config.enabled ? 'text-black' : 'text-zinc-300'
+            config.enabled ? 'text-[#C4B5FD]' : 'text-zinc-400'
           }`}
         />
-        <span>HDR+</span>
+        <span>{pickLang(lang, { es: 'Imagen', ca: 'Imatge', en: 'Picture' })}</span>
       </button>
 
       {open &&
@@ -141,16 +141,16 @@ export const ImageEnhancerQuickControl: React.FC<ImageEnhancerQuickControlProps>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-[#A78BFA] shrink-0" />
-                    <h3 className="text-xs font-extrabold text-white tracking-tight truncate">
+                    <h3 className="text-sm font-bold text-white tracking-tight truncate">
                       {pickLang(lang, {
-                        es: 'Mejorador de imagen HDR+',
-                        ca: 'Millorador d’imatge HDR+',
-                        en: 'HDR+ Image Enhancer',
+                        es: 'Mejora visual en tiempo real',
+                        ca: 'Millora visual en temps real',
+                        en: 'Real-time picture enhancement',
                       })}
                     </h3>
                   </div>
-                  <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
-                    {categoryLabel} · {engineLabel}
+                  <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
+                    {categoryLabel} · {engineLabel} · {pickLang(lang, { es: 'Ajuste de contraste y nitidez', ca: 'Ajust de contrast i nitidesa', en: 'Contrast & sharpness filter' })}
                   </p>
                 </div>
 

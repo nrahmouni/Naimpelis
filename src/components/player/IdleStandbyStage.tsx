@@ -10,6 +10,7 @@ import {
   RiffanLiveIcon,
   RiffanWarningIcon,
 } from '../ui/RiffanIcons';
+import { RiffanBrandLogo } from '../NaimBrandLogo';
 
 const MotionTvArenaStage = lazyWithRetry(() =>
   import('../games/motion/MotionTvArenaStage').then((m) => ({
@@ -65,9 +66,9 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
   }
 
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center pt-14 sm:pt-8 pb-5 px-5 text-center bg-gradient-to-b from-[#0E1017] via-[var(--bg-obsidian)] to-[var(--bg-obsidian)] overflow-y-auto">
+    <div className="absolute inset-0 flex flex-col items-center justify-center pt-14 sm:pt-8 pb-5 px-5 text-center bg-[radial-gradient(ellipse_at_50%_20%,rgba(145,70,255,0.16),#07070A_58%,#000000_100%)] overflow-y-auto">
       {isTvMode && (
-        <div className="mb-4 px-4 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-xs sm:text-sm font-semibold text-emerald-300 flex items-center gap-2">
+        <div className="mb-4 px-4 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/30 text-xs sm:text-sm font-semibold text-emerald-300 flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-400" />
           <span>
             {pickLang(lang, {
@@ -78,24 +79,24 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
           </span>
         </div>
       )}
-      <div className="w-12 h-12 rounded-lg bg-white/[0.06] border border-white/[0.12] flex items-center justify-center mb-3 shadow-[0_0_30px_rgba(255,255,255,0.06)]">
-        <Tv className="w-6 h-6 text-white" />
+      <div className="mb-4 flex items-center justify-center">
+        <RiffanBrandLogo variant="mark" size={52} withFrame />
       </div>
-      <h3 className="font-display font-semibold text-base sm:text-2xl text-white text-balance">
+      <h3 className="font-display font-bold text-lg sm:text-2xl text-white text-balance tracking-tight">
         {isTvMode
           ? pickLang(lang, {
-              es: 'Televisor listo para proyectar en 1080p',
-              ca: 'Televisor preparat per projectar en 1080p',
-              en: 'TV ready to project in 1080p',
+              es: 'Televisor listo para proyectar',
+              ca: 'Televisor preparat per projectar',
+              en: 'TV ready to cast',
             })
           : t.standbyTitle}
       </h3>
-      <p className="text-xs sm:text-base text-zinc-400 max-w-lg mt-1.5">
+      <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-md mt-1.5 leading-relaxed">
         {isTvMode
           ? pickLang(lang, {
-              es: 'Elige una película, serie, partido en directo o vídeo de YouTube desde tu móvil y empezará aquí automáticamente.',
-              ca: 'Tria una pel·lícula, sèrie, partit en directe o vídeo de YouTube des del mòbil i començarà aquí automàticament.',
-              en: 'Pick any movie, series, live match, or YouTube video on your phone and it will play here automatically.',
+              es: 'Elige una película, serie, partido en directo o vídeo desde tu móvil y empezará aquí al instante.',
+              ca: 'Tria una pel·lícula, sèrie, partit en directe o vídeo des del mòbil i començarà aquí a l’instant.',
+              en: 'Pick any movie, series, live match, or video on your phone and it will play here instantly.',
             })
           : t.standbySub}
       </p>
@@ -197,7 +198,7 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
           <button
             type="button"
             onClick={() => onOpenCatalogSection('movies')}
-            className="min-h-[44px] px-4 rounded-full rtv-cta-primary text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+            className="min-h-[42px] px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
           >
             <Film className="w-4 h-4" />
             <span>{t.tabMovies}</span>
@@ -205,41 +206,41 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
           <button
             type="button"
             onClick={() => onOpenCatalogSection('series')}
-            className="min-h-[44px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+            className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs sm:text-sm font-medium text-zinc-100 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
           >
             <Tv className="w-4 h-4 text-zinc-300" />
             <span>{t.tabSeries}</span>
           </button>
           <button
             type="button"
-            onClick={() => onOpenCatalogSection('anime')}
-            className="min-h-[44px] px-4 rounded-xl bg-[#1F1F23] hover:bg-[var(--bg-elevated)] border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
-          >
-            <Sparkles className="w-4 h-4 text-[#F47521]" />
-            <span>Anime</span>
-          </button>
-          <button
-            type="button"
             onClick={() => onOpenCatalogSection('tdt')}
-            className="min-h-[44px] px-4 rounded-xl bg-[#1F1F23] hover:bg-[var(--bg-elevated)] border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+            className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs sm:text-sm font-medium text-zinc-100 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
           >
-            <RiffanLiveIcon size={16} animate="always" className="text-[#EB0400]" />
+            <RiffanLiveIcon size={15} animate="always" className="text-[#E50914]" />
             <span>{t.tabTdt}</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenCatalogSection('sports')}
-            className="min-h-[44px] px-4 rounded-xl bg-[#1F1F23] hover:bg-[var(--bg-elevated)] border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+            className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs sm:text-sm font-medium text-zinc-100 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
           >
-            <Trophy className="w-4 h-4 text-amber-400" />
+            <Trophy className="w-4 h-4 text-emerald-400" />
             <span>{t.tabSports}</span>
           </button>
           <button
             type="button"
-            onClick={() => onOpenCatalogSection('youtube')}
-            className="min-h-[44px] px-4 rounded-xl bg-[#1F1F23] hover:bg-[var(--bg-elevated)] border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+            onClick={() => onOpenCatalogSection('anime')}
+            className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs sm:text-sm font-medium text-zinc-100 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
           >
-            <Youtube className="w-4 h-4 text-[#EB0400]" />
+            <Sparkles className="w-4 h-4 text-[#B48EFF]" />
+            <span>Anime</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenCatalogSection('youtube')}
+            className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs sm:text-sm font-medium text-zinc-100 flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <Youtube className="w-4 h-4 text-[#E50914]" />
             <span>YouTube</span>
           </button>
         </div>

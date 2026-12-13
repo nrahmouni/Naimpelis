@@ -167,8 +167,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         kind: 'movie',
         id: `hero-mov-${m.id}`,
         eyebrow: m.is4k
-          ? pickLang(lang, { es: 'ESTRENO · 4K UHD', ca: 'ESTRENA · 4K UHD', en: 'FEATURED · 4K UHD' })
-          : pickLang(lang, { es: 'PELÍCULA DESTACADA', ca: 'PEL·LÍCULA DESTACADA', en: 'FEATURED MOVIE' }),
+          ? pickLang(lang, { es: 'Estreno · 4K UHD', ca: 'Estrena · 4K UHD', en: 'Featured · 4K UHD' })
+          : pickLang(lang, { es: 'Película destacada', ca: 'Pel·lícula destacada', en: 'Featured movie' }),
         title: m.title,
         year: m.year ? String(m.year) : '',
         rating: m.rating ? String(m.rating) : '',
@@ -267,18 +267,18 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         eyebrow: isSpecialToday
           ? isLiveNow
             ? pickLang(lang, {
-                es: 'ESPECIAL HOY · EN DIRECTO',
-                ca: 'ESPECIAL AVUI · EN DIRECTE',
-                en: 'TODAY SPECIAL · LIVE NOW',
+                es: 'Especial hoy · En directo',
+                ca: 'Especial avui · En directe',
+                en: 'Today special · Live now',
               })
             : pickLang(lang, {
-                es: 'ESPECIAL HOY · PARTIDO DESTACADO',
-                ca: 'ESPECIAL AVUI · PARTIT DESTACAT',
-                en: 'TODAY SPECIAL · FEATURED MATCH',
+                es: 'Especial hoy · Partido destacado',
+                ca: 'Especial avui · Partit destacat',
+                en: 'Today special · Featured match',
               })
           : isLiveNow
-            ? pickLang(lang, { es: 'EN DIRECTO · FÚTBOL', ca: 'EN DIRECTE · FUTBOL', en: 'LIVE · FOOTBALL' })
-            : pickLang(lang, { es: 'PRÓXIMO PARTIDO · FÚTBOL', ca: 'PROPER PARTIT · FUTBOL', en: 'UPCOMING · FOOTBALL' }),
+            ? pickLang(lang, { es: 'En directo · Deportes', ca: 'En directe · Esports', en: 'Live · Sports' })
+            : pickLang(lang, { es: 'Próximo partido · Deportes', ca: 'Proper partit · Esports', en: 'Upcoming · Sports' }),
         title,
         competition: activeMatch.matchMeta?.leagueName || activeMatch.competition || 'Fútbol HD',
         scoreLabel,
@@ -318,7 +318,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       out.push({
         kind: 'series',
         id: `hero-ser-${s.id}`,
-        eyebrow: pickLang(lang, { es: 'SERIE DESTACADA', ca: 'SÈRIE DESTACADA', en: 'FEATURED SERIES' }),
+        eyebrow: pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' }),
         title: s.title,
         year: s.year ? String(s.year) : '',
         rating: s.rating ? String(s.rating) : '',
@@ -434,7 +434,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover object-center transition-transform duration-700 ${
+            className={`w-full h-full object-cover object-[50%_22%] transition-transform duration-700 ${
               activeSlide.hasTrueBackdrop
                 ? 'opacity-100'
                 : 'opacity-50'
@@ -445,15 +445,30 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         )}
 
         {/* Dual Pure-Black Scrims for Effortless Text Contrast */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-transparent" />
-        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/60 via-black/10 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/38 to-transparent" />
+        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/68 via-black/15 to-transparent" />
       </div>
 
       {slides.length > 1 && <div className="feature-strip">
         {slides.map((slide,index) => <button type="button" key={slide.id} aria-label={slide.title}
           aria-pressed={index === activeIdx} onClick={() => setSlideIndex(index)}>
-          {slide.kind === 'match' ? <Trophy aria-hidden="true" size={20}/> :
-            <img src={slide.backdrop} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+          {slide.kind === 'match' ? (
+            <span className="w-full h-full px-1.5 flex items-center justify-center gap-1.5 bg-gradient-to-br from-[#1A1529] via-[#0F131D] to-[#090B10]">
+              {slide.homeLogo ? (
+                <img src={slide.homeLogo} alt="" loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
+              ) : (
+                <span className="text-[10px] font-bold text-white/90">{slide.homeTeam.slice(0, 3).toUpperCase()}</span>
+              )}
+              <span className="text-[9px] font-semibold text-zinc-400">vs</span>
+              {slide.awayLogo ? (
+                <img src={slide.awayLogo} alt="" loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
+              ) : (
+                <span className="text-[10px] font-bold text-white/90">{slide.awayTeam.slice(0, 3).toUpperCase()}</span>
+              )}
+            </span>
+          ) : (
+            <img src={slide.backdrop} alt="" loading="lazy" referrerPolicy="no-referrer" />
+          )}
         </button>)}
       </div>}
 
@@ -461,9 +476,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-9 lg:p-12 flex items-end justify-between gap-6">
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
           {/* Clean Editorial Metadata Line */}
-          <div className="rtv-hero-meta flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium tracking-wide">
-            <span className="inline-flex items-center gap-1.5 text-zinc-200 font-semibold uppercase tracking-[0.08em] text-[11px]">
-              {activeSlide.kind === 'match' && <Radio className="w-3.5 h-3.5 shrink-0" />}
+          <div className="rtv-hero-meta flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm font-medium">
+            <span className="inline-flex items-center gap-1.5 text-[#D8B4FE] font-semibold text-xs">
+              {activeSlide.kind === 'match' && <Radio className="w-3.5 h-3.5 shrink-0 text-[#E50914]" />}
               <span>{activeSlide.eyebrow}</span>
             </span>
 
@@ -611,32 +626,47 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             </div>
 
             {slides.length > 1 && (
-              <div className="rtv-hero-carousel-controls flex items-center gap-2 shrink-0">
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={pickLang(lang, { es: "Anterior", ca: "Anterior", en: "Previous" })}
-                    onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-                    className="w-11 h-11 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft size={20} aria-hidden="true"/>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={pickLang(lang, { es: "Siguiente", ca: "Següent", en: "Next" })}
-                    onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-                    className="w-11 h-11 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <ChevronRight size={20} aria-hidden="true"/>
-                  </button>
+              <div className="rtv-hero-carousel-controls flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  aria-label={pickLang(lang, { es: "Anterior", ca: "Anterior", en: "Previous" })}
+                  onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
+                  className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  <ChevronLeft size={18} aria-hidden="true"/>
+                </button>
+                <div className="flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
+                  {slides.map((slide, idx) => (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={idx === activeIdx}
+                      aria-label={slide.title}
+                      onClick={() => setSlideIndex(idx)}
+                      className="h-7 px-1 inline-flex items-center justify-center bg-transparent border-0 cursor-pointer"
+                    >
+                      <span
+                        className={`block h-1.5 rounded-full transition-all ${
+                          idx === activeIdx ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                        }`}
+                      />
+                    </button>
+                  ))}
                 </div>
-
-                <span className="text-sm text-zinc-300 tabular-nums" aria-live="polite">{activeIdx + 1} / {slides.length}</span>
+                <button
+                  type="button"
+                  aria-label={pickLang(lang, { es: "Siguiente", ca: "Següent", en: "Next" })}
+                  onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
+                  className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  <ChevronRight size={18} aria-hidden="true"/>
+                </button>
                 {!reduceMotion && (
                   <button type="button" aria-pressed={autoRotate}
                     aria-label={pickLang(lang,{es:'Rotación automática',ca:'Rotació automàtica',en:'Automatic rotation'})}
-                    onClick={() => setAutoRotate(value => !value)} className="w-11 h-11 grid place-items-center text-white">
-                    {autoRotate ? <Pause size={15} aria-hidden="true"/> : <Play size={15} aria-hidden="true"/>}
+                    onClick={() => setAutoRotate(value => !value)} className="sr-only focus:not-sr-only w-9 h-9 grid place-items-center text-white">
+                    {autoRotate ? <Pause size={14} aria-hidden="true"/> : <Play size={14} aria-hidden="true"/>}
                   </button>
                 )}
               </div>

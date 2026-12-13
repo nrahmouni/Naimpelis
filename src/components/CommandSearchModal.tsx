@@ -44,7 +44,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const [recentQueries, setRecentQueries] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : ['Champions', 'Interstellar', 'La 1'];
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
     } catch {
       return [];
     }
@@ -377,21 +379,55 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           }
         />
 
-        {!normQuery && recentQueries.length > 0 && (
+        {!normQuery && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-zinc-500 mr-1">
-              {pickLang(lang, { es: 'Recientes:', ca: 'Recents:', en: 'Recent:' })}
-            </span>
-            {recentQueries.map((rq) => (
-              <button
-                key={rq}
-                type="button"
-                onClick={() => setQuery(rq)}
-                className="min-h-11 px-4 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer transition-colors"
-              >
-                {rq}
-              </button>
-            ))}
+            {recentQueries.length > 0 ? (
+              <>
+                <span className="text-xs font-medium text-[var(--text-secondary)] mr-1">
+                  {pickLang(lang, { es: 'Recientes:', ca: 'Recents:', en: 'Recent:' })}
+                </span>
+                {recentQueries.map((rq) => (
+                  <button
+                    key={rq}
+                    type="button"
+                    onClick={() => setQuery(rq)}
+                    className="min-h-9 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-zinc-100 cursor-pointer transition-colors"
+                  >
+                    {rq}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecentQueries([]);
+                    try {
+                      localStorage.removeItem(RECENT_SEARCHES_KEY);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="min-h-9 px-2.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white cursor-pointer transition-colors"
+                >
+                  {pickLang(lang, { es: 'Borrar', ca: 'Esborrar', en: 'Clear' })}
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="text-xs font-medium text-[var(--text-secondary)] mr-1">
+                  {pickLang(lang, { es: 'Sugerencias:', ca: 'Suggeriments:', en: 'Suggestions:' })}
+                </span>
+                {['Champions', 'La 1', 'Estrenos'].map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => setQuery(sug)}
+                    className="min-h-9 px-3.5 rounded-full bg-white/[0.05] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 cursor-pointer transition-colors"
+                  >
+                    {sug}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
 
@@ -461,9 +497,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         ) : flatActions.length > 0 ? (
           <div className="space-y-4">
             {matchedMovies.length > 0 && (
-              <section className="space-y-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                  <Film className="w-3.5 h-3.5 text-zinc-300" />
+              <section className="space-y-2.5">
+                <h4 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <Film className="w-3.5 h-3.5 text-[#B48EFF]" />
                   <span>
                     {pickLang(lang, {
                       es: `Películas (${matchedMovies.length})`,
@@ -472,7 +508,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     })}
                   </span>
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {matchedMovies.map((item) => {
                     const idx = runningIdx++;
                     const isFocused = idx === activeIndex;
@@ -487,13 +523,13 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                           onSelectCatalogItem(item);
                           onClose();
                         }}
-                        className={`min-h-14 p-2.5 rounded-lg border flex items-center gap-3 text-left cursor-pointer transition-colors ${
+                        className={`p-2 rounded-xl flex items-center gap-3.5 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09] border-white/30'
-                            : 'bg-[var(--bg-surface)] hover:bg-white/[0.05] border-white/[0.08]'
+                            ? 'bg-white/[0.09]'
+                            : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
-                        <div className="w-10 shrink-0 rounded-lg overflow-hidden">
+                        <div className="w-14 shrink-0 rounded-lg overflow-hidden shadow-md">
                           <PosterImage
                             src={item.poster || '/icon.svg'}
                             alt={item.title}
@@ -501,9 +537,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                             aspect="poster"
                           />
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-white leading-snug break-words">{item.title}</div>
-                          <div className="text-[11px] text-zinc-400 tabular-nums">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-sm font-semibold text-white leading-snug line-clamp-2">{item.title}</div>
+                          <div className="text-xs text-[var(--text-secondary)] tabular-nums">
                             {item.year} {item.rating ? `· ★ ${item.rating}` : ''}
                           </div>
                         </div>
@@ -518,9 +554,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             )}
 
             {matchedSeries.length > 0 && (
-              <section className="space-y-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                  <Tv className="w-3.5 h-3.5 text-zinc-300" />
+              <section className="space-y-2.5">
+                <h4 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <Tv className="w-3.5 h-3.5 text-[#38BDF8]" />
                   <span>
                     {pickLang(lang, {
                       es: `Series (${matchedSeries.length})`,
@@ -529,7 +565,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     })}
                   </span>
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {matchedSeries.map((item) => {
                     const idx = runningIdx++;
                     const isFocused = idx === activeIndex;
@@ -544,13 +580,13 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                           onSelectCatalogItem(item);
                           onClose();
                         }}
-                        className={`min-h-14 p-2.5 rounded-lg border flex items-center gap-3 text-left cursor-pointer transition-colors ${
+                        className={`p-2 rounded-xl flex items-center gap-3.5 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09] border-white/30'
-                            : 'bg-[var(--bg-surface)] hover:bg-white/[0.05] border-white/[0.08]'
+                            ? 'bg-white/[0.09]'
+                            : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
-                        <div className="w-10 shrink-0 rounded-lg overflow-hidden">
+                        <div className="w-14 shrink-0 rounded-lg overflow-hidden shadow-md">
                           <PosterImage
                             src={item.poster || '/icon.svg'}
                             alt={item.title}
@@ -558,9 +594,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                             aspect="poster"
                           />
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-white leading-snug break-words">{item.title}</div>
-                          <div className="text-[11px] text-zinc-400 tabular-nums">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-sm font-semibold text-white leading-snug line-clamp-2">{item.title}</div>
+                          <div className="text-xs text-[var(--text-secondary)] tabular-nums">
                             {pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}{' '}
                             {item.year ? `· ${item.year}` : ''}
                           </div>
@@ -576,9 +612,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             )}
 
             {matchedChannels.length > 0 && onSelectChannel && (
-              <section className="space-y-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                  <Trophy className="w-3.5 h-3.5 text-zinc-300" />
+              <section className="space-y-2.5">
+                <h4 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <Trophy className="w-3.5 h-3.5 text-emerald-400" />
                   <span>
                     {pickLang(lang, {
                       es: `En directo (${matchedChannels.length})`,
@@ -587,7 +623,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     })}
                   </span>
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {matchedChannels.map((ch) => {
                     const idx = runningIdx++;
                     const isFocused = idx === activeIndex;
@@ -602,16 +638,16 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                           onSelectChannel(ch);
                           onClose();
                         }}
-                        className={`min-h-14 p-2.5 rounded-lg border flex items-center gap-2.5 text-left cursor-pointer transition-colors ${
+                        className={`min-h-14 p-2.5 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09] border-white/30'
-                            : 'bg-[var(--bg-surface)] hover:bg-white/[0.05] border-white/[0.08]'
+                            ? 'bg-white/[0.09]'
+                            : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
                         <ChannelLogoBadge channel={ch} size="sm" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-white leading-snug break-words">{ch.name}</div>
-                          <div className="text-[11px] text-emerald-400 font-semibold">
+                          <div className="text-sm font-semibold text-white leading-snug truncate">{ch.name}</div>
+                          <div className="text-xs text-emerald-400 font-medium">
                             {pickLang(lang, {
                               es: 'En directo',
                               ca: 'En directe',

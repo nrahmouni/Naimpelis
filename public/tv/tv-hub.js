@@ -467,7 +467,7 @@ function buildQuickActionDock() {
   section.className = 'tv-home-destinations';
   var heading = document.createElement('h2');
   heading.className = 'tv-section-title';
-  heading.textContent = tvEpgCopy('Explorar RiffanTV', 'Explorar RiffanTV', 'Explore RiffanTV');
+  heading.textContent = tvEpgCopy('Accesos directos', 'Accessos directes', 'Quick access');
   section.appendChild(heading);
   var dock = document.createElement('div');
   dock.className = 'tv-quick-dock tv-home-dock';
@@ -489,20 +489,20 @@ function buildQuickActionDock() {
     unlockAudio();
     playTdtChannelOnTv(ch, 0);
   }
-  if (resumeCh) addAction('btn-quick-resume', SVG_ICON_PLAY, tvT('quickResumePre') + resumeCh.name, function(){ tune(resumeCh,this); }, true);
-  addAction('btn-quick-tdt', SVG_ICON_TV, tvT('quickTdtBtn'), function(){ selectHubTabProgrammatic('tdt','es_tdt'); });
-  addAction('btn-quick-guide', SVG_ICON_TV, tvEpgCopy('Programación','Programació','Programme guide'), function(){ window.__riffanTvLiveViewMode = 'epg'; selectHubTabProgrammatic('tdt'); });
-  addAction('btn-quick-movies', SVG_ICON_PLAY, tvT('tabMovies'), function(){ selectHubTabProgrammatic('movies'); });
-  addAction('btn-quick-series', SVG_ICON_PLAY, tvT('tabSeries'), function(){ selectHubTabProgrammatic('series'); });
-  addAction('btn-quick-futbol', SVG_ICON_SPORTS, tvT('quickFutbolBtn'), function(){ selectHubTabProgrammatic('futbol'); });
-  addAction('btn-quick-games', SVG_ICON_GAMES, tvT('quickGamesBtn'), function(){ selectHubTabProgrammatic('games'); });
-  addAction('btn-quick-kids', SVG_ICON_KIDS, tvT('quickKidsBtn'), function(){ selectHubTabProgrammatic('kids'); });
-  addAction('btn-quick-search', SVG_ICON_SEARCH, tvT('quickSearchBtn'), function(){ selectHubTabProgrammatic('search'); });
-  addAction('btn-quick-pair', SVG_ICON_PHONE, tvT('quickPairBtn'), function(){ switchTvScreen('pairing'); });
-  if (dial54Ch) addAction('btn-quick-dial54', SVG_ICON_TV, 'DIAL 54 · ' + dial54Ch.name, function(){ tune(dial54Ch,this); });
-  addAction('btn-quick-champions', SVG_ICON_SPORTS, tvT('quickChampionsBtn'), function(){ selectHubTabProgrammatic('champions'); });
-  addAction('btn-quick-sports', SVG_ICON_SPORTS, tvT('quickSportsBtn'), function(){ selectHubTabProgrammatic('tdt','es_sports'); });
-  addAction('btn-quick-aircast', SVG_ICON_AIRCAST, tvT('quickAirCastBtn'), function(){ selectHubTabProgrammatic('aircast'); });
+  if (resumeCh) {
+    addAction('btn-quick-resume', SVG_ICON_PLAY, tvT('quickResumePre') + resumeCh.name, function () { tune(resumeCh, this); }, true);
+  } else if (dial54Ch) {
+    addAction('btn-quick-dial54', SVG_ICON_TV, 'DIAL 54 · ' + dial54Ch.name, function () { tune(dial54Ch, this); }, true);
+  } else {
+    addAction('btn-quick-tdt', SVG_ICON_TV, tvT('quickTdtBtn'), function () { selectHubTabProgrammatic('tdt', 'es_tdt'); }, true);
+  }
+  if (resumeCh && dial54Ch) {
+    addAction('btn-quick-dial54', SVG_ICON_TV, 'DIAL 54 · ' + dial54Ch.name, function () { tune(dial54Ch, this); }, false);
+  } else {
+    addAction('btn-quick-futbol', SVG_ICON_SPORTS, tvEpgCopy('Deportes en directo', 'Esports en directe', 'Live sports'), function () { selectHubTabProgrammatic('futbol'); }, false);
+  }
+  addAction('btn-quick-guide', SVG_ICON_TV, tvEpgCopy('Guía EPG en directo', 'Guia EPG en directe', 'Live EPG guide'), function () { window.__riffanTvLiveViewMode = 'epg'; selectHubTabProgrammatic('tdt'); }, false);
+  addAction('btn-quick-pair', SVG_ICON_PHONE, tvT('quickPairBtn'), function () { switchTvScreen('pairing'); }, false);
   section.appendChild(dock);
   return section;
 }
@@ -893,8 +893,8 @@ function renderHubContent(focusFirstResult) {
   if (activeHubTab === 'home') {
     var featured = catalogData.cinemaReleases[0] || catalogData.movies[0] || catalogData.newSeasons[0];
     var hero = buildHeroCard(featured, true);
-    hubDynamicContent.appendChild(buildQuickActionDock());
     if (hero) hubDynamicContent.appendChild(hero);
+    hubDynamicContent.appendChild(buildQuickActionDock());
 
     var spainTdtList = filterTdtChannels('es_tdt');
     var daznMovistarList = filterTdtChannels('es_sports');

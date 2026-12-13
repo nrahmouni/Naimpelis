@@ -12,10 +12,10 @@ export interface RiffanBrandLogoProps {
   variant?: 'mark' | 'wordmark' | 'full' | 'monochrome';
 }
 
-export const RiffanMarkSvg: React.FC<React.SVGProps<SVGSVGElement> & { framed?: boolean; monochrome?: boolean }> = ({ framed = true, monochrome = false, ...props }) => (
+export const RiffanMarkSvg: React.FC<React.SVGProps<SVGSVGElement> & { framed?: boolean; monochrome?: boolean; compact?: boolean }> = ({ framed = true, monochrome = false, compact = false, ...props }) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RiffanTV" {...props}>
     {framed && <rect width="512" height="512" rx="112" fill={RIFFAN_MARK_BG} />}
-    <RibbonMark mono={monochrome} />
+    <RibbonMark mono={monochrome} compact={compact} />
   </svg>
 );
 
@@ -24,14 +24,15 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
 }) => {
   const mono = variant === 'monochrome';
   const framed = !mono && (frameStyle ? frameStyle !== 'none' : withFrame);
+  const compact = size <= 30;
   const mark = <span className={`relative inline-flex shrink-0 ${animated ? 'rtv-brand-reveal' : ''}`} style={{width:size,height:size}}>
-    <RiffanMarkSvg framed={framed} monochrome={mono} className="w-full h-full" />
-    {live && <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-black" title="En directo" />}
+    <RiffanMarkSvg framed={framed} monochrome={mono} compact={compact} className="w-full h-full drop-shadow-[0_2px_8px_rgba(145,70,255,0.22)]" />
+    {live && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#E50914] ring-2 ring-black" title="En directo" />}
   </span>;
-  const word = <svg viewBox="0 0 366 50" role="img" aria-label="RiffanTV" className="rtv-brand-word" width={size*3.35} height={size*3.35*50/366}>
+  const word = <svg viewBox="0 0 366 50" role="img" aria-label="RiffanTV" className="rtv-brand-word translate-y-[0.5px]" width={size*3.15} height={size*3.15*50/366}>
     <path d={RIFFAN_TYPE} fillRule="evenodd" fill={RIFFAN_MARK_WHITE}/><path d={RIFFAN_TV} fill={RIFFAN_MARK_ACCENT}/>
   </svg>;
-  return <span className={`inline-flex items-center gap-0.5 shrink-0 select-none ${className}`} aria-label="RiffanTV">
+  return <span className={`inline-flex items-center gap-1.5 shrink-0 select-none ${className}`} aria-label="RiffanTV">
     {variant !== 'wordmark' && mark}{(variant === 'full' || variant === 'wordmark') && word}
   </span>;
 };

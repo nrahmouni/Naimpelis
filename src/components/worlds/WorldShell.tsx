@@ -12,7 +12,8 @@ import {
 } from '../../lib/backInterceptor';
 import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { AppErrorBoundary } from '../AppErrorBoundary';
-import { SkeletonPosterGrid } from '../ui/DesignSystem';
+import { MatchRowSkeleton, SkeletonPosterGrid } from '../ui/DesignSystem';
+import { ChannelRowSkeleton } from '../ui/Skeleton';
 import { RiffanBackIcon, RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';
 import { applyAmbientTint } from '../../utils/ambientBackdrop';
 
@@ -503,7 +504,13 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           <React.Suspense
             fallback={
               <div className="py-4">
-                <SkeletonPosterGrid count={6} aspect={world === 'futbol' || world === 'tv' ? 'video' : 'poster'} />
+                {world === 'tv' ? (
+                  <ChannelRowSkeleton rows={6} />
+                ) : world === 'futbol' ? (
+                  <MatchRowSkeleton rows={4} />
+                ) : (
+                  <SkeletonPosterGrid count={10} aspect="poster" />
+                )}
               </div>
             }
           >

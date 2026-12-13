@@ -4,7 +4,7 @@
  * untruncated channel/EPG names, real-time EPG indicator bars, and region/EPG filter bottom sheet.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Hash, Loader2, SlidersHorizontal, Star } from 'lucide-react';
+import { Clock, Hash, Play, SlidersHorizontal, Star } from 'lucide-react';
 import type {
   AppLanguage,
   ChannelLiveEpg,
@@ -18,6 +18,7 @@ import { buildChannelFavId } from '../../utils/storage';
 import { ChannelLogoBadge, type TvRegionId } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
 import { SegmentedControl } from '../ui/DesignSystem';
+import { ChannelRowSkeleton } from '../ui/Skeleton';
 import {
   ADRAR_COUNTRY_FILTERS,
   ALL_LIVE_CATEGORIES,
@@ -224,6 +225,19 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
     return { pinnedFavorites: favs, remainingChannels: rest };
   }, [searchScopedChannels, isChannelFavorited, tvFavOnly]);
 
+  const liveSpotlightChannels = useMemo(() => {
+    if (viewMode !== 'channels' || tvFavOnly || Boolean(externalSearchQuery)) return [];
+    const withProgram: Array<{ ch: SpanishTdtChannel; epg: ChannelLiveEpg }> = [];
+    for (const ch of searchScopedChannels) {
+      if (withProgram.length >= 6) break;
+      const epg = getChannelLiveEpg(ch.id);
+      if (epg?.now?.title) {
+        withProgram.push({ ch, epg });
+      }
+    }
+    return withProgram;
+  }, [viewMode, tvFavOnly, externalSearchQuery, searchScopedChannels, getChannelLiveEpg]);
+
   const displayedRemaining = remainingChannels.slice(0, visibleLimit);
   const remainingHiddenCount = Math.max(0, remainingChannels.length - displayedRemaining.length);
 
@@ -289,101 +303,111 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </div>
       )}
 
-      <div className="guide-mode">
-      <div className="rtv-live-view-switch">
-        <SegmentedControl layoutId="rtv-live-view-mode" value={viewMode} onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')} options={[
-          { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
-          { id: 'guide', label: pickLang(lang, { es: 'Programación', ca: 'Programació', en: 'Programme guide' }) },
-        ]}/>
-      </div>
+      {/* Consolidated broadcast controls toolbar: view mode, scope, quick dial, and filters */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="rtv-live-view-switch">
+            <SegmentedControl
+              compact
+              layoutId="rtv-live-view-mode"
+              value={viewMode}
+              onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')}
+              options={[
+                { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+                { id: 'guide', label: pickLang(lang, { es: 'Programación', ca: 'Programació', en: 'Guide' }) },
+              ]}
+            />
+          </div>
 
-      <details className="rtv-tv-dial">
-        <summary className="min-h-11 flex items-center gap-2 text-sm text-[var(--text-secondary)] cursor-pointer"><Hash size={16} aria-hidden="true"/>{pickLang(lang,{es:'Ir al dial',ca:'Anar al dial',en:'Go to channel'})}</summary>
-        <form
-          onSubmit={handleDirectDialSubmit}
-          className="flex w-full sm:max-w-xs items-center gap-1 rounded-lg bg-[#09090D] border border-white/[0.09] focus-within:border-white/35 px-2.5 min-h-12 shrink-0 transition-colors"
-        >
-          <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          <label htmlFor="rtv-direct-dial-input" className="sr-only">
-            {pickLang(lang, { es: 'Ir al dial', ca: 'Anar al dial', en: 'Direct dial number' })}
-          </label>
-          <input
-            id="rtv-direct-dial-input"
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={3}
-            value={dialInput}
-            onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
-            placeholder={pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Channel' })}
-            className="flex-1 min-w-0 bg-transparent text-xs font-mono font-semibold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
-          />
-          <button
-            type="submit"
-            disabled={!dialInput}
-            className="min-h-11 px-3 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[11px] font-bold cursor-pointer disabled:cursor-default transition-colors"
-          >
-            {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
-          </button>
-        </form>
-
-
-      </details>
-      </div>
-      {/* Single scope toolbar, direct dial tuner, and advanced filters. */}
-      <div className="rtv-tv-scope-toolbar">
-        <div className="rtv-tv-scope-tabs min-w-0 w-full">
-          <SegmentedControl
-            layoutId="tv-main-tabs"
-            value={mainScopeTab}
-            onChange={(next) => {
-              triggerHaptic('light');
-              if (next === 'favs') {
-                onTvFavOnlyChange(true);
-              } else if (next === 'es') {
-                onTvFavOnlyChange(false);
-                onEpgFilterChange('all');
-                onTvRegionChange('es');
-                onTdtCategoryChange('all');
-                onAdrarCountryFilterChange?.('all');
-              } else {
-                onTvFavOnlyChange(false);
-                onEpgFilterChange('all');
-                onTvRegionChange('all');
-                onTdtCategoryChange('all');
-                onAdrarCountryFilterChange?.('all');
-              }
-            }}
-            options={[
-              { id: 'all', label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' }) },
-              { id: 'es', label: 'España' },
-              { id: 'favs', label: pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' }) },
-            ]}
-          />
+          <div className="rtv-tv-scope-tabs min-w-0">
+            <SegmentedControl
+              compact
+              layoutId="tv-main-tabs"
+              value={mainScopeTab}
+              onChange={(next) => {
+                triggerHaptic('light');
+                if (next === 'favs') {
+                  onTvFavOnlyChange(true);
+                } else if (next === 'es') {
+                  onTvFavOnlyChange(false);
+                  onEpgFilterChange('all');
+                  onTvRegionChange('es');
+                  onTdtCategoryChange('all');
+                  onAdrarCountryFilterChange?.('all');
+                } else {
+                  onTvFavOnlyChange(false);
+                  onEpgFilterChange('all');
+                  onTvRegionChange('all');
+                  onTdtCategoryChange('all');
+                  onAdrarCountryFilterChange?.('all');
+                }
+              }}
+              options={[
+                { id: 'all', label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' }) },
+                { id: 'es', label: 'España' },
+                { id: 'favs', label: pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' }) },
+              ]}
+            />
+          </div>
         </div>
 
-        <button
-          type="button"
-          aria-label={pickLang(lang,{es:'Filtros',ca:'Filtres',en:'Filters'})}
-          onClick={() => {
-            triggerHaptic('light');
-            onTvFiltersOpenChange(true);
-          }}
-          className={`min-h-11 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
-            tvFilterCount > 0 && mainScopeTab === 'all'
-              ? 'bg-white/[0.11] border-white/25 text-white hover:bg-white/[0.16]'
-              : 'bg-[#09090D] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5 text-current" />
-          <span className="guide-filter-label">{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
-          {tvFilterCount > 0 && (
-            <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-white text-zinc-950 font-mono text-[10px] font-bold leading-none tabular-nums">
-              {tvFilterCount}
-            </span>
-          )}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <details className="rtv-tv-dial relative">
+            <summary className="min-h-11 px-3 rounded-xl bg-[#0B0B0E] hover:bg-[#141418] border border-white/[0.08] flex items-center gap-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
+              <Hash size={14} aria-hidden="true" />
+              <span>{pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Dial' })}</span>
+            </summary>
+            <form
+              onSubmit={handleDirectDialSubmit}
+              className="mt-2 sm:absolute sm:right-0 sm:top-full z-20 flex w-48 items-center gap-1 rounded-xl bg-[#0B0B0E] border border-white/[0.14] focus-within:border-white/35 px-2.5 min-h-11 shadow-2xl transition-colors"
+            >
+              <Hash aria-hidden="true" className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <label htmlFor="rtv-direct-dial-input" className="sr-only">
+                {pickLang(lang, { es: 'Ir al dial', ca: 'Anar al dial', en: 'Direct dial number' })}
+              </label>
+              <input
+                id="rtv-direct-dial-input"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={3}
+                value={dialInput}
+                onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                placeholder="54"
+                className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-white placeholder:text-zinc-500 focus:outline-none tabular-nums"
+              />
+              <button
+                type="submit"
+                disabled={!dialInput}
+                className="min-h-9 px-2.5 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-xs font-bold cursor-pointer disabled:cursor-default transition-colors"
+              >
+                {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
+              </button>
+            </form>
+          </details>
 
+          <button
+            type="button"
+            aria-label={pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}
+            onClick={() => {
+              triggerHaptic('light');
+              onTvFiltersOpenChange(true);
+            }}
+            className={`min-h-11 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
+              tvFilterCount > 0
+                ? 'bg-white text-black border-white'
+                : 'bg-[#0B0B0E] hover:bg-[#141418] border-white/[0.08] text-zinc-200 hover:text-white'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-current" />
+            <span className="guide-filter-label">{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
+            {tvFilterCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-black/15 text-black text-[11px] font-bold leading-none tabular-nums">
+                {tvFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
       {dialFeedback && (
@@ -475,17 +499,68 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </section>
       )}
 
-      {(loadingTdt && (searchScopedChannels.length === 0 || tdtChannels.length === 0)) ? (
-        <div className="py-12 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex flex-col items-center justify-center gap-3 text-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[#9146FF]" />
-          <p className="text-xs text-zinc-400">
-            {pickLang(lang, {
-              es: 'Cargando canales en directo...',
-              ca: 'Carregant canals en directe...',
-              en: 'Loading live channels...',
+      {/* ON AIR NOW AUDIOVISUAL BROADCAST SHOWCASE */}
+      {liveSpotlightChannels.length > 0 && (
+        <section className="space-y-2.5" aria-label={pickLang(lang, { es: 'En antena ahora', ca: 'En antena ara', en: 'On air now' })}>
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-[#E50914] shrink-0" aria-hidden="true" />
+              <h3 className="font-display text-base sm:text-lg font-bold text-white tracking-tight">
+                {pickLang(lang, { es: 'En antena ahora', ca: 'En antena ara', en: 'On air now' })}
+              </h3>
+            </div>
+            {epgMadridClock && (
+              <span className="text-xs font-medium text-[#B0B3C0] tabular-nums">{epgMadridClock}</span>
+            )}
+          </div>
+          <div className="flex items-stretch gap-3 overflow-x-auto snap-x custom-scrollbar pb-1">
+            {liveSpotlightChannels.map(({ ch, epg }) => {
+              const tone = ch.brandTone || '#9146FF';
+              const pct = Number.isFinite(epg.progressPct)
+                ? Math.max(4, Math.min(100, Math.round(epg.progressPct)))
+                : 35;
+              return (
+                <button
+                  key={`spot-${ch.id}`}
+                  type="button"
+                  onClick={() => handlePlayAndRecord(ch, epg.now?.title)}
+                  className="group relative min-w-[230px] sm:min-w-[260px] max-w-[280px] shrink-0 snap-start rounded-xl overflow-hidden border border-white/[0.08] hover:border-white/25 bg-[#0B0B0E] p-3.5 text-left flex flex-col justify-between gap-3 cursor-pointer active:scale-[0.99] transition-all"
+                  style={{
+                    backgroundImage: `radial-gradient(120% 90% at 100% 0%, ${tone}28 0%, rgba(11,11,14,0.96) 62%, #0B0B0E 100%)`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ChannelLogoBadge channel={ch} size="sm" />
+                      <div className="min-w-0">
+                        <div className="font-display text-sm font-bold text-white truncate">{ch.name}</div>
+                        <div className="text-[11px] font-medium text-[#B0B3C0] tabular-nums">
+                          {epg.now?.startLabel}–{epg.now?.stopLabel}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-white leading-snug line-clamp-2">
+                      {epg.now?.title}
+                    </p>
+                    <div className="h-1 w-full rounded-full bg-white/[0.12] overflow-hidden">
+                      <div className="h-full bg-[#E50914] rounded-full" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                </button>
+              );
             })}
-          </p>
-        </div>
+          </div>
+        </section>
+      )}
+
+      {(loadingTdt && (searchScopedChannels.length === 0 || tdtChannels.length === 0)) ? (
+        <ChannelRowSkeleton rows={6} />
       ) : searchScopedChannels.length === 0 ? (
         <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
           <p className="text-sm font-semibold text-zinc-200">

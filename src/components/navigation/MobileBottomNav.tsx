@@ -70,7 +70,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
       {
         id: 'futbol',
         target: 'futbol',
-        label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football', zh: '足球' }),
+        label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports', zh: '体育' }),
         icon: Trophy,
         hasLiveDot: liveMatchesCount > 0,
       },

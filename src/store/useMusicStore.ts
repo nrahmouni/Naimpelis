@@ -190,7 +190,7 @@ function loadLibrary(): PersistedLibrary {
     autoplaySimilar: true,
     autoDjEnabled: false,
     volume: 0.85,
-    musicLang: 'en',
+    musicLang: 'es',
     musicLangV2: true,
   };
   if (typeof localStorage === 'undefined') return defaults;
@@ -268,7 +268,7 @@ function loadLibrary(): PersistedLibrary {
       autoplaySimilar: typeof parsed.autoplaySimilar === 'boolean' ? parsed.autoplaySimilar : true,
       autoDjEnabled: Boolean(parsed.autoDjEnabled),
       volume: typeof parsed.volume === 'number' ? clamp(parsed.volume, 0, 1) : 0.85,
-      musicLang: parsed.musicLangV2 && isValidMusicLang(parsed.musicLang) ? parsed.musicLang : 'en',
+      musicLang: parsed.musicLangV2 && isValidMusicLang(parsed.musicLang) ? parsed.musicLang : 'es',
       musicLangV2: true,
     };
   } catch {

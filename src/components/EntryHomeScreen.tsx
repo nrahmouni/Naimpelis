@@ -1,6 +1,6 @@
 import { PosterRail } from './catalog/PosterRail';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Clapperboard, Music2, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
+import { ChevronRight, Clapperboard, Gamepad2, Music2, Play, Radio, Sparkles, Trophy, Tv } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -214,6 +214,22 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   const showHeroSkeleton =
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
+  const heroLeadMovieId = useMemo(() => {
+    const candidates = [...movies].filter((m) => m.backdrop || m.poster);
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      const score = (v: CatalogMovie) =>
+        (v.backdrop && v.poster && v.backdrop !== v.poster ? 12 : v.backdrop ? 3 : 0) +
+        (v.overview && v.overview.trim().length > 40 ? 6 : 0) +
+        (v.rating ? 4 : 0) +
+        (v.year ? 3 : 0) +
+        ((v.genres || []).length > 0 ? 3 : 0) +
+        (v.is4k ? 2 : 0);
+      return score(b) - score(a);
+    });
+    return candidates[0]?.id ?? null;
+  }, [movies]);
+
   return (
     <div className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip">
       <div className="rtv-home-content w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-8 sm:space-y-12">
@@ -247,16 +263,18 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           />
         )}
 
-        {showHeroSkeleton && <section className="rtv-home-worlds" aria-label={pickLang(lang, { es: 'Explorar secciones', ca: 'Explorar seccions', en: 'Explore sections' })}>
-            <div className="rtv-home-worlds-heading">
-              <div><p>{pickLang(lang, { es: 'DESCUBRE RIFFANTV', ca: 'DESCOBREIX RIFFANTV', en: 'DISCOVER RIFFANTV' })}</p><h2>{pickLang(lang, { es: '¿Qué te apetece hoy?', ca: 'Què et ve de gust avui?', en: 'What are you in the mood for?' })}</h2></div>
-            </div>
+        <section className="rtv-home-worlds" aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })}>
+            {showHeroSkeleton && (
+              <div className="rtv-home-worlds-heading">
+                <div><p>{pickLang(lang, { es: 'Descubre RiffanTV', ca: 'Descobreix RiffanTV', en: 'Discover RiffanTV' })}</p><h2>{pickLang(lang, { es: '¿Qué te apetece hoy?', ca: 'Què et ve de gust avui?', en: 'What are you in the mood for?' })}</h2></div>
+              </div>
+            )}
             <div className="rtv-home-worlds-grid">
               {([
-                { id: 'tv', icon: Tv, label: pickLang(lang, { es: 'TV en directo', ca: 'TV en directe', en: 'Live TV' }), description: pickLang(lang, { es: 'Canales y programación', ca: 'Canals i programació', en: 'Channels and guide' }) },
-                { id: 'cine', icon: Clapperboard, label: pickLang(lang, { es: 'Cine y series', ca: 'Cinema i sèries', en: 'Movies and series' }), description: pickLang(lang, { es: 'Historias para descubrir', ca: 'Històries per descobrir', en: 'Stories to discover' }) },
-                { id: 'futbol', icon: Trophy, label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), description: pickLang(lang, { es: 'Partidos y competiciones', ca: 'Partits i competicions', en: 'Matches and competitions' }) },
-                { id: 'music', icon: Music2, label: 'Riffan Music', description: pickLang(lang, { es: 'Tu música y biblioteca', ca: 'La teva música i biblioteca', en: 'Your music and library' }) },
+                { id: 'tv', icon: Tv, label: pickLang(lang, { es: 'TV en directo', ca: 'TV en directe', en: 'Live TV' }), description: pickLang(lang, { es: 'Canales y guía EPG', ca: 'Canals i guia EPG', en: 'Channels & live guide' }) },
+                { id: 'futbol', icon: Trophy, label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), description: pickLang(lang, { es: 'Partidos y ligas en vivo', ca: 'Partits i lligues en directe', en: 'Live matches & leagues' }) },
+                { id: 'music', icon: Music2, label: 'Riffan Music', description: pickLang(lang, { es: 'Música, mezclas y radio', ca: 'Música, mescles i ràdio', en: 'Music, mixes & radio' }) },
+                { id: 'juegos', icon: Gamepad2, label: 'Riffan Games', description: pickLang(lang, { es: 'Originals y arcade local', ca: 'Originals i arcade local', en: 'Originals & local arcade' }) },
               ] as const).map(({ id, icon: Icon, label, description }) => (
                 <button key={id} type="button" className="rtv-home-world-card" onClick={(event) => handleWorldNavigate(id, event)} onPointerEnter={() => onPreloadWorld?.(id)}>
                   <span className="rtv-home-world-icon"><Icon size={20} aria-hidden="true" /></span>
@@ -265,7 +283,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 </button>
               ))}
             </div>
-        </section>}
+        </section>
 
         {dial54 && <button type="button" className="dial-feature" onClick={() => handlePlayChannelWithSync(dial54)}>
           <span>DIAL 54</span><strong>{dial54.name}</strong>
@@ -426,17 +444,17 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMatch={onPlayMatch}
         />
 
-        {/* Separate editorial shelves: no tabs hiding available content. */}
+        {/* Separate editorial shelves: avoid repeating the hero lead movie as the first poster card. */}
         {([{kind:'movies',items:movies,select:onOpenMovieDetails},{kind:'series',items:series,select:onOpenSeriesPage}] as const).map(({kind,items,select})=>items.length>0&&(
-          <section key={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}>
+          <section key={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}>
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">{kind==='movies'?pickLang(lang,{es:'Películas',ca:'Pel·lícules',en:'Movies'}):pickLang(lang,{es:'Series',ca:'Sèries',en:'Series'})}</h2>
-              <button type="button" onClick={()=>openCineSection(kind)} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">{kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}</h2>
+              <button type="button" onClick={()=>openCineSection(kind)} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">
                 {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={17} aria-hidden="true"/>
               </button>
             </div>
             <PosterRail lang={lang} className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
-              {items.slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
+              {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
             </PosterRail>
           </section>
         ))}
@@ -491,7 +509,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     }`}
                   >
                     <Trophy className="w-3.5 h-3.5 shrink-0" />
-                    <span>{pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' })}</span>
+                    <span>{pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' })}</span>
                   </button>
                 </div>
               </div>

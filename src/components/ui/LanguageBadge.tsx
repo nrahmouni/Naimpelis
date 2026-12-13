@@ -215,14 +215,14 @@ export const MediaLanguageSelector: React.FC<MediaLanguageSelectorProps> = ({
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 hover:border-[var(--brand-primary)]/50 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.98] ${heightClass} ${triggerClassName}`}
+        className={`group flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] hover:border-white/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.98] ${heightClass} ${triggerClassName}`}
       >
-        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 group-hover:text-zinc-300">
+        <span className="text-xs font-medium text-[var(--text-secondary)]">
           {labelPrefix}
         </span>
-        <span className="inline-flex items-center gap-1.5 font-bold text-white">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-white">
           <FlagBadgeSvg code={activeOption.flag} className={flagClass} />
-          <span className="truncate max-w-[140px] sm:max-w-[200px]">{activeOption.label}</span>
+          <span className="truncate max-w-[160px] sm:max-w-[220px]">{activeOption.label}</span>
         </span>
         {probing ? (
           <RiffanSpinner size={14} className="shrink-0 ml-0.5" />
@@ -247,11 +247,11 @@ export const MediaLanguageSelector: React.FC<MediaLanguageSelectorProps> = ({
               left: menuPos.left,
               transform: menuPos.openAbove ? 'translateY(-100%)' : undefined,
             }}
-            className="fixed z-[10050] min-w-[220px] sm:min-w-[260px] max-w-[calc(100vw-1rem)] rounded-lg bg-[#0F111E]/98 border border-white/15 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.9)] animate-in fade-in zoom-in-95 duration-150"
+            className="fixed z-[10050] min-w-[220px] sm:min-w-[256px] max-w-[calc(100vw-1rem)] rounded-2xl bg-[#111116]/98 border border-white/[0.12] p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.9)] animate-in fade-in zoom-in-95 duration-150"
           >
-            <div className="px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08] mb-1 flex items-center justify-between">
-              <span>{labelPrefix} Audio disponible</span>
-              {probing && <span className="text-[9px] text-[var(--brand-glow)] normal-case">Comprobando...</span>}
+            <div className="px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] border-b border-white/[0.06] mb-1 flex items-center justify-between">
+              <span>Audio disponible</span>
+              {probing && <span className="text-[11px] text-[var(--brand-glow)]">Comprobando…</span>}
             </div>
             <div className="space-y-0.5 max-h-60 overflow-y-auto no-scrollbar">
               {options.map((opt) => {
@@ -266,22 +266,17 @@ export const MediaLanguageSelector: React.FC<MediaLanguageSelectorProps> = ({
                       onSelectLang(opt.code);
                       setOpen(false);
                     }}
-                    className={`w-full min-h-[38px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs font-semibold cursor-pointer transition-all ${
+                    className={`w-full min-h-[40px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs sm:text-sm font-medium cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-[var(--brand-primary)]/25 text-[#E9D5FF] font-bold border border-[var(--brand-primary)]/40 shadow-sm'
-                        : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
+                        ? 'bg-[var(--brand-primary)]/20 text-white font-semibold'
+                        : 'text-zinc-200 hover:bg-white/[0.07] hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
+                    <span className="flex items-center gap-2.5 min-w-0">
                       <FlagBadgeSvg code={opt.flag} className="w-5 h-3.5 shrink-0" />
                       <span className="truncate">{opt.label}</span>
                     </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] font-mono font-bold text-zinc-400 bg-black/40 px-1.5 py-0.5 rounded-md">
-                        {opt.code}
-                      </span>
-                      {isSelected && <Check className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />}
-                    </div>
+                    {isSelected && <Check className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />}
                   </button>
                 );
               })}

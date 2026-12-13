@@ -1,7 +1,7 @@
 import { movieRequest } from '../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Heart, Plus, Share2, Clapperboard, Sparkles, RotateCw } from 'lucide-react';
+import { Play, Heart, Plus, Share2, Clapperboard, Sparkles, RotateCw, ChevronDown } from 'lucide-react';
 import { RiffanSpinner } from './ui/RiffanIcons';
 import { useAppStore } from '../store/useAppStore';
 import { useDriveStore } from '../store/useDriveStore';
@@ -414,7 +414,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const year = (item.year && item.year !== 'HD' ? item.year : details?.year) || item.year || 'HD';
   const rating = details?.rating || item.rating;
   const overview = details?.overview || item.overview;
-  const backdrop = details?.backdrop || item.backdrop || item.poster;
+  const rawBackdrop = details?.backdrop || item.backdrop || item.poster;
+  const backdrop =
+    rawBackdrop && /image\.tmdb\.org\/t\/p\//i.test(rawBackdrop)
+      ? rawBackdrop.replace(/\/t\/p\/(?:w\d+|original)\//i, '/t/p/w1280/')
+      : rawBackdrop;
   const hasProbedLanguages = Array.isArray(details?.availableLanguages);
   const directMappedLangs = Array.from(
     new Set(
@@ -477,18 +481,34 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         />
 
         {/* Scrollable Details Body */}
-        <div className="rtv-media-body flex-1 overflow-y-auto px-5 sm:px-9 py-5 sm:py-7 space-y-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-              <span className="font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+        <div className="rtv-media-body flex-1 overflow-y-auto px-5 sm:px-9 py-4 sm:py-6 space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div className="space-y-3">
+            {details?.logoUrl ? (
+              <div>
+                <img
+                  src={details.logoUrl}
+                  alt={title}
+                  className="max-h-12 sm:max-h-16 w-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
+                  referrerPolicy="no-referrer"
+                />
+                <h2 className="sr-only">{title}</h2>
+              </div>
+            ) : (
+              <h2 className="font-display font-extrabold text-2xl sm:text-4xl tracking-tight text-white leading-tight">
+                {title}
+              </h2>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[var(--text-secondary)]">
+              <span className="font-semibold text-zinc-200">
                 {isSeries
-                  ? pickLang(lang, { es: 'Serie TV', ca: 'Sèrie TV', en: 'TV Series' })
+                  ? pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })
                   : pickLang(lang, { es: 'Película', ca: 'Pel·lícula', en: 'Movie' })}
               </span>
               {(details?.watchProviders?.length || item.platform) ? (
                 <>
                   <span className="text-zinc-600">·</span>
-                  <span className="font-bold text-white">
+                  <span className="font-semibold text-white">
                     {details?.watchProviders?.length
                       ? details.watchProviders.slice(0, 3).join(' · ')
                       : item.platform}
@@ -498,13 +518,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               {year && (
                 <>
                   <span className="text-zinc-600">·</span>
-                  <span className="text-zinc-200">{year}</span>
+                  <span className="text-zinc-200 tabular-nums">{year}</span>
                 </>
               )}
               {rating && (
                 <>
                   <span className="text-zinc-600">·</span>
-                  <span className="text-zinc-100 font-mono font-semibold">
+                  <span className="text-amber-300 font-semibold tabular-nums">
                     ★ {rating}
                   </span>
                 </>
@@ -518,26 +538,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               {details?.genres?.length ? (
                 <>
                   <span className="text-zinc-600">·</span>
-                  <span>{details.genres.join(', ')}</span>
+                  <span>{details.genres.slice(0, 3).join(', ')}</span>
                 </>
               ) : null}
             </div>
-
-            {details?.logoUrl ? (
-              <div className="pt-1">
-                <img
-                  src={details.logoUrl}
-                  alt={title}
-                  className="max-h-14 sm:max-h-20 w-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
-                  referrerPolicy="no-referrer"
-                />
-                <h2 className="sr-only">{title}</h2>
-              </div>
-            ) : (
-              <h2 className="font-display font-black text-3xl sm:text-5xl tracking-tight text-white leading-tight">
-                {title}
-              </h2>
-            )}
 
             {details?.tagline && (
               <p className="text-xs sm:text-sm italic text-zinc-400">
@@ -545,10 +549,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               </p>
             )}
 
-            {/* Pre-Screening Audio & Language Selector (both movies and series) */}
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+            {/* Pre-Screening Audio & Language Selector (natural human-readable labels) */}
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
               <MediaLanguageSelector
-                labelPrefix={pickLang(lang, { es: 'Idioma:', ca: 'Idioma:', en: 'Language:' })}
+                labelPrefix={pickLang(lang, { es: 'Audio', ca: 'Àudio', en: 'Audio' })}
                 selectedLang={selectedAudioLang}
                 availableLangs={
                   visibleAudioOptions.length > 0
@@ -565,8 +569,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 probing={loading && !hasProbedLanguages}
                 size="md"
               />
-
-
             </div>
 
             {/* Action Buttons Row */}
@@ -655,14 +657,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   <span>
                     {queuedFeedback
                       ? pickLang(lang, {
-                          es: `En cola (${selectedAudioLang}) ✓`,
-                          ca: `A la cua (${selectedAudioLang}) ✓`,
-                          en: `Queued (${selectedAudioLang}) ✓`,
+                          es: 'En mi cola ✓',
+                          ca: 'A la meva cua ✓',
+                          en: 'In queue ✓',
                         })
                       : pickLang(lang, {
-                          es: `Añadir a Cola (${selectedAudioLang})`,
-                          ca: `Afegir a la Cua (${selectedAudioLang})`,
-                          en: `Add to Queue (${selectedAudioLang})`,
+                          es: 'Añadir a cola',
+                          ca: 'Afegir a la cua',
+                          en: 'Add to queue',
                         })}
                     </span>
                   </button>
@@ -675,7 +677,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   onToggleBookmark(item);
                 }}
                 aria-pressed={isBookmarked}
-                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Heart
                   className={`w-4 h-4 ${
@@ -684,8 +686,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 />
                 <span>
                   {isBookmarked
-                    ? pickLang(lang, { es: 'En Mi Lista', ca: 'A La Meva Llista', en: 'Saved' })
-                    : pickLang(lang, { es: 'Mi Lista', ca: 'La Meva Llista', en: 'My List' })}
+                    ? pickLang(lang, { es: 'En mi lista', ca: 'A la meva llista', en: 'Saved' })
+                    : pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })}
                 </span>
               </button>
 
@@ -700,9 +702,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     title,
                   });
                 }}
-                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
               >
-                <Share2 className="w-4 h-4 text-[#A78BFA]" />
+                <Share2 className="w-4 h-4 text-[#B48EFF]" />
                 <span>
                   {pickLang(lang, { es: 'Compartir', ca: 'Compartir', en: 'Share' })}
                 </span>
@@ -710,88 +712,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
             </div>
           </div>
 
-          <details className="rtv-media-advanced">
-            <summary>{pickLang(lang,{es:'Opciones de reproducción',ca:'Opcions de reproducció',en:'Playback options'})}</summary>
-            <div className="p-3">
-              <button type="button" disabled={forcingSpanish} onClick={()=>void handleForceSpanishSearch()} className="min-h-12 px-4 rounded-lg border border-white/15 flex items-center gap-2 text-sm disabled:opacity-60">
-                {forcingSpanish?<RiffanSpinner size={16}/>:<RotateCw size={17} aria-hidden="true"/>}
-                {forcingSpanish?pickLang(lang,{es:'Buscando…',ca:'Cercant…',en:'Searching…'}):pickLang(lang,{es:'Buscar de nuevo en castellano',ca:'Tornar a cercar en castellà',en:'Search again in Spanish'})}
-              </button>
-            </div>
-          </details>
-
-          {!isSeries && (
-            <details className="rtv-media-advanced">
-              <summary>{pickLang(lang, { es: 'Herramientas de creación', ca: 'Eines de creació', en: 'Creator tools' })}</summary>
-              <div className="flex flex-wrap gap-2 p-3">
-              {!isSeries && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    onClose();
-                    useDriveStore.getState().openMovieRecapModal({
-                      ...item,
-                      tmdbId: item.tmdbId || details?.tmdbId,
-                      originalTitle: item.originalTitle || details?.originalTitle,
-                      year:
-                        item.year && item.year !== 'HD'
-                          ? item.year
-                          : details?.year || item.year,
-                      poster: item.poster || details?.poster || '',
-                    });
-                  }}
-                  className="min-h-[48px] px-4 rounded-2xl bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#A78BFA]/45 text-xs font-bold text-[#E9D5FF] flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Clapperboard className="w-4 h-4 text-[#C4B5FD]" />
-                  <span>
-                    {pickLang(lang, {
-                      es: 'Generar Resumen Guiado (4-6 min)',
-                      ca: 'Generar Resum Guiat (4-6 min)',
-                      en: 'Guided Recap (4-6 min)',
-                    })}
-                  </span>
-                </button>
-              )}
-
-              {!isSeries && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    useCineStudioStore.getState().setSeedMovie({
-                      ...item,
-                      tmdbId: item.tmdbId || details?.tmdbId,
-                      originalTitle: item.originalTitle || details?.originalTitle,
-                      year:
-                        item.year && item.year !== 'HD'
-                          ? item.year
-                          : details?.year || item.year,
-                      poster: item.poster || details?.poster || '',
-                    });
-                    onClose();
-                    useAppStore.getState().setActiveWorld('cinestudio');
-                  }}
-                  className="min-h-[48px] px-4 rounded-2xl bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 text-xs font-bold text-[#BAE6FD] flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Sparkles className="w-4 h-4 text-[#38BDF8]" />
-                  <span>
-                    {pickLang(lang, {
-                      es: 'Abrir en CineStudio Pro NLE',
-                      ca: 'Obrir a CineStudio Pro NLE',
-                      en: 'Open in CineStudio Pro',
-                    })}
-                  </span>
-                </button>
-              )}
-
-
-              </div>
-            </details>
-          )}
-
-          {/* Synopsis */}
-          <p className="text-base text-[var(--text-primary)] leading-relaxed">
+          {/* Synopsis immediately visible above secondary tools */}
+          <p className="text-sm sm:text-base text-zinc-200 leading-relaxed max-w-3xl">
             {overview ||
               pickLang(lang, {
                 es: 'No hay sinopsis disponible.',
@@ -799,6 +721,89 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 en: 'No synopsis available.',
               })}
           </p>
+
+          {/* Secondary collapsible options below synopsis */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <details className="rtv-media-advanced group rounded-xl border border-white/[0.07] overflow-hidden">
+              <summary className="px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
+                <span>{pickLang(lang,{es:'Opciones de reproducción',ca:'Opcions de reproducció',en:'Playback options'})}</span>
+                <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
+              </summary>
+              <div className="px-4 pb-4 pt-1">
+                <button type="button" disabled={forcingSpanish} onClick={()=>void handleForceSpanishSearch()} className="min-h-11 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center gap-2 text-xs sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
+                  {forcingSpanish?<RiffanSpinner size={16}/>:<RotateCw size={16} aria-hidden="true"/>}
+                  {forcingSpanish?pickLang(lang,{es:'Buscando…',ca:'Cercant…',en:'Searching…'}):pickLang(lang,{es:'Buscar de nuevo en castellano',ca:'Tornar a cercar en castellà',en:'Search again in Spanish'})}
+                </button>
+              </div>
+            </details>
+
+            {!isSeries && (
+              <details className="rtv-media-advanced group rounded-xl border border-white/[0.07] overflow-hidden">
+                <summary className="px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
+                  <span>{pickLang(lang, { es: 'Herramientas de creación', ca: 'Eines de creació', en: 'Creator tools' })}</span>
+                  <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
+                </summary>
+                <div className="flex flex-wrap gap-2 px-4 pb-4 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onClose();
+                      useDriveStore.getState().openMovieRecapModal({
+                        ...item,
+                        tmdbId: item.tmdbId || details?.tmdbId,
+                        originalTitle: item.originalTitle || details?.originalTitle,
+                        year:
+                          item.year && item.year !== 'HD'
+                            ? item.year
+                            : details?.year || item.year,
+                        poster: item.poster || details?.poster || '',
+                      });
+                    }}
+                    className="min-h-11 px-3.5 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/28 text-xs font-semibold text-[#E9D5FF] flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Clapperboard className="w-4 h-4 text-[#C4B5FD]" />
+                    <span>
+                      {pickLang(lang, {
+                        es: 'Resumen guiado',
+                        ca: 'Resum guiat',
+                        en: 'Guided recap',
+                      })}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      useCineStudioStore.getState().setSeedMovie({
+                        ...item,
+                        tmdbId: item.tmdbId || details?.tmdbId,
+                        originalTitle: item.originalTitle || details?.originalTitle,
+                        year:
+                          item.year && item.year !== 'HD'
+                            ? item.year
+                            : details?.year || item.year,
+                        poster: item.poster || details?.poster || '',
+                      });
+                      onClose();
+                      useAppStore.getState().setActiveWorld('cinestudio');
+                    }}
+                    className="min-h-11 px-3.5 rounded-xl bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 text-xs font-semibold text-[#BAE6FD] flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#38BDF8]" />
+                    <span>
+                      {pickLang(lang, {
+                        es: 'Abrir en CineStudio',
+                        ca: 'Obrir a CineStudio',
+                        en: 'Open in CineStudio',
+                      })}
+                    </span>
+                  </button>
+                </div>
+              </details>
+            )}
+          </div>
 
           {loading && (
             <div className="flex items-center gap-2 text-xs text-zinc-400">

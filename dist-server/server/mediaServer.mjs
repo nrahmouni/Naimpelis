@@ -7553,6 +7553,19 @@ end
   }
 });
 
+// shared/retiredLiveSignals.ts
+function isRetiredMovistarLaLigaOctopusSignal(track, channelId) {
+  const id = String(track.id || "").toLowerCase();
+  const label = String(track.label || "");
+  if (/(?:^|-)mlaliga-octopus(?:-|$)/.test(id)) return true;
+  if (/(?:m\+|movistar)\s*laliga\b/i.test(label) && /octopus\s*tv/i.test(label)) return true;
+  return channelId === "mplus-laliga" && /\/api\/providers\/(?:live|stream)\/octopus-tv\/729724(?:\.m3u8)?(?:[?#]|$)/i.test(String(track.sourceUrl || ""));
+}
+var init_retiredLiveSignals = __esm({
+  "shared/retiredLiveSignals.ts"() {
+  }
+});
+
 // server/db/postgresClient.ts
 import pg from "pg";
 function isPostgresReady() {
@@ -10549,7 +10562,7 @@ async function syncProviderLiveCatalogOnly(providerId, forceRefresh = false) {
   }
   const existingFlight = inFlightLiveSyncMap.get(providerId);
   if (existingFlight && !forceRefresh) return existingFlight;
-  const flight = (async () => {
+  const flight2 = (async () => {
     const orderedAccounts = getRotatedAccountOrder(provider);
     let sawRejection = false;
     for (const { account, index } of orderedAccounts) {
@@ -10576,12 +10589,12 @@ async function syncProviderLiveCatalogOnly(providerId, forceRefresh = false) {
     );
     return null;
   })().finally(() => {
-    if (inFlightLiveSyncMap.get(providerId) === flight) {
+    if (inFlightLiveSyncMap.get(providerId) === flight2) {
       inFlightLiveSyncMap.delete(providerId);
     }
   });
-  inFlightLiveSyncMap.set(providerId, flight);
-  return flight;
+  inFlightLiveSyncMap.set(providerId, flight2);
+  return flight2;
 }
 async function syncProviderCatalog(providerId, forceRefresh = false) {
   const provider = getDefaultProviderById(providerId);
@@ -10613,7 +10626,7 @@ async function syncProviderCatalog(providerId, forceRefresh = false) {
   if (existingFlight && !forceRefresh) {
     return existingFlight;
   }
-  const flight = withProviderSyncSlot(async () => {
+  const flight2 = withProviderSyncSlot(async () => {
     const orderedAccounts = getRotatedAccountOrder(provider);
     let sawRejection = false;
     for (const { account, index } of orderedAccounts) {
@@ -10677,11 +10690,11 @@ async function syncProviderCatalog(providerId, forceRefresh = false) {
       seriesList: []
     };
   });
-  inFlightSyncMap.set(providerId, flight);
+  inFlightSyncMap.set(providerId, flight2);
   try {
-    return await flight;
+    return await flight2;
   } finally {
-    if (inFlightSyncMap.get(providerId) === flight) {
+    if (inFlightSyncMap.get(providerId) === flight2) {
       inFlightSyncMap.delete(providerId);
     }
   }
@@ -11893,6 +11906,7 @@ function injectPriorityXtreamTracksIntoChannels(channels) {
         }
         const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
         if (!targetId) continue;
+        if (targetId === "mplus-laliga" && streamKey === "octopus-tv:729724") continue;
         if ((targetId === "mplus-laliga" || targetId === "dazn-laliga") && streamKey === "shark-pro:729724") {
           continue;
         }
@@ -15964,7 +15978,7 @@ async function refreshFutbolVivoCatalogNow() {
     const koraMatches = await parseKoraFeedMatches(Array.isArray(soccerJson?.matches) ? soccerJson.matches : []);
     const allMatches = [...latinMatches, ...koraMatches, ...gscMatches];
     const totalSignals = allMatches.reduce((acc, m) => acc + m.signals.length, 0);
-    const snapshot = {
+    const snapshot2 = {
       fetchedAt: Date.now(),
       matches: allMatches.length > 0 ? allMatches : cachedCatalog?.matches || [],
       counts: {
@@ -15975,7 +15989,7 @@ async function refreshFutbolVivoCatalogNow() {
       }
     };
     if (allMatches.length > 0 || !cachedCatalog) {
-      cachedCatalog = snapshot;
+      cachedCatalog = snapshot2;
     }
     logger.info(
       {
@@ -15986,7 +16000,7 @@ async function refreshFutbolVivoCatalogNow() {
       },
       "futbolvivo_catalog_refreshed"
     );
-    return snapshot;
+    return snapshot2;
   })().finally(() => {
     inFlightCatalog = null;
   });
@@ -15994,8 +16008,8 @@ async function refreshFutbolVivoCatalogNow() {
   return job;
 }
 function findFutbolVivoTracksForFixture(params) {
-  const snapshot = cachedCatalog;
-  if (!snapshot || snapshot.matches.length === 0) return [];
+  const snapshot2 = cachedCatalog;
+  if (!snapshot2 || snapshot2.matches.length === 0) return [];
   const targetKickoff = Number(params.kickoffMs || 0);
   const preferredLang = params.preferredLang || "ES";
   const maxTracks = params.limit ?? 8;
@@ -16003,7 +16017,7 @@ function findFutbolVivoTracksForFixture(params) {
   const matchedSignals = [];
   const seenTokens = /* @__PURE__ */ new Set();
   const seenChKeys = /* @__PURE__ */ new Set();
-  for (const fvMatch of snapshot.matches) {
+  for (const fvMatch of snapshot2.matches) {
     if (fvMatch.isFinished || fvMatch.sport !== "soccer") continue;
     if (targetKickoff > 0 && fvMatch.kickoffMs > 0 && !fvMatch.isLive && Math.abs(targetKickoff - fvMatch.kickoffMs) > maxDriftMs) {
       continue;
@@ -17330,6 +17344,7 @@ function isExpectedGeoBlockedHttp403(trackUrl, statusCode) {
 var CHANNEL_HEALTH_SNAPSHOT_REL_PATH, HEALTH_HYDRATE_MAX_AGE_MS, MAX_TRACK_HEALTH_ENTRIES, MAX_NORMAL_PROBES_PER_SWEEP, TRACK_HEALTH_STALE_PRUNE_MS, PERSIST_DEBOUNCE_MS, EXPECTED_ES_GEOBLOCK_HOST_RE, ChannelHealthMonitor, channelHealthMonitor;
 var init_channelHealthMonitor = __esm({
   "server/services/channelHealthMonitor.ts"() {
+    init_retiredLiveSignals();
     init_logger();
     init_observabilityService();
     init_distributedStore();
@@ -17454,11 +17469,11 @@ var init_channelHealthMonitor = __esm({
         this.persistTimer = setTimeout(() => {
           this.persistTimer = null;
           this.pruneBoundedMaps();
-          const snapshot = this.getAllTrackStatuses();
-          if (Object.keys(snapshot).length === 0) return;
-          void writeJsonFileAtomic(CHANNEL_HEALTH_SNAPSHOT_REL_PATH, snapshot).catch(() => {
+          const snapshot2 = this.getAllTrackStatuses();
+          if (Object.keys(snapshot2).length === 0) return;
+          void writeJsonFileAtomic(CHANNEL_HEALTH_SNAPSHOT_REL_PATH, snapshot2).catch(() => {
           });
-          void saveDistributedKey("channel-health:v1", snapshot, 1800).catch(() => {
+          void saveDistributedKey("channel-health:v1", snapshot2, 1800).catch(() => {
           });
         }, PERSIST_DEBOUNCE_MS);
         this.persistTimer.unref?.();
@@ -17532,7 +17547,7 @@ var init_channelHealthMonitor = __esm({
       }
       prioritizeTracks(tracks, opts) {
         if (!Array.isArray(tracks) || tracks.length === 0) return [];
-        const indexed = tracks.map((track, originalIndex) => {
+        const indexed = tracks.filter((track) => !isRetiredMovistarLaLigaOctopusSignal(track)).map((track, originalIndex) => {
           const unwrapped = unwrapProxyTargetUrl(track.sourceUrl);
           const rawHealthCandidate = this.getTrackHealth(track.sourceUrl) ?? (unwrapped !== track.sourceUrl ? this.getTrackHealth(unwrapped) : void 0) ?? track.health;
           const rawHealth = rawHealthCandidate ? {
@@ -17643,7 +17658,7 @@ var init_channelHealthMonitor = __esm({
       prioritizeChannels(channels) {
         if (!Array.isArray(channels)) return [];
         return channels.map((ch) => {
-          const sortedTracks = this.prioritizeTracks(ch.channels || []);
+          const sortedTracks = this.prioritizeTracks((ch.channels || []).filter((track) => !isRetiredMovistarLaLigaOctopusSignal(track, String(ch.id || ""))));
           let bestStatus = "unknown";
           let upCount = 0;
           let bestLatencyMs;
@@ -22356,8 +22371,8 @@ function createHlsProxyHandler(getPublicOrigin2) {
         manifestText = warmEntry.text;
       } else {
         const flightKey = `${targetUrl}|${referer}`;
-        let flight = inFlightRawManifestMap.get(flightKey);
-        if (!flight) {
+        let flight2 = inFlightRawManifestMap.get(flightKey);
+        if (!flight2) {
           const sharedAbortCtrl = new AbortController();
           const sharedTimer = setTimeout(() => sharedAbortCtrl.abort(), 1e4);
           sharedTimer.unref?.();
@@ -22369,10 +22384,10 @@ function createHlsProxyHandler(getPublicOrigin2) {
             clearTimeout(sharedTimer);
             inFlightRawManifestMap.delete(flightKey);
           });
-          flight = { promise, abortCtrl: sharedAbortCtrl, waiters: 0 };
-          inFlightRawManifestMap.set(flightKey, flight);
+          flight2 = { promise, abortCtrl: sharedAbortCtrl, waiters: 0 };
+          inFlightRawManifestMap.set(flightKey, flight2);
         }
-        const activeFlight = flight;
+        const activeFlight = flight2;
         activeFlight.waiters += 1;
         let waiterReleased = false;
         const releaseWaiter = (wasAborted) => {
@@ -31700,14 +31715,6 @@ function getPermanent247SportsMatches() {
           resolverType: "tdt_hls"
         },
         {
-          id: "ch-mlaliga-octopus",
-          label: "M+ LaLiga FHD \xB7 Octopus TV (Respaldo)",
-          lang: "ES",
-          quality: "1080p",
-          sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
           id: "ch-laliga-24tv",
           label: "DAZN LaLiga HD \xB7 24TV",
           lang: "ES",
@@ -32209,6 +32216,137 @@ async function fetchLiveSportsAgendaFeeds() {
   return inFlightLiveAgendaPromise;
 }
 
+// server/services/rbtv/authorizedSportsFeed.ts
+init_ssrfGuard();
+var MAX_ENTRIES = 500;
+var MAX_BODY_BYTES = 512 * 1024;
+var CACHE_MS = 2e4;
+function parseAuthorizedSportsFeed(payload, allowedHosts, now = Date.now()) {
+  const entries = payload?.signals;
+  if (!Array.isArray(entries)) return [];
+  const result = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const entry of entries.slice(0, MAX_ENTRIES)) {
+    if (!entry || typeof entry !== "object") continue;
+    const { matchId, kickoffMs, expiresAt, streamUrl, id, label, lang, quality } = entry;
+    if (typeof matchId !== "string" || !matchId.trim() || matchId.length > 200 || typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) || typeof kickoffMs !== "number" || !Number.isFinite(kickoffMs) || typeof expiresAt !== "number" || !Number.isFinite(expiresAt) || expiresAt <= now || Math.abs(kickoffMs - now) > 24 * 60 * 60 * 1e3 || typeof streamUrl !== "string" || streamUrl.length > 4096) continue;
+    let url;
+    try {
+      url = new URL(streamUrl);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== "https:" || url.username || url.password || url.hash || url.port && url.port !== "443" || !allowedHosts.has(url.hostname.toLowerCase()) || !/\.m3u8$/i.test(url.pathname)) continue;
+    const key = matchId + "\\n" + kickoffMs + "\\n" + url.href;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      matchId,
+      kickoffMs,
+      expiresAt,
+      track: {
+        id: "authorized-rbtv-" + id,
+        label: "RBTV+ \xB7 " + (typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "Se\xF1al"),
+        lang: typeof lang === "string" && /^[a-zA-Z]{2,3}$/.test(lang) ? lang.toUpperCase() : "UND",
+        quality: typeof quality === "string" ? quality.slice(0, 20) : void 0,
+        sourceUrl: url.href,
+        resolverType: "direct_hls"
+      }
+    });
+  }
+  return result;
+}
+function attachAuthorizedSportsSignals(match, signals, now = Date.now()) {
+  const existing = (match.channels || []).filter((t) => !String(t.id || "").startsWith("authorized-rbtv-"));
+  const state2 = match.statusState || match.matchMeta?.statusState;
+  if (!match.id || match.is247Channel || (state2 ? state2 !== "live" : match.isLive !== true)) return existing;
+  const kickoff = match.kickoffMs ?? match.matchMeta?.kickoffMs;
+  if (!Number.isFinite(kickoff)) return existing;
+  const seen = new Set(existing.map((t) => t.sourceUrl));
+  const result = [...existing];
+  for (const signal of signals) {
+    if (signal.matchId !== match.id || Math.abs(signal.kickoffMs - kickoff) > 6e4 || signal.expiresAt <= now || seen.has(signal.track.sourceUrl)) continue;
+    seen.add(signal.track.sourceUrl);
+    result.push(signal.track);
+    if (result.length >= existing.length + 8) break;
+  }
+  return result;
+}
+var snapshot = [];
+var lastAttempt = 0;
+var configuration = "";
+var flight = null;
+async function boundedJson(response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Empty feed");
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) throw new Error("Feed exceeds size limit");
+      chunks.push(value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } finally {
+    await reader.cancel().catch(() => void 0);
+  }
+}
+function getAuthorizedSportsSignals() {
+  const endpoint = process.env.RBTV_AUTHORIZED_FEED_URL?.trim() || "";
+  const hosts = (process.env.RBTV_AUTHORIZED_STREAM_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  if (!endpoint || !hosts.length) return Promise.resolve([]);
+  const token = process.env.RBTV_AUTHORIZED_FEED_TOKEN?.trim() || "";
+  const key = endpoint + "|" + hosts.join(",") + "|" + token;
+  if (key !== configuration) {
+    configuration = key;
+    snapshot = [];
+    lastAttempt = 0;
+    flight = null;
+  }
+  if (flight) return flight;
+  if (Date.now() - lastAttempt < CACHE_MS) return Promise.resolve(snapshot.filter((s) => s.expiresAt > Date.now()));
+  lastAttempt = Date.now();
+  const task = (async () => {
+    try {
+      const url = await assertSafeProxyUrl(endpoint);
+      if (url.protocol !== "https:" || url.username || url.password) return [];
+      const response = await fetch(url.href, { redirect: "error", signal: AbortSignal.timeout(2500), headers: { Accept: "application/json", ...token ? { Authorization: "Bearer " + token } : {} } });
+      if (!response.ok || !response.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+        await response.body?.cancel();
+        return [];
+      }
+      const parsed = parseAuthorizedSportsFeed(await boundedJson(response), new Set(hosts));
+      const safety = /* @__PURE__ */ new Map();
+      const valid = [];
+      for (const signal of parsed) {
+        const host = new URL(signal.track.sourceUrl).hostname;
+        if (!safety.has(host)) {
+          try {
+            await assertSafeProxyUrl(signal.track.sourceUrl);
+            safety.set(host, true);
+          } catch {
+            safety.set(host, false);
+          }
+        }
+        if (safety.get(host)) valid.push(signal);
+      }
+      return valid;
+    } catch {
+      return [];
+    }
+  })().then((valid) => {
+    if (configuration === key) snapshot = valid;
+    return valid;
+  }).finally(() => {
+    if (flight === task) flight = null;
+  });
+  flight = task;
+  return task;
+}
+
 // server/services/epgService.ts
 init_logger();
 init_httpHelpers();
@@ -32217,6 +32355,7 @@ import https2 from "https";
 import zlib5 from "zlib";
 
 // server/services/liveChannelsRepository.ts
+init_retiredLiveSignals();
 init_schema();
 init_defaultProviders();
 import { asc as asc2, eq as eq2 } from "drizzle-orm";
@@ -33087,14 +33226,6 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
-        id: "mlaliga-octopus",
-        label: "Se\xF1al 2 M+ LaLiga FHD \xB7 Octopus TV",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -37732,6 +37863,7 @@ function sanitizeChannelTracks(tracks, channelId) {
   for (const tr of tracks) {
     const sourceUrl = String(tr.sourceUrl || "").trim();
     if (!sourceUrl) continue;
+    if (isRetiredMovistarLaLigaOctopusSignal(tr, channelId)) continue;
     if (channelId === "mplus-laliga" && (tr.id === "mlaliga-sharkpro" || /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(sourceUrl) || /Señal Principal M\+\s*LaLiga\s*FHD\s*·\s*Belix/i.test(String(tr.label || "")))) {
       continue;
     }
@@ -39528,14 +39660,6 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
       sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
       resolverType: "tdt_hls"
     });
-    pushTrack({
-      id: `${matchId}-es-mlaliga-octopus`,
-      label: "M+ LaLiga FHD \xB7 Octopus TV",
-      lang: "ES",
-      quality: "1080p",
-      sourceUrl: "/api/providers/live/octopus-tv/729724.m3u8",
-      resolverType: "tdt_hls"
-    });
     return;
   }
   if (allowServerFallback && /movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
@@ -41164,6 +41288,7 @@ async function getFootballBoardMatches(opts) {
   const isToday = dateKey === localToday;
   const cacheTtlMs = isToday ? 18 * 1e3 : 2 * 60 * 1e3;
   const preferredLang = resolvePreferredSportsTrackLang(opts?.lang);
+  const authorizedSignals = isToday ? await getAuthorizedSportsSignals() : [];
   const calendarScope = resolveCalendarScopeMode({
     calendar: typeof opts?.calendar === "string" ? opts.calendar : "",
     league: typeof opts?.league === "string" ? opts.league : "",
@@ -41187,7 +41312,7 @@ async function getFootballBoardMatches(opts) {
       );
       const prioritized = calendarItems.map((m) => ({
         ...m,
-        channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang)
+        channels: orderBoardChannels(attachAuthorizedSportsSignals(m, authorizedSignals), m.leagueSlug, preferredLang)
       }));
       return {
         dateKey,
@@ -41218,7 +41343,7 @@ async function getFootballBoardMatches(opts) {
       regionFlagUrl: fixedFlagUrl,
       kickoffTime: localizedTime,
       kickoffDateLabel: localizedDateLabel,
-      channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang)
+      channels: orderBoardChannels(attachAuthorizedSportsSignals(m, authorizedSignals), m.leagueSlug, preferredLang)
     };
   });
   const flightKey = `${dateKey}:${safeTz}`;

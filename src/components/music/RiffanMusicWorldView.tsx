@@ -321,24 +321,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
     }
   }, [clearMusicDetailStack, setNavTab, setRadioFilterId, setShowImportModal]);
 
-  // First-visit startup prompt to import Spotify / Exportify / YouTube Music
-  useEffect(() => {
-    if (tasteProfile.importedSources.length > 0) return;
-    try {
-      if (typeof localStorage !== 'undefined' && localStorage.getItem(MUSIC_IMPORT_PROMPT_SEEN_KEY)) {
-        return;
-      }
-    } catch {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      const st = useMusicStore.getState();
-      if (st.tasteProfile.importedSources.length === 0 && !st.showImportModal) {
-        st.setShowImportModal(true);
-      }
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [tasteProfile.importedSources.length]);
+  // Keep Riffan Music entry frictionless: import modal opens only when explicitly requested
+  // via the library button or ?import=1 query parameter (no invasive first-visit popup).
 
   // Multi-signal Taste Recommendation Engine ("Para Ti" + completions/likes/playlists/skips)
   const tasteInput: TasteScoreInput = useMemo(
@@ -2050,8 +2034,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               <Disc3 className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-white truncate">Spotify / Exportify</p>
-              <p className="text-[11px] text-zinc-400 truncate">Importar gustos y CSV</p>
+              <p className="text-xs font-semibold text-white truncate">Importar biblioteca</p>
+              <p className="text-[11px] text-[var(--text-secondary)] truncate">Spotify y YouTube Music</p>
             </div>
           </button>
 
@@ -2961,11 +2945,11 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     triggerHaptic('light');
                     setShowImportModal(true);
                   }}
-                  title="Importar Spotify / Exportify"
+                  title="Importar biblioteca musical"
                   className="h-10 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Disc3 className="w-4 h-4" />
-                  <span className="hidden sm:inline">Spotify / Exportify</span>
+                  <span className="hidden sm:inline">Importar</span>
                 </button>
                 <button
                   type="button"
@@ -3357,9 +3341,9 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             <div className="space-y-1.5">
               {[
                 {
-                  label: 'Importar Spotify / Exportify',
-                  sub: 'Conectar, CSV o YouTube Music',
-                  icon: <Disc3 className="w-4 h-4 text-[#60A5FA]" />,
+                  label: 'Importar biblioteca',
+                  sub: 'Conectar Spotify o YouTube Music',
+                  icon: <Disc3 className="w-4 h-4 text-[var(--brand-glow)]" />,
                   onClick: () => {
                     setProfileDrawerOpen(false);
                     setShowImportModal(true);

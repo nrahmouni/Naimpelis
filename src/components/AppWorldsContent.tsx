@@ -1095,7 +1095,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         catalogWorld === 'cine'
           ? pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })
           : catalogWorld === 'futbol'
-          ? pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' })
+          ? pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' })
           : catalogWorld === 'tv'
           ? pickLang(lang, {
               es: 'TV en Directo',

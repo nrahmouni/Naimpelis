@@ -135,7 +135,8 @@ export const TeamCrestImg: React.FC<{
   src?: string;
   shortCode?: string;
   alt: string;
-}> = ({ src, shortCode = '', alt }) => {
+  size?: 'sm' | 'md' | 'lg';
+}> = ({ src, shortCode = '', alt, size = 'md' }) => {
   const [stage, setStage] = useState<'direct' | 'proxy' | 'failed'>('direct');
 
   useEffect(() => {
@@ -147,14 +148,21 @@ export const TeamCrestImg: React.FC<{
       ? `/api/img-proxy?url=${encodeURIComponent(src)}`
       : src;
 
+  const sizeClass =
+    size === 'sm'
+      ? 'w-7 h-7'
+      : size === 'lg'
+      ? 'w-11 h-11 sm:w-12 sm:h-12'
+      : 'w-9 h-9 sm:w-10 sm:h-10';
+
   if (!src || stage === 'failed' || !effectiveSrc) {
-    const abbr = String(shortCode || alt || '').trim().slice(0, 2).toUpperCase();
+    const abbr = String(shortCode || alt || '').trim().slice(0, 3).toUpperCase();
     return (
       <span
         aria-hidden="true"
-        className="w-6 h-6 rounded-full bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-[10px] font-bold text-zinc-200 shrink-0"
+        className={`${sizeClass} rounded-xl bg-white/[0.07] border border-white/[0.1] flex items-center justify-center text-[11px] font-bold text-zinc-200 shrink-0`}
       >
-        {abbr || <Shield className="w-3.5 h-3.5 text-zinc-400" />}
+        {abbr || <Shield className="w-4 h-4 text-zinc-400" />}
       </span>
     );
   }
@@ -172,7 +180,7 @@ export const TeamCrestImg: React.FC<{
           setStage('failed');
         }
       }}
-      className="w-6 h-6 object-contain shrink-0"
+      className={`${sizeClass} object-contain shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]`}
     />
   );
 };

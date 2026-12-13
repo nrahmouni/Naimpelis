@@ -298,15 +298,6 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
 
   return (
     <div className="rtv-live-guide space-y-4 w-full overflow-x-clip">
-      <SimilarChannelsCarousel
-        lang={lang}
-        similarChannels={similarChannels}
-        epgMap={epgMap}
-        clockMs={clockMs}
-        loadingItemId={loadingItemId}
-        onZapChannel={handleZap}
-      />
-
       <section
         aria-label={pickLang(lang, {
           es: 'Guía del canal y programación',
@@ -581,6 +572,17 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
           </div>
         )}
       </section>
+
+      {!loadingItemId && (
+        <SimilarChannelsCarousel
+          lang={lang}
+          similarChannels={similarChannels}
+          epgMap={epgMap}
+          clockMs={clockMs}
+          loadingItemId={loadingItemId}
+          onZapChannel={handleZap}
+        />
+      )}
     </div>
   );
 };

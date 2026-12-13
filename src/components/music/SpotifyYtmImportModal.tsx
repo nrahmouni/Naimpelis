@@ -90,7 +90,7 @@ export const SpotifyYtmImportModal: React.FC<{
   const playTrack = useMusicStore((s) => s.playTrack);
   const m = MUSIC_I18N[musicLang];
 
-  const [tab, setTab] = useState<'connect' | 'link' | 'file' | 'exportify' | 'taste'>('connect');
+  const [tab, setTab] = useState<'connect' | 'link' | 'file' | 'taste'>('connect');
   const [selectedExportIds, setSelectedExportIds] = useState<Set<string>>(() => new Set(['likes', 'recent']));
   const [linkUrl, setLinkUrl] = useState('');
   const [pasteText, setPasteText] = useState('');
@@ -666,16 +666,16 @@ export const SpotifyYtmImportModal: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[90] max-w-[92vw] px-4 py-2.5 rounded-lg bg-[var(--bg-surface)]/95 border border-[#3B82F6]/45 text-white text-xs font-bold shadow-[0_14px_40px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2 pointer-events-none animate-fade-in"
+          className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[90] max-w-[92vw] px-4 py-2.5 rounded-xl bg-[#141418]/96 border border-[var(--brand-primary)]/35 text-white text-xs font-semibold shadow-[0_14px_40px_rgba(0,0,0,0.85)] flex items-center gap-2 pointer-events-none animate-fade-in"
         >
-          <Sparkles className="w-4 h-4 text-[#60A5FA] shrink-0" />
+          <Sparkles className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
           <span className="truncate">{musicToast}</span>
         </div>
       )}
 
       {showImportModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/82 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+          className="fixed inset-0 z-50 bg-black/84 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
           onClick={dismissModal}
         >
           <div
@@ -683,43 +683,40 @@ export const SpotifyYtmImportModal: React.FC<{
             aria-modal="true"
             aria-label={m.importTitle}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl max-h-[92dvh] rounded-t-xl sm:rounded-xl bg-[#0C0C0F] border border-white/[0.12] shadow-[0_28px_90px_rgba(0,0,0,0.94),inset_0_1px_0_rgba(255,255,255,0.14)] flex flex-col overflow-hidden"
+            className="w-full sm:max-w-xl max-h-[92dvh] rounded-t-2xl sm:rounded-2xl bg-[#0B0B0E] border border-white/[0.1] shadow-[0_28px_90px_rgba(0,0,0,0.94)] flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-[var(--bg-surface)]">
+            <div className="shrink-0 px-5 sm:px-6 pt-4 pb-3.5 border-b border-white/[0.07] flex items-center justify-between gap-3 bg-[#111115]">
               <div className="flex items-center gap-3 min-w-0">
                 <RiffanMusicLogo variant="mark" size={38} frameStyle="obsidian" />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#60A5FA] font-semibold">
-                      {m.importWelcomeBadge}
-                    </span>
-                  </div>
-                  <h3 className="font-display text-sm sm:text-base font-extrabold text-white truncate">
+                  <p className="text-[11px] text-[var(--brand-glow)] font-semibold">
+                    {m.importWelcomeBadge}
+                  </p>
+                  <h3 className="font-display text-base sm:text-lg font-extrabold text-white truncate tracking-tight">
                     {m.importTitle}
                   </h3>
-                  <p className="text-[11px] text-zinc-400 truncate">{m.importSub}</p>
+                  <p className="text-xs text-[var(--text-secondary)] truncate">{m.importSub}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={dismissModal}
                 aria-label={m.cancel}
-                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* 5-Tab Switcher */}
-            <div className="shrink-0 px-4 sm:px-6 pt-3 pb-2.5 border-b border-white/[0.06] bg-[#0C0C0F]">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+            {/* 4-Tab User-First Switcher */}
+            <div className="shrink-0 px-5 sm:px-6 pt-3 pb-3 border-b border-white/[0.06] bg-[#0B0B0E]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#141418]">
                 {(
                   [
                     { id: 'connect', label: m.importTabConnect, icon: LogIn },
                     { id: 'link', label: m.importTabLink, icon: Link2 },
-                    { id: 'file', label: 'ZIP / CSV', icon: FileUp },
-                    { id: 'exportify', label: 'Exportify', icon: FolderArchive },
+                    { id: 'file', label: m.importTabFile || 'Archivo', icon: FileUp },
                     { id: 'taste', label: m.importTabTaste, icon: Heart },
                   ] as const
                 ).map((item) => {
@@ -734,13 +731,13 @@ export const SpotifyYtmImportModal: React.FC<{
                         setTab(item.id);
                         setErrorMsg(null);
                       }}
-                      className={`h-9 px-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      className={`h-9 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                         active
-                          ? 'bg-[#3B82F6]/20 border border-[#3B82F6]/60 text-[#93C5FD] shadow-[0_0_18px_rgba(59,130,246,0.2)]'
-                          : 'bg-[var(--bg-surface)] hover:bg-[#1B1B22] border border-white/[0.08] text-zinc-400 hover:text-white'
+                          ? 'bg-white text-black shadow-sm'
+                          : 'text-[var(--text-secondary)] hover:text-white hover:bg-white/[0.05]'
                       }`}
                     >
-                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active && item.id === 'taste' ? 'text-[#FF2D55]' : ''}`} />
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -751,15 +748,15 @@ export const SpotifyYtmImportModal: React.FC<{
             {/* Body */}
             <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-[#FF2D55]/12 border border-[#FF2D55]/40 text-xs text-rose-200 space-y-2.5">
+                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-2.5">
                   <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-[#FF2D55] shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                     <span>{errorMsg}</span>
                   </div>
                   {/403|access_denied|verificaci|prueba|bloque/i.test(errorMsg) && (
                     <div className="pt-2 border-t border-white/10 space-y-2">
                       <p className="text-[11px] text-zinc-200 font-semibold">
-                        Solución inmediata sin bloqueo de Google:
+                        Alternativas rápidas sin cuenta de Google:
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <button
@@ -768,10 +765,10 @@ export const SpotifyYtmImportModal: React.FC<{
                             setErrorMsg(null);
                             setTab('link');
                           }}
-                          className="h-9 px-3 rounded-xl bg-[#3B82F6]/25 hover:bg-[#3B82F6]/35 border border-[#3B82F6]/60 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="h-9 px-3 rounded-lg bg-[var(--brand-primary)]/20 hover:bg-[var(--brand-primary)]/30 border border-[var(--brand-primary)]/45 text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Link2 className="w-3.5 h-3.5" />
-                          <span>Importar por Enlace Público</span>
+                          <span>Pegar enlace público</span>
                         </button>
                         <button
                           type="button"
@@ -779,10 +776,10 @@ export const SpotifyYtmImportModal: React.FC<{
                             setErrorMsg(null);
                             setTab('file');
                           }}
-                          className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="h-9 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <FileUp className="w-3.5 h-3.5" />
-                          <span>Subir Takeout .zip / .csv</span>
+                          <span>Importar archivo</span>
                         </button>
                       </div>
                     </div>
@@ -793,58 +790,45 @@ export const SpotifyYtmImportModal: React.FC<{
               {tab === 'connect' && (
                 <div className="space-y-3.5">
                   {oauthLoadingProvider && (
-                    <div className="p-4 rounded-lg bg-[#3B82F6]/12 border border-[#3B82F6]/45 flex items-center gap-3 text-xs text-blue-100">
-                      <Loader2 className="w-5 h-5 text-[#60A5FA] animate-spin shrink-0" />
+                    <div className="p-4 rounded-xl bg-[var(--brand-primary)]/12 border border-[var(--brand-primary)]/35 flex items-center gap-3 text-xs text-purple-100">
+                      <Loader2 className="w-5 h-5 text-[var(--brand-glow)] animate-spin shrink-0" />
                       <span className="font-semibold">{m.oauthImportingAll}</span>
                     </div>
                   )}
 
                   {/* YouTube / YouTube Music Google Sign-In Card */}
-                  <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.1] space-y-3">
+                  <div className="p-4 rounded-xl bg-[#141418] border border-white/[0.07] space-y-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#FF0033]/15 border border-[#FF0033]/35 flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-white/[0.06] flex items-center justify-center shrink-0">
                         <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
-                          <circle cx="12" cy="12" r="10" fill="#FF0033" />
+                          <circle cx="12" cy="12" r="10" fill="#E50914" />
                           <polygon points="10,8.5 16.5,12 10,15.5" fill="#FFFFFF" />
                         </svg>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h4 className="text-xs sm:text-sm font-extrabold text-white">
+                        <h4 className="text-sm font-bold text-white">
                           {m.connectYoutubeTitle}
                         </h4>
-                        <p className="text-[11px] text-zinc-400 leading-relaxed mt-0.5">
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed mt-0.5">
                           {m.connectYoutubeSub}
                         </p>
                       </div>
                     </div>
 
-                    {/* Official Google Sign-In Button Styling */}
                     <button
                       type="button"
                       disabled={Boolean(oauthLoadingProvider)}
                       onClick={() => void handleConnectYoutube()}
-                      className="w-full h-11 px-4 rounded-xl bg-white hover:bg-zinc-100 text-[#1F1F1F] font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.4)] cursor-pointer disabled:opacity-50 transition-all"
+                      className="w-full h-11 px-4 rounded-xl bg-white hover:bg-zinc-100 text-[#111115] font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       {oauthLoadingProvider === 'youtube_music' ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-[#4285F4]" />
+                        <Loader2 className="w-4 h-4 animate-spin text-[var(--brand-primary)]" />
                       ) : (
                         <svg viewBox="0 0 48 48" className="w-4.5 h-4.5 shrink-0">
-                          <path
-                            fill="#EA4335"
-                            d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                          />
-                          <path
-                            fill="#4285F4"
-                            d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                          />
+                          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
                         </svg>
                       )}
                       <span>{m.connectYoutubeBtn}</span>
@@ -856,115 +840,67 @@ export const SpotifyYtmImportModal: React.FC<{
                         setErrorMsg(null);
                         setTab('link');
                       }}
-                      className="w-full h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white font-semibold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="w-full h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 hover:text-white font-medium text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <Link2 className="w-3.5 h-3.5 text-[#60A5FA]" />
-                      <span>O pega enlace de Playlist / Canal de YouTube sin login</span>
+                      <Link2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
+                      <span>O pega un enlace público sin iniciar sesión</span>
                     </button>
                   </div>
 
                   {/* Spotify Login Card */}
-                  <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.1] space-y-3">
+                  <div className="p-4 rounded-xl bg-[#141418] border border-white/[0.07] space-y-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/35 flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-white/[0.06] flex items-center justify-center shrink-0">
                         <svg viewBox="0 0 24 24" className="w-5 h-5" fill="#1DB954">
                           <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z" />
                         </svg>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h4 className="text-xs sm:text-sm font-extrabold text-white">
+                        <h4 className="text-sm font-bold text-white">
                           {m.connectSpotifyTitle}
                         </h4>
-                        <p className="text-[11px] text-zinc-400 leading-relaxed mt-0.5">
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed mt-0.5">
                           {m.connectSpotifySub}
                         </p>
                       </div>
                     </div>
 
                     {spotifyStatus?.configured ? (
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          disabled={Boolean(oauthLoadingProvider)}
-                          onClick={() => void handleConnectSpotify()}
-                          className="w-full h-11 px-4 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_8px_24px_rgba(29,185,84,0.28)] transition-all"
-                        >
-                          {oauthLoadingProvider === 'spotify' ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-black" />
-                          ) : (
-                            <LogIn className="w-4 h-4" />
-                          )}
-                          <span>{m.connectSpotifyBtn}</span>
-                        </button>
-                        <p className="text-[10px] text-zinc-400 text-center">
-                          {spotifyStatus.pkceMode
-                            ? 'OAuth PKCE activado (estilo Exportify · paginado completo)'
-                            : 'OAuth Web API completo · Me gusta, Playlists y Géneros'}
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        <div className="p-3 rounded-xl bg-[#0C0C0F] border border-[#1DB954]/25 text-[11px] text-zinc-300 space-y-2">
-                          <p className="font-bold text-white">
-                            Exportify integrado (ZIP y CSV compatibles)
-                          </p>
-                          <p className="text-zinc-400 leading-relaxed">
-                            Sube directamente el <strong className="text-white">.zip completo o .csv</strong> descargado de Exportify / Google Takeout sin descomprimirlo, o usa el Exportify integrado de Riffan para generar tu paquete ZIP/CSV.
-                          </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTab('file');
-                                setTimeout(() => fileInputRef.current?.click(), 80);
-                              }}
-                              className="min-h-10 px-3 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <FileUp className="w-3.5 h-3.5 shrink-0" />
-                              <span>Subir ZIP / CSV</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setTab('exportify')}
-                              className="min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <FolderArchive className="w-3.5 h-3.5 shrink-0 text-[#1DB954]" />
-                              <span>Exportify Estudio</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setTab('link')}
-                              className="min-h-10 px-3 rounded-xl bg-[#3B82F6]/16 hover:bg-[#3B82F6]/25 border border-[#3B82F6]/45 text-[#93C5FD] font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <Link2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Enlace público</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {likedTracks.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const csv = buildExportifyCsvFromTracks('Riffan Music Me Gusta', likedTracks);
-                          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = 'riffan-music-exportify.csv';
-                          document.body.appendChild(a);
-                          a.click();
-                          document.body.removeChild(a);
-                          URL.revokeObjectURL(url);
-                          emitToast('CSV Exportify descargado');
-                        }}
-                        className="w-full h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white font-semibold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        disabled={Boolean(oauthLoadingProvider)}
+                        onClick={() => void handleConnectSpotify()}
+                        className="w-full h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
                       >
-                        <FileUp className="w-3.5 h-3.5 text-[#1DB954]" />
-                        <span>Exportar tus Me Gusta en formato Exportify (.csv)</span>
+                        {oauthLoadingProvider === 'spotify' ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <LogIn className="w-4 h-4" />
+                        )}
+                        <span>{m.connectSpotifyBtn}</span>
                       </button>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTab('link')}
+                          className="min-h-10 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Link2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Importar por enlace</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTab('file');
+                            setTimeout(() => fileInputRef.current?.click(), 80);
+                          }}
+                          className="min-h-10 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <FileUp className="w-3.5 h-3.5 shrink-0" />
+                          <span>Subir lista guardada</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -978,15 +914,15 @@ export const SpotifyYtmImportModal: React.FC<{
                       value={linkUrl}
                       onChange={(e) => setLinkUrl(e.target.value)}
                       placeholder={m.importLinkPlaceholder}
-                      className="w-full h-11 px-3.5 rounded-xl bg-[var(--bg-surface)] border border-white/[0.12] focus:border-[#3B82F6] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                      className="w-full h-11 px-3.5 rounded-xl bg-[#141418] border border-white/[0.1] focus:border-[var(--brand-primary)] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                     />
-                    <p className="text-[11px] text-zinc-400 leading-relaxed">{m.importLinkHelp}</p>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{m.importLinkHelp}</p>
                   </div>
 
                   <button
                     type="submit"
                     disabled={loading || matching || !linkUrl.trim()}
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#3B82F6] hover:brightness-110 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 shadow-[0_8px_24px_rgba(37,99,235,0.35)] transition-all"
+                    className="w-full h-11 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 transition-colors"
                   >
                     {loading || matching ? (
                       <>
@@ -1001,9 +937,9 @@ export const SpotifyYtmImportModal: React.FC<{
                     )}
                   </button>
 
-                  <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-[11px] text-zinc-400 leading-relaxed">
-                    Soporta playlists públicas, álbumes, perfiles de Spotify (`open.spotify.com/user/...`) y canales/playlists de YouTube (`@usuario` o `playlist?list=...`).
-                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed px-1">
+                    Compatible con playlists públicas, álbumes y canales de Spotify o YouTube.
+                  </p>
                 </form>
               )}
 
@@ -1020,38 +956,41 @@ export const SpotifyYtmImportModal: React.FC<{
                     type="button"
                     disabled={loading || matching}
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full p-4 rounded-lg border border-dashed border-[#3B82F6]/45 bg-[#3B82F6]/10 hover:bg-[#3B82F6]/16 text-center space-y-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                    className="w-full p-5 rounded-xl border border-dashed border-white/[0.18] bg-[#141418] hover:bg-[#1A1A22] hover:border-[var(--brand-primary)]/60 text-center space-y-2 cursor-pointer disabled:opacity-60 transition-colors"
                   >
                     {loading || matching ? (
                       <>
-                        <Loader2 className="w-6 h-6 text-[#60A5FA] mx-auto animate-spin" />
-                        <p className="text-xs sm:text-sm font-bold text-white">
+                        <Loader2 className="w-6 h-6 text-[var(--brand-glow)] mx-auto animate-spin" />
+                        <p className="text-xs sm:text-sm font-semibold text-white">
                           {matchProgress
                             ? `Emparejando canciones ${matchProgress.done} / ${matchProgress.total}...`
-                            : 'Descomprimiendo paquete ZIP...'}
+                            : 'Leyendo archivo...'}
                         </p>
                       </>
                     ) : (
                       <>
-                        <FolderArchive className="w-6 h-6 text-[#60A5FA] mx-auto" />
-                        <p className="text-xs sm:text-sm font-bold text-white">Subir paquete ZIP (Exportify / Takeout) o archivo CSV/JSON/M3U</p>
+                        <FolderArchive className="w-6 h-6 text-[var(--brand-glow)] mx-auto" />
+                        <p className="text-sm font-semibold text-white">Selecciona un archivo de tu biblioteca</p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          Admite copias exportadas de Spotify, YouTube Music o listas de canciones
+                        </p>
                       </>
                     )}
                   </button>
 
                   <div className="space-y-2">
                     <textarea
-                      rows={4}
+                      rows={3}
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
                       placeholder={m.importFilePastePlaceholder}
-                      className="w-full p-3 rounded-xl bg-[var(--bg-surface)] border border-white/[0.12] focus:border-[#3B82F6] text-xs text-white placeholder:text-zinc-500 outline-none resize-none transition-colors"
+                      className="w-full p-3 rounded-xl bg-[#141418] border border-white/[0.1] focus:border-[var(--brand-primary)] text-xs text-white placeholder:text-zinc-500 outline-none resize-none transition-colors"
                     />
                     <button
                       type="button"
                       disabled={matching || !pasteText.trim()}
                       onClick={() => void handleParsedContent(pasteText)}
-                      className="w-full h-10 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#3B82F6] hover:brightness-110 text-white font-extrabold text-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 shadow-[0_6px_20px_rgba(37,99,235,0.3)] transition-all"
+                      className="w-full h-10 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 transition-colors"
                     >
                       {matching ? (
                         <>
@@ -1064,169 +1003,150 @@ export const SpotifyYtmImportModal: React.FC<{
                     </button>
                   </div>
 
-                  <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-1.5">
-                    <p className="text-[11px] font-bold text-[#60A5FA] uppercase tracking-wider">
-                      {m.importHowToTitle}
-                    </p>
-                    <p className="text-[11px] text-zinc-300 leading-relaxed">{m.importHowToSpotify}</p>
-                    <p className="text-[11px] text-zinc-300 leading-relaxed">{m.importHowToYtm}</p>
-                  </div>
-                </div>
-              )}
+                  {/* Collapsible library backup disclosure (replaces top-level Exportify jargon tab) */}
+                  <details className="rounded-xl bg-[#141418] border border-white/[0.07] p-3.5 group">
+                    <summary className="text-xs font-semibold text-zinc-200 cursor-pointer list-none flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2">
+                        <FileSpreadsheet className="w-4 h-4 text-[var(--brand-glow)]" />
+                        <span>Exportar copia de seguridad de Riffan Music</span>
+                      </span>
+                      <span className="text-[11px] text-[var(--text-secondary)] group-open:hidden">Mostrar</span>
+                    </summary>
+                    <div className="mt-3 pt-3 border-t border-white/[0.07]">
+                      {(() => {
+                        const exportSets: Array<{ id: string; label: string; tracks: MusicTrack[] }> = [
+                          { id: 'likes', label: m.likedSongs, tracks: likedTracks },
+                          ...userPlaylists.map((pl) => ({ id: pl.id, label: pl.name, tracks: pl.tracks })),
+                          { id: 'recent', label: 'Historial reciente', tracks: recentTracks },
+                        ].filter((s) => s.tracks.length > 0);
 
-              {tab === 'exportify' && (
-                <div className="space-y-3.5">
-                  <div className="p-3.5 rounded-lg bg-gradient-to-br from-[#1DB954]/14 via-[var(--bg-surface)] to-[#0C0C0F] border border-[#1DB954]/30 space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <FileSpreadsheet className="w-4 h-4 text-[#1DB954]" />
-                      <h4 className="text-xs sm:text-sm font-extrabold text-white">
-                        Exportify Studio integrado (ZIP + CSV estándar)
-                      </h4>
-                    </div>
-                    <p className="text-[11px] text-zinc-300 leading-relaxed">
-                      Genera y descarga tu biblioteca completa con el mismo esquema de columnas que Exportify en un solo paquete <strong className="text-white">.zip</strong> o como CSV individual, sin depender de webs externas.
-                    </p>
-                  </div>
+                        const selectedSets = exportSets.filter((s) => selectedExportIds.has(s.id));
 
-                  {(() => {
-                    const exportSets: Array<{ id: string; label: string; tracks: MusicTrack[] }> = [
-                      { id: 'likes', label: m.likedSongs, tracks: likedTracks },
-                      ...userPlaylists.map((pl) => ({ id: pl.id, label: pl.name, tracks: pl.tracks })),
-                      { id: 'recent', label: 'Historial reciente', tracks: recentTracks },
-                    ].filter((s) => s.tracks.length > 0);
-
-                    const selectedSets = exportSets.filter((s) => selectedExportIds.has(s.id));
-
-                    const handleDownloadExportifyZip = () => {
-                      if (selectedSets.length === 0) return;
-                      triggerHaptic('medium');
-                      const encoder = new TextEncoder();
-                      const entries = selectedSets.map((s) => {
-                        const safeName = s.label.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'playlist';
-                        const csv = buildExportifyCsvFromTracks(s.label, s.tracks);
-                        return {
-                          name: `${safeName}.csv`,
-                          data: encoder.encode(csv),
+                        const handleDownloadBackupZip = () => {
+                          if (selectedSets.length === 0) return;
+                          triggerHaptic('medium');
+                          const encoder = new TextEncoder();
+                          const entries = selectedSets.map((s) => {
+                            const safeName = s.label.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'playlist';
+                            const csv = buildExportifyCsvFromTracks(s.label, s.tracks);
+                            return {
+                              name: `${safeName}.csv`,
+                              data: encoder.encode(csv),
+                            };
+                          });
+                          entries.push({
+                            name: 'riffan-library-manifest.json',
+                            data: encoder.encode(
+                              JSON.stringify(
+                                {
+                                  exportedAt: new Date().toISOString(),
+                                  format: 'riffan-library-backup-v1',
+                                  playlists: selectedSets.map((s) => ({
+                                    id: s.id,
+                                    name: s.label,
+                                    trackCount: s.tracks.length,
+                                  })),
+                                },
+                                null,
+                                2
+                              )
+                            ),
+                          });
+                          const blob = buildZipBlob(entries);
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = 'riffan-music-backup.zip';
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          URL.revokeObjectURL(url);
+                          emitToast(`Copia descargada (${selectedSets.length} listas)`);
                         };
-                      });
-                      entries.push({
-                        name: 'riffan-library-manifest.json',
-                        data: encoder.encode(
-                          JSON.stringify(
-                            {
-                              exportedAt: new Date().toISOString(),
-                              format: 'riffan-exportify-zip-v1',
-                              playlists: selectedSets.map((s) => ({
-                                id: s.id,
-                                name: s.label,
-                                trackCount: s.tracks.length,
-                              })),
-                            },
-                            null,
-                            2
-                          )
-                        ),
-                      });
-                      const blob = buildZipBlob(entries);
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = 'riffan-exportify-bundle.zip';
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      URL.revokeObjectURL(url);
-                      emitToast(`ZIP Exportify listo (${selectedSets.length} listas)`);
-                    };
 
-                    const handleDownloadCombinedCsv = () => {
-                      const allTracks = selectedSets.flatMap((s) => s.tracks);
-                      if (allTracks.length === 0) return;
-                      triggerHaptic('light');
-                      const csv = buildExportifyCsvFromTracks('Riffan Exportify Combinado', allTracks);
-                      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = 'riffan-music-exportify.csv';
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      URL.revokeObjectURL(url);
-                      emitToast(`CSV descargado (${allTracks.length} canciones)`);
-                    };
+                        const handleDownloadCombinedCsv = () => {
+                          const allTracks = selectedSets.flatMap((s) => s.tracks);
+                          if (allTracks.length === 0) return;
+                          triggerHaptic('light');
+                          const csv = buildExportifyCsvFromTracks('Riffan Music', allTracks);
+                          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = 'riffan-music-backup.csv';
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          URL.revokeObjectURL(url);
+                          emitToast(`Lista descargada (${allTracks.length} canciones)`);
+                        };
 
-                    if (exportSets.length === 0) {
-                      return (
-                        <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-xs text-zinc-400 text-center space-y-2">
-                          <p>Todavía no tienes canciones en Me Gusta o Playlists para exportar.</p>
-                          <button
-                            type="button"
-                            onClick={() => setTab('file')}
-                            className="h-9 px-4 rounded-xl bg-[#3B82F6]/20 border border-[#3B82F6]/50 text-[#93C5FD] font-bold text-xs cursor-pointer"
-                          >
-                            Importar primero un ZIP o CSV
-                          </button>
-                        </div>
-                      );
-                    }
+                        if (exportSets.length === 0) {
+                          return (
+                            <p className="text-xs text-[var(--text-secondary)]">
+                              Todavía no tienes canciones guardadas para exportar.
+                            </p>
+                          );
+                        }
 
-                    return (
-                      <div className="space-y-3">
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                          {exportSets.map((s) => {
-                            const checked = selectedExportIds.has(s.id);
-                            return (
+                        return (
+                          <div className="space-y-3">
+                            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                              {exportSets.map((s) => {
+                                const checked = selectedExportIds.has(s.id);
+                                return (
+                                  <button
+                                    key={s.id}
+                                    type="button"
+                                    onClick={() => {
+                                      triggerHaptic('light');
+                                      setSelectedExportIds((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(s.id)) next.delete(s.id);
+                                        else next.add(s.id);
+                                        return next;
+                                      });
+                                    }}
+                                    className={`w-full px-3 py-2 rounded-lg text-xs font-medium flex items-center justify-between cursor-pointer transition-colors ${
+                                      checked
+                                        ? 'bg-[var(--brand-primary)]/18 border border-[var(--brand-primary)]/45 text-white'
+                                        : 'bg-white/[0.04] border border-transparent text-zinc-400'
+                                    }`}
+                                  >
+                                    <span className="truncate">{s.label}</span>
+                                    <span className="text-[11px] tabular-nums shrink-0">
+                                      {s.tracks.length} {m.songsCount} {checked ? '· ✓' : ''}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <button
-                                key={s.id}
                                 type="button"
-                                onClick={() => {
-                                  triggerHaptic('light');
-                                  setSelectedExportIds((prev) => {
-                                    const next = new Set(prev);
-                                    if (next.has(s.id)) next.delete(s.id);
-                                    else next.add(s.id);
-                                    return next;
-                                  });
-                                }}
-                                className={`w-full px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
-                                  checked
-                                    ? 'bg-[#1DB954]/14 border-[#1DB954]/50 text-white'
-                                    : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-400'
-                                }`}
+                                disabled={selectedSets.length === 0}
+                                onClick={handleDownloadBackupZip}
+                                className="h-10 px-3 rounded-lg bg-white text-black font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
                               >
-                                <span className="truncate">{s.label}</span>
-                                <span className="font-mono text-[11px] shrink-0">
-                                  {s.tracks.length} {m.songsCount} {checked ? '· ✓' : ''}
-                                </span>
+                                <FolderArchive className="w-3.5 h-3.5 shrink-0" />
+                                <span>Descargar paquete</span>
                               </button>
-                            );
-                          })}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            disabled={selectedSets.length === 0}
-                            onClick={handleDownloadExportifyZip}
-                            className="h-11 px-3 rounded-xl bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 shadow-[0_8px_22px_rgba(29,185,84,0.28)]"
-                          >
-                            <FolderArchive className="w-4 h-4 shrink-0" />
-                            <span>Descargar Paquete (.zip)</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={selectedSets.length === 0}
-                            onClick={handleDownloadCombinedCsv}
-                            className="h-11 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
-                          >
-                            <Download className="w-4 h-4 shrink-0 text-[#60A5FA]" />
-                            <span>Descargar CSV único</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })()}
+                              <button
+                                type="button"
+                                disabled={selectedSets.length === 0}
+                                onClick={handleDownloadCombinedCsv}
+                                className="h-10 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+                              >
+                                <Download className="w-3.5 h-3.5 shrink-0" />
+                                <span>Descargar tabla</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </details>
                 </div>
               )}
 
@@ -1238,11 +1158,11 @@ export const SpotifyYtmImportModal: React.FC<{
                       value={artistInput}
                       onChange={(e) => setArtistInput(e.target.value)}
                       placeholder={m.addArtistPlaceholder}
-                      className="flex-1 h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-white/[0.12] focus:border-[#3B82F6] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none"
+                      className="flex-1 h-10 px-3 rounded-xl bg-[#141418] border border-white/[0.1] focus:border-[var(--brand-primary)] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none"
                     />
                     <button
                       type="submit"
-                      className="h-10 px-3.5 rounded-xl bg-[#3B82F6]/20 hover:bg-[#3B82F6]/30 border border-[#3B82F6]/55 text-[#93C5FD] font-bold text-xs inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                      className="h-10 px-3.5 rounded-xl bg-[var(--brand-primary)]/20 hover:bg-[var(--brand-primary)]/30 border border-[var(--brand-primary)]/45 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -1250,7 +1170,7 @@ export const SpotifyYtmImportModal: React.FC<{
 
                   {/* Quick-pick genre chips */}
                   <div className="space-y-2">
-                    <p className="text-xs font-bold text-zinc-300">{m.tasteGenresLabel}</p>
+                    <p className="text-xs font-semibold text-zinc-200">{m.tasteGenresLabel}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_TASTE_GENRES.map((genre) => {
                         const active = tasteProfile.favoriteGenres.some(
@@ -1261,10 +1181,10 @@ export const SpotifyYtmImportModal: React.FC<{
                             key={genre}
                             type="button"
                             onClick={() => handleToggleQuickGenre(genre)}
-                            className={`h-8 px-3 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                            className={`h-8 px-3 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                               active
-                                ? 'bg-[#2563EB]/25 border-[#3B82F6] text-white shadow-[0_0_12px_rgba(59,130,246,0.28)]'
-                                : 'bg-[var(--bg-surface)] hover:bg-[#1B1B22] border-white/[0.08] text-zinc-300'
+                                ? 'bg-white text-black border-white font-semibold'
+                                : 'bg-[#141418] hover:bg-[#1C1C22] border-white/[0.08] text-zinc-300'
                             }`}
                           >
                             {active ? `✓ ${genre}` : `+ ${genre}`}
@@ -1276,21 +1196,21 @@ export const SpotifyYtmImportModal: React.FC<{
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-bold text-zinc-300">{m.tasteArtistsLabel}</p>
-                      <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                      <p className="text-xs font-semibold text-zinc-200">{m.tasteArtistsLabel}</p>
+                      <span className="text-xs text-[var(--text-secondary)] tabular-nums">
                         {tasteProfile.favoriteArtists.length}
                       </span>
                     </div>
                     {tasteProfile.favoriteArtists.length === 0 ? (
-                      <p className="text-xs text-zinc-500 py-2">
-                        Conecta tu cuenta o añade artistas favoritos para entrenar tu feed Para Ti.
+                      <p className="text-xs text-[var(--text-secondary)] py-1.5">
+                        Añade artistas favoritos para afinar tus recomendaciones musicales.
                       </p>
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
                         {tasteProfile.favoriteArtists.map((artist) => (
                           <span
                             key={artist}
-                            className="inline-flex items-center gap-1.5 h-8 pl-3 pr-2 rounded-full bg-[#1B1B22] border border-white/[0.1] text-xs font-semibold text-zinc-200"
+                            className="inline-flex items-center gap-1.5 h-8 pl-3 pr-2 rounded-full bg-[#1C1C22] text-xs font-medium text-zinc-100"
                           >
                             <span>{artist}</span>
                             <button
@@ -1311,7 +1231,7 @@ export const SpotifyYtmImportModal: React.FC<{
                       type="button"
                       disabled={mixLoading}
                       onClick={() => void handlePlayTasteMix()}
-                      className="w-full h-11 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#3B82F6] hover:brightness-110 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_8px_24px_rgba(37,99,235,0.35)]"
+                      className="w-full h-11 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       {mixLoading ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -1327,10 +1247,10 @@ export const SpotifyYtmImportModal: React.FC<{
                       {tasteProfile.importedSources.slice(0, 5).map((src) => (
                         <div
                           key={src.id}
-                          className="flex items-center justify-between text-[11px] text-zinc-400"
+                          className="flex items-center justify-between text-xs text-[var(--text-secondary)]"
                         >
-                          <span className="truncate font-medium text-zinc-300">{src.label}</span>
-                          <span className="shrink-0 font-mono tabular-nums">
+                          <span className="truncate font-medium text-zinc-200">{src.label}</span>
+                          <span className="shrink-0 tabular-nums">
                             {src.provider.replace('_', ' ')} · {src.trackCount}
                           </span>
                         </div>
@@ -1342,17 +1262,17 @@ export const SpotifyYtmImportModal: React.FC<{
 
               {/* Full Account OAuth Import Preview */}
               {oauthPreview && (
-                <div className="rounded-lg bg-[var(--bg-surface)] border border-[#3B82F6]/50 p-4 space-y-3.5 shadow-[0_12px_36px_rgba(37,99,235,0.18)]">
+                <div className="rounded-xl bg-[#141418] border border-[var(--brand-primary)]/40 p-4 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#60A5FA] font-bold">
+                      <span className="text-xs text-[var(--brand-glow)] font-semibold">
                         {oauthPreview.accountLabel.startsWith('ZIP:')
-                          ? 'Paquete ZIP (Exportify / Takeout)'
+                          ? 'Archivo importado'
                           : oauthPreview.provider === 'spotify'
                           ? 'Spotify conectado'
                           : 'YouTube Music conectado'}
                       </span>
-                      <p className="text-sm font-extrabold text-white truncate">
+                      <p className="text-sm font-bold text-white truncate">
                         {oauthPreview.accountLabel}
                       </p>
                     </div>
@@ -1367,51 +1287,49 @@ export const SpotifyYtmImportModal: React.FC<{
 
                   {/* Stats grid */}
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="p-2 rounded-xl bg-[#0C0C0F] border border-white/[0.07]">
-                      <p className="text-sm font-extrabold font-mono text-white tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-[#0B0B0E]">
+                      <p className="text-base font-bold text-white tabular-nums">
                         {oauthPreview.likedTracks.length}
                       </p>
-                      <p className="text-[10px] text-zinc-400 truncate">{m.likedSongs}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)] truncate">{m.likedSongs}</p>
                     </div>
-                    <div className="p-2 rounded-xl bg-[#0C0C0F] border border-white/[0.07]">
-                      <p className="text-sm font-extrabold font-mono text-[#60A5FA] tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-[#0B0B0E]">
+                      <p className="text-base font-bold text-[var(--brand-glow)] tabular-nums">
                         {oauthPreview.playlists.length}
                       </p>
-                      <p className="text-[10px] text-zinc-400 truncate">{m.playlistsSection}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)] truncate">{m.playlistsSection}</p>
                     </div>
-                    <div className="p-2 rounded-xl bg-[#0C0C0F] border border-white/[0.07]">
-                      <p className="text-sm font-extrabold font-mono text-white tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-[#0B0B0E]">
+                      <p className="text-base font-bold text-white tabular-nums">
                         {oauthPreview.favoriteArtists.length}
                       </p>
-                      <p className="text-[10px] text-zinc-400 truncate">{m.artistsSection}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)] truncate">{m.artistsSection}</p>
                     </div>
                   </div>
 
-                  {/* Toggle Liked Songs */}
                   {oauthPreview.likedTracks.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setIncludeOAuthLikes((v) => !v)}
-                      className={`w-full px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
+                      className={`w-full px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
                         includeOAuthLikes
-                          ? 'bg-[#FF2D55]/15 border-[#FF2D55]/50 text-white'
-                          : 'bg-[#0C0C0F] border-white/[0.08] text-zinc-400'
+                          ? 'bg-[var(--brand-primary)]/16 border-[var(--brand-primary)]/45 text-white'
+                          : 'bg-[#0B0B0E] border-white/[0.07] text-zinc-400'
                       }`}
                     >
                       <span className="inline-flex items-center gap-2">
-                        <Heart className={`w-3.5 h-3.5 ${includeOAuthLikes ? 'text-[#FF2D55] fill-current' : ''}`} />
+                        <Heart className={`w-3.5 h-3.5 ${includeOAuthLikes ? 'text-[var(--brand-glow)] fill-current' : ''}`} />
                         <span>
                           Importar {oauthPreview.likedTracks.length} canciones a {m.likedSongs}
                         </span>
                       </span>
-                      <span className="font-mono text-[11px]">{includeOAuthLikes ? '✓' : '—'}</span>
+                      <span className="text-xs">{includeOAuthLikes ? '✓' : '—'}</span>
                     </button>
                   )}
 
-                  {/* Selectable Playlists */}
                   {oauthPreview.playlists.length > 0 && (
                     <div className="space-y-1.5">
-                      <p className="text-[11px] font-bold text-zinc-300">
+                      <p className="text-xs font-semibold text-zinc-200">
                         Playlists a importar ({selectedPlaylistIds.size}/{oauthPreview.playlists.length})
                       </p>
                       <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
@@ -1422,15 +1340,15 @@ export const SpotifyYtmImportModal: React.FC<{
                               key={pl.id}
                               type="button"
                               onClick={() => handleToggleOAuthPlaylist(pl.id)}
-                              className={`h-8 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all ${
                                 selected
-                                  ? 'bg-[#3B82F6]/20 border-[#3B82F6] text-white'
-                                  : 'bg-[#0C0C0F] border-white/[0.08] text-zinc-400'
+                                  ? 'bg-white text-black border-white font-semibold'
+                                  : 'bg-[#0B0B0E] border-white/[0.08] text-zinc-400'
                               }`}
                             >
                               <ListMusic className="w-3 h-3 shrink-0" />
                               <span className="truncate max-w-[160px]">{pl.name}</span>
-                              <span className="font-mono text-[10px] text-[#93C5FD]">
+                              <span className="text-[11px] opacity-75 tabular-nums">
                                 {pl.tracks.length}
                               </span>
                             </button>
@@ -1440,14 +1358,13 @@ export const SpotifyYtmImportModal: React.FC<{
                     </div>
                   )}
 
-                  {/* Genres & Artists Preview */}
                   {(oauthPreview.favoriteGenres.length > 0 ||
                     oauthPreview.favoriteArtists.length > 0) && (
                     <div className="flex flex-wrap gap-1">
                       {oauthPreview.favoriteGenres.slice(0, 6).map((g) => (
                         <span
                           key={g}
-                          className="px-2 py-0.5 rounded-full bg-[#3B82F6]/15 border border-[#3B82F6]/35 text-[10px] font-semibold text-[#93C5FD]"
+                          className="px-2.5 py-0.5 rounded-full bg-[var(--brand-primary)]/18 text-[11px] font-medium text-purple-200"
                         >
                           {g}
                         </span>
@@ -1455,7 +1372,7 @@ export const SpotifyYtmImportModal: React.FC<{
                       {oauthPreview.favoriteArtists.slice(0, 6).map((a) => (
                         <span
                           key={a}
-                          className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-[10px] text-zinc-300"
+                          className="px-2.5 py-0.5 rounded-full bg-white/[0.06] text-[11px] text-zinc-300"
                         >
                           {a}
                         </span>
@@ -1466,7 +1383,7 @@ export const SpotifyYtmImportModal: React.FC<{
                   <button
                     type="button"
                     onClick={handleCommitOAuthImport}
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#3B82F6] hover:brightness-110 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_24px_rgba(37,99,235,0.38)]"
+                    className="w-full h-11 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                   >
                     <Check className="w-4 h-4" />
                     <span>{m.oauthCommitAllBtn}</span>
@@ -1476,11 +1393,11 @@ export const SpotifyYtmImportModal: React.FC<{
 
               {/* Matched Preview (Link / File) & Destination Selector */}
               {preview && (
-                <div className="rounded-lg bg-[var(--bg-surface)] border border-[#3B82F6]/40 p-3.5 space-y-3">
+                <div className="rounded-xl bg-[#141418] border border-[var(--brand-primary)]/40 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-white truncate">{preview.title}</p>
-                      <p className="text-[11px] font-mono text-[#60A5FA] tabular-nums">
+                      <p className="text-sm font-bold text-white truncate">{preview.title}</p>
+                      <p className="text-xs text-[var(--brand-glow)] tabular-nums">
                         {preview.matchedTracks.length} {m.songsCount} · {preview.detectedArtists.length}{' '}
                         {m.artistsSection.toLowerCase()}
                       </p>
@@ -1495,7 +1412,7 @@ export const SpotifyYtmImportModal: React.FC<{
                   </div>
 
                   {preview.warning && (
-                    <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-xl p-2">
+                    <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-xl p-2.5">
                       {preview.warning}
                     </p>
                   )}
@@ -1504,12 +1421,12 @@ export const SpotifyYtmImportModal: React.FC<{
                     <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                       {preview.matchedTracks.slice(0, 12).map((t) => (
                         <div key={t.id} className="flex items-center gap-2.5 text-xs">
-                          <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 bg-[#1B1B22]">
+                          <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 bg-[#1C1C22]">
                             <CoverArt src={t.album.cover} alt={t.title} fallbackLabel={t.artist.name} />
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="font-semibold text-white truncate">{t.title}</p>
-                            <p className="text-[10px] text-zinc-400 truncate">{t.artist.name}</p>
+                            <p className="text-[11px] text-[var(--text-secondary)] truncate">{t.artist.name}</p>
                           </div>
                         </div>
                       ))}
@@ -1532,9 +1449,9 @@ export const SpotifyYtmImportModal: React.FC<{
                             key={dest.id}
                             type="button"
                             onClick={() => setTargetDest(dest.id)}
-                            className={`min-h-9 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                            className={`min-h-9 px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                               active
-                                ? 'bg-[#3B82F6]/20 border-[#3B82F6] text-[#93C5FD]'
+                                ? 'bg-white text-black border-white'
                                 : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
                             }`}
                           >
@@ -1551,14 +1468,14 @@ export const SpotifyYtmImportModal: React.FC<{
                         value={customPlaylistName}
                         onChange={(e) => setCustomPlaylistName(e.target.value)}
                         placeholder={m.importPlaylistNamePlaceholder}
-                        className="w-full h-10 px-3 rounded-xl bg-[#1B1B22] border border-white/[0.12] focus:border-[#3B82F6] text-xs text-white outline-none"
+                        className="w-full h-10 px-3 rounded-xl bg-[#0B0B0E] border border-white/[0.12] focus:border-[var(--brand-primary)] text-xs text-white outline-none"
                       />
                     )}
 
                     <button
                       type="button"
                       onClick={handleCommitImport}
-                      className="w-full h-11 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#3B82F6] hover:brightness-110 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_24px_rgba(37,99,235,0.35)]"
+                      className="w-full h-11 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                     >
                       <Check className="w-4 h-4" />
                       <span>{m.importSuccessToast}</span>
@@ -1569,9 +1486,9 @@ export const SpotifyYtmImportModal: React.FC<{
             </div>
 
             {/* Footer Skip CTA */}
-            <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-white/[0.06] bg-[#08080B] flex items-center justify-between gap-2">
-              <span className="text-[11px] text-zinc-500 truncate">
-                Spotify · YouTube Music · Ajustes
+            <div className="shrink-0 px-5 sm:px-6 py-3 border-t border-white/[0.06] bg-[#09090C] flex items-center justify-between gap-2">
+              <span className="text-xs text-[var(--text-secondary)] truncate">
+                Spotify · YouTube Music
               </span>
               <button
                 type="button"
@@ -1579,7 +1496,7 @@ export const SpotifyYtmImportModal: React.FC<{
                   triggerHaptic('light');
                   dismissModal();
                 }}
-                className="min-h-9 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-zinc-200 hover:text-white cursor-pointer transition-colors shrink-0"
+                className="min-h-9 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer transition-colors shrink-0"
               >
                 {m.importSkipLater}
               </button>
