@@ -256,9 +256,7 @@ export async function handleCatalogMediaExtract(
   let bingetrixSettled = !resolvedTmdbId;
   let fastDirectReadyResolve: (() => void) | null = null;
   let fastDirectReadyFired = false;
-  const fastDirectReadyPromise = new Promise<void>((resolve) => {
-    fastDirectReadyResolve = resolve;
-  });
+  // Discovery now waits for all bounded tasks; no premature completion signal.
   const signalFastDirectEsIfReady = (
     tracks: TrackRecord[],
     sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'bingetrix' | 'clipbox' | 'other' = 'other'
@@ -642,29 +640,10 @@ export async function handleCatalogMediaExtract(
   ]);
   primaryAllPromise.catch(() => {});
 
-  const coreSpanishReadyPromise = Promise.all([movidyP, gnulaP, spanishSeriesP, bingetrixP, providerP]);
-  coreSpanishReadyPromise.catch(() => {});
-
-  // Always let Movidy, GnulaHD, SeriesMetro, Bingetrix & warm providers settle within the extraction budget.
-  // Never cut off Spanish/multi-language sources early just because a card carried a direct Xtream provider URL
-  // (many Xtream series are English + Arabic subtitles without Castellano).
-  const elapsedBeforeWait = Date.now() - extractStartedAt;
-  const maxWaitForSourcesMs = Math.max(3600, Math.min(6200, 8600 - elapsedBeforeWait));
-  await Promise.race([
-    primaryAllPromise,
-    fastDirectReadyPromise.then(
-      () => new Promise<void>((resolve) => setTimeout(resolve, 220))
-    ),
-    coreSpanishReadyPromise.then(() =>
-      Promise.race([
-        fastDirectReadyPromise,
-        new Promise<void>((resolve) =>
-          setTimeout(resolve, isSpanishNativePreferred ? 260 : 400)
-        ),
-      ])
-    ),
-    new Promise<void>((resolve) => setTimeout(resolve, maxWaitForSourcesMs)),
-  ]);
+  // A candidate's presence is not proof that its resolution will succeed. Do not
+  // end discovery merely because a subset of providers finished or an embed was found.
+  // All discovery tasks already have independent timeouts and run concurrently.
+  await Promise.allSettled([primaryAllPromise, authorizedVodPromise]);
 
   const alreadyHasClickedProvider =
     Boolean(directPlaybackUrlParam) &&
@@ -747,7 +726,7 @@ export async function handleCatalogMediaExtract(
         ...vidrockTracks,
       ];
 
-  const authorizedVod = await withExtractTimeout(authorizedVodPromise, Math.max(50, Math.min(1200, 8000 - (Date.now() - extractStartedAt))), {tracks: [], subtitles: [], expiresAt: 0});
+  const authorizedVod = await authorizedVodPromise.catch(() => ({tracks: [], subtitles: [], expiresAt: 0}));
   rawDiscovered.push(...authorizedVod.tracks);
   const seenTrackKeys = new Set<string>();
   const seenTrackIds = new Set<string>();
@@ -798,7 +777,7 @@ export async function handleCatalogMediaExtract(
     healthMap: channelHealthMonitor.getAllTrackStatuses(),
   });
 
-  const maxResolveBudgetMs = Math.max(2400, Math.min(4200, 10800 - (Date.now() - extractStartedAt)));
+  const maxResolveBudgetMs = Math.max(0, Math.min(8_000, 24_000 - (Date.now() - extractStartedAt)));
   const resolvedSelection = await resolveOrderedCandidateTracks({
     orderedTracks,
     getLangScore,
