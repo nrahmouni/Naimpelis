@@ -8,7 +8,6 @@ import {
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
 import { safeFetchJson } from '../../utils/safeFetchJson';
-import { rememberSeriesSeason } from '../../utils/seriesSeasonCache';
 import { resolveHistoryEpisodeOnceWithRetry } from './resumeEpisodeRetry';
 import {
   normalizeAndValidateVideoSource,
@@ -296,7 +295,6 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       typeof startOrOpts === 'object' && startOrOpts !== null
         ? Boolean(startOrOpts.forceSpanish)
         : false;
-    rememberSeriesSeason(series);
     const epLoadId = sanitizeItemKey(
       `tv-${series.tmdbId}-${episode.seasonNumber}-${episode.episodeNumber}`
     );
