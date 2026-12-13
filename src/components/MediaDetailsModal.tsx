@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Heart, Plus, Share2, Clapperboard, Sparkles } from 'lucide-react';
-import { RiffanRetryIcon, RiffanSpinner } from './ui/RiffanIcons';
+import { Play, Heart, Plus, Share2, Clapperboard, Sparkles, RotateCw } from 'lucide-react';
+import { RiffanSpinner } from './ui/RiffanIcons';
 import { useAppStore } from '../store/useAppStore';
 import { useDriveStore } from '../store/useDriveStore';
 import { useCineStudioStore } from '../store/useCineStudioStore';
@@ -26,7 +26,7 @@ import {
   type VideoModuleState,
 } from '../utils/videoPlaybackStateMachine';
 import { useBackInterceptor } from '../lib/backInterceptor';
-import { FlagBadgeSvg, MediaLanguageSelector } from './ui/LanguageBadge';
+import { MediaLanguageSelector } from './ui/LanguageBadge';
 import {
   AUDIO_LANGUAGE_OPTIONS,
   MediaDetailsCastAndSimilar,
@@ -76,7 +76,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const [trailerRetryNonce, setTrailerRetryNonce] = useState(0);
   const [queuedFeedback, setQueuedFeedback] = useState(false);
   const [forcingSpanish, setForcingSpanish] = useState(false);
-  const [forceSpanishStatus, setForceSpanishStatus] = useState<'idle' | 'found' | 'launched'>('idle');
+  const [, setForceSpanishStatus] = useState<'idle' | 'found' | 'launched'>('idle');
   const [selectedAudioLang, setSelectedAudioLang] =
     useState<MovieAudioLangPreference>(defaultAudioLang);
   const trailerIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -441,14 +441,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     : optimisticLangOptions;
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
-  const selectedOpt = visibleAudioOptions.find((o) => o.code === selectedAudioLang);
-  const selectedOptLabel = selectedOpt
-    ? pickLang(lang, {
-        es: selectedOpt.labelEs,
-        ca: selectedOpt.labelCa,
-        en: selectedOpt.labelEn,
-      })
-    : pickLang(lang, { es: 'Sala', ca: 'Sala', en: 'Room' });
+
 
   return (
     <div
@@ -490,7 +483,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         <div className="rtv-media-body flex-1 overflow-y-auto px-5 sm:px-9 py-5 sm:py-7 space-y-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-              <span className="font-semibold uppercase tracking-wider text-[#A78BFA]">
+              <span className="font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 {isSeries
                   ? pickLang(lang, { es: 'Serie TV', ca: 'Sèrie TV', en: 'TV Series' })
                   : pickLang(lang, { es: 'Película', ca: 'Pel·lícula', en: 'Movie' })}
@@ -576,11 +569,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 size="md"
               />
 
-              {visibleAudioOptions.length > 0 && (
-                <span className="text-xs font-semibold text-[#A78BFA]">
-                  {selectedOptLabel}
-                </span>
-              )}
+
             </div>
 
             {/* Action Buttons Row */}
@@ -595,49 +584,23 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       onClose();
                       onOpenSeriesEpisodes(id);
                     }}
-                    className="rtv-cta-primary min-h-[48px] px-6 rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-all active:scale-95"
+                    className="rtv-cta-primary min-h-[48px] px-6 rounded-xl text-sm sm:text-base font-semibold flex items-center gap-2 cursor-pointer transition-all active:scale-95"
                   >
                     <Play className="w-4 h-4 fill-current shrink-0" />
                     <span>
                       {pickLang(lang, {
-                        es: 'Elegir Temporada y Episodio',
-                        ca: 'Triar Temporada i Episodi',
-                        en: 'Browse Episodes',
+                        es: 'Ver episodios',
+                        ca: 'Veure episodis',
+                        en: 'Episodes',
                       })}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={forcingSpanish}
-                    onClick={() => void handleForceSpanishSearch()}
-                    className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-[#9146FF]/40 text-xs font-bold text-[#EFEFF1] flex items-center gap-2 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
-                  >
-                    {forcingSpanish ? (
-                      <RiffanSpinner size={16} />
-                    ) : (
-                      <RiffanRetryIcon size={16} />
-                    )}
-                    <span className="inline-flex items-center gap-1.5">
-                      <FlagBadgeSvg code="es" className="w-4 h-3" />
-                      <span>
-                        {pickLang(lang, {
-                          es: 'Forzar búsqueda en Castellano',
-                          ca: 'Forçar cerca en Castellà',
-                          en: 'Force Castilian Spanish search',
-                        })}
-                      </span>
-                    </span>
-                  </button>
+
                 </>
               ) : (
                 <>
                   <button
                     type="button"
-                    disabled={
-                      hasProbedLanguages &&
-                      visibleAudioOptions.length === 0 &&
-                      !item.directPlaybackUrl
-                    }
                     onClick={() => {
                       triggerHaptic('success');
                       const resolvedMediaType = details?.mediaType || item.mediaType;
@@ -659,53 +622,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   >
                     <Play className="w-4 h-4 fill-current shrink-0" />
                     <span>
-                      {visibleAudioOptions.length === 0 && hasProbedLanguages && !item.directPlaybackUrl
-                        ? pickLang(lang, {
-                            es: 'No disponible ahora',
-                            ca: 'No disponible ara',
-                            en: 'Unavailable right now',
-                          })
-                        : pickLang(lang, {
-                            es: `Proyectar en ${selectedOptLabel} (${selectedAudioLang})`,
-                            ca: `Projectar en ${selectedOptLabel} (${selectedAudioLang})`,
-                            en: `Screen in ${selectedOptLabel}`,
-                          })}
+                      {pickLang(lang,{es:'Reproducir',ca:'Reproduir',en:'Play'})}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={forcingSpanish}
-                    onClick={() => void handleForceSpanishSearch()}
-                    className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-[#9146FF]/40 text-xs font-bold text-[#EFEFF1] flex items-center gap-2 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
-                  >
-                    {forcingSpanish ? (
-                      <RiffanSpinner size={16} />
-                    ) : (
-                      <RiffanRetryIcon size={16} />
-                    )}
-                    <span className="inline-flex items-center gap-1.5">
-                      {!forcingSpanish && <FlagBadgeSvg code="es" className="w-4 h-3" />}
-                      <span>
-                        {forcingSpanish
-                          ? pickLang(lang, {
-                              es: 'Buscando Castellano...',
-                              ca: 'Cercant Castellà...',
-                              en: 'Searching Castilian...',
-                            })
-                          : forceSpanishStatus === 'found'
-                          ? pickLang(lang, {
-                              es: 'Castellano detectado',
-                              ca: 'Castellà detectat',
-                              en: 'Castilian detected',
-                            })
-                          : pickLang(lang, {
-                              es: 'Forzar búsqueda en Castellano',
-                              ca: 'Forçar cerca en Castellà',
-                              en: 'Force Castilian Spanish search',
-                            })}
-                      </span>
-                    </span>
-                  </button>
+
                 </>
               )}
 
@@ -762,7 +682,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               >
                 <Heart
                   className={`w-4 h-4 ${
-                    isBookmarked ? 'fill-current text-[#9146FF]' : 'text-zinc-300'
+                    isBookmarked ? 'fill-current text-white' : 'text-zinc-300'
                   }`}
                 />
                 <span>
@@ -792,6 +712,16 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               </button>
             </div>
           </div>
+
+          <details className="rtv-media-advanced">
+            <summary>{pickLang(lang,{es:'Opciones de reproducción',ca:'Opcions de reproducció',en:'Playback options'})}</summary>
+            <div className="p-3">
+              <button type="button" disabled={forcingSpanish} onClick={()=>void handleForceSpanishSearch()} className="min-h-12 px-4 rounded-lg border border-white/15 flex items-center gap-2 text-sm disabled:opacity-60">
+                {forcingSpanish?<RiffanSpinner size={16}/>:<RotateCw size={17} aria-hidden="true"/>}
+                {forcingSpanish?pickLang(lang,{es:'Buscando…',ca:'Cercant…',en:'Searching…'}):pickLang(lang,{es:'Buscar de nuevo en castellano',ca:'Tornar a cercar en castellà',en:'Search again in Spanish'})}
+              </button>
+            </div>
+          </details>
 
           {!isSeries && (
             <details className="rtv-media-advanced">
