@@ -202,13 +202,14 @@ export async function handleCatalogMediaExtract(
   }
 
   const effectiveEpisodeTitleHint = resolvedEpisodeTitle || episodeTitleHint;
-  const authorizedVodPromise = resolvedTmdbId ? getAuthorizedVodFeed({ mediaType: effectiveMediaType, tmdbId: String(resolvedTmdbId), ...(effectiveMediaType === 'tv' ? { season: effectiveSeason, episode: effectiveEpisode } : {}) }) : Promise.resolve({tracks: [], subtitles: [], expiresAt: 0});
-
-  const withExtractTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
-    Promise.race([
-      p.catch(() => fallback),
-      new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-    ]);
+  const withExtractTimeout = async <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([p.catch(()=>fallback),new Promise<T>(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]);
+    } finally { if(timer)clearTimeout(timer); }
+  };
+  // Optional licensed metadata must never block all other playback work.
+  const authorizedVodPromise = resolvedTmdbId ? withExtractTimeout(getAuthorizedVodFeed({ mediaType: effectiveMediaType, tmdbId: String(resolvedTmdbId), ...(effectiveMediaType === 'tv' ? { season: effectiveSeason, episode: effectiveEpisode } : {}) }), 2800, {tracks: [], subtitles: [], expiresAt: 0}) : Promise.resolve({tracks: [], subtitles: [], expiresAt: 0});
 
   const subtitlesPromise =
     !skipSubtitlesWait && (resolvedTmdbId || titleHint)
