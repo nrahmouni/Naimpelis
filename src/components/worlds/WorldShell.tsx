@@ -68,6 +68,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
       if ((event as CustomEvent<string>).detail !== world) return;
       event.preventDefault();
       setSearchOpen(true);
+      mobileSearchInputRef.current?.focus();
     };
     window.addEventListener('rtv:open-section-search', openSearch);
     return () => window.removeEventListener('rtv:open-section-search', openSearch);
@@ -88,6 +89,11 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 
   useEffect(() => {
     applyAmbientTint(world);
+  }, [world]);
+
+  useEffect(() => {
+    setSearchOpen(false);
+    setMoreMenuOpen(false);
   }, [world]);
 
   useEffect(() => {
@@ -367,12 +373,12 @@ export const WorldShell: React.FC<WorldShellProps> = ({
       >
         {!isMusicWorld && (
           <div className={`rtv-world-heading mb-3 sm:mb-5 space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}>
-            <div className="flex items-center justify-between gap-3">
+            <div className="rtv-world-heading-row flex items-center justify-between gap-3">
               <h1 className={sharedHeaderSearch ? "sr-only" : "font-semibold text-2xl sm:text-3xl lg:text-4xl text-[var(--text-primary)] tracking-tight break-words min-w-0"}>
                 {title}
               </h1>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="rtv-world-actions flex items-center gap-1 shrink-0">
                 {onSearchChange && !sharedHeaderSearch && (
                   <>
                     <div className="hidden sm:block relative w-64 md:w-80">

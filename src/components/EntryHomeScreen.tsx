@@ -222,8 +222,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       <div className="rtv-home-content w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-16 space-y-8 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
-          <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="flex min-h-[200px] sm:min-h-[260px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-[var(--bg-surface)] p-6 sm:p-10">
-            <p className="text-sm font-semibold text-[var(--text-secondary)]">RiffanTV</p>
+          <section aria-label={pickLang(lang, { es: 'Explorar RiffanTV', ca: 'Explorar RiffanTV', en: 'Explore RiffanTV' })} className="rtv-home-fallback flex min-h-[200px] sm:min-h-[260px] flex-col justify-end rounded-[var(--radius-lg)] border border-white/10 bg-[var(--bg-surface)] p-6 sm:p-10">
             <h1 className="mt-3 max-w-xl font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
               {pickLang(lang, { es: 'Tu entretenimiento, en un solo lugar', ca: 'El teu entreteniment, en un sol lloc', en: 'Your entertainment, all in one place' })}
             </h1>
@@ -545,7 +544,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               </button>
             </div>
             <div className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
-              {items.slice(0,14).map(item=><CinePosterCard key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
+              {items.slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
             </div>
           </section>
         ))}

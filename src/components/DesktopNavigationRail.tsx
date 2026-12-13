@@ -17,11 +17,11 @@ interface Props {
 export function DesktopNavigationRail({lang, activeTab, onSelectTab, onParty}: Props) {
   const destinations = [
     {id:'inicio', icon:Home, text:pickLang(lang,{es:'Inicio',ca:'Inici',en:'Home'})},
-    {id:'peliculas',icon:Film,text:pickLang(lang,{es:'Cine y series',ca:'Cinema i sèries',en:'Movies & series'})},
-    {id:'tv',icon:Tv,text:pickLang(lang,{es:'TV en directo',ca:'TV en directe',en:'Live TV'})},
+    {id:'peliculas',icon:Film,text:pickLang(lang,{es:'Cine',ca:'Cinema',en:'Cinema'})},
+    {id:'tv',icon:Tv,text:pickLang(lang,{es:'TV',ca:'TV',en:'TV'})},
     {id:'futbol',icon:Trophy,text:pickLang(lang,{es:'Deportes',ca:'Esports',en:'Sports'})},
     {id:'music',icon:Music,text:pickLang(lang,{es:'Música',ca:'Música',en:'Music'})},
-    {id:'juegos',icon:Gamepad2,text:pickLang(lang,{es:'Arcade',ca:'Arcade',en:'Arcade'})},
+    {id:'juegos',icon:Gamepad2,text:pickLang(lang,{es:'Juegos',ca:'Jocs',en:'Games'})},
   ] as const;
   const select = (id: ClipboxTabKey) => { triggerHaptic('light'); onSelectTab(id); };
   return <aside className="rtv-desktop-rail" aria-label={pickLang(lang,{es:'Navegación lateral',ca:'Navegació lateral',en:'Side navigation'})}>

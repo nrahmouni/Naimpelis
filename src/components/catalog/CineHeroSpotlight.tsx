@@ -76,7 +76,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       onMouseLeave={() => onHeroHoverChange(false)}
       onFocusCapture={() => onHeroHoverChange(true)}
       onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHeroHoverChange(false); }}
-      className="rtv-cine-feature group relative w-full min-h-[260px] sm:min-h-[360px] aspect-[5/4] sm:aspect-[21/9] rounded-xl sm:rounded-2xl overflow-hidden bg-black"
+      className="rtv-cine-feature group relative w-full overflow-hidden bg-black"
     >
       <img
         src={activeHeroSlide.backdrop || activeHeroSlide.poster}
@@ -84,7 +84,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         fetchPriority="high"
         decoding="async"
         referrerPolicy="no-referrer"
-        className="rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-center"
+        className={`rtv-cine-feature-art absolute inset-0 w-full h-full ${activeHeroSlide.backdrop ? 'object-cover' : 'rtv-cine-poster-fallback object-contain'}`}
       />
       {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
       <div className="rtv-cine-feature-scrim absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/60 to-transparent" />
@@ -96,13 +96,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         <button type="button" aria-label={pickLang(lang,{es:'Siguiente',ca:'Següent',en:'Next'})} onClick={()=>onChangeHeroSlideIndex(prev=>(prev+1)%heroSlides.length)} className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-white/15"><ChevronRight size={20}/></button>
       </div>}
       <div className="rtv-cine-feature-content absolute inset-x-0 bottom-0 p-3.5 sm:p-7 flex flex-col gap-2.5 sm:gap-3 max-w-2xl">
-        <button
-          type="button"
-          onClick={() =>
-            onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' })
-          }
-          className="text-left space-y-1.5 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-[#A78BFA]"
-        >
+        <div className="rtv-cine-feature-copy text-left space-y-1.5">
           <p className="text-xs font-medium text-zinc-200">
             {isSeriesTab
               ? pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' })
@@ -129,7 +123,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               .filter(Boolean)
               .join(' · ')}
           </p>
-        </button>
+        </div>
         {activeHeroSlide.overview && (
           <p className="rtv-cine-hero-description text-sm text-zinc-300 leading-relaxed line-clamp-2">{activeHeroSlide.overview}</p>
         )}
@@ -170,7 +164,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               </span>
             </button>
 
-            <button type="button" className="rtv-cine-info min-h-11 px-3 rounded-lg border border-white/20 text-white inline-flex items-center gap-2 text-sm font-medium" onClick={() => onOpenPosterItem({...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie'})}>
+            <button type="button" className="rtv-cine-info min-h-11 px-3 rounded-lg border border-white/20 text-white inline-flex items-center justify-center gap-2 text-sm font-medium" aria-label={pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })} onClick={() => onOpenPosterItem({...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie'})}>
               <Info size={18} aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
             </button>
