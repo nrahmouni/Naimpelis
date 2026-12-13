@@ -8,10 +8,8 @@ import {
 } from '../server/config/defaultProviders';
 import {
   clearCachedProviderCatalogs,
-  isCachedProviderFresh,
   readCachedProviderCatalog,
   writeCachedProviderCatalog,
-  XTREAM_CACHE_TTL_MS,
 } from '../src/services/xtreamProvidersDb';
 import { syncAllDefaultProvidersProgressively } from '../src/services/xtreamProvidersService';
 import type { ProviderCatalogData } from '../src/types/providers';
@@ -75,9 +73,9 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     globalThis.fetch = realFetch;
   });
 
-  it('exports all 7 active Xtream servers on server and 8 public summaries without exposing credentials to client', () => {
+  it('exports all 6 active Xtream servers on server and 8 public summaries without exposing credentials to client', () => {
     expect((clientDefaultProviders as Record<string, unknown>).DEFAULT_PROVIDERS).toBeUndefined();
-    expect(DEFAULT_PROVIDERS).toHaveLength(7);
+    expect(DEFAULT_PROVIDERS).toHaveLength(6);
     expect(DEFAULT_PROVIDER_SUMMARIES).toHaveLength(8);
 
     const names = DEFAULT_PROVIDERS.map((p) => p.name);
@@ -87,7 +85,6 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
       '24TV',
       '2M2H',
       'Dana 4K Pro',
-      'Active CDNS',
       'Octopus TV',
     ]);
 
@@ -195,11 +192,8 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     expect(decryptOpaqueArtworkToken(tokenPort)).toBe('http://dana4kpro.com:8080/images/cover.jpg');
   });
 
-  it('respects 6-hour cache TTL and resolves all 6 active providers progressively with Promise.allSettled', async () => {
+  it('respects 6-hour cache TTL and resolves the requested provider summaries progressively', async () => {
     const now = Date.now();
-    expect(isCachedProviderFresh(now - 60_000, now)).toBe(true);
-    expect(isCachedProviderFresh(now - XTREAM_CACHE_TTL_MS - 1000, now)).toBe(false);
-
     const cachedSample: ProviderCatalogData = {
       providerId: 'shark-pro',
       providerName: 'Shark Pro',
@@ -226,7 +220,7 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
       seriesList: [],
     };
     await writeCachedProviderCatalog(cachedSample);
-    const readBack = await readCachedProviderCatalog('shark-pro', now);
+    const readBack = await readCachedProviderCatalog('shark-pro');
     expect(readBack?.liveStreams[0].name).toBe('Canal Cacheado');
 
     const syncIds: string[] = [];
@@ -303,5 +297,12 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     expect(syncIds).toHaveLength(7);
     expect(syncIds).not.toContain('shark-pro');
     expect(mockFetch).toHaveBeenCalledTimes(9);
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(now + 6 * 60 * 60 * 1000 + 1000);
+      expect(await readCachedProviderCatalog('shark-pro')).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
