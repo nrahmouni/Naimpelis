@@ -742,16 +742,19 @@ export async function handleCatalogMediaExtract(
         error: `Este capítulo aún no se ha estrenado (estreno previsto: ${formattedDate}).`,
       });
     }
-    if (tmdbOriginalLanguage === 'es' && preferLang === 'ES') {
-      return sendUnavailable(503, {
-        success: false,
-        code: 'LANGUAGE_SOURCE_UNCONFIRMED',
-        retryable: true,
-        canUseCloudBrowser: false,
-        error:
-          'No se pudo confirmar una fuente en castellano en esta búsqueda. Puedes reintentar.',
-      });
-    }
+    const candidateCount = orderedTracks.length;
+    const requestedSpanish = tmdbOriginalLanguage === 'es' && preferLang === 'ES';
+    return sendUnavailable(503, {
+      success: false,
+      code: candidateCount === 0 ? 'SOURCE_NOT_FOUND' : requestedSpanish ? 'LANGUAGE_SOURCE_UNCONFIRMED' : 'SOURCE_UNCONFIRMED',
+      candidateCount,
+      confirmedPlayable: 0,
+      retryable: true,
+      canUseCloudBrowser: false,
+      error: candidateCount === 0
+        ? 'No se encontraron fuentes para este contenido en esta búsqueda.'
+        : `Se encontraron ${candidateCount} fuentes candidatas, pero ninguna pudo confirmarse como reproducible en esta búsqueda.`,
+    });
   }
 
   return null;
