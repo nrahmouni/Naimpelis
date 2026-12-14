@@ -1,3 +1,4 @@
+import { singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
@@ -1011,6 +1012,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
       let mediaRecoveries = 0;
       let networkRecoveries = 0;
+      let singleSourceRetries = 0;
       let liveNetworkStallBurst = 0;
       let liveExhaustedReconnects = 0;
       let lastNonFatalRecoverAt = 0;
@@ -1069,6 +1071,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const isHtmlManifestError =
           data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
           /<!doctype|<html\b|manifestparsing/i.test(`${errMsg} ${String(data.details || '')}`);
+        if (videoState.isLive && !manifestParsed && data.fatal &&
+            data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR) {
+          const delay = singleSourceRetryMs(errResponseCode, singleSourceRetries,
+            videoState.tracks || [], videoState.backupStreamUrl);
+          if (delay !== null) {
+            singleSourceRetries++;
+            clearPreManifestTimer();
+            setStreamRefreshPhase('reconnecting');
+            setIsBuffering(true);
+            if (networkRetryTimer) clearTimeout(networkRetryTimer);
+            networkRetryTimer = setTimeout(() => {
+              if (cancelled || pendingSwitch || manifestParsed || hlsRef.current !== hls) return;
+              hls.loadSource(activeSourceUrl);
+            }, delay);
+            return;
+          }
+        }
         const isFastFailProviderStatus =
           videoState.isLive &&
           (errResponseCode === 424 ||
@@ -1225,14 +1244,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             }
             const isActuallyStarving =
               data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR || video.readyState < 3;
-            if (!isActuallyStarving) {
-              try {
-                hls.startLoad(-1);
-              } catch {
-                // ignore
-              }
-              return;
-            }
+            // Nonfatal errors already have an HLS.js retry in flight. Calling
+            // startLoad here aborts that request and resets its retry budget.
+            if (!isActuallyStarving || pendingSwitch) return;
             liveNetworkStallBurst += 1;
             if (liveNetworkStallBurst >= 2 && video.readyState < 3) {
               setStreamRefreshPhase(liveNetworkStallBurst >= 3 ? 'reconnecting' : 'recovering');
@@ -1243,19 +1257,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             // Once a live channel is playing, let HLS.js recover in place instead of jumping servers.
             if (isZeroFrame && liveNetworkStallBurst >= 5 && Date.now() - lastNonFatalRecoverAt > 6_000) {
               lastNonFatalRecoverAt = Date.now();
-              if (!triggerBackupSwitch(`live_${data.details}`)) {
-                try {
-                  hls.startLoad(-1);
-                } catch {
-                  // ignore
-                }
-              }
-            } else {
-              try {
-                hls.startLoad(-1);
-              } catch {
-                // ignore
-              }
+              triggerBackupSwitch(`live_${data.details}`);
             }
             return;
           }

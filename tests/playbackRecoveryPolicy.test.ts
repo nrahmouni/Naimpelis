@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chooseRecoveryTrack, findSmallBufferGap, getFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
+import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, getFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
 import type { StreamTrack } from '../src/types';
 const now=1_800_000_000_000;
 const track=(id:string, extra:Partial<StreamTrack>={}):StreamTrack=>({id,label:id,lang:'ES',sourceUrl:'https://example.com/'+id+'.m3u8',resolverType:'direct_hls',...extra});
@@ -18,4 +18,13 @@ describe('playback recovery across cinema and live TV',()=>{
     expect(findSmallBufferGap(ranges,10)).toBeCloseTo(12.06);
     expect(findSmallBufferGap(ranges,4)).toBeNull();
   });
+});
+
+it('retries a transient manifest outage once only if no distinct backup exists', () => {
+  const ch = track('only');
+  expect(singleSourceRetryMs(424,0,[ch,ch])).toBe(2200);
+  expect(singleSourceRetryMs(503,1,[ch])).toBeNull();
+  expect(singleSourceRetryMs(503,0,[ch,track('other')])).toBeNull();
+  expect(singleSourceRetryMs(503,0,[ch],track('other').sourceUrl)).toBeNull();
+  for (const code of [401,403,404,410]) expect(singleSourceRetryMs(code,0,[ch])).toBeNull();
 });
