@@ -74715,11 +74715,22 @@ async function warmSingleSegment(segUrl, fetchImpl) {
 async function executeStreamWarmup(options = {}) {
   const startedAt = Date.now();
   const reason = String(options.reason || "manual");
-  const shouldPrioritizeFocused = options.prioritizeFocused === true || reason === "hover_intent" || reason === "zapping_neighbor";
+  const shouldPrioritizeFocused = options.prioritizeFocused === true || reason === "hover_intent" || reason === "zapping_neighbor" || reason === "zapping_neighbors";
   const plan = buildWarmupPlan({
     ...options,
     prioritizeFocused: shouldPrioritizeFocused
   });
+  if (reason === "zapping_neighbor" || reason === "zapping_neighbors") {
+    const providerOf = (url) => url.match(/^\/api\/(providers\/live\/[^/]+|belix\/stream)\//i)?.[1];
+    const current = plan.targets.find((t) => t.channelId === options.currentChannelId);
+    const activeUrls = current ? [current.primarySourceUrl, ...current.backupTrackUrls] : [];
+    const activeProviders = new Set(activeUrls.map(providerOf).filter(Boolean));
+    plan.targets = plan.targets.filter(
+      (t) => (t.reason === "neighbor_prev" || t.reason === "neighbor_next") && t.channelId !== options.currentChannelId && ![t.primarySourceUrl, ...t.backupTrackUrls].some(
+        (url) => activeUrls.includes(url) || providerOf(url) && activeProviders.has(providerOf(url))
+      )
+    );
+  }
   const localOrigin = options.localOrigin || `http://127.0.0.1:${process.env.PORT || "3000"}`;
   const fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
   const warmedChannelIds = [];
@@ -93022,6 +93033,9 @@ function registerFutbolVivoRoutes(app2, deps) {
   });
 }
 
+// shared/liveManifestTiming.ts
+var liveBudgetsMs = { probe: 3800, automatic: 6500, manual: 7500 };
+
 // server/routes/providersRoutes.ts
 init_defaultProviders();
 import { z as z3 } from "zod";
@@ -93337,7 +93351,7 @@ function registerProvidersRoutes(app2, opts) {
         skipReplacements: isManualReq,
         manualSelection: isManualReq,
         isBackgroundProbe: isProbeReq,
-        maxBudgetMs: isProbeReq ? 3800 : isManualReq ? 7500 : 6500
+        maxBudgetMs: isProbeReq ? liveBudgetsMs.probe : isManualReq ? liveBudgetsMs.manual : liveBudgetsMs.automatic
       });
       const elapsedMs = Date.now() - probeStarted;
       if (!isProbeReq || Boolean(manifest)) {

@@ -108,3 +108,27 @@ it('uses fresh health for automatic TV tuning without reordering the source sele
   expect(preferRecentLive('fixture',list,false,5)[0]).toBe(list[0]);
   expect(list[0].sig.sourceUrl).toBe(url(0));
 });
+
+it('allows time for provider resolution and network transfer before aborting', async () => {
+  const {liveBudgetsMs,manifestTimeoutMs} = await import('../shared/liveManifestTiming');
+  const path = '/api/providers/live/test/9.m3u8';
+  expect(manifestTimeoutMs(path,true,false)).toBeGreaterThan(liveBudgetsMs.automatic);
+  expect(manifestTimeoutMs(path+'?manual=1',true,false)).toBeGreaterThan(liveBudgetsMs.manual);
+  expect(manifestTimeoutMs('/api/futbolvivo/live/x.m3u8',true,false)).toBe(4800);
+});
+
+it('keeps the original episode lookup alive across a slow mobile retry', async () => {
+  const {fetchVodSearchJson} = await import('../src/utils/safeFetchJson');
+  vi.useFakeTimers();
+  const request = vi.fn((_url:string, init:RequestInit) => new Promise<Response>((resolve,reject) => {
+    const timer = setTimeout(() => resolve(Response.json({success:true})), 9500);
+    init.signal?.addEventListener('abort', () => {clearTimeout(timer);reject(init.signal?.reason);});
+  }));
+  vi.stubGlobal('fetch',request);
+  const result = fetchVodSearchJson('/api/extract/stream?mediaType=tv&tmdbId=12&episode=1');
+  await vi.advanceTimersByTimeAsync(18100);
+  expect((await result).ok).toBe(true);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[0][0]).toContain('pollId=');
+  expect(request.mock.calls[0][0]).toBe(request.mock.calls[1][0]);
+});

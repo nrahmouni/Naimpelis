@@ -1,3 +1,4 @@
+import { liveBudgetsMs } from '../../shared/liveManifestTiming.ts';
 import type express from 'express';
 import { z } from 'zod';
 import { getDefaultProviderById } from '../config/defaultProviders.ts';
@@ -402,7 +403,7 @@ export function registerProvidersRoutes(
         skipReplacements: isManualReq,
         manualSelection: isManualReq,
         isBackgroundProbe: isProbeReq,
-        maxBudgetMs: isProbeReq ? 3_800 : isManualReq ? 7_500 : 6_500,
+        maxBudgetMs: isProbeReq ? liveBudgetsMs.probe : isManualReq ? liveBudgetsMs.manual : liveBudgetsMs.automatic,
       });
       const elapsedMs = Date.now() - probeStarted;
       if (!isProbeReq || Boolean(manifest)) {

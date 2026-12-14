@@ -10,9 +10,6 @@ import type {
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
-import {
-  prewarmZappingNeighbors,
-} from '../../utils/streamPrewarm';
 import { recordRecentChannelSync } from '../../utils/recentChannelsClient';
 import { useAppStore } from '../../store/useAppStore';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
@@ -105,7 +102,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         dial: ch.dial ?? null,
         logoUrl: ch.logoUrl ?? null,
       });
-      prewarmZappingNeighbors(footballSectionLiveChannels, ch.id);
       onPlayTdtChannel(ch, 0);
     },
     [footballSectionLiveChannels, onPlayTdtChannel]

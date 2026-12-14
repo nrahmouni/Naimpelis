@@ -590,11 +590,26 @@ export async function executeStreamWarmup(
   const shouldPrioritizeFocused =
     options.prioritizeFocused === true ||
     reason === 'hover_intent' ||
-    reason === 'zapping_neighbor';
+    reason === 'zapping_neighbor' || reason === 'zapping_neighbors';
   const plan = buildWarmupPlan({
     ...options,
     prioritizeFocused: shouldPrioritizeFocused,
   });
+  if (reason === 'zapping_neighbor' || reason === 'zapping_neighbors') {
+    // Playback owns the current connection. Never start a second stream for
+    // this provider, even if a neighboring channel points to the same account.
+    const providerOf = (url: string) => url.match(/^\/api\/(providers\/live\/[^/]+|belix\/stream)\//i)?.[1];
+    const current = plan.targets.find(t => t.channelId === options.currentChannelId);
+    const activeUrls = current ? [current.primarySourceUrl, ...current.backupTrackUrls] : [];
+    const activeProviders = new Set(activeUrls.map(providerOf).filter(Boolean));
+    plan.targets = plan.targets.filter(t =>
+      (t.reason === 'neighbor_prev' || t.reason === 'neighbor_next') &&
+      t.channelId !== options.currentChannelId &&
+      ![t.primarySourceUrl, ...t.backupTrackUrls].some(url =>
+        activeUrls.includes(url) || (providerOf(url) && activeProviders.has(providerOf(url)))
+      )
+    );
+  }
   const localOrigin =
     options.localOrigin || `http://127.0.0.1:${process.env.PORT || '3000'}`;
   const fetchImpl: WarmupFetchLike = options.fetchImpl ?? ((url, init) => fetch(url, init));

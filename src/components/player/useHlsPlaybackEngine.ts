@@ -1,3 +1,4 @@
+import { manifestTimeoutMs } from '../../../shared/liveManifestTiming';
 import { singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
@@ -535,6 +536,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     const attachHlsJs = () => {
       if (!Hls.isSupported() || cancelled) return false;
       const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(playbackUrl);
+      const manifestMs = manifestTimeoutMs(playbackUrl, Boolean(videoState.isLive), isDvbLiveUrl);
       const uaNow = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
       const isTvClient = shouldUseLowMemoryTvBuffer(uaNow, isTvMode);
       const netProfile = computeNetworkAdaptationProfile();
@@ -594,7 +596,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
         abrEwmaDefaultEstimate: adaptiveAbrEstimate,
-        manifestLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 7_500 : 4_800) : 6_500,
+        manifestLoadingTimeOut: manifestMs,
         manifestLoadingMaxRetry: videoState.isLive
           ? /^\/api\/(?:providers\/live|belix\/stream)\//.test(playbackUrl)
             ? 0
@@ -646,7 +648,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             );
           }
         }
-      }, videoState.isLive ? (isDvbLiveUrl ? 8_000 : 5_500) : 7_500);
+      }, manifestMs + (videoState.isLive ? 700 : 1000));
       const clearPreManifestTimer = () => {
         if (preManifestTimer) {
           clearTimeout(preManifestTimer);

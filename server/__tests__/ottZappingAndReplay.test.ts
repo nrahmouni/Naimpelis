@@ -114,6 +114,23 @@ describe('OTT Warmup Priority #1 (DIAL 54), Neighbor Prefetch & Health Failover'
     expect(selected.ordered[selected.ordered.length - 1]?.sourceUrl).toBe(MOVISTAR_LALIGA_PRIMARY_TRACK_URL);
   });
 
+  it('preheats only neighbors that do not compete for the playing account', async () => {
+    const calls: string[] = [];
+    const result = await executeStreamWarmup({
+      reason: 'zapping_neighbor',
+      currentChannelId: 'active',
+      channels: [
+        makeChannel('before', 1, 'Before', ['/api/providers/live/test/1.m3u8']),
+        makeChannel('active', 2, 'Active', ['/api/providers/live/test/2.m3u8']),
+        makeChannel('after', 3, 'After', ['https://example.test/other.m3u8']),
+      ],
+      fetchImpl: async url => { calls.push(url); return new Response(null, {status:503}); },
+      awaitNetwork: true,
+    });
+    expect(result.targets.map(t => t.channelId)).toEqual(['after']);
+    expect(calls).toEqual(['https://example.test/other.m3u8']);
+  });
+
   it('warms Priority #1 manifest and initial TS segment first during executeStreamWarmup', async () => {
     const fetchedUrls: string[] = [];
     const mockFetch = async (url: string): Promise<Response> => {

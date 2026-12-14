@@ -27,7 +27,6 @@ import {
   recordRecentChannelSync,
   type RecentLiveChannel,
 } from '../utils/recentChannelsClient';
-import { prewarmZappingNeighbors } from '../utils/streamPrewarm';
 
 interface EntryHomeScreenProps {
   lang: AppLanguage;
@@ -198,7 +197,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       allowServerSync: isAuthenticated,
     });
     setRecentChannels(updated);
-    prewarmZappingNeighbors(recommendedTdtChannels, ch.id);
     onPlayChannel(ch);
   };
 

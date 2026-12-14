@@ -250,19 +250,24 @@ export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions
   let last: SafeJsonResult<T> | undefined;
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
-    const response = await safeFetchJson<T>(url,{...init,cache:'no-store',retries:1,timeoutMs:Math.min(8000,remaining)});
+    // On slow mobile networks repeating the same 8s cutoff can abort every
+    // poll before it reaches the proxy. Reuse the job and its global deadline.
+    const sliceMs = transientFailures > 0 ? 13_000 : 8_000;
+    const response = await safeFetchJson<T>(url, {
+      ...init, cache: 'no-store', retries: 1, timeoutMs: Math.min(sliceMs, remaining),
+    });
     last = response;
     const dataObj = response.data as {pending?:boolean;retryAfterMs?:number;retryable?:boolean}|null;
     const pending = response.status===202 && dataObj?.pending===true;
     if (pending) {
       transientFailures=0;
       const wait = Number(dataObj?.retryAfterMs) || 600;
-      await delayWithSignal(Math.min(1500,Math.max(300,wait)),init.signal);
+      await delayWithSignal(Math.min(1500, Math.max(300, wait), Math.max(0, deadline - Date.now())), init.signal);
       continue;
     }
     // A proxy's empty/HTML error is not an authoritative search result.
     if (!response.data && [0,408,502,503,504].includes(response.status) && transientFailures++<2) {
-      await delayWithSignal(500,init.signal);
+      await delayWithSignal(Math.min(500, Math.max(0, deadline - Date.now())),init.signal);
       continue;
     }
     // Automatically retry once on transient server-side SOURCE_UNCONFIRMED / TIMEOUT when budget remains
