@@ -119,7 +119,7 @@ export async function fetchRealFootballMatchDetails(params: {
     canCallFotmob ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
     numericEspnId
       ? fetch(
-          `https://site.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
+          `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
           { signal: AbortSignal.timeout(4500) }
         )
           .then((r) => (r.ok ? r.json() : null))

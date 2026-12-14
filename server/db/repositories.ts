@@ -1,6 +1,7 @@
 import type { CineStudioProject } from '../../shared/cineStudioTypes.ts';
 import { pgExec, pgQuery } from './postgresClient.ts';
 import { redisDel, redisGetJson, redisSetJson } from './redisClient.ts';
+import { upsertPlaybackHistory } from './masterCatalogRepository.ts';
 
 export interface UsersStatsSummary {
   totalUsers: number;
@@ -686,6 +687,15 @@ export async function recordUserRecentChannel(
     'user_recent_channel_upsert'
   ).catch(() => false);
   await redisDel(`user:recent-channels:${u}`).catch(() => {});
+  void upsertPlaybackHistory({
+    uid: u,
+    itemId: `channel:${channel.channelId}`,
+    mediaType: 'channel',
+    channelId: channel.channelId,
+    title: channel.channelName,
+    posterUrl: channel.logoUrl,
+    watchedAt: channel.watchedAt,
+  }).catch(() => {});
   return channel;
 }
 
@@ -741,6 +751,21 @@ export async function upsertUserVodResume(
     'user_vod_resume_upsert'
   ).catch(() => false);
   await redisDel(`user:vod-resume:${u}`).catch(() => {});
+  void upsertPlaybackHistory({
+    uid: u,
+    itemId: item.itemId,
+    mediaType: item.mediaType,
+    tmdbId: item.tmdbId,
+    title: item.title,
+    posterUrl: item.poster,
+    backdropUrl: item.backdrop,
+    seasonNumber: item.season,
+    episodeNumber: item.episode,
+    resumeTimeSec: item.resumeTimeSec,
+    durationSec: item.durationSec,
+    deviceKind: item.deviceKind,
+    watchedAt: item.updatedAt,
+  }).catch(() => {});
   return item;
 }
 

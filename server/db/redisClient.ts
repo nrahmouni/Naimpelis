@@ -685,6 +685,238 @@ export async function redisDel(key: string): Promise<void> {
   }
 }
 
+export async function redisGetRawJson<T>(exactKey: string): Promise<T | null> {
+  const cleanKey = String(exactKey || '').trim();
+  if (!cleanKey) return null;
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    let raw: string | null = null;
+    let redisOk = false;
+    try {
+      raw = await client.get(cleanKey);
+      lastLatencyMs = Date.now() - t0;
+      lastError = null;
+      redisOk = true;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+    if (redisOk) {
+      if (raw === null) return null;
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return null;
+      }
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  const entry = memoryCache.get(cleanKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    memoryCache.delete(cleanKey);
+    return null;
+  }
+  memoryCache.delete(cleanKey);
+  memoryCache.set(cleanKey, entry);
+  try {
+    return JSON.parse(entry.raw) as T;
+  } catch {
+    memoryCache.delete(cleanKey);
+    return null;
+  }
+}
+
+export async function redisSetRawJson(
+  exactKey: string,
+  value: unknown,
+  ttlSeconds = 300
+): Promise<boolean> {
+  const cleanKey = String(exactKey || '').trim();
+  if (!cleanKey) return false;
+  const safeTtlSec = Math.max(5, Math.min(7 * 86_400, Math.round(ttlSeconds)));
+  let raw: string;
+  try {
+    raw = JSON.stringify(value);
+  } catch {
+    return false;
+  }
+  if (Buffer.byteLength(raw, 'utf8') > MAX_REDIS_JSON_BYTES) {
+    return false;
+  }
+
+  const client = getRedisClient();
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      await client.set(cleanKey, raw, 'EX', safeTtlSec);
+      lastLatencyMs = Date.now() - t0;
+      lastError = null;
+      return true;
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  memoryCache.delete(cleanKey);
+  memoryCache.set(cleanKey, {
+    raw,
+    expiresAt: Date.now() + safeTtlSec * 1000,
+  });
+  evictExpiredMemoryEntries();
+  return true;
+}
+
+export async function redisDelRaw(exactKey: string): Promise<void> {
+  const cleanKey = String(exactKey || '').trim();
+  if (!cleanKey) return;
+  memoryCache.delete(cleanKey);
+  memoryLists.delete(cleanKey);
+  const client = getRedisClient();
+  if (!client) return;
+  totalCommands += 1;
+  try {
+    await client.del(cleanKey);
+    lastError = null;
+  } catch (err) {
+    failedCommands += 1;
+    lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function redisDelByPatternRaw(pattern: string, maxKeys = 500): Promise<number> {
+  const cleanPattern = String(pattern || '').trim();
+  if (!cleanPattern) return 0;
+  const prefix = cleanPattern.endsWith('*') ? cleanPattern.slice(0, -1) : cleanPattern;
+  let removed = 0;
+
+  for (const key of Array.from(memoryCache.keys())) {
+    if (prefix ? key.startsWith(prefix) : key === cleanPattern) {
+      memoryCache.delete(key);
+      removed += 1;
+    }
+  }
+
+  const client = getRedisClient();
+  if (!client) return removed;
+
+  try {
+    let cursor = '0';
+    let scannedDeleted = 0;
+    do {
+      totalCommands += 1;
+      const [nextCursor, keys] = await client.scan(cursor, 'MATCH', cleanPattern, 'COUNT', 100);
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        const toDel = keys.slice(0, Math.max(1, maxKeys - scannedDeleted));
+        if (toDel.length > 0) {
+          totalCommands += 1;
+          await client.del(...toDel);
+          scannedDeleted += toDel.length;
+        }
+      }
+      if (scannedDeleted >= maxKeys) break;
+    } while (cursor !== '0');
+    lastError = null;
+    return Math.max(removed, scannedDeleted);
+  } catch (err) {
+    failedCommands += 1;
+    lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    return removed;
+  }
+}
+
+export async function redisAcquireRawLock(
+  exactKey: string,
+  ttlMs: number
+): Promise<DistributedLockHandle> {
+  const cleanKey = String(exactKey || '').trim();
+  const safeTtlMs = Math.max(2_000, Math.round(ttlMs));
+  const token = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+  const client = getRedisClient();
+
+  if (client) {
+    const t0 = Date.now();
+    totalCommands += 1;
+    try {
+      const res = await client.set(cleanKey, token, 'PX', safeTtlMs, 'NX');
+      lastLatencyMs = Date.now() - t0;
+      lastError = null;
+      return { key: cleanKey, token, acquired: res === 'OK', backend: 'redis' };
+    } catch (err) {
+      failedCommands += 1;
+      fallbackHits += 1;
+      lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    fallbackHits += 1;
+  }
+
+  const now = Date.now();
+  for (const [k, v] of memoryLocks.entries()) {
+    if (v.expiresAt <= now) memoryLocks.delete(k);
+  }
+  const existing = memoryLocks.get(cleanKey);
+  if (existing && existing.expiresAt > now) {
+    return { key: cleanKey, token, acquired: false, backend: 'memory' };
+  }
+  memoryLocks.set(cleanKey, { token, expiresAt: now + safeTtlMs });
+  return { key: cleanKey, token, acquired: true, backend: 'memory' };
+}
+
+export async function redisScanRawKeyCounts(
+  prefix: string,
+  maxScan = 1000
+): Promise<{ total: number; bySegment: Record<string, number> }> {
+  const bySegment: Record<string, number> = {};
+  let total = 0;
+  const cleanPrefix = String(prefix || 'riffantv:v1:').trim();
+  const client = getRedisClient();
+
+  const tallyKey = (key: string) => {
+    total += 1;
+    const rest = key.startsWith(cleanPrefix) ? key.slice(cleanPrefix.length) : key;
+    const seg = rest.split(':')[0] || 'other';
+    bySegment[seg] = (bySegment[seg] || 0) + 1;
+  };
+
+  if (client) {
+    try {
+      let cursor = '0';
+      do {
+        const [nextCursor, keys] = await client.scan(cursor, 'MATCH', `${cleanPrefix}*`, 'COUNT', 200);
+        cursor = nextCursor;
+        for (const k of keys) {
+          tallyKey(k);
+          if (total >= maxScan) break;
+        }
+        if (total >= maxScan) break;
+      } while (cursor !== '0');
+      return { total, bySegment };
+    } catch {
+      // fall through to memory keys
+    }
+  }
+
+  const now = Date.now();
+  for (const [k, v] of memoryCache.entries()) {
+    if (v.expiresAt > now && k.startsWith(cleanPrefix)) {
+      tallyKey(k);
+    }
+  }
+  return { total, bySegment };
+}
+
 export async function redisRpushTrim(
   key: string,
   value: unknown,

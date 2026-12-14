@@ -100,6 +100,7 @@ import { livePushHub, registerLivePushRoutes } from './server/services/livePushH
 import { workerBridge } from './server/services/workerBridge.ts';
 import { roomPubSubBridge } from './server/services/roomPubSubBridge.ts';
 import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
+import { registerMasterCatalogPublicRoutes } from './server/routes/masterCatalogPublicRoutes.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
@@ -420,6 +421,7 @@ registerAdminRoutes(app, {
   getRoomStats: () => roomHub.getStats(),
   getPublicOrigin,
 });
+registerMasterCatalogPublicRoutes(app);
 
 registerExpandedCatalogRoutes(app);
 registerProxyRoutes(app, { getPublicOrigin });

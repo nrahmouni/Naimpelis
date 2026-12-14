@@ -122,8 +122,8 @@ interface MediaCatalogHubProps {
   onCineTabChange?: (tab: 'movies' | 'series') => void;
   cineCastellano?: boolean;
   onCineCastellanoChange?: (enabled: boolean) => void;
-  futbolTab?: 'matches' | 'channels' | 'rbtv';
-  onFutbolTabChange?: (tab: 'matches' | 'channels' | 'rbtv') => void;
+  futbolTab?: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
+  onFutbolTabChange?: (tab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv') => void;
   sessionMode?: 'solo' | 'party';
   roomId?: string;
 }
@@ -207,10 +207,12 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
     [onCineCastellanoChange]
   );
 
-  const [internalFutbolTab, setInternalFutbolTab] = useState<'matches' | 'channels' | 'rbtv'>('matches');
+  const [internalFutbolTab, setInternalFutbolTab] = useState<
+    'matches' | 'standings' | 'news' | 'channels' | 'rbtv'
+  >('matches');
   const effectiveFutbolTab = controlledFutbolTab ?? internalFutbolTab;
   const setEffectiveFutbolTab = useCallback(
-    (tab: 'matches' | 'channels' | 'rbtv') => {
+    (tab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv') => {
       setInternalFutbolTab((prev) => (prev === tab ? prev : tab));
       onFutbolTabChange?.(tab);
     },

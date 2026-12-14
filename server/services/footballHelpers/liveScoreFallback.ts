@@ -302,7 +302,7 @@ export async function fetchEspnGlobalDayIndex(dateKeyInput?: string): Promise<Es
   const job = (async () => {
     try {
       const res = await fetch(
-        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${dateKey}&lang=es&region=es`,
+        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${dateKey}&lang=es&region=es`,
         { signal: AbortSignal.timeout(4800) }
       );
       if (!res.ok) return cached?.items || [];

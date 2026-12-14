@@ -404,11 +404,16 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
     party: gameCatalog.filter((g) => g.category === 'party').length,
     board: gameCatalog.filter((g) => g.category === 'board').length,
   };
-  const search = query.trim().toLocaleLowerCase();
+  const normalizeGameSearch = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase();
+  const search = normalizeGameSearch(query.trim());
   const filteredGames = gameCatalog.filter(
     (g) => (activeCategory === 'all' || g.category === activeCategory)
       && (!favoritesOnly || library.favorites.includes(g.id))
-      && (!search || `${g.title} ${g.meta}`.toLocaleLowerCase().includes(search))
+      && (!search || normalizeGameSearch(`${g.title} ${g.meta}`).includes(search))
   );
   const recentGames = library.recent.flatMap((id) => {
     const game = gameCatalog.find((entry) => entry.id === id);

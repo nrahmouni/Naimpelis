@@ -232,8 +232,15 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     const controller = new AbortController();
     let active = true;
     setLoadingRemote(true);
+    let hardTimeoutId: number | null = null;
 
     const timer = window.setTimeout(() => {
+      hardTimeoutId = window.setTimeout(() => {
+        if (active) {
+          controller.abort();
+          setLoadingRemote(false);
+        }
+      }, 4500);
       let pending = 3;
       let nextMovies: CatalogMovie[] = [];
       let nextSeries: CatalogMovie[] = [];
@@ -245,6 +252,10 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       const doneOne = () => {
         pending -= 1;
         if (active && pending <= 0) {
+          if (hardTimeoutId !== null) {
+            window.clearTimeout(hardTimeoutId);
+            hardTimeoutId = null;
+          }
           setLoadingRemote(false);
           if (remoteSearchCache.size >= REMOTE_SEARCH_CACHE_MAX) {
             const oldestKey = remoteSearchCache.keys().next().value;
@@ -323,6 +334,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     return () => {
       active = false;
       window.clearTimeout(timer);
+      if (hardTimeoutId !== null) window.clearTimeout(hardTimeoutId);
       controller.abort();
     };
   }, [cleanQuery, lang]);
@@ -980,8 +992,8 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                   )}
 
                   {!loadingRemote && totalHits === 0 && aiJob.status === 'idle' && (
-                    <div className="py-6 text-center space-y-2">
-                      <p className="text-sm font-semibold text-zinc-300">
+                    <div className="py-6 px-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] text-center space-y-3">
+                      <p className="text-sm font-semibold text-zinc-200">
                         {pickLang(lang, {
                           es: `No hay resultados directos en el catálogo para "${cleanQuery}"`,
                           ca: `Sense resultats directes al catàleg per "${cleanQuery}"`,
@@ -990,11 +1002,47 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       </p>
                       <p className="text-xs text-zinc-400">
                         {pickLang(lang, {
-                          es: 'Toca "Buscar con IA" arriba para localizarlo en fuentes externas automáticamente.',
-                          ca: 'Toca "Cercar amb IA" a dalt per localitzar-ho a fonts externes.',
-                          en: 'Tap "Search with AI" above to automatically locate it on external providers.',
+                          es: 'Toca "Buscar con IA" arriba o accede directamente a nuestras secciones activas:',
+                          ca: 'Toca "Cercar amb IA" a dalt o accedeix directament a les seccions actives:',
+                          en: 'Tap "Search with AI" above or jump directly to live content:',
                         })}
                       </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        {(() => {
+                          const dial54 = tdtChannels.find((c) => c.id === 'mplus-laliga' || c.dial === 54);
+                          if (!dial54) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('success');
+                                snapshotSearchOriginBeforeDirectPlay();
+                                onPlayChannel(dial54);
+                              }}
+                              className="min-h-10 px-3.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-bold text-emerald-200 cursor-pointer"
+                            >
+                              Movistar LaLiga TV · DIAL 54
+                            </button>
+                          );
+                        })()}
+                        {[
+                          { label: 'LaLiga', q: 'LaLiga' },
+                          { label: 'Champions', q: 'Champions' },
+                          { label: 'TV en vivo', q: 'tv' },
+                        ].map((chip) => (
+                          <button
+                            key={chip.q}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setQuery(chip.q);
+                            }}
+                            className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-100 cursor-pointer"
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
 

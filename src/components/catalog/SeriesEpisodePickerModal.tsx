@@ -222,9 +222,15 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
   const allSeasonEpisodes = selectedSeries.episodes || [];
   const orderedEpisodes = episodeSortDesc ? [...allSeasonEpisodes].reverse() : allSeasonEpisodes;
 
+  const normalizeEpText = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
   const trimmedEpQuery = episodeSearchQuery.trim();
   const numericEpTarget = /^\d+$/.test(trimmedEpQuery) ? parseInt(trimmedEpQuery, 10) : null;
-  const lowerEpQuery = trimmedEpQuery.toLowerCase();
+  const lowerEpQuery = normalizeEpText(trimmedEpQuery);
 
   const filteredEpisodes = trimmedEpQuery
     ? numericEpTarget !== null
@@ -234,13 +240,13 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
             (ep) =>
               ep.episodeNumber !== numericEpTarget &&
               (String(ep.episodeNumber).includes(trimmedEpQuery) ||
-                ep.title.toLowerCase().includes(lowerEpQuery))
+                normalizeEpText(ep.title || '').includes(lowerEpQuery))
           ),
         ]
       : orderedEpisodes.filter(
           (ep) =>
-            ep.title.toLowerCase().includes(lowerEpQuery) ||
-            (ep.overview && ep.overview.toLowerCase().includes(lowerEpQuery)) ||
+            normalizeEpText(ep.title || '').includes(lowerEpQuery) ||
+            (ep.overview && normalizeEpText(ep.overview).includes(lowerEpQuery)) ||
             String(ep.episodeNumber).includes(lowerEpQuery)
         )
     : orderedEpisodes;
@@ -410,7 +416,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
               ))}
             </div>
           ) : allSeasonEpisodes.length === 0 ? (
-            <div className="py-12 text-center rounded-2xl bg-[#121218] px-4 space-y-2">
+            <div className="py-12 text-center rounded-2xl bg-[#121218] px-4 space-y-3">
               <Tv className="w-7 h-7 text-zinc-500 mx-auto" />
               <p className="text-sm font-semibold text-white">
                 {pickLang(lang, {
@@ -419,6 +425,30 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                   en: 'No episodes listed for this season yet',
                 })}
               </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onOpenSeriesDetails(selectedSeries.tmdbId, selectedSeries.activeSeason || 1);
+                  }}
+                  className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer"
+                >
+                  {pickLang(lang, { es: 'Reintentar carga', ca: 'Reintentar càrrega', en: 'Retry loading' })}
+                </button>
+                {selectedSeries.activeSeason !== 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onOpenSeriesDetails(selectedSeries.tmdbId, 1);
+                    }}
+                    className="min-h-10 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-semibold text-white cursor-pointer"
+                  >
+                    {pickLang(lang, { es: 'Ir a Temporada 1', ca: 'Anar a Temporada 1', en: 'Go to Season 1' })}
+                  </button>
+                )}
+              </div>
             </div>
           ) : visibleEpisodes.length === 0 ? (
             <div className="py-10 text-center rounded-2xl bg-[#121218] px-4 space-y-2">

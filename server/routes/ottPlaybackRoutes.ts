@@ -14,6 +14,10 @@ import {
   selectBestHealthyTrack,
 } from '../services/streamWarmupService.ts';
 import {
+  normalizeSignalDeviceProfile,
+  selectBestSignalWithBackups,
+} from '../services/signalScoringEngine.ts';
+import {
   buildReplayPlaylist,
   getReplayGlobalStats,
   getReplaySegment,
@@ -90,7 +94,7 @@ export function registerOttPlaybackRoutes(
 
   // POST /api/stream/failover
   // Records QoE failure on the broken track and returns the next healthiest backup track transparently.
-  app.post('/api/stream/failover', warmupRateLimit, (req: Request, res: Response) => {
+  app.post('/api/stream/failover', warmupRateLimit, async (req: Request, res: Response) => {
     const parsed = FailoverBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'Invalid failover payload' });
@@ -119,6 +123,13 @@ export function registerOttPlaybackRoutes(
       (url) => channelHealthMonitor.getTrackHealth(url),
       excludeSet
     );
+    const device = normalizeSignalDeviceProfile(
+      String(req.body?.device || req.query.device || ''),
+      String(req.headers['user-agent'] || '')
+    );
+    const scored = await selectBestSignalWithBackups(channel.id, device, {
+      excludeUrl: failedUrl || undefined,
+    }).catch(() => null);
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -127,6 +138,8 @@ export function registerOttPlaybackRoutes(
       dial: channel.dial,
       nextTrack: selection.primary,
       healthStatus: selection.primaryStatus,
+      signalScore: scored?.best?.score ?? null,
+      selectionLatencyMs: scored?.selectionLatencyMs ?? null,
       remainingBackups: selection.ordered.slice(1, 5).map((t) => ({
         id: t.id,
         label: t.label,

@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
@@ -58,6 +58,8 @@ interface FootballMatchboardProps {
   favoritesOnly?: boolean;
   onClearCalendarScope?: () => void;
   onResetFilters?: () => void;
+  onOpenDial54?: () => void;
+  onOpenSportsChannels?: () => void;
   activeVideoRawUrl?: string;
   activeMultiUrls?: string[];
   loadingItemId?: string | null;
@@ -82,6 +84,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   favoritesOnly = false,
   onClearCalendarScope,
   onResetFilters,
+  onOpenDial54,
+  onOpenSportsChannels,
   activeVideoRawUrl,
   activeMultiUrls = [],
   loadingItemId,
@@ -214,6 +218,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   const requestedMatchSlugRef = useRef<string | null>(requestedMatchSlug);
   requestedMatchSlugRef.current = requestedMatchSlug;
   const boardSeqRef = useRef<number>(0);
+  const activeFetchCtrlRef = useRef<AbortController | null>(null);
 
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [sheetTab, setSheetTab] = useState<MatchSheetTab>('signals');
@@ -237,8 +242,29 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
 
   const fetchBoard = useCallback(
     async (silent = false) => {
+      // Never let a background poll abort or stall an interactive tab switch
+      if (silent && activeFetchCtrlRef.current) return;
+
       const seq = ++boardSeqRef.current;
       const scopeKey = calendarScope || 'daily';
+
+      if (activeFetchCtrlRef.current) {
+        try {
+          activeFetchCtrlRef.current.abort();
+        } catch {
+          // ignore
+        }
+      }
+      const ctrl = new AbortController();
+      activeFetchCtrlRef.current = ctrl;
+      const timeoutHandle = setTimeout(() => {
+        try {
+          ctrl.abort();
+        } catch {
+          // ignore
+        }
+      }, 4200);
+
       const warm = hydrateBoardMatches(activeDateInfo.dateKey, scopeKey, lang);
       if (warm.matches.length > 0) {
         setMatches(warm.matches);
@@ -246,7 +272,6 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         setLoading(false);
         setFetchError(false);
       } else if (!silent) {
-        setMatches([]);
         setLoading(true);
         setFetchError(false);
       }
@@ -260,77 +285,100 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         if (calendarScope) {
           params.set('calendar', calendarScope);
         }
-        const res = await fetch(`/api/sports/football-board?${params.toString()}`);
+        const res = await fetch(`/api/sports/football-board?${params.toString()}`, {
+          signal: ctrl.signal,
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (seq !== boardSeqRef.current) return;
-        if (!Array.isArray(data?.matches)) throw new Error("Invalid football board response");
-        if (Array.isArray(data?.matches)) {
-          const rawIncoming: FootballMatchboardItem[] = data.matches;
-          const dedupMap = new Map<string, FootballMatchboardItem>();
-          for (const item of rawIncoming) {
-            const kickoffInput = item.kickoffMs || item.kickoffIso;
-            const localKickoffTime = formatLocalKickoffTime(kickoffInput, item.kickoffTime, deviceTz);
-            const localKickoffDateLabel = formatLocalKickoffDateLabel(
-              kickoffInput,
-              item.kickoffDateLabel,
-              Date.now(),
-              deviceTz
-            );
-            const baseKey = String(item.id || `${item.eventId}-${localKickoffTime}`);
-            const uniqueKey = dedupMap.has(baseKey) ? `${baseKey}-${dedupMap.size}` : baseKey;
-            dedupMap.set(uniqueKey, {
-              ...item,
-              id: uniqueKey,
-              kickoffTime: localKickoffTime,
-              kickoffDateLabel: localKickoffDateLabel,
-            });
-          }
-          const incoming = Array.from(dedupMap.values());
-          if (!incoming.length && !calendarScope && dayOffset === 0 && !silent) {
-            const nextDate = formatOffsetDateKey(1, deviceTz);
-            params.set('date', nextDate.dateKey);
-            const nextBoard = await fetch(`/api/sports/football-board?${params}`);
-            if (nextBoard.ok) {
-              const next = await nextBoard.json();
-              if (seq !== boardSeqRef.current) return;
-              if (Array.isArray(next.matches) && next.matches.length) {
-                writeCachedFootballBoardSnapshot(nextDate.dateKey, 'daily', lang, next.matches);
-                setDayOffset(1);
-                return;
-              }
+        if (!Array.isArray(data?.matches)) throw new Error('Invalid football board response');
+        const rawIncoming: FootballMatchboardItem[] = data.matches;
+        const dedupMap = new Map<string, FootballMatchboardItem>();
+        for (const item of rawIncoming) {
+          const kickoffInput = item.kickoffMs || item.kickoffIso;
+          const localKickoffTime = formatLocalKickoffTime(kickoffInput, item.kickoffTime, deviceTz);
+          const localKickoffDateLabel = formatLocalKickoffDateLabel(
+            kickoffInput,
+            item.kickoffDateLabel,
+            Date.now(),
+            deviceTz
+          );
+          const baseKey = String(item.id || `${item.eventId}-${localKickoffTime}`);
+          const uniqueKey = dedupMap.has(baseKey) ? `${baseKey}-${dedupMap.size}` : baseKey;
+          dedupMap.set(uniqueKey, {
+            ...item,
+            id: uniqueKey,
+            kickoffTime: localKickoffTime,
+            kickoffDateLabel: localKickoffDateLabel,
+          });
+        }
+        const incoming = Array.from(dedupMap.values());
+        if (!incoming.length && !calendarScope && dayOffset === 0 && !silent) {
+          const nextDate = formatOffsetDateKey(1, deviceTz);
+          params.set('date', nextDate.dateKey);
+          const nextBoard = await fetch(`/api/sports/football-board?${params}`, {
+            signal: ctrl.signal,
+          }).catch(() => null);
+          if (nextBoard && nextBoard.ok) {
+            const next = await nextBoard.json();
+            if (seq !== boardSeqRef.current) return;
+            if (Array.isArray(next.matches) && next.matches.length) {
+              writeCachedFootballBoardSnapshot(nextDate.dateKey, 'daily', lang, next.matches);
+              setDayOffset(1);
+              return;
             }
           }
-          if (seq !== boardSeqRef.current) return;
+        }
+        if (seq !== boardSeqRef.current) return;
+        if (incoming.length > 0 || warm.matches.length === 0) {
           writeCachedFootballBoardSnapshot(activeDateInfo.dateKey, scopeKey, lang, incoming);
           setMatches(incoming);
-          setSnapshotLiveScoreStale(false);
-          setFetchError(false);
-          if (!hasAutoSelectedTabRef.current) {
-            // Keep "all" active by default so both live and upcoming matches remain visible
-            if (statusTabRef.current !== 'all') {
-              setStatusTab('all');
-            }
-            hasAutoSelectedTabRef.current = true;
+        }
+        setSnapshotLiveScoreStale(false);
+        setFetchError(false);
+        if (!hasAutoSelectedTabRef.current) {
+          if (statusTabRef.current !== 'all') {
+            setStatusTab('all');
+          }
+          hasAutoSelectedTabRef.current = true;
+        }
+      } catch (err) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        if (seq === boardSeqRef.current && !silent) {
+          if (warm.matches.length === 0) {
+            setMatches([]);
+            if (!isAbort) setFetchError(true);
           }
         }
-      } catch {
-        if (seq === boardSeqRef.current && !silent) {
-          setFetchError(true);
-        }
       } finally {
-        if (seq === boardSeqRef.current) setLoading(false);
+        clearTimeout(timeoutHandle);
+        if (activeFetchCtrlRef.current === ctrl) {
+          activeFetchCtrlRef.current = null;
+        }
+        if (seq === boardSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [activeDateInfo.dateKey, calendarScope, dayOffset, lang, setDayOffset, setStatusTab, hydrateBoardMatches]
   );
 
   useEffect(() => {
-    fetchBoard(false);
+    void fetchBoard(false);
     const interval = setInterval(() => {
-      fetchBoard(true);
+      void fetchBoard(true);
     }, 20000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      if (activeFetchCtrlRef.current) {
+        try {
+          activeFetchCtrlRef.current.abort();
+        } catch {
+          // ignore
+        }
+        activeFetchCtrlRef.current = null;
+      }
+    };
   }, [fetchBoard]);
 
   const loadMatchDetails = useCallback(
@@ -464,11 +512,21 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         } else if (lf === 'espana') {
           if (!isSpainNationalTeamMatch(m.homeTeam, m.awayTeam)) return false;
         } else if (lf === 'champions') {
-          if (!/champions|uefa\.champions|liga de campeones/i.test(hayLeague)) return false;
+          if (
+            calendarScope !== 'champions' &&
+            !/champions|uefa\.champions|liga de campeones|\bucl\b/i.test(hayLeague)
+          ) {
+            return false;
+          }
         } else if (lf === 'laliga' || lf === 'esp.1') {
-          if (!/laliga|esp\.1|primera|ea sports/i.test(hayLeague)) return false;
+          if (
+            calendarScope !== 'laliga' &&
+            !/laliga|la liga|esp\.1|primera|ea sports/i.test(hayLeague)
+          ) {
+            return false;
+          }
         } else if (lf === 'hypermotion') {
-          if (!/hypermotion|segunda|laliga 2|esp\.2/.test(hayLeague)) return false;
+          if (!/hypermotion|segunda|la\s*liga\s*2|esp\.2/.test(hayLeague)) return false;
         } else if (lf === 'europa') {
           if (!/europa league|uefa\.europa|europa/.test(hayLeague)) return false;
         } else if (lf === 'world') {
@@ -723,31 +781,39 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           </div>
 
           {calendarScope ? (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setDayOffset(0);
-                setStatusTab('all');
-                if (onClearCalendarScope) {
-                  onClearCalendarScope();
-                } else {
-                  onSearchQueryChange('');
-                }
-              }}
-              className="min-h-10 px-3.5 rounded-xl bg-[#121218] text-xs font-semibold text-zinc-100 hover:bg-[#1a1a22] whitespace-nowrap cursor-pointer shrink-0 inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Calendar className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-              <span>
-                {pickLang(lang, {
-                  es: 'Volver a hoy',
-                  ca: 'Tornar a avui',
-                  en: 'Back to today',
-                  zh: '返回今天',
-                  rif: 'Uɣal ɣer assa',
-                })}
+            dayOffset !== 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setDayOffset(0);
+                  setStatusTab('all');
+                }}
+                className="min-h-10 px-3.5 rounded-xl bg-[#121218] text-xs font-semibold text-zinc-100 hover:bg-[#1a1a22] whitespace-nowrap cursor-pointer shrink-0 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Calendar className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Volver a hoy',
+                    ca: 'Tornar a avui',
+                    en: 'Back to today',
+                    zh: '返回今天',
+                    rif: 'Uɣal ɣer assa',
+                  })}
+                </span>
+              </button>
+            ) : (
+              <span className="min-h-10 px-3 rounded-xl bg-[#121218] text-[11px] font-semibold text-zinc-400 whitespace-nowrap shrink-0 inline-flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Próximos 30 días',
+                    ca: 'Pròxims 30 dies',
+                    en: 'Next 30 days',
+                  })}
+                </span>
               </span>
-            </button>
+            )
           ) : (
             <div className="rtv-fixture-date inline-flex items-center gap-0.5 rounded-xl bg-[#121218] p-1 shrink-0 max-w-full overflow-x-auto no-scrollbar">
               <button
@@ -997,6 +1063,36 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       ca: 'Netejar filtres',
                       en: 'Clear filters',
                     })}
+                  </button>
+                )}
+              </div>
+
+              {/* Guaranteed 1-tap football fallback: Movistar LaLiga TV DIAL 54 & Sports TV Channels */}
+              <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-center gap-2.5">
+                {onOpenDial54 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onOpenDial54();
+                    }}
+                    className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Movistar LaLiga TV · DIAL 54</span>
+                  </button>
+                )}
+                {onOpenSportsChannels && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onOpenSportsChannels();
+                    }}
+                    className="min-h-11 px-4 rounded-xl bg-[#151518] hover:bg-[#1e1e24] border border-white/15 text-zinc-100 text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Radio className="w-3.5 h-3.5 text-[#A78BFA]" />
+                    <span>{pickLang(lang, { es: 'Ver Canales TV Deportivos', ca: 'Veure Canals TV Esportius', en: 'Watch Sports TV Channels' })}</span>
                   </button>
                 )}
               </div>

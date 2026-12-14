@@ -666,10 +666,38 @@ function renderLiveEpgGuideInto(containerEl) {
   var list = document.createElement('div');
   list.className = 'tv-epg-guide-list';
   if (!limitToUse) {
-    var empty = document.createElement('p');
+    var empty = document.createElement('div');
     empty.className = 'tv-epg-empty';
-    empty.textContent = tvEpgCopy('No hay canales para estos filtros.', 'No hi ha canals per a aquests filtres.', 'No channels match these filters.');
+    empty.innerHTML =
+      '<p>' + escapeHtml(tvEpgCopy('No hay canales para estos filtros.', 'No hi ha canals per a aquests filtres.', 'No channels match these filters.')) + '</p>' +
+      '<div style="display:flex;gap:10px;justify-content:center;margin-top:10px;flex-wrap:wrap;">' +
+      '<button type="button" class="tv-btn-primary" id="btn-epg-empty-reset" tabindex="0">' + escapeHtml(tvEpgCopy('Ver todos los canales', 'Veure tots els canals', 'Show all channels')) + '</button>' +
+      '<button type="button" class="tv-btn" id="btn-epg-empty-dial54" tabindex="0">Movistar LaLiga TV · DIAL 54</button>' +
+      '</div>';
     list.appendChild(empty);
+    setTimeout(function () {
+      var rBtn = document.getElementById('btn-epg-empty-reset');
+      if (rBtn) {
+        rBtn.onclick = function () {
+          activeLiveSearch = '';
+          activeLiveFilter = 'all';
+          renderHubContent();
+        };
+      }
+      var d54Btn = document.getElementById('btn-epg-empty-dial54');
+      if (d54Btn) {
+        d54Btn.onclick = function () {
+          var allCh = catalogData && Array.isArray(catalogData.tdt) ? catalogData.tdt : [];
+          for (var di = 0; di < allCh.length; di++) {
+            if (allCh[di] && (allCh[di].id === 'mplus-laliga' || allCh[di].dial === 54)) {
+              if (typeof unlockAudio === 'function') unlockAudio();
+              if (typeof playTdtChannelOnTv === 'function') playTdtChannelOnTv(allCh[di], 0);
+              return;
+            }
+          }
+        };
+      }
+    }, 0);
   }
   var frag = document.createDocumentFragment();
 

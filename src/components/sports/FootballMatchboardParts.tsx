@@ -13,6 +13,7 @@ import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
 import { AppErrorBoundary } from '../AppErrorBoundary';
 import { LiveMatchCenter } from '../LiveMatchCenter';
+import { MatchCenterSofascoreOverview } from './MatchCenterSofascoreOverview';
 import {
   formatLocalDateKey,
   formatLocalIsoDate,
@@ -427,6 +428,39 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
     >
       {selectedMatchObj && selectedSportsMatch && (
         <div className="space-y-4">
+          {/* Sofascore-style Match Center Hero CTA: 1-tap "Ver partido en directo" */}
+          {orderedAllChannels.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-[#0B0B0D] border border-white/[0.1] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <TeamCrestImg src={selectedMatchObj.homeLogo} shortCode={selectedMatchObj.homeShort} alt={selectedMatchObj.homeTeam} size="sm" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">
+                    {selectedMatchObj.homeTeam} vs {selectedMatchObj.awayTeam}
+                  </div>
+                  <div className="text-[11px] text-zinc-400 truncate">
+                    {selectedMatchObj.statusState === 'live'
+                      ? `EN DIRECTO · ${selectedMatchObj.statusLabel || ''}`
+                      : `${selectedMatchObj.kickoffDateLabel || ''} · ${selectedMatchObj.kickoffTime}`}
+                    {orderedAllChannels[0]?.ch.label ? ` · ${orderedAllChannels[0].ch.label}` : ''}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(loadingItemId)}
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onPlaySportsMatch(selectedSportsMatch, orderedAllChannels[0].idx);
+                  onClose();
+                }}
+                className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all shrink-0"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>{pickLang(lang, { es: 'Ver partido en directo', ca: 'Veure partit en directe', en: 'Watch match live' })}</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
             <div className="flex-1 min-w-0">
               <SegmentedControl<MatchSheetTab>
@@ -825,27 +859,30 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
               )}
             </div>
           ) : sheetTab === 'stats' ? (
-            <AppErrorBoundary resetKey={selectedMatchObj.id}>
-              <LiveMatchCenter
-                lang={lang}
-                details={selectedMatchDetails}
-                loading={loadingDetailId === selectedMatchObj.id}
-                homeTeam={selectedMatchObj.homeTeam}
-                awayTeam={selectedMatchObj.awayTeam}
-                homeShort={selectedMatchObj.homeShort}
-                awayShort={selectedMatchObj.awayShort}
-                homeLogo={selectedMatchObj.homeLogo}
-                awayLogo={selectedMatchObj.awayLogo}
-                homeScore={selectedMatchObj.homeScore}
-                awayScore={selectedMatchObj.awayScore}
-                statusState={selectedMatchObj.statusState}
-                statusLabel={selectedMatchObj.statusLabel}
-                competition={selectedMatchObj.groupTitle}
-                variant="expanded"
-                defaultTab="lineups"
-                onRefresh={() => onLoadDetails(selectedMatchObj, true)}
-              />
-            </AppErrorBoundary>
+            <div className="space-y-4">
+              <MatchCenterSofascoreOverview lang={lang} match={selectedMatchObj} />
+              <AppErrorBoundary resetKey={selectedMatchObj.id}>
+                <LiveMatchCenter
+                  lang={lang}
+                  details={selectedMatchDetails}
+                  loading={loadingDetailId === selectedMatchObj.id}
+                  homeTeam={selectedMatchObj.homeTeam}
+                  awayTeam={selectedMatchObj.awayTeam}
+                  homeShort={selectedMatchObj.homeShort}
+                  awayShort={selectedMatchObj.awayShort}
+                  homeLogo={selectedMatchObj.homeLogo}
+                  awayLogo={selectedMatchObj.awayLogo}
+                  homeScore={selectedMatchObj.homeScore}
+                  awayScore={selectedMatchObj.awayScore}
+                  statusState={selectedMatchObj.statusState}
+                  statusLabel={selectedMatchObj.statusLabel}
+                  competition={selectedMatchObj.groupTitle}
+                  variant="expanded"
+                  defaultTab="lineups"
+                  onRefresh={() => onLoadDetails(selectedMatchObj, true)}
+                />
+              </AppErrorBoundary>
+            </div>
           ) : (
             <div className="space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-[#000000] border border-white/10 p-3">

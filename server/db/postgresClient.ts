@@ -355,6 +355,414 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
         ON user_vod_resume (uid, updated_at DESC);
     `,
   },
+  {
+    id: '010_master_catalog_and_intelligence',
+    sql: `
+      CREATE TABLE IF NOT EXISTS providers (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'xtream',
+        name TEXT NOT NULL,
+        base_url TEXT NOT NULL DEFAULT '',
+        accent_color TEXT NOT NULL DEFAULT '#8B5CF6',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        max_concurrency INTEGER NOT NULL DEFAULT 6,
+        rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
+        health_status TEXT NOT NULL DEFAULT 'unknown',
+        health_score REAL NOT NULL DEFAULT 75,
+        last_health_at BIGINT,
+        last_error TEXT,
+        credentials JSONB NOT NULL DEFAULT '{}'::jsonb,
+        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS providers
+        ADD COLUMN IF NOT EXISTS max_concurrency INTEGER NOT NULL DEFAULT 6,
+        ADD COLUMN IF NOT EXISTS rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
+        ADD COLUMN IF NOT EXISTS health_status TEXT NOT NULL DEFAULT 'unknown',
+        ADD COLUMN IF NOT EXISTS health_score REAL NOT NULL DEFAULT 75,
+        ADD COLUMN IF NOT EXISTS last_health_at BIGINT,
+        ADD COLUMN IF NOT EXISTS last_error TEXT,
+        ADD COLUMN IF NOT EXISTS credentials JSONB NOT NULL DEFAULT '{}'::jsonb;
+      CREATE INDEX IF NOT EXISTS idx_providers_enabled_health ON providers (enabled, health_score DESC);
+
+      CREATE TABLE IF NOT EXISTS channels (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        dial INTEGER NOT NULL DEFAULT 999,
+        name TEXT NOT NULL,
+        short_mark TEXT NOT NULL DEFAULT 'TV',
+        brand_tone TEXT NOT NULL DEFAULT '#8B5CF6',
+        network TEXT NOT NULL DEFAULT 'RiffanTV',
+        category TEXT NOT NULL DEFAULT 'generalistas',
+        quality TEXT NOT NULL DEFAULT '1080p HD',
+        description TEXT NOT NULL DEFAULT '',
+        logo_url TEXT,
+        country_code TEXT,
+        source_hub TEXT,
+        priority_rank INTEGER NOT NULL DEFAULT 100,
+        priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        manual_priority BOOLEAN NOT NULL DEFAULT FALSE,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS channels
+        ADD COLUMN IF NOT EXISTS external_id TEXT,
+        ADD COLUMN IF NOT EXISTS canonical_slug TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS dedupe_hash TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS priority_rank INTEGER NOT NULL DEFAULT 100,
+        ADD COLUMN IF NOT EXISTS priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS manual_priority BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_channels_canonical_slug ON channels (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_channels_dial_enabled ON channels (enabled, priority_rank ASC, dial ASC);
+      CREATE INDEX IF NOT EXISTS idx_channels_category_dial ON channels (category, dial ASC);
+      CREATE INDEX IF NOT EXISTS idx_channels_dedupe_hash ON channels (dedupe_hash);
+
+      CREATE TABLE IF NOT EXISTS movies (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        tmdb_id INTEGER,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        title TEXT NOT NULL,
+        original_title TEXT,
+        normalized_title TEXT NOT NULL,
+        year INTEGER,
+        overview TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        backdrop_url TEXT,
+        popularity REAL NOT NULL DEFAULT 0,
+        rating REAL NOT NULL DEFAULT 0,
+        runtime_min INTEGER,
+        genres JSONB NOT NULL DEFAULT '[]'::jsonb,
+        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        audio_tracks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        merged_into_id TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS movies
+        ADD COLUMN IF NOT EXISTS normalized_title TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS merged_into_id TEXT,
+        ADD COLUMN IF NOT EXISTS audio_tracks JSONB NOT NULL DEFAULT '[]'::jsonb;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_movies_canonical_slug ON movies (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_movies_tmdb_id ON movies (tmdb_id) WHERE tmdb_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_movies_dedupe_hash ON movies (dedupe_hash);
+      CREATE INDEX IF NOT EXISTS idx_movies_active_popularity ON movies (is_active, popularity DESC, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_movies_normalized_title ON movies (normalized_title);
+
+      CREATE TABLE IF NOT EXISTS series (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        tmdb_id INTEGER,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        title TEXT NOT NULL,
+        original_title TEXT,
+        normalized_title TEXT NOT NULL,
+        year INTEGER,
+        overview TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        backdrop_url TEXT,
+        popularity REAL NOT NULL DEFAULT 0,
+        rating REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'returning',
+        genres JSONB NOT NULL DEFAULT '[]'::jsonb,
+        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        merged_into_id TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS series
+        ADD COLUMN IF NOT EXISTS normalized_title TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS merged_into_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_series_canonical_slug ON series (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_series_tmdb_id ON series (tmdb_id) WHERE tmdb_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_series_dedupe_hash ON series (dedupe_hash);
+      CREATE INDEX IF NOT EXISTS idx_series_active_popularity ON series (is_active, popularity DESC, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_series_normalized_title ON series (normalized_title);
+
+      CREATE TABLE IF NOT EXISTS seasons (
+        id TEXT PRIMARY KEY,
+        series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+        season_number INTEGER NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        overview TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        air_date TEXT,
+        episode_count INTEGER NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        UNIQUE (series_id, season_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_seasons_series_num ON seasons (series_id, season_number ASC);
+
+      CREATE TABLE IF NOT EXISTS episodes (
+        id TEXT PRIMARY KEY,
+        series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+        season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+        external_id TEXT,
+        season_number INTEGER NOT NULL,
+        episode_number INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        overview TEXT NOT NULL DEFAULT '',
+        still_url TEXT,
+        runtime_min INTEGER,
+        air_date TEXT,
+        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        UNIQUE (series_id, season_number, episode_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_episodes_series_season_ep ON episodes (series_id, season_number ASC, episode_number ASC);
+      CREATE INDEX IF NOT EXISTS idx_episodes_season_id ON episodes (season_id);
+
+      CREATE TABLE IF NOT EXISTS stream_sources (
+        id TEXT PRIMARY KEY,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+        movie_id TEXT REFERENCES movies(id) ON DELETE CASCADE,
+        episode_id TEXT REFERENCES episodes(id) ON DELETE CASCADE,
+        provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+        external_id TEXT,
+        source_hash TEXT NOT NULL,
+        protocol TEXT NOT NULL DEFAULT 'hls',
+        source_url TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT 'HD',
+        lang TEXT NOT NULL DEFAULT 'ES',
+        quality TEXT NOT NULL DEFAULT '1080p',
+        resolution_height INTEGER,
+        video_codec TEXT,
+        audio_codec TEXT,
+        drm_type TEXT NOT NULL DEFAULT 'none',
+        headers JSONB NOT NULL DEFAULT '{}'::jsonb,
+        token_ttl_sec INTEGER,
+        token_expires_at BIGINT,
+        priority_mode TEXT NOT NULL DEFAULT 'auto',
+        manual_priority INTEGER NOT NULL DEFAULT 100,
+        priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS stream_sources
+        ADD COLUMN IF NOT EXISTS priority_mode TEXT NOT NULL DEFAULT 'auto',
+        ADD COLUMN IF NOT EXISTS manual_priority INTEGER NOT NULL DEFAULT 100,
+        ADD COLUMN IF NOT EXISTS priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS token_ttl_sec INTEGER,
+        ADD COLUMN IF NOT EXISTS token_expires_at BIGINT;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_stream_sources_entity_hash ON stream_sources (entity_type, entity_id, source_hash);
+      CREATE INDEX IF NOT EXISTS idx_stream_sources_entity_active ON stream_sources (entity_type, entity_id, is_active, manual_priority ASC);
+      CREATE INDEX IF NOT EXISTS idx_stream_sources_channel_active ON stream_sources (channel_id, is_active) WHERE channel_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_stream_sources_provider ON stream_sources (provider_id, is_active);
+
+      CREATE TABLE IF NOT EXISTS stream_health (
+        source_id TEXT PRIMARY KEY REFERENCES stream_sources(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        health_score REAL NOT NULL DEFAULT 50,
+        ttff_ms INTEGER,
+        latency_ms INTEGER,
+        success_rate REAL NOT NULL DEFAULT 1,
+        success_count INTEGER NOT NULL DEFAULT 0,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        recent_errors INTEGER NOT NULL DEFAULT 0,
+        stability_score REAL NOT NULL DEFAULT 80,
+        resolution_width INTEGER,
+        resolution_height INTEGER,
+        video_codec TEXT,
+        audio_codec TEXT,
+        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
+        device_compat JSONB NOT NULL DEFAULT '{"web":true,"apk":true,"tv-es5":true,"tizen":true,"lg":true}'::jsonb,
+        last_http_status INTEGER,
+        last_error TEXT,
+        checked_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_stream_health_score ON stream_health (status, health_score DESC, checked_at DESC);
+
+      CREATE TABLE IF NOT EXISTS sports_events (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        sport TEXT NOT NULL DEFAULT 'football',
+        competition TEXT NOT NULL DEFAULT '',
+        competition_normalized TEXT NOT NULL DEFAULT '',
+        home_team TEXT NOT NULL DEFAULT '',
+        away_team TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'scheduled',
+        score_home INTEGER,
+        score_away INTEGER,
+        match_minute TEXT,
+        start_time BIGINT NOT NULL,
+        end_time BIGINT,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_events_slug ON sports_events (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_sports_events_status_time ON sports_events (status, start_time ASC);
+      CREATE INDEX IF NOT EXISTS idx_sports_events_dedupe ON sports_events (dedupe_hash);
+
+      CREATE TABLE IF NOT EXISTS event_channels (
+        event_id TEXT NOT NULL REFERENCES sports_events(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        priority_rank INTEGER NOT NULL DEFAULT 50,
+        manual_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+        confidence REAL NOT NULL DEFAULT 0.8,
+        match_reason TEXT NOT NULL DEFAULT '',
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (event_id, channel_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_event_channels_event_prio ON event_channels (event_id, manual_pinned DESC, priority_rank ASC);
+      CREATE INDEX IF NOT EXISTS idx_event_channels_channel ON event_channels (channel_id);
+
+      CREATE TABLE IF NOT EXISTS epg_programs (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        external_id TEXT,
+        title TEXT NOT NULL,
+        subtitle TEXT,
+        description TEXT,
+        category TEXT,
+        icon_url TEXT,
+        is_live_sport BOOLEAN NOT NULL DEFAULT FALSE,
+        start_time BIGINT NOT NULL,
+        end_time BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_epg_programs_channel_window ON epg_programs (channel_id, start_time ASC, end_time ASC);
+      CREATE INDEX IF NOT EXISTS idx_epg_programs_end_time ON epg_programs (end_time DESC);
+
+      CREATE TABLE IF NOT EXISTS playback_history (
+        uid TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        media_type TEXT NOT NULL DEFAULT 'movie',
+        movie_id TEXT,
+        series_id TEXT,
+        episode_id TEXT,
+        channel_id TEXT,
+        tmdb_id INTEGER,
+        title TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        backdrop_url TEXT,
+        season_number INTEGER,
+        episode_number INTEGER,
+        resume_time_sec INTEGER NOT NULL DEFAULT 0,
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        progress_pct REAL NOT NULL DEFAULT 0,
+        device_kind TEXT,
+        watched_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, item_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_playback_history_uid_updated ON playback_history (uid, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS user_favorites (
+        uid TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, entity_type, entity_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_favorites_uid_created ON user_favorites (uid, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS playback_metrics (
+        id BIGSERIAL PRIMARY KEY,
+        sample_id TEXT NOT NULL,
+        uid TEXT,
+        platform TEXT NOT NULL DEFAULT 'web',
+        device_profile TEXT NOT NULL DEFAULT 'web',
+        vertical TEXT NOT NULL DEFAULT 'tv',
+        entity_type TEXT NOT NULL DEFAULT 'channel',
+        entity_id TEXT,
+        channel_id TEXT,
+        source_id TEXT,
+        source_url TEXT,
+        ttff_ms INTEGER NOT NULL DEFAULT 0,
+        startup_ms INTEGER NOT NULL DEFAULT 0,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        bitrate_kbps INTEGER,
+        resolution TEXT,
+        failover_used BOOLEAN NOT NULL DEFAULT FALSE,
+        failed BOOLEAN NOT NULL DEFAULT FALSE,
+        error_code TEXT,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_created ON playback_metrics (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_source_created ON playback_metrics (source_id, created_at DESC) WHERE source_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_platform_created ON playback_metrics (platform, created_at DESC);
+    `,
+  },
+  {
+    id: '011_sports_editorial_standings_and_insights',
+    sql: `
+      CREATE TABLE IF NOT EXISTS sports_standings (
+        league_slug TEXT PRIMARY KEY,
+        league_name TEXT NOT NULL,
+        season TEXT NOT NULL DEFAULT '2025-26',
+        rows_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        legend_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sports_standings_updated ON sports_standings (updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS sports_news (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        category TEXT NOT NULL DEFAULT 'news',
+        league_slug TEXT NOT NULL DEFAULT 'all',
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        image_url TEXT,
+        source_name TEXT NOT NULL DEFAULT 'RiffanTV Deportes',
+        source_url TEXT,
+        tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        published_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sports_news_league_pub ON sports_news (league_slug, published_at DESC);
+
+      CREATE TABLE IF NOT EXISTS sports_match_insights (
+        event_id TEXT PRIMARY KEY,
+        league_slug TEXT NOT NULL DEFAULT '',
+        home_team TEXT NOT NULL DEFAULT '',
+        away_team TEXT NOT NULL DEFAULT '',
+        h2h_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        form_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        lineups_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        stats_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        momentum_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        facts_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sports_match_insights_updated ON sports_match_insights (updated_at DESC);
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;
@@ -661,6 +1069,23 @@ const REQUIRED_CORE_TABLES = [
   'catalog_index_entries',
   'admin_audit_events',
   'live_channels_registry',
+  'providers',
+  'channels',
+  'movies',
+  'series',
+  'seasons',
+  'episodes',
+  'stream_sources',
+  'stream_health',
+  'sports_events',
+  'event_channels',
+  'epg_programs',
+  'playback_history',
+  'user_favorites',
+  'playback_metrics',
+  'sports_standings',
+  'sports_news',
+  'sports_match_insights',
 ] as const;
 
 async function hasMissingCoreTable(pool: pg.Pool): Promise<boolean> {

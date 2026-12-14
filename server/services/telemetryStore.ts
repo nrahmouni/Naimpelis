@@ -23,6 +23,7 @@ import {
   type RedisHealthSnapshot,
 } from '../db/redisClient.ts';
 import { prunePostgresTelemetryRows } from '../db/repositories.ts';
+import { insertPlaybackMetric } from '../db/masterCatalogRepository.ts';
 import { logger } from '../utils/logger.ts';
 import {
   isDistributedStoreEnabled,
@@ -277,6 +278,22 @@ export async function persistQoeSample(
       failed: Boolean(sample.failed),
       sourceUrl: sample.sourceUrl || null,
     });
+    void insertPlaybackMetric({
+      sampleId: sample.id,
+      platform: sample.platform,
+      deviceProfile: sample.platform,
+      vertical: sample.vertical || 'tv',
+      entityType: sample.vertical === 'cine' ? 'movie' : 'channel',
+      sourceUrl: sample.sourceUrl || null,
+      ttffMs: sample.startupMs,
+      startupMs: sample.startupMs,
+      rebufferCount: sample.rebufferCount,
+      rebufferMs: sample.rebufferMs,
+      resolution: sample.resolution || null,
+      failoverUsed: Boolean(sample.stallFailoverUsed),
+      failed: Boolean(sample.failed),
+      createdAt: sample.ts || Date.now(),
+    }).catch(() => {});
 
     if (process.env.VITEST || qoeWriteQueue.length >= QOE_BATCH_FLUSH_SIZE) {
       const ok = await flushQoeWriteQueue();

@@ -226,6 +226,23 @@ export const CineCatalaPortalView: React.FC<CineCatalaPortalViewProps> = ({
         </div>
         <SkeletonPosterGrid count={10} />
       </div>
+    ) : catalaItems.length === 0 ? (
+      <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+        <p className="text-sm font-semibold text-white">
+          {pickLang(lang, {
+            es: 'No hay títulos disponibles en Català en este momento.',
+            ca: 'No hi ha títols disponibles en Català en aquest moment.',
+            en: 'No Català titles available right now.',
+          })}
+        </p>
+        <button
+          type="button"
+          onClick={onExitPortal}
+          className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer"
+        >
+          {pickLang(lang, { es: 'Volver al catálogo completo', ca: 'Tornar al catàleg complet', en: 'Back to full catalog' })}
+        </button>
+      </div>
     ) : (
       <VirtualizedPosterGrid
         items={catalaItems}
@@ -346,6 +363,43 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
           </span>
         </div>
         <SkeletonPosterGrid count={10} />
+      </div>
+    ) : items.length === 0 ? (
+      <div className="py-12 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+        <p className="text-sm font-semibold text-white">
+          {pickLang(lang, {
+            es: isSeriesTab
+              ? 'No hay series con este filtro en este momento.'
+              : 'No hay películas con este filtro en este momento.',
+            ca: isSeriesTab
+              ? 'No hi ha sèries amb aquest filtre en aquest moment.'
+              : 'No hi ha pel·lícules amb aquest filtre en aquest moment.',
+            en: isSeriesTab
+              ? 'No series match this filter right now.'
+              : 'No movies match this filter right now.',
+          })}
+        </p>
+        <p className="text-xs text-zinc-400">
+          {pickLang(lang, {
+            es: 'Vuelve al catálogo principal para explorar estrenos y tendencias.',
+            ca: 'Torna al catàleg principal per explorar estrenes i tendències.',
+            en: 'Return to the main catalog to explore new releases and trending titles.',
+          })}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            onClearFilters();
+          }}
+          className="min-h-11 px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer active:scale-95 transition-all"
+        >
+          {pickLang(lang, {
+            es: 'Ver catálogo completo',
+            ca: 'Veure catàleg complet',
+            en: 'View full catalog',
+          })}
+        </button>
       </div>
     ) : (
       <div className="space-y-4">

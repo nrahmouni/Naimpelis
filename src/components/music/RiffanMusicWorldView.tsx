@@ -405,11 +405,17 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
   const loadHomeData = useCallback(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+      if (!cancelled) setHomeLoading(false);
+    }, 6500);
     setHomeLoading((prev) => (homeData ? false : prev || true));
-    fetch('/api/music/home')
+    fetch('/api/music/home', { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
+        window.clearTimeout(timeoutId);
         if (data?.success) {
           const payload: MusicHomePayload = {
             topTracks: data.topTracks || [],
@@ -466,10 +472,13 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
         setHomeLoading(false);
       })
       .catch(() => {
+        window.clearTimeout(timeoutId);
         if (!cancelled) setHomeLoading(false);
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
   }, []);
 

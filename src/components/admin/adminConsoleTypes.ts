@@ -1,5 +1,6 @@
 export type AdminTabId =
   | 'overview'
+  | 'master_catalog'
   | 'platforms'
   | 'channels'
   | 'content_ai'

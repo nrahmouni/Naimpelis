@@ -81,8 +81,8 @@
   }
 
   function isBarcaMadridMatch(m) {
-    var hay = normalizeStr((m.homeTeam || '') + ' ' + (m.awayTeam || '') + ' ' + (m.leagueName || ''));
-    return /real madrid|barcelona|fc barcelona|barca|atletico de madrid|atletico madrid/.test(hay);
+    var hay = normalizeStr((m.homeTeam || '') + ' ' + (m.awayTeam || '') + ' ' + (m.homeShort || '') + ' ' + (m.awayShort || ''));
+    return /real madrid|r\.?\s*madrid|barcelona|fc barcelona|barca|atletico de madrid|atletico madrid|\bfcb\b|\brma\b/.test(hay);
   }
 
   function getGroupPriorityRank(groupTitle, matchesInGroup) {
@@ -97,7 +97,7 @@
     if (hasLive) score -= 35;
     if (hasSpainClub) score -= 25;
     if (t.indexOf('champions league') !== -1 || t.indexOf('ucl') !== -1) score -= 30;
-    else if (t.indexOf('laliga') !== -1 || t.indexOf('primera division') !== -1) score -= 28;
+    else if (t.indexOf('laliga') !== -1 || t.indexOf('la liga') !== -1 || t.indexOf('primera division') !== -1) score -= 28;
     else if (t.indexOf('seleccion') !== -1 || t.indexOf('world cup') !== -1 || t.indexOf('nations league') !== -1 || t.indexOf('euro') !== -1) score -= 24;
     else if (t.indexOf('copa del rey') !== -1 || t.indexOf('premier league') !== -1) score -= 20;
     else if (t.indexOf('europa league') !== -1 || t.indexOf('serie a') !== -1 || t.indexOf('bundesliga') !== -1 || t.indexOf('ligue 1') !== -1) score -= 14;
@@ -169,6 +169,16 @@
     futState.loading = true;
     paintFutbolScreen(container);
 
+    var safetyTimer = setTimeout(function () {
+      if (seq !== futState.fetchSeq) return;
+      if (futState.loading) {
+        futState.loading = false;
+        if (typeof activeHubTab === 'string' && activeHubTab === 'futbol') {
+          paintFutbolScreen(container || document.getElementById('hub-dynamic-content'));
+        }
+      }
+    }, 5500);
+
     var url =
       '/api/sports/football-board?date=' + encodeURIComponent(info.dateKey) +
       '&lang=' + encodeURIComponent(langCode) +
@@ -178,6 +188,7 @@
     }
 
     xhrJson('GET', url, null, function (err, data) {
+      clearTimeout(safetyTimer);
       if (seq !== futState.fetchSeq) return;
       futState.loading = false;
       if (!err && data && Array.isArray(data.matches)) {
@@ -364,10 +375,42 @@
       container.appendChild(resultsBox);
     } else if (!summary.groups.length) {
       resultsBox.innerHTML =
-        '<div class="hub-loading-state"><div>' +
-        esc(futText('futEmpty', 'No hay partidos que coincidan con este filtro o fecha.')) +
+        '<div class="hub-loading-state">' +
+        '<div>' + esc(futText('futEmpty', 'No hay partidos que coincidan con este filtro o fecha.')) + '</div>' +
+        '<div style="display:flex;gap:12px;margin-top:14px;flex-wrap:wrap;justify-content:center;">' +
+        '<button type="button" class="tv-btn-primary" id="btn-fut-empty-dial54" tabindex="0">Movistar LaLiga TV · DIAL 54</button>' +
+        '<button type="button" class="tv-btn" id="btn-fut-empty-reset" tabindex="0">' + esc(futText('futAllTab', 'Ver todos')) + '</button>' +
         '</div></div>';
       container.appendChild(resultsBox);
+      var dial54EmptyBtn = document.getElementById('btn-fut-empty-dial54');
+      if (dial54EmptyBtn) {
+        dial54EmptyBtn.onclick = function () {
+          var allTdt = (typeof catalogData !== 'undefined' && catalogData && Array.isArray(catalogData.tdt)) ? catalogData.tdt : [];
+          var dial54 = null;
+          for (var di = 0; di < allTdt.length; di++) {
+            if (allTdt[di] && (allTdt[di].id === 'mplus-laliga' || allTdt[di].dial === 54)) {
+              dial54 = allTdt[di];
+              break;
+            }
+          }
+          if (dial54 && typeof playTdtChannelOnTv === 'function') {
+            if (typeof unlockAudio === 'function') unlockAudio();
+            playTdtChannelOnTv(dial54, 0, false);
+          } else if (typeof selectHubTabProgrammatic === 'function') {
+            selectHubTabProgrammatic('tdt');
+          }
+        };
+      }
+      var resetEmptyBtn = document.getElementById('btn-fut-empty-reset');
+      if (resetEmptyBtn) {
+        resetEmptyBtn.onclick = function () {
+          futState.searchQuery = '';
+          futState.statusTab = 'all';
+          futState.dayOffset = 0;
+          futState.calendarScope = '';
+          fetchBoardForState(container, false);
+        };
+      }
     } else {
       for (var g = 0; g < summary.groups.length; g++) {
         var group = summary.groups[g];

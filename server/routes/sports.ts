@@ -73,6 +73,18 @@ import {
 import { getOrGenerateMatchStats } from '../services/matchStatsService.ts';
 import { fetchFutbolVivoCatalog } from '../services/futbolVivoService.ts';
 import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
+import {
+  getOrRevalidateV1,
+  REDIS_V1_KEYS,
+  REDIS_V1_TTL_SECONDS,
+} from '../services/redisCatalogCache.ts';
+import {
+  getLeagueStandingsCached,
+  getMatchCenterInsightsCached,
+  getSportsNewsFeedCached,
+  loadFallbackBoardMatchesFromPostgres,
+  persistBoardMatchesToPostgres,
+} from '../services/sportsEditorialService.ts';
 
 interface CachedFootballBoardEnvelope {
   dateKey: string;
@@ -280,7 +292,6 @@ export async function getFootballBoardMatches(opts?: {
   const isToday = dateKey === localToday;
   const cacheTtlMs = isToday ? 18 * 1000 : 2 * 60 * 1000;
   const preferredLang = resolvePreferredSportsTrackLang(opts?.lang);
-  const authorizedSignals = isToday ? await getAuthorizedSportsSignals() : [];
 
   const calendarScope = resolveCalendarScopeMode({
     calendar: typeof opts?.calendar === 'string' ? opts.calendar : '',
@@ -289,41 +300,67 @@ export async function getFootballBoardMatches(opts?: {
   });
 
   if (calendarScope) {
+    const redisKey = REDIS_V1_KEYS.sportsBoard(calendarScope.key, localToday, preferredLang);
     try {
-      const liveFeeds = await Promise.race([
-        fetchLiveSportsAgendaFeeds().catch(() => ({
-          rojaMatches: [],
-          streamXhdFootball: [],
-        })),
-        new Promise<{ rojaMatches: any[]; streamXhdFootball: any[] }>((resolve) =>
-          setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 1200)
-        ),
-      ]);
-      const calendarItems = await fetchExtendedFootballCalendar(
-        calendarScope,
-        liveFeeds.rojaMatches,
-        safeTz
-      );
-      const prioritized = calendarItems.map((m) => ({
-        ...m,
-        channels: orderBoardChannels(attachAuthorizedSportsSignals(m, authorizedSignals), m.leagueSlug, preferredLang),
-      }));
+      const swr = await getOrRevalidateV1<any[]>({
+        key: redisKey,
+        ttlSeconds: 45,
+        staleSeconds: 20 * 60,
+        skipCache: Boolean(opts?.forceRefresh),
+        fetcher: async () => {
+          const [authorizedSignals, liveFeeds] = await Promise.all([
+            getAuthorizedSportsSignals().catch(() => []),
+            Promise.race([
+              fetchLiveSportsAgendaFeeds().catch(() => ({
+                rojaMatches: [],
+                streamXhdFootball: [],
+              })),
+              new Promise<{ rojaMatches: any[]; streamXhdFootball: any[] }>((resolve) =>
+                setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 900)
+              ),
+            ]),
+          ]);
+          const calendarItems = await Promise.race([
+            fetchExtendedFootballCalendar(calendarScope, liveFeeds.rojaMatches, safeTz),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3800)),
+          ]);
+          const resolvedItems =
+            calendarItems.length > 0
+              ? calendarItems
+              : await loadFallbackBoardMatchesFromPostgres(calendarScope.key).catch(() => []);
+          const prioritized = resolvedItems.map((m) => ({
+            ...m,
+            channels: orderBoardChannels(
+              attachAuthorizedSportsSignals(m, authorizedSignals),
+              m.leagueSlug,
+              preferredLang
+            ),
+          }));
+          if (prioritized.length > 0) {
+            void persistBoardMatchesToPostgres(prioritized).catch(() => {});
+          }
+          return prioritized;
+        },
+      });
       return {
         dateKey,
         timeZone: safeTz,
         calendarScope: calendarScope.key,
-        matches: prioritized,
+        matches: swr.data,
       };
     } catch (err) {
       logger.warn({ err, scope: calendarScope.key }, 'extended_football_calendar_error');
+      const pgFallback = await loadFallbackBoardMatchesFromPostgres(calendarScope.key).catch(() => []);
       return {
         dateKey,
         timeZone: safeTz,
         calendarScope: calendarScope.key,
-        matches: [],
+        matches: pgFallback,
       };
     }
   }
+
+  const authorizedSignals = isToday ? await getAuthorizedSportsSignals() : [];
 
   const staleWindowMs = isToday ? 6 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
   const localizeAndPrioritizeBoard = (matches: any[]) =>
@@ -418,6 +455,18 @@ export async function getFootballBoardMatches(opts?: {
 export async function prewarmTodayFootballBoard(): Promise<void> {
   try {
     const board = await getFootballBoardMatches({ lang: 'ES' });
+    if (Array.isArray(board.matches) && board.matches.length > 0) {
+      void persistBoardMatchesToPostgres(board.matches).catch(() => {});
+    }
+    // Pre-warm flagship competition scopes, standings & editorial news into Redis v1 (non-blocking)
+    void Promise.allSettled([
+      getFootballBoardMatches({ calendar: 'laliga', lang: 'ES' }),
+      getFootballBoardMatches({ calendar: 'champions', lang: 'ES' }),
+      getFootballBoardMatches({ calendar: 'barca_madrid', lang: 'ES' }),
+      getLeagueStandingsCached('esp.1'),
+      getLeagueStandingsCached('uefa.champions'),
+      getSportsNewsFeedCached('all'),
+    ]);
     const topTracks = (board.matches || [])
       .filter((m: any) => m.statusState === 'live' || isFeaturedSpanishClubMatch(m.homeTeam || '', m.awayTeam || ''))
       .slice(0, 3)
@@ -526,7 +575,7 @@ async function fetchAndCacheFootballBoard(opts: {
         ...SOCCER_BOARD_LEAGUES.flatMap((league) =>
           fetchEspnDates.map((espnDate) =>
             fetch(
-              `https://site.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=${espnDate}&lang=es&region=es`,
+              `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=${espnDate}&lang=es&region=es`,
               { signal: AbortSignal.timeout(3200) }
             )
               .then((r) => (r.ok ? r.json() : null))
@@ -1283,10 +1332,10 @@ export function registerSportsRoutes(app: Express): void {
   const refreshLiveScores = (): Promise<unknown[]> => {
     if (inFlightScoresRefresh) return inFlightScoresRefresh;
     const feeds: { url: string; league: string; sport: 'soccer' | 'basketball' }[] = [
-      { url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard', league: 'LaLiga', sport: 'soccer' },
-      { url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard', league: 'Champions', sport: 'soccer' },
-      { url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard', league: 'Premier', sport: 'soccer' },
-      { url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard', league: 'NBA', sport: 'basketball' },
+      { url: 'https://site.web.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard', league: 'LaLiga', sport: 'soccer' },
+      { url: 'https://site.web.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard', league: 'Champions', sport: 'soccer' },
+      { url: 'https://site.web.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard', league: 'Premier', sport: 'soccer' },
+      { url: 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard', league: 'NBA', sport: 'basketball' },
     ];
     inFlightScoresRefresh = (async () => {
       const responses = await Promise.all(
@@ -1521,6 +1570,56 @@ export function registerSportsRoutes(app: Express): void {
     const stats = getOrGenerateMatchStats(matchId, homeTeam, awayTeam, homeScore, awayScore);
     applyEdgeCacheHeaders(res, 30, 15, 60);
     res.json({ success: true, stats });
+  });
+
+  // Sofascore-inspired Live Standings (PostgreSQL + Redis v1 5m SWR)
+  app.get('/api/sports/standings', async (req, res) => {
+    const league = String(req.query.league || 'esp.1').trim();
+    try {
+      const standings = await getLeagueStandingsCached(league);
+      applyEdgeCacheHeaders(res, 120, 60, 300);
+      res.json({ success: true, standings });
+    } catch (err) {
+      logger.warn({ err, league }, 'sports_standings_route_error');
+      res.status(500).json({ success: false, error: 'No se pudo cargar la clasificación.' });
+    }
+  });
+
+  // Sports Editorial News & Matchday Previews (PostgreSQL + Redis v1 5m SWR + Ollama)
+  app.get('/api/sports/news', async (req, res) => {
+    const league = String(req.query.league || 'all').trim();
+    try {
+      const articles = await getSportsNewsFeedCached(league);
+      applyEdgeCacheHeaders(res, 120, 60, 300);
+      res.json({ success: true, count: articles.length, articles });
+    } catch (err) {
+      logger.warn({ err, league }, 'sports_news_route_error');
+      res.json({ success: true, count: 0, articles: [] });
+    }
+  });
+
+  // Match Center Insights: Form5, H2H, Momentum Curve, Key Facts & Contextual Mini-Table
+  app.get('/api/sports/match-insights', async (req, res) => {
+    const eventId = String(req.query.eventId || '').trim();
+    const homeTeam = String(req.query.homeTeam || 'Local').trim();
+    const awayTeam = String(req.query.awayTeam || 'Visitante').trim();
+    const leagueSlug = String(req.query.leagueSlug || 'esp.1').trim();
+    if (!eventId && !(homeTeam && awayTeam)) {
+      return res.status(400).json({ success: false, error: 'Missing eventId or team names' });
+    }
+    try {
+      const insights = await getMatchCenterInsightsCached({
+        eventId: eventId || `${homeTeam}_${awayTeam}`,
+        homeTeam,
+        awayTeam,
+        leagueSlug,
+      });
+      applyEdgeCacheHeaders(res, 60, 30, 120);
+      return res.json({ success: true, insights });
+    } catch (err) {
+      logger.warn({ err, eventId }, 'sports_match_insights_error');
+      return res.json({ success: true, insights: null });
+    }
   });
 
   app.post('/api/sports/verify-match-channels', async (req, res) => {

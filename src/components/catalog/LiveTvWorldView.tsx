@@ -580,17 +580,33 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                     en: 'No channels match this filter or search.',
                   })}
             </p>
-            <button
-              type="button"
-              onClick={resetAllFilters}
-              className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black cursor-pointer active:scale-95 transition-all"
-            >
-              {pickLang(lang, {
-                es: 'Ver todos los canales',
-                ca: 'Veure tots els canals',
-                en: 'Show all channels',
-              })}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black cursor-pointer active:scale-95 transition-all"
+              >
+                {pickLang(lang, {
+                  es: 'Ver todos los canales',
+                  ca: 'Veure tots els canals',
+                  en: 'Show all channels',
+                })}
+              </button>
+              {(() => {
+                const dial54 = tdtChannels.find((c) => c.id === 'mplus-laliga' || c.dial === 54);
+                if (!dial54) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => handlePlayAndRecord(dial54, getChannelLiveEpg(dial54.id)?.now?.title)}
+                    className="min-h-11 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-sm font-semibold text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Movistar LaLiga TV · DIAL 54</span>
+                  </button>
+                );
+              })()}
+            </div>
           </div>
         )
       ) : viewMode === 'guide' ? (

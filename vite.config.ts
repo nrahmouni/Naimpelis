@@ -40,6 +40,9 @@ export default defineConfig({
           ) {
             return 'i18n-packs';
           }
+          if (id.includes('/src/components/admin/')) {
+            return 'feature-admin';
+          }
           if (id.includes('/src/components/ui/ErrorState')) {
             return 'ui-states';
           }

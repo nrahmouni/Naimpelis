@@ -29,7 +29,8 @@ let claimLoadedFromStore = false;
 export interface AdminSessionClaims {
   sub: string;
   email: string;
-  method: 'local-account' | 'env-passcode' | 'claimed-passcode';
+  role: 'admin';
+  method: 'local-account' | 'env-admin' | 'env-passcode' | 'claimed-passcode';
   iat: number;
   exp: number;
 }
@@ -129,6 +130,7 @@ export async function claimInitialAdminPasscode(
   const claims: AdminSessionClaims = {
     sub: 'admin-claimed',
     email: record.claimedBy,
+    role: 'admin',
     method: 'claimed-passcode',
     iat: Date.now(),
     exp: Date.now() + 12 * 60 * 60 * 1000,
@@ -155,6 +157,7 @@ export async function verifyAdminPasscode(
     const claims: AdminSessionClaims = {
       sub: 'admin-env',
       email: Array.from(getAllowedAdminEmails())[0] || 'admin@localhost',
+      role: 'admin',
       method: 'env-passcode',
       iat: Date.now(),
       exp: Date.now() + 12 * 60 * 60 * 1000,
@@ -176,6 +179,7 @@ export async function verifyAdminPasscode(
   const claims: AdminSessionClaims = {
     sub: 'admin-claimed',
     email: claimed.claimedBy,
+    role: 'admin',
     method: 'claimed-passcode',
     iat: Date.now(),
     exp: Date.now() + 12 * 60 * 60 * 1000,
@@ -190,6 +194,29 @@ export async function verifyAdminEmailPassword(
   | { ok: true; token: string; claims: AdminSessionClaims }
   | { ok: false; error: string; status: number }
 > {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPassword = String(password || '');
+
+  // Direct constant-time verification against configured ADMIN_EMAIL / ADMIN_PASSWORD
+  if (
+    ENV.adminEmail &&
+    ENV.adminPassword &&
+    cleanEmail &&
+    cleanPassword &&
+    constantTimeStringMatch(cleanEmail, ENV.adminEmail.toLowerCase()) &&
+    constantTimeStringMatch(cleanPassword, ENV.adminPassword)
+  ) {
+    const claims: AdminSessionClaims = {
+      sub: 'admin-env-root',
+      email: ENV.adminEmail.toLowerCase(),
+      role: 'admin',
+      method: 'env-admin',
+      iat: Date.now(),
+      exp: Date.now() + 12 * 60 * 60 * 1000,
+    };
+    return { ok: true, token: signAdminSessionToken(claims), claims };
+  }
+
   const authResult = await authenticateLocalUser({ email, password });
   if (!authResult.ok) {
     return { ok: false, error: authResult.error, status: authResult.status };
@@ -201,6 +228,7 @@ export async function verifyAdminEmailPassword(
   const claims: AdminSessionClaims = {
     sub: authResult.user.uid,
     email: normalizedEmail,
+    role: 'admin',
     method: 'local-account',
     iat: Date.now(),
     exp: Date.now() + 12 * 60 * 60 * 1000,
@@ -229,6 +257,7 @@ export async function verifyFirebaseAdminIdToken(
   const claims: AdminSessionClaims = {
     sub: verified.uid,
     email,
+    role: 'admin',
     method: 'local-account',
     iat: Date.now(),
     exp: Date.now() + 12 * 60 * 60 * 1000,
@@ -261,7 +290,12 @@ export function verifyAdminSessionToken(token: string): AdminSessionClaims | nul
     const parsed = JSON.parse(
       Buffer.from(payloadB64, 'base64url').toString('utf8')
     ) as AdminSessionClaims;
-    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+    if (
+      !parsed ||
+      typeof parsed.exp !== 'number' ||
+      Date.now() > parsed.exp ||
+      (parsed.role !== undefined && parsed.role !== 'admin')
+    ) {
       return null;
     }
     return parsed;

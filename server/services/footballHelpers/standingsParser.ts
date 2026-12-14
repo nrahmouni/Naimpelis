@@ -504,7 +504,7 @@ export async function fetchLeagueStandings(
   if (espnAllowedSlug) {
     try {
       const res = await fetch(
-        `https://site.api.espn.com/apis/v2/sports/soccer/${espnAllowedSlug}/standings?lang=es&region=es`,
+        `https://site.web.api.espn.com/apis/v2/sports/soccer/${espnAllowedSlug}/standings?lang=es&region=es`,
         { signal: AbortSignal.timeout(4500) }
       );
       if (res.ok) {

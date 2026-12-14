@@ -33,6 +33,7 @@ import { AdminLiveMetricsPanel } from './AdminLiveMetricsPanel';
 import { AdminDokployLogsPanel } from './AdminDokployLogsPanel';
 import { AdminProvidersPanel } from './AdminProvidersPanel';
 import { AdminChannelBenchmarkPanel } from './AdminChannelBenchmarkPanel';
+import { AdminMasterCatalogPanel } from './AdminMasterCatalogPanel';
 
 interface AdminConsolePageProps {
   authUser: User | null;
@@ -50,6 +51,7 @@ interface AuthStatusResponse {
 
 const ADMIN_TABS: Array<{ id: AdminTabId; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Arquitectura y Sistema', icon: <Server className="w-4 h-4" /> },
+  { id: 'master_catalog', label: 'Catálogo Maestro & Scoring', icon: <Database className="w-4 h-4" /> },
   { id: 'platforms', label: 'Google TV, Android y PWA', icon: <Tv className="w-4 h-4" /> },
   { id: 'channels', label: 'IPTV, Canales y Media', icon: <Radio className="w-4 h-4" /> },
   { id: 'content_ai', label: 'Fútbol, VOD, Music e IA', icon: <Music2 className="w-4 h-4" /> },
@@ -528,9 +530,9 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
   const ch = snapshot?.verticals.iptvAndChannels;
 
   return (
-    <div className="min-h-[100dvh] bg-[#090A0F] text-zinc-100 flex flex-col lg:flex-row">
+    <div className="min-h-[100dvh] bg-[#000000] text-zinc-100 flex flex-col lg:flex-row">
       {/* Left Navigation Sidebar */}
-      <aside className="w-full lg:w-[260px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#0C0D13] flex flex-col justify-between">
+      <aside className="w-full lg:w-[260px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#08080C] flex flex-col justify-between">
         <div>
           <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
             <span className="text-base font-semibold tracking-tight text-white whitespace-nowrap">
@@ -1284,6 +1286,13 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                     onRefreshOverview={() => void fetchOverviewOnce(adminToken)}
                   />
                 </div>
+              )}
+
+              {activeTab === 'master_catalog' && (
+                <AdminMasterCatalogPanel
+                  adminToken={adminToken}
+                  onActionFeedback={setActionFeedback}
+                />
               )}
 
               {activeTab === 'rooms_logs' && (

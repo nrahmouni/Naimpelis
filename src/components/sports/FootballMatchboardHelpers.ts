@@ -91,11 +91,11 @@ export function normalizeFootballText(raw: string): string {
 }
 
 export function isBarcaOrRealMadridMatch(homeTeam: string, awayTeam: string): boolean {
-  const hay = normalizeFootballText(`${homeTeam} ${awayTeam}`);
-  if (/\b(guayaquil|ecuador|barcelona sc|barca atletic|barcelona b|castilla|real madrid [bc])\b/.test(hay)) {
+  const hay = normalizeFootballText(`${homeTeam} ${awayTeam}`).replace(/[.]/g, ' ').replace(/\s+/g, ' ');
+  if (/\b(guayaquil|ecuador|barcelona sc|barca atletic|barcelona b|castilla|real madrid [bc]|femenin|women)\b/.test(hay)) {
     return false;
   }
-  return /\b(fc barcelona|f\.?c\.? barcelona|barcelona|barca|real madrid|r\.?\s*madrid)\b/.test(hay);
+  return /\b(fc barcelona|f c barcelona|barcelona|barca|fcb|real madrid|r madrid|real madrid cf|rma)\b/.test(hay);
 }
 
 export function isAtleticoMadridMatch(homeTeam: string, awayTeam: string): boolean {
@@ -241,7 +241,7 @@ export function resolveActiveCalendarScope(
   if (combined.includes('hypermotion') || combined.includes('esp.2')) {
     return 'hypermotion';
   }
-  if (combined.includes('laliga') || combined.includes('esp.1')) {
+  if (combined.includes('laliga') || combined.includes('la liga') || combined.includes('esp.1')) {
     return 'laliga';
   }
   if (combined.includes('premier') || combined.includes('eng.1')) {
