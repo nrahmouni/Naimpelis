@@ -22,6 +22,8 @@ jobs:
       - name: Focused UI, TV and editorial regression tests
         if: always()
         run: npx vitest run tests/cineStudioEditorialPlan.test.ts tests/tvGamesAndGyroRacing.test.ts src/components/games/gameLibrary.test.ts tests/resumeEpisodeRetry.test.ts tests/visualAndRegressionGuards.test.ts tests/quickZappingFilters.test.ts tests/riffanOriginals.test.ts tests/broadcastTimeline.test.ts tests/tvEpgReceiverUx.test.ts tests/nativeGameLifecycle.test.ts tests/chatScrollPolicy.test.ts tests/tvPlaybackTransitions.test.ts tests/studioWorkspace.test.tsx tests/authorizedSportsFeed.test.ts tests/playbackRecoveryPolicy.test.ts tests/authorizedVodFeed.test.ts tests/authorizedVodCatalog.test.ts tests/subtitleTimingCorrection.test.ts server/services/__tests__/clipboxService.test.ts tests/clipboxInventoryAccess.test.ts tests/mobileRuntimeRegressions.test.ts tests/retiredLiveSignals.test.ts tests/contentFirstNavigation.test.tsx tests/contentFirstPlayback.test.tsx tests/forestDrive.test.ts
+      - name: Playback resilience and football routing
+        run: npx vitest run tests/vodPollLifecycle.test.ts tests/providerResilience.test.ts tests/reliableStartup.test.ts tests/tdtPriorityAndPreplay.test.ts tests/defaultProvidersAndSync.test.ts tests/vodFailoverAndDetails.test.ts tests/rbtvCuratorAndPreplay.test.ts server/routes/sportsHelpers/footballTeamMatcher.test.ts
       - name: Build production bundle
         if: always()
         env:
