@@ -206,9 +206,9 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
                 en: `New APK v${nativeApkUpdate.versionName} ready`,
               })
             : pickLang(lang, {
-                es: `Nueva versión ${deferredAppUpdateVersion || ''} lista`.trim(),
-                ca: `Nova versió ${deferredAppUpdateVersion || ''} llesta`.trim(),
-                en: `Update ${deferredAppUpdateVersion || ''} ready`.trim(),
+                es: `Riffan TV ${deferredAppUpdateVersion || ''} disponible`.trim(),
+                ca: `Riffan TV ${deferredAppUpdateVersion || ''} disponible`.trim(),
+                en: `Riffan TV ${deferredAppUpdateVersion || ''} ready`.trim(),
               })}
         </div>
         {nativeApkUpdate ? (

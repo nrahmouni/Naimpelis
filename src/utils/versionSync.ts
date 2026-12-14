@@ -1,5 +1,37 @@
-export const CLIENT_APP_VERSION = '5.0.0';
-export const CLIENT_APK_VERSION_CODE = 500;
+export const CLIENT_APP_NAME = 'Riffan TV';
+export const CLIENT_APP_VERSION = '1.0.0';
+export const CLIENT_APP_CHANNEL = 'stable';
+export const CLIENT_APK_VERSION_CODE = 100;
+
+export interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+}
+
+export function parseSemver(version: string): ParsedSemver {
+  const clean = String(version || '0.0.0').trim().replace(/^v/i, '');
+  const parts = clean.split('.').map((n) => parseInt(n.replace(/[^\d]/g, ''), 10) || 0);
+  return {
+    major: parts[0] ?? 0,
+    minor: parts[1] ?? 0,
+    patch: parts[2] ?? 0,
+  };
+}
+
+export function compareSemver(a: string, b: string): -1 | 0 | 1 {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
+  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
+  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
+  return 0;
+}
+
+export function formatAppVersionLabel(version = CLIENT_APP_VERSION): string {
+  const clean = String(version || CLIENT_APP_VERSION).trim().replace(/^v/i, '');
+  return `${CLIENT_APP_NAME} v${clean}`;
+}
 
 const VERSION_STORAGE_KEY = 'naim_cine_client_version_v1';
 const BUILD_STORAGE_KEY = 'naim_cine_web_build_v1';
@@ -186,12 +218,22 @@ export interface CheckRemoteVersionOptions {
   onApkUpdate?: (info: NativeApkUpdateAvailable) => void;
   shouldDeferReload?: () => boolean;
   onDeferredUpdate?: (remoteVersion: string) => void;
+  manualCheck?: boolean;
+}
+
+export interface RemoteVersionCheckResult {
+  status: 'up-to-date' | 'deferred' | 'reloading' | 'offline';
+  currentVersion: string;
+  remoteVersion?: string;
+  remoteBuild?: string;
 }
 
 export async function checkRemoteAppVersion(
   onApkUpdateOrOpts?: ((info: NativeApkUpdateAvailable) => void) | CheckRemoteVersionOptions
-): Promise<void> {
-  if (typeof window === 'undefined') return;
+): Promise<RemoteVersionCheckResult> {
+  if (typeof window === 'undefined') {
+    return { status: 'up-to-date', currentVersion: CLIENT_APP_VERSION };
+  }
   const opts: CheckRemoteVersionOptions =
     typeof onApkUpdateOrOpts === 'function'
       ? { onApkUpdate: onApkUpdateOrOpts }
@@ -209,10 +251,10 @@ export async function checkRemoteAppVersion(
     const res = await fetch(`/api/app/latest?platform=${platform}&_=${Date.now()}`, {
       cache: 'no-store',
     });
-    if (!res.ok) return;
+    if (!res.ok) return { status: 'offline', currentVersion: CLIENT_APP_VERSION };
     const data = (await res.json()) as AppLatestManifest;
     const remoteWebVersion = String(data?.web?.version || data?.versionName || '').trim();
-    if (!remoteWebVersion) return;
+    if (!remoteWebVersion) return { status: 'up-to-date', currentVersion: CLIENT_APP_VERSION };
 
     try {
       const prev = localStorage.getItem(VERSION_STORAGE_KEY);
@@ -245,6 +287,8 @@ export async function checkRemoteAppVersion(
     }
 
     const remoteBuild = String(data?.web?.build || '').trim();
+    const displayVersionLabel = remoteWebVersion ? `v${remoteWebVersion.replace(/^v/i, '')}` : remoteBuild;
+
     if (remoteBuild) {
       let prevBuild = '';
       try {
@@ -260,57 +304,69 @@ export async function checkRemoteAppVersion(
         }
       } else if (remoteBuild !== prevBuild) {
         if (opts.shouldDeferReload?.()) {
-          opts.onDeferredUpdate?.(remoteBuild);
-          return;
+          opts.onDeferredUpdate?.(displayVersionLabel);
+          return {
+            status: 'deferred',
+            currentVersion: CLIENT_APP_VERSION,
+            remoteVersion: remoteWebVersion,
+            remoteBuild,
+          };
         }
         try {
           localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
+          localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
         } catch {
           // ignore
         }
-        await clearStaleCachesAndReload();
-        return;
+        const triggered = await clearStaleCachesAndReload({ bypassCooldown: Boolean(opts.manualCheck) });
+        return {
+          status: triggered ? 'reloading' : 'up-to-date',
+          currentVersion: CLIENT_APP_VERSION,
+          remoteVersion: remoteWebVersion,
+          remoteBuild,
+        };
       }
     }
 
-    // If backend serves a strictly newer build than currently running client bundle, auto-sync when safe
-    const isStrictlyNewer = (() => {
-      const parse = (v: string) =>
-        v
-          .replace(/^v/i, '')
-          .split('.')
-          .map((n) => parseInt(n.replace(/[^\d]/g, ''), 10) || 0);
-      const r = parse(remoteWebVersion);
-      const c = parse(CLIENT_APP_VERSION);
-      const len = Math.max(r.length, c.length);
-      for (let i = 0; i < len; i += 1) {
-        const rv = r[i] ?? 0;
-        const cv = c[i] ?? 0;
-        if (rv > cv) return true;
-        if (rv < cv) return false;
-      }
-      return false;
-    })();
-
-    if (isStrictlyNewer) {
+    // Semantic version check (MAJOR.MINOR.PATCH): triggers safe SW/cache invalidation on newer stable release
+    const semverCmp = compareSemver(remoteWebVersion, CLIENT_APP_VERSION);
+    if (semverCmp > 0) {
       if (opts.shouldDeferReload?.()) {
-        opts.onDeferredUpdate?.(remoteWebVersion);
-        return;
+        opts.onDeferredUpdate?.(displayVersionLabel);
+        return {
+          status: 'deferred',
+          currentVersion: CLIENT_APP_VERSION,
+          remoteVersion: remoteWebVersion,
+          remoteBuild,
+        };
       }
       try {
         localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
+        if (remoteBuild) localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
       } catch {
         // ignore
       }
-      await clearStaleCachesAndReload();
-    } else {
-      try {
-        localStorage.setItem(VERSION_STORAGE_KEY, CLIENT_APP_VERSION);
-      } catch {
-        // ignore
-      }
+      const triggered = await clearStaleCachesAndReload({ bypassCooldown: Boolean(opts.manualCheck) });
+      return {
+        status: triggered ? 'reloading' : 'up-to-date',
+        currentVersion: CLIENT_APP_VERSION,
+        remoteVersion: remoteWebVersion,
+        remoteBuild,
+      };
     }
+
+    try {
+      localStorage.setItem(VERSION_STORAGE_KEY, CLIENT_APP_VERSION);
+    } catch {
+      // ignore
+    }
+    return {
+      status: 'up-to-date',
+      currentVersion: CLIENT_APP_VERSION,
+      remoteVersion: remoteWebVersion,
+      remoteBuild,
+    };
   } catch {
-    // Offline or transient network error; skip silently
+    return { status: 'offline', currentVersion: CLIENT_APP_VERSION };
   }
 }

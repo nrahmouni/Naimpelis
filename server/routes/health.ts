@@ -143,8 +143,11 @@ export function registerOperationalRoutes(
     const mediaPlane = getMediaPlaneSnapshot();
     res.json({
       ok: true,
+      appName: 'Riffan TV',
       service: 'riffantv-engine',
       version: ENV.appVersionName,
+      tag: `v${ENV.appVersionName}`,
+      channel: 'stable',
       uptimeSec: stats.uptimeSec,
       rooms: stats.roomsCount,
       clients: stats.connectedClientsCount,
@@ -341,6 +344,29 @@ export function registerOperationalRoutes(
     res.json(statements);
   });
 
+  // Canonical Semantic Version Endpoint (/api/version) — never cached so clients detect releases immediately
+  app.get('/api/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    const cleanVer = String(ENV.appVersionName || '1.0.0').replace(/^v/i, '');
+    const parts = cleanVer.split('.').map((n) => parseInt(n, 10) || 0);
+    const build = getTvBuildSignature(ROOT_DIR);
+    return res.json({
+      ok: true,
+      success: true,
+      app: 'Riffan TV',
+      version: cleanVer,
+      tag: `v${cleanVer}`,
+      channel: 'stable',
+      semver: {
+        major: parts[0] ?? 1,
+        minor: parts[1] ?? 0,
+        patch: parts[2] ?? 0,
+      },
+      build,
+      releasedAt: new Date().toISOString().slice(0, 10) + 'T12:00:00Z',
+    });
+  });
+
   // In-App & Android Native OTA Manifest Endpoint (/api/app/latest)
   app.get('/api/app/latest', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
@@ -392,7 +418,10 @@ export function registerOperationalRoutes(
 
     const payload = {
       success: true,
+      app: 'Riffan TV',
+      channel: 'stable',
       versionName: ENV.appVersionName,
+      tag: `v${ENV.appVersionName}`,
       releasedAt: new Date().toISOString().slice(0, 10) + 'T12:00:00Z',
       web: {
         version: ENV.appVersionName,
@@ -414,9 +443,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV.apk?v=${ENV.appVersionCodeMobile}`,
         sizeBytes: mobileBytes,
         changelog: {
-          es: 'RiffanTV 5.0: Nuevo diseño móvil y Smart TV, reproducción en segundo plano y Auto-PiP nativo, historial atrás con estado intacto, Antena 3/laSexta reforzadas y gestor OTA mejorado.',
-          ca: 'RiffanTV 5.0: Nou disseny mòbil i Smart TV, reproducció en segon pla i Auto-PiP natiu, botó enrere amb estat intacte, Antena 3/laSexta reforçades i gestor OTA millorat.',
-          en: 'RiffanTV 5.0: Redesigned mobile & Smart TV UI, native background playback & Auto-PiP, stateful back navigation, hardened Antena 3/laSexta feeds, and upgraded OTA update manager.',
+          es: 'Riffan TV 1.0: Catálogo maestro en PostgreSQL + caché Redis ultra rápida, Deportes estilo Sofascore con clasificaciones/previas/Match Center, prioridad DIAL 54 y actualizaciones estables sin cortes.',
+          ca: 'Riffan TV 1.0: Catàleg mestre en PostgreSQL + memòria cau Redis ultra ràpida, Esports estil Sofascore amb classificacions/prèvies/Match Center, prioritat DIAL 54 i actualitzacions estables sense talls.',
+          en: 'Riffan TV 1.0: PostgreSQL master catalog + ultra-fast Redis cache, Sofascore-style Sports with live standings/news/Match Center, DIAL 54 priority, and seamless non-disruptive updates.',
         },
       },
       tv: {
@@ -428,9 +457,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV-TV.apk?v=${ENV.appVersionCodeTv}`,
         sizeBytes: tvBytes,
         changelog: {
-          es: 'RiffanTV 5.0 Smart TV: Interfaz 10-foot renovada para Tizen y Google TV, IPTV unificado de alta estabilidad, Antena 3/laSexta y actualización automática OTA.',
-          ca: 'RiffanTV 5.0 Smart TV: Interfície 10-foot renovada per a Tizen i Google TV, IPTV unificat d’alta estabilitat, Antena 3/laSexta i actualització automàtica OTA.',
-          en: 'RiffanTV 5.0 Smart TV: Upgraded 10-foot UI for Tizen & Google TV, unified high-stability IPTV, hardened Antena 3/laSexta, and seamless OTA sync.',
+          es: 'Riffan TV 1.0 Smart TV: Receptor ES5 ultra estable para Tizen, webOS y Google TV, zapping instantáneo con scoring de señal, agenda deportiva completa y actualización OTA segura.',
+          ca: 'Riffan TV 1.0 Smart TV: Receptor ES5 ultra estable per a Tizen, webOS i Google TV, zàping instantani amb puntuació de senyal, agenda esportiva completa i actualització OTA segura.',
+          en: 'Riffan TV 1.0 Smart TV: Rock-solid ES5 receiver for Tizen, webOS and Google TV, instant zapping with live signal scoring, complete sports schedule, and safe OTA updates.',
         },
       },
       music: {
@@ -442,9 +471,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-MUSIC.apk?v=${ENV.appVersionCodeMusic}`,
         sizeBytes: musicBytes,
         changelog: {
-          es: 'Riffan Music 5.0: Audio 8D HRTF continuo en segundo plano, ecualizador Hi-Fi de 10 bandas, letras sincronizadas y actualización automática.',
-          ca: 'Riffan Music 5.0: Àudio 8D HRTF continu en segon pla, equalitzador Hi-Fi de 10 bandes, lletres sincronitzades i actualització automàtica.',
-          en: 'Riffan Music 5.0: Continuous background 8D HRTF playback, 10-band Hi-Fi equalizer, synced lyrics, and automatic updates.',
+          es: 'Riffan Music 1.0: Audio 8D HRTF continuo en segundo plano, ecualizador Hi-Fi de 10 bandas, letras sincronizadas y actualización automática estable.',
+          ca: 'Riffan Music 1.0: Àudio 8D HRTF continu en segon pla, equalitzador Hi-Fi de 10 bandes, lletres sincronitzades i actualització automàtica estable.',
+          en: 'Riffan Music 1.0: Continuous background 8D HRTF playback, 10-band Hi-Fi equalizer, synced lyrics, and stable automatic updates.',
         },
       },
     };

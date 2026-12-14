@@ -1156,23 +1156,31 @@ function runTvVersionCheck(isManual) {
       try { localStorage.setItem(TV_WEB_VER_KEY, remoteWebVer); } catch (e) {}
     }
 
-    if (remoteBuild) {
+    var semverChanged = Boolean(
+      remoteWebVer &&
+      typeof TV_WEB_VERSION === 'string' &&
+      remoteWebVer.replace(/^v/i, '') !== TV_WEB_VERSION.replace(/^v/i, '')
+    );
+
+    if (remoteBuild || semverChanged) {
       var prevBuild = currentTvBuildSig;
       if (!prevBuild) {
         try { prevBuild = localStorage.getItem(TV_WEB_BUILD_KEY) || ''; } catch (e) {}
         currentTvBuildSig = remoteBuild;
       }
-      try { localStorage.setItem(TV_WEB_BUILD_KEY, remoteBuild); } catch (e) {}
+      if (remoteBuild) {
+        try { localStorage.setItem(TV_WEB_BUILD_KEY, remoteBuild); } catch (e) {}
+      }
 
-      if (prevBuild && remoteBuild !== prevBuild) {
-        pendingTvAutoUpdateBuild = remoteBuild;
-        updateOtaStatusLabels(remoteBuild);
+      if ((prevBuild && remoteBuild && remoteBuild !== prevBuild) || semverChanged) {
+        pendingTvAutoUpdateBuild = remoteBuild || remoteWebVer;
+        updateOtaStatusLabels(remoteWebVer ? ('v' + remoteWebVer) : remoteBuild);
         var activelyWatching = activeScreen === 'player' && currentMode !== 'idle';
         if (!activelyWatching || isManual) {
-          if (applyPendingTvAutoUpdate(remoteBuild, Boolean(isManual))) return;
+          if (applyPendingTvAutoUpdate(pendingTvAutoUpdateBuild, Boolean(isManual))) return;
         }
       } else {
-        updateOtaStatusLabels(remoteBuild);
+        updateOtaStatusLabels(remoteWebVer ? ('v' + remoteWebVer) : remoteBuild);
         if (isManual) {
           // Allow manual click to force a clean cache-free reload & fresh channel catalog
           clearTvCachesForUpdate();

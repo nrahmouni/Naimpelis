@@ -67,7 +67,7 @@ export const RIFFAN_TYPOGRAPHY_SPEC = [
   {
     role: 'Telemetría & Código',
     family: 'JetBrains Mono (tabular-nums)',
-    sample: 'v5.0.0 · 1080p60 · 14ms · #9146FF',
+    sample: 'v1.0.0 · 1080p60 · 14ms · #9146FF',
     detail: 'Marcadores deportivos, versiones, códigos de sala y tiempo',
   },
 ] as const;
@@ -139,10 +139,10 @@ export const RIFFAN_SYSTEM_CHANGES: readonly RiffanChangeRecord[] = [
   },
   {
     id: 'versions',
-    title: 'Sincronización Multiplataforma v5.0.0',
-    badge: 'CODE 500',
+    title: 'Sincronización Multiplataforma v1.0.0',
+    badge: 'CODE 100',
     summary:
-      'Alineación simultánea de versión 5.0.0 (código 500) en web, servidor, PWA, Samsung Tizen, LG webOS y paquetes Android.',
+      'Alineación simultánea de versión 1.0.0 (código 100) en web, servidor, PWA, Samsung Tizen, LG webOS y paquetes Android.',
     highlights: [
       'Manifiestos actualizados: metadata.json, package.json, config.xml y appinfo.json',
       'Atajo PWA directo a Fútbol en Directo sustituyendo rutas obsoletas',

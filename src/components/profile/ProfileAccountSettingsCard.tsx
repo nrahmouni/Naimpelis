@@ -6,12 +6,19 @@ import {
   LogOut,
   Monitor,
   Palette,
+  RefreshCw,
   Scale,
   Smartphone,
   Sparkles,
 } from 'lucide-react';
 import type { AppLanguage, AppTheme } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  checkRemoteAppVersion,
+  clearStaleCachesAndReload,
+  CLIENT_APP_VERSION,
+  formatAppVersionLabel,
+} from '../../utils/versionSync';
 import { EffectiveViewMode } from '../MobileViewportGuard';
 import { PWAInstallButton } from '../PWAInstallPrompt';
 import { useThemeStore } from '../../store/useThemeStore';
@@ -63,6 +70,8 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
   const setLiteMode = useThemeStore((s) => s.setLiteMode);
   const [draftName, setDraftName] = useState(displayName);
   const [savedNameFeedback, setSavedNameFeedback] = useState(false);
+  const [updateCheckStatus, setUpdateCheckStatus] = useState<'idle' | 'checking' | 'up-to-date' | 'deferred' | 'offline'>('idle');
+  const [remoteUpdateVer, setRemoteUpdateVer] = useState<string | null>(null);
 
   useEffect(() => {
     setDraftName(displayName);
@@ -427,6 +436,77 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
               </span>
             </button>
           ))}
+      </div>
+      {/* App Version & Stable Auto-Update Control */}
+      <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[11px] font-mono tabular-nums text-zinc-300 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+            <span>{formatAppVersionLabel(CLIENT_APP_VERSION)}</span>
+            <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] font-sans font-semibold text-zinc-400">
+              {pickLang(lang, { es: 'Estable', ca: 'Estable', en: 'Stable' })}
+            </span>
+          </div>
+          {updateCheckStatus === 'up-to-date' && (
+            <p className="text-[11px] text-emerald-400/90 mt-0.5">
+              {pickLang(lang, {
+                es: 'Estás en la última versión estable.',
+                ca: "Estàs a l'última versió estable.",
+                en: 'You are on the latest stable release.',
+              })}
+            </p>
+          )}
+          {updateCheckStatus === 'deferred' && remoteUpdateVer && (
+            <p className="text-[11px] text-[#C4B5FD] mt-0.5">
+              {pickLang(lang, {
+                es: `Nueva versión v${remoteUpdateVer.replace(/^v/i, '')} disponible.`,
+                ca: `Nova versió v${remoteUpdateVer.replace(/^v/i, '')} disponible.`,
+                en: `New version v${remoteUpdateVer.replace(/^v/i, '')} available.`,
+              })}
+            </p>
+          )}
+          {updateCheckStatus === 'offline' && (
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              {pickLang(lang, {
+                es: 'No se pudo comprobar en este momento.',
+                ca: "No s'ha pogut comprovar ara mateix.",
+                en: 'Unable to check right now.',
+              })}
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={updateCheckStatus === 'checking'}
+          onClick={async () => {
+            triggerHaptic('light');
+            if (updateCheckStatus === 'deferred') {
+              await clearStaleCachesAndReload({ force: true, bypassCooldown: true });
+              return;
+            }
+            setUpdateCheckStatus('checking');
+            const res = await checkRemoteAppVersion({ manualCheck: true });
+            if (res.status === 'deferred') {
+              setRemoteUpdateVer(res.remoteVersion || null);
+              setUpdateCheckStatus('deferred');
+            } else if (res.status === 'offline') {
+              setUpdateCheckStatus('offline');
+            } else if (res.status === 'up-to-date') {
+              setUpdateCheckStatus('up-to-date');
+            }
+          }}
+          className="min-h-9 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-[11px] font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${updateCheckStatus === 'checking' ? 'animate-spin' : ''}`} />
+          <span>
+            {updateCheckStatus === 'checking'
+              ? pickLang(lang, { es: 'Comprobando...', ca: 'Comprovant...', en: 'Checking...' })
+              : updateCheckStatus === 'deferred'
+              ? pickLang(lang, { es: 'Aplicar ahora', ca: 'Aplicar ara', en: 'Apply now' })
+              : pickLang(lang, { es: 'Comprobar actualización', ca: 'Comprovar actualització', en: 'Check updates' })}
+          </span>
+        </button>
       </div>
     </div>
   );

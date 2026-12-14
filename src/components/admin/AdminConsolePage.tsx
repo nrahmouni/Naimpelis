@@ -581,7 +581,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
           </div>
           <div className="flex items-center justify-between">
             <span>Versión</span>
-            <span className="font-mono text-zinc-200 tabular-nums">{snapshot?.version || '3.2.0'}</span>
+            <span className="font-mono text-zinc-200 tabular-nums">Riffan TV v{snapshot?.version || '1.0.0'}</span>
           </div>
         </div>
       </aside>

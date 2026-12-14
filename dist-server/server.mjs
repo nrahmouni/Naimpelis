@@ -117,10 +117,10 @@ var init_env = __esm({
       appUrl: resolvedPublicBaseUrl || resolvedLegacyAppUrl,
       spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
       spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-      appVersionName: process.env.NAIM_APP_VERSION || "5.0.0",
-      appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 500,
-      appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 500,
-      appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 500,
+      appVersionName: process.env.NAIM_APP_VERSION || "1.0.0",
+      appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 100,
+      appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 100,
+      appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 100,
       androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
       androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
       androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -48647,8 +48647,11 @@ function registerOperationalRoutes(app2, deps) {
     const mediaPlane = getMediaPlaneSnapshot();
     res.json({
       ok: true,
+      appName: "Riffan TV",
       service: "riffantv-engine",
       version: ENV.appVersionName,
+      tag: `v${ENV.appVersionName}`,
+      channel: "stable",
       uptimeSec: stats.uptimeSec,
       rooms: stats.roomsCount,
       clients: stats.connectedClientsCount,
@@ -48835,6 +48838,27 @@ function registerOperationalRoutes(app2, deps) {
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.json(statements);
   });
+  app2.get("/api/version", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+    const cleanVer = String(ENV.appVersionName || "1.0.0").replace(/^v/i, "");
+    const parts = cleanVer.split(".").map((n) => parseInt(n, 10) || 0);
+    const build = getTvBuildSignature(ROOT_DIR);
+    return res.json({
+      ok: true,
+      success: true,
+      app: "Riffan TV",
+      version: cleanVer,
+      tag: `v${cleanVer}`,
+      channel: "stable",
+      semver: {
+        major: parts[0] ?? 1,
+        minor: parts[1] ?? 0,
+        patch: parts[2] ?? 0
+      },
+      build,
+      releasedAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) + "T12:00:00Z"
+    });
+  });
   app2.get("/api/app/latest", async (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
     res.setHeader("Pragma", "no-cache");
@@ -48878,7 +48902,10 @@ function registerOperationalRoutes(app2, deps) {
     }
     const payload = {
       success: true,
+      app: "Riffan TV",
+      channel: "stable",
       versionName: ENV.appVersionName,
+      tag: `v${ENV.appVersionName}`,
       releasedAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) + "T12:00:00Z",
       web: {
         version: ENV.appVersionName,
@@ -48900,9 +48927,9 @@ function registerOperationalRoutes(app2, deps) {
         apkUrl: `${origin}/RIFFAN-TV.apk?v=${ENV.appVersionCodeMobile}`,
         sizeBytes: mobileBytes,
         changelog: {
-          es: "RiffanTV 5.0: Nuevo dise\xF1o m\xF3vil y Smart TV, reproducci\xF3n en segundo plano y Auto-PiP nativo, historial atr\xE1s con estado intacto, Antena 3/laSexta reforzadas y gestor OTA mejorado.",
-          ca: "RiffanTV 5.0: Nou disseny m\xF2bil i Smart TV, reproducci\xF3 en segon pla i Auto-PiP natiu, bot\xF3 enrere amb estat intacte, Antena 3/laSexta refor\xE7ades i gestor OTA millorat.",
-          en: "RiffanTV 5.0: Redesigned mobile & Smart TV UI, native background playback & Auto-PiP, stateful back navigation, hardened Antena 3/laSexta feeds, and upgraded OTA update manager."
+          es: "Riffan TV 1.0: Cat\xE1logo maestro en PostgreSQL + cach\xE9 Redis ultra r\xE1pida, Deportes estilo Sofascore con clasificaciones/previas/Match Center, prioridad DIAL 54 y actualizaciones estables sin cortes.",
+          ca: "Riffan TV 1.0: Cat\xE0leg mestre en PostgreSQL + mem\xF2ria cau Redis ultra r\xE0pida, Esports estil Sofascore amb classificacions/pr\xE8vies/Match Center, prioritat DIAL 54 i actualitzacions estables sense talls.",
+          en: "Riffan TV 1.0: PostgreSQL master catalog + ultra-fast Redis cache, Sofascore-style Sports with live standings/news/Match Center, DIAL 54 priority, and seamless non-disruptive updates."
         }
       },
       tv: {
@@ -48914,9 +48941,9 @@ function registerOperationalRoutes(app2, deps) {
         apkUrl: `${origin}/RIFFAN-TV-TV.apk?v=${ENV.appVersionCodeTv}`,
         sizeBytes: tvBytes,
         changelog: {
-          es: "RiffanTV 5.0 Smart TV: Interfaz 10-foot renovada para Tizen y Google TV, IPTV unificado de alta estabilidad, Antena 3/laSexta y actualizaci\xF3n autom\xE1tica OTA.",
-          ca: "RiffanTV 5.0 Smart TV: Interf\xEDcie 10-foot renovada per a Tizen i Google TV, IPTV unificat d\u2019alta estabilitat, Antena 3/laSexta i actualitzaci\xF3 autom\xE0tica OTA.",
-          en: "RiffanTV 5.0 Smart TV: Upgraded 10-foot UI for Tizen & Google TV, unified high-stability IPTV, hardened Antena 3/laSexta, and seamless OTA sync."
+          es: "Riffan TV 1.0 Smart TV: Receptor ES5 ultra estable para Tizen, webOS y Google TV, zapping instant\xE1neo con scoring de se\xF1al, agenda deportiva completa y actualizaci\xF3n OTA segura.",
+          ca: "Riffan TV 1.0 Smart TV: Receptor ES5 ultra estable per a Tizen, webOS i Google TV, z\xE0ping instantani amb puntuaci\xF3 de senyal, agenda esportiva completa i actualitzaci\xF3 OTA segura.",
+          en: "Riffan TV 1.0 Smart TV: Rock-solid ES5 receiver for Tizen, webOS and Google TV, instant zapping with live signal scoring, complete sports schedule, and safe OTA updates."
         }
       },
       music: {
@@ -48928,9 +48955,9 @@ function registerOperationalRoutes(app2, deps) {
         apkUrl: `${origin}/RIFFAN-MUSIC.apk?v=${ENV.appVersionCodeMusic}`,
         sizeBytes: musicBytes,
         changelog: {
-          es: "Riffan Music 5.0: Audio 8D HRTF continuo en segundo plano, ecualizador Hi-Fi de 10 bandas, letras sincronizadas y actualizaci\xF3n autom\xE1tica.",
-          ca: "Riffan Music 5.0: \xC0udio 8D HRTF continu en segon pla, equalitzador Hi-Fi de 10 bandes, lletres sincronitzades i actualitzaci\xF3 autom\xE0tica.",
-          en: "Riffan Music 5.0: Continuous background 8D HRTF playback, 10-band Hi-Fi equalizer, synced lyrics, and automatic updates."
+          es: "Riffan Music 1.0: Audio 8D HRTF continuo en segundo plano, ecualizador Hi-Fi de 10 bandas, letras sincronizadas y actualizaci\xF3n autom\xE1tica estable.",
+          ca: "Riffan Music 1.0: \xC0udio 8D HRTF continu en segon pla, equalitzador Hi-Fi de 10 bandes, lletres sincronitzades i actualitzaci\xF3 autom\xE0tica estable.",
+          en: "Riffan Music 1.0: Continuous background 8D HRTF playback, 10-band Hi-Fi equalizer, synced lyrics, and stable automatic updates."
         }
       }
     };
@@ -128143,6 +128170,17 @@ function registerSystemMiscRoutes(app2, deps) {
       getPublicOrigin: getPublicOrigin2
     })
   );
+  app2.get("/manifest.webmanifest", (_req, res) => {
+    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, must-revalidate");
+    const publicPath = path38.resolve(rootDir, "public", "manifest.webmanifest");
+    const distPath = path38.resolve(rootDir, "dist", "manifest.webmanifest");
+    const target = fs43.existsSync(publicPath) ? publicPath : distPath;
+    if (fs43.existsSync(target)) {
+      return res.sendFile(target);
+    }
+    return res.status(404).json({ error: "App manifest not found" });
+  });
   app2.get("/music-manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");

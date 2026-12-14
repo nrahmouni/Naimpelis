@@ -84,6 +84,18 @@ export function registerSystemMiscRoutes(app: express.Express, deps: SystemMiscR
       })
   );
 
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    const publicPath = path.resolve(rootDir, 'public', 'manifest.webmanifest');
+    const distPath = path.resolve(rootDir, 'dist', 'manifest.webmanifest');
+    const target = fs.existsSync(publicPath) ? publicPath : distPath;
+    if (fs.existsSync(target)) {
+      return res.sendFile(target);
+    }
+    return res.status(404).json({ error: 'App manifest not found' });
+  });
+
   app.get('/music-manifest.webmanifest', (_req, res) => {
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');

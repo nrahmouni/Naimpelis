@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import type { PrimaryWorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
+import { formatAppVersionLabel } from '../utils/versionSync';
 import { triggerHaptic } from '../utils/haptics';
 import { PosterImage } from './ui/PosterImage';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
@@ -708,6 +709,24 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             ) : null}
           </section>
         )}
+
+        {/* Discreet OLED Version Footer */}
+        <footer
+          aria-label={formatAppVersionLabel()}
+          className="pt-4 pb-2 border-t border-white/[0.05] flex items-center justify-between gap-2 text-[11px] text-zinc-500"
+        >
+          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums tracking-tight">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/80 shrink-0" aria-hidden="true" />
+            <span>{formatAppVersionLabel()}</span>
+          </span>
+          <span className="text-zinc-600">
+            {pickLang(lang, {
+              es: 'Estable · OLED',
+              ca: 'Estable · OLED',
+              en: 'Stable · OLED',
+            })}
+          </span>
+        </footer>
       </div>
     </div>
   );

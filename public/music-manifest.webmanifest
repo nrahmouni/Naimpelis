@@ -2,6 +2,7 @@
   "id": "/musica",
   "name": "Riffan Music — Audio 8D, Letras y Radios",
   "short_name": "Riffan Music",
+  "version": "1.0.0",
   "description": "Riffan Music: plataforma musical Hi-Fi con Audio 8D binaural, ecualizador de 10 bandas, letras sincronizadas, videoclips y +70 radios 24/7.",
   "theme_color": "#05080D",
   "background_color": "#05080D",
