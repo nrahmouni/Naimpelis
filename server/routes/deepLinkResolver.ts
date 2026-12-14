@@ -4,6 +4,7 @@
  * Handles /pelicula/:slug, /serie/:slug(/tN/eM), /canal/:slug, /dazn, /la-1,
  * /futbol/:scope, /partido/:idOrSlug, /juegos/:game, and world views.
  */
+import { encodeInitialPlayback } from '../../src/shared/initialPlayback.ts';
 import type express from 'express';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { fetchTmdbJson } from '../services/tmdbService.ts';
@@ -14,6 +15,7 @@ import {
 import { fetchTvSeriesDetailsPayload } from './catalog/tvDetailsHandler.ts';
 import { getAllIptvChannels } from './iptvHelpers/iptvChannelRegistry.ts';
 import {
+  orderBoardChannels,
   getCachedFootballBoardSnapshot,
   getCachedSportsMatches,
   getFootballBoardMatches,
@@ -35,6 +37,7 @@ import {
 } from '../../src/shared/dedicatedRoutes.ts';
 
 export interface OpenGraphMeta {
+  initialPlayback?: string;
   title: string;
   description: string;
   image?: string;
@@ -492,6 +495,7 @@ async function resolveMatchTarget(
     route,
     match: {
       ...foundMatch,
+      channels: orderBoardChannels(foundMatch.channels || [], foundMatch.leagueSlug),
       title: titleLabel,
       competition: compLabel,
       sport: foundMatch.sport || 'soccer',
@@ -776,7 +780,8 @@ export async function resolveDeepLinkTarget(
       break;
   }
 
-  deepLinkResolveCache.set(cacheKey, result);
+  const ttl = !result.found ? 2000 : result.kind === 'match' || result.kind === 'channel' ? 12_000 : undefined;
+  deepLinkResolveCache.set(cacheKey, result, ttl);
   return result;
 }
 
@@ -805,7 +810,7 @@ export async function resolveOpenGraphMetaForRequest(
       resolveDeepLinkTarget(reqUrl, origin),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 900)),
     ]);
-    return resolved?.og || null;
+    return resolved ? { ...resolved.og, initialPlayback: encodeInitialPlayback(reqUrl, resolved) } : null;
   } catch {
     return null;
   }
@@ -933,7 +938,10 @@ export function injectDynamicOgMeta(html: string, meta: OpenGraphMeta): string {
     extraTags.push(`<meta property="og:video:type" content="video/mp4" />`);
   }
 
-  out = out.replace(/<\/head>/i, `    ${extraTags.join('\n    ')}\n  </head>`);
+  if (meta.initialPlayback) {
+    extraTags.push(`<script type="application/json" id="riffan-initial-playback">${meta.initialPlayback}</script>`);
+  }
+  out = out.replace(/<\/head>/i, () => `    ${extraTags.join('\n    ')}\n  </head>`);
   return out;
 }
 
@@ -942,7 +950,7 @@ export function registerDeepLinkRoutes(
   deps: { getPublicOrigin: (req: express.Request) => string }
 ): void {
   app.get('/api/resolve-link', async (req, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=120');
+    res.setHeader('Cache-Control', 'no-store');
     const rawPath = String(req.query.path || req.query.url || '/').trim() || '/';
     const origin = deps.getPublicOrigin(req);
     try {

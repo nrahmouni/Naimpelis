@@ -254,7 +254,7 @@ export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions
     // poll before it reaches the proxy. Reuse the job and its global deadline.
     const sliceMs = transientFailures > 0 ? 13_000 : 8_000;
     const response = await safeFetchJson<T>(url, {
-      ...init, cache: 'no-store', retries: 1, timeoutMs: Math.min(sliceMs, remaining),
+      priority: 'high', ...init, cache: 'no-store', retries: 1, timeoutMs: Math.min(sliceMs, remaining),
     });
     last = response;
     const dataObj = response.data as {pending?:boolean;retryAfterMs?:number;retryable?:boolean}|null;

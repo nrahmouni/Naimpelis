@@ -110,7 +110,7 @@ function isBlocked1001Track(ch: { label?: string; sourceUrl?: string } | null | 
   );
 }
 
-function orderBoardChannels(
+export function orderBoardChannels(
   channels: any[],
   leagueSlug?: string,
   preferredLang: PreferredSportsTrackLang = 'ES'

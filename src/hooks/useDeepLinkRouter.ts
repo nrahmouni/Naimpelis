@@ -1,3 +1,4 @@
+import { takeInitialPlayback } from '../shared/initialPlayback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildCanonicalRoute,
@@ -305,12 +306,14 @@ export function useDeepLinkRouter({
           }
         }
 
-        const res = await fetch(
-          `/api/resolve-link?path=${encodeURIComponent(`${pathname}${search}`)}`
+        const initial = takeInitialPlayback(routeKey, target.kind);
+        const res = initial ? null : await fetch(
+          `/api/resolve-link?path=${encodeURIComponent(routeKey)}`, { priority: 'high' }
         );
-        const data = await res.json().catch(() => null);
+        const data = initial ?? await res?.json().catch(() => null);
+        if (lastResolvedRouteKeyRef.current !== routeKey) return;
 
-        if (!res.ok || !data?.found) {
+        if ((res && !res.ok) || !data?.found) {
           if (target.kind === 'movie') {
             store.setCineTab('movies');
             enterWorldRef.current('cine');
@@ -419,7 +422,7 @@ export function useDeepLinkRouter({
       } catch {
         // fail gracefully without breaking shell
       } finally {
-        setDeepLinkResolving(false);
+        if (lastResolvedRouteKeyRef.current === routeKey) setDeepLinkResolving(false);
       }
     },
     [

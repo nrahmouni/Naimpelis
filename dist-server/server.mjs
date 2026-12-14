@@ -65402,6 +65402,23 @@ function registerSportsRoutes(app2) {
   });
 }
 
+// src/shared/initialPlayback.ts
+function encodeInitialPlayback(path40, result) {
+  const { kind, found, requestedSeason, requestedEpisode } = result;
+  if (!found || kind !== "movie" && kind !== "series" && kind !== "channel" && kind !== "match") return;
+  if (!result[kind]) return;
+  if (kind === "match" && (!result.match.isLive || !result.match.channels?.length)) return;
+  const json = JSON.stringify({
+    path: path40.split("?")[0],
+    kind,
+    found,
+    [kind]: result[kind],
+    requestedSeason,
+    requestedEpisode
+  }).replace(/[<>&]/g, (c) => "\\u00" + c.charCodeAt(0).toString(16));
+  if (json.length <= 48 * 1024) return json;
+}
+
 // server/routes/deepLinkResolver.ts
 init_lruCache2();
 
@@ -71693,6 +71710,7 @@ async function resolveMatchTarget(matchIdOrSlug, origin) {
     route,
     match: {
       ...foundMatch,
+      channels: orderBoardChannels(foundMatch.channels || [], foundMatch.leagueSlug),
       title: titleLabel,
       competition: compLabel,
       sport: foundMatch.sport || "soccer",
@@ -71959,7 +71977,8 @@ async function resolveDeepLinkTarget(pathOrUrl, origin = PUBLIC_PRODUCTION_ORIGI
       };
       break;
   }
-  deepLinkResolveCache.set(cacheKey, result);
+  const ttl = !result.found ? 2e3 : result.kind === "match" || result.kind === "channel" ? 12e3 : void 0;
+  deepLinkResolveCache.set(cacheKey, result, ttl);
   return result;
 }
 function shouldInjectDeepLinkOg(pathname) {
@@ -71976,7 +71995,7 @@ async function resolveOpenGraphMetaForRequest(reqUrl, origin) {
       resolveDeepLinkTarget(reqUrl, origin),
       new Promise((resolve) => setTimeout(() => resolve(null), 900))
     ]);
-    return resolved?.og || null;
+    return resolved ? { ...resolved.og, initialPlayback: encodeInitialPlayback(reqUrl, resolved) } : null;
   } catch {
     return null;
   }
@@ -72096,13 +72115,16 @@ function injectDynamicOgMeta(html, meta) {
     extraTags.push(`<meta property="og:video" content="${safeVideo}" />`);
     extraTags.push(`<meta property="og:video:type" content="video/mp4" />`);
   }
-  out = out.replace(/<\/head>/i, `    ${extraTags.join("\n    ")}
+  if (meta.initialPlayback) {
+    extraTags.push(`<script type="application/json" id="riffan-initial-playback">${meta.initialPlayback}</script>`);
+  }
+  out = out.replace(/<\/head>/i, () => `    ${extraTags.join("\n    ")}
   </head>`);
   return out;
 }
 function registerDeepLinkRoutes(app2, deps) {
   app2.get("/api/resolve-link", async (req, res) => {
-    res.setHeader("Cache-Control", "public, max-age=120");
+    res.setHeader("Cache-Control", "no-store");
     const rawPath = String(req.query.path || req.query.url || "/").trim() || "/";
     const origin = deps.getPublicOrigin(req);
     try {
