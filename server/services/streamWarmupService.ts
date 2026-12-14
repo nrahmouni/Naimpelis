@@ -495,7 +495,19 @@ async function warmLiveEdgeSegments(
   return results.some(Boolean);
 }
 
-async function preheatSingleTarget(
+// Auth hook, browser login and simultaneous viewers can request the same
+// manifest and its segments concurrently. Share only identical active jobs.
+const warming = new Map<string, ReturnType<typeof runPreheat>>();
+function preheatSingleTarget(target: WarmupTarget, origin: string, fetchImpl: WarmupFetchLike) {
+  const key = JSON.stringify([origin, target.primarySourceUrl, target.backupTrackUrls[0]]);
+  const running = warming.get(key);
+  if (running) return running;
+  const job = runPreheat(target, origin, fetchImpl).finally(() => warming.delete(key));
+  warming.set(key, job);
+  return job;
+}
+
+async function runPreheat(
   target: WarmupTarget,
   localOrigin: string,
   fetchImpl: WarmupFetchLike

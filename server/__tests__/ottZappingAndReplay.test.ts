@@ -147,7 +147,7 @@ describe('OTT Warmup Priority #1 (DIAL 54), Neighbor Prefetch & Health Failover'
       });
     };
 
-    const result = await executeStreamWarmup({
+    const warm = () => executeStreamWarmup({
       channels: SAMPLE_CHANNELS,
       currentChannelId: 'la1',
       localOrigin: 'http://127.0.0.1:3000',
@@ -156,6 +156,9 @@ describe('OTT Warmup Priority #1 (DIAL 54), Neighbor Prefetch & Health Failover'
       maxTargets: 3,
     });
 
+    const [result, joined] = await Promise.all([warm(), warm()]);
+    expect(joined.warmedChannelIds).toEqual(result.warmedChannelIds);
+    expect(fetchedUrls.filter(url => url.includes(MOVISTAR_LALIGA_PRIMARY_TRACK_URL))).toHaveLength(1);
     expect(result.ok).toBe(true);
     expect(result.priorityOne.channelId).toBe(MOVISTAR_LALIGA_CHANNEL_ID);
     expect(fetchedUrls[0]).toContain(MOVISTAR_LALIGA_PRIMARY_TRACK_URL);

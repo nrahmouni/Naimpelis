@@ -275,7 +275,7 @@ export function useLiveAndQueuePlayback(
       return;
     }
     if (channelIndex === 0 && !preferExplicitSignal && failedIndices.size === 0) {
-      const ranked = preferRecentLive(match.title, match.channels.map((sig, idx) => ({ sig, idx })), false);
+      const ranked = preferRecentLive(match.title, match.channels.map((sig, idx) => ({ sig, idx })), false, Date.now(), true);
       channelIndex = ranked[0]?.idx ?? channelIndex;
     }
     const channel = match.channels[channelIndex];

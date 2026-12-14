@@ -1,3 +1,4 @@
+import { takeWarmCatalog } from './warmCatalog';
 export interface SafeJsonResult<T = unknown> {
   ok: boolean;
   status: number;
@@ -235,6 +236,10 @@ export async function safeFetchJson<T = unknown>(
  * still return a normal final JSON response.
  */
 export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions = {}): Promise<SafeJsonResult<T>> {
+  if (!init.signal?.aborted && !init.headers && !init.method && !init.credentials) {
+    const data = takeWarmCatalog<T>(input);
+    if (data) return { ok: true, status: 200, data };
+  }
   if (!globalThis.crypto?.getRandomValues) return safeFetchJson<T>(input,init);
   const makePollUrl = (forceRetry: boolean) => {
     const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));

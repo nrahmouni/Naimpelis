@@ -132,3 +132,31 @@ it('keeps the original episode lookup alive across a slow mobile retry', async (
   expect(request.mock.calls[0][0]).toContain('pollId=');
   expect(request.mock.calls[0][0]).toBe(request.mock.calls[1][0]);
 });
+
+it('uses a matching preloaded episode once, never across languages, force or expiry', async () => {
+  const {warmCatalog, takeWarmCatalog} = await import('../src/utils/warmCatalog');
+  const {fetchVodSearchJson} = await import('../src/utils/safeFetchJson');
+  vi.useFakeTimers();
+  const data = {success:true, streamUrl:'/api/test.m3u8'};
+  const request = vi.fn(async () => Response.json(data));
+  vi.stubGlobal('fetch',request);
+  const params = new URLSearchParams('tmdbId=88&mediaType=tv&season=1&episode=2&preferLang=ES');
+  const url = '/api/extract/stream?' + params;
+  warmCatalog(params);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(takeWarmCatalog(url.replace('ES','EN'))).toBeUndefined();
+  expect(takeWarmCatalog(url+'&force=1')).toBeUndefined();
+  expect((await fetchVodSearchJson(url)).data).toEqual(data);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(takeWarmCatalog(url)).toBeUndefined();
+  warmCatalog(params);
+  await vi.advanceTimersByTimeAsync(13000);
+  expect(takeWarmCatalog(url)).toBeUndefined();
+});
+
+it('uses measured latency only for fresh healthy alternatives', () => {
+  const list = [2400,300].map((latencyMs,i)=>({sig:{...tracks[i],health:{status:'up' as const,checkedAt:1,latencyMs}}}));
+  expect(preferRecentLive('sport',list,false,10,true)[0]).toBe(list[1]);
+  expect(preferRecentLive('sport',list,false,100000,true)[0]).toBe(list[0]);
+  expect(preferRecentLive('sport',list,true,10,true)[0]).toBe(list[0]);
+});

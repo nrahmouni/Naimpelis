@@ -104,7 +104,12 @@ export function preferRecentLive<T extends { sig: Pick<StreamTrack, 'sourceUrl' 
     if (status === 'down') return -3;
     if (priority && item === list[0]) return 3;
     if (state?.good === sourceUrl) return 2;
-    if (status === 'up' || status === 'healthy') return 1;
+    if (status === 'up' || status === 'healthy') {
+      // Prefer a faster verified peer, retaining catalog order for small differences.
+      const latency = health?.latencyMs;
+      if (!checked || !latency || latency < 0) return 1;
+      return latency < 600 ? 1.1 : latency > 1800 ? 0.9 : 1;
+    }
     return status === 'degraded' ? -1 : 0;
   };
   return [...list].sort((a,b) => score(b) - score(a));

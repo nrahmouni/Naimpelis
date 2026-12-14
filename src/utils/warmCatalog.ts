@@ -1,13 +1,34 @@
 const prepared = new Map<string, number>();
 
-/** Coalesce explicit viewer intent; cache only the key, never the signed playback URL. */
+// One-shot handoff within this page only. Never persist signed playback data.
+const ready = new Map<string, { data: unknown; expires: number }>();
+
+function catalogKey(params: URLSearchParams) {
+  const copy = new URLSearchParams(params);
+  copy.sort();
+  return copy.toString();
+}
+
+export function takeWarmCatalog<T>(input: string): T | undefined {
+  const prefix = '/api/extract/stream?';
+  if (!input.startsWith(prefix)) return;
+  const params = new URLSearchParams(input.slice(prefix.length));
+  if (params.has('force') || params.has('url') || params.has('pollId')) return;
+  const key = catalogKey(params);
+  const entry = ready.get(key);
+  if (!entry) return;
+  ready.delete(key);
+  prepared.delete(key);
+  if (entry.expires > Date.now()) return entry.data as T;
+}
+
 export function warmCatalog(params: URLSearchParams, delay = 120) {
-  const key = params.toString();
+  const key = catalogKey(params);
   const controller = new AbortController();
   const timer = setTimeout(() => {
     if ((prepared.get(key) || 0) > Date.now()) return;
     if (prepared.size >= 80) prepared.clear();
-    const until = Date.now() + 90_000;
+    const until = Date.now() + 12_000;
     prepared.set(key, until);
     const invalidate = () => {
       if (prepared.get(key) === until) prepared.delete(key);
@@ -15,7 +36,17 @@ export function warmCatalog(params: URLSearchParams, delay = 120) {
     void fetch('/api/extract/stream?' + key, {
       priority: 'low', signal: controller.signal, cache: 'no-store',
     }).then(async response => {
-      if (!response.ok || !(await response.json())?.success) invalidate();
+      const data = response.ok ? await response.json() : null;
+      if (!data?.success) return invalidate();
+      if (!data.streamUrl || !params.has('tmdbId') || params.has('force') ||
+          params.has('url') || prepared.get(key) !== until || until <= Date.now()) return;
+      const entry = { data, expires: until };
+      if (ready.size >= 8) ready.delete(ready.keys().next().value!);
+      ready.set(key, entry);
+      setTimeout(() => {
+        if (ready.get(key) === entry) ready.delete(key);
+        invalidate();
+      }, until - Date.now());
     }).catch(invalidate);
   }, delay);
   return () => { clearTimeout(timer); controller.abort(); };

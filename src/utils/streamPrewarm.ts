@@ -13,7 +13,9 @@ export function prewarmStreamHead(sourceUrl?: string): void {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (!computeNetworkAdaptationProfile().allowPrefetch) return;
   const clean = sourceUrl.trim();
-  if (!clean) return;
+  // The server owns provider warmup. A speculative Range GET can evict
+  // playback on accounts limited to one concurrent connection.
+  if (!clean || /^\/api\/(providers\/live|belix\/stream)\//i.test(clean)) return;
   const now = Date.now();
   const prevTs = prewarmedUrls.get(clean);
   if (prevTs && now - prevTs < PREWARM_TTL_MS) return;
@@ -32,7 +34,11 @@ export function prewarmStreamHead(sourceUrl?: string): void {
       signal: ctrl.signal,
       headers: { Range: 'bytes=0-1024' },
     })
-      .catch(() => {})
+      .then(response => {
+        if (!response.ok) prewarmedUrls.delete(clean);
+        return response.body?.cancel();
+      })
+      .catch(() => { prewarmedUrls.delete(clean); })
       .finally(() => clearTimeout(t));
   } catch {
     // non-fatal prewarm
@@ -50,8 +56,6 @@ export function triggerPostLoginStreamWarmup(recentChannelIds: string[] = []): v
   if (now - lastPostLoginWarmupAt < POST_LOGIN_WARMUP_TTL_MS) return;
   lastPostLoginWarmupAt = now;
 
-  // Immediately warm Priority #1 manifest on client edge cache as well
-  prewarmStreamHead(PRIORITY_ONE_TRACK_URL);
 
   try {
     const ctrl = new AbortController();

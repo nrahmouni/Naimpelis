@@ -74681,7 +74681,16 @@ async function warmLiveEdgeSegments(manifestText, baseUrl, fetchImpl) {
   );
   return results.some(Boolean);
 }
-async function preheatSingleTarget(target, localOrigin, fetchImpl) {
+var warming = /* @__PURE__ */ new Map();
+function preheatSingleTarget(target, origin, fetchImpl) {
+  const key = JSON.stringify([origin, target.primarySourceUrl, target.backupTrackUrls[0]]);
+  const running = warming.get(key);
+  if (running) return running;
+  const job = runPreheat(target, origin, fetchImpl).finally(() => warming.delete(key));
+  warming.set(key, job);
+  return job;
+}
+async function runPreheat(target, localOrigin, fetchImpl) {
   const candidateUrls = [target.primarySourceUrl, ...target.backupTrackUrls].filter(Boolean);
   for (const rawUrl of candidateUrls.slice(0, 2)) {
     if (rawUrl.startsWith("/api/providers/live/") && target.reason !== "priority_1_dial54" && target.reason !== "current" && getActiveDvbSessionCount() >= 3) {
