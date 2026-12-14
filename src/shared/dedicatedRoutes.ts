@@ -385,7 +385,7 @@ export interface FootballScopeConfig {
   leagueFilter?: string;
   searchQuery?: string;
   brandFilter?: string;
-  futbolTab: 'matches' | 'channels' | 'rbtv';
+  futbolTab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
 }
 
 export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
@@ -547,6 +547,20 @@ export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
     labelCa: 'Canals de Futbol 24/7 en Directe',
     labelEn: '24/7 Live Football Channels',
     futbolTab: 'channels',
+  },
+  clasificaciones: {
+    scope: 'clasificaciones',
+    labelEs: 'Clasificaciones y Tablas en Vivo',
+    labelCa: 'Classificacions i Taules en Directe',
+    labelEn: 'Live League Standings',
+    futbolTab: 'standings',
+  },
+  noticias: {
+    scope: 'noticias',
+    labelEs: 'Noticias y Previas Deportivas',
+    labelCa: 'Notícies i Prèvies Esportives',
+    labelEn: 'Sports News & Previews',
+    futbolTab: 'news',
   },
 };
 
@@ -876,7 +890,7 @@ export type ParsedAppRoute =
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
       cineCastellano?: boolean;
-      futbolTab?: 'matches' | 'channels' | 'rbtv';
+      futbolTab?: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
       musicTrackParam?: string;
@@ -893,7 +907,7 @@ export type CanonicalLinkInput =
       world: DedicatedWorldId;
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
-      futbolTab?: 'matches' | 'channels' | 'rbtv';
+      futbolTab?: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
     }
@@ -1320,6 +1334,10 @@ export function buildCanonicalRoute(
             ? '/deportes/rbtv'
             : input.futbolTab === 'channels'
             ? '/deportes/canales'
+            : input.futbolTab === 'standings'
+            ? '/deportes/clasificaciones'
+            : input.futbolTab === 'news'
+            ? '/deportes/noticias'
             : '/deportes';
       } else if (input.world === 'champions') {
         basePath = '/champions';

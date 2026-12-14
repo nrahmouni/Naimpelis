@@ -763,6 +763,30 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_sports_match_insights_updated ON sports_match_insights (updated_at DESC);
     `,
   },
+  {
+    id: '012_search_trgm_indexes',
+    sql: `
+      CREATE INDEX IF NOT EXISTS idx_movies_title_lower ON movies (lower(title));
+      CREATE INDEX IF NOT EXISTS idx_movies_orig_title_lower ON movies (lower(original_title));
+      CREATE INDEX IF NOT EXISTS idx_series_title_lower ON series (lower(title));
+      CREATE INDEX IF NOT EXISTS idx_series_orig_title_lower ON series (lower(original_title));
+      CREATE INDEX IF NOT EXISTS idx_channels_name_lower ON channels (lower(name));
+      CREATE INDEX IF NOT EXISTS idx_sports_events_teams_lower ON sports_events (lower(home_team), lower(away_team));
+      DO $$
+      BEGIN
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE INDEX IF NOT EXISTS idx_movies_title_trgm ON movies USING gin (title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_movies_orig_title_trgm ON movies USING gin (original_title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_series_title_trgm ON series USING gin (title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_series_orig_title_trgm ON series USING gin (original_title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_channels_name_trgm ON channels USING gin (name gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_sports_events_title_trgm ON sports_events USING gin (title gin_trgm_ops);
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END
+      $$;
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;

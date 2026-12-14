@@ -131,24 +131,26 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
         });
 
   return (
-    <header className="rtv-premium-header shrink-0 z-30 h-16 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)]">
+    <header className="rtv-premium-header relative shrink-0 z-40 h-16 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)]">
       <div className="max-w-[1600px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
         {/* Zone 1: Fixed-position navigation trigger + Brand (T-18: zero logo shift) */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
+            data-testid="mobile-menu-trigger"
             data-tv-focusable="true"
             aria-expanded={drawerOpen}
             aria-controls="rtv-clipbox-drawer"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               triggerHaptic('light');
               onOpenDrawer();
             }}
             title={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
             aria-label={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
-            className="lg:hidden w-11 h-11 rounded-xl bg-transparent hover:bg-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
+            className="lg:hidden min-w-11 min-h-11 w-11 h-11 rounded-xl bg-transparent hover:bg-white/[0.07] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
           >
-            <Menu className="w-5 h-5" aria-hidden="true"/>
+            <Menu className="w-5 h-5 pointer-events-none" aria-hidden="true" />
           </button>
 
           <button

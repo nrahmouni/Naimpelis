@@ -238,23 +238,25 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   return (
     <div className="rtv-broadcast-world space-y-2.5 sm:space-y-4">
 
-      <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-        <SegmentedControl
-          compact
-          layoutId="futbol-main-tabs"
-          value={effectiveFutbolTab}
-          onChange={(tTab) => {
-            triggerHaptic('light');
-            setEffectiveFutbolTab(tTab);
-          }}
-          options={[
-            { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
-            { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
-            { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
-            { id: 'channels', label: pickLang(lang, { es: 'Canales TV', ca: 'Canals TV', en: 'TV Channels' }) },
-            { id: 'rbtv', label: 'RBTV+' },
-          ]}
-        />
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar py-0.5">
+          <SegmentedControl
+            compact
+            layoutId="futbol-main-tabs"
+            value={effectiveFutbolTab}
+            onChange={(tTab) => {
+              triggerHaptic('light');
+              setEffectiveFutbolTab(tTab);
+            }}
+            options={[
+              { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
+              { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
+              { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
+              { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+              { id: 'rbtv', label: 'RBTV+' },
+            ]}
+          />
+        </div>
 
         {effectiveFutbolTab === 'channels' && (
           <button
@@ -286,30 +288,35 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           event.preventDefault();
           handleLaunchChannel(laLigaDial54Channel);
         }}
-        className="rtv-broadcast-feature group w-full min-h-[68px] px-4 sm:px-5 py-3 rounded-xl bg-[#0B0B0D] hover:bg-[#151518] border border-white/[0.08] flex items-center justify-between gap-3.5 text-left transition-colors cursor-pointer active:scale-[0.99]"
+        className="rtv-broadcast-feature group w-full min-h-[68px] px-3.5 sm:px-5 py-3 rounded-2xl bg-[#0B0B0D] hover:bg-[#151518] border border-white/[0.08] flex items-center justify-between gap-2.5 sm:gap-4 text-left transition-colors cursor-pointer active:scale-[0.99]"
       >
-        <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           {laLigaDial54Channel ? (
             <ChannelLogoBadge channel={laLigaDial54Channel} size="md" />
           ) : (
-            <span className="w-11 h-11 rounded-xl bg-[#1A1A24] text-white font-display font-extrabold text-base flex items-center justify-center shrink-0 tabular-nums">
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#1A1A24] text-white font-display font-extrabold text-sm sm:text-base flex items-center justify-center shrink-0 tabular-nums">
               54
             </span>
           )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E50914]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] animate-pulse" aria-hidden="true" />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden">
+              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[#E50914] whitespace-nowrap shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] animate-pulse shrink-0" aria-hidden="true" />
                 <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
               </span>
-              <span className="text-xs font-medium text-[#A8ACB9] tabular-nums">· DIAL 54 · Prioridad #1</span>
+              <span className="text-[11px] sm:text-xs font-medium text-[#A8ACB9] tabular-nums whitespace-nowrap shrink-0">
+                · DIAL 54
+              </span>
+              <span className="hidden sm:inline text-xs font-medium text-emerald-400/90 whitespace-nowrap shrink-0">
+                · Prioridad #1
+              </span>
             </div>
-            <p className="rtv-broadcast-channel-name font-display font-bold text-base sm:text-lg text-white leading-tight truncate mt-0.5">
+            <p className="rtv-broadcast-channel-name font-display font-bold text-[15px] sm:text-lg text-white leading-snug whitespace-nowrap truncate">
               {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
             </p>
           </div>
         </div>
-        <span className="min-h-11 px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-semibold text-[13px] sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
+        <span className="min-h-11 px-3 sm:px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
           <Play className="w-3.5 h-3.5 fill-current shrink-0" />
           <span>
             {pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}

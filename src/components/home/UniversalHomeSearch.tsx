@@ -240,7 +240,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           controller.abort();
           setLoadingRemote(false);
         }
-      }, 4500);
+      }, 3400);
       let pending = 3;
       let nextMovies: CatalogMovie[] = [];
       let nextSeries: CatalogMovie[] = [];
@@ -269,6 +269,46 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           });
         }
       };
+
+      // Instant PG + Redis v1 local fast-lane (< 50ms) paints results immediately while external APIs enrich
+      fetch(`/api/v1/catalog/search?q=${encodeURIComponent(cleanQuery)}&limit=12`, {
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data) return;
+          if (Array.isArray(data.movies) && data.movies.length > 0 && nextMovies.length === 0) {
+            const mapped: CatalogMovie[] = data.movies.slice(0, 12).map((m: Record<string, unknown>, idx: number) => ({
+              id: String(m.id || `pg-hm-${idx}`),
+              tmdbId: typeof m.tmdbId === 'number' ? m.tmdbId : undefined,
+              mediaType: 'movie',
+              title: String(m.title || 'Sin título'),
+              poster: String(m.posterUrl || ''),
+              backdrop: String(m.backdropUrl || m.posterUrl || ''),
+              year: m.year ? String(m.year) : '',
+              rating: m.rating ? String(m.rating) : '',
+              overview: String(m.overview || ''),
+              languages: Array.isArray(m.languages) ? (m.languages as string[]) : ['ES'],
+            }));
+            setRemoteMovies((prev) => (prev.length > 0 ? prev : mapped));
+          }
+          if (Array.isArray(data.series) && data.series.length > 0 && nextSeries.length === 0) {
+            const mapped: CatalogMovie[] = data.series.slice(0, 12).map((s: Record<string, unknown>, idx: number) => ({
+              id: String(s.id || `pg-hs-${idx}`),
+              tmdbId: typeof s.tmdbId === 'number' ? s.tmdbId : undefined,
+              mediaType: 'tv',
+              title: String(s.title || 'Sin título'),
+              poster: String(s.posterUrl || ''),
+              backdrop: String(s.backdropUrl || s.posterUrl || ''),
+              year: s.year ? String(s.year) : 'TV',
+              rating: s.rating ? String(s.rating) : '',
+              overview: String(s.overview || ''),
+              languages: Array.isArray(s.languages) ? (s.languages as string[]) : ['ES'],
+            }));
+            setRemoteSeries((prev) => (prev.length > 0 ? prev : mapped));
+          }
+        })
+        .catch(() => undefined);
 
       fetch(
         `/api/catalog/movies?provider=all&category=trending&page=1&query=${encodeURIComponent(cleanQuery)}`,
@@ -329,7 +369,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           }
         })
         .finally(doneOne);
-    }, 180);
+    }, 250);
 
     return () => {
       active = false;

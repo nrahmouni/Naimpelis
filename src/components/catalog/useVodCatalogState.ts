@@ -380,6 +380,76 @@ export function useVodCatalogState({
       }
     };
 
+    const hardDeadlineTimer = window.setTimeout(() => {
+      if (!active) return;
+      emitMovies(true);
+      emitSeries(true);
+    }, 3200);
+
+    // Ultra-fast PG + Redis v1 local catalog fast-lane (< 50ms) paints hits immediately while external enrichment completes
+    void safeFetchJson<{
+      movies?: Array<{
+        id?: string;
+        tmdbId?: number | null;
+        title?: string;
+        posterUrl?: string | null;
+        backdropUrl?: string | null;
+        year?: number | null;
+        rating?: number | null;
+        overview?: string | null;
+        languages?: string[];
+      }>;
+      series?: Array<{
+        id?: string;
+        tmdbId?: number | null;
+        title?: string;
+        posterUrl?: string | null;
+        backdropUrl?: string | null;
+        year?: number | null;
+        rating?: number | null;
+        overview?: string | null;
+        languages?: string[];
+      }>;
+    }>(`/api/v1/catalog/search?q=${encodeURIComponent(debouncedHomeQuery)}&limit=16`, {
+      signal: controller.signal,
+    })
+      .then((r) => {
+        if (!active || !r.data) return;
+        const fastMovies: CatalogMovie[] = (r.data.movies || []).map((m, idx) => ({
+          id: m.id || `pg-movie-${m.tmdbId || idx}`,
+          tmdbId: m.tmdbId ?? undefined,
+          mediaType: 'movie',
+          title: m.title || 'Sin título',
+          poster: m.posterUrl || '',
+          backdrop: m.backdropUrl || m.posterUrl || '',
+          year: m.year ? String(m.year) : '',
+          rating: m.rating ? String(m.rating) : '',
+          overview: m.overview || '',
+          languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ['ES'],
+        }));
+        const fastSeries: CatalogMovie[] = (r.data.series || []).map((s, idx) => ({
+          id: s.id || `pg-series-${s.tmdbId || idx}`,
+          tmdbId: s.tmdbId ?? undefined,
+          mediaType: 'tv',
+          title: s.title || 'Sin título',
+          poster: s.posterUrl || '',
+          backdrop: s.backdropUrl || s.posterUrl || '',
+          year: s.year ? String(s.year) : 'TV',
+          rating: s.rating ? String(s.rating) : '',
+          overview: s.overview || '',
+          languages: Array.isArray(s.languages) && s.languages.length ? s.languages : ['ES'],
+        }));
+        if (fastMovies.length > 0 && primaryMovieHits.length === 0) {
+          primaryMovieHits = fastMovies;
+          emitMovies(false);
+        }
+        if (fastSeries.length > 0 && primarySeriesHits.length === 0) {
+          primarySeriesHits = fastSeries;
+          emitSeries(false);
+        }
+      })
+      .catch(() => undefined);
+
     const moviePrimaryPromise = safeFetchJson<{ movies?: CatalogMovie[]; items?: CatalogMovie[] }>(
       movieEndpoint,
       { signal: controller.signal }
@@ -387,14 +457,19 @@ export function useVodCatalogState({
       .then((r) => {
         if (!active) return;
         const mData = r.data;
-        primaryMovieHits = Array.isArray(mData?.movies)
+        const nextHits = Array.isArray(mData?.movies)
           ? mData.movies
           : Array.isArray(mData?.items)
           ? mData.items
           : [];
-        emitMovies(false);
+        if (nextHits.length > 0 || primaryMovieHits.length === 0) {
+          primaryMovieHits = nextHits;
+        }
+        emitMovies(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) emitMovies(true);
+      });
 
     const seriesPrimaryPromise = safeFetchJson<{ series?: CatalogMovie[]; items?: CatalogMovie[] }>(
       `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
@@ -405,14 +480,19 @@ export function useVodCatalogState({
       .then((r) => {
         if (!active) return;
         const sData = r.data;
-        primarySeriesHits = Array.isArray(sData?.series)
+        const nextHits = Array.isArray(sData?.series)
           ? sData.series
           : Array.isArray(sData?.items)
           ? sData.items
           : [];
-        emitSeries(false);
+        if (nextHits.length > 0 || primarySeriesHits.length === 0) {
+          primarySeriesHits = nextHits;
+        }
+        emitSeries(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) emitSeries(true);
+      });
 
     const sharedProvidersPromise = safeFetchJson<{
       movies?: typeof providerMovieHits;
@@ -453,6 +533,7 @@ export function useVodCatalogState({
 
     return () => {
       active = false;
+      window.clearTimeout(hardDeadlineTimer);
       controller.abort();
     };
   }, [

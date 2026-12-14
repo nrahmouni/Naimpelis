@@ -335,12 +335,12 @@ export function SegmentedControl<T extends string>({
 
   return (
     <div
-      role="group"
+      role="tablist"
       className={`rtv-segmented ${
         compact
-          ? 'w-auto max-w-full min-w-0 inline-flex p-0.5 rounded-lg gap-0.5'
-          : 'w-full min-w-0 p-0.5 rounded-lg flex items-center gap-0.5'
-      } bg-[var(--bg-surface)] border border-[var(--border-subtle)] items-center overflow-x-auto ${className}`}
+          ? 'w-auto max-w-full min-w-0 inline-flex p-1 rounded-xl gap-1'
+          : 'w-full min-w-0 p-1 rounded-xl flex items-center gap-1'
+      } bg-[var(--bg-surface)] border border-[var(--border-subtle)] items-center overflow-x-auto no-scrollbar ${className}`}
     >
       {options.map((option) => {
         const isActive = option.id === value;
@@ -348,25 +348,27 @@ export function SegmentedControl<T extends string>({
           <button
             key={option.id}
             type="button"
+            role="tab"
+            aria-selected={isActive}
             aria-pressed={isActive}
             onClick={() => onChange(option.id)}
             className={`relative flex items-center justify-center select-none cursor-pointer active:scale-[0.98] transition-colors duration-150 ${
               compact
-                ? 'flex-none min-h-11 px-3 py-1 rounded-md text-sm font-medium gap-1.5'
-                : 'flex-1 min-w-0 min-h-11 px-2 sm:px-4 py-1.5 rounded-md text-sm font-medium gap-1.5'
+                ? 'flex-none min-h-11 px-3.5 py-2 rounded-lg text-[13px] sm:text-sm font-medium gap-1.5 whitespace-nowrap'
+                : 'flex-1 min-w-0 min-h-11 px-2.5 sm:px-4 py-2 rounded-lg text-[13px] sm:text-sm font-medium gap-1.5 whitespace-nowrap'
             } ${isActive ? 'text-zinc-950' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             {isActive && (
               <motion.span
                 layoutId={reduceMotion ? undefined : pillId}
                 transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
-                className="absolute inset-0 rounded-md bg-white"
+                className="absolute inset-0 rounded-lg bg-white pointer-events-none"
                 aria-hidden="true"
               />
             )}
-            <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0 max-w-full">
+            <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0 max-w-full pointer-events-none">
               {option.icon && <span className="shrink-0">{option.icon}</span>}
-              <span className="whitespace-normal break-words leading-tight text-center">{option.label}</span>
+              <span className="whitespace-nowrap leading-tight text-center">{option.label}</span>
               {option.badge !== undefined && option.badge !== 0 && option.badge !== '0' && (
                 <span
                   className={`text-[10px] font-mono font-bold leading-none tabular-nums shrink-0 ${

@@ -311,7 +311,6 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             world === 'juegos';
           const hasInlineSearchTrigger = Boolean(onSearchChange && !sharedHeaderSearch);
 
-          const dockInlineOnMobile = world === 'futbol' && !searchOpen && !searchValue.trim();
           const hideRowOnMobile =
             (isBottomNavWorld && !hasInlineSearchTrigger && !quickActions && !hasSecondaryActions) ||
             (world === 'tv' && !hasInlineSearchTrigger && !quickActions && !searchOpen && !searchValue.trim());
@@ -319,20 +318,14 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           return (
             <div
               className={`rtv-world-heading ${
-                dockInlineOnMobile
-                  ? 'mb-0 lg:mb-4 relative z-10 lg:static'
-                  : hideRowOnMobile
+                hideRowOnMobile
                   ? 'mb-0 lg:mb-4'
                   : 'mb-2 sm:mb-4'
               } space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}
             >
               <div
                 className={`rtv-world-heading-row flex items-center justify-between gap-2 ${
-                  hideRowOnMobile
-                    ? 'hidden lg:flex'
-                    : dockInlineOnMobile
-                    ? 'h-11 -mb-11 lg:h-auto lg:mb-0 pointer-events-none lg:pointer-events-auto'
-                    : ''
+                  hideRowOnMobile ? 'hidden lg:flex' : ''
                 }`}
               >
                 <h1

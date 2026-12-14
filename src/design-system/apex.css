@@ -6,7 +6,7 @@
 .rtv-world-heading { margin-bottom: clamp(8px, 1.4vw, 18px); }
 .rtv-world-actions { gap: 6px; }
 .rtv-segmented { border: 0; background: #111118; padding: 3px; border-radius: 12px; }
-.rtv-segmented button { min-height: 36px; border-radius: 9px; }
+.rtv-segmented button { min-height: 44px; border-radius: 9px; }
 .rtv-channel-row { border-radius: 12px; background: #101014; border-color: transparent; }
 .rtv-channel-row:focus-within { border-color: rgba(180,142,255,.65); }
 .rtv-channel-info { line-height: 1.32; }

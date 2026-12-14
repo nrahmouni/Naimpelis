@@ -2627,6 +2627,30 @@ var init_postgresClient = __esm({
       );
       CREATE INDEX IF NOT EXISTS idx_sports_match_insights_updated ON sports_match_insights (updated_at DESC);
     `
+      },
+      {
+        id: "012_search_trgm_indexes",
+        sql: `
+      CREATE INDEX IF NOT EXISTS idx_movies_title_lower ON movies (lower(title));
+      CREATE INDEX IF NOT EXISTS idx_movies_orig_title_lower ON movies (lower(original_title));
+      CREATE INDEX IF NOT EXISTS idx_series_title_lower ON series (lower(title));
+      CREATE INDEX IF NOT EXISTS idx_series_orig_title_lower ON series (lower(original_title));
+      CREATE INDEX IF NOT EXISTS idx_channels_name_lower ON channels (lower(name));
+      CREATE INDEX IF NOT EXISTS idx_sports_events_teams_lower ON sports_events (lower(home_team), lower(away_team));
+      DO $$
+      BEGIN
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE INDEX IF NOT EXISTS idx_movies_title_trgm ON movies USING gin (title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_movies_orig_title_trgm ON movies USING gin (original_title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_series_title_trgm ON series USING gin (title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_series_orig_title_trgm ON series USING gin (original_title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_channels_name_trgm ON channels USING gin (name gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_sports_events_title_trgm ON sports_events USING gin (title gin_trgm_ops);
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END
+      $$;
+    `
       }
     ];
     RECONNECT_BASE_MS = 5e3;
@@ -74937,6 +74961,20 @@ var FOOTBALL_SCOPE_MAP = {
     labelCa: "Canals de Futbol 24/7 en Directe",
     labelEn: "24/7 Live Football Channels",
     futbolTab: "channels"
+  },
+  clasificaciones: {
+    scope: "clasificaciones",
+    labelEs: "Clasificaciones y Tablas en Vivo",
+    labelCa: "Classificacions i Taules en Directe",
+    labelEn: "Live League Standings",
+    futbolTab: "standings"
+  },
+  noticias: {
+    scope: "noticias",
+    labelEs: "Noticias y Previas Deportivas",
+    labelCa: "Not\xEDcies i Pr\xE8vies Esportives",
+    labelEn: "Sports News & Previews",
+    futbolTab: "news"
   }
 };
 var GAME_SLUG_TO_ID = {
@@ -75533,7 +75571,7 @@ function buildCanonicalRoute(input, opts) {
         const root = input.cineTab === "series" ? "/series" : "/cine";
         basePath = input.cineCategory ? `${root}/${slugify(input.cineCategory)}` : root;
       } else if (input.world === "futbol") {
-        basePath = input.futbolTab === "rbtv" ? "/deportes/rbtv" : input.futbolTab === "channels" ? "/deportes/canales" : "/deportes";
+        basePath = input.futbolTab === "rbtv" ? "/deportes/rbtv" : input.futbolTab === "channels" ? "/deportes/canales" : input.futbolTab === "standings" ? "/deportes/clasificaciones" : input.futbolTab === "news" ? "/deportes/noticias" : "/deportes";
       } else if (input.world === "champions") {
         basePath = "/champions";
       } else if (input.world === "tv") {
@@ -86974,6 +87012,7 @@ init_lruCache2();
 init_httpHelpers();
 init_xtreamMultiProviderService();
 init_redisClient();
+init_masterCatalogRepository();
 var TMDB_API_KEY4 = ENV.tmdbApiKey;
 var SERIES_REDIS_TTL_SEC = 15 * 60;
 var seriesCatalogCache = new LruTtlCache(
@@ -87131,7 +87170,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
     if (cached && Date.now() - cached.ts < 5 * 60 * 1e3) {
       return res.json({ success: true, series: cached.series, hasMore: cached.hasMore, page });
     }
-    if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
+    if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && page <= 3) {
       const redisCached = await redisGetJson(redisCacheKey).catch(() => null);
       if (redisCached && Array.isArray(redisCached.series) && redisCached.series.length > 0) {
         const entry = {
@@ -87328,13 +87367,27 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), 900)
           )
         ]);
-        const [curatedAnimeRaw, oJson, json] = await Promise.all([
-          curatedAnimeSeedPromise.catch(() => []),
-          originalsBoostEndpoint ? tmdbUrlJson(originalsBoostEndpoint, 5 * 60 * 1e3).catch(() => null) : Promise.resolve(null),
-          tmdbUrlJson(endpoint, 5 * 60 * 1e3).catch(() => null)
+        const pgSeriesSearchPromise = query && !isTestEnv2 && !deps?.fetchTmdbUrlJsonFn ? Promise.race([
+          searchMasterCatalog(query, 20).then((r) => r.series || []).catch(() => []),
+          new Promise((resolve) => setTimeout(() => resolve([]), 350))
+        ]) : Promise.resolve([]);
+        const [curatedAnimeRaw, oJson, json, pgSeriesHits] = await Promise.all([
+          Promise.race([
+            curatedAnimeSeedPromise.catch(() => []),
+            new Promise((resolve) => setTimeout(() => resolve([]), 1600))
+          ]),
+          originalsBoostEndpoint ? Promise.race([
+            tmdbUrlJson(originalsBoostEndpoint, 5 * 60 * 1e3).catch(() => null),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2e3))
+          ]) : Promise.resolve(null),
+          Promise.race([
+            tmdbUrlJson(endpoint, 5 * 60 * 1e3).catch(() => null),
+            new Promise((resolve) => setTimeout(() => resolve(null), query ? 2200 : 3e3))
+          ]),
+          pgSeriesSearchPromise
         ]);
-        const hasPrimarySeries = curatedAnimeRaw.length > 0 || Array.isArray(oJson?.results) && oJson.results.length > 0 || Array.isArray(json?.results) && json.results.length > 0;
-        const seriesScraperGraceMs = hasPrimarySeries ? query ? 220 : 350 : query ? 1200 : 1800;
+        const hasPrimarySeries = curatedAnimeRaw.length > 0 || pgSeriesHits.length > 0 || Array.isArray(oJson?.results) && oJson.results.length > 0 || Array.isArray(json?.results) && json.results.length > 0;
+        const seriesScraperGraceMs = hasPrimarySeries ? query ? 140 : 280 : query ? 850 : 1500;
         const [movidySeriesData, gnulaSeriesData] = await Promise.race([
           Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
           new Promise(
@@ -87363,16 +87416,19 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             if (!hasStrongExactMatch) {
               const variants = buildSmartConcatQueryVariants(query);
               if (variants.length > 0) {
-                const extraLists = await Promise.all(
-                  variants.map(async (vq) => {
-                    const ej = await fetchTmdbJson(
-                      "/search/tv",
-                      { language: langParam, query: vq, page: 1, include_adult: false },
-                      5 * 60 * 1e3
-                    ).catch(() => null);
-                    return Array.isArray(ej?.results) ? ej.results : [];
-                  })
-                );
+                const extraLists = await Promise.race([
+                  Promise.all(
+                    variants.slice(0, 2).map(async (vq) => {
+                      const ej = await fetchTmdbJson(
+                        "/search/tv",
+                        { language: langParam, query: vq, page: 1, include_adult: false },
+                        5 * 60 * 1e3
+                      ).catch(() => null);
+                      return Array.isArray(ej?.results) ? ej.results : [];
+                    })
+                  ),
+                  new Promise((resolve) => setTimeout(() => resolve([]), 1200))
+                ]);
                 const flatExtra = extraLists.flat();
                 if (flatExtra.length > 0) {
                   const seenExtra = /* @__PURE__ */ new Set();
@@ -87441,6 +87497,24 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           if (cs?.tmdbId && !seenTmdbIds.has(cs.tmdbId)) {
             pushSeriesEntry(cs);
           }
+        }
+        for (const pgS of pgSeriesHits) {
+          const numId = Number(pgS?.tmdbId || 0);
+          if (numId > 0 && seenTmdbIds.has(numId)) continue;
+          pushSeriesEntry({
+            id: String(pgS.id),
+            tmdbId: numId || void 0,
+            mediaType: "tv",
+            title: pgS.title,
+            originalTitle: pgS.originalTitle || pgS.title,
+            year: pgS.year ? String(pgS.year) : "TV",
+            rating: pgS.rating ? String(pgS.rating) : "",
+            overview: pgS.overview || "",
+            poster: pgS.posterUrl || "",
+            backdrop: pgS.backdropUrl || pgS.posterUrl || "",
+            languages: Array.isArray(pgS.languages) && pgS.languages.length ? pgS.languages : ["ES"],
+            popularity: pgS.popularity || 0
+          });
         }
         const filteredMovidySeries = query ? movidySeriesData.series.filter(
           (ms) => scoreTitleRelevance(ms.title, ms.originalTitle, query) >= 70
@@ -87648,9 +87722,30 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           const entry = { series: mergedSeries, hasMore, ts: Date.now() };
           seriesCatalogCache.set(cacheKey, entry);
           staleCache.set(cacheKey, entry);
-          if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
-            void redisSetJson(redisCacheKey, entry, SERIES_REDIS_TTL_SEC).catch(() => {
+          if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && page <= 3) {
+            const ttlSec = query ? 6 * 60 : SERIES_REDIS_TTL_SEC;
+            void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {
             });
+            if (query && page === 1) {
+              void Promise.allSettled(
+                mergedSeries.slice(0, 10).map(
+                  (s) => upsertMasterSeries({
+                    id: String(s.id || (s.tmdbId ? `series-tmdb-${s.tmdbId}` : "")),
+                    tmdbId: Number(s.tmdbId || 0) || null,
+                    title: String(s.title || "").trim(),
+                    originalTitle: String(s.originalTitle || s.title || "").trim(),
+                    year: parseInt(String(s.year || ""), 10) || null,
+                    rating: parseFloat(String(s.rating || "")) || void 0,
+                    overview: String(s.overview || ""),
+                    posterUrl: String(s.poster || "") || null,
+                    backdropUrl: String(s.backdrop || "") || null,
+                    languages: Array.isArray(s.languages) ? s.languages : ["ES"],
+                    popularity: Number(s.popularity || 0) || 0
+                  })
+                )
+              ).catch(() => {
+              });
+            }
           }
         }
         return { series: mergedSeries, hasMore };
@@ -87686,6 +87781,7 @@ init_logger();
 init_httpHelpers();
 init_xtreamMultiProviderService();
 init_redisClient();
+init_masterCatalogRepository();
 var TMDB_API_KEY5 = ENV.tmdbApiKey;
 var MOVIES_FRESH_TTL_MS = 5 * 60 * 1e3;
 var MOVIES_STALE_TTL_MS = 60 * 60 * 1e3;
@@ -87727,7 +87823,7 @@ async function handleMoviesCatalogRequest(req, res) {
         page
       });
     }
-    if (!isTestEnv2 && !query && page <= 3) {
+    if (!isTestEnv2 && page <= 3) {
       const redisCached = await redisGetJson(redisCacheKey).catch(() => null);
       if (redisCached && Array.isArray(redisCached.movies) && redisCached.movies.length > 0) {
         movieCatalogCache.set(mergedCacheKey, {
@@ -87834,12 +87930,38 @@ async function handleMoviesCatalogRequest(req, res) {
       );
       const movidyPromise = scrapeMovidyMoviesFast();
       const gnulaPromise = scrapeGnulaMoviesFast();
-      const [tmdbData, authorizedPage] = await Promise.all([
-        fetchTmdbMovieCatalog({ lang: "es-ES", category, sort, page, query: searchQueryForScrapers, provider }),
-        raceWithTimerCleanup(loadAuthorizedPage(), 900, { items: [], hasMore: false })
+      const pgSearchPromise = query && !isTestEnv2 ? raceWithTimerCleanup(
+        searchMasterCatalog(searchQueryForScrapers, 20).then((r) => r.movies || []).catch(() => []),
+        350,
+        []
+      ) : Promise.resolve([]);
+      const [tmdbData, authorizedPage, pgMovies] = await Promise.all([
+        raceWithTimerCleanup(
+          fetchTmdbMovieCatalog({ lang: "es-ES", category, sort, page, query: searchQueryForScrapers, provider }).catch(
+            () => ({ movies: [], hasMore: false })
+          ),
+          query ? 2200 : 3200,
+          { movies: [], hasMore: false }
+        ),
+        raceWithTimerCleanup(loadAuthorizedPage(), 750, { items: [], hasMore: false }),
+        pgSearchPromise
       ]);
-      const hasPrimaryCatalog = tmdbData.movies.length > 0 || authorizedPage.items.length > 0;
-      const scraperGraceMs = hasPrimaryCatalog ? query ? 220 : 350 : query ? 1400 : 1800;
+      const mappedPgMovies = pgMovies.map((m) => ({
+        id: m.id,
+        tmdbId: m.tmdbId ?? void 0,
+        mediaType: "movie",
+        title: m.title,
+        originalTitle: m.originalTitle || m.title,
+        year: m.year ? String(m.year) : "",
+        rating: m.rating ? String(m.rating) : "",
+        overview: m.overview || "",
+        poster: m.posterUrl || "",
+        backdrop: m.backdropUrl || m.posterUrl || "",
+        languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ["ES"],
+        popularity: m.popularity || 0
+      }));
+      const hasPrimaryCatalog = tmdbData.movies.length > 0 || authorizedPage.items.length > 0 || mappedPgMovies.length > 0;
+      const scraperGraceMs = hasPrimaryCatalog ? query ? 140 : 280 : query ? 900 : 1500;
       const [movidyData, gnulaData] = await raceWithTimerCleanup(
         Promise.all([movidyPromise, gnulaPromise]),
         scraperGraceMs,
@@ -87851,7 +87973,7 @@ async function handleMoviesCatalogRequest(req, res) {
       const seenNormTitles = /* @__PURE__ */ new Set();
       const seenTmdbIds = /* @__PURE__ */ new Set();
       const combinedMovies = [];
-      for (const tm of tmdbData.movies) {
+      for (const tm of [...tmdbData.movies, ...mappedPgMovies]) {
         const numTmdb = Number(tm.tmdbId || 0);
         if (numTmdb > 0) {
           if (seenTmdbIds.has(numTmdb)) continue;
@@ -88066,9 +88188,30 @@ async function handleMoviesCatalogRequest(req, res) {
         ts: Date.now()
       };
       movieCatalogCache.set(mergedCacheKey, entry);
-      if (!isTestEnv2 && !query && page <= 3 && combinedMovies.length > 0) {
-        void redisSetJson(redisCacheKey, entry, MOVIES_REDIS_TTL_SEC).catch(() => {
+      if (!isTestEnv2 && page <= 3 && mergedMovies.length > 0) {
+        const ttlSec = query ? 6 * 60 : MOVIES_REDIS_TTL_SEC;
+        void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {
         });
+        if (query && page === 1) {
+          void Promise.allSettled(
+            mergedMovies.slice(0, 10).map(
+              (m) => upsertMasterMovie({
+                id: String(m.id || (m.tmdbId ? `movie-tmdb-${m.tmdbId}` : "")),
+                tmdbId: Number(m.tmdbId || 0) || null,
+                title: String(m.title || "").trim(),
+                originalTitle: String(m.originalTitle || m.title || "").trim(),
+                year: parseInt(String(m.year || ""), 10) || null,
+                rating: parseFloat(String(m.rating || "")) || void 0,
+                overview: String(m.overview || ""),
+                posterUrl: String(m.poster || "") || null,
+                backdropUrl: String(m.backdrop || "") || null,
+                languages: Array.isArray(m.languages) ? m.languages : ["ES"],
+                popularity: Number(m.popularity || 0) || 0
+              })
+            )
+          ).catch(() => {
+          });
+        }
       }
       return { movies: mergedMovies, hasMore };
     })().finally(() => {

@@ -76,7 +76,7 @@ export interface ResolvedDeepLinkResult {
     world: DedicatedWorldId;
     cineTab?: 'movies' | 'series';
     cineCategory?: string;
-    futbolTab?: 'matches' | 'channels' | 'rbtv';
+    futbolTab?: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
   };
   og: OpenGraphMeta;
 }

@@ -621,16 +621,36 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                   e.stopPropagation();
                   onOpenMatchSheet(item);
                 }}
-                aria-label={pickLang(lang, {
-                  es: 'Ver previa y detalles',
-                  ca: 'Veure prèvia i detalls',
-                  en: 'View preview and details',
-                  zh: '查看赛前详情',
-                  rif: 'Wali tfassil',
-                })}
-                className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white transition-all active:scale-95"
+                aria-label={
+                  item.statusState === 'finished'
+                    ? pickLang(lang, {
+                        es: 'Ver resumen y estadísticas',
+                        ca: 'Veure resum i estadístiques',
+                        en: 'View summary and stats',
+                      })
+                    : item.statusState === 'live'
+                    ? pickLang(lang, {
+                        es: 'Ver partido en directo',
+                        ca: 'Veure partit en directe',
+                        en: 'Watch match live',
+                      })
+                    : pickLang(lang, {
+                        es: 'Ver previa y detalles',
+                        ca: 'Veure prèvia i detalls',
+                        en: 'View preview and details',
+                        zh: '查看赛前详情',
+                        rif: 'Wali tfassil',
+                      })
+                }
+                className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white transition-all active:scale-95 whitespace-nowrap shrink-0"
               >
-                <span>{pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview', zh: '赛前', rif: 'Qbel' })}</span>
+                <span>
+                  {item.statusState === 'finished'
+                    ? pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })
+                    : item.statusState === 'live'
+                    ? pickLang(lang, { es: 'Ver en directo', ca: 'Veure en directe', en: 'Watch live' })
+                    : pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview', zh: '赛前', rif: 'Qbel' })}
+                </span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>

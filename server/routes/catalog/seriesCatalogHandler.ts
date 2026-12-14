@@ -57,6 +57,7 @@ import {
 } from '../../services/providers/xtreamMultiProviderService.ts';
 
 import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+import { searchMasterCatalog, upsertMasterSeries } from '../../db/masterCatalogRepository.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 const SERIES_REDIS_TTL_SEC = 15 * 60;
@@ -290,7 +291,7 @@ export async function handleSeriesCatalogRequest(
       return res.json({ success: true, series: cached.series, hasMore: cached.hasMore, page });
     }
 
-    if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
+    if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && page <= 3) {
       const redisCached = await redisGetJson<CachedSeriesPayload>(redisCacheKey).catch(() => null);
       if (redisCached && Array.isArray(redisCached.series) && redisCached.series.length > 0) {
         const entry = {
@@ -536,19 +537,40 @@ export async function handleSeriesCatalogRequest(
       ),
     ]);
 
-    const [curatedAnimeRaw, oJson, json] = await Promise.all([
-      curatedAnimeSeedPromise.catch(() => []),
+    const pgSeriesSearchPromise =
+      query && !isTestEnv && !deps?.fetchTmdbUrlJsonFn
+        ? Promise.race([
+            searchMasterCatalog(query, 20)
+              .then((r) => r.series || [])
+              .catch(() => []),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 350)),
+          ])
+        : Promise.resolve([]);
+
+    const [curatedAnimeRaw, oJson, json, pgSeriesHits] = await Promise.all([
+      Promise.race([
+        curatedAnimeSeedPromise.catch(() => []),
+        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1600)),
+      ]),
       originalsBoostEndpoint
-        ? tmdbUrlJson<any>(originalsBoostEndpoint, 5 * 60 * 1000).catch(() => null)
+        ? Promise.race([
+            tmdbUrlJson<any>(originalsBoostEndpoint, 5 * 60 * 1000).catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+          ])
         : Promise.resolve(null),
-      tmdbUrlJson<any>(endpoint, 5 * 60 * 1000).catch(() => null),
+      Promise.race([
+        tmdbUrlJson<any>(endpoint, 5 * 60 * 1000).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), query ? 2200 : 3000)),
+      ]),
+      pgSeriesSearchPromise,
     ]);
 
     const hasPrimarySeries =
       curatedAnimeRaw.length > 0 ||
+      pgSeriesHits.length > 0 ||
       (Array.isArray(oJson?.results) && oJson.results.length > 0) ||
       (Array.isArray(json?.results) && json.results.length > 0);
-    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 220 : 350) : (query ? 1200 : 1800);
+    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 140 : 280) : (query ? 850 : 1500);
     const [movidySeriesData, gnulaSeriesData] = await Promise.race([
       Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
       new Promise<[MovidySeriesResult, GnulaSeriesResult]>((resolve) =>
@@ -588,16 +610,19 @@ export async function handleSeriesCatalogRequest(
         if (!hasStrongExactMatch) {
           const variants = buildSmartConcatQueryVariants(query);
           if (variants.length > 0) {
-            const extraLists = await Promise.all(
-              variants.map(async (vq) => {
-                const ej = await fetchTmdbJson<any>(
-                  '/search/tv',
-                  { language: langParam, query: vq, page: 1, include_adult: false },
-                  5 * 60 * 1000
-                ).catch(() => null);
-                return Array.isArray(ej?.results) ? ej.results : [];
-              })
-            );
+            const extraLists = await Promise.race([
+              Promise.all(
+                variants.slice(0, 2).map(async (vq) => {
+                  const ej = await fetchTmdbJson<any>(
+                    '/search/tv',
+                    { language: langParam, query: vq, page: 1, include_adult: false },
+                    5 * 60 * 1000
+                  ).catch(() => null);
+                  return Array.isArray(ej?.results) ? ej.results : [];
+                })
+              ),
+              new Promise<any[][]>((resolve) => setTimeout(() => resolve([]), 1200)),
+            ]);
             const flatExtra = extraLists.flat();
             if (flatExtra.length > 0) {
               const seenExtra = new Set<number>();
@@ -677,6 +702,25 @@ export async function handleSeriesCatalogRequest(
       if (cs?.tmdbId && !seenTmdbIds.has(cs.tmdbId)) {
         pushSeriesEntry(cs);
       }
+    }
+
+    for (const pgS of pgSeriesHits) {
+      const numId = Number(pgS?.tmdbId || 0);
+      if (numId > 0 && seenTmdbIds.has(numId)) continue;
+      pushSeriesEntry({
+        id: String(pgS.id),
+        tmdbId: numId || undefined,
+        mediaType: 'tv',
+        title: pgS.title,
+        originalTitle: pgS.originalTitle || pgS.title,
+        year: pgS.year ? String(pgS.year) : 'TV',
+        rating: pgS.rating ? String(pgS.rating) : '',
+        overview: pgS.overview || '',
+        poster: pgS.posterUrl || '',
+        backdrop: pgS.backdropUrl || pgS.posterUrl || '',
+        languages: Array.isArray(pgS.languages) && pgS.languages.length ? pgS.languages : ['ES'],
+        popularity: pgS.popularity || 0,
+      });
     }
 
     const filteredMovidySeries = query
@@ -920,8 +964,29 @@ export async function handleSeriesCatalogRequest(
       const entry = { series: mergedSeries, hasMore, ts: Date.now() };
       seriesCatalogCache.set(cacheKey, entry);
       staleCache.set(cacheKey, entry);
-      if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && !query && page <= 3) {
-        void redisSetJson(redisCacheKey, entry, SERIES_REDIS_TTL_SEC).catch(() => {});
+      if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && page <= 3) {
+        const ttlSec = query ? 6 * 60 : SERIES_REDIS_TTL_SEC;
+        void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {});
+        // Async write-through into PostgreSQL master catalog so repeat searches hit PG directly
+        if (query && page === 1) {
+          void Promise.allSettled(
+            mergedSeries.slice(0, 10).map((s: any) =>
+              upsertMasterSeries({
+                id: String(s.id || (s.tmdbId ? `series-tmdb-${s.tmdbId}` : '')),
+                tmdbId: Number(s.tmdbId || 0) || null,
+                title: String(s.title || '').trim(),
+                originalTitle: String(s.originalTitle || s.title || '').trim(),
+                year: parseInt(String(s.year || ''), 10) || null,
+                rating: parseFloat(String(s.rating || '')) || undefined,
+                overview: String(s.overview || ''),
+                posterUrl: String(s.poster || '') || null,
+                backdropUrl: String(s.backdrop || '') || null,
+                languages: Array.isArray(s.languages) ? s.languages : ['ES'],
+                popularity: Number(s.popularity || 0) || 0,
+              })
+            )
+          ).catch(() => {});
+        }
       }
     }
     return { series: mergedSeries, hasMore };

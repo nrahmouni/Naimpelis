@@ -483,6 +483,10 @@ export function useDeepLinkRouter({
         nextRoute = '/deportes/rbtv';
       } else if (futbolTab === 'channels') {
         nextRoute = '/deportes/canales';
+      } else if (futbolTab === 'standings') {
+        nextRoute = '/deportes/clasificaciones';
+      } else if (futbolTab === 'news') {
+        nextRoute = '/deportes/noticias';
       } else {
         let matchedScope: string | undefined;
         if (futbolDayOffset === 1) matchedScope = 'manana';

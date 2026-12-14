@@ -1259,7 +1259,12 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         cineCastellano={cineCastellano}
         onCineCastellanoChange={setCineCastellano}
         futbolTab={activeWorld === 'rbtv' ? 'rbtv' : futbolTab}
-        onFutbolTabChange={setFutbolTab}
+        onFutbolTabChange={(nextTab) => {
+          setFutbolTab(nextTab);
+          if (activeWorld === 'rbtv' && nextTab !== 'rbtv') {
+            enterWorld('futbol');
+          }
+        }}
         activeSection={roomState.catalogSection}
         onChangeSection={(sec) => {
           if (sec === 'tdt') enterWorld('tv');

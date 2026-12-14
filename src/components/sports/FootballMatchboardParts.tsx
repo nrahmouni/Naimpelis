@@ -169,20 +169,24 @@ export const TeamCrestImg: React.FC<{
   }
 
   return (
-    <img
-      src={effectiveSrc}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      loading="lazy"
-      onError={() => {
-        if (stage === 'direct' && /^https?:\/\//i.test(src) && !src.startsWith('/api/img-proxy')) {
-          setStage('proxy');
-        } else {
-          setStage('failed');
-        }
-      }}
-      className={`${sizeClass} object-contain shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]`}
-    />
+    <span
+      className={`${sizeClass} rounded-xl bg-white/[0.11] ring-1 ring-white/[0.14] p-1 inline-flex items-center justify-center shrink-0 overflow-hidden`}
+    >
+      <img
+        src={effectiveSrc}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        onError={() => {
+          if (stage === 'direct' && /^https?:\/\//i.test(src) && !src.startsWith('/api/img-proxy')) {
+            setStage('proxy');
+          } else {
+            setStage('failed');
+          }
+        }}
+        className="w-full h-full object-contain drop-shadow-[0_1px_4px_rgba(255,255,255,0.18)]"
+      />
+    </span>
   );
 };
 
