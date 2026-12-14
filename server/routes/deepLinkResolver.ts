@@ -490,7 +490,13 @@ async function resolveMatchTarget(
     found: true,
     kind: 'match',
     route,
-    match: foundMatch,
+    match: {
+      ...foundMatch,
+      title: titleLabel,
+      competition: compLabel,
+      sport: foundMatch.sport || 'soccer',
+      isLive: foundMatch.statusState ? foundMatch.statusState === 'live' : Boolean(foundMatch.isLive),
+    },
     og: {
       title: `${titleLabel} en Directo — ${compLabel} | RiffanTV`,
       description: truncateDesc(

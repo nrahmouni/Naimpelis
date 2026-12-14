@@ -1367,7 +1367,8 @@ export function buildFootballMatchChannels(params: {
         (tr.resolverType === 'tdt_hls' && (tr.lang === 'ES' || tr.lang === 'EN')))
     );
   };
-  const slugForFallback = String(league.slug || '').toLowerCase();
+  const rawSlug = String(league.slug || '').toLowerCase();
+  const slugForFallback = rawSlug === 'live.laliga' ? 'esp.1' : rawSlug;
   const hasEsIptvYet = channels.some((tr) => tr.lang === 'ES' && isWarmIptvOrTdtUrl(tr));
   const hasEnIptvYet = channels.some((tr) => tr.lang === 'EN' && isWarmIptvOrTdtUrl(tr));
 
@@ -1448,7 +1449,7 @@ export function buildFootballMatchChannels(params: {
   const hasPrimaryEsIptv = channels.some((tr) => tr.lang === 'ES' && isPrimaryIptvOrTdtTrack(tr));
   const hasPrimaryEnIptv = channels.some((tr) => tr.lang === 'EN' && isPrimaryIptvOrTdtTrack(tr));
   const slugLower = String(league.slug || '').toLowerCase();
-  const isSpanishLaLiga = slugLower === 'esp.1';
+  const isSpanishLaLiga = slugForFallback === 'esp.1';
   const hasDaznGuide = allEsNames.some((n) => /dazn\s*la\s*liga/i.test(n));
   const hasMovistarGuide = allEsNames.some((n) => /movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(n));
   const hasExclusiveDaznGuide = isSpanishLaLiga && hasDaznGuide && !hasMovistarGuide;

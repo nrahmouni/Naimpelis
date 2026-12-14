@@ -90,16 +90,22 @@ export function noteLiveResult(channel: string, url: string, ok: boolean, now = 
   recent.set(channel, state);
 }
 
-export function preferRecentLive<T extends { sig: {sourceUrl: string} }>(
-  channel: string, list: T[], priority: boolean, now = Date.now()
+export function preferRecentLive<T extends { sig: Pick<StreamTrack, 'sourceUrl' | 'health'> }>(
+  channel: string, list: T[], priority: boolean, now = Date.now(), useHealth = false
 ): T[] {
-  const state = recent.get(channel);
-  if (!state || state.until <= now || list.length < 2) return list;
+  const last = recent.get(channel);
+  const state = last && last.until > now ? last : undefined;
+  if ((!state && !useHealth) || list.length < 2) return list;
   const score = (item: T) => {
-    const url = item.sig.sourceUrl;
-    if ((state.bad.get(url) || 0) > now) return -1;
-    if (priority && item === list[0]) return 2;
-    return url === state.good ? 1 : 0;
+    const { sourceUrl, health } = item.sig;
+    if ((state?.bad.get(sourceUrl) || 0) > now) return -4;
+    const checked = health?.checkedAt ?? health?.lastCheckedAt;
+    const status = useHealth && (!checked || now - checked < 90_000) ? health?.status : undefined;
+    if (status === 'down') return -3;
+    if (priority && item === list[0]) return 3;
+    if (state?.good === sourceUrl) return 2;
+    if (status === 'up' || status === 'healthy') return 1;
+    return status === 'degraded' ? -1 : 0;
   };
   return [...list].sort((a,b) => score(b) - score(a));
 }

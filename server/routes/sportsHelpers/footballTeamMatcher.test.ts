@@ -34,14 +34,14 @@ describe('footballTeamMatcher — team aliases and broadcaster guardrails', () =
     ).toBe(false);
   });
 
-  it('never assigns DAZN 1 Premier League stream IDs onto esp.1 LaLiga matches', () => {
+  it.each(['esp.1', 'live.laliga'])('never assigns DAZN 1 Premier League streams to %s', (slug) => {
     const tracks = buildFootballMatchChannels({
       matchId: 'fb-401882776',
       homeTeam: 'Atlético',
       awayTeam: 'Valencia',
       statusState: 'live',
       league: {
-        slug: 'esp.1',
+        slug,
         leagueName: 'LaLiga EA Sports',
         regionName: 'España',
         regionFlagUrl: 'https://flagcdn.com/w40/es.png',

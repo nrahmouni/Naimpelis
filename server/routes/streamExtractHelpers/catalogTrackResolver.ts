@@ -34,11 +34,16 @@ export interface SubtitleCandidateRecord {
   source?: string;
 }
 
-function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    p.catch(() => fallback),
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-  ]);
+async function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p.catch(() => fallback),
+      new Promise<T>(resolve => { timer = setTimeout(() => resolve(fallback), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_800): Promise<boolean> {
@@ -237,10 +242,10 @@ export async function resolveOrderedCandidateTracks(opts: {
         const alive = await withExtractTimeout(
           probeProviderStreamAlive(u),
           remainingBudget(3500),
-          false
+          null
         );
         if (!alive) {
-          markDead(idx, candidate);
+          if (alive === false) markDead(idx, candidate);
           return null;
         }
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
@@ -248,10 +253,10 @@ export async function resolveOrderedCandidateTracks(opts: {
         const alive = await withExtractTimeout(
           probeHlsProxyManifestAlive(u, remainingBudget(1800)),
           remainingBudget(1900),
-          false
+          null
         );
         if (!alive) {
-          markDead(idx, candidate);
+          if (alive === false) markDead(idx, candidate);
           return null;
         }
       }

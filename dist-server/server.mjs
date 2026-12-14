@@ -13617,6 +13617,7 @@ function getRotatedAccountOrder(provider) {
   );
 }
 function clearProviderRuntimeStateForTest() {
+  probeAliveCache.clear();
   activeAccountIndexMap.clear();
   accountMetaMap.clear();
   providerCooldownMap.clear();
@@ -13675,7 +13676,12 @@ async function fetchXtreamJsonAction(baseUrl, account, action, extraParams, time
   let abortedOnTimeout = false;
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
-    if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 407 || res.status === 429 || res.status === 503) {
+    if ([404, 410, 502, 503, 504].includes(res.status)) {
+      void res.body?.cancel().catch(() => {
+      });
+      return { ok: false, accountRejected: false, status: res.status };
+    }
+    if (res.status === 401 || res.status === 403 || res.status === 407 || res.status === 429) {
       void res.body?.cancel().catch(() => {
       });
       return { ok: false, accountRejected: true, status: res.status };
@@ -15457,17 +15463,21 @@ function injectPriorityXtreamTracksIntoChannels(channels) {
 async function readUpstreamHeadChunkValid(upstream, timeoutMs = 2200) {
   if (!upstream.body) return false;
   const reader = upstream.body.getReader();
+  let timer;
   try {
-    const first = await Promise.race([
-      reader.read(),
-      new Promise(
-        (resolve) => setTimeout(() => resolve({ done: true, value: void 0 }), timeoutMs)
-      )
-    ]);
-    if (first.done || !first.value || first.value.byteLength < 16) {
-      return false;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    const prefix = Buffer.alloc(96);
+    let offset = 0;
+    while (offset < 16) {
+      const chunk = await Promise.race([reader.read(), deadline]);
+      if (!chunk || chunk.done || !chunk.value.length) return false;
+      const bytes = chunk.value.subarray(0, prefix.length - offset);
+      prefix.set(bytes, offset);
+      offset += bytes.length;
     }
-    const sample = Buffer.from(first.value.subarray(0, Math.min(96, first.value.byteLength))).toString("utf8").trimStart().toLowerCase();
+    const sample = prefix.toString("utf8", 0, offset).trimStart().toLowerCase();
     if (sample.startsWith("<!doc") || sample.startsWith("<html") || sample.startsWith('{"') || sample.startsWith("404 ") || sample.startsWith("error")) {
       return false;
     }
@@ -15475,6 +15485,7 @@ async function readUpstreamHeadChunkValid(upstream, timeoutMs = 2200) {
   } catch {
     return false;
   } finally {
+    clearTimeout(timer);
     void reader.cancel().catch(() => {
     });
   }
@@ -15494,7 +15505,7 @@ async function probeProviderStreamAlive(playbackUrl) {
   if (routeKind === "live") {
     const manifest = await resolveProviderLiveManifest(providerId, streamId).catch(() => null);
     const ok = Boolean(manifest);
-    probeAliveCache.set(cacheKey, ok);
+    probeAliveCache.set(cacheKey, ok, ok ? 45e3 : 2e3);
     return ok;
   }
   const upstreamKind = routeKind === "vod" ? "movie" : "series";
@@ -15529,7 +15540,7 @@ async function probeProviderStreamAlive(playbackUrl) {
         },
         timeoutMs: 2600
       });
-      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404 || upstream.status === 407 || upstream.status === 429) {
+      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 407 || upstream.status === 429) {
         void upstream.body?.cancel().catch(() => {
         });
         markAccountCooldown(
@@ -15555,7 +15566,7 @@ async function probeProviderStreamAlive(playbackUrl) {
     } catch {
     }
   }
-  probeAliveCache.set(cacheKey, false);
+  probeAliveCache.set(cacheKey, false, 2e3);
   return false;
 }
 async function fetchProviderSeriesInfo(providerId, seriesId) {
@@ -61296,7 +61307,8 @@ function buildFootballMatchChannels(params) {
     const isScraperHost = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd\.lol|rojadirecta|rbtv)/i.test(u);
     return !isScraperHost && tr.resolverType !== "sports_channel" && (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream|futbolvivo\/live)\//i.test(u) || tr.resolverType === "tdt_hls" && (tr.lang === "ES" || tr.lang === "EN"));
   };
-  const slugForFallback = String(league.slug || "").toLowerCase();
+  const rawSlug = String(league.slug || "").toLowerCase();
+  const slugForFallback = rawSlug === "live.laliga" ? "esp.1" : rawSlug;
   const hasEsIptvYet = channels.some((tr) => tr.lang === "ES" && isWarmIptvOrTdtUrl(tr));
   const hasEnIptvYet = channels.some((tr) => tr.lang === "EN" && isWarmIptvOrTdtUrl(tr));
   if (!hasEsIptvYet && !(verifiedSchedule?.esBroadcasterNames && verifiedSchedule.esBroadcasterNames.length > 0)) {
@@ -61351,7 +61363,7 @@ function buildFootballMatchChannels(params) {
   const hasPrimaryEsIptv = channels.some((tr) => tr.lang === "ES" && isPrimaryIptvOrTdtTrack(tr));
   const hasPrimaryEnIptv = channels.some((tr) => tr.lang === "EN" && isPrimaryIptvOrTdtTrack(tr));
   const slugLower = String(league.slug || "").toLowerCase();
-  const isSpanishLaLiga = slugLower === "esp.1";
+  const isSpanishLaLiga = slugForFallback === "esp.1";
   const hasDaznGuide = allEsNames.some((n) => /dazn\s*la\s*liga/i.test(n));
   const hasMovistarGuide = allEsNames.some((n) => /movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(n));
   const hasExclusiveDaznGuide = isSpanishLaLiga && hasDaznGuide && !hasMovistarGuide;
@@ -64150,7 +64162,11 @@ function orderBoardChannels(channels, leagueSlug, preferredLang = "ES") {
     latBucket: healthRank(c) === 0 ? Math.floor(Number(c?.health?.latencyMs || 1200) / 400) : 0
   }));
   indexed.sort(
-    (a, b) => a.matchPrio - b.matchPrio || a.langRank - b.langRank || a.hRank - b.hRank || a.latBucket - b.latBucket || a.idx - b.idx
+    (a, b) => (
+      // Compare measured health across event feeds before choosing a brand.
+      // Generic 24/7 stations must not displace a fixture-specific feed.
+      Number(a.matchPrio === 2) - Number(b.matchPrio === 2) || a.langRank - b.langRank || a.hRank - b.hRank || b.matchPrio - a.matchPrio || a.latBucket - b.latBucket || a.idx - b.idx
+    )
   );
   return [...indexed.map((x) => x.c), ...down];
 }
@@ -71675,7 +71691,13 @@ async function resolveMatchTarget(matchIdOrSlug, origin) {
     found: true,
     kind: "match",
     route,
-    match: foundMatch,
+    match: {
+      ...foundMatch,
+      title: titleLabel,
+      competition: compLabel,
+      sport: foundMatch.sport || "soccer",
+      isLive: foundMatch.statusState ? foundMatch.statusState === "live" : Boolean(foundMatch.isLive)
+    },
     og: {
       title: `${titleLabel} en Directo \u2014 ${compLabel} | RiffanTV`,
       description: truncateDesc(
@@ -87029,11 +87051,18 @@ init_httpHelpers();
 init_xtreamMultiProviderService();
 init_ssrfGuard();
 init_tlsFetch();
-function withExtractTimeout(p, ms, fallback) {
-  return Promise.race([
-    p.catch(() => fallback),
-    new Promise((resolve) => setTimeout(() => resolve(fallback), ms))
-  ]);
+async function withExtractTimeout(p, ms, fallback) {
+  let timer;
+  try {
+    return await Promise.race([
+      p.catch(() => fallback),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function probeHlsProxyManifestAlive(proxyUrl, timeoutMs = 1800) {
   if (process.env.NODE_ENV === "test" || process.env.VITEST) return true;
@@ -87162,10 +87191,10 @@ async function resolveOrderedCandidateTracks(opts) {
         const alive = await withExtractTimeout(
           probeProviderStreamAlive(u),
           remainingBudget(3500),
-          false
+          null
         );
         if (!alive) {
-          markDead(idx, candidate);
+          if (alive === false) markDead(idx, candidate);
           return null;
         }
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
@@ -87173,10 +87202,10 @@ async function resolveOrderedCandidateTracks(opts) {
         const alive = await withExtractTimeout(
           probeHlsProxyManifestAlive(u, remainingBudget(1800)),
           remainingBudget(1900),
-          false
+          null
         );
         if (!alive) {
-          markDead(idx, candidate);
+          if (alive === false) markDead(idx, candidate);
           return null;
         }
       }
@@ -87986,8 +88015,12 @@ async function handleCatalogMediaExtract(params) {
           })
         );
       }
-      if (retryTasks.length > 0) {
-        await Promise.allSettled(retryTasks);
+      if (retryTasks.length > 0 || !allDiscoverySettled || orderedTracks.length > 0) {
+        await withExtractTimeout2(
+          Promise.allSettled([...retryTasks, fullDiscoveryPromise]).then(() => void 0),
+          Math.max(100, Math.min(4e3, 12e3 - (Date.now() - extractStartedAt))),
+          void 0
+        );
         const snap3 = buildRankedSnapshot();
         orderedTracks = snap3.orderedTracks;
         if (snap3.orderedTracks.length > 0) {
@@ -88460,7 +88493,7 @@ function registerStreamExtractRoute(app2, deps) {
       if (!forceExtract && canonicalCoalesceKey && inFlightExtractMap.get(canonicalCoalesceKey) === boundedExtraction) {
         inFlightExtractMap.delete(canonicalCoalesceKey);
       }
-      if (polling && pollKey && (!outcome || !outcome.ok) && pollJobs.get(pollKey) === boundedExtraction) {
+      if (polling && pollKey && !outcome && pollJobs.get(pollKey) === boundedExtraction) {
         pollJobs.delete(pollKey);
       }
     };

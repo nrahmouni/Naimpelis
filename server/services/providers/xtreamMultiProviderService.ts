@@ -437,6 +437,7 @@ export function getRotatedAccountOrder(provider: DefaultProviderConfig): Array<{
 }
 
 export function clearProviderRuntimeStateForTest(): void {
+  probeAliveCache.clear();
   activeAccountIndexMap.clear();
   accountMetaMap.clear();
   providerCooldownMap.clear();
@@ -512,13 +513,15 @@ export async function fetchXtreamJsonAction(
   let abortedOnTimeout = false;
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
+    if ([404, 410, 502, 503, 504].includes(res.status)) {
+      void res.body?.cancel().catch(() => {});
+      return { ok: false, accountRejected: false, status: res.status };
+    }
     if (
       res.status === 401 ||
       res.status === 403 ||
-      res.status === 404 ||
       res.status === 407 ||
-      res.status === 429 ||
-      res.status === 503
+      res.status === 429
     ) {
       void res.body?.cancel().catch(() => {});
       return { ok: false, accountRejected: true, status: res.status };
@@ -2917,20 +2920,23 @@ export function injectPriorityXtreamTracksIntoChannels(
 async function readUpstreamHeadChunkValid(upstream: Response, timeoutMs = 2_200): Promise<boolean> {
   if (!upstream.body) return false;
   const reader = upstream.body.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const first = await Promise.race([
-      reader.read(),
-      new Promise<{ done: true; value: undefined }>((resolve) =>
-        setTimeout(() => resolve({ done: true, value: undefined }), timeoutMs)
-      ),
-    ]);
-    if (first.done || !first.value || first.value.byteLength < 16) {
-      return false;
+    // Network packet boundaries are not media boundaries. Keep a single deadline
+    // and a bounded prefix even if the first read only contains a few bytes.
+    const deadline = new Promise<null>(resolve => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    const prefix = Buffer.alloc(96);
+    let offset = 0;
+    while (offset < 16) {
+      const chunk = await Promise.race([reader.read(), deadline]);
+      if (!chunk || chunk.done || !chunk.value.length) return false;
+      const bytes = chunk.value.subarray(0, prefix.length - offset);
+      prefix.set(bytes, offset);
+      offset += bytes.length;
     }
-    const sample = Buffer.from(first.value.subarray(0, Math.min(96, first.value.byteLength)))
-      .toString('utf8')
-      .trimStart()
-      .toLowerCase();
+    const sample = prefix.toString('utf8', 0, offset).trimStart().toLowerCase();
     if (
       sample.startsWith('<!doc') ||
       sample.startsWith('<html') ||
@@ -2944,6 +2950,7 @@ async function readUpstreamHeadChunkValid(upstream: Response, timeoutMs = 2_200)
   } catch {
     return false;
   } finally {
+    clearTimeout(timer);
     void reader.cancel().catch(() => {});
   }
 }
@@ -2968,7 +2975,7 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
   if (routeKind === 'live') {
     const manifest = await resolveProviderLiveManifest(providerId, streamId).catch(() => null);
     const ok = Boolean(manifest);
-    probeAliveCache.set(cacheKey, ok);
+    probeAliveCache.set(cacheKey, ok, ok ? 45_000 : 2_000);
     return ok;
   }
 
@@ -3009,7 +3016,6 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
       if (
         upstream.status === 401 ||
         upstream.status === 403 ||
-        upstream.status === 404 ||
         upstream.status === 407 ||
         upstream.status === 429
       ) {
@@ -3038,7 +3044,8 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
     }
   }
 
-  probeAliveCache.set(cacheKey, false);
+  // A transient miss must not poison a fresh playback attempt.
+  probeAliveCache.set(cacheKey, false, 2_000);
   return false;
 }
 

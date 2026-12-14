@@ -795,8 +795,14 @@ export async function handleCatalogMediaExtract(
           })
         );
       }
-      if (retryTasks.length > 0) {
-        await Promise.allSettled(retryTasks);
+      if (retryTasks.length > 0 || !allDiscoverySettled || orderedTracks.length > 0) {
+        // Original jobs can finish after the second snapshot. Re-read them
+        // even when there were no providers eligible for a forced retry.
+        await withExtractTimeout(
+          Promise.allSettled([...retryTasks, fullDiscoveryPromise]).then(() => undefined),
+          Math.max(100, Math.min(4000, 12_000 - (Date.now() - extractStartedAt))),
+          undefined
+        );
         const snap3 = buildRankedSnapshot();
         orderedTracks = snap3.orderedTracks;
         if (snap3.orderedTracks.length > 0) {

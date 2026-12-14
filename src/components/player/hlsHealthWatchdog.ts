@@ -116,7 +116,7 @@ export function scoreBackupSatelliteTrack(
 
   // Real-time server health status takes top priority so failover never wastes time on down tracks
   const healthStatus = track.health?.status;
-  if (healthStatus === 'up') {
+  if (healthStatus === 'up' || healthStatus === 'healthy') {
     score += 110;
     const latency = track.health?.latencyMs;
     if (typeof latency === 'number' && latency > 0) {

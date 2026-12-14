@@ -323,7 +323,9 @@ export function registerStreamExtractRoute(
       if (!forceExtract && canonicalCoalesceKey && inFlightExtractMap.get(canonicalCoalesceKey) === boundedExtraction) {
         inFlightExtractMap.delete(canonicalCoalesceKey);
       }
-      if (polling && pollKey && (!outcome || !outcome.ok) && pollJobs.get(pollKey) === boundedExtraction) {
+      // Preserve terminal errors between HTTP polls. A fresh attempt gets a new
+      // pollId, but a delayed poll must never launch a duplicate search.
+      if (polling && pollKey && !outcome && pollJobs.get(pollKey) === boundedExtraction) {
         pollJobs.delete(pollKey);
       }
     };

@@ -97,3 +97,14 @@ it('keeps the stall monitor off the first segment and still recovers a later fre
   expect(monitor.check(video,15000,true).action).toBe('healthy');
   expect(monitor.check(video,18000,true).action).toBe('recover_signal');
 });
+
+it('uses fresh health for automatic TV tuning without reordering the source selector', () => {
+  const list = [
+    {sig:{sourceUrl:url(0),health:{status:'down' as const,checkedAt:1}}},
+    {sig:{sourceUrl:url(1),health:{status:'healthy' as const,checkedAt:1}}},
+  ];
+  expect(preferRecentLive('dial',list,true,5,true)[0]).toBe(list[1]);
+  expect(preferRecentLive('dial',list,true,100000,true)[0]).toBe(list[0]);
+  expect(preferRecentLive('fixture',list,false,5)[0]).toBe(list[0]);
+  expect(list[0].sig.sourceUrl).toBe(url(0));
+});

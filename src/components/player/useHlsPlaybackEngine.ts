@@ -1,3 +1,4 @@
+import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
 import { pickLang } from '../../utils/i18n';
@@ -204,6 +205,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let networkRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let nativeRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let cleanupUnmuteListener: (() => void) | null = null;
+    let decodedLive = false;
+    const recordPlaying = () => {
+      if (cancelled || decodedLive || !videoState.isLive || video.videoWidth === 0 ||
+          video.readyState < 2 || latestVideoStateRef.current.url !== videoState.url) return;
+      decodedLive = true;
+      const raw = videoState.tracks?.[videoState.activeTrackIndex]?.sourceUrl || videoState.rawSourceUrl;
+      if (raw) noteLiveResult(videoState.channelId || videoState.title, raw, true);
+    };
+    let pendingSwitch = false;
     let didTriggerBackupSwitch = false;
     let lastBackupSwitchAt = 0;
     let manifestHasAudioCodec = false;
@@ -304,6 +314,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     };
 
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
+      if (pendingSwitch && !cancelled) return true;
       const isLinearTvDial = isTvMode || Boolean(videoState.channelId && /^tdt-/.test(videoState.channelId));
       const hasBackups = (videoState.tracks?.length || 0) > 1 || Boolean(videoState.backupStreamUrl);
       if (videoState.isLive && isLinearTvDial && !hasBackups) {
@@ -320,7 +331,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         lastBackupSwitchAt = now;
         setStreamRefreshPhase('switching');
         setIsBuffering(true);
+        pendingSwitch = true;
         const switchSafetyTimer = setTimeout(() => {
+          pendingSwitch = false;
           if (!cancelled) {
             didTriggerBackupSwitch = false;
             setIsBuffering(false);
@@ -336,6 +349,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>)
             .then((switched) => {
+              pendingSwitch = false;
               clearTimeout(switchSafetyTimer);
               if (!cancelled && switched === false) {
                 didTriggerBackupSwitch = false;
@@ -345,6 +359,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }
             })
             .catch(() => {
+              pendingSwitch = false;
               clearTimeout(switchSafetyTimer);
               if (!cancelled) {
                 didTriggerBackupSwitch = false;
@@ -354,6 +369,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }
             });
         } else if (res === false) {
+          pendingSwitch = false;
           clearTimeout(switchSafetyTimer);
           didTriggerBackupSwitch = false;
           setIsBuffering(false);
@@ -836,7 +852,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             if (video.paused && video.readyState >= 2) return;
             void liveAudioGuardTriggered;
             void manifestHasAudioCodec;
-            const res = liveHealthMonitor.check(video, Date.now());
+            const res = liveHealthMonitor.check(video, Date.now(), decodedLive && !pendingSwitch);
             if (res.isStalled) {
               setIsBuffering(true);
             }
@@ -1441,6 +1457,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       return true;
     };
 
+    video.addEventListener('playing', recordPlaying);
     let cleanupDirectListeners: (() => void) | null = null;
     if (videoState.mode === 'hls') {
       const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
@@ -1826,6 +1843,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     return () => {
       cancelled = true;
+      video.removeEventListener('playing', recordPlaying);
       clearStartupBufferingTimer();
       effectAbortCtrl.abort();
       video.removeEventListener('timeupdate', onVodTimeTrack);

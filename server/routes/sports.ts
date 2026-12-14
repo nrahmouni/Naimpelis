@@ -164,9 +164,12 @@ function orderBoardChannels(
   }));
   indexed.sort(
     (a, b) =>
-      a.matchPrio - b.matchPrio ||
+      // Compare measured health across event feeds before choosing a brand.
+      // Generic 24/7 stations must not displace a fixture-specific feed.
+      Number(a.matchPrio === 2) - Number(b.matchPrio === 2) ||
       a.langRank - b.langRank ||
       a.hRank - b.hRank ||
+      b.matchPrio - a.matchPrio ||
       a.latBucket - b.latBucket ||
       a.idx - b.idx
   );
