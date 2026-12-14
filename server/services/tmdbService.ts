@@ -19,7 +19,7 @@ const tmdbSingleFlight = new SingleFlightRegistry<unknown>();
 let tmdbIpv4KeepAliveAgent = new https.Agent({
   keepAlive: true,
   family: 4,
-  maxSockets: 6,
+  maxSockets: 16,
   keepAliveMsecs: 10_000,
 });
 
@@ -32,20 +32,26 @@ function resetTmdbKeepAliveAgent(): void {
   tmdbIpv4KeepAliveAgent = new https.Agent({
     keepAlive: true,
     family: 4,
-    maxSockets: 6,
+    maxSockets: 16,
     keepAliveMsecs: 10_000,
   });
 }
 
-// Bound concurrent upstream requests to TMDB to avoid socket bursts / edge timeouts
-const MAX_CONCURRENT_TMDB = 4;
+// Bound concurrent upstream requests to TMDB while reserving priority capacity for interactive searches
+const MAX_CONCURRENT_TMDB = 12;
+const MAX_CONCURRENT_TMDB_SEARCH_BURST = 16;
 let activeTmdbRequests = 0;
 const tmdbWaitQueue: Array<() => void> = [];
 
-async function withTmdbSemaphore<T>(fn: () => Promise<T>): Promise<T> {
-  if (activeTmdbRequests >= MAX_CONCURRENT_TMDB) {
+async function withTmdbSemaphore<T>(fn: () => Promise<T>, highPriority = false): Promise<T> {
+  const limit = highPriority ? MAX_CONCURRENT_TMDB_SEARCH_BURST : MAX_CONCURRENT_TMDB;
+  if (activeTmdbRequests >= limit) {
     await new Promise<void>((resolve) => {
-      tmdbWaitQueue.push(resolve);
+      if (highPriority) {
+        tmdbWaitQueue.unshift(resolve);
+      } else {
+        tmdbWaitQueue.push(resolve);
+      }
     });
   }
   activeTmdbRequests += 1;
@@ -169,6 +175,10 @@ export async function fetchTmdbJson<T>(
     return cached as T;
   }
 
+  const isInteractiveSearch = endpointPath.includes('/search/');
+  const firstAttemptTimeoutMs = isInteractiveSearch ? 3200 : 5500;
+  const retryAttemptTimeoutMs = isInteractiveSearch ? 4500 : 7000;
+
   return tmdbSingleFlight.run(cacheKey, () =>
     withTmdbSemaphore(async () => {
       let lastErr: unknown = null;
@@ -176,8 +186,8 @@ export async function fetchTmdbJson<T>(
         try {
           const { status, data } =
             attempt === 0
-              ? await tmdbIpv4GetJson<T>(cacheKey, 6000)
-              : await tmdbFreshFetchJson<T>(cacheKey, 7500);
+              ? await tmdbIpv4GetJson<T>(cacheKey, firstAttemptTimeoutMs)
+              : await tmdbFreshFetchJson<T>(cacheKey, retryAttemptTimeoutMs);
           if (data !== null) {
             tmdbResponseCache.set(cacheKey, data, cacheTtlMs);
             tmdbStaleFallbackCache.set(cacheKey, data);
@@ -190,12 +200,13 @@ export async function fetchTmdbJson<T>(
           lastErr = new Error(`TMDB HTTP ${status}`);
         } catch (err) {
           lastErr = err;
-          if (attempt === 0) {
+          const errCode = (err as { code?: string } | null)?.code || '';
+          if (attempt === 0 && (errCode === 'ECONNRESET' || errCode === 'EPIPE' || errCode === 'ENOTFOUND')) {
             resetTmdbKeepAliveAgent();
           }
         }
         if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 150));
+          await new Promise((r) => setTimeout(r, 120));
         }
       }
 
@@ -208,7 +219,7 @@ export async function fetchTmdbJson<T>(
       const errMsg = lastErr instanceof Error ? lastErr.message : String(lastErr || 'unknown');
       logger.info({ endpointPath, reason: errMsg }, 'tmdb_fetch_fallback_null');
       return null;
-    })
+    }, isInteractiveSearch)
   ) as Promise<T | null>;
 }
 

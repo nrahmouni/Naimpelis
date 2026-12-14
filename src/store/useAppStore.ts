@@ -239,9 +239,11 @@ interface AppShellState {
   authNotice: string | null;
   isPlayerFullscreenStage: boolean;
   playerFullscreenExitFn: (() => void) | null;
+  mobileSearchActive: boolean;
   setSessionMode: (mode: SessionMode) => void;
   setHasEnteredApp: (entered: boolean) => void;
   setPlayerFullscreenStage: (active: boolean, exitFn?: (() => void) | null) => void;
+  setMobileSearchActive: (active: boolean) => void;
   setShareToast: (msg: string | null) => void;
   setTvRegion: (region: string) => void;
   setTdtCategory: (category: string) => void;
@@ -440,6 +442,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   showLegalModal: false,
   showNotificationCenter: false,
   showCommandSearch: false,
+  mobileSearchActive: false,
   showSurpriseModal: false,
   typingUsers: [],
   subtitleStyle: loadSubtitleStyle(),
@@ -594,6 +597,10 @@ export const useAppStore = create<AppShellState>((set, get) => ({
     if (get().homeSearchOverlayDismissed === homeSearchOverlayDismissed) return;
     set({ homeSearchOverlayDismissed });
   },
+  setMobileSearchActive: (mobileSearchActive) => {
+    if (get().mobileSearchActive === mobileSearchActive) return;
+    set({ mobileSearchActive });
+  },
   setWorldSearchQuery: (world, q) => {
     const cur = get().worldSearchQueries[world] ?? '';
     if (cur === q) return;
@@ -617,7 +624,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
       ) {
         return;
       }
-      set({ activeWorld, lastUsedWorld: primary, isFloatingRoomOpen: false });
+      set({ activeWorld, lastUsedWorld: primary, isFloatingRoomOpen: false, mobileSearchActive: false });
       if (typeof localStorage !== 'undefined') {
         try {
           localStorage.setItem(LAST_WORLD_KEY, primary);
@@ -627,8 +634,8 @@ export const useAppStore = create<AppShellState>((set, get) => ({
       }
       return;
     }
-    if (cur.activeWorld === activeWorld && cur.isFloatingRoomOpen === false) return;
-    set({ activeWorld, isFloatingRoomOpen: false });
+    if (cur.activeWorld === activeWorld && cur.isFloatingRoomOpen === false && cur.mobileSearchActive === false) return;
+    set({ activeWorld, isFloatingRoomOpen: false, mobileSearchActive: false });
   },
   pushWorldHistory: (world) => {
     set((prev) => {

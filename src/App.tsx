@@ -77,6 +77,7 @@ export function App() {
 
   const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
+  const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
   useEffect(() => {
@@ -418,6 +419,7 @@ export function App() {
                 onLogoClick={handleLogoClick}
                 onOpenSearch={handleOpenSearch}
                 onOpenProfile={handleOpenProfile}
+                hiddenOnMobile={mobileSearchActive}
               />
             </SectionErrorBoundary>
           )}
@@ -665,6 +667,8 @@ export function App() {
           />
 
           {!isMobileChatWithKeyboard &&
+            !isMobileKeyboardOpen &&
+            !mobileSearchActive &&
             !isAutoImmersiveLandscape &&
             !isPlayerFullscreenStage &&
             !roomState.isInActiveGame &&

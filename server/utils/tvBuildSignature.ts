@@ -18,7 +18,7 @@ function isProductionRuntime(): boolean {
 
 function computeTvBuildSignature(resolvedRoot: string, isProd: boolean): string {
   const hash = crypto.createHash('sha1');
-  hash.update(String(ENV.appVersionName || '3.3.0'));
+  hash.update(String(ENV.appVersionName || '1.0.0'));
 
   const candidatePaths: string[] = [];
   const publicDir = path.resolve(resolvedRoot, 'public');

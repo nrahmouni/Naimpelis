@@ -9,6 +9,7 @@ import {
   CLIENT_APK_VERSION_CODE,
   compareSemver,
   formatAppVersionLabel,
+  formatFooterVersionLabel,
   parseSemver,
 } from '../src/utils/versionSync';
 import { ENV } from '../server/config/env';
@@ -23,6 +24,7 @@ describe('Riffan TV 1.0 (1.0.0) Semantic Versioning & Safe Update Flow', () => {
     expect(CLIENT_APP_CHANNEL).toBe('stable');
     expect(CLIENT_APK_VERSION_CODE).toBe(100);
     expect(formatAppVersionLabel()).toBe('Riffan TV v1.0.0');
+    expect(formatFooterVersionLabel()).toBe('Riffan TV · v1.0.0');
 
     const webManifest = JSON.parse(
       fs.readFileSync(path.resolve(process.cwd(), 'public/manifest.webmanifest'), 'utf8')
@@ -68,11 +70,25 @@ describe('Riffan TV 1.0 (1.0.0) Semantic Versioning & Safe Update Flow', () => {
     expect(settingsSrc).toContain('formatAppVersionLabel');
     expect(settingsSrc).toContain('checkRemoteAppVersion');
 
+    const footerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ui/AppFooter.tsx'),
+      'utf8'
+    );
+    expect(footerSrc).toContain('formatFooterVersionLabel');
+    expect(footerSrc).not.toMatch(/v3\.0/i);
+
     const adminSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/admin/AdminConsolePage.tsx'),
       'utf8'
     );
-    expect(adminSrc).toContain("Riffan TV v{snapshot?.version || '1.0.0'}");
+    expect(adminSrc).toContain('formatFooterVersionLabel(snapshot?.version || CLIENT_APP_VERSION)');
+
+    const swRouteSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/routes/systemMiscRoutes.ts'),
+      'utf8'
+    );
+    expect(swRouteSrc).toContain('caches.keys()');
+    expect(swRouteSrc).toContain('SW_APP_VERSION');
   });
 
   it('keeps public/tv/tv-state.js and public/tv/tv-i18n.js strictly ES5-compatible', () => {

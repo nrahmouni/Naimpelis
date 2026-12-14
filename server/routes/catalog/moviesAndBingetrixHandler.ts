@@ -39,7 +39,8 @@ import {
   searchWarmProviderCatalog,
 } from '../../services/providers/xtreamMultiProviderService.ts';
 import { tvLangProbeCache } from './tvDetailsHandler.ts';
-import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+import { redisDel, redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+import { REDIS_V1_KEYS } from '../../services/redisCatalogCache.ts';
 import { searchMasterCatalog, upsertMasterMovie } from '../../db/masterCatalogRepository.ts';
 import { authorizedCatalogConfigKey, getAuthorizedVodCatalog, mergeAuthorizedVodCatalog } from '../../services/providers/authorizedVodCatalog.ts';
 
@@ -47,6 +48,7 @@ const TMDB_API_KEY = ENV.tmdbApiKey;
 const MOVIES_FRESH_TTL_MS = 5 * 60 * 1000;
 const MOVIES_STALE_TTL_MS = 60 * 60 * 1000;
 const MOVIES_REDIS_TTL_SEC = 15 * 60;
+const MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS = 5;
 
 interface CachedMoviesPayload {
   movies: unknown[];
@@ -85,13 +87,16 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     const sort = String(req.query.sort || '').toLowerCase();
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
-    const mergedCacheKey = `merged-es-v14|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|${query}`;
+    const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
+    const mergedCacheKey = query
+      ? `merged-es-search-v15|${provider}|${page}|${normalizedSearchKey}`
+      : `merged-es-v15|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
     const loadAuthorizedPage = () => !isTestEnv && provider === 'all' ? getAuthorizedVodCatalog({mediaType:'movie', query, category, sort, page, language:'es-ES'}) : Promise.resolve({items:[],hasMore:false});
 
     const cachedMerged = movieCatalogCache.get(mergedCacheKey);
-    if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_FRESH_TTL_MS) {
+    if (cachedMerged && cachedMerged.movies.length > 0 && Date.now() - cachedMerged.ts < MOVIES_FRESH_TTL_MS) {
       return res.json({
         success: true,
         movies: cachedMerged.movies,
@@ -115,6 +120,21 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           page,
         });
       }
+    }
+
+    // Cache-First PG Fast-Check: if PostgreSQL already holds >= 5 movies for this query,
+    // return immediately (<100ms) and refresh/enrich via TMDB + providers in background (SWR).
+    // If PG returns < 5 (including 0), execute mandatory external TMDB + providers fallback.
+    let preloadedPgMovies: Awaited<ReturnType<typeof searchMasterCatalog>>['movies'] = [];
+    if (query && page === 1 && provider === 'all' && !isTestEnv) {
+      const searchQ = correctCommonSearchTypos(query) || query;
+      preloadedPgMovies = await raceWithTimerCleanup(
+        searchMasterCatalog(searchQ, 24)
+          .then((r) => r.movies || [])
+          .catch(() => []),
+        350,
+        []
+      );
     }
 
     if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_STALE_TTL_MS && cachedMerged.movies.length > 0) {
@@ -197,7 +217,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
             hasMore: false,
           })
         ),
-        query ? 2400 : 2800,
+        query ? 3000 : 2800,
         { items: [], hasMore: false }
       );
     };
@@ -211,7 +231,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
             hasMore: false,
           })
         ),
-        query ? 2400 : 2800,
+        query ? 3000 : 2800,
         { movies: [], hasMore: false }
       );
 
@@ -219,7 +239,9 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     const gnulaPromise = scrapeGnulaMoviesFast();
 
     const pgSearchPromise =
-      query && !isTestEnv
+      preloadedPgMovies.length > 0
+        ? Promise.resolve(preloadedPgMovies)
+        : query && !isTestEnv
         ? raceWithTimerCleanup(
             searchMasterCatalog(searchQueryForScrapers, 20)
               .then((r) => r.movies || [])
@@ -234,15 +256,15 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         fetchTmdbMovieCatalog({ lang: 'es-ES', category, sort, page, query: searchQueryForScrapers, provider }).catch(
           () => ({ movies: [], hasMore: false })
         ),
-        query ? 2200 : 3200,
+        query ? 3800 : 3400,
         { movies: [], hasMore: false }
       ),
-      raceWithTimerCleanup(loadAuthorizedPage(), 750, { items: [], hasMore: false }),
+      raceWithTimerCleanup(loadAuthorizedPage(), 1400, { items: [], hasMore: false }),
       pgSearchPromise,
     ]);
 
     const mappedPgMovies = pgMovies.map((m) => ({
-      id: m.id,
+      id: m.tmdbId ? `es-${provider}-movie-${m.tmdbId}` : m.id,
       tmdbId: m.tmdbId ?? undefined,
       mediaType: 'movie' as const,
       title: m.title,
@@ -257,8 +279,10 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     }));
 
     const hasPrimaryCatalog =
-      tmdbData.movies.length > 0 || authorizedPage.items.length > 0 || mappedPgMovies.length > 0;
-    const scraperGraceMs = hasPrimaryCatalog ? (query ? 140 : 280) : (query ? 900 : 1500);
+      tmdbData.movies.length >= 3 ||
+      authorizedPage.items.length >= 3 ||
+      mappedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS;
+    const scraperGraceMs = hasPrimaryCatalog ? (query ? 220 : 280) : (query ? 2200 : 1500);
     const [movidyData, gnulaData] = await raceWithTimerCleanup(
       Promise.all([movidyPromise, gnulaPromise]),
       scraperGraceMs,
@@ -354,14 +378,14 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         0
       );
       const topMovieHasMovidy = Boolean(combinedMovies[0]?.movidyUrl);
-      const shouldBlockOnLiveFallback = combinedMovies.length === 0 && indexedHits.length === 0;
+      const shouldBlockOnLiveFallback = combinedMovies.length < 3 && indexedHits.length === 0;
       if (!shouldBlockOnLiveFallback && (topExistingScore < 240 || !topMovieHasMovidy)) {
         void liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []);
       }
       const fallbackHits = shouldBlockOnLiveFallback
         ? await raceWithTimerCleanup(
             liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []),
-            750,
+            2200,
             []
           )
         : [];
@@ -519,14 +543,24 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     };
     movieCatalogCache.set(mergedCacheKey, entry);
     if (!isTestEnv && page <= 3 && mergedMovies.length > 0) {
-      const ttlSec = query ? 6 * 60 : MOVIES_REDIS_TTL_SEC;
+      const ttlSec = query ? 15 * 60 : MOVIES_REDIS_TTL_SEC;
       void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {});
       // Async write-through into PostgreSQL master catalog so future searches hit PG directly
       if (query && page === 1) {
-        void Promise.allSettled(
-          mergedMovies.slice(0, 10).map((m: any) =>
-            upsertMasterMovie({
-              id: String(m.id || (m.tmdbId ? `movie-tmdb-${m.tmdbId}` : '')),
+        const seenUpsertKeys = new Set<string>();
+        const toPersist = mergedMovies
+          .filter((m: any) => {
+            const title = String(m?.title || '').trim();
+            if (!title) return false;
+            const k = m?.tmdbId ? `tmdb:${m.tmdbId}` : `title:${normalizeTitleForMatch(title)}`;
+            if (seenUpsertKeys.has(k)) return false;
+            seenUpsertKeys.add(k);
+            return true;
+          })
+          .slice(0, 15);
+        void (async () => {
+          for (const m of toPersist) {
+            await upsertMasterMovie({
               tmdbId: Number(m.tmdbId || 0) || null,
               title: String(m.title || '').trim(),
               originalTitle: String(m.originalTitle || m.title || '').trim(),
@@ -537,9 +571,10 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
               backdropUrl: String(m.backdrop || '') || null,
               languages: Array.isArray(m.languages) ? m.languages : ['ES'],
               popularity: Number(m.popularity || 0) || 0,
-            })
-          )
-        ).catch(() => {});
+            }).catch(() => {});
+          }
+          await redisDel(REDIS_V1_KEYS.search(query)).catch(() => undefined);
+        })();
       }
     }
 
@@ -551,6 +586,30 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     });
 
     inFlightMovieBuilds.set(mergedCacheKey, coldBuildTask);
+
+    if (preloadedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS) {
+      const fastMovies = preloadedPgMovies.map((m) => ({
+        id: m.tmdbId ? `es-${provider}-movie-${m.tmdbId}` : m.id,
+        tmdbId: m.tmdbId ?? undefined,
+        mediaType: 'movie' as const,
+        title: m.title,
+        originalTitle: m.originalTitle || m.title,
+        year: m.year ? String(m.year) : '',
+        rating: m.rating ? String(m.rating) : '',
+        overview: m.overview || '',
+        poster: m.posterUrl || '',
+        backdrop: m.backdropUrl || m.posterUrl || '',
+        languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ['ES'],
+        popularity: m.popularity || 0,
+      }));
+      const fastEntry = { movies: fastMovies, hasMore: false, ts: Date.now() };
+      movieCatalogCache.set(mergedCacheKey, fastEntry);
+      void redisSetJson(redisCacheKey, fastEntry, 10 * 60).catch(() => {});
+      void coldBuildTask.catch(() => undefined);
+      res.setHeader('X-Catalog-Source', 'postgres-fast');
+      return res.json({ success: true, movies: fastMovies, hasMore: false, page });
+    }
+
     const built = await coldBuildTask;
     res.json({ success: true, movies: built.movies, hasMore: built.hasMore, page });
   } catch (err) {

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type express from 'express';
 import { ENV } from '../config/env.ts';
+import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
 import { applyPublicCacheHeaders } from '../middleware/errorHandler.ts';
 import { readGeneratedAssetSafe } from '../services/dataAssetsService.ts';
 import { getImprovementsSummary } from '../services/improvementsRegistry.ts';
@@ -162,17 +163,30 @@ export function registerSystemMiscRoutes(app: express.Express, deps: SystemMiscR
     const distSw = path.resolve(rootDir, 'dist', 'sw.js');
     if (ENV.isProd && fs.existsSync(distSw)) {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
       return res.sendFile(distSw);
     }
+    const buildSig = getTvBuildSignature(rootDir);
+    const swVersion = String(ENV.appVersionName || '1.0.0').replace(/[^0-9A-Za-z._-]/g, '');
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     res.send(
       [
+        `/* Riffan TV Service Worker v${swVersion} (${buildSig}) */`,
+        `const SW_APP_VERSION = '${swVersion}';`,
+        `const SW_BUILD_SIG = '${buildSig}';`,
         "importScripts('/sw-push.js');",
         "self.addEventListener('install', () => { self.skipWaiting(); });",
-        "self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });",
-        "self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });",
+        "self.addEventListener('activate', (e) => {",
+        '  e.waitUntil((async () => {',
+        "    if (typeof caches !== 'undefined') {",
+        '      const keys = await caches.keys();',
+        '      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));',
+        '    }',
+        '    await self.clients.claim();',
+        '  })());',
+        '});',
+        "self.addEventListener('message', (e) => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });",
       ].join('\n')
     );
   });

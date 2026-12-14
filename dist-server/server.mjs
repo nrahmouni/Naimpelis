@@ -29,6 +29,18 @@ function resolveWorkspaceRootDir() {
   }
   return process.cwd();
 }
+function resolvePackageVersion() {
+  try {
+    const pkgPath = path.join(ROOT_DIR, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      const clean = String(parsed.version || "").trim();
+      if (clean) return clean;
+    }
+  } catch {
+  }
+  return "1.0.0";
+}
 function normalizePublicBaseUrl(raw) {
   const trimmed = raw.trim().replace(/\/+$/, "");
   if (!trimmed) return "";
@@ -68,7 +80,7 @@ function parseOllamaKeepAlive(raw) {
   }
   return clean;
 }
-var __filename, __dirname, ROOT_DIR, isProdEnv, resolvedPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, isTestEnv, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
+var __filename, __dirname, ROOT_DIR, PACKAGE_APP_VERSION, isProdEnv, resolvedPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, isTestEnv, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
 var init_env = __esm({
   "server/config/env.ts"() {
     if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
@@ -77,6 +89,7 @@ var init_env = __esm({
     __filename = fileURLToPath(import.meta.url);
     __dirname = path.dirname(__filename);
     ROOT_DIR = resolveWorkspaceRootDir();
+    PACKAGE_APP_VERSION = resolvePackageVersion();
     isProdEnv = process.env.NODE_ENV === "production";
     resolvedPort = parsePortFromArgvOrEnv();
     parsedOllamaTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
@@ -117,7 +130,7 @@ var init_env = __esm({
       appUrl: resolvedPublicBaseUrl || resolvedLegacyAppUrl,
       spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
       spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-      appVersionName: process.env.NAIM_APP_VERSION || "1.0.0",
+      appVersionName: process.env.NAIM_APP_VERSION || PACKAGE_APP_VERSION,
       appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 100,
       appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 100,
       appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 100,
@@ -148,7 +161,7 @@ var init_env = __esm({
       ollamaModel: resolvedOllamaModel,
       ollamaTimeoutMs: resolvedOllamaTimeoutMs,
       ollamaKeepAlive: resolvedOllamaKeepAlive,
-      postgresPoolMax: Math.max(2, Math.min(16, Number(process.env.PG_POOL_MAX) || 8)),
+      postgresPoolMax: Math.max(4, Math.min(32, Number(process.env.PG_POOL_MAX) || 20)),
       pgSslMode: String(process.env.PGSSLMODE || "disable").trim().toLowerCase() || "disable",
       redisUrl: String(process.env.REDIS_URL || "").trim(),
       redisHost: String(process.env.REDIS_HOST || "").trim(),
@@ -26029,10 +26042,11 @@ async function upsertStreamHealth(input) {
 }
 async function upsertMasterMovie(input) {
   const normalizedTitle = normalizeTextForDedupe(input.title);
+  if (!normalizedTitle) return null;
   const yearNum = typeof input.year === "number" && Number.isFinite(input.year) ? Math.round(input.year) : null;
   const dedupeHash = buildDedupeHash([normalizedTitle, yearNum ?? ""]);
   const canonicalSlug = buildCanonicalSlug(input.title, input.tmdbId ?? yearNum ?? dedupeHash.slice(0, 6));
-  const id = (input.id || (input.tmdbId ? `mov_tmdb_${input.tmdbId}` : `mov_${dedupeHash.slice(0, 14)}`)).slice(0, 96);
+  const id = (input.tmdbId ? `mov_tmdb_${input.tmdbId}` : `mov_${dedupeHash.slice(0, 14)}`).slice(0, 96);
   const now = Date.now();
   const res = await pgQuery(
     `INSERT INTO movies (
@@ -26098,10 +26112,11 @@ async function upsertMasterMovie(input) {
 }
 async function upsertMasterSeries(input) {
   const normalizedTitle = normalizeTextForDedupe(input.title);
+  if (!normalizedTitle) return null;
   const yearNum = typeof input.year === "number" && Number.isFinite(input.year) ? Math.round(input.year) : null;
   const dedupeHash = buildDedupeHash([normalizedTitle, yearNum ?? ""]);
   const canonicalSlug = buildCanonicalSlug(input.title, input.tmdbId ?? yearNum ?? dedupeHash.slice(0, 6));
-  const id = (input.id || (input.tmdbId ? `ser_tmdb_${input.tmdbId}` : `ser_${dedupeHash.slice(0, 14)}`)).slice(0, 96);
+  const id = (input.tmdbId ? `ser_tmdb_${input.tmdbId}` : `ser_${dedupeHash.slice(0, 14)}`).slice(0, 96);
   const now = Date.now();
   const res = await pgQuery(
     `INSERT INTO series (
@@ -26238,7 +26253,9 @@ async function listMasterMovies(opts) {
   }
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
-    conds.push(`(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1})`);
+    conds.push(
+      `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
+    );
     params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
     idx += 2;
   }
@@ -26293,7 +26310,9 @@ async function listMasterSeries(opts) {
   }
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
-    conds.push(`(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1})`);
+    conds.push(
+      `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
+    );
     params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
     idx += 2;
   }
@@ -48511,7 +48530,7 @@ function isProductionRuntime() {
 }
 function computeTvBuildSignature(resolvedRoot, isProd) {
   const hash = crypto18.createHash("sha1");
-  hash.update(String(ENV.appVersionName || "3.3.0"));
+  hash.update(String(ENV.appVersionName || "1.0.0"));
   const candidatePaths = [];
   const publicDir = path18.resolve(resolvedRoot, "public");
   const distDir = path18.resolve(resolvedRoot, "dist");
@@ -49141,7 +49160,7 @@ var tmdbSingleFlight = new SingleFlightRegistry();
 var tmdbIpv4KeepAliveAgent = new https2.Agent({
   keepAlive: true,
   family: 4,
-  maxSockets: 6,
+  maxSockets: 16,
   keepAliveMsecs: 1e4
 });
 function resetTmdbKeepAliveAgent() {
@@ -49152,17 +49171,23 @@ function resetTmdbKeepAliveAgent() {
   tmdbIpv4KeepAliveAgent = new https2.Agent({
     keepAlive: true,
     family: 4,
-    maxSockets: 6,
+    maxSockets: 16,
     keepAliveMsecs: 1e4
   });
 }
-var MAX_CONCURRENT_TMDB = 4;
+var MAX_CONCURRENT_TMDB = 12;
+var MAX_CONCURRENT_TMDB_SEARCH_BURST = 16;
 var activeTmdbRequests = 0;
 var tmdbWaitQueue = [];
-async function withTmdbSemaphore(fn) {
-  if (activeTmdbRequests >= MAX_CONCURRENT_TMDB) {
+async function withTmdbSemaphore(fn, highPriority = false) {
+  const limit = highPriority ? MAX_CONCURRENT_TMDB_SEARCH_BURST : MAX_CONCURRENT_TMDB;
+  if (activeTmdbRequests >= limit) {
     await new Promise((resolve) => {
-      tmdbWaitQueue.push(resolve);
+      if (highPriority) {
+        tmdbWaitQueue.unshift(resolve);
+      } else {
+        tmdbWaitQueue.push(resolve);
+      }
     });
   }
   activeTmdbRequests += 1;
@@ -49264,13 +49289,16 @@ async function fetchTmdbJson(endpointPath, params = {}, cacheTtlMs = 5 * 60 * 1e
   if (cached !== void 0) {
     return cached;
   }
+  const isInteractiveSearch = endpointPath.includes("/search/");
+  const firstAttemptTimeoutMs = isInteractiveSearch ? 3200 : 5500;
+  const retryAttemptTimeoutMs = isInteractiveSearch ? 4500 : 7e3;
   return tmdbSingleFlight.run(
     cacheKey,
     () => withTmdbSemaphore(async () => {
       let lastErr = null;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-          const { status, data } = attempt === 0 ? await tmdbIpv4GetJson(cacheKey, 6e3) : await tmdbFreshFetchJson(cacheKey, 7500);
+          const { status, data } = attempt === 0 ? await tmdbIpv4GetJson(cacheKey, firstAttemptTimeoutMs) : await tmdbFreshFetchJson(cacheKey, retryAttemptTimeoutMs);
           if (data !== null) {
             tmdbResponseCache.set(cacheKey, data, cacheTtlMs);
             tmdbStaleFallbackCache.set(cacheKey, data);
@@ -49283,12 +49311,13 @@ async function fetchTmdbJson(endpointPath, params = {}, cacheTtlMs = 5 * 60 * 1e
           lastErr = new Error(`TMDB HTTP ${status}`);
         } catch (err) {
           lastErr = err;
-          if (attempt === 0) {
+          const errCode = err?.code || "";
+          if (attempt === 0 && (errCode === "ECONNRESET" || errCode === "EPIPE" || errCode === "ENOTFOUND")) {
             resetTmdbKeepAliveAgent();
           }
         }
         if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 150));
+          await new Promise((r) => setTimeout(r, 120));
         }
       }
       const stale = tmdbStaleFallbackCache.get(cacheKey);
@@ -49299,7 +49328,7 @@ async function fetchTmdbJson(endpointPath, params = {}, cacheTtlMs = 5 * 60 * 1e
       const errMsg = lastErr instanceof Error ? lastErr.message : String(lastErr || "unknown");
       logger.info({ endpointPath, reason: errMsg }, "tmdb_fetch_fallback_null");
       return null;
-    })
+    }, isInteractiveSearch)
   );
 }
 async function fetchTmdbUrlJson(fullUrl, cacheTtlMs = 5 * 60 * 1e3) {
@@ -87015,6 +87044,7 @@ init_redisClient();
 init_masterCatalogRepository();
 var TMDB_API_KEY4 = ENV.tmdbApiKey;
 var SERIES_REDIS_TTL_SEC = 15 * 60;
+var MIN_LOCAL_PG_SEARCH_RESULTS = 5;
 var seriesCatalogCache = new LruTtlCache(
   450,
   10 * 60 * 1e3
@@ -87163,11 +87193,12 @@ async function handleSeriesCatalogRequest(req, res, deps) {
     const langParam = String(req.query.lang || "es").toLowerCase() === "en" ? "en-US" : "es-ES";
     const isSpanishCatalog = langParam === "es-ES";
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || "1"), 10) || 1));
-    const cacheKey = `v10|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
+    const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : "";
+    const cacheKey = query ? `v11-search|${langParam}|${provider}|${page}|${normalizedSearchKey}` : `v11|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:series:${cacheKey}`;
     const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
     const cached = seriesCatalogCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 5 * 60 * 1e3) {
+    if (cached && cached.series.length > 0 && Date.now() - cached.ts < 5 * 60 * 1e3) {
       return res.json({ success: true, series: cached.series, hasMore: cached.hasMore, page });
     }
     if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && page <= 3) {
@@ -87182,6 +87213,15 @@ async function handleSeriesCatalogRequest(req, res, deps) {
         staleCache.set(cacheKey, entry);
         return res.json({ success: true, series: entry.series, hasMore: entry.hasMore, page });
       }
+    }
+    let preloadedPgSeriesHits = [];
+    if (query && page === 1 && provider === "all" && !isTestEnv2 && !deps?.fetchTmdbUrlJsonFn) {
+      preloadedPgSeriesHits = await Promise.race([
+        searchMasterCatalog(query, 24).then((r) => r.series || []).catch(() => []),
+        new Promise(
+          (resolve) => setTimeout(() => resolve([]), 350)
+        )
+      ]);
     }
     const runFreshSeriesBuild = () => {
       const existingFlight = !deps?.fetchTmdbUrlJsonFn ? inFlightSeriesBuilds.get(cacheKey) : void 0;
@@ -87338,7 +87378,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           return Promise.race([
             p,
             new Promise(
-              (resolve) => setTimeout(() => resolve({ series: [], hasMore: false }), query ? 1200 : 2400)
+              (resolve) => setTimeout(() => resolve({ series: [], hasMore: false }), query ? 3e3 : 2400)
             )
           ]);
         };
@@ -87355,7 +87395,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           return Promise.race([
             p,
             new Promise(
-              (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), query ? 1200 : 2400)
+              (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), query ? 3e3 : 2400)
             )
           ]);
         };
@@ -87364,30 +87404,31 @@ async function handleSeriesCatalogRequest(req, res, deps) {
         const boundedAuthorizedPromise = Promise.race([
           authorizedPagePromise,
           new Promise(
-            (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), 900)
+            (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), 1400)
           )
         ]);
-        const pgSeriesSearchPromise = query && !isTestEnv2 && !deps?.fetchTmdbUrlJsonFn ? Promise.race([
+        const pgSeriesSearchPromise = preloadedPgSeriesHits.length > 0 ? Promise.resolve(preloadedPgSeriesHits) : query && !isTestEnv2 && !deps?.fetchTmdbUrlJsonFn ? Promise.race([
           searchMasterCatalog(query, 20).then((r) => r.series || []).catch(() => []),
           new Promise((resolve) => setTimeout(() => resolve([]), 350))
         ]) : Promise.resolve([]);
         const [curatedAnimeRaw, oJson, json, pgSeriesHits] = await Promise.all([
           Promise.race([
             curatedAnimeSeedPromise.catch(() => []),
-            new Promise((resolve) => setTimeout(() => resolve([]), 1600))
+            new Promise((resolve) => setTimeout(() => resolve([]), 1800))
           ]),
           originalsBoostEndpoint ? Promise.race([
             tmdbUrlJson(originalsBoostEndpoint, 5 * 60 * 1e3).catch(() => null),
-            new Promise((resolve) => setTimeout(() => resolve(null), 2e3))
+            new Promise((resolve) => setTimeout(() => resolve(null), 2600))
           ]) : Promise.resolve(null),
           Promise.race([
             tmdbUrlJson(endpoint, 5 * 60 * 1e3).catch(() => null),
-            new Promise((resolve) => setTimeout(() => resolve(null), query ? 2200 : 3e3))
+            new Promise((resolve) => setTimeout(() => resolve(null), query ? 3800 : 3400))
           ]),
           pgSeriesSearchPromise
         ]);
-        const hasPrimarySeries = curatedAnimeRaw.length > 0 || pgSeriesHits.length > 0 || Array.isArray(oJson?.results) && oJson.results.length > 0 || Array.isArray(json?.results) && json.results.length > 0;
-        const seriesScraperGraceMs = hasPrimarySeries ? query ? 140 : 280 : query ? 850 : 1500;
+        const primaryTmdbCount = Array.isArray(json?.results) ? json.results.length : 0;
+        const hasPrimarySeries = curatedAnimeRaw.length > 0 || pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS || Array.isArray(oJson?.results) && oJson.results.length > 0 || primaryTmdbCount >= 3;
+        const seriesScraperGraceMs = hasPrimarySeries ? query ? 220 : 280 : query ? 2200 : 1500;
         const [movidySeriesData, gnulaSeriesData] = await Promise.race([
           Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
           new Promise(
@@ -87413,7 +87454,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             const hasStrongExactMatch = results.some(
               (s) => (normalizeNoSpaceForSearch(s?.name || "") === compactQ || normalizeNoSpaceForSearch(s?.original_name || "") === compactQ) && Number(s?.vote_count || 0) >= 60
             );
-            if (!hasStrongExactMatch) {
+            if (!hasStrongExactMatch && results.length < 3) {
               const variants = buildSmartConcatQueryVariants(query);
               if (variants.length > 0) {
                 const extraLists = await Promise.race([
@@ -87427,7 +87468,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
                       return Array.isArray(ej?.results) ? ej.results : [];
                     })
                   ),
-                  new Promise((resolve) => setTimeout(() => resolve([]), 1200))
+                  new Promise((resolve) => setTimeout(() => resolve([]), 1600))
                 ]);
                 const flatExtra = extraLists.flat();
                 if (flatExtra.length > 0) {
@@ -87580,13 +87621,13 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             0
           );
           const topSeriesHasMovidy = Boolean(combinedSeries[0]?.movidyUrl);
-          const shouldBlockOnLiveFallback = combinedSeries.length === 0 && indexedTv.length === 0;
+          const shouldBlockOnLiveFallback = combinedSeries.length < 3 && indexedTv.length === 0;
           if (!shouldBlockOnLiveFallback && (topScore < 240 || !topSeriesHasMovidy)) {
             void liveOnDemandFallbackSearch(cleanSeriesQ, "tv").catch(() => []);
           }
           const fallbackTv = shouldBlockOnLiveFallback ? await Promise.race([
             liveOnDemandFallbackSearch(cleanSeriesQ, "tv").catch(() => []),
-            new Promise((resolve) => setTimeout(() => resolve([]), 750))
+            new Promise((resolve) => setTimeout(() => resolve([]), 2200))
           ]) : [];
           for (const extra of [...indexedTv, ...fallbackTv]) {
             if (extra.tmdbId) {
@@ -87723,14 +87764,22 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           seriesCatalogCache.set(cacheKey, entry);
           staleCache.set(cacheKey, entry);
           if (!isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && page <= 3) {
-            const ttlSec = query ? 6 * 60 : SERIES_REDIS_TTL_SEC;
+            const ttlSec = query ? 15 * 60 : SERIES_REDIS_TTL_SEC;
             void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {
             });
             if (query && page === 1) {
-              void Promise.allSettled(
-                mergedSeries.slice(0, 10).map(
-                  (s) => upsertMasterSeries({
-                    id: String(s.id || (s.tmdbId ? `series-tmdb-${s.tmdbId}` : "")),
+              const seenUpsertKeys = /* @__PURE__ */ new Set();
+              const toPersist = mergedSeries.filter((s) => {
+                const title = String(s?.title || "").trim();
+                if (!title) return false;
+                const k = s?.tmdbId ? `tmdb:${s.tmdbId}` : `title:${normalizeTitleForMatch(title)}`;
+                if (seenUpsertKeys.has(k)) return false;
+                seenUpsertKeys.add(k);
+                return true;
+              }).slice(0, 15);
+              void (async () => {
+                for (const s of toPersist) {
+                  await upsertMasterSeries({
                     tmdbId: Number(s.tmdbId || 0) || null,
                     title: String(s.title || "").trim(),
                     originalTitle: String(s.originalTitle || s.title || "").trim(),
@@ -87741,10 +87790,11 @@ async function handleSeriesCatalogRequest(req, res, deps) {
                     backdropUrl: String(s.backdrop || "") || null,
                     languages: Array.isArray(s.languages) ? s.languages : ["ES"],
                     popularity: Number(s.popularity || 0) || 0
-                  })
-                )
-              ).catch(() => {
-              });
+                  }).catch(() => {
+                  });
+                }
+                await redisDel(REDIS_V1_KEYS.search(query)).catch(() => void 0);
+              })();
             }
           }
         }
@@ -87759,6 +87809,30 @@ async function handleSeriesCatalogRequest(req, res, deps) {
       }
       return buildTask;
     };
+    if (preloadedPgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS) {
+      const pgMapped = preloadedPgSeriesHits.map((pgS) => ({
+        id: pgS.tmdbId ? `tv-${langParam}-${provider}-${pgS.tmdbId}` : String(pgS.id),
+        tmdbId: pgS.tmdbId ?? void 0,
+        mediaType: "tv",
+        title: pgS.title,
+        originalTitle: pgS.originalTitle || pgS.title,
+        year: pgS.year ? String(pgS.year) : "TV",
+        rating: pgS.rating ? String(pgS.rating) : "",
+        overview: pgS.overview || "",
+        poster: pgS.posterUrl || "",
+        backdrop: pgS.backdropUrl || pgS.posterUrl || "",
+        languages: Array.isArray(pgS.languages) && pgS.languages.length ? pgS.languages : ["ES"],
+        popularity: pgS.popularity || 0
+      }));
+      const pgEntry = { series: pgMapped, hasMore: false, ts: Date.now() };
+      seriesCatalogCache.set(cacheKey, pgEntry);
+      staleCache.set(cacheKey, pgEntry);
+      void redisSetJson(redisCacheKey, pgEntry, 10 * 60).catch(() => {
+      });
+      void runFreshSeriesBuild().catch(() => void 0);
+      res.setHeader("X-Catalog-Source", "postgres-fast");
+      return res.json({ success: true, series: pgMapped, hasMore: false, page });
+    }
     const staleHit = !deps?.fetchTmdbUrlJsonFn ? staleCache.get(cacheKey) : void 0;
     if (staleHit && staleHit.series.length > 0 && Date.now() - staleHit.ts < SERIES_STALE_SERVE_MS) {
       void runFreshSeriesBuild().catch(() => void 0);
@@ -87786,6 +87860,7 @@ var TMDB_API_KEY5 = ENV.tmdbApiKey;
 var MOVIES_FRESH_TTL_MS = 5 * 60 * 1e3;
 var MOVIES_STALE_TTL_MS = 60 * 60 * 1e3;
 var MOVIES_REDIS_TTL_SEC = 15 * 60;
+var MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS = 5;
 var inFlightMovieRefreshes = /* @__PURE__ */ new Map();
 var inFlightMovieBuilds = /* @__PURE__ */ new Map();
 async function raceWithTimerCleanup(promise, timeoutMs, fallback) {
@@ -87810,12 +87885,13 @@ async function handleMoviesCatalogRequest(req, res) {
     const category = String(req.query.category || "trending").toLowerCase();
     const sort = String(req.query.sort || "").toLowerCase();
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || "1"), 10) || 1));
-    const mergedCacheKey = `merged-es-v14|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|${query}`;
+    const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : "";
+    const mergedCacheKey = query ? `merged-es-search-v15|${provider}|${page}|${normalizedSearchKey}` : `merged-es-v15|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
     const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
     const loadAuthorizedPage = () => !isTestEnv2 && provider === "all" ? getAuthorizedVodCatalog({ mediaType: "movie", query, category, sort, page, language: "es-ES" }) : Promise.resolve({ items: [], hasMore: false });
     const cachedMerged = movieCatalogCache.get(mergedCacheKey);
-    if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_FRESH_TTL_MS) {
+    if (cachedMerged && cachedMerged.movies.length > 0 && Date.now() - cachedMerged.ts < MOVIES_FRESH_TTL_MS) {
       return res.json({
         success: true,
         movies: cachedMerged.movies,
@@ -87838,6 +87914,15 @@ async function handleMoviesCatalogRequest(req, res) {
           page
         });
       }
+    }
+    let preloadedPgMovies = [];
+    if (query && page === 1 && provider === "all" && !isTestEnv2) {
+      const searchQ = correctCommonSearchTypos(query) || query;
+      preloadedPgMovies = await raceWithTimerCleanup(
+        searchMasterCatalog(searchQ, 24).then((r) => r.movies || []).catch(() => []),
+        350,
+        []
+      );
     }
     if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_STALE_TTL_MS && cachedMerged.movies.length > 0) {
       if (!inFlightMovieRefreshes.has(mergedCacheKey)) {
@@ -87913,7 +87998,7 @@ async function handleMoviesCatalogRequest(req, res) {
               hasMore: false
             })
           ),
-          query ? 2400 : 2800,
+          query ? 3e3 : 2800,
           { items: [], hasMore: false }
         );
       };
@@ -87925,12 +88010,12 @@ async function handleMoviesCatalogRequest(req, res) {
             hasMore: false
           })
         ),
-        query ? 2400 : 2800,
+        query ? 3e3 : 2800,
         { movies: [], hasMore: false }
       );
       const movidyPromise = scrapeMovidyMoviesFast();
       const gnulaPromise = scrapeGnulaMoviesFast();
-      const pgSearchPromise = query && !isTestEnv2 ? raceWithTimerCleanup(
+      const pgSearchPromise = preloadedPgMovies.length > 0 ? Promise.resolve(preloadedPgMovies) : query && !isTestEnv2 ? raceWithTimerCleanup(
         searchMasterCatalog(searchQueryForScrapers, 20).then((r) => r.movies || []).catch(() => []),
         350,
         []
@@ -87940,14 +88025,14 @@ async function handleMoviesCatalogRequest(req, res) {
           fetchTmdbMovieCatalog({ lang: "es-ES", category, sort, page, query: searchQueryForScrapers, provider }).catch(
             () => ({ movies: [], hasMore: false })
           ),
-          query ? 2200 : 3200,
+          query ? 3800 : 3400,
           { movies: [], hasMore: false }
         ),
-        raceWithTimerCleanup(loadAuthorizedPage(), 750, { items: [], hasMore: false }),
+        raceWithTimerCleanup(loadAuthorizedPage(), 1400, { items: [], hasMore: false }),
         pgSearchPromise
       ]);
       const mappedPgMovies = pgMovies.map((m) => ({
-        id: m.id,
+        id: m.tmdbId ? `es-${provider}-movie-${m.tmdbId}` : m.id,
         tmdbId: m.tmdbId ?? void 0,
         mediaType: "movie",
         title: m.title,
@@ -87960,8 +88045,8 @@ async function handleMoviesCatalogRequest(req, res) {
         languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ["ES"],
         popularity: m.popularity || 0
       }));
-      const hasPrimaryCatalog = tmdbData.movies.length > 0 || authorizedPage.items.length > 0 || mappedPgMovies.length > 0;
-      const scraperGraceMs = hasPrimaryCatalog ? query ? 140 : 280 : query ? 900 : 1500;
+      const hasPrimaryCatalog = tmdbData.movies.length >= 3 || authorizedPage.items.length >= 3 || mappedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS;
+      const scraperGraceMs = hasPrimaryCatalog ? query ? 220 : 280 : query ? 2200 : 1500;
       const [movidyData, gnulaData] = await raceWithTimerCleanup(
         Promise.all([movidyPromise, gnulaPromise]),
         scraperGraceMs,
@@ -88040,13 +88125,13 @@ async function handleMoviesCatalogRequest(req, res) {
           0
         );
         const topMovieHasMovidy = Boolean(combinedMovies[0]?.movidyUrl);
-        const shouldBlockOnLiveFallback = combinedMovies.length === 0 && indexedHits.length === 0;
+        const shouldBlockOnLiveFallback = combinedMovies.length < 3 && indexedHits.length === 0;
         if (!shouldBlockOnLiveFallback && (topExistingScore < 240 || !topMovieHasMovidy)) {
           void liveOnDemandFallbackSearch(searchQueryForScrapers, "movie").catch(() => []);
         }
         const fallbackHits2 = shouldBlockOnLiveFallback ? await raceWithTimerCleanup(
           liveOnDemandFallbackSearch(searchQueryForScrapers, "movie").catch(() => []),
-          750,
+          2200,
           []
         ) : [];
         for (const extra of [...indexedHits, ...fallbackHits2]) {
@@ -88189,14 +88274,22 @@ async function handleMoviesCatalogRequest(req, res) {
       };
       movieCatalogCache.set(mergedCacheKey, entry);
       if (!isTestEnv2 && page <= 3 && mergedMovies.length > 0) {
-        const ttlSec = query ? 6 * 60 : MOVIES_REDIS_TTL_SEC;
+        const ttlSec = query ? 15 * 60 : MOVIES_REDIS_TTL_SEC;
         void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {
         });
         if (query && page === 1) {
-          void Promise.allSettled(
-            mergedMovies.slice(0, 10).map(
-              (m) => upsertMasterMovie({
-                id: String(m.id || (m.tmdbId ? `movie-tmdb-${m.tmdbId}` : "")),
+          const seenUpsertKeys = /* @__PURE__ */ new Set();
+          const toPersist = mergedMovies.filter((m) => {
+            const title = String(m?.title || "").trim();
+            if (!title) return false;
+            const k = m?.tmdbId ? `tmdb:${m.tmdbId}` : `title:${normalizeTitleForMatch(title)}`;
+            if (seenUpsertKeys.has(k)) return false;
+            seenUpsertKeys.add(k);
+            return true;
+          }).slice(0, 15);
+          void (async () => {
+            for (const m of toPersist) {
+              await upsertMasterMovie({
                 tmdbId: Number(m.tmdbId || 0) || null,
                 title: String(m.title || "").trim(),
                 originalTitle: String(m.originalTitle || m.title || "").trim(),
@@ -88207,10 +88300,11 @@ async function handleMoviesCatalogRequest(req, res) {
                 backdropUrl: String(m.backdrop || "") || null,
                 languages: Array.isArray(m.languages) ? m.languages : ["ES"],
                 popularity: Number(m.popularity || 0) || 0
-              })
-            )
-          ).catch(() => {
-          });
+              }).catch(() => {
+              });
+            }
+            await redisDel(REDIS_V1_KEYS.search(query)).catch(() => void 0);
+          })();
         }
       }
       return { movies: mergedMovies, hasMore };
@@ -88220,6 +88314,29 @@ async function handleMoviesCatalogRequest(req, res) {
       }
     });
     inFlightMovieBuilds.set(mergedCacheKey, coldBuildTask);
+    if (preloadedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS) {
+      const fastMovies = preloadedPgMovies.map((m) => ({
+        id: m.tmdbId ? `es-${provider}-movie-${m.tmdbId}` : m.id,
+        tmdbId: m.tmdbId ?? void 0,
+        mediaType: "movie",
+        title: m.title,
+        originalTitle: m.originalTitle || m.title,
+        year: m.year ? String(m.year) : "",
+        rating: m.rating ? String(m.rating) : "",
+        overview: m.overview || "",
+        poster: m.posterUrl || "",
+        backdrop: m.backdropUrl || m.posterUrl || "",
+        languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ["ES"],
+        popularity: m.popularity || 0
+      }));
+      const fastEntry = { movies: fastMovies, hasMore: false, ts: Date.now() };
+      movieCatalogCache.set(mergedCacheKey, fastEntry);
+      void redisSetJson(redisCacheKey, fastEntry, 10 * 60).catch(() => {
+      });
+      void coldBuildTask.catch(() => void 0);
+      res.setHeader("X-Catalog-Source", "postgres-fast");
+      return res.json({ success: true, movies: fastMovies, hasMore: false, page });
+    }
     const built = await coldBuildTask;
     res.json({ success: true, movies: built.movies, hasMore: built.hasMore, page });
   } catch (err) {
@@ -126283,7 +126400,154 @@ function registerMasterCatalogPublicRoutes(app2) {
       const result = await getOrRevalidateV1({
         key: REDIS_V1_KEYS.search(q),
         ttlSeconds: REDIS_V1_TTL_SECONDS.searchQuery,
-        fetcher: () => searchMasterCatalog(q, 25)
+        fetcher: async () => {
+          const local = await searchMasterCatalog(q, 25);
+          const needsMoviesFallback = local.movies.length < 5;
+          const needsSeriesFallback = local.series.length < 5;
+          if (!needsMoviesFallback && !needsSeriesFallback) {
+            return local;
+          }
+          const withTimeout2 = (p, ms, fallback) => Promise.race([p.catch(() => fallback), new Promise((r) => setTimeout(() => r(fallback), ms))]);
+          const [tmdbMoviesRes, tmdbSeriesRes] = await Promise.allSettled([
+            needsMoviesFallback ? withTimeout2(
+              fetchTmdbJson(
+                "/search/movie",
+                { language: "es-ES", query: q, page: 1, include_adult: false },
+                5 * 60 * 1e3
+              ),
+              3200,
+              null
+            ) : Promise.resolve(null),
+            needsSeriesFallback ? withTimeout2(
+              fetchTmdbJson(
+                "/search/tv",
+                { language: "es-ES", query: q, page: 1, include_adult: false },
+                5 * 60 * 1e3
+              ),
+              3200,
+              null
+            ) : Promise.resolve(null)
+          ]);
+          const now = Date.now();
+          const movies = [...local.movies];
+          const seenMovieTmdb = new Set(movies.map((m) => m.tmdbId).filter((id) => Boolean(id)));
+          const moviesToPersist = [];
+          if (tmdbMoviesRes.status === "fulfilled" && Array.isArray(tmdbMoviesRes.value?.results)) {
+            for (const row of tmdbMoviesRes.value.results.slice(0, 15)) {
+              const tmdbId = Number(row.id || 0);
+              const title = String(row.title || row.original_title || "").trim();
+              if (!tmdbId || !title || seenMovieTmdb.has(tmdbId) || !row.poster_path && !row.backdrop_path) continue;
+              seenMovieTmdb.add(tmdbId);
+              const year = row.release_date ? parseInt(row.release_date.slice(0, 4), 10) || null : null;
+              const rec = {
+                id: `mov_tmdb_${tmdbId}`,
+                externalId: `tmdb:${tmdbId}`,
+                tmdbId,
+                canonicalSlug: `movie-${tmdbId}`,
+                dedupeHash: `tmdb-${tmdbId}`,
+                title,
+                originalTitle: row.original_title ? String(row.original_title).trim() : title,
+                normalizedTitle: title.toLowerCase(),
+                year,
+                overview: String(row.overview || ""),
+                posterUrl: row.poster_path ? `https://image.tmdb.org/t/p/w500${row.poster_path}` : null,
+                backdropUrl: row.backdrop_path ? `https://image.tmdb.org/t/p/w1280${row.backdrop_path}` : null,
+                popularity: Number(row.popularity || 0),
+                rating: Number(row.vote_average || 0),
+                runtimeMin: null,
+                genres: [],
+                languages: ["ES"],
+                audioTracks: [],
+                aiEnriched: false,
+                isActive: true,
+                mergedIntoId: null,
+                metadata: {},
+                createdAt: now,
+                updatedAt: now
+              };
+              movies.push(rec);
+              moviesToPersist.push(rec);
+            }
+          }
+          const series = [...local.series];
+          const seenSeriesTmdb = new Set(series.map((s) => s.tmdbId).filter((id) => Boolean(id)));
+          const seriesToPersist = [];
+          if (tmdbSeriesRes.status === "fulfilled" && Array.isArray(tmdbSeriesRes.value?.results)) {
+            for (const row of tmdbSeriesRes.value.results.slice(0, 15)) {
+              const tmdbId = Number(row.id || 0);
+              const title = String(row.name || row.original_name || "").trim();
+              if (!tmdbId || !title || seenSeriesTmdb.has(tmdbId) || !row.poster_path && !row.backdrop_path) continue;
+              seenSeriesTmdb.add(tmdbId);
+              const year = row.first_air_date ? parseInt(row.first_air_date.slice(0, 4), 10) || null : null;
+              const rec = {
+                id: `ser_tmdb_${tmdbId}`,
+                externalId: `tmdb:${tmdbId}`,
+                tmdbId,
+                canonicalSlug: `series-${tmdbId}`,
+                dedupeHash: `tmdb-${tmdbId}`,
+                title,
+                originalTitle: row.original_name ? String(row.original_name).trim() : title,
+                normalizedTitle: title.toLowerCase(),
+                year,
+                overview: String(row.overview || ""),
+                posterUrl: row.poster_path ? `https://image.tmdb.org/t/p/w500${row.poster_path}` : null,
+                backdropUrl: row.backdrop_path ? `https://image.tmdb.org/t/p/w1280${row.backdrop_path}` : null,
+                popularity: Number(row.popularity || 0),
+                rating: Number(row.vote_average || 0),
+                status: "returning",
+                genres: [],
+                languages: ["ES"],
+                aiEnriched: false,
+                isActive: true,
+                mergedIntoId: null,
+                metadata: {},
+                createdAt: now,
+                updatedAt: now
+              };
+              series.push(rec);
+              seriesToPersist.push(rec);
+            }
+          }
+          if (moviesToPersist.length > 0 || seriesToPersist.length > 0) {
+            void (async () => {
+              for (const rec of moviesToPersist.slice(0, 12)) {
+                await upsertMasterMovie({
+                  tmdbId: rec.tmdbId,
+                  title: rec.title,
+                  originalTitle: rec.originalTitle,
+                  year: rec.year,
+                  overview: rec.overview,
+                  posterUrl: rec.posterUrl,
+                  backdropUrl: rec.backdropUrl,
+                  popularity: rec.popularity,
+                  rating: rec.rating,
+                  languages: ["ES"]
+                }).catch(() => {
+                });
+              }
+              for (const rec of seriesToPersist.slice(0, 12)) {
+                await upsertMasterSeries({
+                  tmdbId: rec.tmdbId,
+                  title: rec.title,
+                  originalTitle: rec.originalTitle,
+                  year: rec.year,
+                  overview: rec.overview,
+                  posterUrl: rec.posterUrl,
+                  backdropUrl: rec.backdropUrl,
+                  popularity: rec.popularity,
+                  rating: rec.rating,
+                  languages: ["ES"]
+                }).catch(() => {
+                });
+              }
+            })();
+          }
+          return {
+            movies: movies.slice(0, 25),
+            series: series.slice(0, 25),
+            channels: local.channels
+          };
+        }
       });
       res.setHeader("X-Cache-Status", result.cacheStatus);
       res.json({
@@ -128378,17 +128642,30 @@ function registerSystemMiscRoutes(app2, deps) {
     const distSw = path38.resolve(rootDir, "dist", "sw.js");
     if (ENV.isProd && fs43.existsSync(distSw)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-      res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       return res.sendFile(distSw);
     }
+    const buildSig = getTvBuildSignature(rootDir);
+    const swVersion = String(ENV.appVersionName || "1.0.0").replace(/[^0-9A-Za-z._-]/g, "");
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
     res.send(
       [
+        `/* Riffan TV Service Worker v${swVersion} (${buildSig}) */`,
+        `const SW_APP_VERSION = '${swVersion}';`,
+        `const SW_BUILD_SIG = '${buildSig}';`,
         "importScripts('/sw-push.js');",
         "self.addEventListener('install', () => { self.skipWaiting(); });",
-        "self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });",
-        "self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });"
+        "self.addEventListener('activate', (e) => {",
+        "  e.waitUntil((async () => {",
+        "    if (typeof caches !== 'undefined') {",
+        "      const keys = await caches.keys();",
+        "      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));",
+        "    }",
+        "    await self.clients.claim();",
+        "  })());",
+        "});",
+        "self.addEventListener('message', (e) => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });"
       ].join("\n")
     );
   });

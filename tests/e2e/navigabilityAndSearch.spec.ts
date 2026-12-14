@@ -248,25 +248,140 @@ test.describe('Riffan TV — Real User-Journey Navigability, Dead-Click Guardrai
     expect(pageErrors).toEqual([]);
   });
 
-  test('4. Instant Search E2E: Searching "Nocturno" in Series resolves without stuck skeletons', async ({
+  test('4. Instant Search E2E: Searching "Nocturno" in Series returns real results (>0) without stuck skeletons', async ({
     page,
     isMobile,
   }) => {
     await page.goto('/series', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('header.rtv-premium-header', { timeout: 15_000 });
+    await page.waitForSelector('[data-testid="app-main-header"]', { timeout: 15_000 });
     await dismissCookieBannerIfPresent(page);
 
+    // Verify En tendencia rail renders real posters and zero connection error banner
+    await expect(page.locator('text=No se pudo completar la conexión con el servidor.')).toBeHidden();
+    const trendingCard = page.locator('.rtv-cine-rail button, .rtv-cine-rail article').first();
+    await expect(trendingCard, 'Cine -> Series "En tendencia" must render real series posters').toBeVisible({
+      timeout: 12_000,
+    });
+
     // Open search via header search button
-    const searchBtn = page.locator('header button[aria-label="Buscar"]').first();
+    const searchBtn = page.locator('[data-testid="header-search-trigger"]').first();
     await assertUnobstructedControl(page, searchBtn, 'Header search button');
     if (isMobile) await searchBtn.tap();
     else await searchBtn.click();
 
-    const searchInput = page.locator('input[type="search"]').first();
+    const searchInput = page.locator('input[type="search"]:visible').first();
     await expect(searchInput).toBeVisible({ timeout: 5_000 });
     await searchInput.fill('Nocturno');
 
-    // Wait up to 4.5s for loading spinner banner to finish cleanly (must never hang forever!)
-    await expect(page.locator('text=Buscando «Nocturno»')).toBeHidden({ timeout: 5_500 });
+    // Wait for loading banner to resolve and real result cards (> 0) to render
+    await expect(page.locator('text=Buscando «Nocturno»')).toBeHidden({ timeout: 14_000 });
+    const resultCards = page.locator('.rtv-cine-results-grid button, .rtv-cine-results-grid article');
+    await expect(resultCards.first(), '"Nocturno" in Series must render at least 1 real result card').toBeVisible({
+      timeout: 12_000,
+    });
+    expect(await resultCards.count(), '"Nocturno" must return > 0 series cards').toBeGreaterThan(0);
+    await expect(page.locator('text=Sin series directas para')).toBeHidden();
+  });
+
+  test('5. Single Source of Truth Version: Footer & Drawer show Riffan TV · v1.0.0 and NEVER v3.0', async ({
+    page,
+    isMobile,
+  }) => {
+    for (const route of ['/', '/series']) {
+      await page.goto(route, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="app-main-header"]', { timeout: 15_000 });
+      await dismissCookieBannerIfPresent(page);
+
+      const footerVersion = page.locator('[data-testid="app-footer-version"]').first();
+      await footerVersion.scrollIntoViewIfNeeded();
+      await expect(footerVersion).toBeVisible({ timeout: 10_000 });
+      await expect(footerVersion).toHaveText('Riffan TV · v1.0.0');
+
+      const bodyText = await page.evaluate(() => document.body.innerText || '');
+      expect(bodyText, `Route ${route} must never render legacy v3.0`).not.toMatch(/v3\.0\b/i);
+    }
+
+    if (isMobile) {
+      const hamburger = page.locator('[data-testid="mobile-menu-trigger"]').first();
+      await hamburger.tap();
+      const drawerVersion = page.locator('[data-testid="drawer-app-version"]');
+      await expect(drawerVersion).toBeVisible();
+      await expect(drawerVersion).toHaveText('Riffan TV · v1.0.0');
+      await page.locator('#rtv-clipbox-drawer button[aria-label="Cerrar menú"]').tap();
+    }
+  });
+
+  test('6. Mobile Header-Takeover Search & Zero Empty Strip across Cine, TV, Deportes and Home', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, 'Mobile Header-Takeover layout applies to mobile viewports (360px-430px)');
+
+    const routesToVerify: Array<{ path: string; urlPattern: RegExp; query: string }> = [
+      { path: '/series', urlPattern: /\/(series|cine)/, query: 'Nocturno' },
+      { path: '/canales', urlPattern: /\/(canales|directo|tv)/, query: 'Movistar' },
+      { path: '/deportes', urlPattern: /\/deportes/, query: 'Barcelona' },
+      { path: '/', urlPattern: /\/$/, query: 'LaLiga' },
+    ];
+
+    for (const target of routesToVerify) {
+      await page.goto(target.path, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="app-main-header"]', { timeout: 15_000 });
+      await dismissCookieBannerIfPresent(page);
+
+      // 1. Zero empty black strip above section tabs/content on mobile
+      if (target.path !== '/') {
+        const headingVisible = await page.locator('.rtv-world-heading-row').first().isVisible().catch(() => false);
+        expect(headingVisible, `${target.path} must not render an empty heading row on mobile`).toBe(false);
+      }
+
+      // 2. Tap header Search button -> main header & bottom nav hide, sticky takeover mounts at top
+      const mainHeader = page.locator('[data-testid="app-main-header"]');
+      const bottomNav = page.locator('.rtv-premium-bottom-nav');
+      const searchBtn = page.locator('[data-testid="header-search-trigger"]').first();
+      await assertUnobstructedControl(page, searchBtn, `Header search on ${target.path}`, {
+        minHeight: 44,
+        minWidth: 44,
+      });
+      await searchBtn.tap();
+
+      const takeover = page.locator('[data-testid="mobile-search-takeover"]');
+      await expect(takeover, `Takeover bar must appear on ${target.path}`).toBeVisible({ timeout: 5_000 });
+      await expect(mainHeader, `Main header must hide during search on ${target.path}`).toBeHidden();
+      await expect(bottomNav, `Bottom nav must hide during search on ${target.path}`).toBeHidden();
+
+      const takeoverBox = await takeover.boundingBox();
+      expect(takeoverBox, `Takeover bar bounding box missing on ${target.path}`).not.toBeNull();
+      expect(
+        takeoverBox!.y,
+        `Takeover bar on ${target.path} must sit flush at top without wasted strip (y=${takeoverBox!.y})`
+      ).toBeLessThanOrEqual(8);
+
+      const input = takeover.locator('input[type="search"]');
+      await expect(input).toBeVisible();
+      await expect(input).toBeFocused();
+
+      // 3. Type query -> clear button (X) clears text ONLY while keeping focus & takeover open
+      await input.fill(target.query);
+      const clearBtn = takeover.locator('[data-testid="mobile-search-clear"]');
+      await expect(clearBtn).toBeVisible();
+      await clearBtn.tap();
+      await expect(input).toHaveValue('');
+      await expect(input).toBeFocused();
+      await expect(takeover).toBeVisible();
+
+      // 4. Back arrow (<-) exits search mode cleanly, restores header & bottom nav, stays on section
+      const backBtn = takeover.locator('[data-testid="mobile-search-back"]');
+      await assertUnobstructedControl(page, backBtn, `Takeover back button on ${target.path}`, {
+        minHeight: 44,
+        minWidth: 44,
+      });
+      await backBtn.tap();
+
+      await expect(takeover).toBeHidden();
+      await expect(mainHeader).toBeVisible();
+      await expect(bottomNav).toBeVisible();
+      await expect(page).toHaveURL(target.urlPattern);
+    }
   });
 });

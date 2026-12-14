@@ -4,6 +4,7 @@ import { ArrowLeft, BookOpen, Copy, Film, Globe, Layers, Palette, Sparkles } fro
 import { RiffanBrandLogo } from './NaimBrandLogo';
 import { SecondaryButton } from './ui/DesignSystem';
 import { triggerHaptic } from '../utils/haptics';
+import { CLIENT_APP_VERSION } from '../utils/versionSync';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import {
   WorldPortalTransition,
@@ -193,7 +194,7 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
 
         <nav className="flex items-center gap-1.5 p-1 rounded-lg bg-white/[0.04] border border-white/10 overflow-x-auto no-scrollbar">
           {[
-            { id: 'overview', label: 'Resumen & Cambios v5.0', icon: BookOpen },
+            { id: 'overview', label: `Resumen & Cambios v${CLIENT_APP_VERSION}`, icon: BookOpen },
             { id: 'logos', label: 'Logos Oficiales (SVG / PNG)', icon: Sparkles },
             { id: 'posters', label: 'Carteles de Publicidad', icon: Film },
             { id: 'tokens', label: 'Paleta Obsidian & Tokens', icon: Palette },

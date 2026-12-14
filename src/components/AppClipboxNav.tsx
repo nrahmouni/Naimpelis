@@ -4,6 +4,7 @@ import {
   HardDrive,
   Landmark,
   Menu,
+  MoreHorizontal,
   Radio,
   Search,
   Server,
@@ -18,6 +19,7 @@ import { useBackInterceptor } from '../lib/backInterceptor';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { RiffanBrandLogo } from './NaimBrandLogo';
 import { getMonogramInitials } from './MobileViewportGuard';
+import { formatFooterVersionLabel } from '../utils/versionSync';
 import {
   RiffanCinemaIcon,
   RiffanGamesIcon,
@@ -84,6 +86,7 @@ interface ClipboxTopBarProps {
   onLogoClick: () => void;
   onOpenSearch: () => void;
   onOpenProfile: () => void;
+  hiddenOnMobile?: boolean;
 }
 
 export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
@@ -104,6 +107,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   onLogoClick,
   onOpenSearch,
   onOpenProfile,
+  hiddenOnMobile = false,
 }) => {
   const desktopTabs = useMemo<Array<{ id: ClipboxTabKey; label: string }>>(
     () => [
@@ -130,8 +134,20 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
           en: 'Profile menu',
         });
 
+  const showCompactMoreTrigger =
+    activeWorld === 'cine' ||
+    activeWorld === 'tv' ||
+    activeWorld === 'futbol' ||
+    activeWorld === 'juegos' ||
+    activeWorld === 'youtube';
+
   return (
-    <header className="rtv-premium-header relative shrink-0 z-40 h-16 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)]">
+    <header
+      data-testid="app-main-header"
+      className={`rtv-premium-header relative shrink-0 z-40 h-16 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)] ${
+        hiddenOnMobile ? 'hidden md:block' : ''
+      }`}
+    >
       <div className="max-w-[1600px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
         {/* Zone 1: Fixed-position navigation trigger + Brand (T-18: zero logo shift) */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
@@ -232,6 +248,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
 
           <button
             type="button"
+            data-testid="header-search-trigger"
             data-tv-focusable="true"
             onClick={() => {
               triggerHaptic('light');
@@ -251,6 +268,25 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               {pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
             </span>
           </button>
+
+          {showCompactMoreTrigger && (
+            <button
+              type="button"
+              data-testid="header-more-options"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                window.dispatchEvent(
+                  new CustomEvent('rtv:toggle-world-more-menu', { detail: activeWorld })
+                );
+              }}
+              title={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
+              aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
+              className="lg:hidden w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
+            >
+              <MoreHorizontal className="w-4 h-4 pointer-events-none" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -596,6 +632,13 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             <Settings className="w-4 h-4 text-zinc-400 shrink-0" />
             <span>{pickLang(lang, { es: 'Configuración', ca: 'Configuració', en: 'Settings' })}</span>
           </button>
+
+          <div className="px-1 pt-0.5 flex items-center justify-between text-[11px] text-zinc-500">
+            <span data-testid="drawer-app-version" className="font-mono tabular-nums">
+              {formatFooterVersionLabel()}
+            </span>
+            <span className="text-zinc-600">OLED</span>
+          </div>
         </div>
       </aside>
     </div>

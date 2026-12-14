@@ -313,8 +313,12 @@ export function useVodCatalogState({
         ? 'en'
         : 'es';
 
+    let pgFastMovieHits: CatalogMovie[] = [];
+    let pgFastSeriesHits: CatalogMovie[] = [];
     let primaryMovieHits: CatalogMovie[] = [];
     let primarySeriesHits: CatalogMovie[] = [];
+    let primaryMoviesSettled = false;
+    let primarySeriesSettled = false;
     let clipboxRawItems: Array<{
       id?: string;
       tmdbId?: number;
@@ -344,47 +348,58 @@ export function useVodCatalogState({
 
     const emitMovies = (markDone = false) => {
       if (!active) return;
+      const combinedPrimary =
+        primaryMovieHits.length > 0
+          ? [...primaryMovieHits, ...pgFastMovieHits]
+          : pgFastMovieHits;
       const extraRaw = [
         ...mapClipboxHits(clipboxRawItems, 'movie'),
         ...mapProviderHits(providerMovieHits, 'movie'),
       ];
-      const merged = mergeAndRankCatalogResults(primaryMovieHits, extraRaw, debouncedHomeQuery, {
+      const merged = mergeAndRankCatalogResults(combinedPrimary, extraRaw, debouncedHomeQuery, {
         limit: 18,
         prefer4k: movieSort === '4k',
         minLocalScore: 20,
       });
-      if (merged.length > 0 || markDone) {
+      if (merged.length > 0 || (markDone && primaryMoviesSettled)) {
         setHomeMovieResults(merged);
       }
-      if (merged.length > 0 || markDone) {
+      if (merged.length > 0 || (markDone && primaryMoviesSettled)) {
         setLoadingHomeMovies(false);
       }
     };
 
     const emitSeries = (markDone = false) => {
       if (!active) return;
+      const combinedPrimary =
+        primarySeriesHits.length > 0
+          ? [...primarySeriesHits, ...pgFastSeriesHits]
+          : pgFastSeriesHits;
       const extraRaw = [
         ...mapClipboxHits(clipboxRawItems, 'tv'),
         ...mapProviderHits(providerSeriesHits, 'tv'),
       ];
-      const merged = mergeAndRankCatalogResults(primarySeriesHits, extraRaw, debouncedHomeQuery, {
+      const merged = mergeAndRankCatalogResults(combinedPrimary, extraRaw, debouncedHomeQuery, {
         limit: 18,
         prefer4k: seriesSort === '4k',
         minLocalScore: 20,
       });
-      if (merged.length > 0 || markDone) {
+      if (merged.length > 0 || (markDone && primarySeriesSettled)) {
         setHomeSeriesResults(merged);
       }
-      if (merged.length > 0 || markDone) {
+      if (merged.length > 0 || (markDone && primarySeriesSettled)) {
         setLoadingHomeSeries(false);
       }
     };
 
+    // Safety ceiling: never flash "Sin series directas" while cold TMDB+provider fallback or retry is in flight.
     const hardDeadlineTimer = window.setTimeout(() => {
       if (!active) return;
+      primaryMoviesSettled = true;
+      primarySeriesSettled = true;
       emitMovies(true);
       emitSeries(true);
-    }, 3200);
+    }, 9500);
 
     // Ultra-fast PG + Redis v1 local catalog fast-lane (< 50ms) paints hits immediately while external enrichment completes
     void safeFetchJson<{
@@ -392,6 +407,7 @@ export function useVodCatalogState({
         id?: string;
         tmdbId?: number | null;
         title?: string;
+        originalTitle?: string | null;
         posterUrl?: string | null;
         backdropUrl?: string | null;
         year?: number | null;
@@ -403,6 +419,7 @@ export function useVodCatalogState({
         id?: string;
         tmdbId?: number | null;
         title?: string;
+        originalTitle?: string | null;
         posterUrl?: string | null;
         backdropUrl?: string | null;
         year?: number | null;
@@ -420,6 +437,7 @@ export function useVodCatalogState({
           tmdbId: m.tmdbId ?? undefined,
           mediaType: 'movie',
           title: m.title || 'Sin título',
+          originalTitle: m.originalTitle || m.title || '',
           poster: m.posterUrl || '',
           backdrop: m.backdropUrl || m.posterUrl || '',
           year: m.year ? String(m.year) : '',
@@ -432,6 +450,7 @@ export function useVodCatalogState({
           tmdbId: s.tmdbId ?? undefined,
           mediaType: 'tv',
           title: s.title || 'Sin título',
+          originalTitle: s.originalTitle || s.title || '',
           poster: s.posterUrl || '',
           backdrop: s.backdropUrl || s.posterUrl || '',
           year: s.year ? String(s.year) : 'TV',
@@ -439,12 +458,12 @@ export function useVodCatalogState({
           overview: s.overview || '',
           languages: Array.isArray(s.languages) && s.languages.length ? s.languages : ['ES'],
         }));
-        if (fastMovies.length > 0 && primaryMovieHits.length === 0) {
-          primaryMovieHits = fastMovies;
+        if (fastMovies.length > 0) {
+          pgFastMovieHits = fastMovies;
           emitMovies(false);
         }
-        if (fastSeries.length > 0 && primarySeriesHits.length === 0) {
-          primarySeriesHits = fastSeries;
+        if (fastSeries.length > 0) {
+          pgFastSeriesHits = fastSeries;
           emitSeries(false);
         }
       })
@@ -462,13 +481,15 @@ export function useVodCatalogState({
           : Array.isArray(mData?.items)
           ? mData.items
           : [];
-        if (nextHits.length > 0 || primaryMovieHits.length === 0) {
-          primaryMovieHits = nextHits;
-        }
+        primaryMovieHits = nextHits;
+        primaryMoviesSettled = true;
         emitMovies(true);
       })
       .catch(() => {
-        if (active) emitMovies(true);
+        if (active) {
+          primaryMoviesSettled = true;
+          emitMovies(true);
+        }
       });
 
     const seriesPrimaryPromise = safeFetchJson<{ series?: CatalogMovie[]; items?: CatalogMovie[] }>(
@@ -485,13 +506,15 @@ export function useVodCatalogState({
           : Array.isArray(sData?.items)
           ? sData.items
           : [];
-        if (nextHits.length > 0 || primarySeriesHits.length === 0) {
-          primarySeriesHits = nextHits;
-        }
+        primarySeriesHits = nextHits;
+        primarySeriesSettled = true;
         emitSeries(true);
       })
       .catch(() => {
-        if (active) emitSeries(true);
+        if (active) {
+          primarySeriesSettled = true;
+          emitSeries(true);
+        }
       });
 
     const sharedProvidersPromise = safeFetchJson<{

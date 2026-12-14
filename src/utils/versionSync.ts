@@ -1,5 +1,7 @@
+import packageJson from '../../package.json';
+
 export const CLIENT_APP_NAME = 'Riffan TV';
-export const CLIENT_APP_VERSION = '1.0.0';
+export const CLIENT_APP_VERSION = String(packageJson.version || '1.0.0').trim() || '1.0.0';
 export const CLIENT_APP_CHANNEL = 'stable';
 export const CLIENT_APK_VERSION_CODE = 100;
 
@@ -31,6 +33,11 @@ export function compareSemver(a: string, b: string): -1 | 0 | 1 {
 export function formatAppVersionLabel(version = CLIENT_APP_VERSION): string {
   const clean = String(version || CLIENT_APP_VERSION).trim().replace(/^v/i, '');
   return `${CLIENT_APP_NAME} v${clean}`;
+}
+
+export function formatFooterVersionLabel(version = CLIENT_APP_VERSION): string {
+  const clean = String(version || CLIENT_APP_VERSION).trim().replace(/^v/i, '');
+  return `${CLIENT_APP_NAME} · v${clean}`;
 }
 
 const VERSION_STORAGE_KEY = 'naim_cine_client_version_v1';
@@ -240,6 +247,23 @@ export async function checkRemoteAppVersion(
       : onApkUpdateOrOpts || {};
 
   try {
+    // Proactively nudge any existing Service Worker registration to check for updates without HTTP cache
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) =>
+          Promise.all(
+            regs.map((reg) => {
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+              return reg.update().catch(() => undefined);
+            })
+          )
+        )
+        .catch(() => undefined);
+    }
+
     const ctx = detectNativeApkContext();
     const platform = ctx.isGoogleTvApk
       ? 'tv'
@@ -328,9 +352,10 @@ export async function checkRemoteAppVersion(
       }
     }
 
-    // Semantic version check (MAJOR.MINOR.PATCH): triggers safe SW/cache invalidation on newer stable release
+    // Semantic version check (MAJOR.MINOR.PATCH): triggers safe SW/cache invalidation on any version mismatch
+    // (including legacy bundles like v3.x/v5.x resetting cleanly to stable v1.0.0)
     const semverCmp = compareSemver(remoteWebVersion, CLIENT_APP_VERSION);
-    if (semverCmp > 0) {
+    if (semverCmp !== 0) {
       if (opts.shouldDeferReload?.()) {
         opts.onDeferredUpdate?.(displayVersionLabel);
         return {

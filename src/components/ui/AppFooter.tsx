@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { HelpCircle, Keyboard, ShieldCheck, X } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { formatFooterVersionLabel } from '../../utils/versionSync';
 import { openKeyboardShortcutsModal } from './A11yUtilities';
 
 type FooterDocKey = 'help' | 'terms' | 'privacy' | 'contact' | null;
@@ -127,7 +128,9 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
 
           <div className="flex items-center gap-2 text-xs text-[#8E93A6] shrink-0">
             <ShieldCheck className="w-3.5 h-3.5 text-[#A78BFA]" aria-hidden="true" />
-            <span>RiffanTV · v3.0</span>
+            <span data-testid="app-footer-version" className="font-mono tabular-nums">
+              {formatFooterVersionLabel()}
+            </span>
           </div>
         </div>
       </footer>

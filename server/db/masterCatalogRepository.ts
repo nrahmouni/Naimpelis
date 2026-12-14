@@ -1110,10 +1110,11 @@ export async function upsertMasterMovie(input: {
   metadata?: Record<string, unknown>;
 }): Promise<string | null> {
   const normalizedTitle = normalizeTextForDedupe(input.title);
+  if (!normalizedTitle) return null;
   const yearNum = typeof input.year === 'number' && Number.isFinite(input.year) ? Math.round(input.year) : null;
   const dedupeHash = buildDedupeHash([normalizedTitle, yearNum ?? '']);
   const canonicalSlug = buildCanonicalSlug(input.title, input.tmdbId ?? yearNum ?? dedupeHash.slice(0, 6));
-  const id = (input.id || (input.tmdbId ? `mov_tmdb_${input.tmdbId}` : `mov_${dedupeHash.slice(0, 14)}`)).slice(0, 96);
+  const id = (input.tmdbId ? `mov_tmdb_${input.tmdbId}` : `mov_${dedupeHash.slice(0, 14)}`).slice(0, 96);
   const now = Date.now();
 
   const res = await pgQuery<{ id: string }>(
@@ -1199,10 +1200,11 @@ export async function upsertMasterSeries(input: {
   metadata?: Record<string, unknown>;
 }): Promise<string | null> {
   const normalizedTitle = normalizeTextForDedupe(input.title);
+  if (!normalizedTitle) return null;
   const yearNum = typeof input.year === 'number' && Number.isFinite(input.year) ? Math.round(input.year) : null;
   const dedupeHash = buildDedupeHash([normalizedTitle, yearNum ?? '']);
   const canonicalSlug = buildCanonicalSlug(input.title, input.tmdbId ?? yearNum ?? dedupeHash.slice(0, 6));
-  const id = (input.id || (input.tmdbId ? `ser_tmdb_${input.tmdbId}` : `ser_${dedupeHash.slice(0, 14)}`)).slice(0, 96);
+  const id = (input.tmdbId ? `ser_tmdb_${input.tmdbId}` : `ser_${dedupeHash.slice(0, 14)}`).slice(0, 96);
   const now = Date.now();
 
   const res = await pgQuery<{ id: string }>(
@@ -1363,7 +1365,9 @@ export async function listMasterMovies(opts?: {
   }
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
-    conds.push(`(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1})`);
+    conds.push(
+      `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
+    );
     params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
     idx += 2;
   }
@@ -1425,7 +1429,9 @@ export async function listMasterSeries(opts?: {
   }
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
-    conds.push(`(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1})`);
+    conds.push(
+      `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
+    );
     params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
     idx += 2;
   }

@@ -95,6 +95,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     radios: MusicRadioStation[];
   }>({ tracks: [], artists: [], radios: [] });
   const [loadingRemote, setLoadingRemote] = useState(false);
+  const [searchFocusedOpen, setSearchFocusedOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
 
   const [aiJob, setAiJob] = useState<AiSearchJobState>({
@@ -117,9 +118,27 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const deferredHasMinQuery = deferredCleanQuery.length >= 2;
   const hasMinQuery = cleanQuery.length >= 2;
   const isSearchActive = cleanQuery.length > 0;
-  const showOverlay = isSearchActive && !suppressOverlay && !overlayDismissed;
+  const showOverlay = (isSearchActive || searchFocusedOpen) && !suppressOverlay && !overlayDismissed;
 
   useSuppressFloatingBubble(showOverlay);
+
+  useEffect(() => {
+    const openHomeSearch = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== 'entry') return;
+      event.preventDefault();
+      setOverlayDismissed(false);
+      setSearchFocusedOpen(true);
+    };
+    window.addEventListener('rtv:open-section-search', openHomeSearch);
+    return () => window.removeEventListener('rtv:open-section-search', openHomeSearch);
+  }, [setOverlayDismissed]);
+
+  useEffect(() => {
+    useAppStore.getState().setMobileSearchActive(showOverlay);
+    return () => {
+      useAppStore.getState().setMobileSearchActive(false);
+    };
+  }, [showOverlay]);
 
   const clearAiPoll = useCallback(() => {
     if (aiPollRef.current !== null) {
@@ -132,16 +151,26 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
 
   const dismissSearchOverlay = useCallback(() => {
     clearAiPoll();
-    setOverlayDismissed(true);
-  }, [clearAiPoll, setOverlayDismissed]);
-
-  const closeSearchOverlay = useCallback(() => {
-    clearAiPoll();
+    overlayInputRef.current?.blur();
+    inputRef.current?.blur();
+    setSearchFocusedOpen(false);
     setQuery('');
     setActiveCategory('all');
     setOverlayDismissed(false);
     lastAutoAiQueryRef.current = '';
     setAiJob({ status: 'idle', progressLabel: '', item: null });
+    useAppStore.getState().setMobileSearchActive(false);
+  }, [clearAiPoll, setQuery, setActiveCategory, setOverlayDismissed]);
+
+  const closeSearchOverlay = useCallback(() => {
+    clearAiPoll();
+    setSearchFocusedOpen(false);
+    setQuery('');
+    setActiveCategory('all');
+    setOverlayDismissed(false);
+    lastAutoAiQueryRef.current = '';
+    setAiJob({ status: 'idle', progressLabel: '', item: null });
+    useAppStore.getState().setMobileSearchActive(false);
   }, [clearAiPoll, setQuery, setActiveCategory, setOverlayDismissed]);
 
   const saveRecentSearch = useCallback((rawTerm: string) => {
@@ -195,7 +224,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       !prevOverlayOpenRef.current &&
       !store.requestedMovieModal &&
       !store.requestedSeriesModal &&
-      (cameFromInlineBar || cleanQuery.length <= 2);
+      (cameFromInlineBar || searchFocusedOpen || cleanQuery.length <= 2);
     prevOverlayOpenRef.current = showOverlay;
     if (shouldAutoFocus) {
       const raf = window.requestAnimationFrame(() => {
@@ -204,7 +233,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       return () => window.cancelAnimationFrame(raf);
     }
     return undefined;
-  }, [showOverlay, cleanQuery.length]);
+  }, [showOverlay, searchFocusedOpen, cleanQuery.length]);
 
   useEffect(() => {
     if (cleanQuery.length < 2) {
@@ -240,7 +269,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           controller.abort();
           setLoadingRemote(false);
         }
-      }, 3400);
+      }, 7500);
       let pending = 3;
       let nextMovies: CatalogMovie[] = [];
       let nextSeries: CatalogMovie[] = [];
@@ -713,7 +742,10 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             type="text"
             value={query}
             onFocus={() => {
-              if (cleanQuery.length > 0 && overlayDismissed) {
+              if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                setOverlayDismissed(false);
+                setSearchFocusedOpen(true);
+              } else if (cleanQuery.length > 0 && overlayDismissed) {
                 setOverlayDismissed(false);
               }
             }}
@@ -787,32 +819,36 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             className="fixed inset-0 z-50 bg-[#000000]/96 backdrop-blur-2xl flex flex-col px-3.5 sm:px-8 md:px-10 pb-8 overflow-y-auto"
           >
             <div className="max-w-6xl mx-auto w-full space-y-3 sm:space-y-4">
-              {/* Header with explicit Back + Search Input + Clear/Close */}
-              <div className="sticky top-0 z-20 -mx-3.5 sm:-mx-8 md:-mx-10 px-3.5 sm:px-8 md:px-10 pt-3.5 sm:pt-7 pb-2.5 bg-[#000000]/95 backdrop-blur-2xl border-b border-white/[0.06] pt-safe">
-                <div className="flex items-center gap-2 sm:gap-3">
+              {/* Compact Sticky Header-Takeover Bar: [ <- ] [ Search ... X ] */}
+              <div
+                data-testid="mobile-search-takeover"
+                role="search"
+                className="sticky top-0 z-20 -mx-3.5 sm:-mx-8 md:-mx-10 px-2 sm:px-8 md:px-10 py-2 sm:py-4 bg-[#000000]/98 backdrop-blur-2xl border-b border-white/[0.08] pt-safe"
+              >
+                <div className="flex items-center gap-1.5 sm:gap-3">
                 <button
                   type="button"
+                  data-testid="mobile-search-back"
                   onClick={() => {
                     triggerHaptic('light');
                     dismissSearchOverlay();
                   }}
                   aria-label={pickLang(lang, {
-                    es: 'Volver al inicio',
-                    ca: "Tornar a l'inici",
-                    en: 'Back to home',
+                    es: 'Salir de búsqueda',
+                    ca: 'Sortir de la cerca',
+                    en: 'Exit search',
                   })}
-                  className="min-w-11 min-h-11 rounded-2xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
+                  className="min-w-11 min-h-11 w-11 h-11 rounded-xl hover:bg-white/[0.08] text-zinc-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
                 >
-                  <ArrowLeft className="w-5 h-5" />
+                  <ArrowLeft className="w-5 h-5 pointer-events-none" aria-hidden="true" />
                 </button>
 
-                <div className="relative flex-1 flex items-center min-h-[52px] sm:min-h-[56px] px-3.5 sm:px-4 rounded-2xl bg-[#0B0B10] border border-[#9146FF]/50 shadow-[0_10px_30px_rgba(145,70,255,0.22)]">
-                  <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-[#9146FF]/20 text-[#A78BFA] mr-2.5 shrink-0">
-                    <Search className="w-4 h-4" />
-                  </div>
+                <div className="relative flex-1 min-w-0 flex items-center h-10 sm:min-h-[52px] px-3 sm:px-4 rounded-xl sm:rounded-2xl bg-[#13131A] border border-white/[0.12] focus-within:border-[#A78BFA]/70 transition-colors">
+                  <Search className="w-4 h-4 text-zinc-400 mr-2 shrink-0 pointer-events-none" aria-hidden="true" />
                   <input
                     ref={overlayInputRef}
-                    type="text"
+                    type="search"
+                    autoFocus
                     value={query}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') {
@@ -832,7 +868,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       ca: 'Cercar pel·lícules, sèries, música, esports, canals...',
                       en: 'Search movies, series, music, sports, channels...',
                     })}
-                    className="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-semibold text-white placeholder:text-zinc-500 focus:outline-none"
+                    className="flex-1 min-w-0 h-full bg-transparent text-base font-medium text-white placeholder:text-[#9CA3B5] focus:outline-none"
                   />
                   <span className="sr-only" aria-live="polite" aria-atomic="true">
                     {hasMinQuery && !loadingRemote
@@ -846,23 +882,27 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                   {loadingRemote && (
                     <Loader2 className="w-4 h-4 text-[#9146FF] animate-spin shrink-0 mx-1.5" />
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setQuery('');
-                      setAiJob({ status: 'idle', progressLabel: '', item: null });
-                      overlayInputRef.current?.focus();
-                    }}
-                    aria-label={pickLang(lang, {
-                      es: 'Borrar texto',
-                      ca: 'Esborrar text',
-                      en: 'Clear query',
-                    })}
-                    className="w-9 h-9 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  {query.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="mobile-search-clear"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setQuery('');
+                        setSearchFocusedOpen(true);
+                        setAiJob({ status: 'idle', progressLabel: '', item: null });
+                        overlayInputRef.current?.focus();
+                      }}
+                      aria-label={pickLang(lang, {
+                        es: 'Limpiar texto',
+                        ca: 'Netejar text',
+                        en: 'Clear text',
+                      })}
+                      className="min-w-10 min-h-10 w-10 h-10 rounded-lg hover:bg-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
                 </div>
               </div>

@@ -620,21 +620,81 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                   </button>
                 </div>
                 <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2">
-                  {(isSeriesTab ? seriesList : movies)
-                    .filter((item) => item.id !== heroSlides[0]?.id)
-                    .slice(0, 14)
-                    .map((item) => (
-                      <CinePosterCard
-                        lang={lang}
-                        key={item.id}
-                        item={item}
-                        forcedKind={isSeriesTab ? 'tv' : 'movie'}
-                        isBookmarked={isBookmarked(item)}
-                        onToggleBookmark={onToggleBookmark}
-                        onSelect={openPosterItem}
-                        className="scroll-snap-item w-[140px] sm:w-[168px] lg:w-[184px] shrink-0"
-                      />
-                    ))}
+                  {(() => {
+                    const sourceList = isSeriesTab
+                      ? seriesList.length > 0
+                        ? seriesList
+                        : homeShowcaseSeries
+                      : movies.length > 0
+                        ? movies
+                        : homeShowcaseMovies;
+                    const visibleItems = sourceList
+                      .filter((item) => item.id !== heroSlides[0]?.id)
+                      .slice(0, 14);
+                    const isRailLoading = isSeriesTab ? loadingSeries : loadingMovies;
+
+                    if (visibleItems.length > 0) {
+                      return visibleItems.map((item) => (
+                        <CinePosterCard
+                          lang={lang}
+                          key={item.id}
+                          item={item}
+                          forcedKind={isSeriesTab ? 'tv' : 'movie'}
+                          isBookmarked={isBookmarked(item)}
+                          onToggleBookmark={onToggleBookmark}
+                          onSelect={openPosterItem}
+                          className="scroll-snap-item w-[140px] sm:w-[168px] lg:w-[184px] shrink-0"
+                        />
+                      ));
+                    }
+
+                    if (isRailLoading) {
+                      return Array.from({ length: 6 }).map((_, idx) => (
+                        <div
+                          key={`trend-sk-${idx}`}
+                          aria-hidden="true"
+                          className="scroll-snap-item w-[140px] sm:w-[168px] lg:w-[184px] shrink-0 space-y-2"
+                        >
+                          <div className="aspect-[2/3] w-full rounded-2xl bg-[#111116] border border-white/[0.06] skeleton-shimmer" />
+                          <div className="h-3.5 w-3/4 rounded bg-[#14141A] skeleton-shimmer" />
+                        </div>
+                      ));
+                    }
+
+                    return (
+                      <div className="w-full py-6 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-3">
+                        <p className="text-xs sm:text-sm text-zinc-300">
+                          {pickLang(lang, {
+                            es: isSeriesTab
+                              ? 'Actualizando series en tendencia...'
+                              : 'Actualizando películas en tendencia...',
+                            ca: isSeriesTab
+                              ? 'Actualitzant sèries en tendència...'
+                              : 'Actualitzant pel·lícules en tendència...',
+                            en: isSeriesTab
+                              ? 'Refreshing trending series...'
+                              : 'Refreshing trending movies...',
+                          })}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            if (isSeriesTab) {
+                              onChangeSeriesSort('popular');
+                              onResetSeriesPage();
+                            } else {
+                              onChangeMovieSort('popular');
+                              onResetMoviePage();
+                            }
+                          }}
+                          className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer shrink-0"
+                        >
+                          {pickLang(lang, { es: 'Ver populares', ca: 'Veure populars', en: 'Browse popular' })}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </PosterRail>
               </motion.section>
 

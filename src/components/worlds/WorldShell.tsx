@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Download, Keyboard, Mic, MoreHorizontal, Share2, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Download, Keyboard, Mic, MoreHorizontal, Share2, Users } from 'lucide-react';
 import { openKeyboardShortcutsModal } from '../ui/A11yUtilities';
 import type { AppLanguage } from '../../types';
-import type { WorldId } from '../../store/useAppStore';
+import { useAppStore, type WorldId } from '../../store/useAppStore';
 import { pickLang } from '../../utils/i18n';
 import { useSwipeBack } from '../../lib/viewTransition';
 import {
@@ -62,21 +62,57 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   const sharedHeaderSearch = world === 'cine' || world === 'tv' || world === 'futbol' || world === 'youtube';
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMoreMenuRef = useRef<HTMLDivElement>(null);
+
+  const isSearchModeActive = Boolean(
+    onSearchChange && (searchOpen || searchValue.trim().length > 0)
+  );
 
   useEffect(() => {
     if (!sharedHeaderSearch || !onSearchChange) return;
     const openSearch = (event: Event) => {
       if ((event as CustomEvent<string>).detail !== world) return;
       event.preventDefault();
+      setMoreMenuOpen(false);
       setSearchOpen(true);
-      mobileSearchInputRef.current?.focus();
+      window.requestAnimationFrame(() => {
+        if (window.innerWidth < 768) {
+          mobileSearchInputRef.current?.focus();
+        } else {
+          desktopSearchInputRef.current?.focus();
+        }
+      });
     };
     window.addEventListener('rtv:open-section-search', openSearch);
     return () => window.removeEventListener('rtv:open-section-search', openSearch);
   }, [sharedHeaderSearch, onSearchChange, world]);
 
   useEffect(() => {
-    if (sharedHeaderSearch && searchOpen) mobileSearchInputRef.current?.focus();
+    const toggleMoreMenu = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== world) return;
+      setMoreMenuOpen((prev) => !prev);
+    };
+    window.addEventListener('rtv:toggle-world-more-menu', toggleMoreMenu);
+    return () => window.removeEventListener('rtv:toggle-world-more-menu', toggleMoreMenu);
+  }, [world]);
+
+  useEffect(() => {
+    useAppStore.getState().setMobileSearchActive(isSearchModeActive);
+    return () => {
+      useAppStore.getState().setMobileSearchActive(false);
+    };
+  }, [isSearchModeActive]);
+
+  useEffect(() => {
+    if (sharedHeaderSearch && searchOpen) {
+      window.requestAnimationFrame(() => {
+        if (window.innerWidth < 768) {
+          mobileSearchInputRef.current?.focus();
+        } else {
+          desktopSearchInputRef.current?.focus();
+        }
+      });
+    }
   }, [sharedHeaderSearch, searchOpen]);
 
   const handleHeaderBack = () => {
@@ -117,7 +153,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   useEffect(() => {
     if (!moreMenuOpen) return;
     const handlePointerDown = (e: PointerEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inDesktopMenu = moreMenuRef.current?.contains(target) ?? false;
+      const inMobileMenu = mobileMoreMenuRef.current?.contains(target) ?? false;
+      if (!inDesktopMenu && !inMobileMenu) {
         setMoreMenuOpen(false);
       }
     };
@@ -132,17 +171,30 @@ export const WorldShell: React.FC<WorldShellProps> = ({
     };
   }, [moreMenuOpen]);
 
-  const handleCollapseSearchBar = () => setSearchOpen(false);
+  const handleClearSearchTextOnly = useCallback(() => {
+    onSearchChange?.('');
+    setSearchOpen(true);
+    window.requestAnimationFrame(() => {
+      if (window.innerWidth < 768) {
+        mobileSearchInputRef.current?.focus();
+      } else {
+        desktopSearchInputRef.current?.focus();
+      }
+    });
+  }, [onSearchChange]);
 
-  const handleClearSearchAndClose = () => {
+  const handleExitSearchMode = useCallback(() => {
+    mobileSearchInputRef.current?.blur();
+    desktopSearchInputRef.current?.blur();
     setSearchOpen(false);
     onSearchChange?.('');
-  };
+    useAppStore.getState().setMobileSearchActive(false);
+  }, [onSearchChange]);
 
   useBackInterceptor(
-    Boolean(onSearchChange && searchOpen),
+    isSearchModeActive,
     `world-search-${world}`,
-    handleCollapseSearchBar,
+    handleExitSearchMode,
     { priority: 6 }
   );
 
@@ -290,6 +342,86 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         }}
       />
 
+      {/* Mobile Header-Takeover Search Bar: replaces main header seamlessly with zero wasted space */}
+      {!isMusicWorld && isSearchModeActive && (
+        <div
+          data-testid="mobile-search-takeover"
+          role="search"
+          className="md:hidden sticky top-0 z-40 w-full h-14 px-2 bg-[#000000]/98 backdrop-blur-xl border-b border-white/[0.08] flex items-center gap-1.5 shrink-0"
+        >
+          <button
+            type="button"
+            data-testid="mobile-search-back"
+            onClick={handleExitSearchMode}
+            aria-label={pickLang(lang, {
+              es: 'Salir de búsqueda',
+              ca: 'Sortir de la cerca',
+              en: 'Exit search',
+            })}
+            className="min-w-11 min-h-11 w-11 h-11 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5 pointer-events-none" aria-hidden="true" />
+          </button>
+
+          <div className="relative flex-1 min-w-0 h-10 rounded-xl bg-[#13131A] border border-white/[0.12] focus-within:border-[#A78BFA]/70 flex items-center transition-colors">
+            <RiffanSearchIcon
+              size={15}
+              animate="none"
+              className="ml-3 mr-2 shrink-0 pointer-events-none text-zinc-400"
+            />
+            <input
+              ref={mobileSearchInputRef}
+              type="search"
+              autoFocus
+              aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
+              value={searchValue}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => onSearchChange?.(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  handleExitSearchMode();
+                }
+              }}
+              placeholder={
+                searchPlaceholder ||
+                pickLang(lang, {
+                  es: 'Buscar aquí...',
+                  ca: 'Cercar aquí...',
+                  en: 'Search here...',
+                })
+              }
+              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] focus:outline-none pr-1"
+            />
+            {searchValue.length > 0 && (
+              <button
+                type="button"
+                data-testid="mobile-search-clear"
+                onClick={handleClearSearchTextOnly}
+                aria-label={pickLang(lang, {
+                  es: 'Limpiar texto',
+                  ca: 'Netejar text',
+                  en: 'Clear text',
+                })}
+                className="min-w-10 min-h-10 w-10 h-10 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer shrink-0"
+              >
+                <RiffanCloseIcon size={14} animate="none" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile More-Options Dropdown anchored cleanly below header trigger (no wasted row) */}
+      {!isMusicWorld && hasSecondaryActions && moreMenuOpen && (
+        <div
+          ref={mobileMoreMenuRef}
+          className="lg:hidden fixed top-16 right-3 z-50"
+        >
+          {renderMoreMenuDropdown()}
+        </div>
+      )}
+
       <main
         id="main-world-content"
         tabIndex={-1}
@@ -308,19 +440,25 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             world === 'cine' ||
             world === 'tv' ||
             world === 'futbol' ||
-            world === 'juegos';
+            world === 'juegos' ||
+            world === 'youtube';
           const hasInlineSearchTrigger = Boolean(onSearchChange && !sharedHeaderSearch);
 
+          // Eliminate empty black strip above bottom-nav worlds on mobile (< lg):
+          // secondary actions (...) live cleanly in ClipboxTopBar on mobile.
           const hideRowOnMobile =
-            (isBottomNavWorld && !hasInlineSearchTrigger && !quickActions && !hasSecondaryActions) ||
-            (world === 'tv' && !hasInlineSearchTrigger && !quickActions && !searchOpen && !searchValue.trim());
+            isBottomNavWorld && !hasInlineSearchTrigger && !quickActions;
 
           return (
             <div
               className={`rtv-world-heading ${
                 hideRowOnMobile
-                  ? 'mb-0 lg:mb-4'
-                  : 'mb-2 sm:mb-4'
+                  ? isSearchModeActive
+                    ? 'hidden md:block mb-0 md:mb-3 lg:mb-4'
+                    : 'hidden lg:block mb-0 lg:mb-4'
+                  : isSearchModeActive
+                    ? 'hidden md:block mb-2 sm:mb-4'
+                    : 'mb-2 sm:mb-4'
               } space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}
             >
               <div
@@ -368,7 +506,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         {searchValue.trim().length > 0 && (
                           <button
                             type="button"
-                            onClick={handleClearSearchAndClose}
+                            onClick={handleClearSearchTextOnly}
                             aria-label={pickLang(lang, { es: 'Limpiar búsqueda', ca: 'Netejar cerca', en: 'Clear search' })}
                             className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-9 min-h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
                           >
@@ -388,10 +526,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                             return next;
                           });
                         }}
-                        aria-expanded={searchOpen || searchValue.trim().length > 0}
+                        aria-expanded={isSearchModeActive}
                         aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
                         className={`sm:hidden min-w-10 min-h-10 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
-                          searchOpen || searchValue.trim().length > 0
+                          isSearchModeActive
                             ? 'bg-white/12 text-white'
                             : 'bg-[#12121A] hover:bg-white/10 text-[var(--text-primary)]'
                         }`}
@@ -419,25 +557,32 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       >
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
-                      {renderMoreMenuDropdown()}
+                      <div className="hidden lg:block">{renderMoreMenuDropdown()}</div>
                     </div>
                   )}
                 </div>
               </div>
 
-              {onSearchChange && (searchOpen || searchValue.trim().length > 0) && (
-                <div className={sharedHeaderSearch ? 'rtv-context-search relative' : 'sm:hidden relative'}>
+              {/* Desktop / Tablet (md+) contextual search bar */}
+              {onSearchChange && sharedHeaderSearch && isSearchModeActive && (
+                <div className="hidden md:block rtv-context-search relative">
                   <RiffanSearchIcon
                     size={15}
                     animate="none"
                     className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400"
                   />
                   <input
-                    ref={mobileSearchInputRef}
+                    ref={desktopSearchInputRef}
                     type="search"
                     aria-label={searchPlaceholder || pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
                     value={searchValue}
                     onChange={(e) => onSearchChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        handleExitSearchMode();
+                      }
+                    }}
                     placeholder={
                       searchPlaceholder ||
                       pickLang(lang, {
@@ -450,8 +595,12 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={searchValue.trim() ? handleClearSearchAndClose : handleCollapseSearchBar}
-                    aria-label={pickLang(lang, { es: 'Cerrar búsqueda', ca: 'Tancar cerca', en: 'Close search' })}
+                    onClick={searchValue.length > 0 ? handleClearSearchTextOnly : handleExitSearchMode}
+                    aria-label={
+                      searchValue.length > 0
+                        ? pickLang(lang, { es: 'Limpiar búsqueda', ca: 'Netejar cerca', en: 'Clear search' })
+                        : pickLang(lang, { es: 'Cerrar búsqueda', ca: 'Tancar cerca', en: 'Close search' })
+                    }
                     className="absolute right-1 top-1/2 -translate-y-1/2 min-w-9 min-h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
                   >
                     <RiffanCloseIcon size={14} animate="none" />

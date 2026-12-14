@@ -29,6 +29,18 @@ function resolveWorkspaceRootDir() {
   }
   return process.cwd();
 }
+function resolvePackageVersion() {
+  try {
+    const pkgPath = path.join(ROOT_DIR, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      const clean = String(parsed.version || "").trim();
+      if (clean) return clean;
+    }
+  } catch {
+  }
+  return "1.0.0";
+}
 function normalizePublicBaseUrl(raw) {
   const trimmed = raw.trim().replace(/\/+$/, "");
   if (!trimmed) return "";
@@ -68,7 +80,7 @@ function parseOllamaKeepAlive(raw) {
   }
   return clean;
 }
-var __filename, __dirname, ROOT_DIR, isProdEnv, resolvedPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, isTestEnv, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
+var __filename, __dirname, ROOT_DIR, PACKAGE_APP_VERSION, isProdEnv, resolvedPort, parsedOllamaTimeout, rawProxyScope, resolvedProxyScope, isTestEnv, DEFAULT_PUBLIC_DOMAIN, DEFAULT_PUBLIC_BASE_URL, resolvedPublicBaseUrl, resolvedLegacyAppUrl, resolvedPublicDomain, defaultVapidHost, rawDataDir, resolvedDataDir, resolvedOllamaBaseUrl, resolvedOllamaModel, resolvedOllamaTimeoutMs, resolvedOllamaKeepAlive, ENV;
 var init_env = __esm({
   "server/config/env.ts"() {
     if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
@@ -77,6 +89,7 @@ var init_env = __esm({
     __filename = fileURLToPath(import.meta.url);
     __dirname = path.dirname(__filename);
     ROOT_DIR = resolveWorkspaceRootDir();
+    PACKAGE_APP_VERSION = resolvePackageVersion();
     isProdEnv = process.env.NODE_ENV === "production";
     resolvedPort = parsePortFromArgvOrEnv();
     parsedOllamaTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
@@ -117,7 +130,7 @@ var init_env = __esm({
       appUrl: resolvedPublicBaseUrl || resolvedLegacyAppUrl,
       spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
       spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-      appVersionName: process.env.NAIM_APP_VERSION || "1.0.0",
+      appVersionName: process.env.NAIM_APP_VERSION || PACKAGE_APP_VERSION,
       appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 100,
       appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 100,
       appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 100,
@@ -148,7 +161,7 @@ var init_env = __esm({
       ollamaModel: resolvedOllamaModel,
       ollamaTimeoutMs: resolvedOllamaTimeoutMs,
       ollamaKeepAlive: resolvedOllamaKeepAlive,
-      postgresPoolMax: Math.max(2, Math.min(16, Number(process.env.PG_POOL_MAX) || 8)),
+      postgresPoolMax: Math.max(4, Math.min(32, Number(process.env.PG_POOL_MAX) || 20)),
       pgSslMode: String(process.env.PGSSLMODE || "disable").trim().toLowerCase() || "disable",
       redisUrl: String(process.env.REDIS_URL || "").trim(),
       redisHost: String(process.env.REDIS_HOST || "").trim(),

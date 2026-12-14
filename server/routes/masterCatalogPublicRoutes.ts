@@ -16,7 +16,12 @@ import {
   listMasterSeries,
   listMasterSportsEvents,
   searchMasterCatalog,
+  upsertMasterMovie,
+  upsertMasterSeries,
+  type MasterMovieRecord,
+  type MasterSeriesRecord,
 } from '../db/masterCatalogRepository.ts';
+import { fetchTmdbJson } from '../services/tmdbService.ts';
 import {
   getOrRevalidateV1,
   REDIS_V1_KEYS,
@@ -168,7 +173,7 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
     })
   );
 
-  // 5. Fast Unified Search (< 100 ms target)
+  // 5. Fast Unified Search (< 100 ms from Redis/PG, automatic TMDB fallback + write-through on sparse misses)
   app.get(
     '/api/v1/catalog/search',
     asyncHandler(async (req: Request, res: Response) => {
@@ -180,7 +185,181 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
       const result = await getOrRevalidateV1({
         key: REDIS_V1_KEYS.search(q),
         ttlSeconds: REDIS_V1_TTL_SECONDS.searchQuery,
-        fetcher: () => searchMasterCatalog(q, 25),
+        fetcher: async () => {
+          const local = await searchMasterCatalog(q, 25);
+          const needsMoviesFallback = local.movies.length < 5;
+          const needsSeriesFallback = local.series.length < 5;
+          if (!needsMoviesFallback && !needsSeriesFallback) {
+            return local;
+          }
+
+          interface TmdbSearchRow {
+            id?: number;
+            title?: string;
+            original_title?: string;
+            name?: string;
+            original_name?: string;
+            release_date?: string;
+            first_air_date?: string;
+            overview?: string;
+            poster_path?: string | null;
+            backdrop_path?: string | null;
+            popularity?: number;
+            vote_average?: number;
+          }
+
+          const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+            Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+
+          const [tmdbMoviesRes, tmdbSeriesRes] = await Promise.allSettled([
+            needsMoviesFallback
+              ? withTimeout(
+                  fetchTmdbJson<{ results?: TmdbSearchRow[] }>(
+                    '/search/movie',
+                    { language: 'es-ES', query: q, page: 1, include_adult: false },
+                    5 * 60 * 1000
+                  ),
+                  3200,
+                  null
+                )
+              : Promise.resolve(null),
+            needsSeriesFallback
+              ? withTimeout(
+                  fetchTmdbJson<{ results?: TmdbSearchRow[] }>(
+                    '/search/tv',
+                    { language: 'es-ES', query: q, page: 1, include_adult: false },
+                    5 * 60 * 1000
+                  ),
+                  3200,
+                  null
+                )
+              : Promise.resolve(null),
+          ]);
+
+          const now = Date.now();
+          const movies: MasterMovieRecord[] = [...local.movies];
+          const seenMovieTmdb = new Set(movies.map((m) => m.tmdbId).filter((id): id is number => Boolean(id)));
+
+          const moviesToPersist: MasterMovieRecord[] = [];
+          if (tmdbMoviesRes.status === 'fulfilled' && Array.isArray(tmdbMoviesRes.value?.results)) {
+            for (const row of tmdbMoviesRes.value.results.slice(0, 15)) {
+              const tmdbId = Number(row.id || 0);
+              const title = String(row.title || row.original_title || '').trim();
+              if (!tmdbId || !title || seenMovieTmdb.has(tmdbId) || (!row.poster_path && !row.backdrop_path)) continue;
+              seenMovieTmdb.add(tmdbId);
+              const year = row.release_date ? parseInt(row.release_date.slice(0, 4), 10) || null : null;
+              const rec: MasterMovieRecord = {
+                id: `mov_tmdb_${tmdbId}`,
+                externalId: `tmdb:${tmdbId}`,
+                tmdbId,
+                canonicalSlug: `movie-${tmdbId}`,
+                dedupeHash: `tmdb-${tmdbId}`,
+                title,
+                originalTitle: row.original_title ? String(row.original_title).trim() : title,
+                normalizedTitle: title.toLowerCase(),
+                year,
+                overview: String(row.overview || ''),
+                posterUrl: row.poster_path ? `https://image.tmdb.org/t/p/w500${row.poster_path}` : null,
+                backdropUrl: row.backdrop_path ? `https://image.tmdb.org/t/p/w1280${row.backdrop_path}` : null,
+                popularity: Number(row.popularity || 0),
+                rating: Number(row.vote_average || 0),
+                runtimeMin: null,
+                genres: [],
+                languages: ['ES'],
+                audioTracks: [],
+                aiEnriched: false,
+                isActive: true,
+                mergedIntoId: null,
+                metadata: {},
+                createdAt: now,
+                updatedAt: now,
+              };
+              movies.push(rec);
+              moviesToPersist.push(rec);
+            }
+          }
+
+          const series: MasterSeriesRecord[] = [...local.series];
+          const seenSeriesTmdb = new Set(series.map((s) => s.tmdbId).filter((id): id is number => Boolean(id)));
+          const seriesToPersist: MasterSeriesRecord[] = [];
+
+          if (tmdbSeriesRes.status === 'fulfilled' && Array.isArray(tmdbSeriesRes.value?.results)) {
+            for (const row of tmdbSeriesRes.value.results.slice(0, 15)) {
+              const tmdbId = Number(row.id || 0);
+              const title = String(row.name || row.original_name || '').trim();
+              if (!tmdbId || !title || seenSeriesTmdb.has(tmdbId) || (!row.poster_path && !row.backdrop_path)) continue;
+              seenSeriesTmdb.add(tmdbId);
+              const year = row.first_air_date ? parseInt(row.first_air_date.slice(0, 4), 10) || null : null;
+              const rec: MasterSeriesRecord = {
+                id: `ser_tmdb_${tmdbId}`,
+                externalId: `tmdb:${tmdbId}`,
+                tmdbId,
+                canonicalSlug: `series-${tmdbId}`,
+                dedupeHash: `tmdb-${tmdbId}`,
+                title,
+                originalTitle: row.original_name ? String(row.original_name).trim() : title,
+                normalizedTitle: title.toLowerCase(),
+                year,
+                overview: String(row.overview || ''),
+                posterUrl: row.poster_path ? `https://image.tmdb.org/t/p/w500${row.poster_path}` : null,
+                backdropUrl: row.backdrop_path ? `https://image.tmdb.org/t/p/w1280${row.backdrop_path}` : null,
+                popularity: Number(row.popularity || 0),
+                rating: Number(row.vote_average || 0),
+                status: 'returning',
+                genres: [],
+                languages: ['ES'],
+                aiEnriched: false,
+                isActive: true,
+                mergedIntoId: null,
+                metadata: {},
+                createdAt: now,
+                updatedAt: now,
+              };
+              series.push(rec);
+              seriesToPersist.push(rec);
+            }
+          }
+
+          // Sequential background write-through so we never starve the PG pool
+          if (moviesToPersist.length > 0 || seriesToPersist.length > 0) {
+            void (async () => {
+              for (const rec of moviesToPersist.slice(0, 12)) {
+                await upsertMasterMovie({
+                  tmdbId: rec.tmdbId,
+                  title: rec.title,
+                  originalTitle: rec.originalTitle,
+                  year: rec.year,
+                  overview: rec.overview,
+                  posterUrl: rec.posterUrl,
+                  backdropUrl: rec.backdropUrl,
+                  popularity: rec.popularity,
+                  rating: rec.rating,
+                  languages: ['ES'],
+                }).catch(() => {});
+              }
+              for (const rec of seriesToPersist.slice(0, 12)) {
+                await upsertMasterSeries({
+                  tmdbId: rec.tmdbId,
+                  title: rec.title,
+                  originalTitle: rec.originalTitle,
+                  year: rec.year,
+                  overview: rec.overview,
+                  posterUrl: rec.posterUrl,
+                  backdropUrl: rec.backdropUrl,
+                  popularity: rec.popularity,
+                  rating: rec.rating,
+                  languages: ['ES'],
+                }).catch(() => {});
+              }
+            })();
+          }
+
+          return {
+            movies: movies.slice(0, 25),
+            series: series.slice(0, 25),
+            channels: local.channels,
+          };
+        },
       });
       res.setHeader('X-Cache-Status', result.cacheStatus);
       res.json({

@@ -33,6 +33,7 @@ import { AdminLiveMetricsPanel } from './AdminLiveMetricsPanel';
 import { AdminDokployLogsPanel } from './AdminDokployLogsPanel';
 import { AdminProvidersPanel } from './AdminProvidersPanel';
 import { AdminChannelBenchmarkPanel } from './AdminChannelBenchmarkPanel';
+import { CLIENT_APP_VERSION, formatFooterVersionLabel } from '../../utils/versionSync';
 import { AdminMasterCatalogPanel } from './AdminMasterCatalogPanel';
 
 interface AdminConsolePageProps {
@@ -581,7 +582,9 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
           </div>
           <div className="flex items-center justify-between">
             <span>Versión</span>
-            <span className="font-mono text-zinc-200 tabular-nums">Riffan TV v{snapshot?.version || '1.0.0'}</span>
+            <span data-testid="admin-app-version" className="font-mono text-zinc-200 tabular-nums">
+              {formatFooterVersionLabel(snapshot?.version || CLIENT_APP_VERSION)}
+            </span>
           </div>
         </div>
       </aside>

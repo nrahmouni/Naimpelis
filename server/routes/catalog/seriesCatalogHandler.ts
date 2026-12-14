@@ -56,11 +56,13 @@ import {
   searchWarmProviderCatalog,
 } from '../../services/providers/xtreamMultiProviderService.ts';
 
-import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+import { redisDel, redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+import { REDIS_V1_KEYS } from '../../services/redisCatalogCache.ts';
 import { searchMasterCatalog, upsertMasterSeries } from '../../db/masterCatalogRepository.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 const SERIES_REDIS_TTL_SEC = 15 * 60;
+const MIN_LOCAL_PG_SEARCH_RESULTS = 5;
 
 interface CachedSeriesPayload {
   series: unknown[];
@@ -282,12 +284,15 @@ export async function handleSeriesCatalogRequest(
     const isSpanishCatalog = langParam === 'es-ES';
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
-    const cacheKey = `v10|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
+    const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
+    const cacheKey = query
+      ? `v11-search|${langParam}|${provider}|${page}|${normalizedSearchKey}`
+      : `v11|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:series:${cacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
     const cached = seriesCatalogCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+    if (cached && cached.series.length > 0 && Date.now() - cached.ts < 5 * 60 * 1000) {
       return res.json({ success: true, series: cached.series, hasMore: cached.hasMore, page });
     }
 
@@ -303,6 +308,21 @@ export async function handleSeriesCatalogRequest(
         staleCache.set(cacheKey, entry);
         return res.json({ success: true, series: entry.series, hasMore: entry.hasMore, page });
       }
+    }
+
+    // Cache-First PG Fast-Check: if PostgreSQL already has >= 5 relevant series for this query,
+    // serve them immediately (<100ms) and refresh/enrich via TMDB+providers in background (SWR).
+    // If PG returns < 5 (including 0), fall through to mandatory external TMDB + VOD providers.
+    let preloadedPgSeriesHits: Awaited<ReturnType<typeof searchMasterCatalog>>['series'] = [];
+    if (query && page === 1 && provider === 'all' && !isTestEnv && !deps?.fetchTmdbUrlJsonFn) {
+      preloadedPgSeriesHits = await Promise.race([
+        searchMasterCatalog(query, 24)
+          .then((r) => r.series || [])
+          .catch(() => []),
+        new Promise<Awaited<ReturnType<typeof searchMasterCatalog>>['series']>((resolve) =>
+          setTimeout(() => resolve([]), 350)
+        ),
+      ]);
     }
 
     const runFreshSeriesBuild = (): Promise<{ series: any[]; hasMore: boolean }> => {
@@ -505,7 +525,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<MovidySeriesResult>((resolve) =>
-          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 1200 : 2400)
+          setTimeout(() => resolve({ series: [], hasMore: false }), query ? 3000 : 2400)
         ),
       ]);
     };
@@ -523,7 +543,7 @@ export async function handleSeriesCatalogRequest(
       return Promise.race([
         p,
         new Promise<GnulaSeriesResult>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 1200 : 2400)
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 3000 : 2400)
         ),
       ]);
     };
@@ -533,12 +553,14 @@ export async function handleSeriesCatalogRequest(
     const boundedAuthorizedPromise = Promise.race([
       authorizedPagePromise,
       new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
-        setTimeout(() => resolve({ items: [], hasMore: false }), 900)
+        setTimeout(() => resolve({ items: [], hasMore: false }), 1400)
       ),
     ]);
 
     const pgSeriesSearchPromise =
-      query && !isTestEnv && !deps?.fetchTmdbUrlJsonFn
+      preloadedPgSeriesHits.length > 0
+        ? Promise.resolve(preloadedPgSeriesHits)
+        : query && !isTestEnv && !deps?.fetchTmdbUrlJsonFn
         ? Promise.race([
             searchMasterCatalog(query, 20)
               .then((r) => r.series || [])
@@ -550,27 +572,28 @@ export async function handleSeriesCatalogRequest(
     const [curatedAnimeRaw, oJson, json, pgSeriesHits] = await Promise.all([
       Promise.race([
         curatedAnimeSeedPromise.catch(() => []),
-        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1600)),
+        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1800)),
       ]),
       originalsBoostEndpoint
         ? Promise.race([
             tmdbUrlJson<any>(originalsBoostEndpoint, 5 * 60 * 1000).catch(() => null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2600)),
           ])
         : Promise.resolve(null),
       Promise.race([
         tmdbUrlJson<any>(endpoint, 5 * 60 * 1000).catch(() => null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), query ? 2200 : 3000)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), query ? 3800 : 3400)),
       ]),
       pgSeriesSearchPromise,
     ]);
 
+    const primaryTmdbCount = Array.isArray(json?.results) ? json.results.length : 0;
     const hasPrimarySeries =
       curatedAnimeRaw.length > 0 ||
-      pgSeriesHits.length > 0 ||
+      pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS ||
       (Array.isArray(oJson?.results) && oJson.results.length > 0) ||
-      (Array.isArray(json?.results) && json.results.length > 0);
-    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 140 : 280) : (query ? 850 : 1500);
+      primaryTmdbCount >= 3;
+    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 220 : 280) : (query ? 2200 : 1500);
     const [movidySeriesData, gnulaSeriesData] = await Promise.race([
       Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
       new Promise<[MovidySeriesResult, GnulaSeriesResult]>((resolve) =>
@@ -607,7 +630,7 @@ export async function handleSeriesCatalogRequest(
               normalizeNoSpaceForSearch(s?.original_name || '') === compactQ) &&
             Number(s?.vote_count || 0) >= 60
         );
-        if (!hasStrongExactMatch) {
+        if (!hasStrongExactMatch && results.length < 3) {
           const variants = buildSmartConcatQueryVariants(query);
           if (variants.length > 0) {
             const extraLists = await Promise.race([
@@ -621,7 +644,7 @@ export async function handleSeriesCatalogRequest(
                   return Array.isArray(ej?.results) ? ej.results : [];
                 })
               ),
-              new Promise<any[][]>((resolve) => setTimeout(() => resolve([]), 1200)),
+              new Promise<any[][]>((resolve) => setTimeout(() => resolve([]), 1600)),
             ]);
             const flatExtra = extraLists.flat();
             if (flatExtra.length > 0) {
@@ -800,14 +823,14 @@ export async function handleSeriesCatalogRequest(
         0
       );
       const topSeriesHasMovidy = Boolean(combinedSeries[0]?.movidyUrl);
-      const shouldBlockOnLiveFallback = combinedSeries.length === 0 && indexedTv.length === 0;
+      const shouldBlockOnLiveFallback = combinedSeries.length < 3 && indexedTv.length === 0;
       if (!shouldBlockOnLiveFallback && (topScore < 240 || !topSeriesHasMovidy)) {
         void liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []);
       }
       const fallbackTv = shouldBlockOnLiveFallback
         ? await Promise.race([
             liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []),
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 750)),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2200)),
           ])
         : [];
 
@@ -965,14 +988,24 @@ export async function handleSeriesCatalogRequest(
       seriesCatalogCache.set(cacheKey, entry);
       staleCache.set(cacheKey, entry);
       if (!isTestEnv && !deps?.fetchTmdbUrlJsonFn && page <= 3) {
-        const ttlSec = query ? 6 * 60 : SERIES_REDIS_TTL_SEC;
+        const ttlSec = query ? 15 * 60 : SERIES_REDIS_TTL_SEC;
         void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {});
         // Async write-through into PostgreSQL master catalog so repeat searches hit PG directly
         if (query && page === 1) {
-          void Promise.allSettled(
-            mergedSeries.slice(0, 10).map((s: any) =>
-              upsertMasterSeries({
-                id: String(s.id || (s.tmdbId ? `series-tmdb-${s.tmdbId}` : '')),
+          const seenUpsertKeys = new Set<string>();
+          const toPersist = mergedSeries
+            .filter((s: any) => {
+              const title = String(s?.title || '').trim();
+              if (!title) return false;
+              const k = s?.tmdbId ? `tmdb:${s.tmdbId}` : `title:${normalizeTitleForMatch(title)}`;
+              if (seenUpsertKeys.has(k)) return false;
+              seenUpsertKeys.add(k);
+              return true;
+            })
+            .slice(0, 15);
+          void (async () => {
+            for (const s of toPersist) {
+              await upsertMasterSeries({
                 tmdbId: Number(s.tmdbId || 0) || null,
                 title: String(s.title || '').trim(),
                 originalTitle: String(s.originalTitle || s.title || '').trim(),
@@ -983,9 +1016,10 @@ export async function handleSeriesCatalogRequest(
                 backdropUrl: String(s.backdrop || '') || null,
                 languages: Array.isArray(s.languages) ? s.languages : ['ES'],
                 popularity: Number(s.popularity || 0) || 0,
-              })
-            )
-          ).catch(() => {});
+              }).catch(() => {});
+            }
+            await redisDel(REDIS_V1_KEYS.search(query)).catch(() => undefined);
+          })();
         }
       }
     }
@@ -1001,6 +1035,32 @@ export async function handleSeriesCatalogRequest(
       }
       return buildTask;
     };
+
+    // Fast-path when PostgreSQL already holds >= 5 relevant series for this query:
+    // return immediately (<100ms) and trigger SWR background enrichment from TMDB + providers.
+    if (preloadedPgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS) {
+      const pgMapped = preloadedPgSeriesHits.map((pgS) => ({
+        id: pgS.tmdbId ? `tv-${langParam}-${provider}-${pgS.tmdbId}` : String(pgS.id),
+        tmdbId: pgS.tmdbId ?? undefined,
+        mediaType: 'tv' as const,
+        title: pgS.title,
+        originalTitle: pgS.originalTitle || pgS.title,
+        year: pgS.year ? String(pgS.year) : 'TV',
+        rating: pgS.rating ? String(pgS.rating) : '',
+        overview: pgS.overview || '',
+        poster: pgS.posterUrl || '',
+        backdrop: pgS.backdropUrl || pgS.posterUrl || '',
+        languages: Array.isArray(pgS.languages) && pgS.languages.length ? pgS.languages : ['ES'],
+        popularity: pgS.popularity || 0,
+      }));
+      const pgEntry = { series: pgMapped, hasMore: false, ts: Date.now() };
+      seriesCatalogCache.set(cacheKey, pgEntry);
+      staleCache.set(cacheKey, pgEntry);
+      void redisSetJson(redisCacheKey, pgEntry, 10 * 60).catch(() => {});
+      void runFreshSeriesBuild().catch(() => undefined);
+      res.setHeader('X-Catalog-Source', 'postgres-fast');
+      return res.json({ success: true, series: pgMapped, hasMore: false, page });
+    }
 
     const staleHit = !deps?.fetchTmdbUrlJsonFn ? staleCache.get(cacheKey) : undefined;
     if (staleHit && staleHit.series.length > 0 && Date.now() - staleHit.ts < SERIES_STALE_SERVE_MS) {

@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { CornerDownLeft, Film, Loader2, Search, Sparkles, Trophy, Tv, Wand2, X } from 'lucide-react';
+import { ArrowLeft, CornerDownLeft, Film, Loader2, Search, Sparkles, Trophy, Tv, Wand2, X } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SpanishTdtChannel } from '../types';
 import type { ProviderLiveItem, ProviderMovieItem, ProviderSeriesItem } from '../types/providers';
 import { pickLang } from '../utils/i18n';
 import { useGlobalEscape } from '../utils/useGlobalEscape';
+import { useBackInterceptor } from '../lib/backInterceptor';
+import { useAppStore } from '../store/useAppStore';
 import { mergeAndRankCatalogResults, compactSearchText, normalizeSearchText } from '../utils/catalogSearchRank';
 import { BottomSheet, StandardInput } from './ui/DesignSystem';
 import { PosterImage } from './ui/PosterImage';
@@ -52,13 +54,33 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
   });
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = () => setIsMobileViewport(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useGlobalEscape(onClose, isOpen);
+  useBackInterceptor(isOpen, 'command-search-modal', onClose, { priority: 10 });
+
+  useEffect(() => {
+    useAppStore.getState().setMobileSearchActive(isOpen);
+    return () => {
+      useAppStore.getState().setMobileSearchActive(false);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
       setActiveIndex(0);
-      window.setTimeout(() => inputRef.current?.focus(), 60);
+      window.setTimeout(() => inputRef.current?.focus(), 40);
     }
   }, [isOpen]);
 
@@ -108,7 +130,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           controller.abort();
           setLoadingRemote(false);
         }
-      }, 3400);
+      }, 7500);
 
       let pendingPrimary = 2;
       const donePrimary = () => {
@@ -390,54 +412,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
   let runningIdx = 0;
 
-  return (
-    <BottomSheet
-      isOpen={isOpen}
-      onClose={onClose}
-      lang={lang}
-      title={pickLang(lang, {
-        es: 'Buscar',
-        ca: 'Cercar',
-        en: 'Search',
-      })}
-      subtitle={pickLang(lang, {
-        es: 'Películas, series y directos',
-        ca: 'Pel·lícules, sèries i directes',
-        en: 'Movies, series & live TV',
-      })}
-      icon={<Search className="w-5 h-5" />}
-      maxWidth="sm:max-w-2xl"
-    >
-      <div onKeyDown={handleKeyDown} className="space-y-4">
-        <StandardInput
-          ref={inputRef}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={pickLang(lang, {
-            es: 'Título, género o canal...',
-            ca: 'Títol, gènere o canal...',
-            en: 'Title, genre or channel...',
-          })}
-          icon={<Search className="w-4 h-4" />}
-          rightElement={
-            query ? (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="min-h-11 min-w-11 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
-                aria-label={pickLang(lang, {
-                  es: 'Limpiar búsqueda',
-                  ca: 'Netejar cerca',
-                  en: 'Clear search',
-                })}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            ) : undefined
-          }
-        />
-
-        {!normQuery && (
+  const searchResultsBody = (
+    <>
+      {!normQuery && (
           <div className="flex flex-wrap items-center gap-1.5">
             {recentQueries.length > 0 ? (
               <>
@@ -755,6 +732,135 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             )}
           </div>
         ) : null}
+    </>
+  );
+
+  if (isMobileViewport) {
+    if (!isOpen) return null;
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={pickLang(lang, { es: 'Búsqueda global', ca: 'Cerca global', en: 'Global search' })}
+        onKeyDown={handleKeyDown}
+        className="fixed inset-0 z-[220] bg-[#000000] flex flex-col pt-safe"
+      >
+        <div
+          data-testid="mobile-search-takeover"
+          role="search"
+          className="sticky top-0 z-20 w-full h-14 px-2 bg-[#000000]/98 backdrop-blur-xl border-b border-white/[0.08] flex items-center gap-1.5 shrink-0"
+        >
+          <button
+            type="button"
+            data-testid="mobile-search-back"
+            onClick={() => {
+              inputRef.current?.blur();
+              onClose();
+            }}
+            aria-label={pickLang(lang, {
+              es: 'Salir de búsqueda',
+              ca: 'Sortir de la cerca',
+              en: 'Exit search',
+            })}
+            className="min-w-11 min-h-11 w-11 h-11 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-colors shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5 pointer-events-none" aria-hidden="true" />
+          </button>
+
+          <div className="relative flex-1 min-w-0 h-10 rounded-xl bg-[#13131A] border border-white/[0.12] focus-within:border-[#A78BFA]/70 flex items-center transition-colors">
+            <Search className="w-4 h-4 text-zinc-400 ml-3 mr-2 shrink-0 pointer-events-none" aria-hidden="true" />
+            <input
+              ref={inputRef}
+              type="search"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={pickLang(lang, {
+                es: 'Título, género o canal...',
+                ca: 'Títol, gènere o canal...',
+                en: 'Title, genre or channel...',
+              })}
+              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] focus:outline-none pr-1"
+            />
+            {query.length > 0 && (
+              <button
+                type="button"
+                data-testid="mobile-search-clear"
+                onClick={() => {
+                  setQuery('');
+                  inputRef.current?.focus();
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Limpiar texto',
+                  ca: 'Netejar text',
+                  en: 'Clear text',
+                })}
+                className="min-w-10 min-h-10 w-10 h-10 rounded-lg hover:bg-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 pb-8">
+          {searchResultsBody}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <BottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      lang={lang}
+      title={pickLang(lang, {
+        es: 'Buscar',
+        ca: 'Cercar',
+        en: 'Search',
+      })}
+      subtitle={pickLang(lang, {
+        es: 'Películas, series y directos',
+        ca: 'Pel·lícules, sèries i directes',
+        en: 'Movies, series & live TV',
+      })}
+      icon={<Search className="w-5 h-5" />}
+      maxWidth="sm:max-w-2xl"
+    >
+      <div onKeyDown={handleKeyDown} className="space-y-4">
+        <StandardInput
+          ref={inputRef}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={pickLang(lang, {
+            es: 'Título, género o canal...',
+            ca: 'Títol, gènere o canal...',
+            en: 'Title, genre or channel...',
+          })}
+          icon={<Search className="w-4 h-4" />}
+          rightElement={
+            query ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  inputRef.current?.focus();
+                }}
+                className="min-h-11 min-w-11 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                aria-label={pickLang(lang, {
+                  es: 'Limpiar búsqueda',
+                  ca: 'Netejar cerca',
+                  en: 'Clear search',
+                })}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            ) : undefined
+          }
+        />
+
+        {searchResultsBody}
       </div>
     </BottomSheet>
   );
