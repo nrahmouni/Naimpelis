@@ -7,7 +7,7 @@
     
     
     
-    <link rel="stylesheet" href="style.css?v=1" />
+    <link rel="stylesheet" href="style.css?v=fruit2" />
   </head>
   <body>
     <div class="frame">
@@ -18,7 +18,7 @@
         </h1>
         <div class="rule"><span class="dot"></span></div>
         <p class="tagline">
-          Come manzanas. <span class="accent">Crece.</span> Supera tu récord.
+          Come frutas. <span class="accent">Crece.</span> Supera tu récord.
         </p>
       </header>
 
@@ -141,13 +141,14 @@
         </div>
       </div>
 
-      <div class="board-wrap">
+      <div class="extra-hud"><span>Nivel <b id="level">1</b></span><span id="lives" aria-label="Vidas">♥♥♥</span><span class="legend">🍎 +10 · 🍊 +15 · 🍓 +20 · 🍇 +25 · 🍐 +15 · ⭐ +50 · 💣 −1 vida</span></div>
+      <div class="board-wrap"><div id="toast" aria-live="polite"></div>
         <canvas id="board" width="400" height="400"></canvas>
 
         <div class="overlay visible" id="start-overlay">
           <p class="overlay-title">¿Preparado?</p>
           <p class="overlay-sub">
-            Guía la serpiente hacia las manzanas.
+            Come frutas y estrellas. Esquiva las bombas: tienes tres vidas.
           </p>
           <button class="overlay-btn" id="start-btn">
             Jugar · OK
@@ -169,6 +170,6 @@
       <p class="hint">Flechas para moverte · OK para pausar · Atrás para salir.</p>
     </div>
 
-    <script src="script.js?v=1"></script>
+    <script src="script.js?v=fruit2"></script>
   </body>
 </html>

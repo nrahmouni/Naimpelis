@@ -8,8 +8,13 @@
 const canvas = document.getElementById("board");
 const ctx = canvas.getContext("2d");
 
-const GRID_SIZE = 20;
-const CELL = canvas.width / GRID_SIZE;
+const wide = window.innerWidth >= window.innerHeight;
+const COLS = wide ? 36 : 20, ROWS = wide ? 20 : 28;
+const CELL = 30;
+canvas.width=COLS*CELL;canvas.height=ROWS*CELL;
+let bonus=[],bombs=[],lives=3,eaten=0,steps=0,invincible=0;
+const same=(a,b)=>a.x===b.x&&a.y===b.y;
+const fruits=[{kind:'apple',points:10},{kind:'orange',points:15},{kind:'berry',points:20},{kind:'grape',points:25},{kind:'pear',points:15}];
 
 const scoreEl = document.getElementById("score");
 const highScoreEl = document.getElementById("high-score");
@@ -20,8 +25,8 @@ const startBtn = document.getElementById("start-btn");
 const restartBtn = document.getElementById("restart-btn");
 
 const COLORS = {
-  gridA: "#0E141B",
-  gridB: "#111922",
+  gridA: "#143b2c",
+  gridB: "#194634",
   snakeHead: "#C6F24E",
   snakeBody: "#8BC63F",
   snakeBodyAlt: "#4C8A1E",
@@ -50,29 +55,27 @@ function saveHighScoreIfNeeded() {
 
 function randomCell() {
   const free=[];
-  for(let y=0;y<GRID_SIZE;y++)for(let x=0;x<GRID_SIZE;x++)if(!snake.some(seg=>seg.x===x&&seg.y===y))free.push({x,y});
+  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){const q={x,y};if(!snake.some(seg=>same(seg,q))&&!bonus.some(seg=>same(seg,q))&&!bombs.some(seg=>same(seg,q))&&(!food||!same(food,q)))free.push(q);}
   return free.length?free[Math.floor(Math.random()*free.length)]:null;
 }
 
 function resetState() {
-  snake = [
-    { x: 9, y: 10 },
-    { x: 8, y: 10 },
-    { x: 7, y: 10 },
-  ];
+  const x=Math.floor(COLS/3),y=Math.floor(ROWS/2);
+  snake=[{x,y},{x:x-1,y},{x:x-2,y}];
   direction = { x: 1, y: 0 };
   nextDirection = { x: 1, y: 0 };
   score = 0;
   tickRate = 180;
   turnQueued=false; paused=false;
-  food = randomCell();
-  scoreEl.textContent = score;
+  bonus=[];bombs=[];food=null;lives=3;eaten=0;steps=0;invincible=0;
+  spawnFood();updateHUD();
 }
 
 function startGame() {
   startOverlay.classList.remove("visible");
   overOverlay.classList.remove("visible");
   resetState();
+  document.getElementById('toast').textContent='';
   overOverlay.querySelector(".overlay-title").textContent="Fin de partida";
   document.getElementById("pause-btn").textContent="Ⅱ";
   running = true;
@@ -89,83 +92,73 @@ function endGame() {
   overOverlay.classList.add("visible");
 }
 
+function spawnFood(){
+  const cell=randomCell();if(!cell){food=null;return;}
+  food=Object.assign(cell,fruits[eaten%fruits.length]);
+}
+function updateHUD(){
+  scoreEl.textContent=score;
+  document.getElementById('lives').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);
+  document.getElementById('level').textContent=1+Math.floor(eaten/5);
+  saveHighScoreIfNeeded();
+}
+let toastTimer;
+function notify(msg){const el=document.getElementById('toast');el.textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.textContent='',1200);}
+function spawnSpecial(list,type,ttl){
+  let cell=randomCell();
+  if(!cell)return;
+  if(type==='bomb'&&Math.abs(cell.x-snake[0].x)+Math.abs(cell.y-snake[0].y)<5)return;
+  list.push(Object.assign(cell,{kind:type,expires:steps+ttl}));
+}
 function tick() {
-  direction = nextDirection;
-  turnQueued=false;
-  const head = {
-    x: snake[0].x + direction.x,
-    y: snake[0].y + direction.y,
-  };
-
-  const hitWall =
-    head.x < 0 || head.x >= GRID_SIZE || head.y < 0 || head.y >= GRID_SIZE;
-  const eating = food && head.x === food.x && head.y === food.y;
-  const hitSelf = (eating ? snake : snake.slice(0,-1)).some((seg) => seg.x === head.x && seg.y === head.y);
-
-  if (hitWall || hitSelf) {
-    endGame();
-    return;
-  }
-
+  direction=nextDirection;turnQueued=false;steps++;if(invincible>0)invincible--;
+  bonus=bonus.filter(o=>o.expires>steps);bombs=bombs.filter(o=>o.expires>steps);
+  const head={x:snake[0].x+direction.x,y:snake[0].y+direction.y};
+  const eating=food&&same(head,food);
+  const starIndex=bonus.findIndex(o=>same(o,head));
+  const bombIndex=bombs.findIndex(o=>same(o,head));
+  if(head.x<0||head.x>=COLS||head.y<0||head.y>=ROWS||
+    (eating?snake:snake.slice(0,-1)).some(o=>same(o,head))){endGame();return;}
   snake.unshift(head);
-
-  if (eating) {
-    score += 10;
-    scoreEl.textContent = score;
-    food = randomCell();
-    saveHighScoreIfNeeded();
-    if (!food) { endGame(); overOverlay.querySelector(".overlay-title").textContent="¡Tablero completado!"; draw(); return; }
-
-    if (score % 50 === 0 && tickRate > 70) {
-      tickRate -= 8;
-      clearInterval(timerId);
-      timerId = setInterval(tick, tickRate);
-    }
-  } else {
+  if(eating){
+    score+=food.points;eaten++;notify('+'+food.points+' puntos');food=null;
+    if(eaten%3===0&&bonus.length<1)spawnSpecial(bonus,'star',Math.ceil(9500/tickRate));
+    if(eaten>=2&&bombs.length<Math.min(5,1+Math.floor(eaten/4)))spawnSpecial(bombs,'bomb',Math.ceil(18000/tickRate));
+    spawnFood();updateHUD();
+    if(!food){endGame();overOverlay.querySelector('.overlay-title').textContent='¡Tablero completado!';draw();return;}
+    if(eaten%5===0&&tickRate>75){tickRate=Math.max(75,tickRate-12);clearInterval(timerId);timerId=setInterval(tick,tickRate);}
+  }else{
     snake.pop();
+    if(starIndex>=0){bonus.splice(starIndex,1);score+=50;notify('¡Estrella! +50');updateHUD();}
+    if(bombIndex>=0){bombs.splice(bombIndex,1);if(!invincible){lives--;invincible=8;notify('¡Bomba! −1 vida');updateHUD();if(!lives){endGame();draw();return;}}}
   }
-
+  if(eaten>=2&&steps%35===0&&bombs.length<Math.min(5,1+Math.floor(eaten/4)))spawnSpecial(bombs,'bomb',Math.ceil(18000/tickRate));
   draw();
 }
-
 function drawGrid() {
-  for (let y = 0; y < GRID_SIZE; y++) {
-    for (let x = 0; x < GRID_SIZE; x++) {
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
       ctx.fillStyle = (x + y) % 2 === 0 ? COLORS.gridA : COLORS.gridB;
       ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
     }
   }
 }
 
-function drawFood() {
-  if(!food)return;
-  const cx = food.x * CELL + CELL / 2;
-  const cy = food.y * CELL + CELL / 2;
-  const r = CELL * 0.36;
-
-  ctx.fillStyle = COLORS.apple;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = COLORS.appleShine;
-  ctx.beginPath();
-  ctx.arc(cx - r * 0.35, cy - r * 0.35, r * 0.32, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = COLORS.leaf;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cx + 2, cy - r);
-  ctx.lineTo(cx + 2, cy - r - 5);
-  ctx.stroke();
-
-  ctx.fillStyle = COLORS.leaf;
-  ctx.beginPath();
-  ctx.ellipse(cx + 6, cy - r - 5, 4, 2.4, 0.6, 0, Math.PI * 2);
-  ctx.fill();
+function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();}
+function ellipse(x,y,rx,ry,color,rot=0){ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(x,y,rx,ry,rot,0,Math.PI*2);ctx.fill();}
+function line(x,y,x2,y2,color,width=2){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();}
+function drawItem(o){
+  if(!o)return;const x=o.x*CELL+CELL/2,y=o.y*CELL+CELL/2;
+  if(o.kind==='star'){ctx.fillStyle='#ffdc53';ctx.beginPath();for(let i=0;i<10;i++){let a=i*Math.PI/5-Math.PI/2,r=i%2?5:13;ctx[i?'lineTo':'moveTo'](x+Math.cos(a)*r,y+Math.sin(a)*r);}ctx.closePath();ctx.fill();circle(x-3,y-3,2,'#fff9b2');return;}
+  if(o.kind==='bomb'){circle(x,y+2,11,'#17202a');circle(x-4,y-2,3,'#7b8b9b');line(x+4,y-7,x+7,y-14,'#dc9a52',3);circle(x+8,y-13,3,'#ffd966');return;}
+  if(o.kind==='apple'){circle(x-4,y+2,8,'#ff6469');circle(x+4,y+2,8,'#ff6469');circle(x-5,y-2,3,'#ffb9a6');}
+  if(o.kind==='orange'){circle(x,y+1,11,'#ffad42');circle(x-4,y-4,3,'#ffe1a0');}
+  if(o.kind==='berry'){ellipse(x,y+2,9,11,'#ff6d9d');for(let i=0;i<5;i++)circle(x-4+i%3*4,y-3+Math.floor(i/3)*7,1.3,'#fff1c0');}
+  if(o.kind==='grape'){for(let i=0;i<6;i++)circle(x+[-5,5,-8,0,8,0][i],y+[-5,-5,2,2,2,8][i],5,'#c38bfa');circle(x-6,y-7,1.7,'#eee0ff');}
+  if(o.kind==='pear'){ellipse(x,y+5,9,8,'#c2e85d');ellipse(x,y-3,6,9,'#c2e85d');}
+  line(x,y-8,x+2,y-14,'#976642',2);ellipse(x+6,y-12,5,2.4,'#86dd6a',-.4);
 }
-
+function drawFood(){drawItem(food);bonus.forEach(drawItem);bombs.forEach(drawItem);}
 function drawSnake() {
   snake.forEach((seg, i) => {
     const x = seg.x * CELL;
@@ -354,13 +347,7 @@ startBtn.addEventListener("click", startGame);
 restartBtn.addEventListener("click", startGame);
 
 // initial paint before the first game starts
-snake = [
-  { x: 9, y: 10 },
-  { x: 8, y: 10 },
-  { x: 7, y: 10 },
-];
-direction = { x: 1, y: 0 };
-food = randomCell();
+resetState();
 running = false;
 highScoreEl.textContent = loadHighScore();
 draw();
