@@ -38,6 +38,7 @@ export function StudioWorkspaceHeader({projects,project,step,onStep,onProject,on
     <nav className="rtv-studio-workflow" aria-label="Flujo de edición">
       {steps.map(({id,icon:Icon,title,description},i)=><button type="button" key={id} aria-current={step===id?'step':undefined} disabled={id!=='create'&&!project} onClick={()=>onStep(id)}><span className="rtv-studio-step-icon"><Icon size={18}/></span><span className="min-w-0"><strong>{i+1}. {title}</strong><small>{description}</small></span></button>)}
     </nav>
+    {project&&project.status!=='analyzing'&&project.aiEngineMeta?.fallbackUsed&&project.aiEngineMeta.fallbackReason&&<p role="status" className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-200">{project.aiEngineMeta.fallbackReason}</p>}
     {project&&dirty&&<p role="status" className="text-xs font-medium text-amber-300">Hay cambios sin renderizar. Revisa y exporta la versión actual antes de compartir.</p>}
   </header>;
 }
