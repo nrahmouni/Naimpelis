@@ -26,6 +26,8 @@ import {
   type VerifiedLocalJwt,
 } from '../services/localAuthService.ts';
 import {
+  loadAppKvFromPostgres,
+  upsertAppKvInPostgres,
   loadUserRecentChannels,
   loadUserVodResume,
   recordUserRecentChannel,
@@ -362,6 +364,22 @@ export function registerAuthRoutes(app: Express): void {
   // ============================================================================
   // USER SYNC ROUTES (PostgreSQL + Redis cache + local-disk fallback)
   // ============================================================================
+  // Independent taste document: do not rewrite playback history or user sync state.
+  app.get('/api/user/cine-taste', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest,res:Response)=>{
+    res.setHeader('Cache-Control','no-store, private');
+    const taste=await loadAppKvFromPostgres('cine-taste:v1:'+req.authUser!.uid);
+    res.json({ok:true,taste});
+  }));
+  app.put('/api/user/cine-taste', requireLocalAuth, asyncHandler(async(req:AuthenticatedRequest,res:Response)=>{
+    res.setHeader('Cache-Control','no-store, private');
+    const raw=req.body||{};
+    const strings=(v:unknown,max:number)=>Array.isArray(v)?[...new Set(v.filter((x):x is string=>typeof x==='string').map(x=>x.trim().slice(0,100)).filter(Boolean))].slice(0,max):[];
+    const feedback:Record<string,string>=Object.create(null);
+    if(raw.feedback&&typeof raw.feedback==='object')for(const [k,v] of Object.entries(raw.feedback).slice(-200)){if(/^(movie|tv):[^\r\n]{1,140}$/.test(k)&&['like','love','hide','seen'].includes(String(v)))feedback[k]=String(v);}
+    const taste={enabled:raw.enabled!==false,genres:strings(raw.genres,30),follows:strings(raw.follows,50),exploration:Math.max(0,Math.min(100,Number.isFinite(Number(raw.exploration))?Number(raw.exploration):35)),feedback};
+    const ok=await upsertAppKvInPostgres('cine-taste:v1:'+req.authUser!.uid,taste);
+    res.status(ok?200:503).json({ok});
+  }));
   app.get('/api/user/sync', requireLocalAuth, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const doc = await loadUserSyncDocument(req.authUser!.uid);

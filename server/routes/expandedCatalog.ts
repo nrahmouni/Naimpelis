@@ -1,4 +1,5 @@
 import type express from 'express';
+import {registerCineDiscoverMeta} from './cineDiscoverMeta.ts';
 import {
   discoverExpandedCatalog,
   EXPANDED_GENRES,
@@ -10,6 +11,7 @@ import { getOrRevalidateV1, REDIS_V1_PREFIX } from '../services/redisCatalogCach
 import { logger } from '../utils/logger.ts';
 
 export function registerExpandedCatalogRoutes(app: express.Express): void {
+  registerCineDiscoverMeta(app);
   // Unified Cine Bundle (Latest releases + New seasons + Curated collections + Genres) in 1 Redis SWR call
   app.get('/api/catalog/cine-bundle', async (req, res) => {
     try {

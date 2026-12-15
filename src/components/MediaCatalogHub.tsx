@@ -405,6 +405,8 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
       {(worldMode === 'cine' || (!worldMode && activeSection === 'home')) && !showWatchlistOnly && (
         <CineWorldView
           lang={lang}
+          discoverHistory={watchHistory}
+          discoverSaved={watchlist}
           effectiveCineTab={effectiveCineTab}
           onChangeCineTab={setEffectiveCineTab}
           effectiveCineCastellano={effectiveCineCastellano}
