@@ -31,6 +31,7 @@ import { AppFooter } from './components/ui/AppFooter';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 import { runViewTransition } from './utils/viewTransition';
 
+const RiffiPlayground = lazyWithRetry(() => import('./components/riffi/RiffiPlayground').then(m=>({default:m.RiffiPlayground})));
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
 );
@@ -85,9 +86,14 @@ export function App() {
   } = c;
 
   const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
+  const [riffiOpen,setRiffiOpen] = useState(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
+  const canPlayRiffi = !isTvMode && !isPlayerActive && !isPlayerFullscreenStage && !roomState.isInActiveGame && !isAutoImmersiveLandscape;
+  useEffect(()=>{if(!canPlayRiffi)setRiffiOpen(false);},[canPlayRiffi]);
+  const openRiffi = useCallback(()=>setRiffiOpen(true),[]);
+  const closeRiffi = useCallback(()=>setRiffiOpen(false),[]);
 
   useEffect(() => {
     // Load CJK webfont only when Chinese UI language is active (saves initial mobile bandwidth)
@@ -473,6 +479,7 @@ export function App() {
                 onOpenSearch={handleOpenSearch}
                 onOpenProfile={handleOpenProfile}
                 hiddenOnMobile={mobileSearchActive}
+                onOpenRiffi={canPlayRiffi?openRiffi:undefined}
               />
             </SectionErrorBoundary>
           )}
@@ -736,9 +743,17 @@ export function App() {
                 activeTab={activeClipboxTab}
                 onSelectTab={handleSelectClipboxTab}
                 onOpenSettings={handleOpenSettings}
+                onOpenRiffi={canPlayRiffi?openRiffi:undefined}
               />
             )}
 
+          {riffiOpen && canPlayRiffi && (
+            <SectionErrorBoundary sectionName="Riffi" lang={lang}>
+              <React.Suspense fallback={<div className="fixed inset-0 z-[180] bg-black/80 flex flex-col items-center justify-center gap-4 text-white"><span role="status">Riffi…</span><button type="button" className="px-5 py-3 rounded-xl bg-white/10" onClick={closeRiffi}>{pickLang(lang,{es:'Cerrar',ca:'Tancar',en:'Close'})}</button></div>}>
+                <RiffiPlayground lang={lang} onClose={closeRiffi}/>
+              </React.Suspense>
+            </SectionErrorBoundary>
+          )}
           <AppStatusToasts
             lang={lang}
             deepLinkResolving={deepLinkResolving}
