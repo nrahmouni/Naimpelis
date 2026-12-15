@@ -10,7 +10,7 @@ type Props={lang:AppLanguage; movies:CatalogMovie[]; matches:LiveScoreMatch[]; w
 type Position={x:number;y:number};
 type Routine='eat'|'sleep'|'bathroom'|'date'|'dance';
 type Bubble={text:string;movie?:CatalogMovie;sports?:boolean};
-type Effect={id:number;kind:'fire'|'lightning';from:Position;to:Position};
+type Effect={id:number;kind:'fire'|'lightning'|'spit'|'vomit';from:Position;to:Position};
 const PREF='riffan:riffi:companion:v1';
 function readPref(){try{const p=JSON.parse(localStorage.getItem(PREF)||'{}');return {quiet:Boolean(p.quiet),hidden:Boolean(p.hidden)};}catch{return {quiet:false,hidden:false};}}
 function initialPosition(){return {x:Math.max(8,window.innerWidth-94),y:Math.max(72,window.innerHeight-225)};}
@@ -53,15 +53,18 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     const y=72+Math.random()*Math.max(0,window.innerHeight-255);
     setPos(clamp({x:side,y}));
   };
-  const mischief=()=>{
+  const mischief=(forced?:Effect['kind'])=>{
     if(document.hidden)return;
     const p=posRef.current;
-    const kind=Math.random()>.5?'fire':'lightning';
+    const kinds:Effect['kind'][]=['fire','lightning','spit','vomit'];
+    const kind=forced||kinds[Math.floor(Math.random()*kinds.length)];
     const targets=Array.from(document.querySelectorAll<HTMLElement>('[data-workspace-scroll] .rtv-poster-art,[data-workspace-scroll] .rtv-channel-row,[data-workspace-scroll] .rtv-match-card,[data-workspace-scroll] article')).map(el=>el.getBoundingClientRect()).filter(r=>r.width>30&&r.height>20&&r.top>60&&r.bottom<window.innerHeight-80);
     const target=targets[Math.floor(Math.random()*targets.length)];
     const to=target?{x:target.left+target.width/2,y:target.top+target.height/2}:{x:window.innerWidth*.5,y:window.innerHeight*.38};
     setEffect({id:++sequence.current,kind,from:{x:p.x+38,y:p.y+35},to});
-    window.clearTimeout(timers.current.effect);timers.current.effect=window.setTimeout(()=>setEffect(null),1250);
+    window.clearTimeout(timers.current.effect);timers.current.effect=window.setTimeout(()=>setEffect(null),kind==='spit'||kind==='vomit'?2600:1250);
+    if(kind==='spit')speak({text:t('¡Pffft! Limpia eso, anda.','Pfff! Neteja això!','Pfft! Clean that up.')});
+    if(kind==='vomit')speak({text:t('Uf… demasiadas palomitas. ¡Perdón!','Uf… massa crispetes. Perdó!','Ugh… too much popcorn. Sorry!')});
   };
   const recommend=()=>{
     const list=props.current.movies.filter(m=>m.mediaType!=='tv'&&m.title&&m.id&&m.id!==lastMovie.current);
@@ -87,7 +90,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     if(prefs.hidden||prefs.quiet)return;
     const tick=()=>{if(document.hidden||drag.current||menu||routineRef.current)return;if(document.querySelector('[aria-modal="true"]'))return;
       if(props.current.world!=='futbol'&&alertMatch())return;
-      const r=Math.random();if(r<.22)recommend();else if(r<.46){mischief();move();}else if(r<.82)doRoutine();else {const j=jokes();speak({text:j[Math.floor(Math.random()*j.length)]});}
+      const r=Math.random();if(r<.22)recommend();else if(r<.46){mischief();}else if(r<.82){move();doRoutine();}else {const j=jokes();speak({text:j[Math.floor(Math.random()*j.length)]});}
     };
     const first=window.setTimeout(tick,12000);
     const interval=window.setInterval(tick,28000);
@@ -108,8 +111,8 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   return createPortal(<div className="riffi-companion-layer" aria-label="Riffi">
     {prefs.hidden?<button type="button" className="riffi-wake" aria-label={t('Mostrar a Riffi','Mostrar Riffi','Show Riffi')} onClick={()=>setPreference({...prefs,hidden:false})}>R</button>:<>
       {effect&&<svg key={effect.id} className={'riffi-prank riffi-prank-'+effect.kind} viewBox={'0 0 '+window.innerWidth+' '+window.innerHeight} aria-hidden="true">
-        {effect.kind==='lightning'?<><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-glow"/><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-core"/></>:<path d={'M '+effect.from.x+' '+effect.from.y+' Q '+((effect.from.x+effect.to.x)/2)+' '+(Math.min(effect.from.y,effect.to.y)-45)+' '+effect.to.x+' '+effect.to.y} className="riffi-fire-stream"/>}
-        <g transform={'translate('+effect.to.x+' '+effect.to.y+')'}><circle r="26" className="riffi-prank-ring"/>{Array.from({length:10},(_,i)=><path key={i} d="M 0 0 L 12 -22 L 5 -33 L -4 -16 Z" transform={'rotate('+(i*36)+')'} className="riffi-prank-spark"/>)}</g>
+        {effect.kind==='lightning'?<><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-glow"/><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-core"/></>:<path d={'M '+effect.from.x+' '+effect.from.y+' Q '+((effect.from.x+effect.to.x)/2)+' '+(Math.min(effect.from.y,effect.to.y)-45)+' '+effect.to.x+' '+effect.to.y} className={effect.kind==='fire'?'riffi-fire-stream':'riffi-fluid-stream'}/>}
+        <g transform={'translate('+effect.to.x+' '+effect.to.y+')'}>{effect.kind==='spit'||effect.kind==='vomit'?<g className="riffi-splat"><path d="M -40 -8 Q -28 -22 -12 -15 Q -14 -40 3 -32 L 13 -15 Q 45 -33 42 -8 L 25 2 Q 49 15 24 22 L 9 14 Q 7 42 -9 34 L -15 12 Q -46 30 -38 8 Z"/>{Array.from({length:7},(_,i)=><ellipse key={i} cx={Math.cos(i*2.4)*54} cy={Math.sin(i*2.4)*38} rx={4+i%3} ry={3+i%2}/>)}</g>:<circle r="26" className="riffi-prank-ring"/>}{Array.from({length:10},(_,i)=><path key={i} d="M 0 0 L 12 -22 L 5 -33 L -4 -16 Z" transform={'rotate('+(i*36)+')'} className="riffi-prank-spark"/>)}</g>
       </svg>}
       <div className={'riffi-companion '+(happy?'is-happy':'')+(routine?' riffi-routine-'+routine:'')} style={{left:pos.x,top:pos.y}} data-dragging={!!drag.current}>
         <button type="button" className="riffi-avatar" aria-label={t('Riffi, abrir opciones o arrastrar','Riffi, obrir opcions o arrossegar','Riffi, open options or drag')} aria-expanded={menu}
@@ -127,7 +130,10 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
             <button type="button" onClick={openGame}><Gamepad2 size={16}/>{t('Jugar · Modo caos','Jugar · Mode caos','Play · Chaos mode')}</button>
             <button type="button" onClick={()=>{setMenu(false);recommend();}}><Play size={16}/>{t('Recomiéndame una peli','Recomana’m una pel·li','Recommend a movie')}</button>
             <button type="button" onClick={()=>{setMenu(false);if(!alertMatch())speak({text:t('Ahora no veo partidos nuevos en directo.','Ara no veig partits nous en directe.','No new live matches right now.'),sports:true});}}><Trophy size={16}/>{t('¿Hay partido?','Hi ha partit?','Any matches?')}</button>
-            <button type="button" onClick={()=>{setMenu(false);mischief();}}><Zap size={16}/>{t('Lanza rayos o fuego','Llança llamps o foc','Fire or lightning')}</button>
+            <button type="button" onClick={()=>{setMenu(false);mischief(Math.random()>.5?'fire':'lightning');}}><Zap size={16}/>{t('Lanza rayos o fuego','Llança llamps o foc','Fire or lightning')}</button>
+            <button type="button" onClick={()=>{setMenu(false);mischief('spit');}}>{t('Escupir a la pantalla','Escopir a la pantalla','Spit on screen')}</button>
+            <button type="button" onClick={()=>{setMenu(false);mischief('vomit');}}>{t('Vomitar','Vomitar','Throw up')}</button>
+            <button type="button" onClick={()=>{setMenu(false);doRoutine('date');}}><Heart size={16}/>{t('Cita con Riffina','Cita amb Riffina','Date with Riffina')}</button>
             <button type="button" onClick={()=>{setMenu(false);pet();}}><Heart size={16}/>{t('Dar cariño','Donar afecte','Pet')}</button>
             <button type="button" onClick={()=>{setPreference({...prefs,quiet:!prefs.quiet});setMenu(false);}}>{prefs.quiet?<Volume2 size={16}/>:<VolumeX size={16}/>} {prefs.quiet?t('Activar travesuras','Activar entremaliadures','Enable pranks'):t('Modo tranquilo','Mode tranquil','Quiet mode')}</button>
             <button type="button" onClick={()=>setPreference({...prefs,hidden:true})}><EyeOff size={16}/>{t('Ocultar mascota','Amagar mascota','Hide pet')}</button>
