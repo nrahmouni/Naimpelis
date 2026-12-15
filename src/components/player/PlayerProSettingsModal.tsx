@@ -1142,6 +1142,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       { id: 'cinema_hdr', short: 'Cine' },
                       { id: 'sports_hdr', short: 'Fútbol' },
                       { id: 'sd_rescue', short: 'SD+' },
+                      { id: 'dehaze', short: getEnhancerProfileLabel('dehaze', lang) },
                     ] as readonly { id: EnhancerProfileId; short: string }[]
                   ).map((prof) => {
                     const active = enhancerConfig.enabled && enhancerConfig.profile === prof.id;
@@ -1155,6 +1156,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                           setCategoryImageEnhancer(enhancerCategory, {
                             enabled: true,
                             profile: prof.id,
+                            ...(prof.id === 'dehaze' ? { intensity: 'pro' as const, sharpnessOffset: 0, hdrOffset: 0 } : {}),
                           });
                           triggerHaptic('light');
                         }}
