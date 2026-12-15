@@ -1135,3 +1135,5 @@
 }
 
 .riffan-tv-mode button:focus{outline:3px solid #fff;outline-offset:3px}.riffan-tv-mode .dr-legend-row{display:none}.riffan-tv-mode .dr-screens.is-on{overflow:auto}.riffan-tv-mode .dr-screens.is-on [data-actions]{margin-bottom:10px}
+
+#dragon-tv-help{display:none}.riffan-tv-mode #dragon-tv-help{display:block;position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:20;color:white;background:#101827c9;border-radius:8px;padding:6px 12px;font:600 clamp(10px,1.8vh,14px) system-ui;white-space:nowrap;pointer-events:none}

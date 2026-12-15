@@ -53,11 +53,22 @@
     try{window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key:k==='Space'?' ':k,code:k,bubbles:true,cancelable:true,repeat:!!repeat}));}finally{synthetic=false;}
   }
   function release(k){clearTimeout(timers[k]);if(held[k])send(k,false,false);delete held[k];}
-  function clear(){Object.keys(held).forEach(release);clearTimeout(okTimer);clearTimeout(okRelease);if(okDown==='shoot')send('KeyJ',false,false);okDown=false;}
+  function clear(){Object.keys(held).forEach(release);clearTimeout(okTimer);clearTimeout(okRelease);if(okDown==='shoot')send('KeyJ',false,false);if(okDown==='dragon-flame'){send('KeyE',false,false);send('ShiftLeft',false,false);}okDown=false;}
   function footballOK(down){
     if(!down){if(!okDown)return;clearTimeout(okTimer);clearTimeout(okRelease);if(okDown==='shoot')send('KeyJ',false,false);else {send('KeyK',true,false);send('KeyK',false,false);}okDown=false;return;}
     if(!okDown){okDown='pass';okTimer=setTimeout(function(){if(okDown==='pass'){okDown='shoot';send('KeyJ',true,false);}},260);}
     clearTimeout(okRelease);okRelease=setTimeout(function(){footballOK(false);},950);
+  }
+  function dragonOK(down){
+    if(!down){
+      if(!okDown)return;
+      clearTimeout(okTimer);clearTimeout(okRelease);
+      if(okDown==='dragon-jump'){send('Space',true,false);send('Space',false,false);}
+      if(okDown==='dragon-flame'){send('KeyE',false,false);send('ShiftLeft',false,false);}
+      okDown=false;return;
+    }
+    if(!okDown){okDown='dragon-jump';okTimer=setTimeout(function(){if(okDown==='dragon-jump'){okDown='dragon-flame';send('KeyE',true,false);send('ShiftLeft',true,false);}},300);}
+    clearTimeout(okRelease);okRelease=setTimeout(function(){dragonOK(false);},950);
   }
   function installTouch(){
     var layer=document.createElement('div');layer.id='riffan-touch';layer.style.cssText='position:fixed;inset:auto 0 42px;z-index:90;display:none;align-items:end;justify-content:space-between;padding:0 12px;pointer-events:none;';
@@ -70,7 +81,7 @@
   function action(k,down,repeat){
     if(!/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Escape)$/.test(k||''))return false;
     var mapped=k==='Enter'?(game==='glasswake'?'ShiftLeft':'Space'):k;
-    if(!down){if(game==='floodlight'&&k==='Enter')footballOK(false);else release(mapped);return true;}
+    if(!down){if(game==='floodlight'&&k==='Enter')footballOK(false);else if(game==='dragon'&&k==='Enter')dragonOK(false);else release(mapped);return true;}
     var p=panel();
     if(k==='Escape'){
       if(!repeat){clear();if(parent!==window)exit();else if(!p){send(game==='serpentine'?'Space':'Escape',true,false);send(game==='serpentine'?'Space':'Escape',false,false);}else exit();}
@@ -78,6 +89,7 @@
     }
     if(p){clear();if(k==='Enter'){var target=focus(p);if(!repeat&&target&&target.click)target.click();}else move(p,k);return true;}
     if(game==='floodlight'&&k==='Enter'){footballOK(true);return true;}
+    if(game==='dragon'&&k==='Enter'){dragonOK(true);return true;}
     if((game==='serpentine'&&mapped==='Space'||game==='glasswake'&&mapped==='ShiftLeft')&&repeat)return true;
     clearTimeout(timers[mapped]);send(mapped,true,!!held[mapped]);held[mapped]=true;
     timers[mapped]=setTimeout(function(){release(mapped);},850);return true;
