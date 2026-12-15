@@ -47,8 +47,14 @@ export function useVodCatalogState({
   const [homeSeriesResults, setHomeSeriesResults] = useState<CatalogMovie[]>([]);
   const [loadingHomeMovies, setLoadingHomeMovies] = useState(false);
   const [loadingHomeSeries, setLoadingHomeSeries] = useState(false);
+  const effectiveRawHomeQuery = (externalSearchQuery ?? homeQuery).trim();
+  const isHomeSearchPendingDebounce =
+    effectiveRawHomeQuery.length >= 2 &&
+    !/^https?:\/\//i.test(effectiveRawHomeQuery) &&
+    effectiveRawHomeQuery !== debouncedHomeQuery;
   const loadingHomeSearch =
-    effectiveCineTab === 'series' ? loadingHomeSeries : loadingHomeMovies;
+    isHomeSearchPendingDebounce ||
+    (effectiveCineTab === 'series' ? loadingHomeSeries : loadingHomeMovies);
   const [homeShowcaseMovies, setHomeShowcaseMovies] = useState<CatalogMovie[]>([]);
   const [homeShowcaseSeries, setHomeShowcaseSeries] = useState<CatalogMovie[]>([]);
   const [heroSlideIndex, setHeroSlideIndex] = useState(0);
@@ -129,17 +135,17 @@ export function useVodCatalogState({
   }, [requestedCatalaModal, setCineSpecialPortal]);
 
   useEffect(() => {
-    const clean = homeQuery.trim();
+    const clean = (externalSearchQuery ?? homeQuery).trim();
     if (!clean || /^https?:\/\//i.test(clean)) {
       setDebouncedHomeQuery((prev) => (prev === '' ? prev : ''));
       return;
     }
     const timer = setTimeout(
       () => setDebouncedHomeQuery((prev) => (prev === clean ? prev : clean)),
-      150
+      120
     );
     return () => clearTimeout(timer);
-  }, [homeQuery]);
+  }, [homeQuery, externalSearchQuery]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -404,7 +410,7 @@ export function useVodCatalogState({
     }, 5500);
 
     // Ultra-fast PG + Redis v1 local catalog fast-lane (< 50ms) paints hits immediately while external enrichment completes
-    void safeFetchJson<{
+    const pgFastPromise = safeFetchJson<{
       movies?: Array<{
         id?: string;
         tmdbId?: number | null;
@@ -485,12 +491,12 @@ export function useVodCatalogState({
           : [];
         primaryMovieHits = nextHits;
         primaryMoviesSettled = true;
-        emitMovies(true);
+        emitMovies(false);
       })
       .catch(() => {
         if (active) {
           primaryMoviesSettled = true;
-          emitMovies(true);
+          emitMovies(false);
         }
       });
 
@@ -510,12 +516,12 @@ export function useVodCatalogState({
           : [];
         primarySeriesHits = nextHits;
         primarySeriesSettled = true;
-        emitSeries(true);
+        emitSeries(false);
       })
       .catch(() => {
         if (active) {
           primarySeriesSettled = true;
-          emitSeries(true);
+          emitSeries(false);
         }
       });
 
@@ -548,11 +554,13 @@ export function useVodCatalogState({
       })
       .catch(() => undefined);
 
-    Promise.all([moviePrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+    Promise.all([pgFastPromise, moviePrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+      primaryMoviesSettled = true;
       emitMovies(true);
     });
 
-    Promise.all([seriesPrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+    Promise.all([pgFastPromise, seriesPrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+      primarySeriesSettled = true;
       emitSeries(true);
     });
 

@@ -172,6 +172,8 @@ export async function handleCatalogMediaExtract(
     episodeAirDate,
     resolvedEpisodeTitle,
     isUnreleasedEpisode,
+    movieReleaseDate,
+    isUnreleasedMovie,
     combinedTitleHints,
     effectiveYearForExtract,
     shouldQueryVest,
@@ -195,16 +197,19 @@ export async function handleCatalogMediaExtract(
     externalEmbedMovieMatch,
   });
 
-  if (isUnreleasedEpisode) {
+  if (isUnreleasedEpisode || isUnreleasedMovie) {
     if (sendUnavailable) {
-      const [y, m, d] = episodeAirDate.split('-');
-      const formattedDate = y && m && d ? `${d}/${m}/${y}` : episodeAirDate;
+      const targetDate = isUnreleasedEpisode ? episodeAirDate : movieReleaseDate;
+      const [y, m, d] = targetDate.split('-');
+      const formattedDate = y && m && d ? `${d}/${m}/${y}` : targetDate;
       return sendUnavailable(404, {
         success: false,
         unreleased: true,
-        airDate: episodeAirDate,
+        airDate: targetDate,
         canUseCloudBrowser: false,
-        error: `Este capítulo aún no se ha estrenado (estreno previsto: ${formattedDate}).`,
+        error: isUnreleasedEpisode
+          ? `Este capítulo aún no se ha estrenado (estreno previsto: ${formattedDate}).`
+          : `Esta película aún no se ha estrenado (estreno previsto: ${formattedDate}).`,
       });
     }
     return null;
@@ -218,21 +223,7 @@ export async function handleCatalogMediaExtract(
     } finally { if(timer)clearTimeout(timer); }
   };
   // Optional licensed metadata must never block all other playback work.
-  const authorizedVodPromise = resolvedTmdbId ? withExtractTimeout(getAuthorizedVodFeed({ mediaType: effectiveMediaType, tmdbId: String(resolvedTmdbId), ...(effectiveMediaType === 'tv' ? { season: effectiveSeason, episode: effectiveEpisode } : {}) }), 1800, {tracks: [], subtitles: [], expiresAt: 0}) : Promise.resolve({tracks: [], subtitles: [], expiresAt: 0});
-
-  const subtitlesPromise =
-    !skipSubtitlesWait && (resolvedTmdbId || titleHint)
-      ? fetchAndCacheSubtitles(
-          String(resolvedTmdbId || ''),
-          effectiveMediaType === 'tv' ? effectiveSeason : 0,
-          effectiveMediaType === 'tv' ? effectiveEpisode : 0,
-          1400,
-          {
-            title: tmdbResolvedTitle || titleHint || undefined,
-            mediaType: effectiveMediaType,
-          }
-        ).catch(() => [] as any[])
-      : Promise.resolve([] as any[]);
+  const authorizedVodPromise = resolvedTmdbId ? withExtractTimeout(getAuthorizedVodFeed({ mediaType: effectiveMediaType, tmdbId: String(resolvedTmdbId), ...(effectiveMediaType === 'tv' ? { season: effectiveSeason, episode: effectiveEpisode } : {}) }), 1400, {tracks: [], subtitles: [], expiresAt: 0}) : Promise.resolve({tracks: [], subtitles: [], expiresAt: 0});
 
   let movidyTracks: TrackRecord[] = [];
   let gnulaTracks: TrackRecord[] = [];
@@ -284,132 +275,8 @@ export async function handleCatalogMediaExtract(
     persistedSourceTracks = res;
   });
 
-  const movidyP = withExtractTimeout(
-    resolveMovidyTracksForCatalog({
-      effectiveMovidyUrl,
-      combinedTitleHints,
-      effectiveYearForExtract,
-      effectiveMediaType,
-      resolvedTmdbId,
-      tmdbDirector,
-      tmdbRuntimeMin,
-      season: effectiveSeason,
-      episode: effectiveEpisode,
-    }),
-    4500,
-    [] as TrackRecord[]
-  ).then((res) => {
-    movidyTracks = res;
-  });
-  const gnulaP = withExtractTimeout(
-    resolveGnulaTracksForCatalog({
-      effectiveGnulaUrl,
-      combinedTitleHints,
-      effectiveYearForExtract,
-      effectiveMediaType,
-      resolvedTmdbId,
-      tmdbDirector,
-      tmdbRuntimeMin,
-      effectiveSeason,
-      effectiveEpisode,
-      preferLang,
-    }),
-    4500,
-    [] as TrackRecord[]
-  ).then((res) => {
-    gnulaTracks = res;
-  });
-  const providerP =
-    combinedTitleHints.length > 0
-      ? withExtractTimeout(
-          findBestWarmProviderStreams({
-            titleHints: combinedTitleHints,
-            year: effectiveYearForExtract,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-            preferLang,
-            limit: 20,
-          }),
-          3200,
-          [] as TrackRecord[]
-        ).then((res) => {
-          providerTracks = res;
-        })
-      : Promise.resolve();
-  const dmP =
-    effectiveMediaType === 'tv' && combinedTitleHints.length > 0
-      ? withExtractTimeout(
-          extractDailymotionSeriesTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-            titleHints: combinedTitleHints,
-            episodeTitleHint: effectiveEpisodeTitleHint,
-          }),
-          3500,
-          [] as TrackRecord[]
-        ).then((res) => {
-          dailymotionTracks = res;
-        })
-      : Promise.resolve();
-  const archiveP =
-    effectiveMediaType === 'tv' &&
-    combinedTitleHints.length > 0 &&
-    (tmdbOriginalLanguage === 'es' || preferLang === 'ES' || String(resolvedTmdbId || '') === '35338')
-      ? withExtractTimeout(
-          extractArchiveOrgTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-            titleHints: combinedTitleHints,
-            originalLanguage: tmdbOriginalLanguage,
-          }),
-          3000,
-          [] as TrackRecord[]
-        ).then((res) => {
-          archiveOrgTracks = res;
-        })
-      : Promise.resolve();
-  const spanishSeriesP =
-    effectiveMediaType === 'tv' &&
-    combinedTitleHints.length > 0 &&
-    (preferLang !== 'EN' || tmdbOriginalLanguage === 'es' || String(resolvedTmdbId || '') === '35338')
-      ? withExtractTimeout(
-          extractSpanishSeriesTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-            titleHints: combinedTitleHints,
-          }),
-          4200,
-          [] as TrackRecord[]
-        ).then((res) => {
-          spanishSeriesTracks = res;
-        })
-      : Promise.resolve();
-  const montepinarP =
-    effectiveMediaType === 'tv' &&
-    combinedTitleHints.length > 0 &&
-    (String(resolvedTmdbId || '') === '35338' ||
-      combinedTitleHints.some((h) => h.toLowerCase().includes('la que se avecina')))
-      ? withExtractTimeout(
-          extractComunidadMontepinarLqsaTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-            titleHints: combinedTitleHints,
-          }),
-          3500,
-          { tracks: [] as TrackRecord[], subtitles: [] as MontepinarSubtitleItem[] }
-        ).then((res) => {
-          montepinarExtracted = res;
-        })
-      : Promise.resolve();
+  // Tier 1 (Fast Primary): only fast, verified VOD sources run at t=0ms so slow/dead
+  // scrapers never saturate libuv DNS threads or starve Embed69 / Movidy / HLS unpacking.
   const embed69P =
     !directOnly && (resolvedTmdbId || combinedTitleHints.length > 0)
       ? withExtractTimeout(
@@ -428,12 +295,91 @@ export async function handleCatalogMediaExtract(
             force: forceExtract,
             skipGnula: true,
           }),
-          4000,
+          3800,
           [] as TrackRecord[]
         ).then((res) => {
           esTracks = res;
         })
       : Promise.resolve();
+
+  const movidyP = withExtractTimeout(
+    resolveMovidyTracksForCatalog({
+      effectiveMovidyUrl,
+      combinedTitleHints,
+      effectiveYearForExtract,
+      effectiveMediaType,
+      resolvedTmdbId,
+      tmdbDirector,
+      tmdbRuntimeMin,
+      season: effectiveSeason,
+      episode: effectiveEpisode,
+    }),
+    3000,
+    [] as TrackRecord[]
+  ).then((res) => {
+    movidyTracks = res;
+  });
+
+  const providerP =
+    combinedTitleHints.length > 0
+      ? withExtractTimeout(
+          findBestWarmProviderStreams({
+            titleHints: combinedTitleHints,
+            year: effectiveYearForExtract,
+            mediaType: effectiveMediaType,
+            season: effectiveSeason,
+            episode: effectiveEpisode,
+            preferLang,
+            limit: 20,
+          }),
+          1800,
+          [] as TrackRecord[]
+        ).then((res) => {
+          providerTracks = res;
+        })
+      : Promise.resolve();
+
+  const gnulaExplicitP = hasExplicitGnulaUrl
+    ? withExtractTimeout(
+        resolveGnulaTracksForCatalog({
+          effectiveGnulaUrl,
+          combinedTitleHints,
+          effectiveYearForExtract,
+          effectiveMediaType,
+          resolvedTmdbId,
+          tmdbDirector,
+          tmdbRuntimeMin,
+          effectiveSeason,
+          effectiveEpisode,
+          preferLang,
+        }),
+        3200,
+        [] as TrackRecord[]
+      ).then((res) => {
+        gnulaTracks = res;
+      })
+    : Promise.resolve();
+
+  const montepinarP =
+    effectiveMediaType === 'tv' &&
+    combinedTitleHints.length > 0 &&
+    (String(resolvedTmdbId || '') === '35338' ||
+      combinedTitleHints.some((h) => h.toLowerCase().includes('la que se avecina')))
+      ? withExtractTimeout(
+          extractComunidadMontepinarLqsaTracks({
+            tmdbId: resolvedTmdbId,
+            mediaType: effectiveMediaType,
+            season: effectiveSeason,
+            episode: effectiveEpisode,
+            titleHints: combinedTitleHints,
+          }),
+          3000,
+          { tracks: [] as TrackRecord[], subtitles: [] as MontepinarSubtitleItem[] }
+        ).then((res) => {
+          montepinarExtracted = res;
+        })
+      : Promise.resolve();
+
   const vestP = shouldQueryVest
     ? withExtractTimeout(
         extractVestStreamsAndSubtitles({
@@ -448,82 +394,12 @@ export async function handleCatalogMediaExtract(
           tmdbApiKey: TMDB_API_KEY,
           buildHlsProxyUrl: (m3u8Url, referer) => buildHlsProxyUrl(m3u8Url, referer),
         }),
-        3500,
+        3000,
         null
       ).then((res) => {
         vestExtractedHolder.value = res;
       })
     : Promise.resolve();
-
-  const clipboxP =
-    resolvedTmdbId
-      ? withExtractTimeout(
-          extractClipboxDirectStreams({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-            originalLanguage: tmdbOriginalLanguage,
-            skipStreamProbe: false,
-          }),
-          4200,
-          { tracks: [], subtitles: [] } as ClipboxDirectExtractResult
-        ).then((res) => {
-          const normalizedTracks = (res.tracks || []).map((tr) => ({
-            ...tr,
-            label: /^clipbox\b/i.test(tr.label || '')
-              ? tr.label
-              : `ClipBox · ${String(tr.label || 'Original HD').replace(/\s*·\s*ClipBox\s*(?:HLS|MP4)?/gi, '').trim()}`,
-          }));
-          clipboxExtracted = {
-            tracks: normalizedTracks,
-            subtitles: res.subtitles || [],
-          };
-        })
-      : Promise.resolve();
-  const vidrockP =
-    resolvedTmdbId && !directOnly
-      ? withExtractTimeout(
-          extractVidRockHlsTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-          }),
-          3200,
-          [] as TrackRecord[]
-        ).then((res) => {
-          vidrockTracks = (res || []).map((tr) => ({
-            ...tr,
-            label: /^clipbox\b/i.test(tr.label || '') ? tr.label : `ClipBox · ${tr.label}`,
-          }));
-        })
-      : Promise.resolve();
-
-  const bingetrixP =
-    resolvedTmdbId
-      ? withExtractTimeout(
-          extractBingetrixEnglishTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-          }),
-          4200,
-          [] as TrackRecord[]
-        ).then((res) => {
-          bingetrixTracks = (res || [])
-            .filter((tr) => /^\/api\//.test(String(tr.resolvedStreamUrl || '')))
-            .map((tr, idx) => ({
-              ...tr,
-              id: tr.id?.startsWith('bingetrix-') ? tr.id : `bingetrix-hls-${idx + 1}`,
-              label: /^bingetrix\b/i.test(tr.label || '')
-                ? tr.label
-                : `Bingetrix · ${String(tr.label || 'Original 1080p').trim()}`,
-              resolverType: 'direct_hls' as const,
-            }));
-        })
-      : Promise.resolve();
 
   let allDiscoverySettled = false;
   let authorizedVod: { tracks: TrackRecord[]; subtitles: any[]; expiresAt: number } = {
@@ -539,18 +415,12 @@ export async function handleCatalogMediaExtract(
 
   const discoveryJobs = [
     persistedSourceP,
-    movidyP,
-    gnulaP,
-    providerP,
-    dmP,
-    archiveP,
-    spanishSeriesP,
-    montepinarP,
     embed69P,
+    movidyP,
+    providerP,
+    gnulaExplicitP,
+    montepinarP,
     vestP,
-    clipboxP,
-    vidrockP,
-    bingetrixP,
     trackedAuthorizedVodP,
   ];
 
@@ -663,9 +533,10 @@ export async function handleCatalogMediaExtract(
         ) {
           return false;
         }
+        const quarantineOpts = forceExtract ? { ignoreSoftProbe: true } : undefined;
         if (
-          (tr.resolvedStreamUrl && isVodSourceUrlQuarantined(tr.resolvedStreamUrl)) ||
-          (tr.sourceUrl && isVodSourceUrlQuarantined(tr.sourceUrl))
+          (tr.resolvedStreamUrl && isVodSourceUrlQuarantined(tr.resolvedStreamUrl, quarantineOpts)) ||
+          (tr.sourceUrl && isVodSourceUrlQuarantined(tr.sourceUrl, quarantineOpts))
         ) {
           return false;
         }
@@ -854,7 +725,7 @@ export async function handleCatalogMediaExtract(
 
   // Wave 2 (Bounded Rescue): wait briefly for remaining providers instead of blocking 10-25s on dead mirrors.
   if (!resolvedSelection) {
-    const wave2WaitMs = wave1FallbackSelection ? 1200 : 2200;
+    const wave2WaitMs = wave1FallbackSelection ? 1400 : 3400;
     await withExtractTimeout(fullDiscoveryPromise, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
@@ -1013,6 +884,20 @@ export async function handleCatalogMediaExtract(
   }
 
   if (resolvedSelection) {
+    const subtitlesPromise =
+      !skipSubtitlesWait && (resolvedTmdbId || titleHint)
+        ? fetchAndCacheSubtitles(
+            String(resolvedTmdbId || ''),
+            effectiveMediaType === 'tv' ? effectiveSeason : 0,
+            effectiveMediaType === 'tv' ? effectiveEpisode : 0,
+            550,
+            {
+              title: tmdbResolvedTitle || titleHint || undefined,
+              mediaType: effectiveMediaType,
+            }
+          ).catch(() => [] as any[])
+        : Promise.resolve([] as any[]);
+
     const result = await buildResolvedCatalogStreamResult({
       resolvedSelection,
       preferLang,

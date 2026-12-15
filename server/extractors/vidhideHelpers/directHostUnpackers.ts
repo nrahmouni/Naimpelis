@@ -184,7 +184,7 @@ export async function unpackVidhideToHls(
           'User-Agent': CHROME_UA,
           Referer: refererOrigin,
         },
-        4500
+        2800
       );
     }
     if (!html || /Countries are not allowed|not available in your country/i.test(html)) {
@@ -199,10 +199,12 @@ export async function unpackVidhideToHls(
       const linksMatch = unpacked.match(/var\s+links\s*=\s*(\{[^}]+\})/);
       if (linksMatch) {
         try {
-          const links = JSON.parse(linksMatch[1]);
-          for (const c of [links.hls4, links.hls2, links.hls3]) {
+          const links = JSON.parse(linksMatch[1]) as Record<string, unknown>;
+          // Prefer direct CDN playlists (hls2/hls3) before relative proxy paths (hls4),
+          // since relative /stream/ mirrors frequently serve 70-byte stub segments or stall.
+          for (const c of [links.hls2, links.hls3, links.hls4]) {
             const s = String(c || '').trim();
-            if (s) rawCandidates.push(s);
+            if (s && !rawCandidates.includes(s)) rawCandidates.push(s);
           }
         } catch {
           // fall through to generic m3u8 extraction
@@ -230,16 +232,42 @@ export async function unpackVidhideToHls(
 
     if (rawCandidates.length === 0) return null;
 
-    for (const rawCandidate of rawCandidates) {
-      const rawM3u8 = rawCandidate.startsWith('/') ? `${origin}${rawCandidate}` : rawCandidate;
-      const healthy = await probeHlsSegmentHealth(rawM3u8, origin);
-      if (healthy) {
-        return {
-          rawM3u8,
-          proxyUrl: buildHlsProxyUrl(rawM3u8, `${origin}/`),
-        };
+    const absoluteCandidates = rawCandidates.map((rawCandidate) =>
+      rawCandidate.startsWith('/') ? `${origin}${rawCandidate}` : rawCandidate
+    );
+
+    // Probe all HLS candidates concurrently and return the first healthy stream immediately.
+    const winner = await new Promise<{ rawM3u8: string; proxyUrl: string } | null>((resolve) => {
+      let pending = absoluteCandidates.length;
+      let settled = false;
+      for (const rawM3u8 of absoluteCandidates) {
+        probeHlsSegmentHealth(rawM3u8, origin)
+          .then((healthy) => {
+            if (!settled && healthy) {
+              settled = true;
+              resolve({
+                rawM3u8,
+                proxyUrl: buildHlsProxyUrl(rawM3u8, `${origin}/`),
+              });
+              return;
+            }
+            pending -= 1;
+            if (pending <= 0 && !settled) {
+              settled = true;
+              resolve(null);
+            }
+          })
+          .catch(() => {
+            pending -= 1;
+            if (pending <= 0 && !settled) {
+              settled = true;
+              resolve(null);
+            }
+          });
       }
-    }
+    });
+
+    if (winner) return winner;
 
     return null;
   } catch (err) {

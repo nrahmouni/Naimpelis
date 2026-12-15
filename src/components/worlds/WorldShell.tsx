@@ -391,7 +391,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   en: 'Search here...',
                 })
               }
-              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] focus:outline-none pr-1"
+              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] !outline-none focus:!outline-none focus-visible:!outline-none pr-1"
             />
             {searchValue.length > 0 && (
               <button

@@ -891,7 +891,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       ca: 'Cercar pel·lícules, sèries, música, esports, canals...',
                       en: 'Search movies, series, music, sports, channels...',
                     })}
-                    className="flex-1 min-w-0 h-full bg-transparent text-base font-medium text-white placeholder:text-[#9CA3B5] focus:outline-none"
+                    className="flex-1 min-w-0 h-full bg-transparent text-base font-medium text-white placeholder:text-[#9CA3B5] !outline-none focus:!outline-none focus-visible:!outline-none"
                   />
                   <span className="sr-only" aria-live="polite" aria-atomic="true">
                     {hasMinQuery && !loadingRemote

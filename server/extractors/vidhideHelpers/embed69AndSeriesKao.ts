@@ -14,20 +14,11 @@ import { parseGnulaPageMetadata } from './animeAv1AndGnulaCompat.ts';
 const seriesKaoSlugCache = new LruTtlCache<string, string | null>(400, 30 * 60 * 1000);
 let cachedEmbed69AnubisCookie: { cookie: string; expiresAt: number } | null = null;
 
-export async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix: string): Promise<string> {
-  const mirrorUrl = `https://serieskao.top/vidurl/${imdbSuffix}/`;
-  const mHtml = await fetchTextWithCurlFallback(
-    mirrorUrl,
-    {
-      'User-Agent': CHROME_UA,
-      Referer: 'https://serieskao.top/',
-    },
-    4000
-  );
-  if (mHtml && (mHtml.includes('dataLink') || mHtml.includes('OptionsLangDisp'))) {
-    return mHtml;
-  }
+function hasEmbed69Payload(html: string): boolean {
+  return Boolean(html && (html.includes('dataLink') || html.includes('OptionsLangDisp')));
+}
 
+async function fetchEmbed69DirectWithAnubis(imdbSuffix: string): Promise<string> {
   const targetPath = `/f/${imdbSuffix}/`;
   const embed69Url = `https://embed69.org${targetPath}`;
   const reqHeaders: Record<string, string> = {
@@ -40,14 +31,14 @@ export async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix: string): P
 
   const initRes = await streamingFetch(embed69Url, {
     headers: reqHeaders,
-    timeoutMs: 5000,
+    timeoutMs: 3200,
   }).catch(() => null);
 
   let html = initRes ? await initRes.text().catch(() => '') : '';
   if (!html) {
-    html = await fetchTextWithCurlFallback(embed69Url, reqHeaders, 5000);
+    html = await fetchTextWithCurlFallback(embed69Url, reqHeaders, 2800);
   }
-  if (html.includes('dataLink') || html.includes('OptionsLangDisp')) {
+  if (hasEmbed69Payload(html)) {
     return html;
   }
 
@@ -60,20 +51,23 @@ export async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix: string): P
   cachedEmbed69AnubisCookie = null;
 
   try {
-    const parsed = JSON.parse(anubisMatch[1].trim());
+    const parsed = JSON.parse(anubisMatch[1].trim()) as {
+      challenge?: { randomData?: unknown; id?: unknown };
+      rules?: { difficulty?: unknown };
+    };
     const randomData = String(parsed?.challenge?.randomData || '');
     const challengeId = String(parsed?.challenge?.id || '');
     const difficulty = Math.min(6, Number(parsed?.rules?.difficulty || 4));
     if (!randomData || !challengeId) return '';
 
     const initSetCookies: string[] = initRes
-      ? typeof (initRes.headers as any).getSetCookie === 'function'
-        ? (initRes.headers as any).getSetCookie()
+      ? typeof initRes.headers.getSetCookie === 'function'
+        ? initRes.headers.getSetCookie()
         : [initRes.headers.get('set-cookie') || ''].filter(Boolean)
       : [];
     const verificationCookies = initSetCookies
       .map((c) => c.split(';')[0]?.trim())
-      .filter((c) => c && c.includes('='));
+      .filter((c): c is string => Boolean(c && c.includes('=')));
 
     const prefix = '0'.repeat(difficulty);
     let nonce = 0;
@@ -89,6 +83,9 @@ export async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix: string): P
         break;
       }
       nonce++;
+      if ((nonce & 8191) === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
     }
     if (!responseHash) return '';
 
@@ -109,17 +106,17 @@ export async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix: string): P
     const passRes = await streamingFetch(passUrl, {
       headers: passHeaders,
       redirect: 'manual',
-      timeoutMs: 4500,
+      timeoutMs: 3200,
     });
 
     const rawSetCookies: string[] =
-      typeof (passRes.headers as any).getSetCookie === 'function'
-        ? (passRes.headers as any).getSetCookie()
+      typeof passRes.headers.getSetCookie === 'function'
+        ? passRes.headers.getSetCookie()
         : [passRes.headers.get('set-cookie') || ''].filter(Boolean);
 
     const authCookies = rawSetCookies
       .map((c) => c.split(';')[0]?.trim())
-      .filter((c) => c && c.includes('=') && !c.endsWith('='));
+      .filter((c): c is string => Boolean(c && c.includes('=') && !c.endsWith('=')));
 
     const combinedCookie = Array.from(new Set([...verificationCookies, ...authCookies])).join('; ');
     if (!combinedCookie) return '';
@@ -134,12 +131,54 @@ export async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix: string): P
         'User-Agent': CHROME_UA,
         Cookie: combinedCookie,
       },
-      timeoutMs: 5000,
+      timeoutMs: 3200,
     });
     return retryRes.ok ? await retryRes.text() : '';
   } catch {
     return '';
   }
+}
+
+export async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix: string): Promise<string> {
+  const mirrorUrl = `https://serieskao.top/vidurl/${imdbSuffix}/`;
+  const candidates: Array<Promise<string>> = [
+    fetchTextWithCurlFallback(
+      mirrorUrl,
+      {
+        'User-Agent': CHROME_UA,
+        Referer: 'https://serieskao.top/',
+      },
+      2200
+    ).catch(() => ''),
+    fetchEmbed69DirectWithAnubis(imdbSuffix).catch(() => ''),
+  ];
+
+  // Return immediately on the first source that delivers a valid Embed69 payload
+  return await new Promise<string>((resolve) => {
+    let settled = false;
+    let remaining = candidates.length;
+    let fallbackHtml = '';
+    for (const job of candidates) {
+      job
+        .then((html) => {
+          if (settled) return;
+          if (hasEmbed69Payload(html)) {
+            settled = true;
+            resolve(html);
+            return;
+          }
+          if (!fallbackHtml && html) fallbackHtml = html;
+        })
+        .catch(() => {})
+        .finally(() => {
+          remaining -= 1;
+          if (!settled && remaining <= 0) {
+            settled = true;
+            resolve(fallbackHtml);
+          }
+        });
+    }
+  });
 }
 
 export function parseEmbed69OrMoeTracks(html: string, tagId: string): TrackRecord[] {

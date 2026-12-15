@@ -139,25 +139,17 @@ export async function extractEmbed69SpanishTracks(opts: {
         ? `-${opts.season}x${String(opts.episode).padStart(2, '0')}`
         : '';
 
-    const withSoftTimeout = (p: Promise<TrackRecord[]>, ms: number): Promise<TrackRecord[]> =>
-      Promise.race([
+    const withSoftTimeout = (p: Promise<TrackRecord[]>, ms: number): Promise<TrackRecord[]> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
         p.catch(() => [] as TrackRecord[]),
-        new Promise<TrackRecord[]>((res) => setTimeout(() => res([]), ms)),
-      ]);
-
-    const gnulaPromise =
-      !opts.skipGnula && hints.length > 0
-        ? extractGnulaCastellanoTracks({
-            titleHints: hints,
-            mediaType: opts.mediaType,
-            season: opts.season,
-            episode: opts.episode,
-            yearHint,
-            directorHint: directorHint || undefined,
-            runtimeMinHint: runtimeMinHint || undefined,
-            force: opts.force,
-          })
-        : Promise.resolve([] as TrackRecord[]);
+        new Promise<TrackRecord[]>((res) => {
+          timer = setTimeout(() => res([]), ms);
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+    };
 
     const directPromise = imdbId
       ? fetchEmbed69HtmlWithMirrorAndAnubis(`${imdbId}${epSuffix}`)
@@ -165,35 +157,65 @@ export async function extractEmbed69SpanishTracks(opts: {
           .catch(() => [] as TrackRecord[])
       : Promise.resolve([] as TrackRecord[]);
 
-    const skPromise = hints.length > 0
-      ? resolveSeriesKaoVidurlTracks({
-          titleHints: hints,
-          mediaType: opts.mediaType,
-          season: opts.season,
-          episode: opts.episode,
-          yearHint,
-          imdbId,
-          directorHint: directorHint || undefined,
-          runtimeMinHint: runtimeMinHint || undefined,
-          force: opts.force,
-        })
-      : Promise.resolve([] as TrackRecord[]);
+    const directTracks = await withSoftTimeout(directPromise, 3200);
+    const hasNativeDirect = directTracks.some((t) => t.resolverType !== 'web_embed');
 
-    const animePromise = isLikelyAnime && hints.length > 0
-      ? extractAnimeAv1Tracks({
-          titleHints: hints,
-          mediaType: opts.mediaType,
-          season: opts.season,
-          episode: opts.episode,
-        })
-      : Promise.resolve([] as TrackRecord[]);
+    let gnulaTracks: TrackRecord[] = [];
+    let skTracks: TrackRecord[] = [];
+    let animeTracks: TrackRecord[] = [];
 
-    const [gnulaTracks, directTracks, skTracks, animeTracks] = await Promise.all([
-      withSoftTimeout(gnulaPromise, 4800),
-      withSoftTimeout(directPromise, 4500),
-      withSoftTimeout(skPromise, 4800),
-      withSoftTimeout(animePromise, 4200),
-    ]);
+    // Only invoke slow secondary search scrapers (SeriesKao/GNULA/Anime) when direct IMDb
+    // lookup did not already yield native playable tracks, preventing host contention.
+    if (!hasNativeDirect) {
+      const gnulaPromise =
+        !opts.skipGnula && hints.length > 0
+          ? extractGnulaCastellanoTracks({
+              titleHints: hints,
+              mediaType: opts.mediaType,
+              season: opts.season,
+              episode: opts.episode,
+              yearHint,
+              directorHint: directorHint || undefined,
+              runtimeMinHint: runtimeMinHint || undefined,
+              force: opts.force,
+            })
+          : Promise.resolve([] as TrackRecord[]);
+
+      const skPromise =
+        hints.length > 0
+          ? resolveSeriesKaoVidurlTracks({
+              titleHints: hints,
+              mediaType: opts.mediaType,
+              season: opts.season,
+              episode: opts.episode,
+              yearHint,
+              imdbId,
+              directorHint: directorHint || undefined,
+              runtimeMinHint: runtimeMinHint || undefined,
+              force: opts.force,
+            })
+          : Promise.resolve([] as TrackRecord[]);
+
+      const animePromise =
+        isLikelyAnime && hints.length > 0
+          ? extractAnimeAv1Tracks({
+              titleHints: hints,
+              mediaType: opts.mediaType,
+              season: opts.season,
+              episode: opts.episode,
+            })
+          : Promise.resolve([] as TrackRecord[]);
+
+      const secondaryGraceMs = 2400;
+      const [gRes, sRes, aRes] = await Promise.all([
+        withSoftTimeout(gnulaPromise, secondaryGraceMs),
+        withSoftTimeout(skPromise, secondaryGraceMs),
+        withSoftTimeout(animePromise, secondaryGraceMs),
+      ]);
+      gnulaTracks = gRes;
+      skTracks = sRes;
+      animeTracks = aRes;
+    }
 
     const seenTrackKeys = new Set<string>();
     const countPerLang: Record<string, number> = {};

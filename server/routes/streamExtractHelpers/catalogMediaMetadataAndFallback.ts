@@ -55,6 +55,8 @@ export interface ResolvedCatalogMetadata {
   episodeAirDate: string;
   resolvedEpisodeTitle: string;
   isUnreleasedEpisode: boolean;
+  movieReleaseDate: string;
+  isUnreleasedMovie: boolean;
   combinedTitleHints: string[];
   effectiveYearForExtract: string | undefined;
   shouldQueryVest: boolean;
@@ -176,6 +178,8 @@ export async function resolveCatalogMediaMetadata(opts: {
   let episodeAirDate = '';
   let resolvedEpisodeTitle = '';
   let isUnreleasedEpisode = false;
+  let movieReleaseDate = '';
+  let isUnreleasedMovie = false;
   const tmdbAltTitles: string[] = [];
 
   const metaPreFetchBudgetMs = resolvedTmdbId || titleHint ? 2_200 : 4_800;
@@ -321,6 +325,11 @@ export async function resolveCatalogMediaMetadata(opts: {
           const crew: any[] = Array.isArray(tmJson?.credits?.crew) ? tmJson.credits.crew : [];
           tmdbDirector = String(crew.find((c) => c?.job === 'Director')?.name || '').trim();
           tmdbRuntimeMin = Number(tmJson?.runtime || 0) || 0;
+          movieReleaseDate = String(tmJson?.release_date || '').trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(movieReleaseDate)) {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            isUnreleasedMovie = movieReleaseDate > todayIso;
+          }
         }
         for (const hint of extractLocalizedTmdbTitleHints(tmJson)) {
           if (hint && !tmdbAltTitles.includes(hint)) tmdbAltTitles.push(hint);
@@ -416,6 +425,8 @@ export async function resolveCatalogMediaMetadata(opts: {
     episodeAirDate,
     resolvedEpisodeTitle,
     isUnreleasedEpisode,
+    movieReleaseDate,
+    isUnreleasedMovie,
     combinedTitleHints,
     effectiveYearForExtract,
     shouldQueryVest,

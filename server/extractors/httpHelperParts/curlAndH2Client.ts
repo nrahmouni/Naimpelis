@@ -669,8 +669,14 @@ export async function fetchTextWithCurlFallback(
       if (res.ok) {
         const txt = await res.text();
         if (txt) return txt;
+      } else if (res.status === 404 || res.status === 410) {
+        void res.body?.cancel().catch(() => {});
+        return '';
       } else if (res.status === 403 || res.status === 429 || res.status === 503) {
+        void res.body?.cancel().catch(() => {});
         markHostNeedsCurlFallback(url);
+      } else {
+        void res.body?.cancel().catch(() => {});
       }
     } catch {
       markHostNeedsCurlFallback(url);
@@ -679,7 +685,7 @@ export async function fetchTextWithCurlFallback(
   const fb = await curlGetText(
     url,
     headers,
-    Math.max(3, Math.ceil(timeoutMs / 1000)),
+    Math.max(2, Math.ceil(timeoutMs / 1000)),
     true,
     false
   ).catch(() => ({ text: '' }));
@@ -695,7 +701,7 @@ export async function probeHlsSegmentHealth(rawM3u8Url: string, origin: string):
   };
 
   try {
-    const masterText = await fetchTextWithCurlFallback(rawM3u8Url, reqHeaders, 3000);
+    const masterText = await fetchTextWithCurlFallback(rawM3u8Url, reqHeaders, 1800);
     if (!masterText.includes('#EXTM3U')) return false;
 
     let mediaPlaylistUrl = rawM3u8Url;
@@ -732,7 +738,7 @@ export async function probeHlsSegmentHealth(rawM3u8Url: string, origin: string):
       }
       if (!bestVariant) return false;
       mediaPlaylistUrl = bestVariant;
-      mediaText = await fetchTextWithCurlFallback(mediaPlaylistUrl, reqHeaders, 3000);
+      mediaText = await fetchTextWithCurlFallback(mediaPlaylistUrl, reqHeaders, 1800);
       if (!mediaText.includes('#EXTM3U')) return false;
     }
 
@@ -745,7 +751,7 @@ export async function probeHlsSegmentHealth(rawM3u8Url: string, origin: string):
     const firstSegUrl = new URL(firstSegRel, mediaPlaylistUrl).href;
     const segHeaders: Record<string, string> = {
       'User-Agent': CHROME_UA,
-      Referer: `${origin}/`,
+      Referer: `${cleanOrigin}/`,
       Range: 'bytes=0-65535',
     };
 
@@ -758,22 +764,42 @@ export async function probeHlsSegmentHealth(rawM3u8Url: string, origin: string):
       try {
         const segResp = await streamingFetch(firstSegUrl, {
           headers: segHeaders,
-          timeoutMs: 2800,
+          timeoutMs: 1800,
         });
         if (segResp.ok) {
-          const ab = await segResp.arrayBuffer();
-          const buf = Buffer.from(ab);
+          const chunks: Uint8Array[] = [];
+          let totalBytes = 0;
+          if (segResp.body) {
+            const reader = segResp.body.getReader();
+            try {
+              while (totalBytes < 4096) {
+                const { done, value } = await reader.read();
+                if (done || !value) break;
+                chunks.push(value);
+                totalBytes += value.byteLength;
+              }
+            } finally {
+              await reader.cancel().catch(() => {});
+            }
+          }
+          const buf = Buffer.concat(chunks);
           if (buf.length >= 512 && !isLikelyHtml(buf)) {
             return true;
           }
-          if (buf.length === 0 || isLikelyHtml(buf)) return false;
+          // Reject short stub responses (e.g. 70-byte placeholder segments) immediately
+          // instead of wasting another 3s retrying with curl.
+          return false;
+        }
+        void segResp.body?.cancel().catch(() => {});
+        if (segResp.status === 404 || segResp.status === 410) {
+          return false;
         }
       } catch {
         markHostNeedsCurlFallback(firstSegUrl);
       }
     }
 
-    const curlSeg = await curlGetBufferWithStatus(firstSegUrl, segHeaders, 3).catch(() => ({
+    const curlSeg = await curlGetBufferWithStatus(firstSegUrl, segHeaders, 2).catch(() => ({
       buf: Buffer.alloc(0),
       status: 0,
     }));

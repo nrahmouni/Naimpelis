@@ -192,7 +192,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     deadUrls,
   } = opts;
 
-  const deadlineAt = Date.now() + Math.max(1_500, opts.maxResolveBudgetMs ?? 5_500);
+  const deadlineAt = Date.now() + Math.max(1_500, opts.maxResolveBudgetMs ?? 7_000);
   const remainingBudget = (capMs: number): number =>
     Math.min(capMs, Math.max(650, deadlineAt - Date.now()));
 
@@ -201,11 +201,11 @@ export async function resolveOrderedCandidateTracks(opts: {
   let resolvedTrack: TrackRecord | null = null;
   const deadTrackIndices = new Set<number>();
 
-  const markDead = (idx: number, candidate: TrackRecord) => {
+  const markDead = (idx: number, candidate: TrackRecord, permanent = false) => {
     deadTrackIndices.add(idx);
     const key = String(candidate.resolvedStreamUrl || candidate.sourceUrl || '').trim();
     if (deadUrls && key) deadUrls.add(key);
-    if (key) quarantineVodSourceUrl(key, 'track_probe_failed');
+    if (permanent && key) quarantineVodSourceUrl(key, 'track_probe_failed');
   };
 
   const tierScores = Array.from(new Set(orderedTracks.map((t) => getLangScore(t.lang)))).sort(
@@ -233,7 +233,7 @@ export async function resolveOrderedCandidateTracks(opts: {
       (candidate.resolverType === 'bingetrix_en' &&
         !/^\/api\//.test(String(candidate.resolvedStreamUrl || '')))
     ) {
-      markDead(idx, candidate);
+      markDead(idx, candidate, true);
       return null;
     }
 
@@ -247,22 +247,22 @@ export async function resolveOrderedCandidateTracks(opts: {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
           probeProviderStreamAlive(u),
-          remainingBudget(2200),
+          remainingBudget(2400),
           null
         );
         if (!alive) {
-          markDead(idx, candidate);
+          markDead(idx, candidate, alive === false);
           return null;
         }
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(u, remainingBudget(1400)),
-          remainingBudget(1500),
+          probeHlsProxyManifestAlive(u, remainingBudget(2000)),
+          remainingBudget(2100),
           null
         );
         if (!alive) {
-          markDead(idx, candidate);
+          markDead(idx, candidate, alive === false);
           return null;
         }
       }
@@ -281,55 +281,59 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'movidy_embed') {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        remainingBudget(2200),
+        remainingBudget(2800),
         null
       );
       if (resolvedMv?.mode === 'hls') {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1300)),
-          remainingBudget(1400),
-          false
+          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1900)),
+          remainingBudget(2000),
+          null
         );
         if (alive) {
           const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
           orderedTracks[idx] = updatedTrack;
           return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
         }
+        markDead(idx, candidate, alive === false);
+        return null;
       }
-      markDead(idx, candidate);
+      markDead(idx, candidate, false);
       return null;
     }
 
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        remainingBudget(2200),
+        remainingBudget(3600),
         null
       );
       if (unpacked) {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1300)),
-          remainingBudget(1400),
-          false
+          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1900)),
+          remainingBudget(2000),
+          null
         );
         if (alive) {
           const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
           orderedTracks[idx] = updatedTrack;
           return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
         }
+        markDead(idx, candidate, alive === false);
+        return null;
       }
-      markDead(idx, candidate);
+      markDead(idx, candidate, false);
       return null;
     }
 
     if (candidate.resolverType === 'embed_sniff') {
       if (opts.directOnly) {
-        markDead(idx, candidate);
+        markDead(idx, candidate, false);
         return null;
       }
       const sniffed = await withExtractTimeout(
         sniffStreamWithHeadless(candidate.sourceUrl),
-        remainingBudget(2000),
+        remainingBudget(2200),
         null
       );
       if (sniffed) {
@@ -345,7 +349,7 @@ export async function resolveOrderedCandidateTracks(opts: {
           updatedTrack,
         };
       }
-      markDead(idx, candidate);
+      markDead(idx, candidate, false);
       return null;
     }
 

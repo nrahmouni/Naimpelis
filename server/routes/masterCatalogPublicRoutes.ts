@@ -71,13 +71,13 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
       const uid = String(req.headers['x-riffan-user-id'] || req.query.uid || 'anon').trim().slice(0, 64) || 'anon';
       const device = normalizeSignalDeviceProfile(String(req.query.device || ''), String(req.headers['user-agent'] || ''));
       const result = await getOrRevalidateV1({
-        key: REDIS_V1_KEYS.home(`${uid}:${device}`),
+        key: REDIS_V1_KEYS.home(`shared:${device}`),
         ttlSeconds: REDIS_V1_TTL_SECONDS.homePersonalized,
         fetcher: async () => {
           const [channels, movies, series, sports, dial54] = await Promise.all([
             listMasterChannels({ limit: 30 }),
-            listMasterMovies({ limit: 20 }),
-            listMasterSeries({ limit: 20 }),
+            listMasterMovies({ limit: 20, skipCount: true }),
+            listMasterSeries({ limit: 20, skipCount: true }),
             listMasterSportsEvents({ limit: 15 }),
             selectBestSignalWithBackups(MOVISTAR_LALIGA_CHANNEL_ID, device),
           ]);

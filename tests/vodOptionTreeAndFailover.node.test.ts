@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   clearVodSourceMapCachesForTests,
   inferSourceProviderName,
+  isVodSourceUrlQuarantined,
   loadPersistedVodOptionTree,
   normalizeVodLanguageCode,
   persistVodSourceMap,
@@ -146,3 +147,18 @@ test('seriesSeasonCache returns cached season instantly and expires cleanly afte
   assert.deepEqual(hit.availableLanguages, ['ES', 'VOSE']);
   assert.equal(readSeriesSeason(292741, 1, 'es', now + 6 * 60_000), null);
 });
+
+test('forced retries ignore soft track_probe_failed quarantines but still respect real playback_error quarantines', () => {
+  clearVodSourceMapCachesForTests();
+  const softUrl = 'https://morencius.com/e/retry-test-soft';
+  const hardUrl = 'https://morencius.com/e/retry-test-hard';
+
+  quarantineVodSourceUrl(softUrl, 'track_probe_failed');
+  quarantineVodSourceUrl(hardUrl, 'MEDIA_ERR_SRC_NOT_SUPPORTED');
+
+  assert.equal(isVodSourceUrlQuarantined(softUrl), true);
+  assert.equal(isVodSourceUrlQuarantined(softUrl, { ignoreSoftProbe: true }), false);
+  assert.equal(isVodSourceUrlQuarantined(hardUrl), true);
+  assert.equal(isVodSourceUrlQuarantined(hardUrl, { ignoreSoftProbe: true }), true);
+});
+

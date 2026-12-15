@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, ArrowRightLeft, Loader2, Wand2 } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Loader2 } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -34,7 +34,6 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
   onToggleBookmark,
   onOpenPosterItem,
   onSwitchTab,
-  onSearchWithAi,
 }) => {
   const activeResults = isSeriesTab ? homeSeriesResults : homeMovieResults;
   const otherResults = isSeriesTab ? homeMovieResults : homeSeriesResults;
@@ -153,22 +152,6 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
                         ca: `Veure a Sèries (${otherResults.length})`,
                         en: `View in Series (${otherResults.length})`,
                       })}
-                </span>
-              </button>
-            )}
-            {onSearchWithAi && (
-              <button
-                type="button"
-                onClick={() => onSearchWithAi(trimmedSearch, isSeriesTab ? 'tv' : 'movie')}
-                className="min-h-11 px-5 rounded-2xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
-              >
-                <Wand2 className="w-4 h-4" />
-                <span>
-                  {pickLang(lang, {
-                    es: 'Buscar en la web con IA',
-                    ca: 'Cercar al web amb IA',
-                    en: 'Search web with AI',
-                  })}
                 </span>
               </button>
             )}

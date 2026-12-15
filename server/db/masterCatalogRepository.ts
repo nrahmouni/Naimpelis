@@ -783,7 +783,14 @@ export async function upsertMasterStreamSource(input: {
       priority_mode, manual_priority, priority_locked, is_active,
       created_at, updated_at
     ) VALUES (
-      $1, $2, $3, $4, $5, $6,
+      $1, $2, $3,
+      (SELECT id FROM channels WHERE id = $4 LIMIT 1),
+      (SELECT id FROM movies
+       WHERE id = $5
+          OR ($2 = 'movie' AND $5 ~ '^movie:tmdb:[0-9]+$' AND tmdb_id = NULLIF(substring($5 from '^movie:tmdb:([0-9]+)$'), '')::integer)
+       ORDER BY (id = $5) DESC
+       LIMIT 1),
+      (SELECT id FROM episodes WHERE id = $6 LIMIT 1),
       $7, $8, $9, $10, $11,
       $12, $13, $14, $15, $16, $17,
       $18, $19::jsonb, $20, $21,
@@ -791,6 +798,9 @@ export async function upsertMasterStreamSource(input: {
       $26, $27
     )
     ON CONFLICT (entity_type, entity_id, source_hash) DO UPDATE SET
+      channel_id = COALESCE(stream_sources.channel_id, EXCLUDED.channel_id),
+      movie_id = COALESCE(stream_sources.movie_id, EXCLUDED.movie_id),
+      episode_id = COALESCE(stream_sources.episode_id, EXCLUDED.episode_id),
       provider_id = COALESCE(EXCLUDED.provider_id, stream_sources.provider_id),
       protocol = EXCLUDED.protocol,
       source_url = EXCLUDED.source_url,
@@ -1117,6 +1127,18 @@ export async function upsertMasterMovie(input: {
   const id = (input.tmdbId ? `mov_tmdb_${input.tmdbId}` : `mov_${dedupeHash.slice(0, 14)}`).slice(0, 96);
   const now = Date.now();
 
+  const existingMovie = await pgQuery<{ id: string; canonical_slug: string }>(
+    `SELECT id, canonical_slug
+     FROM movies
+     WHERE id = $1 OR canonical_slug = $2
+     ORDER BY (id = $1) DESC
+     LIMIT 1`,
+    [id, canonicalSlug],
+    'master_movie_lookup'
+  );
+  const effectiveId = existingMovie?.rows[0]?.id ?? id;
+  const effectiveSlug = existingMovie?.rows[0]?.canonical_slug ?? canonicalSlug;
+
   const res = await pgQuery<{ id: string }>(
     `INSERT INTO movies (
       id, external_id, tmdb_id, canonical_slug, dedupe_hash, title, original_title,
@@ -1129,7 +1151,7 @@ export async function upsertMasterMovie(input: {
       $15, $16::jsonb, $17::jsonb, $18::jsonb, $19, $20, $21::jsonb,
       $22, $23
     )
-    ON CONFLICT (canonical_slug) DO UPDATE SET
+    ON CONFLICT (id) DO UPDATE SET
       external_id = COALESCE(EXCLUDED.external_id, movies.external_id),
       tmdb_id = COALESCE(EXCLUDED.tmdb_id, movies.tmdb_id),
       title = EXCLUDED.title,
@@ -1151,10 +1173,10 @@ export async function upsertMasterMovie(input: {
       updated_at = EXCLUDED.updated_at
     RETURNING id`,
     [
-      id,
+      effectiveId,
       input.externalId ?? null,
       input.tmdbId ?? null,
-      canonicalSlug,
+      effectiveSlug,
       dedupeHash,
       input.title.trim().slice(0, 220),
       input.originalTitle ? input.originalTitle.trim().slice(0, 220) : null,
@@ -1207,6 +1229,18 @@ export async function upsertMasterSeries(input: {
   const id = (input.tmdbId ? `ser_tmdb_${input.tmdbId}` : `ser_${dedupeHash.slice(0, 14)}`).slice(0, 96);
   const now = Date.now();
 
+  const existingSeries = await pgQuery<{ id: string; canonical_slug: string }>(
+    `SELECT id, canonical_slug
+     FROM series
+     WHERE id = $1 OR canonical_slug = $2
+     ORDER BY (id = $1) DESC
+     LIMIT 1`,
+    [id, canonicalSlug],
+    'master_series_lookup'
+  );
+  const effectiveId = existingSeries?.rows[0]?.id ?? id;
+  const effectiveSlug = existingSeries?.rows[0]?.canonical_slug ?? canonicalSlug;
+
   const res = await pgQuery<{ id: string }>(
     `INSERT INTO series (
       id, external_id, tmdb_id, canonical_slug, dedupe_hash, title, original_title,
@@ -1219,7 +1253,7 @@ export async function upsertMasterSeries(input: {
       $15, $16::jsonb, $17::jsonb, $18, $19, $20::jsonb,
       $21, $22
     )
-    ON CONFLICT (canonical_slug) DO UPDATE SET
+    ON CONFLICT (id) DO UPDATE SET
       external_id = COALESCE(EXCLUDED.external_id, series.external_id),
       tmdb_id = COALESCE(EXCLUDED.tmdb_id, series.tmdb_id),
       title = EXCLUDED.title,
@@ -1240,10 +1274,10 @@ export async function upsertMasterSeries(input: {
       updated_at = EXCLUDED.updated_at
     RETURNING id`,
     [
-      id,
+      effectiveId,
       input.externalId ?? null,
       input.tmdbId ?? null,
-      canonicalSlug,
+      effectiveSlug,
       dedupeHash,
       input.title.trim().slice(0, 220),
       input.originalTitle ? input.originalTitle.trim().slice(0, 220) : null,
@@ -1356,6 +1390,7 @@ export async function listMasterMovies(opts?: {
   includeInactive?: boolean;
   limit?: number;
   offset?: number;
+  skipCount?: boolean;
 }): Promise<{ items: MasterMovieRecord[]; total: number }> {
   const conds: string[] = [];
   const params: unknown[] = [];
@@ -1376,7 +1411,9 @@ export async function listMasterMovies(opts?: {
   const offset = Math.max(0, opts?.offset ?? 0);
 
   const [countRes, rowsRes] = await Promise.all([
-    pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params, 'master_movies_count'),
+    opts?.skipCount
+      ? Promise.resolve(null)
+      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params, 'master_movies_count'),
     pgQuery<Record<string, unknown>>(
       `SELECT * FROM movies ${where}
        ORDER BY popularity DESC, updated_at DESC
@@ -1385,7 +1422,7 @@ export async function listMasterMovies(opts?: {
       'master_movies_list'
     ),
   ]);
-  const total = Number(countRes?.rows[0]?.total || 0);
+  const total = opts?.skipCount ? rowsRes?.rows.length || 0 : Number(countRes?.rows[0]?.total || 0);
   const items: MasterMovieRecord[] = (rowsRes?.rows || []).map((r) => ({
     id: String(r.id),
     externalId: r.external_id ? String(r.external_id) : null,
@@ -1420,6 +1457,7 @@ export async function listMasterSeries(opts?: {
   includeInactive?: boolean;
   limit?: number;
   offset?: number;
+  skipCount?: boolean;
 }): Promise<{ items: MasterSeriesRecord[]; total: number }> {
   const conds: string[] = [];
   const params: unknown[] = [];
@@ -1440,7 +1478,9 @@ export async function listMasterSeries(opts?: {
   const offset = Math.max(0, opts?.offset ?? 0);
 
   const [countRes, rowsRes] = await Promise.all([
-    pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM series ${where}`, params, 'master_series_count'),
+    opts?.skipCount
+      ? Promise.resolve(null)
+      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM series ${where}`, params, 'master_series_count'),
     pgQuery<Record<string, unknown>>(
       `SELECT * FROM series ${where}
        ORDER BY popularity DESC, updated_at DESC
@@ -1449,7 +1489,7 @@ export async function listMasterSeries(opts?: {
       'master_series_list'
     ),
   ]);
-  const total = Number(countRes?.rows[0]?.total || 0);
+  const total = opts?.skipCount ? rowsRes?.rows.length || 0 : Number(countRes?.rows[0]?.total || 0);
   const items: MasterSeriesRecord[] = (rowsRes?.rows || []).map((r) => ({
     id: String(r.id),
     externalId: r.external_id ? String(r.external_id) : null,
@@ -2317,8 +2357,8 @@ export async function searchMasterCatalog(q: string, limit = 25): Promise<{
   const clean = String(q || '').trim();
   if (!clean) return { movies: [], series: [], channels: [] };
   const [moviesRes, seriesRes, channelsRes] = await Promise.all([
-    listMasterMovies({ q: clean, limit }),
-    listMasterSeries({ q: clean, limit }),
+    listMasterMovies({ q: clean, limit, skipCount: true }),
+    listMasterSeries({ q: clean, limit, skipCount: true }),
     listMasterChannels({ q: clean, limit }),
   ]);
   return {

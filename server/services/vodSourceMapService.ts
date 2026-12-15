@@ -223,14 +223,23 @@ export function getVodSourceQuarantineInfo(
   return hit;
 }
 
-export function isVodSourceUrlQuarantined(url: string | undefined | null): boolean {
-  return getVodSourceQuarantineInfo(url) !== null;
+export function isVodSourceUrlQuarantined(
+  url: string | undefined | null,
+  opts?: { ignoreSoftProbe?: boolean }
+): boolean {
+  const info = getVodSourceQuarantineInfo(url);
+  if (!info) return false;
+  if (opts?.ignoreSoftProbe && info.reason === 'track_probe_failed') {
+    return false;
+  }
+  return true;
 }
 
 export function quarantineVodSourceUrl(url: string | undefined | null, reason = 'playback_error'): void {
   const clean = String(url || '').trim();
   if (!clean) return;
-  const entry = { reason: reason.slice(0, 80), until: Date.now() + QUARANTINE_TTL_MS };
+  const nowMs = Date.now();
+  const entry = { reason: reason.slice(0, 80), until: nowMs + QUARANTINE_TTL_MS };
   quarantinedUrlCache.set(clean, entry);
 
   // Immediately flag matching records in L1 cache so subsequent option requests skip them at 0ms
@@ -239,7 +248,7 @@ export function quarantineVodSourceUrl(url: string | undefined | null, reason = 
     const nextSources = cachedPayload.sources.map((src) => {
       if (src.sourceUrl === clean || src.resolvedStreamUrl === clean) {
         touched = true;
-        return { ...src, healthy: false, updatedAt: Date.now() };
+        return { ...src, healthy: false, updatedAt: nowMs };
       }
       return src;
     });
@@ -254,9 +263,9 @@ export function quarantineVodSourceUrl(url: string | undefined | null, reason = 
     if (isPostgresReady()) {
       void pgExec(
         `UPDATE stream_sources
-         SET is_active = FALSE, updated_at = NOW()
+         SET is_active = FALSE, updated_at = $2
          WHERE source_url = $1`,
-        [clean.slice(0, 1500)],
+        [clean.slice(0, 1500), nowMs],
         'vod_source_quarantine_pg'
       ).catch(() => {});
     }
