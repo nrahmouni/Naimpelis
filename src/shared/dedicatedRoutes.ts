@@ -737,6 +737,7 @@ export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'multichampions',
   'musica',
   'music',
+  'trailers',
   'servidor',
   'servidores',
   'mas',
@@ -869,6 +870,7 @@ export type DedicatedWorldId =
   | 'atresplayer'
   | 'movistardazn'
   | 'music'
+  | 'trailers'
   | 'server'
   | 'mas'
   | 'drive'
@@ -1274,6 +1276,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'champions' || seg0 === 'multichampions') {
     return { kind: 'world', world: 'champions', roomId: queryRoomId };
   }
+  if (seg0 === 'trailers') return { kind: 'world', world: 'trailers', roomId: queryRoomId };
   if (seg0 === 'musica' || seg0 === 'music') {
     return {
       kind: 'world',
@@ -1411,6 +1414,8 @@ export function buildCanonicalRoute(
         basePath = '/atresplayer';
       } else if (input.world === 'movistardazn') {
         basePath = '/movistar-dazn';
+      } else if (input.world === 'trailers') {
+        basePath = '/trailers';
       } else if (input.world === 'music') {
         basePath = '/musica';
       } else if (input.world === 'server') {
