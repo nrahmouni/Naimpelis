@@ -27,7 +27,6 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
   useEffect(() => {
     if (!stream || !videoRef.current) return;
     const video = videoRef.current;
-    video.muted = !isAudioActive;
 
     if (Hls.isSupported() && stream.url.includes('.m3u8')) {
       if (hlsRef.current) {
@@ -55,15 +54,15 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
         hlsRef.current = null;
       }
     };
-  }, [stream, isAudioActive]);
+  }, [stream?.url]);
 
   if (!stream) return null;
 
   const posClass =
     position === 'bottom-right'
-      ? 'bottom-20 sm:bottom-6 right-3 sm:right-6'
+      ? 'bottom-[calc(5rem+env(safe-area-inset-bottom))] sm:bottom-6 right-3 sm:right-6'
       : position === 'bottom-left'
-      ? 'bottom-20 sm:bottom-6 left-3 sm:left-6'
+      ? 'bottom-[calc(5rem+env(safe-area-inset-bottom))] sm:bottom-6 left-3 sm:left-6'
       : 'top-16 right-3 sm:right-6';
 
   return (
@@ -80,7 +79,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
       />
 
       {/* Title overlay */}
-      <div className="absolute top-0 inset-x-0 p-1.5 bg-gradient-to-b from-black/80 via-black/40 to-transparent flex items-center justify-between pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute top-0 inset-x-0 p-1.5 bg-gradient-to-b from-black/80 via-black/40 to-transparent flex items-center justify-between pointer-events-none opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
         <span className="text-[10px] font-bold text-white truncate max-w-[70%]">
           {stream.title}
         </span>
@@ -90,7 +89,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
             triggerHaptic('light');
             onClose();
           }}
-          className="pointer-events-auto w-5 h-5 rounded-md hover:bg-white/20 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+          className="pointer-events-auto min-w-10 min-h-10 rounded-md hover:bg-white/20 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
           title="Cerrar segunda pantalla"
         >
           <X className="w-3.5 h-3.5" />
@@ -98,7 +97,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
       </div>
 
       {/* Quick controls bar */}
-      <div className="absolute bottom-0 inset-x-0 p-1.5 bg-gradient-to-t from-black/85 via-black/50 to-transparent flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute bottom-0 inset-x-0 p-1.5 bg-gradient-to-t from-black/85 via-black/50 to-transparent flex items-center justify-between opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -107,7 +106,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
               setIsAudioActive(!isAudioActive);
               if (onToggleAudioFocus) onToggleAudioFocus();
             }}
-            className={`px-2 py-0.5 rounded-md font-mono text-[9px] font-bold border flex items-center gap-1 cursor-pointer ${
+            className={`min-h-10 px-2 py-0.5 rounded-md font-mono text-[9px] font-bold border flex items-center gap-1 cursor-pointer ${
               isAudioActive
                 ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
                 : 'bg-black/60 border-white/20 text-zinc-300'
@@ -126,7 +125,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
                 triggerHaptic('light');
                 onSwapWithMain(stream);
               }}
-              className="p-1 rounded-md bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              className="min-w-10 min-h-10 grid place-items-center rounded-md bg-white/10 hover:bg-white/20 text-white cursor-pointer"
               title="Intercambiar con reproductor principal"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -140,7 +139,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
                 p === 'bottom-right' ? 'top-right' : p === 'top-right' ? 'bottom-left' : 'bottom-right'
               );
             }}
-            className="p-1 rounded-md bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+            className="min-w-10 min-h-10 grid place-items-center rounded-md bg-white/10 hover:bg-white/20 text-white cursor-pointer"
             title="Mover posición"
           >
             <Maximize2 className="w-3.5 h-3.5" />

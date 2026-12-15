@@ -17137,8 +17137,14 @@ async function getProviderServerOverview(providerId, forceRefresh = false) {
 function searchWarmProviderCatalog(query, kind = "all", limit = 20) {
   const normQ = normalizeProviderSearchText(query);
   if (!normQ || normQ.length < 2) return { live: [], movies: [], series: [] };
-  const tokens = normQ.split(" ").filter((t) => t.length >= 2);
   const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return { live: [], movies: [], series: [] };
+  const cacheSig = `${kind}|${limit}|${normQ}|${catalogs.map((c) => c.syncedAt || 0).join(",")}`;
+  const cached = warmProviderSearchCache.get(cacheSig);
+  if (cached) return cached;
+  const tokens = normQ.split(" ").filter((t) => t.length >= 2);
+  const scanDeadlineMs = Date.now() + 85;
+  const maxGoodHits = Math.max(limit * 3, 40);
   const scoreItem = (item) => {
     const meta = getCachedItemSearchMeta(item);
     const normN = meta.normName;
@@ -17163,30 +17169,48 @@ function searchWarmProviderCatalog(query, kind = "all", limit = 20) {
   const movieHits = [];
   const seriesHits = [];
   for (const cat of catalogs) {
+    if (Date.now() > scanDeadlineMs) break;
     if (kind === "all" || kind === "live") {
-      for (const item of cat.liveStreams) {
+      for (let i = 0; i < cat.liveStreams.length; i += 1) {
+        if ((i & 511) === 0 && Date.now() > scanDeadlineMs) break;
+        const item = cat.liveStreams[i];
         const sc = scoreItem(item);
-        if (sc > 0) liveHits.push({ item, score: sc });
+        if (sc > 0) {
+          liveHits.push({ item, score: sc });
+          if (liveHits.length >= maxGoodHits && sc >= 180) break;
+        }
       }
     }
-    if (kind === "all" || kind === "movie") {
-      for (const item of cat.vodStreams) {
+    if ((kind === "all" || kind === "movie") && Date.now() <= scanDeadlineMs) {
+      for (let i = 0; i < cat.vodStreams.length; i += 1) {
+        if ((i & 511) === 0 && Date.now() > scanDeadlineMs) break;
+        const item = cat.vodStreams[i];
         const sc = scoreItem(item);
-        if (sc > 0) movieHits.push({ item, score: sc });
+        if (sc > 0) {
+          movieHits.push({ item, score: sc });
+          if (movieHits.length >= maxGoodHits && sc >= 180) break;
+        }
       }
     }
-    if (kind === "all" || kind === "series") {
-      for (const item of cat.seriesList) {
+    if ((kind === "all" || kind === "series") && Date.now() <= scanDeadlineMs) {
+      for (let i = 0; i < cat.seriesList.length; i += 1) {
+        if ((i & 511) === 0 && Date.now() > scanDeadlineMs) break;
+        const item = cat.seriesList[i];
         const sc = scoreItem(item);
-        if (sc > 0) seriesHits.push({ item, score: sc });
+        if (sc > 0) {
+          seriesHits.push({ item, score: sc });
+          if (seriesHits.length >= maxGoodHits && sc >= 180) break;
+        }
       }
     }
   }
-  return {
+  const out = {
     live: liveHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
     movies: movieHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
     series: seriesHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item)
   };
+  warmProviderSearchCache.set(cacheSig, out);
+  return out;
 }
 function getCuratedWarmProviderMovies(limit = 30) {
   const catalogs = getAllWarmProviderCatalogs();
@@ -20561,7 +20585,7 @@ async function probeProviderLiveHealth(providerId, streamId) {
     };
   }
 }
-var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache, opaqueSegmentCache, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, activeSegmentFetchLocks;
+var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache, opaqueSegmentCache, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, activeSegmentFetchLocks;
 var init_xtreamMultiProviderService = __esm({
   "server/services/providers/xtreamMultiProviderService.ts"() {
     init_defaultProviders();
@@ -20737,6 +20761,7 @@ var init_xtreamMultiProviderService = __esm({
     prewarmLiveRunningPromise = null;
     prewarmRunningPromise = null;
     itemSearchMetaWeakCache = /* @__PURE__ */ new WeakMap();
+    warmProviderSearchCache = new LruTtlCache(250, 90 * 1e3);
     curatedMoviesCache = null;
     curatedSeriesCache = null;
     unifiedBestQualityLiveCache = /* @__PURE__ */ new Map();
