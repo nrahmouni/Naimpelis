@@ -9,7 +9,8 @@ export function studioOllamaConfig(){
     if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)return null;
     url.pathname=url.pathname.replace(/\/+$/,'')+'/api/chat';
     const ms=Number(process.env.OLLAMA_TIMEOUT_MS||60000);
-    return {url,model,timeoutMs:Number.isFinite(ms)?Math.max(5000,Math.min(120000,ms)):60000};
+    const keepAliveMin=Number(process.env.STUDIO_OLLAMA_KEEP_ALIVE_MIN||10);
+    return {url,model,timeoutMs:Number.isFinite(ms)?Math.max(5000,Math.min(120000,ms)):60000,keepAlive:Math.max(1,Math.min(30,Number.isFinite(keepAliveMin)?keepAliveMin:10))+'m'};
   }catch{return null;}
 }
 export class StudioOllamaError extends Error{
@@ -30,7 +31,7 @@ export async function studioOllamaChat(opts:{system:string;prompt:string;images?
   try{
     const images=(opts.images||[]).filter(s=>s.length<=500000&&/^[A-Za-z0-9+/]+={0,2}$/.test(s)).slice(0,6);
     const res=await fetch(cfg.url,{method:'POST',redirect:'error',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({
-      model:cfg.model,stream:false,keep_alive:'5m',...(opts.json?{format:'json'}:{}),
+      model:cfg.model,stream:false,keep_alive:cfg.keepAlive,...(opts.json?{format:'json'}:{}),
       messages:[{role:'system',content:opts.system.slice(0,6000)},{role:'user',content:opts.prompt.slice(0,24000),...(images.length?{images}:{})}],
       options:{num_ctx:8192,num_predict:Math.max(128,Math.min(3000,opts.maxTokens||1500)),temperature:.55}
     })});

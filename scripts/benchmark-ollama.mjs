@@ -33,7 +33,7 @@ try{const {data}=await request('api/ps');console.log('Modelos cargados: '+JSON.s
 await bench('Texto inicial (modelo frío o caliente)');
 await bench('Texto caliente');
 if(process.argv.includes('--vision')){
- try{const frames=Array.from({length:6},(_,i)=>frame(i));await bench('Vision 1 imagen',[frames[0]]);await bench('Vision 6 imágenes',frames);}catch(e){console.error('No se pudieron crear fotogramas de prueba: '+e.message);}
+ try{const frames=Array.from({length:6},(_,i)=>frame(i));await bench('Vision 1 imagen',[frames[0]]);await bench('Vision 3 imágenes (modo rápido)',frames.slice(0,3));await bench('Vision 6 imágenes (modo calidad)',frames);}catch(e){console.error('No se pudieron crear fotogramas de prueba: '+e.message);}
 }
 console.table(results);
 if(results.some(r=>r.estado==='TIMEOUT'||String(r.estado).startsWith('HTTP')||r.json_valido===false))process.exitCode=1;

@@ -40,3 +40,12 @@ export function validateRecapPart(raw:unknown,windows:CineStudioSceneCandidate[]
 export function parseRecapJson(text:string):unknown{
  try{return JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));}catch{return null;}
 }
+
+/** Rank locally before inference: keep one verified frame per slot in fast mode.
+ * Quality mode retains two alternatives for the model. Never change chronology. */
+export function compactRecapWindows(windows:CineStudioSceneCandidate[][],quality=false){
+ return windows.map(choices=>quality?choices.slice(0,2):[...choices].sort((a,b)=>(b.audioPeakScore+b.motionScore)-(a.audioPeakScore+a.motionScore)).slice(0,1));
+}
+export function recapOutputBudget(scenes:number,wordsPerScene:number){
+ return Math.max(256,Math.min(1200,Math.ceil(scenes*(wordsPerScene*3+100)+40)));
+}

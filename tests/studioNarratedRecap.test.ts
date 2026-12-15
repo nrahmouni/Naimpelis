@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {recapPartWindows,validateRecapPart} from '../server/services/studioNarratedRecap';
+import {recapPartWindows,validateRecapPart,compactRecapWindows,recapOutputBudget} from '../server/services/studioNarratedRecap';
 import type {CineStudioSceneCandidate} from '../shared/cineStudioTypes';
 const candidates:CineStudioSceneCandidate[]=Array.from({length:18},(_,i)=>({id:'c'+i,startSec:20+i*40,durationSec:16,partHint:0,audioPeakScore:.6,motionScore:.5,focalPanRatio:.5,sceneTag:'story_beat',isDarkOrStatic:false,thumbnailDataUrl:'data:image/jpeg;base64,AAAA'}));
 const sample=(windows:CineStudioSceneCandidate[][])=>({scenes:windows.map((w,i)=>({selectedCandidateId:w[0].id,actTitle:'Observación '+i,narrationText:'El encuadre de esta toma '+i+' muestra un contraste visual que merece atención.',sceneSummary:'Composición y contraste '+i,keepOriginalDialogue:true}))});
@@ -31,5 +31,21 @@ describe('Narrated film parts',()=>{
  it('always narrates the opening even in hybrid mode',()=>{
   const p=recapPartWindows(candidates,3,3)[0],acts=validateRecapPart(sample(p),p,0,'interleaved_hybrid')!;
   expect(acts[0].keepOriginalDialogue).toBe(false);expect(acts[1].narrationText).toBe('');
+ });
+});
+
+describe('Fast recap input budget',()=>{
+ it('reduces six frames to three distinct real frames without changing slot order',()=>{
+  const windows=recapPartWindows(candidates,3,3)[0];
+  const fast=compactRecapWindows(windows);
+  expect(fast.flat()).toHaveLength(3);
+  expect(compactRecapWindows(windows,true).flat()).toHaveLength(6);
+  expect(fast.every((w,i)=>windows[i].some(c=>c.id===w[0].id))).toBe(true);
+  expect(validateRecapPart(sample(fast),fast,0,'guided_narration')).toHaveLength(3);
+ });
+ it('keeps the generation budget bounded and scales it with narration length',()=>{
+  expect(recapOutputBudget(2,15)).toBeLessThan(recapOutputBudget(3,65));
+  expect(recapOutputBudget(3,65)).toBeLessThanOrEqual(1200);
+  expect(recapOutputBudget(1,10)).toBeGreaterThanOrEqual(256);
  });
 });
