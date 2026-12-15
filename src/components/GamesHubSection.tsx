@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -51,7 +51,7 @@ import {
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 
-export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
+export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
   lang,
   roomId = '',
   currentUser,
@@ -726,4 +726,31 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
       inviteCopied={inviteCopied}
     /></div>
   );
+};
+
+/** Single public game destination. Preserve legacy code for room protocol compatibility. */
+export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
+  const [playing, setPlaying] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const listener = (event: MessageEvent) => {
+      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'riffan-racing-exit') setPlaying(false);
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, []);
+  const copy = (es: string, ca: string, en: string) => pickLang(lang, { es, ca, en });
+  if (playing) return (
+    <div role="dialog" aria-modal="true" aria-label="Riffan Racing" className="fixed inset-0 z-[185] flex flex-col bg-[#101318]">
+      <button type="button" onClick={() => setPlaying(false)} className="min-h-11 self-start px-4 text-white font-semibold">← {copy('Volver','Tornar','Back')}</button>
+      <iframe ref={frame} src={window.location.protocol === 'file:' ? './games/riffan-racing/index.html' : '/games/riffan-racing/index.html'} title="Riffan Racing" allow="autoplay; fullscreen; gamepad" allowFullScreen className="w-full flex-1 min-h-0 border-0" />
+    </div>
+  );
+  return <section className="relative mx-auto max-w-5xl overflow-hidden rounded-2xl bg-[#14191e] p-6 sm:p-10 text-white">
+    <p className="text-sm tracking-widest font-bold text-lime-300">RIFFAN RACING</p>
+    <h2 className="mt-3 text-4xl sm:text-6xl font-black tracking-tight">Velocity Rush</h2>
+    <p className="mt-4 max-w-xl text-zinc-300">{copy('Compite en carreras 3D, consigue monedas y mejora tu garaje.','Competeix en curses 3D, aconsegueix monedes i millora el teu garatge.','Race in 3D, earn coins and upgrade your garage.')}</p>
+    <p className="mt-3 text-sm text-zinc-300">9 {copy('circuitos','circuits','tracks')} · 20 {copy('coches','cotxes','cars')} · {copy('Rivales IA','Rivals IA','AI rivals')}</p>
+    <button type="button" onClick={() => setPlaying(true)} className="mt-6 min-h-12 rounded-lg bg-lime-300 px-6 text-zinc-950 font-bold">{copy('Jugar','Jugar','Play')}</button>
+  </section>;
 };

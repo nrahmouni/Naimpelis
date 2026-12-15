@@ -417,188 +417,13 @@ if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzl
 return 'arcade';
 }
 function renderTvGamesCatalogInto(container) {
-if (!container) return;
-container.innerHTML = '';
-var games = [
-{id:'forestdrive',cls:'racing',badge:'Riffan Originals · WebGL 3D',title:'Forest Drive 3D',desc:'Explora el bosque, conduce libremente y completa rutas de control.',cta:'Conducir'},
-{"id":"velocityrush","cls":"racing","badge":"Riffan Originals · 1P","title":"Velocity Rush","desc":"Esquiva tráfico y recoge energía","cta":"Jugar"},
-{"id":"orbitdefender","cls":"space","badge":"Riffan Originals · 1P","title":"Orbit Defender","desc":"Defiende la estación de oleadas alienígenas","cta":"Jugar"},
-{"id":"crystalheist","cls":"puzzle","badge":"Riffan Originals · 1P","title":"Crystal Heist","desc":"Recupera cristales y evita centinelas","cta":"Jugar"},
-{"id":"precisiongolf","cls":"golf","badge":"Riffan Originals · 1P","title":"Precision Golf","desc":"Apunta y supera seis circuitos","cta":"Jugar"},
-{"id":"neonrally","cls":"pingpong","badge":"Riffan Originals · 1P","title":"Neon Rally Court","desc":"Duelo de precisión contra la IA","cta":"Jugar"},
-{
-id: 'motiontv', cls: 'motion',
-badge: 'Cámara HD Móvil · 5 Juegos AR',
-title: 'Motion Arena AR · Cámara en Vivo',
-desc: 'Conecta la cámara HD de tu móvil sin cortes: Katana Fruta, Lienzo en el Aire, Lluvia Glotona, Pulso 2P y Espejo Mágico.',
-cta: 'Abrir Cámara AR'
-},
-{
-id: 'racing3d', cls: 'racing',
-badge: 'Motor adaptativo · Volante QR',
-title: 'Nitro GP',
-desc: 'Compite en circuitos urbanos con nitro. Usa el mando de la TV o conecta tu móvil. El modo 3D y la pantalla dividida dependen del motor disponible.',
-cta: 'Arrancar Carrera 3D'
-},
-{
-id: 'pingpong', cls: 'pingpong',
-badge: 'Nuevo 2P Móvil · Raqueta Gyro',
-title: 'Ping Pong Pro 2P · Raqueta',
-desc: 'Usa 1 o 2 móviles como raqueta real con acelerómetro, efecto topspin y remates smash a 11 puntos.',
-cta: 'Jugar Ping Pong 2P'
-},
-{
-id: 'soccerpong', cls: 'soccerpong',
-badge: 'Estadio 3D · 1P / 2P Móvil',
-title: 'Fútbol Pong 3D · 1P / 2P',
-desc: 'Césped 3D con bloques de piedra, porterías de madera con marcador vivo, palas Azul vs Rojo y control desde el móvil o mando.',
-cta: 'Jugar Fútbol Pong 3D'
-},
-{
-id: 'penalty', cls: 'penalty',
-badge: 'Mundial 2P · 10 Países + Rosca',
-title: 'Penaltis Mundial Pro',
-desc: 'Elige entre 10 selecciones Top Mundiales, chuta desde el móvil con rosca y reloj de 8s o páralos en secreto (1P/2P).',
-cta: 'Jugar Penaltis'
-},
-{
-id: 'gyrohockey', cls: 'hockey',
-badge: '1P / 2P Móvil · Air Hockey Gyro',
-title: 'Neon Air Hockey Gyro',
-desc: 'Duelo de hockey neon a 60 FPS para 1 o 2 móviles simultáneos con Super Smash y chispas.',
-cta: 'Jugar Air Hockey'
-},
-{
-id: 'gyrospace', cls: 'space',
-badge: 'Cooperativo 2P · Nave Espacial',
-title: 'Galaxia Interceptor Gyro',
-desc: 'Pilota en solitario o con 2 móviles cooperativos esquivando meteoritos y alienígenas.',
-cta: 'Despegar Nave'
-},
-{
-id: 'gyrobowling', cls: 'bowling',
-badge: 'Nuevo 1P/2P · Giroscopio Real',
-title: 'Bolos Pro 3D Gyro',
-desc: 'Apunta inclinando tu móvil en vertical y lanza la bola con efecto hacia los 10 bolos en neón.',
-cta: 'Jugar a los Bolos'
-},
-{
-id: 'gyrotennis', cls: 'tennis',
-badge: 'Nuevo 2P · Raqueta Móvil',
-title: 'Tenis Slam Pro 2P',
-desc: 'Partido en estadio Grand Slam para 1 o 2 móviles simultáneos con globo y remate smash.',
-cta: 'Saltar a la Pista'
-},
-{
-id: 'gyrolab', cls: 'labyrinth',
-badge: 'Nuevo · Inclinación 2 Ejes',
-title: 'Laberinto Esfera 3D',
-desc: 'Inclina tu móvil en 2 ejes para rodar la esfera recogiendo estrellas sin caer en trampas.',
-cta: 'Resolver Laberinto'
-},
-{
-id: 'headsoccer', cls: 'soccer',
-badge: 'Estadio 2P · Mando + Móvil',
-title: 'Fútbol Cabezones Stadium TV',
-desc: 'Estadio HD real, goles limpios, balón con efecto y soporte para 2 móviles o mando TV.',
-cta: 'Saltar al Campo'
-},
-{ id: 'bomberman', cls: 'bomberman', badge: '4 Jug. · Bots · Móvil Gyro', title: 'Bomberman Party Arena', desc: 'Laberinto con cajas destructibles, mejoras de llama, 3 bots rivales y soporte Móvil Gyro.', cta: 'Jugar Bomberman' },
-{ id: 'pacman', cls: 'pacman', badge: 'Laberinto HD · Móvil Gyro', title: 'Pac-Man Arcade HD', desc: 'Laberinto clásico, píldoras de poder para cazar fantasmas y giroscopio desde el móvil.', cta: 'Jugar Pac-Man' },
-{ id: 'tetris', cls: 'tetris', badge: 'Arcade Clásico · 7-Bag', title: 'Tetris Sprint TV', desc: 'Pieza fantasma, caída instantánea con OK y niveles de velocidad crecientes.', cta: 'Jugar Tetris' },
-{ id: 'hextris', cls: 'hextris', badge: 'Puzzle Neon · Combos', title: 'Hextris Neon TV', desc: 'Gira el hexágono con ◀ ▶ y combina 3 colores iguales antes de desbordar.', cta: 'Jugar Hextris' },
-{ id: 'game2048', cls: 'game2048', badge: 'Lógica · Con Deshacer OK', title: '2048 TV Edition', desc: 'Desliza fichas por el tablero 4×4, fusiona números hasta 2048 y supera tu récord.', cta: 'Jugar 2048' },
-{ id: 'flappy', cls: 'flappy', badge: '1 Botón · Móvil Gyro', title: 'Clumsy Bird TV', desc: 'Vuela entre tuberías pulsando OK o agitando el móvil en modo Giroscopio.', cta: 'Volar Ahora' },
-{ id: 'hexgl', cls: 'hexgl', badge: '3D Alta Velocidad · Móvil Gyro', title: 'HexGL Hover 3D', desc: 'Pilota tu deslizador anti-gravedad inclinando el móvil o el mando TV.', cta: 'Pilotar Nave' },
-{ id: 'arkanoid', cls: 'arkanoid', badge: 'Multibola & Láser · Móvil Gyro', title: 'BrickIt / Arkanoid Neon', desc: 'Destruye muros de neón controlando la pala con el giroscopio del móvil o mando TV.', cta: 'Jugar Arkanoid' },
-{ id: 'invaders', cls: 'invaders', badge: 'Retro 1978 · Móvil Gyro', title: 'Space Invaders Retro', desc: 'Escudos destructibles, formación alienígena y OVNIs con mando TV o giroscopio móvil.', cta: 'Defender Tierra' },
-{ id: 'tvtrivia', cls: 'tvtrivia', badge: 'Concurso Sofá · 1-4 Jug.', title: 'Riffan TV Quiz Show', desc: 'Preguntas en español de Cine, Fútbol, Música y Ciencia con comodín 50/50.', cta: 'Abrir Concurso' }
-];
-var hero = document.createElement('section');
-hero.className = 'tv-games-hero';
-hero.innerHTML =
-'<div class="tv-console-copy"><div class="tv-console-kicker">RIFFAN GAMES / DESTACADO</div>' +
-'<div class="tv-games-hero-title">Nitro GP</div>' +
-'<div class="tv-games-hero-sub">Tu salón, tu circuito. Compite con el mando de la TV o conecta tu móvil como volante.</div>' +
-'<div class="tv-console-actions"><button type="button" class="tv-btn-primary" data-launch="racing3d">Jugar ahora</button>' +
-'<button type="button" class="tv-btn" data-launch="motiontv">Motion Arena</button></div>' +
-'<div class="tv-console-note">' + games.length + ' juegos · Arcade, deportes y experiencias interactivas</div></div>' +
-'<div class="tv-console-art">' + getTvCardSvg('racing3d').replace(/gR/g, 'gR-hero') + '</div>';
-container.appendChild(hero);
-var launchButtons = hero.querySelectorAll('[data-launch]');
-for (var hb = 0; hb < launchButtons.length; hb++) {
-launchButtons[hb].onclick = function () { lastHubFocusedEl = this; openTvGame(this.getAttribute('data-launch')); };
-}
-var filterBar = document.createElement('div');
-filterBar.className = 'tv-console-filters';
-filterBar.setAttribute('aria-label', 'Filtrar juegos');
-var categories = [{id:'all',label:'Todos'},{id:'favorites',label:'Favoritos'},{id:'recent',label:'Recientes'},{id:'racing',label:'Carreras'},{id:'sports',label:'Deportes'},{id:'motion',label:'Movimiento'},{id:'arcade',label:'Arcade'},{id:'puzzle',label:'Puzles y quiz'}];
-var heading = document.createElement('h2');
-heading.className = 'tv-console-heading'; heading.textContent = 'Biblioteca de juegos';
-container.appendChild(heading); container.appendChild(filterBar);
-var empty = document.createElement('div'); empty.className = 'tv-console-empty'; empty.style.display = 'none'; empty.textContent = 'Todavía no has abierto ningún juego en esta TV.'; container.appendChild(empty);
-var grid = document.createElement('div');
-grid.className = 'tv-games-grid';
-var frag = document.createDocumentFragment();
-for (var i = 0; i < games.length; i++) {
-(function (g) {
-var btn = document.createElement('button');
-btn.type = 'button';
-btn.className = 'tv-game-card';
-btn.tabIndex = 0;
-btn.setAttribute('data-tv-game', g.id);
-btn.setAttribute('data-category', tvGameCategory(g.id));
-btn.innerHTML =
-'<div class="tv-game-card-stage ' + g.cls + '">' +
-'<div class="tv-game-badge-row"><span class="tv-game-badge">' + escapeHtml(g.badge) + '</span></div>' +
-'<div class="tv-game-icon-big">' + getTvCardSvg(g.id) + '</div>' +
-'</div>' +
-'<div class="tv-game-card-body">' +
-'<div class="tv-game-card-title">' + escapeHtml(g.title) + '</div>' +
-'<div class="tv-game-card-desc">' + escapeHtml(g.desc) + '</div>' +
-'<span class="tv-game-card-cta">Ver juego</span>' +
-'</div>';
-btn.onclick = function () { lastHubFocusedEl = btn; if (window.openTvGameDetails) window.openTvGameDetails(g, btn, function () { applyFilter(currentFilter); }); else openTvGame(g.id); };
-frag.appendChild(btn);
-})(games[i]);
-}
-grid.appendChild(frag);
-container.appendChild(grid);
-var cards = Array.prototype.slice.call(grid.querySelectorAll('.tv-game-card'));
-var currentFilter = 'all';
-function applyFilter(id) {
-currentFilter = id;
-var favorites = window.getTvGameFavorites ? window.getTvGameFavorites() : [];
-var recent = tvGameHistory(), shown = 0;
-for (var k = 0; k < cards.length; k++) {
-var card = cards[k], gameId = card.getAttribute('data-tv-game');
-var show = id === 'all' || (id === 'favorites' ? favorites.indexOf(gameId) !== -1 : id === 'recent' ? recent.indexOf(gameId) !== -1 : card.getAttribute('data-category') === id);
-card.setAttribute('data-favorite', favorites.indexOf(gameId) !== -1 ? 'true' : 'false');
-card.style.display = show ? '' : 'none'; if (show) shown++;
-}
-if (id === 'recent') {
-for (var r = 0; r < recent.length; r++) for (var c = 0; c < cards.length; c++) if (cards[c].getAttribute('data-tv-game') === recent[r]) grid.appendChild(cards[c]);
-} else { for (var j = 0; j < cards.length; j++) grid.appendChild(cards[j]); }
-empty.style.display = shown ? 'none' : 'block';
-heading.textContent = (id === 'recent' ? 'Abiertos recientemente' : id === 'favorites' ? 'Tus favoritos' : 'Biblioteca de juegos') + ' · ' + shown;
-empty.textContent = id === 'favorites' ? 'Abre la ficha de un juego para guardarlo en favoritos.' : id === 'recent' ? 'Todavía no has abierto ningún juego en esta TV.' : 'No hay juegos en esta categoría.';
-var filters = filterBar.querySelectorAll('button');
-for (var f = 0; f < filters.length; f++) {
-var active = filters[f].getAttribute('data-filter') === id;
-filters[f].setAttribute('aria-pressed', active ? 'true' : 'false');
-filters[f].className = 'tv-console-filter' + (active ? ' active' : '');
-}
-if (window.invalidateTvFocusCache) window.invalidateTvFocusCache();
-}
-for (var fi = 0; fi < categories.length; fi++) {
-var filter = document.createElement('button'); filter.type = 'button'; filter.textContent = categories[fi].label;
-filter.setAttribute('data-filter', categories[fi].id);
-filter.onclick = function () { applyFilter(this.getAttribute('data-filter')); };
-filterBar.appendChild(filter);
-}
-applyFilter('all');
-// Warm shared sprite/gyro bridge asynchronously when user enters Games tab
-loadTvGameScriptOnce('/tv/tv-game-sprites.js', function () {});
+  if(!container)return;
+  container.innerHTML='';
+  var hero=document.createElement('section');
+  hero.className='tv-games-hero rtv-racing-feature';
+  hero.innerHTML='<div class="tv-console-copy"><div class="tv-console-kicker">RIFFAN RACING</div><h2 class="tv-games-hero-title">Velocity Rush</h2><p class="tv-games-hero-sub">Carreras 3D · 9 circuitos · 20 coches · Garaje y rivales IA</p><p style="margin:12px 0;color:#d4d4d8">Mando: izquierda / derecha para girar, abajo para frenar, OK para nitro.</p><button type="button" class="tv-btn-primary" id="tv-racing-play">Jugar</button></div>';
+  container.appendChild(hero);
+  hero.querySelector('button').onclick=function(){lastHubFocusedEl=this;openTvGame('riffan-racing');};
 }
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
 function launchLoadedTvGame(gameId, scr) {
@@ -670,28 +495,20 @@ function launchTvGameSafely(gameId, scr) {
   }
 }
 function openTvGame(gameId) {
-  if (!Object.prototype.hasOwnProperty.call(TV_GAME_SCRIPT_DEPS, gameId)) return;
   closeTvGame();
-  if (typeof unlockAudio === 'function') unlockAudio();
-  var scr = document.getElementById('tv-games-screen');
-  if (!scr) return;
-  TV_GAME_ACTIVE = gameId;
-  scr.setAttribute('data-game', gameId);
-  var token = TV_GAME_OPEN_TOKEN;
-  scr.style.display = '-webkit-flex'; scr.style.display = 'flex';
-  var deps = TV_GAME_SCRIPT_DEPS[gameId];
-  var allLoaded = true;
-  for (var d = 0; d < deps.length; d++) {
-    if (!TV_GAME_LOADED_SCRIPTS[deps[d]]) { allLoaded = false; break; }
-  }
-  if (allLoaded) {
-    launchTvGameSafely(gameId, scr); return;
-  }
-  scr.innerHTML = '<div class="tv-game-load-status" role="status"><div class="tv-spinner"></div><p>' + escapeHtml(tvEpgCopy('Cargando motor del juego…','Carregant motor del joc…','Loading game engine…')) + '</p></div>';
-  loadTvGameScriptsSequential(deps, function (err) {
-    if (token !== TV_GAME_OPEN_TOKEN || TV_GAME_ACTIVE !== gameId) return;
-    if (err) { showTvGameLoadError(scr, gameId); return; }
-    launchTvGameSafely(gameId, scr);
-  });
+  var scr=document.getElementById('tv-games-screen');if(!scr)return;
+  TV_GAME_ACTIVE='riffan-racing';scr.setAttribute('data-game',TV_GAME_ACTIVE);
+  scr.style.display='flex';
+  var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
+  frame.title='Riffan Racing';frame.src=(location.protocol==='file:'?'./':'/')+'games/riffan-racing/index.html?platform=tv';
+  frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
+  frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
+  scr.appendChild(frame);
+  frame.onload=function(){if(TV_GAME_ACTIVE==='riffan-racing'&&frame.contentWindow)frame.contentWindow.focus();};
 }
+window.addEventListener('message',function(event){
+  var frame=document.getElementById('tv-riffan-racing-frame');
+  if(!frame||event.source!==frame.contentWindow||event.origin!==location.origin)return;
+  if(event.data&&event.data.type==='riffan-racing-exit')closeTvGame();
+});
 window.openTvGame = openTvGame;
