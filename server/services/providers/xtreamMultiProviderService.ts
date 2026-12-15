@@ -2730,14 +2730,47 @@ export async function findBestWarmProviderStreams(opts: {
 
   seriesCandidates.sort((a, b) => b.score - a.score);
   const topSeries = seriesCandidates.slice(0, 6);
-  const infoResults = await Promise.all(
-    topSeries.map(({ item }) =>
-      Promise.race([
-        fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_200)),
-      ])
-    )
-  );
+  // Collect series info incrementally so one slow/offline Xtream panel never blocks fast providers
+  const infoResults: Array<Awaited<ReturnType<typeof fetchProviderSeriesInfo>> | null> = new Array(
+    topSeries.length
+  ).fill(null);
+  if (topSeries.length > 0) {
+    await new Promise<void>((resolve) => {
+      let remaining = topSeries.length;
+      let matchedCount = 0;
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(hardTimer);
+        if (graceTimer) clearTimeout(graceTimer);
+        resolve();
+      };
+      const hardTimer = setTimeout(finish, 2_400);
+      let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+      topSeries.forEach(({ item }, idx) => {
+        Promise.race([
+          fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 2_200)),
+        ]).then((info) => {
+          infoResults[idx] = info;
+          if (info) {
+            const seasonEps = info.episodesBySeason[String(season)] || [];
+            if (seasonEps.some((e) => e.episodeNum === episode)) {
+              matchedCount += 1;
+              if (matchedCount === 1 && !graceTimer) {
+                // Allow a brief grace window for faster Spanish/higher-ranked providers to join
+                graceTimer = setTimeout(finish, 450);
+              }
+            }
+          }
+          remaining -= 1;
+          if (remaining <= 0) finish();
+        });
+      });
+    });
+  }
 
   const episodeCandidates: Array<{
     ep: ProviderSeriesEpisodeItem;

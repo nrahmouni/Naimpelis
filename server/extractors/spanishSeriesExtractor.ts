@@ -437,7 +437,7 @@ export async function extractSeriesMetroTracks(opts: {
               Referer: epData.epUrl,
               'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
             },
-            3800
+            3200
           ).catch(() => '');
           if (!tHtml) return null;
           const innerSrcMatch = tHtml.match(/<iframe[^>]+(?:data-src|src)=["']([^"']+)["']/i);
@@ -462,7 +462,7 @@ export async function extractSeriesMetroTracks(opts: {
           const unpacked = await Promise.race([
             unpackVidhideToHls(innerUrl, epData.epUrl).catch(() => null),
             new Promise<null>((r) => {
-              unpackTimeout = setTimeout(() => r(null), 2200);
+              unpackTimeout = setTimeout(() => r(null), 1900);
             }),
           ]).finally(() => {
             if (unpackTimeout) clearTimeout(unpackTimeout);

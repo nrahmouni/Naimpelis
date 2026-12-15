@@ -226,9 +226,12 @@ export function buildTsProxyUrl(
 
 const tlsFallbackHostsCache = new LruTtlCache<string, true>(500, 6 * 60 * 60 * 1000);
 
+const NEVER_CURL_BYPASS_HOST_RE = /(?:^|\.)fastream\.[a-z]+$/i;
+
 export function shouldBypassNodeFetch(urlStr: string): boolean {
   try {
     const host = new URL(urlStr).hostname.toLowerCase();
+    if (NEVER_CURL_BYPASS_HOST_RE.test(host)) return false;
     if (tlsFallbackHostsCache.has(host)) return true;
     if (
       host.endsWith('.ibra.lat') ||
@@ -250,7 +253,9 @@ export function markHostNeedsCurlFallback(urlStr: string): void {
     const u = new URL(urlStr);
     if (u.protocol !== 'https:') return;
     const host = u.hostname.toLowerCase();
-    if (host) tlsFallbackHostsCache.set(host, true);
+    if (host && !NEVER_CURL_BYPASS_HOST_RE.test(host)) {
+      tlsFallbackHostsCache.set(host, true);
+    }
   } catch {
     // ignore
   }

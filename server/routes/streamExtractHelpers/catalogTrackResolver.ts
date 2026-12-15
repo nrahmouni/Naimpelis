@@ -26,6 +26,7 @@ import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiPr
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { quarantineVodSourceUrl } from '../../services/vodSourceMapService.ts';
+import { resolveDomainHeaderProfile } from '../proxies/domainHeaderProfiles.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -47,7 +48,7 @@ async function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Pr
   }
 }
 
-async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_400): Promise<boolean> {
+async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 2_400): Promise<boolean | null> {
   if (process.env.NODE_ENV === 'test' || process.env.VITEST) return true;
   if (!/^\/api\/hls-proxy\//i.test(proxyUrl)) return true;
   try {
@@ -57,21 +58,22 @@ async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_400): 
     await assertSafeProxyUrl(targetUrl);
     const rawRef = String(parsedProxy.searchParams.get('referer') || '').trim();
     const effectiveRef = resolveKnownUpstreamReferer(targetUrl, rawRef);
-    const headers: Record<string, string> = {
+    const explicitHeaders: Record<string, string> = {
       'User-Agent': getPreferredUpstreamUa(targetUrl),
       Accept: '*/*',
     };
     if (effectiveRef && /^https?:\/\//i.test(effectiveRef)) {
-      headers.Referer = effectiveRef;
+      explicitHeaders.Referer = effectiveRef;
       try {
-        headers.Origin = new URL(effectiveRef).origin;
+        explicitHeaders.Origin = new URL(effectiveRef).origin;
       } catch {
         // ignore invalid referer origin
       }
     }
+    const profile = resolveDomainHeaderProfile(targetUrl, explicitHeaders);
     const res = await streamingFetch(targetUrl, {
-      headers,
-      timeoutMs: Math.min(1_700, Math.max(700, timeoutMs)),
+      headers: profile.headers,
+      timeoutMs: Math.min(2_800, Math.max(900, timeoutMs)),
     });
     if (!res.ok) {
       void res.body?.cancel().catch(() => {});
@@ -82,8 +84,16 @@ async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_400): 
       return false;
     }
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    const msg =
+      err instanceof Error
+        ? `${err.name} ${err.message} ${String((err as { code?: unknown }).code || '')}`
+        : String(err || '');
+    if (/ERR_SSRF|private or disallowed/i.test(msg)) {
+      return false;
+    }
+    // Timeout / transient network abort is inconclusive — never treat as definitively dead
+    return null;
   }
 }
 
@@ -192,7 +202,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     deadUrls,
   } = opts;
 
-  const deadlineAt = Date.now() + Math.max(1_500, opts.maxResolveBudgetMs ?? 7_000);
+  let deadlineAt = Date.now() + Math.max(1_500, opts.maxResolveBudgetMs ?? 7_000);
   const remainingBudget = (capMs: number): number =>
     Math.min(capMs, Math.max(650, deadlineAt - Date.now()));
 
@@ -258,8 +268,8 @@ export async function resolveOrderedCandidateTracks(opts: {
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(u, remainingBudget(1700)),
-          remainingBudget(1800),
+          probeHlsProxyManifestAlive(u, remainingBudget(2400)),
+          remainingBudget(2500),
           null
         );
         if (alive === false) {
@@ -279,24 +289,30 @@ export async function resolveOrderedCandidateTracks(opts: {
       return null;
     }
 
+    const TIMEOUT_SENTINEL = Symbol('extract_timeout');
+
     if (candidate.resolverType === 'movidy_embed') {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        remainingBudget(2800),
-        null
+        remainingBudget(3200),
+        TIMEOUT_SENTINEL
       );
+      if (resolvedMv === TIMEOUT_SENTINEL) {
+        // Timed out within this wave's budget; do NOT poison deadUrls so Wave 2 can still try it.
+        return null;
+      }
       if (resolvedMv?.mode === 'hls') {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1900)),
-          remainingBudget(2000),
+          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(2400)),
+          remainingBudget(2500),
           null
         );
-        if (alive) {
+        if (alive !== false) {
           const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
           orderedTracks[idx] = updatedTrack;
           return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
         }
-        markDead(idx, candidate, alive === false);
+        markDead(idx, candidate, true);
         return null;
       }
       markDead(idx, candidate, false);
@@ -306,21 +322,25 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        remainingBudget(3600),
-        null
+        remainingBudget(3800),
+        TIMEOUT_SENTINEL
       );
+      if (unpacked === TIMEOUT_SENTINEL) {
+        // Timed out within this wave's budget; keep eligible for subsequent wave.
+        return null;
+      }
       if (unpacked) {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1900)),
-          remainingBudget(2000),
+          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(2400)),
+          remainingBudget(2500),
           null
         );
-        if (alive) {
+        if (alive !== false) {
           const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
           orderedTracks[idx] = updatedTrack;
           return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
         }
-        markDead(idx, candidate, alive === false);
+        markDead(idx, candidate, true);
         return null;
       }
       markDead(idx, candidate, false);
@@ -413,6 +433,37 @@ export async function resolveOrderedCandidateTracks(opts: {
     }
 
     if (primaryStreamUrl) break;
+  }
+
+  // Final guard against tier starvation: if dead mirrors in higher language tiers consumed
+  // the resolve deadline while an already-resolved track in a lower tier was never tried,
+  // give those ready tracks a quick bounded pass before returning 503.
+  if (!primaryStreamUrl) {
+    const untouchedResolvedIndices: number[] = [];
+    for (let i = 0; i < orderedTracks.length; i++) {
+      const tr = orderedTracks[i];
+      if (
+        !deadTrackIndices.has(i) &&
+        tr.resolvedStreamUrl &&
+        tr.resolverType !== 'web_embed' &&
+        tr.resolverType !== 'bingetrix_en'
+      ) {
+        untouchedResolvedIndices.push(i);
+      }
+    }
+    if (untouchedResolvedIndices.length > 0) {
+      deadlineAt = Math.max(deadlineAt, Date.now() + 1_300);
+      const rescued = await withExtractTimeout(
+        raceBatchForFirstWinner(untouchedResolvedIndices.slice(0, 6)),
+        1_300,
+        null
+      );
+      if (rescued) {
+        primaryStreamUrl = rescued.streamUrl;
+        primaryMode = rescued.mode;
+        resolvedTrack = rescued.updatedTrack;
+      }
+    }
   }
 
   if (!primaryStreamUrl) return null;

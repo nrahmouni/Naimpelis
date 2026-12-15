@@ -2248,7 +2248,9 @@ function resolveDomainHeaderProfile(targetUrl, explicitHeaders) {
     "User-Agent": userAgent,
     Accept: "*/*"
   };
-  if (!isFastreamHost) {
+  if (isFastreamHost) {
+    merged["Accept-Language"] = "*";
+  } else {
     const resolvedAcceptLang = explicitAcceptLanguage || (needsLocaleHeader ? "es-ES,es;q=0.9,en;q=0.8" : void 0);
     if (resolvedAcceptLang) {
       merged["Accept-Language"] = resolvedAcceptLang;
@@ -3800,6 +3802,7 @@ function buildTsProxyUrl(rawMediaUrl, referer, transcodeAudio = false, originPre
 function shouldBypassNodeFetch(urlStr) {
   try {
     const host = new URL(urlStr).hostname.toLowerCase();
+    if (NEVER_CURL_BYPASS_HOST_RE.test(host)) return false;
     if (tlsFallbackHostsCache.has(host)) return true;
     if (host.endsWith(".ibra.lat") || host === "ibra.lat" || /(?:^|\.)(movidy\.(?:work|pw|tv|ws)|nupload\.[a-z]+|gnulahd\.(?:nu|click|bid|com)|serieskao\.top|embed69\.org|byse[a-z]*\.[a-z]+|vidaraa?\.[a-z]+|vidhide[a-z]*\.[a-z]+|smoothpre\.[a-z]+|earnvids\.[a-z]+|streamwish\.[a-z]+|hglink\.[a-z]+|filelions\.[a-z]+)$/i.test(
       host
@@ -3816,7 +3819,9 @@ function markHostNeedsCurlFallback(urlStr) {
     const u = new URL(urlStr);
     if (u.protocol !== "https:") return;
     const host = u.hostname.toLowerCase();
-    if (host) tlsFallbackHostsCache.set(host, true);
+    if (host && !NEVER_CURL_BYPASS_HOST_RE.test(host)) {
+      tlsFallbackHostsCache.set(host, true);
+    }
   } catch {
   }
 }
@@ -4151,7 +4156,7 @@ async function curlPostJsonText(url, payload, headers, maxTimeSec = 5) {
     });
   });
 }
-var MAX_H2_RESPONSE_BYTES, CURL_SAFE_PROTO_ARGS, gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, easyBroadcastTokenCache, tlsFallbackHostsCache;
+var MAX_H2_RESPONSE_BYTES, CURL_SAFE_PROTO_ARGS, gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, easyBroadcastTokenCache, tlsFallbackHostsCache, NEVER_CURL_BYPASS_HOST_RE;
 var init_curlAndH2Client = __esm({
   "server/extractors/httpHelperParts/curlAndH2Client.ts"() {
     init_tlsFetch();
@@ -4168,6 +4173,7 @@ var init_curlAndH2Client = __esm({
     CN_IPTV_UA = "okhttp/4.12.0";
     easyBroadcastTokenCache = new LruTtlCache(60, 25e3);
     tlsFallbackHostsCache = new LruTtlCache(500, 6 * 60 * 60 * 1e3);
+    NEVER_CURL_BYPASS_HOST_RE = /(?:^|\.)fastream\.[a-z]+$/i;
   }
 });
 
@@ -17776,14 +17782,44 @@ async function findBestWarmProviderStreams(opts) {
   }
   seriesCandidates.sort((a, b) => b.score - a.score);
   const topSeries = seriesCandidates.slice(0, 6);
-  const infoResults = await Promise.all(
-    topSeries.map(
-      ({ item }) => Promise.race([
-        fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null),
-        new Promise((resolve) => setTimeout(() => resolve(null), 2200))
-      ])
-    )
-  );
+  const infoResults = new Array(
+    topSeries.length
+  ).fill(null);
+  if (topSeries.length > 0) {
+    await new Promise((resolve) => {
+      let remaining = topSeries.length;
+      let matchedCount = 0;
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(hardTimer);
+        if (graceTimer) clearTimeout(graceTimer);
+        resolve();
+      };
+      const hardTimer = setTimeout(finish, 2400);
+      let graceTimer = null;
+      topSeries.forEach(({ item }, idx) => {
+        Promise.race([
+          fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 2200))
+        ]).then((info) => {
+          infoResults[idx] = info;
+          if (info) {
+            const seasonEps = info.episodesBySeason[String(season)] || [];
+            if (seasonEps.some((e) => e.episodeNum === episode)) {
+              matchedCount += 1;
+              if (matchedCount === 1 && !graceTimer) {
+                graceTimer = setTimeout(finish, 450);
+              }
+            }
+          }
+          remaining -= 1;
+          if (remaining <= 0) finish();
+        });
+      });
+    });
+  }
   const episodeCandidates = [];
   for (let i = 0; i < infoResults.length; i++) {
     const info = infoResults[i];
@@ -29169,6 +29205,7 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
               stripProxyAndInternalHeaders({
                 "User-Agent": cleanHeaders["User-Agent"] || getPreferredUpstreamUa(targetUrl),
                 Accept: "*/*",
+                ...cleanHeaders["Accept-Language"] ? { "Accept-Language": cleanHeaders["Accept-Language"] } : {},
                 Referer: cleanHeaders["Referer"]
               }),
               { isManifest: true }
@@ -30130,7 +30167,9 @@ async function handleTsProxy(req, res) {
       if (headers["Origin"] || headers["Accept-Language"] || headers["Range"] && (upstream.status === 403 || upstream.status === 416)) {
         const retryBaseHeaders = { ...headers };
         delete retryBaseHeaders["Origin"];
-        delete retryBaseHeaders["Accept-Language"];
+        if (!/(?:^|\.)fastream\.[a-z]+/i.test(targetUrl)) {
+          delete retryBaseHeaders["Accept-Language"];
+        }
         const noOriginHeaders = enforceRangePolicy(targetUrl, retryBaseHeaders, {
           stripRangeOnRetry: upstream.status === 403 || upstream.status === 416
         });

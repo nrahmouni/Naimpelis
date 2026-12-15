@@ -341,7 +341,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       ) {
         const retryBaseHeaders: Record<string, string> = { ...headers };
         delete retryBaseHeaders['Origin'];
-        delete retryBaseHeaders['Accept-Language'];
+        if (!/(?:^|\.)fastream\.[a-z]+/i.test(targetUrl)) {
+          delete retryBaseHeaders['Accept-Language'];
+        }
         const noOriginHeaders = enforceRangePolicy(targetUrl, retryBaseHeaders, {
           stripRangeOnRetry: upstream.status === 403 || upstream.status === 416,
         });

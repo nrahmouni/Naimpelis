@@ -233,6 +233,9 @@ async function fetchUpstreamHlsManifestWithFallback(
               stripProxyAndInternalHeaders({
                 'User-Agent': cleanHeaders['User-Agent'] || getPreferredUpstreamUa(targetUrl),
                 Accept: '*/*',
+                ...(cleanHeaders['Accept-Language']
+                  ? { 'Accept-Language': cleanHeaders['Accept-Language'] }
+                  : {}),
                 Referer: cleanHeaders['Referer'],
               }),
               { isManifest: true }

@@ -4,6 +4,7 @@ import { ENV } from '../../config/env.ts';
 import { logger } from '../../utils/logger.ts';
 import { fetchAndCacheSubtitles } from '../detailsAndSubtitles.ts';
 import {
+  areTitlesStrictlyEqual,
   buildHlsProxyUrl,
   type ExtractedStreamResult,
   type TrackRecord,
@@ -51,6 +52,7 @@ import {
   persistVodSourceMap,
   quarantineVodSourceUrl,
 } from '../../services/vodSourceMapService.ts';
+import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 
@@ -277,6 +279,7 @@ export async function handleCatalogMediaExtract(
   });
 
   // Enrich missing direct Movidy/Gnula URLs from our warm indexed catalog (0ms RAM lookup)
+  // and fallback to PostgreSQL master movies/series metadata (<15ms PK lookup) when needed.
   let resolvedMovidyUrl = effectiveMovidyUrl;
   let resolvedGnulaUrl = effectiveGnulaUrl;
   if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && (combinedTitleHints.length > 0 || resolvedTmdbId)) {
@@ -286,10 +289,37 @@ export async function handleCatalogMediaExtract(
       const bestIdx =
         (resolvedTmdbId
           ? idxMatches.find((e) => Number(e.tmdbId || 0) === Number(resolvedTmdbId))
-          : null) || idxMatches[0];
+          : null) ||
+        idxMatches.find(
+          (e) =>
+            (!resolvedTmdbId || !e.tmdbId) &&
+            areTitlesStrictlyEqual(e.title, combinedTitleHints)
+        );
       if (bestIdx) {
         if (!resolvedMovidyUrl && bestIdx.movidyUrl) resolvedMovidyUrl = bestIdx.movidyUrl;
         if (!resolvedGnulaUrl && bestIdx.gnulaUrl) resolvedGnulaUrl = bestIdx.gnulaUrl;
+      }
+    }
+    if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && resolvedTmdbId && isPostgresReady()) {
+      const numericTmdb = Number(resolvedTmdbId);
+      if (Number.isFinite(numericTmdb) && numericTmdb > 0) {
+        const pgTable = effectiveMediaType === 'tv' ? 'series' : 'movies';
+        const pgRow = await withExtractTimeout(
+          pgQuery<{ metadata: Record<string, unknown> | null }>(
+            `SELECT metadata FROM ${pgTable} WHERE tmdb_id = $1 ORDER BY updated_at DESC LIMIT 1`,
+            [Math.trunc(numericTmdb)],
+            'vod_extract_pg_meta_urls'
+          ),
+          140,
+          null
+        );
+        const metaObj = pgRow?.rows?.[0]?.metadata;
+        if (metaObj && typeof metaObj === 'object') {
+          const dbMovidy = typeof metaObj.movidyUrl === 'string' ? metaObj.movidyUrl.trim() : '';
+          const dbGnula = typeof metaObj.gnulaUrl === 'string' ? metaObj.gnulaUrl.trim() : '';
+          if (!resolvedMovidyUrl && dbMovidy) resolvedMovidyUrl = dbMovidy;
+          if (!resolvedGnulaUrl && dbGnula) resolvedGnulaUrl = dbGnula;
+        }
       }
     }
   }
@@ -313,7 +343,7 @@ export async function handleCatalogMediaExtract(
             force: forceExtract,
             skipGnula: true,
           }),
-          4200,
+          5000,
           [] as TrackRecord[]
         ).then((res) => {
           esTracks = res;
@@ -332,7 +362,7 @@ export async function handleCatalogMediaExtract(
       season: effectiveSeason,
       episode: effectiveEpisode,
     }),
-    3800,
+    4400,
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
@@ -350,7 +380,7 @@ export async function handleCatalogMediaExtract(
             preferLang,
             limit: 12,
           }),
-          1800,
+          effectiveMediaType === 'tv' ? 3000 : 1800,
           [] as TrackRecord[]
         ).then((res) => {
           providerTracks = res;
@@ -372,7 +402,7 @@ export async function handleCatalogMediaExtract(
             effectiveEpisode,
             preferLang,
           }),
-          3800,
+          4600,
           [] as TrackRecord[]
         ).then((res) => {
           gnulaTracks = res;
@@ -389,7 +419,7 @@ export async function handleCatalogMediaExtract(
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
           }),
-          3800,
+          5200,
           [] as TrackRecord[]
         ).then((res) => {
           spanishSeriesTracks = res;
@@ -737,7 +767,7 @@ export async function handleCatalogMediaExtract(
         getTrackHealthScore: snap1.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: Math.max(900, Math.min(2200, 8_400 - (Date.now() - extractStartedAt))),
+        maxResolveBudgetMs: Math.max(1200, Math.min(3400, 8_400 - (Date.now() - extractStartedAt))),
         deadUrls,
       });
       if (wave1Result) {
@@ -790,13 +820,25 @@ export async function handleCatalogMediaExtract(
 
   // Wave 2 (Bounded Rescue): stay strictly within the 12s server budget so valid streams never hit false 504s.
   if (!resolvedSelection) {
-    const wave2RemainingForWait = Math.max(300, 7_200 - (Date.now() - extractStartedAt));
-    const wave2WaitMs = Math.min(wave1FallbackSelection ? 1100 : 2500, wave2RemainingForWait);
+    const wave2RemainingForWait = Math.max(250, 6_800 - (Date.now() - extractStartedAt));
+    const fallbackLang = String(wave1FallbackSelection?.resolvedTrack?.lang || '').toUpperCase();
+    const fallbackIsForeignForSpanish =
+      Boolean(wave1FallbackSelection) &&
+      (preferLang === 'ES' || preferLang === 'LAT') &&
+      fallbackLang !== 'ES' &&
+      fallbackLang !== 'LAT' &&
+      fallbackLang !== 'VOSE';
+    const wave2WaitCap = !wave1FallbackSelection
+      ? 2_800
+      : fallbackIsForeignForSpanish
+      ? 2_400
+      : 1_100;
+    const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
     await withExtractTimeout(fullDiscoveryPromise, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
 
-    const maxResolveBudgetMs = Math.max(900, Math.min(2600, 9_200 - (Date.now() - extractStartedAt)));
+    const maxResolveBudgetMs = Math.max(800, Math.min(3_800, 9_400 - (Date.now() - extractStartedAt)));
     resolvedSelection = await resolveOrderedCandidateTracks({
       orderedTracks: snap2.orderedTracks,
       getLangScore: snap2.getLangScore,
@@ -927,8 +969,8 @@ export async function handleCatalogMediaExtract(
         episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
         preferLang,
         titleHints: combinedTitleHints.slice(0, 4),
-        gnulaUrl: effectiveGnulaUrl || null,
-        movidyUrl: effectiveMovidyUrl || null,
+        gnulaUrl: resolvedGnulaUrl || null,
+        movidyUrl: resolvedMovidyUrl || null,
         sourceCounts: {
           gnula: gnulaTracks.length,
           seriesMetro: spanishSeriesTracks.length,

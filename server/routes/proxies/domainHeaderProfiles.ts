@@ -271,7 +271,11 @@ export function resolveDomainHeaderProfile(
     'User-Agent': userAgent,
     Accept: '*/*',
   };
-  if (!isFastreamHost) {
+  if (isFastreamHost) {
+    // Fastream signs HLS manifest/segment tokens against the undici default `Accept-Language: *`
+    // used during embed unpacking; sending `es-ES` or omitting the header triggers HTTP 403.
+    merged['Accept-Language'] = '*';
+  } else {
     const resolvedAcceptLang =
       explicitAcceptLanguage || (needsLocaleHeader ? 'es-ES,es;q=0.9,en;q=0.8' : undefined);
     if (resolvedAcceptLang) {
