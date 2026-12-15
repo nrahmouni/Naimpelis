@@ -22,7 +22,7 @@ export function RiffiPlayground({lang,onClose}:{lang:AppLanguage;onClose:()=>voi
   const generation=useRef(0),lastFire=useRef(0),serial=useRef(0);
   const [weapon,setWeapon]=useState<RiffiWeapon>('rocket');
   const [score,setScore]=useState(0),[best,setBest]=useState(readBest),[pets,setPets]=useState(0);
-  const [fallback,setFallback]=useState(false),[impacts,setImpacts]=useState<Impact[]>([]);
+  const [fallback,setFallback]=useState(false),[impacts,setImpacts]=useState<Impact[]>([]),[damage,setDamage]=useState<Impact[]>([]);
   const [aim,setAim]=useState({x:0,y:0}),[keyboardAim,setKeyboardAim]=useState(false);
   const [message,setMessage]=useState(t('¡Apunta a cualquier tarjeta!','Apunta a qualsevol targeta!','Aim at any card!'));
   const close=()=>onClose();
@@ -37,15 +37,15 @@ export function RiffiPlayground({lang,onClose}:{lang:AppLanguage;onClose:()=>voi
     if(reduce){setFallback(true);return;}
     let instance:ReturnType<typeof createRiffiEngine>|null=null;
     try{instance=createRiffiEngine(node);engine.current=instance;}catch{setFallback(true);}
-    const lost=(e:Event)=>{e.preventDefault();instance?.dispose();engine.current=null;setFallback(true);};
+    const lost=(e:Event)=>{e.preventDefault();instance?.dispose();instance=null;engine.current=null;setFallback(true);};
     node.addEventListener('webglcontextlost',lost);
     return ()=>{node.removeEventListener('webglcontextlost',lost);cancelEffects();instance?.dispose();engine.current=null;};
   },[]);
   useEffect(()=>()=>cancelEffects(),[]);
-  useEffect(()=>{const update=()=>{if(document.hidden)cancelEffects();};document.addEventListener('visibilitychange',update);return ()=>document.removeEventListener('visibilitychange',update);},[]);
+  useEffect(()=>{const update=()=>{if(document.hidden){cancelEffects();setImpacts([]);}};document.addEventListener('visibilitychange',update);return ()=>document.removeEventListener('visibilitychange',update);},[]);
   const setRecord=(value:number)=>{setBest(old=>{const next=Math.max(old,value);try{localStorage.setItem(RECORD,String(next));}catch{}return next;});};
   const scoreRef=useRef(0);
-  const repair=()=>{cancelEffects();setImpacts([]);setScore(0);scoreRef.current=0;setMessage(t('¡Como nuevo!','Com nou!','Good as new!'));};
+  const repair=()=>{cancelEffects();setImpacts([]);setDamage([]);setScore(0);scoreRef.current=0;setMessage(t('¡Como nuevo!','Com nou!','Good as new!'));};
   const pet=()=>{engine.current?.pet();setPets(n=>n+1);setMessage(t('¡Riffi está feliz!','Riffi està content!','Riffi is happy!'));triggerHaptic('light');};
   const fire=(x:number,y:number)=>{
     const now=performance.now();if(now-lastFire.current<260)return;lastFire.current=now;
@@ -58,7 +58,9 @@ export function RiffiPlayground({lang,onClose}:{lang:AppLanguage;onClose:()=>voi
       const id=++serial.current;
       const bounds=underneath?.getBoundingClientRect();
       const clippedWidth=Math.min(300,bounds?.width||96),clippedHeight=Math.min(200,bounds?.height||96);
-      setImpacts(old=>[...old.slice(-5),{id,x,y,width:clippedWidth,height:clippedHeight,mode,label:underneath?'+100':'+25'}]);
+      const impact={id,x,y,width:clippedWidth,height:clippedHeight,mode,label:underneath?'+100':'+25'};
+      setImpacts(old=>[...old.slice(-5),impact]);
+      if(underneath)setDamage(old=>[...old.slice(-11),impact]);
       later(()=>setImpacts(old=>old.filter(impact=>impact.id!==id)),1050);
       // Only animate the rendered surface; no DOM deletion, navigation or media changes.
       if(underneath&&underneath.isConnected&&typeof underneath.animate==='function'&&!fallback&&underneath.offsetWidth<window.innerWidth*.96){
@@ -94,6 +96,7 @@ export function RiffiPlayground({lang,onClose}:{lang:AppLanguage;onClose:()=>voi
       <button type="button" className="riffi-close" onClick={close} aria-label={t('Cerrar Riffi','Tancar Riffi','Close Riffi')}><X size={25}/></button>
     </div>
     <div className="riffi-dialogue" role="status">{message}</div>
+    {damage.map(hit=><div key={hit.id} className={'riffi-damage riffi-impact-'+hit.mode} style={{left:hit.x,top:hit.y,width:hit.width,height:hit.height}} aria-hidden="true"><span className="riffi-crack"/></div>)}
     {impacts.map(hit=><div key={hit.id} className={'riffi-impact riffi-impact-'+hit.mode} style={{left:hit.x,top:hit.y,width:hit.width,height:hit.height}} aria-hidden="true"><span className="riffi-crack"/><span className="riffi-points">{hit.label}</span>{fallback&&Array.from({length:8},(_,i)=><i key={i} style={{transform:'rotate('+(i*45)+'deg)'}}/>)}</div>)}
     <div className="riffi-controls">
       <button type="button" className="riffi-pet" onClick={pet}><Heart size={20}/><span>{t('Mimos','Mims','Pet')} {pets>0&&pets}</span></button>
