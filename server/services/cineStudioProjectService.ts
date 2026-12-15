@@ -1060,6 +1060,12 @@ async function executeAnalyzePipeline(
       viralAudioMode: project.viralAudioMode,
       aspectRatio: project.aspectRatio,
       colorGrade: project.colorGrade,
+      onPartProgress: async(part,total)=>{
+        project.progressPct=66+Math.round((part-1)/total*17);
+        project.statusMessage='Ollama · analizando escenas y escribiendo la parte '+part+' de '+total+'…';
+        await persistProjectToDisk(project);
+        broadcastProjectUpdate(project);
+      },
     });
 
     const candMap = new Map(candidates.map((c) => [c.id, c]));
@@ -1125,7 +1131,7 @@ async function executeAnalyzePipeline(
         wordTimestamps: keepOrig ? (project.editorialEvidence ? realWords : estimateWordTimestampsProportional(subText, safeDur)) : [],
         keepOriginalDialogue: keepOrig,
         narrationDelaySec: narDelay,
-        originalVolume: keepOrig ? 1 : effectiveAudioMode === 'interleaved_hybrid' ? 0.96 : 0.54,
+        originalVolume: keepOrig ? 1 : effectiveAudioMode === 'interleaved_hybrid' ? 0.96 : 0.20,
         focalPanRatio: matched.focalPanRatio ?? 0.5,
         thumbnailDataUrl: matched.thumbnailDataUrl,
         audioPeakScore: matched.audioPeakScore ?? 0.5,
@@ -1180,6 +1186,7 @@ async function executeAnalyzePipeline(
           })
         );
       }
+      if(project.editorialEvidence && builtScenes.some(sc=>!sc.keepOriginalDialogue&&!sc.narrationAudioFile))throw new Error('No se pudo generar la locución de todas las escenas. Comprueba el servicio de voz y reintenta.');
     } else {
       project.progressPct = 88;
       project.statusMessage = 'Sincronizando audio original 100% y subtítulos dinámicos...';
