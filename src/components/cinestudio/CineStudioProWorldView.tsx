@@ -808,22 +808,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </nav>
       </section>
       <div hidden={workspace!=='original'}><StudioOriginalBrief/></div>
-      {workspace==='clips'&&<>
-      <StudioWorkspaceHeader projects={projects} project={activeProject} step={mobileStep} onStep={step=>{triggerHaptic('light');setMobileStep(step);}} onProject={id=>{void selectProject(id);setMobileStep('parts');}} onDelete={id=>void deleteProject(id)} dirty={hasUnrenderedChanges}/>
-      {activeProject&&<StudioEditorialReview project={activeProject} dirty={hasUnrenderedChanges}/>}
-
       {/* TOAST / ERROR / DESKTOP TIKTOK STUDIO HELPER BANNER */}
-      {(storeError || toastMsg || copilotSummary) && (
+      {(workspace==='clips' ? storeError || toastMsg || copilotSummary : workspace==='marketing' ? toastMsg : null) && (
         <div
           className={`px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between gap-2 ${
-            storeError
+            workspace==='clips' && storeError
               ? 'bg-rose-950/60 border-rose-500/45 text-rose-200'
               : 'bg-emerald-950/55 border-emerald-400/40 text-emerald-100'
           }`}
         >
-          <span>{storeError || toastMsg || `Copiloto: ${copilotSummary}`}</span>
+          <span>{workspace==='marketing'?toastMsg:storeError || toastMsg || `Copiloto: ${copilotSummary}`}</span>
         </div>
       )}
+
+      {workspace==='clips'&&<>
+      <StudioWorkspaceHeader projects={projects} project={activeProject} step={mobileStep} onStep={step=>{triggerHaptic('light');setMobileStep(step);}} onProject={id=>{void selectProject(id);setMobileStep('parts');}} onDelete={id=>void deleteProject(id)} dirty={hasUnrenderedChanges}/>
+      {activeProject&&<StudioEditorialReview project={activeProject} dirty={hasUnrenderedChanges}/>}
 
       {tiktokDesktopHelperPart && (
         <div className="p-3.5 rounded-2xl bg-[#0B0C13] border border-rose-500/45 flex flex-wrap items-center justify-between gap-3">
