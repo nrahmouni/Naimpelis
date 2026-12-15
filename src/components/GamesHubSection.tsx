@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useBackInterceptor } from '../lib/backInterceptor';
 import {
   AlertCircle,
   ArrowLeft,
@@ -746,6 +748,23 @@ const PREMIUM_GAMES = [
 export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
   const [playing, setPlaying] = useState<(typeof PREMIUM_GAMES)[number] | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const gameDialog = useRef<HTMLDialogElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  useBackInterceptor(Boolean(playing), 'riffan-premium-game', () => setPlaying(null), { priority: 200, lockScroll: true });
+  useEffect(() => {
+    if (!playing) return;
+    const dialog = gameDialog.current;
+    if (!dialog) return;
+    // The top layer escapes transformed/isolated app shells and fixed mobile navigation.
+    try { if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', ''); }
+    catch { dialog.setAttribute('open', ''); }
+    return () => {
+      if (dialog.open && typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+      const target = returnFocus.current;
+      requestAnimationFrame(() => { if (target?.isConnected) target.focus({ preventScroll: true }); });
+    };
+  }, [playing]);
   useEffect(() => {
     const listener = (event: MessageEvent) => {
       if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'riffan-racing-exit') setPlaying(null);
@@ -755,20 +774,29 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
   }, []);
   const copy = (es: string, ca: string, en: string) => pickLang(lang, { es, ca, en });
   const base = window.location.protocol === 'file:' ? './games/' : '/games/';
-  if (playing) return (
-    <div role="dialog" aria-modal="true" aria-label={playing.name} className="fixed inset-0 z-[185] flex flex-col bg-[#101318]">
-      <button type="button" onClick={() => setPlaying(null)} className="min-h-11 self-start px-4 text-white font-semibold">← {copy('Volver','Tornar','Back')}</button>
-      <iframe ref={frame} src={base + playing.id + '/index.html'} title={playing.name} allow="autoplay; fullscreen; gamepad" allowFullScreen className="w-full flex-1 min-h-0 border-0" />
-    </div>
-  );
-  return <section className="mx-auto max-w-6xl text-white">
+  const gameOverlay = playing ? createPortal(
+    <dialog ref={gameDialog} aria-modal="true" aria-label={playing.name}
+      data-testid="premium-game-overlay"
+      onCancel={(event) => { event.preventDefault(); setPlaying(null); }}
+      className="riffan-premium-game-overlay"
+      style={{ position: 'fixed', inset: 0, margin: 0, padding: 0, border: 0, width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', zIndex: 2147483647, background: '#101318', color: '#fff', overflow: 'hidden', boxSizing: 'border-box' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, overflow: 'hidden', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)', paddingLeft: 'env(safe-area-inset-left, 0px)', paddingRight: 'env(safe-area-inset-right, 0px)', boxSizing: 'border-box' }}>
+        <div className="flex items-center shrink-0 gap-3 bg-[#101318] px-3" style={{ minHeight: 44 }}>
+          <button type="button" data-testid="premium-game-close" onClick={() => setPlaying(null)} className="min-h-11 px-2 text-white font-semibold shrink-0">← {copy('Salir','Sortir','Exit')}</button>
+          <span className="truncate text-sm text-white/70">{playing.name}</span>
+        </div>
+        <iframe ref={frame} src={base + playing.id + '/index.html?embedded=1&v=mobile2'} title={playing.name} allow="autoplay; fullscreen; gamepad" allowFullScreen style={{ display: 'block', flex: '1 1 0%', minHeight: 0, width: '100%', border: 0 }} />
+      </div>
+    </dialog>, document.body
+  ) : null;
+  return <><section className="mx-auto max-w-6xl text-white" aria-hidden={playing ? true : undefined}>
     <h2 className="text-2xl sm:text-4xl font-black tracking-tight">Riffan Games</h2>
     <p className="mt-2 mb-6 text-zinc-400">{copy('Elige tu próxima aventura.','Tria la teva pròxima aventura.','Choose your next adventure.')}</p>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {PREMIUM_GAMES.map(game => <button key={game.id} type="button" onClick={()=>setPlaying(game)} className="overflow-hidden rounded-xl bg-[#171b20] text-left border border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+      {PREMIUM_GAMES.map(game => <button key={game.id} type="button" onClick={(event)=>{returnFocus.current=event.currentTarget;setPlaying(game);}} className="overflow-hidden rounded-xl bg-[#171b20] text-left border border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
         <img src={base+'shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'||game.id==='dragon'?'.jpg':'.svg')} alt="" className="aspect-video w-full object-cover"/>
         <div className="p-4"><p className="text-xs font-bold tracking-widest text-lime-300">{game.genre}</p><h3 className="mt-2 text-2xl font-bold">{game.name}</h3><p className="mt-2 text-sm text-zinc-300">{game.desc}</p><span className="mt-4 inline-block text-sm font-bold">{copy('Jugar','Jugar','Play')} →</span></div>
       </button>)}
     </div>
-  </section>;
+  </section>{gameOverlay}</>;
 };

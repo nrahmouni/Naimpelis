@@ -54,3 +54,18 @@ progress{display:block;appearance:none;border:0;height:4px;border-radius:8px;ove
 @media(max-width:760px){.home-podium-card{width:90%;padding:15px 17px;bottom:67px}.home-podium-card>header .home-rank-crown{width:38px;height:38px;flex-basis:38px}.home-podium-card>header strong{font-size:16px}.home-podium-card ol{margin-top:10px}.home-podium-card li{padding:7px 0}.home-podium-card li>span{display:block}.home-podium-card li small{margin-top:3px;font-size:9px}.home-podium-card>button{margin-top:9px}.ranking-periods{flex-wrap:wrap}.ranking-periods>span{width:100%;margin:4px 0 0}.hall-of-fame{grid-template-columns:1fr 1fr}.hall-of-fame>div{grid-column:1/-1}}
 
 .riffan-tv-mode .touch-controls,.rankings-nav,[data-action=leaderboard],.home-podium-card{display:none!important}.riffan-tv-mode button:focus{outline:3px solid #ed653b;outline-offset:3px}.riffan-tv-mode .topbar{height:clamp(50px,10vh,100px)}.riffan-tv-mode .hero-copy{top:19%}.riffan-tv-mode .hero-copy h1{font-size:clamp(27px,6.8vh,78px);letter-spacing:-.04em}.riffan-tv-mode .hero-copy>p{margin-top:10px}.riffan-tv-mode .hero-actions{margin-top:12px}.riffan-tv-mode .world-preview{margin-top:14px;padding:8px 0}.riffan-tv-mode .dialog{padding:18px;max-height:90vh}.riffan-tv-mode .menu-footer{height:35px}
+
+/* Embedded mobile play: keep the complete touch row inside the game viewport. */
+@media(max-width:760px){
+ body:not(.riffan-tv-mode) .touch-controls{left:8px;right:8px;bottom:max(12px,env(safe-area-inset-bottom));gap:5px;max-width:calc(100% - 16px);justify-content:center}
+ body:not(.riffan-tv-mode) .touch-controls button{flex:1 1 0;min-width:0;width:auto;max-width:60px;height:54px;min-height:44px;font-size:23px}
+ body:not(.riffan-tv-mode) .touch-controls .touch-jump{flex:1.35 1 0;min-width:0;width:auto;max-width:84px;margin-left:3px;font-size:12px}
+ body:not(.riffan-tv-mode) .hud-level{top:10px;left:10px;padding:8px 11px}
+ body:not(.riffan-tv-mode) .hud-level>strong{font-size:15px}
+ body:not(.riffan-tv-mode) .hud-level>small{font-size:9px}
+ body:not(.riffan-tv-mode) .pause-button{top:10px;right:10px;width:44px;height:44px}
+ body:not(.riffan-tv-mode) .hud-meters{top:70px;gap:12px;padding:9px 13px;max-width:calc(100% - 20px)}
+ body:not(.riffan-tv-mode) .hud-meters strong{font-size:19px}
+ body:not(.riffan-tv-mode) .hud-meters span{font-size:8px}
+ body:not(.riffan-tv-mode) .hud-meters>div{min-width:0}
+}

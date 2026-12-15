@@ -15,3 +15,18 @@ body.damage-flash:after{content:"";position:fixed;inset:0;z-index:45;pointer-eve
 progress{display:block;appearance:none;border:0;height:4px;border-radius:8px;overflow:hidden;background:#ddd8cb;color:#ed653b}progress::-webkit-progress-bar{background:#ddd8cb}progress::-webkit-progress-value{background:#ed653b;border-radius:8px;transition:width .3s}progress::-moz-progress-bar{background:#ed653b;border-radius:8px}.hud-meters progress{width:100%;margin-top:8px;height:3px}#keys-progress::-webkit-progress-value{background:#659b8c}.campaign-progress{width:145px;margin-top:5px}.collection-heading .campaign-progress{width:230px;margin-top:15px}.campaign-count{display:block;font-size:8px;color:#79776d;margin-top:6px;letter-spacing:.5px}.setting-row small{max-width:200px}
 
 .riffan-tv-mode .touch-controls{display:none!important}.riffan-tv-mode button:focus{outline:3px solid #ed653b;outline-offset:3px}.riffan-tv-mode .topbar{height:clamp(50px,10vh,100px)}.riffan-tv-mode .collection-page{top:clamp(50px,10vh,100px)}.riffan-tv-mode .hero-copy{top:19%}.riffan-tv-mode .hero-copy h1{font-size:clamp(27px,6.8vh,78px);letter-spacing:-.04em}.riffan-tv-mode .hero-eyebrow{margin-bottom:10px}.riffan-tv-mode .hero-copy>p{margin-top:10px}.riffan-tv-mode .hero-actions{margin-top:12px}.riffan-tv-mode .world-preview{margin-top:14px;padding:8px 0}.riffan-tv-mode .game-guide{font-size:12px}.riffan-tv-mode .menu-footer{height:35px}.riffan-tv-mode .dialog{padding:18px;max-height:90vh}.riffan-tv-mode .dialog>h2{font-size:clamp(22px,5vh,42px);margin:10px 0 15px}.riffan-tv-mode .primary-button{padding:12px 15px}.riffan-tv-mode .hud-level,.riffan-tv-mode .hud-meters{top:12px;padding:8px 12px}.riffan-tv-mode .pause-button{top:12px}
+
+/* Embedded mobile play: keep the complete touch row inside the game viewport. */
+@media(max-width:760px){
+ body:not(.riffan-tv-mode) .touch-controls{left:8px;right:8px;bottom:max(12px,env(safe-area-inset-bottom));gap:5px;max-width:calc(100% - 16px);justify-content:center}
+ body:not(.riffan-tv-mode) .touch-controls button{flex:1 1 0;min-width:0;width:auto;max-width:60px;height:54px;min-height:44px;font-size:23px}
+ body:not(.riffan-tv-mode) .touch-controls .touch-jump{flex:1.35 1 0;min-width:0;width:auto;max-width:84px;margin-left:3px;font-size:12px}
+ body:not(.riffan-tv-mode) .hud-level{top:10px;left:10px;padding:8px 11px}
+ body:not(.riffan-tv-mode) .hud-level>strong{font-size:15px}
+ body:not(.riffan-tv-mode) .hud-level>small{font-size:9px}
+ body:not(.riffan-tv-mode) .pause-button{top:10px;right:10px;width:44px;height:44px}
+ body:not(.riffan-tv-mode) .hud-meters{top:70px;gap:12px;padding:9px 13px;max-width:calc(100% - 20px)}
+ body:not(.riffan-tv-mode) .hud-meters strong{font-size:19px}
+ body:not(.riffan-tv-mode) .hud-meters span{font-size:8px}
+ body:not(.riffan-tv-mode) .hud-meters>div{min-width:0}
+}

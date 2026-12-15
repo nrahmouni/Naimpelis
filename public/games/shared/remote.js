@@ -8,6 +8,7 @@
   exitButton.type='button';exitButton.id='riffan-game-exit';exitButton.textContent='← RiffanTV';
   exitButton.style.cssText='position:fixed;z-index:110;bottom:8px;left:8px;background:#171b20;color:white;border:1px solid #ffffff55;border-radius:6px;padding:7px 10px;font:600 12px Arial;cursor:pointer;pointer-events:auto;';
   exitButton.onclick=exit;document.body.appendChild(exitButton);
+  if(!tv && parent!==window && /[?&]embedded=1(?:&|$)/.test(location.search)) exitButton.style.display='none';
   var synthetic=false,held={},timers={},lastPanel=null,selected=null,okDown=false,okTimer=null,okRelease=null;
   if(!tv){if((game==='floodlight'||game==='glasswake'||game==='dragon')&&navigator.maxTouchPoints>0)installTouch();return;}
   document.body.classList.add('riffan-tv-mode');
