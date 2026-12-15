@@ -9,6 +9,7 @@ import {
   scheduleFocusDwellPrewarm,
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
+import {posterPointerOffset} from '../../utils/cinematicPosterMotion';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { Plus, Check, Info, Play } from 'lucide-react';
 
@@ -80,6 +81,18 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
     .filter(Boolean)
     .join(', ');
 
+  // Update only the active poster's compositor transform; never rerender the rail.
+  const movePoster = (event:React.PointerEvent<HTMLDivElement>) => {
+    if(event.pointerType!=='mouse'||document.documentElement.dataset.lite==='true'||!window.matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)').matches)return;
+    const rect=event.currentTarget.getBoundingClientRect();
+    const offset=posterPointerOffset(event.clientX-rect.left,event.clientY-rect.top,rect.width,rect.height);
+    event.currentTarget.style.setProperty('--rtv-poster-x',offset.x+'px');
+    event.currentTarget.style.setProperty('--rtv-poster-y',offset.y+'px');
+  };
+  const resetPoster = (event:React.PointerEvent<HTMLDivElement>) => {
+    event.currentTarget.style.removeProperty('--rtv-poster-x');
+    event.currentTarget.style.removeProperty('--rtv-poster-y');
+  };
   const handleWarmIntent = () => {
     if (!normalized.tmdbId || theatrical?.isTheatricalOnly) return;
     scheduleFocusDwellPrewarm(
@@ -99,7 +112,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   };
 
   return (
-    <div className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card ${className}`}>
+    <div onPointerMove={movePoster} onPointerLeave={resetPoster} onPointerCancel={resetPoster} className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster ${className}`}>
       <div className="relative">
         <a
           href={titleHref(normalized)}
@@ -129,6 +142,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 fallbackIcon={fallbackIcon}
               />
 
+              <span className="rtv-motion-poster-light" aria-hidden="true"/>
               {typeof rankIndex === 'number' && (
                 <span className="rtv-ranking pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
                   {rankIndex}

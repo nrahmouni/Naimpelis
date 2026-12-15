@@ -17,3 +17,20 @@
 }
 @keyframes riffan-hero-drift {from{opacity:.72;transform:scale(1.015)} 8%{opacity:1} to{opacity:1;transform:scale(1.075) translate(-.5%,.35%)}}
 @keyframes riffan-title-arrival {from{opacity:.25;transform:translateY(9px)}to{opacity:1;transform:none}}
+
+/* Motion posters: single existing artwork, shallow pointer-driven parallax and light.
+   All movement is opt-in through hover/focus; mobile and lite retain still images. */
+.rtv-motion-poster .rtv-motion-poster-light {position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(125deg,#fff1,transparent 45%,#a78bfa20);transition:opacity .28s ease}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine) {
+ :root:not([data-lite=true]) .rtv-motion-poster:hover .rtv-obsidian-poster-image {
+  transform:scale(1.095) translate(var(--rtv-poster-x,0px),var(--rtv-poster-y,0px));
+  transition:transform 180ms cubic-bezier(.2,.8,.2,1);
+ }
+ :root:not([data-lite=true]) .rtv-motion-poster:focus-within .rtv-obsidian-poster-image {transform:scale(1.055)}
+ :root:not([data-lite=true]) .rtv-motion-poster:hover .rtv-motion-poster-light {opacity:1}
+}
+@media(prefers-reduced-motion:reduce) {
+ .rtv-motion-poster .rtv-obsidian-poster-image,.rtv-motion-poster-light {transform:none!important;transition:none!important}
+ .rtv-motion-poster-light {opacity:0!important}
+}
+:root[data-lite=true] .rtv-motion-poster .rtv-obsidian-poster-image {transform:none!important;transition:none!important}
