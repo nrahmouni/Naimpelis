@@ -1764,8 +1764,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     Motor Creativo: {activeProject.aiEngineMeta?.engine || aiCapabilities?.model || 'deterministic-nle'}
                   </span>
                   <span className="px-2 py-0.5 rounded font-mono text-[11px] border bg-emerald-500/15 border-emerald-400/40 text-emerald-200">
-                    {activeProject.aiEngineMeta?.engine === 'gemini'
-                      ? 'Gemini Vision activo'
+                    {activeProject.aiEngineMeta?.engine === 'ollama'
+                      ? 'Ollama activo'
                       : `Motor determinista${typeof activeProject.aiEngineMeta?.durationMs === 'number' ? ` · ${activeProject.aiEngineMeta.durationMs}ms` : ''}`}
                   </span>
                 </div>
