@@ -1,3 +1,4 @@
+import {shouldHandleNavigation,tabHref} from '../utils/semanticNavigation';
 import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
@@ -47,7 +48,8 @@ export function DesktopNavigationRail({
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
-      return window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY) === '1';
+      const stored=window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY);
+      return stored===null?window.innerWidth<1440:stored==='1';
     } catch {
       return false;
     }
@@ -117,17 +119,17 @@ export function DesktopNavigationRail({
           {destinations.map(({ id, icon: Icon, text }) => {
             const selected = id === activeTab || (id === 'peliculas' && activeTab === 'series');
             return (
-              <button
+              <a
                 key={id}
-                type="button"
+                href={tabHref(id)}
                 title={text}
                 aria-label={text}
                 aria-current={selected ? 'page' : undefined}
-                onClick={() => select(id)}
+                onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();select(id);}}}
               >
                 <Icon aria-hidden="true" size={20} className="shrink-0" />
                 <span>{text}</span>
-              </button>
+              </a>
             );
           })}
         </nav>
@@ -136,16 +138,16 @@ export function DesktopNavigationRail({
           <p className="rtv-rail-heading">
             {pickLang(lang, { es: 'Tu espacio', ca: 'El teu espai', en: 'Your space' })}
           </p>
-          <button
-            type="button"
+          <a
+            href={tabHref('mi_lista')}
             title={pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })}
             aria-label={pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })}
             aria-current={activeTab === 'mi_lista' ? 'page' : undefined}
-            onClick={() => select('mi_lista')}
+            onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();select('mi_lista');}}}
           >
             <Bookmark size={20} aria-hidden="true" className="shrink-0" />
             <span>{pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })}</span>
-          </button>
+          </a>
           <button
             type="button"
             title={pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' })}

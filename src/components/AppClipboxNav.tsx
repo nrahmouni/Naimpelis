@@ -1,3 +1,4 @@
+import {shouldHandleNavigation,tabHref} from '../utils/semanticNavigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Grid2x2,
@@ -212,12 +213,14 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             {desktopTabs.map(({ id, label }) => {
               const isActive = activeTab === id || (id === 'peliculas' && (activeTab === 'series'));
               return (
-                <button
+                <a
                   key={id}
-                  type="button"
+                  href={tabHref(id)}
                   data-tv-focusable="true"
                   aria-current={isActive ? 'page' : undefined}
-                  onClick={() => {
+                  onClick={e => {
+                    if(!shouldHandleNavigation(e))return;
+                    e.preventDefault();
                     triggerHaptic('light');
                     onSelectTab(id);
                   }}
@@ -234,7 +237,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                       className="absolute bottom-0 inset-x-3 h-[2px] rounded-full bg-white"
                     />
                   )}
-                </button>
+                </a>
               );
             })}
           </nav>

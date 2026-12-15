@@ -49,7 +49,7 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
       title: pickLang(lang, { es: 'Privacidad', ca: 'Privacitat', en: 'Privacy' }),
       body: [
         pickLang(lang, {
-          es: 'Tu historial de «Seguir viendo», Mi lista, canales favoritos y preferencias de idioma se guardan localmente en tu navegador.',
+          es: 'Tu historial, Mi lista y preferencias se guardan en el dispositivo y pueden sincronizarse con tu cuenta. En Cine → Mis gustos puedes desactivar la personalización o restablecer las preferencias explícitas.',
           ca: 'El teu historial de «Seguir veient», La meva llista, canals favorits i preferències es desen localment al navegador.',
           en: 'Your Continue Watching history, My List, favorite channels, and preferences are stored locally in your browser.',
         }),
@@ -76,7 +76,7 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
     <>
       <footer
         aria-label="Pie de página de RiffanTV"
-        className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-6 mt-3 border-t border-white/[0.06] text-[13px] text-[#A1A6B8]"
+        className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 mt-4 border-t border-white/[0.14] text-sm text-[#D0D3DF]"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -126,7 +126,7 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#8E93A6] shrink-0">
+          <div className="flex items-center gap-2 text-xs text-[#B5BACB] shrink-0">
             <ShieldCheck className="w-3.5 h-3.5 text-[#A78BFA]" aria-hidden="true" />
             <span data-testid="app-footer-version" className="font-mono tabular-nums">
               {formatFooterVersionLabel()}

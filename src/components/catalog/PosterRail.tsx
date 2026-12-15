@@ -73,6 +73,7 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
         ref={rail}
         tabIndex={0}
         onKeyDown={(e) => {
+          if(e.target!==e.currentTarget)return;
           if (e.key === 'ArrowRight') {
             e.preventDefault();
             move(1);
@@ -95,10 +96,11 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
         <ChevronRight className="w-5 h-5" aria-hidden="true" />
       </button>
       {edges.totalPages > 1 && (
-        <div className="mt-2 flex items-center justify-center gap-1.5" aria-hidden="true">
+        <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-zinc-300">
+          <span className="mr-1 tabular-nums" aria-label={pickLang(lang,{es:'Página de títulos',ca:'Pàgina de títols',en:'Titles page'})}>{edges.page+1}/{edges.totalPages}</span>
           {Array.from({ length: edges.totalPages }).map((_, idx) => (
             <span
-              key={idx}
+              key={idx} aria-hidden="true"
               className={`h-1 rounded-full transition-all duration-200 ${
                 idx === edges.page ? 'w-5 bg-white/80' : 'w-1.5 bg-white/20'
               }`}

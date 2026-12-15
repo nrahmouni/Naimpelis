@@ -451,7 +451,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 
           return (
             <>
-              {hideRowOnMobile && <h1 className="sr-only lg:hidden">{title}</h1>}
+              <h1 className="sr-only">{title}</h1>
               <div
                 className={`rtv-world-heading ${
                 hideRowOnMobile
@@ -468,13 +468,13 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   hideRowOnMobile ? 'hidden lg:flex' : ''
                 }`}
               >
-                <h1
+                <div aria-hidden="true"
                   className={`rtv-world-title font-semibold text-2xl sm:text-3xl lg:text-[32px] text-[var(--text-primary)] tracking-tight break-words min-w-0 ${
                     isBottomNavWorld ? 'sr-only lg:not-sr-only' : ''
                   }`}
                 >
                   {title}
-                </h1>
+                </div>
 
                 <div
                   className={`rtv-world-actions flex items-center gap-1.5 shrink-0 pointer-events-auto ${

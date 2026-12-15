@@ -717,7 +717,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   type="button"
                   aria-label={pickLang(lang, { es: "Anterior", ca: "Anterior", en: "Previous" })}
                   onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-                  className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  className="w-11 h-11 rounded-full bg-black/60 hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
                 >
                   <ChevronLeft size={18} aria-hidden="true"/>
                 </button>
@@ -744,14 +744,14 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   type="button"
                   aria-label={pickLang(lang, { es: "Siguiente", ca: "Següent", en: "Next" })}
                   onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-                  className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  className="w-11 h-11 rounded-full bg-black/60 hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
                 >
                   <ChevronRight size={18} aria-hidden="true"/>
                 </button>
                 {!reduceMotion && (
                   <button type="button" aria-pressed={autoRotate}
                     aria-label={pickLang(lang,{es:'Rotación automática',ca:'Rotació automàtica',en:'Automatic rotation'})}
-                    onClick={() => setAutoRotate(value => !value)} className="sr-only focus:not-sr-only w-9 h-9 grid place-items-center text-white">
+                    onClick={() => setAutoRotate(value => !value)} className="w-11 h-11 rounded-full bg-black/60 grid place-items-center text-white">
                     {autoRotate ? <Pause size={14} aria-hidden="true"/> : <Play size={14} aria-hidden="true"/>}
                   </button>
                 )}

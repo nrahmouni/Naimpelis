@@ -1,3 +1,4 @@
+import { shouldHandleNavigation, titleHref } from '../../utils/semanticNavigation';
 import { rememberPoster } from '../../design-system/SheetGrip';
 import React from 'react';
 import type { AppLanguage, CatalogMovie } from '../../types';
@@ -95,14 +96,16 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   return (
     <div className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile ${className}`}>
       <div className="relative">
-        <button
-          type="button"
+        <a
+          href={titleHref(normalized)}
           aria-label={accessibleLabel}
           onPointerEnter={handleWarmIntent}
           onFocus={handleWarmIntent}
           onPointerLeave={handleCancelWarm}
           onBlur={handleCancelWarm}
           onClick={event => {
+            if(!shouldHandleNavigation(event)) return;
+            event.preventDefault();
             rememberPoster(event.currentTarget);
             triggerHaptic('light');
             onSelect(normalized);
@@ -127,7 +130,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-200 flex items-center justify-center"
                 >
-                  <span className="w-11 h-11 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 shadow-lg">
+                  <span className="w-11 h-11 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100 transition-all duration-200 shadow-lg">
                     <Play className="w-4 h-4 fill-current ml-0.5" />
                   </span>
                 </div>
@@ -155,9 +158,9 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
 
           <div className="rtv-poster-caption px-0.5 pt-2 min-w-0">
-            <h4 className="font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] leading-snug line-clamp-2 min-h-[2.6em]">
+            <p className="font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] leading-snug line-clamp-2 min-h-[2.6em]">
               {normalized.title}
-            </h4>
+            </p>
             {(primaryLabel || ratingFormatted) && (
               <p className="flex items-center gap-1.5 text-[13px] text-[#C2C6D4] mt-1 tabular-nums leading-tight truncate">
                 {primaryLabel && <span className="truncate">{primaryLabel}</span>}
@@ -180,7 +183,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               </p>
             )}
           </div>
-        </button>
+        </a>
 
         {onToggleBookmark && (
           <button
@@ -196,7 +199,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-[#9146FF] text-white opacity-100 shadow-md'
-                : 'bg-black/78 text-white opacity-0 pointer-events-none sm:pointer-events-auto sm:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto hover:bg-black/90'
+                : 'bg-black/78 text-white opacity-100 pointer-events-auto sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-black/90'
             }`}
           >
             <Bookmark size={16} fill={isBookmarked ? 'currentColor' : 'none'} aria-hidden="true" />

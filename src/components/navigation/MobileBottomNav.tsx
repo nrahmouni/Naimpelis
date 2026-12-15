@@ -1,3 +1,4 @@
+import {shouldHandleNavigation,pillarHref} from '../../utils/semanticNavigation';
 import React from 'react';
 import { Compass } from 'lucide-react';
 import type { AppLanguage } from '../../types';
@@ -112,9 +113,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
           const Icon = item.icon;
           const isActive = currentPillar === item.id;
           return (
-            <button
+            <a
               key={item.id}
-              type="button"
+              href={pillarHref(item.target)}
               data-tv-focusable="true"
               aria-current={isActive ? 'page' : undefined}
               onPointerEnter={() => {
@@ -123,7 +124,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
               onTouchStart={() => {
                 if (item.target !== 'entry') onPreloadWorld?.(item.target);
               }}
-              onClick={() => {
+              onClick={e => {
+                if(!shouldHandleNavigation(e))return;
+                e.preventDefault();
                 triggerHaptic('light');
                 onSelectPillar(item.target);
               }}
@@ -158,7 +161,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
               >
                 {item.label}
               </span>
-            </button>
+            </a>
           );
         })}
       </div>

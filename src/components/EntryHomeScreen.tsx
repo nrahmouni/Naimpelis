@@ -1,3 +1,4 @@
+import { shouldHandleNavigation } from '../utils/semanticNavigation';
 import { PosterRail } from './catalog/PosterRail';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Clock, Gamepad2, Music2, Play, Radio, Trophy, Tv } from 'lucide-react';
@@ -268,6 +269,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip"
     >
       <div className="rtv-home-content w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-4 space-y-8 sm:space-y-12">
+        {!showHeroSkeleton && <h1 className="sr-only">{pickLang(lang,{es:'RiffanTV · Inicio',ca:'RiffanTV · Inici',en:'RiffanTV · Home'})}</h1>}
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <section
@@ -582,9 +584,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           <section key={kind} data-shelf={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">{kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}</h2>
-              <button type="button" onClick={()=>openCineSection(kind)} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">
+              <a href={kind==='movies'?'/cine':'/series'} onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();openCineSection(kind);}}} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">
                 {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={17} aria-hidden="true"/>
-              </button>
+              </a>
             </div>
             <PosterRail lang={lang} className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
               {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}

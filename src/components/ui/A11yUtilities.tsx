@@ -35,7 +35,7 @@ export const SkipToContentLink: React.FC<{ lang: AppLanguage }> = React.memo(({ 
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }}
-      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[260] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-[var(--brand-primary)] focus:text-white focus:font-bold focus:text-xs focus:shadow-[0_12px_30px_rgba(0,0,0,0.95)]"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[260] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-[var(--brand-primary)] focus:text-white focus:font-bold focus:ring-2 focus:ring-white focus:text-sm focus:shadow-[0_12px_30px_rgba(0,0,0,0.95)]"
     >
       {pickLang(lang, {
         es: 'Saltar al contenido principal',

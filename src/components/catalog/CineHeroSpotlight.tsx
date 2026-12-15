@@ -150,9 +150,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               ? pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' })
               : pickLang(lang, { es: 'Película destacada', ca: 'Pel·lícula destacada', en: 'Featured cinema' })}
           </p>
-          <h3 key={activeHeroSlide.id} className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl text-white leading-[1.04] tracking-[-0.03em] text-balance line-clamp-2">
+          <h2 key={activeHeroSlide.id} className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl text-white leading-[1.04] tracking-[-0.03em] text-balance line-clamp-2">
             <FeatureTitle item={activeHeroSlide} />
-          </h3>
+          </h2>
           <p className="text-xs sm:text-sm text-zinc-200 tabular-nums break-words">
             {[
               activeHeroSlide.year,
@@ -280,7 +280,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 type="button"
                 aria-label={pickLang(lang, { es: 'Anterior', ca: 'Anterior', en: 'Previous' })}
                 onClick={() => onChangeHeroSlideIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)}
-                className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
+                className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
               >
                 <ChevronLeft size={18} aria-hidden="true" />
               </button>
@@ -307,7 +307,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 type="button"
                 aria-label={pickLang(lang, { es: 'Siguiente', ca: 'Següent', en: 'Next' })}
                 onClick={() => onChangeHeroSlideIndex((prev) => (prev + 1) % heroSlides.length)}
-                className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
+                className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
               >
                 <ChevronRight size={18} aria-hidden="true" />
               </button>

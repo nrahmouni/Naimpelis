@@ -40,11 +40,6 @@ const GlobalMusicLayer = lazyWithRetry(() =>
 const CookieConsentBanner = lazyWithRetry(() =>
   import('./components/ui/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
 );
-const AutoInstallMiniBanner = lazyWithRetry(() =>
-  import('./components/ui/AutoInstallMiniBanner').then((m) => ({
-    default: m.AutoInstallMiniBanner,
-  }))
-);
 const BetaFeatureIntroModal = lazyWithRetry(() =>
   import('./components/ui/BetaFeatureIntroModal').then((m) => ({
     default: m.BetaFeatureIntroModal,
@@ -743,10 +738,6 @@ export function App() {
           />
           <React.Suspense fallback={null}>
             {!isTvMode && !isPlayerFullscreenStage && <CookieConsentBanner lang={lang} />}
-            {!isTvMode &&
-              !isPlayerFullscreenStage &&
-              !roomState.isInActiveGame &&
-              !(isPlayerActive && !isDockedMini) && <AutoInstallMiniBanner lang={lang} />}
             <BetaFeatureIntroModal lang={lang} />
           </React.Suspense>
         </div>
