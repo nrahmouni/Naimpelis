@@ -20,20 +20,17 @@ export function StudioOriginalBrief(){
   const generate=async()=>{
     if(!topic.trim()||pending.current)return;
     const controller=new AbortController();pending.current=controller;setBusy(true);setError('');setStatus('');
-    const timeout=window.setTimeout(()=>controller.abort(),65000);
+    const timeout=window.setTimeout(()=>controller.abort(),125000);
     try{
       const result=await studioFetch<StudioBriefResult>('/api/ai/studio-original-brief',{method:'POST',signal:controller.signal,body:JSON.stringify({topic:topic.trim(),format,duration,language})});
-      if(!['gemini','ollama','template'].includes(result.engineMode)||!result.draft?.trim())throw new Error('El servidor no ha devuelto un guion válido. Comprueba que esté desplegada la última versión.');
+      if(!['ollama','template'].includes(result.engineMode)||!result.draft?.trim())throw new Error('El servidor no ha devuelto un guion válido. Comprueba que esté desplegada la última versión.');
       if(pending.current===controller){
         setDraft(result.draft);
         setNarration(result.narration||'');
         if(result.engineMode==='template'){
           const reasons:Record<string,string>={
-            MISSING_API_KEY:'Falta GEMINI_API_KEY en el servidor.',
-            GEMINI_DISABLED:'El motor Gemini está desactivado en la configuración.',
-            API_KEY_ERROR:'La clave Gemini no es válida o carece de permisos.',
-            QUOTA_EXCEEDED:'Se ha alcanzado la cuota de Gemini.',
-            SPENDING_CAP_EXCEEDED:'Se ha alcanzado el límite de gasto.',
+            OLLAMA_NOT_CONFIGURED:'Falta configurar OLLAMA_BASE_URL en el servidor.',
+            MODEL_NOT_FOUND:'El modelo configurado no está descargado en Ollama.',
             OLLAMA_UNAVAILABLE:'Ollama no responde o no tiene el modelo descargado.',
             TIMEOUT:'El proveedor no respondió a tiempo.',
             BUSY:'Ya hay un guion en generación.',
@@ -41,7 +38,7 @@ export function StudioOriginalBrief(){
             PROVIDER_COOLDOWN:'El proveedor está temporalmente en espera.',
           };
           setStatus('Plantilla de respaldo sin IA. '+(reasons[result.reason||'']||'No hay un proveedor de IA operativo.')+' Completa la locución antes de generar el MP4.');
-        }else setStatus('Guion generado con '+(result.engineMode==='ollama'?'Ollama':'Gemini')+'. Revisa la locución y los datos antes de producir.');
+        }else setStatus('Guion generado con Ollama · '+(result.model||'modelo local')+'. Revisa la locución y los datos antes de producir.');
       }
     }catch(e){if(pending.current===controller)setError(controller.signal.aborted?'La generación se canceló o agotó el tiempo disponible.':(e instanceof Error?e.message:'No se pudo generar el guion.'));}
     finally{window.clearTimeout(timeout);if(pending.current===controller){pending.current=null;setBusy(false);}}
