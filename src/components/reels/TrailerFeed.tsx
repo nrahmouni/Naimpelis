@@ -39,6 +39,8 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const selectedIndex = useRef(0);
   const scrolling = useRef(false);
   const [isScrolling,setIsScrolling] = useState(false);
+  const feedLength=useRef(feed.length);
+  feedLength.current=feed.length;
   const tasteRef = useRef(taste);
   const candidates = useMemo(() => {
     const seen = new Set<string>();
@@ -120,16 +122,16 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   },[candidates,feed.length,index,loading,done,lang,refresh,suspended,visible]);
   const settleScroll=()=>{
     const el=scrollport.current;
-    if(!el||!el.clientHeight||!feed.length)return;
-    const target=Math.max(0,Math.min(feed.length-1,Math.round(el.scrollTop/el.clientHeight)));
+    if(!el||!el.clientHeight||!feedLength.current)return;
+    const target=Math.max(0,Math.min(feedLength.current-1,Math.round(el.scrollTop/el.clientHeight)));
+    if(target!==selectedIndex.current&&el.contains(document.activeElement)&&document.activeElement!==el)el.focus({preventScroll:true});
     selectedIndex.current=target;
     scrolling.current=false;
     setIndex(target);
     setIsScrolling(false);
   };
   const handleScroll=()=>{
-    scrolling.current=true;
-    setIsScrolling(true);
+    if(!scrolling.current){scrolling.current=true;setIsScrolling(true);}
     window.clearTimeout(settleTimer.current);
     settleTimer.current=window.setTimeout(settleScroll,160);
   };
@@ -178,14 +180,14 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
           const liked=taste.likedIds.includes(idOf(entry.movie));
           const disliked=taste.dislikedIds.includes(idOf(entry.movie));
           const saved=watchlist.some(m=>idOf(m)===idOf(entry.movie)&&m.mediaType!=='tv');
-          if(Math.abs(position-index)>2)return <article key={idOf(entry.movie)} className="rtv-trailer-stage rtv-trailer-placeholder" aria-hidden="true" inert/>;
+          if(Math.abs(position-index)>3)return <article key={idOf(entry.movie)} className="rtv-trailer-stage rtv-trailer-placeholder" aria-hidden="true" inert/>;
           return (
       <article className="rtv-trailer-stage" key={idOf(entry.movie)} aria-label={entry.movie.title} aria-hidden={!active} inert={!active}>
         {(entry.movie.backdrop||entry.movie.poster)&&<img className="rtv-trailer-art" src={entry.movie.backdrop||entry.movie.poster} alt="" />}
         <div className="rtv-trailer-shade"/>
         <div className="rtv-trailer-counter">{position+1} / {feed.length}{loading||catalogLoading?' +':''}</div>
         {active?<TrailerVideo key={idOf(entry.movie)+':'+entry.key} ref={video} videoId={entry.key} title={entry.movie.title} lang={lang}
-          poster={entry.movie.backdrop||entry.movie.poster} active={!suspended&&visible}
+          poster={entry.movie.backdrop||entry.movie.poster} active={!suspended&&visible&&!isScrolling}
           muted={muted} onMuteChange={setMuted} onEnded={()=>{if(!scrolling.current&&tasteRef.current.autoAdvance)next(1);}}/>
           :<div className="rtv-trailer-video rtv-trailer-preview" aria-hidden="true">{(entry.movie.backdrop||entry.movie.poster)&&<img loading="lazy" src={entry.movie.backdrop||entry.movie.poster} alt=""/>}<Play size={28}/></div>}
         <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('TRÁILER OFICIAL','TRÀILER OFICIAL','OFFICIAL TRAILER')}</p><h2>{entry.movie.title}</h2><p className="rtv-trailer-meta">{[entry.movie.rating?'★ '+entry.movie.rating:null,entry.movie.year,...(entry.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className="rtv-trailer-synopsis">{entry.movie.overview}</p>
@@ -203,7 +205,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
           );
         })}
       </div>
-      <nav className="rtv-trailer-nav" aria-label={t('Cambiar tráiler','Canviar tràiler','Change trailer')}><button type="button" disabled={index===0} onClick={()=>next(-1)} aria-label={t('Anterior','Anterior','Previous')}><ChevronUp/></button><button type="button" disabled={index>=feed.length-1} onClick={()=>next(1)} aria-label={t('Siguiente','Següent','Next')}><ChevronDown/></button>{index>=feed.length-1&&done&&catalogEnded&&<button type="button" onClick={reset} aria-label={t('Actualizar','Actualitzar','Refresh')}><RefreshCw/></button>}</nav>
+      <nav className="rtv-trailer-nav" aria-label={t('Cambiar tráiler','Canviar tràiler','Change trailer')}><button type="button" disabled={index===0} onClick={()=>next(-1)} aria-label={t('Anterior','Anterior','Previous')}><ChevronUp/></button><button type="button" disabled={index>=feed.length-1} onClick={()=>next(1)} aria-label={t('Siguiente','Següent','Next')}><ChevronDown/></button>{index>=feed.length-1&&(error||(done&&catalogEnded))&&<button type="button" onClick={reset} aria-label={t('Actualizar','Actualitzar','Refresh')}><RefreshCw/></button>}</nav>
     </div>}
   </section>;
 }
