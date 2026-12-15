@@ -31,6 +31,8 @@ import { AppFooter } from './components/ui/AppFooter';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 import { runViewTransition } from './utils/viewTransition';
 
+// Temporarily disabled until the next Riffi development milestone.
+const RIFFI_ENABLED = false;
 const RiffiCompanion = lazyWithRetry(() => import('./components/riffi/RiffiCompanion').then(m=>({default:m.RiffiCompanion})));
 const RiffiPlayground = lazyWithRetry(() => import('./components/riffi/RiffiPlayground').then(m=>({default:m.RiffiPlayground})));
 const PartySidebar = lazyWithRetry(() =>
@@ -91,7 +93,7 @@ export function App() {
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
-  const canPlayRiffi = !isTvMode && !isPlayerActive && !isPlayerFullscreenStage && !roomState.isInActiveGame && !isAutoImmersiveLandscape;
+  const canPlayRiffi = RIFFI_ENABLED && !isTvMode && !isPlayerActive && !isPlayerFullscreenStage && !roomState.isInActiveGame && !isAutoImmersiveLandscape;
   useEffect(()=>{if(!canPlayRiffi)setRiffiOpen(false);},[canPlayRiffi]);
   const openRiffi = useCallback(()=>setRiffiOpen(true),[]);
   const closeRiffi = useCallback(()=>setRiffiOpen(false),[]);
