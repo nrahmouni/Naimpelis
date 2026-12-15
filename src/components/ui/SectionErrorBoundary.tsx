@@ -108,7 +108,7 @@ export class SectionErrorBoundary extends React.Component<
     return (
       <div
         role="alert"
-        className="w-full max-w-xl mx-auto my-6 p-5 rounded-xl bg-[#07070B] border border-white/[0.08] shadow-[0_20px_60px_rgba(0,0,0,0.92)] flex flex-col items-center text-center gap-3"
+        className="rtv-obsidian-error w-full max-w-xl mx-auto my-6 p-5 rounded-xl bg-[#07070B] border border-white/[0.08] shadow-[0_20px_60px_rgba(0,0,0,0.92)] flex flex-col items-center text-center gap-3"
       >
         <AlertTriangle className="w-6 h-6 text-amber-400" />
         <div className="space-y-1">
@@ -142,7 +142,7 @@ export class SectionErrorBoundary extends React.Component<
         <button
           type="button"
           onClick={this.handleReset}
-          className="min-h-10 px-4 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+          className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-sm font-bold text-black inline-flex items-center gap-2 cursor-pointer transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
