@@ -28,6 +28,9 @@ jobs:
       - name: Studio Ollama-only regression tests
         if: always()
         run: npx vitest run tests/studioOllamaProvider.test.ts tests/studioNarratedRecap.test.ts
+      - name: Cinematic motion regression tests
+        if: always()
+        run: npx vitest run tests/cinematicPosterMotion.test.ts
       - name: Picture enhancement regression tests
         if: always()
         run: npx vitest run tests/videoImageEnhancer.test.ts

@@ -10,6 +10,7 @@ import {
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
 import {posterPointerOffset} from '../../utils/cinematicPosterMotion';
+import {CinematicTrailerPreview} from '../ui/CinematicTrailerPreview';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { Plus, Check, Info, Play } from 'lucide-react';
 
@@ -55,6 +56,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   const is4kCard = normalized.is4k === true;
   const ratingFormatted = formatRatingTen(normalized.rating);
   const overview = normalized.overview?.trim();
+  const [previewActive,setPreviewActive]=React.useState(false);
   const genreOrDuration =
     normalized.genres && normalized.genres.length > 0 ? normalized.genres[0] : '';
 
@@ -112,7 +114,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   };
 
   return (
-    <div onPointerMove={movePoster} onPointerLeave={resetPoster} onPointerCancel={resetPoster} className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster ${className}`}>
+    <div data-preview-active={previewActive} onPointerMove={movePoster} onPointerLeave={resetPoster} onPointerCancel={resetPoster} className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster ${className}`}>
       <div className="relative">
         <a
           href={titleHref(normalized)}
@@ -220,6 +222,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             {overview && <p className="rtv-obsidian-card-synopsis" aria-hidden="true">{overview}</p>}
           </div>
         </div>
+        {normalized.tmdbId && <CinematicTrailerPreview key={String(normalized.mediaType)+':'+normalized.tmdbId} item={normalized} kind={normalized.mediaType==='tv'?'tv':'movie'} lang={lang} compact onActiveChange={setPreviewActive}/>}
         <span className="sr-only" aria-live="polite">{isBookmarked?pickLang(lang,{es:'En mi lista',ca:'A la meva llista',en:'In my list'}):''}</span>
         {onToggleBookmark && (
           <button

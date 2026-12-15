@@ -95,10 +95,10 @@ export function CinematicTrailerPreview({ item, kind, lang, compact=false, onAct
       className={compact?'rtv-card-preview-video':'pointer-events-none absolute inset-0 w-full h-full border-0 bg-black'}
       onError={stop} />}
     <div className={compact?'rtv-card-preview-control':'absolute top-3 right-3 z-20 flex max-w-[85%] flex-col items-end gap-1'}>
-      <button ref={button} type="button" onClick={start} aria-pressed={active} aria-label={label}
+      <button ref={button} type="button" onClick={start} aria-pressed={active} aria-label={label+': '+item.title}
         className="rtv-preview-button min-h-11 rounded-full bg-black/80 border border-white/30 px-3 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black focus-visible:ring-2 focus-visible:ring-white">
         {active ? <X size={15} aria-hidden="true" /> : <Film size={15} aria-hidden="true" />}
-        {compact&&!active ? <span className="sr-only">{label}</span> : phase === 'loading' ? pickLang(lang, { es: 'Cargando…', ca: 'Carregant…', en: 'Loading…' }) : label}
+        {compact&&!active ? <span className="rtv-card-preview-label">{label}</span> : phase === 'loading' ? pickLang(lang, { es: 'Cargando…', ca: 'Carregant…', en: 'Loading…' }) : label}
       </button>
       {phase === 'unavailable' && <span role="status" className="rounded-lg bg-black/90 px-2 py-1 text-xs text-white">
         {pickLang(lang, { es: 'Avance no disponible. Abre la ficha para más información.', ca: 'Avanç no disponible. Obre la fitxa per a més informació.', en: 'Preview unavailable. Open details for more information.' })}

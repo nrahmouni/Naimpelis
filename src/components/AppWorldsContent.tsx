@@ -341,6 +341,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           lang={lang}
           sessionMode={sessionMode}
           savedCount={watchlist.length}
+          onPlayMovie={movie=>{void playback.handlePlayMovie(movie);}}
+          isBookmarked={movie=>watchlist.some(item=>String(item.tmdbId||item.id)===String(movie.tmdbId||movie.id)&&(item.mediaType==='tv')===(movie.mediaType==='tv'))}
+          onToggleBookmark={movie=>socialActions.handleToggleCatalogFavorite(movie)}
           isAuthenticated={Boolean(c.authUser && !c.authUser.isAnonymous)}
           displayName={profile.name}
           isGuestName={!profile.isCustomized}
