@@ -1,6 +1,7 @@
 import {shouldHandleNavigation,tabHref} from '../utils/semanticNavigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bot,
   Clapperboard,
   Grid2x2,
   HardDrive,
@@ -91,6 +92,7 @@ interface ClipboxTopBarProps {
   onOpenSearch: () => void;
   onOpenProfile: () => void;
   hiddenOnMobile?: boolean;
+  onOpenRiffi?: () => void;
 }
 
 export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
@@ -112,6 +114,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   onOpenSearch,
   onOpenProfile,
   hiddenOnMobile = false,
+  onOpenRiffi,
 }) => {
   const desktopTabs = useMemo<Array<{ id: ClipboxTabKey; label: string }>>(
     () => [
@@ -269,6 +272,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             </button>
           )}
 
+          {onOpenRiffi && <button type="button" className="hidden lg:flex items-center gap-2 min-h-11 px-3 rounded-xl text-violet-300 hover:bg-white/10" onClick={onOpenRiffi} aria-label="Riffi"><Bot size={20}/><span className="text-sm font-bold">Riffi</span></button>}
           <button
             type="button"
             data-testid="header-search-trigger"
@@ -673,6 +677,7 @@ interface ClipboxBottomNavProps {
   activeTab: ClipboxTabKey | null;
   onSelectTab: (tab: ClipboxTabKey) => void;
   onOpenSettings?: () => void;
+  onOpenRiffi?: () => void;
 }
 
 export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
@@ -680,6 +685,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   activeTab,
   onSelectTab,
   onOpenSettings,
+  onOpenRiffi,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreDialogRef=useRef<HTMLDivElement>(null);
@@ -787,6 +793,10 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               </button>
             </div>
             <div className="grid grid-cols-1 gap-2 max-h-[60dvh] overflow-y-auto">
+              {onOpenRiffi && <button type="button" onClick={()=>{setMoreOpen(false);onOpenRiffi();}} className="w-full min-h-14 px-3.5 py-3 rounded-xl flex items-center gap-3 text-left bg-violet-500/15 border border-violet-400/30 text-white">
+                <Bot className="w-6 h-6 text-violet-300 shrink-0" aria-hidden="true"/>
+                <span className="min-w-0"><span className="block text-sm font-bold">Riffi</span><span className="block text-xs text-zinc-300">{pickLang(lang,{es:'Tu mascota 3D · Modo caos',ca:'La teva mascota 3D · Mode caos',en:'Your 3D pet · Chaos mode'})}</span></span>
+              </button>}
               {moreDestinations.map(({ id, label, subtitle, Icon }) => {
                 const selected = id !== 'ajustes' && activeTab === id;
                 const Destination=id==='ajustes'?'button':'a';
