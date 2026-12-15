@@ -53,7 +53,7 @@ var isTizenDevice =
 try {
   if (isTizenDevice) localStorage.setItem('naim_is_tizen_tv', '1');
 } catch (e) {}
-var isGoogleTvDevice = /Google[ -]?TV|Android[ -]?TV|BRAVIA|SHIELD|Chromecast/i.test(uaStr) || /[?&]platform=(?:google-?tv|android-?tv)\b/i.test(searchStr);
+var isGoogleTvDevice = !isTizenDevice && !isWebOsDevice && (/Android|Google[ -]?TV|BRAVIA|SHIELD|Chromecast/i.test(uaStr) || /[?&]platform=(?:google-?tv|android-?tv)\b/i.test(searchStr));
 var isSmartTvUa = isWebOsDevice || isLgWebOsUa || isTizenDevice || isGoogleTvDevice || /Tizen|SMART-TV|AFT|VIDAA/i.test(uaStr);
 try {
   if (isSmartTvUa && document.documentElement) {

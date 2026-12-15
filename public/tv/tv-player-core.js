@@ -178,6 +178,20 @@ function tvLiveRecoveryStage(elapsed, attempted, googleTv) {
   if (!attempted && elapsed >= (googleTv ? 8500 : 5500)) return 1;
   return 0;
 }
+// Jump only a tiny discontinuity into already buffered media. Never seek across
+// a missing segment or override an intentional seek / paused stream.
+function tvNextBufferedGap(ranges, time) {
+  if (!ranges || !isFinite(time)) return null;
+  try {
+    for (var i = 0; i < ranges.length; i++) {
+      var start = ranges.start(i), end = ranges.end(i);
+      if (time >= start && time < end - 0.05) return null;
+      var gap = start - time;
+      if (gap > 0 && gap <= 0.5 && end - start >= 0.25) return start + 0.03;
+    }
+  } catch (e) {}
+  return null;
+}
 function startLiveStallMonitor() {
   stopLiveStallMonitor();
   videoStallWatchInterval = setInterval(function () {
@@ -237,6 +251,12 @@ function startLiveStallMonitor() {
     var recoveryStage = tvLiveRecoveryStage(stalledElapsedMs, videoStallReconnectTried, typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice);
     if (recoveryStage === 1) {
       videoStallReconnectTried = true;
+      if (typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice && hlsInstance) {
+        var gap = tvNextBufferedGap(videoEl.buffered, curT);
+        if (gap !== null) { try { videoEl.currentTime = gap; } catch (eGap) {} }
+        // HLS.js already retries transient network errors. Do not abort those requests.
+        return;
+      }
       if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
         try { hlsInstance.startLoad(); } catch (eLoad) {}
       }
@@ -1212,12 +1232,14 @@ function applyVideoState(vs, forceReload) {
     hls.loadSource(nextUrl);
     hls.attachMedia(videoEl);
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+      if (hlsInstance !== hls) return;
       if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
         scheduleVideoWatchdog(10500);
       }
       playVideoSafely(targetSec, shouldPlay);
     });
     hls.on(window.Hls.Events.FRAG_LOADING, function () {
+      if (hlsInstance !== hls) return;
       if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
         scheduleVideoWatchdog(12000);
       }
@@ -1233,6 +1255,10 @@ function applyVideoState(vs, forceReload) {
       if (hlsInstance !== hls || !data) return;
       var httpStatus = (data.response && typeof data.response.code === 'number') ? data.response.code : 0;
       if (!data.fatal) {
+        if (googleTv && isLive && shouldPlay && !videoEl.paused && !videoEl.seeking && data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+          var gap = tvNextBufferedGap(videoEl.buffered, Number(videoEl.currentTime));
+          if (gap !== null) { try { videoEl.currentTime = gap; } catch (eGap) {} }
+        }
         if (
           isLive &&
           window.Hls &&
@@ -1243,6 +1269,9 @@ function applyVideoState(vs, forceReload) {
             data.details === window.Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
             data.details === window.Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
         ) {
+          // The mobile engine leaves nonfatal requests to HLS.js. Android TV
+          // must do the same instead of aborting an active fragment retry.
+          if (googleTv) return;
           nonFatalNetErrors++;
           if (nonFatalNetErrors >= 3) {
             nonFatalNetErrors = 0;

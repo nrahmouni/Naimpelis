@@ -171,3 +171,23 @@ describe('Google TV live buffering recovery', () => {
     expect(stage(6000,false,false)).toBe(1);
   });
 });
+
+describe('Android TV gap recovery and GPU processing', () => {
+  it('only skips tiny gaps into already downloaded media', () => {
+    const core=readFileSync(new URL('../public/tv/tv-player-core.js', import.meta.url),'utf8');
+    const helper=core.slice(core.indexOf('function tvNextBufferedGap'),core.indexOf('function startLiveStallMonitor'));
+    const jump=runInNewContext(helper+'\ntvNextBufferedGap;',{}) as (r:object,t:number)=>number|null;
+    const ranges={length:2,start:(i:number)=>[0,10.3][i],end:(i:number)=>[10,20][i]};
+    expect(jump(ranges,10)).toBeCloseTo(10.33);
+    expect(jump(ranges,8)).toBeNull();
+    expect(jump(ranges,20)).toBeNull();
+    expect(jump(ranges,9)).toBeNull();
+  });
+  it('does not automatically enable video filters for Android TV sport', () => {
+    const state=readFileSync(new URL('../public/tv/tv-state.js',import.meta.url),'utf8');
+    const helper=state.slice(state.indexOf('function resolveTvEffectiveHdrPreset'),state.indexOf('function applyTvHdrEnhancerPreset'));
+    const ctx={isGoogleTvDevice:true,savedTvHdrPreset:'auto',tvHdrManualOverride:false,isSportsChannelOrTitle:()=>true,normalizeTvHdrPreset:(x:string)=>x};
+    expect(runInNewContext(helper+'\nresolveTvEffectiveHdrPreset("Sport","",null);',ctx)).toBe('off');
+    expect(runInNewContext(helper+'\nresolveTvEffectiveHdrPreset("Sport","",null);',{...ctx,savedTvHdrPreset:'cine',tvHdrManualOverride:true})).toBe('cine');
+  });
+});

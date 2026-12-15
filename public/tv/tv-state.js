@@ -709,6 +709,10 @@ function isSportsChannelOrTitle(titleStr, subStr, chObj) {
 
 function resolveTvEffectiveHdrPreset(titleStr, subStr, chObj) {
   if (savedTvHdrPreset === 'off') return 'off';
+  if (typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice) {
+    // Avoid GPU post-processing by default on Android receivers, including sports.
+    return tvHdrManualOverride ? normalizeTvHdrPreset(savedTvHdrPreset) : 'off';
+  }
   if (isSportsChannelOrTitle(titleStr, subStr, chObj)) {
     return 'futbol';
   }
@@ -727,7 +731,8 @@ function applyTvHdrEnhancerPreset(preset, persist) {
   var convolveEl = document.getElementById('tv-hdr-convolve-matrix');
   var kernel = '0 0 0 0 1 0 0 0 0';
   var cssFilter = '';
-  var svgPrefix = isTizenTv ? '' : 'url(#tv-hdr-convolve) ';
+  var isAndroidReceiver = typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice;
+  var svgPrefix = isTizenTv || isAndroidReceiver ? '' : 'url(#tv-hdr-convolve) ';
   if (p === 'auto') {
     kernel = '0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0';
     cssFilter = svgPrefix + 'contrast(1.07) saturate(1.09) brightness(1.02)';
@@ -741,6 +746,7 @@ function applyTvHdrEnhancerPreset(preset, persist) {
     kernel = '0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0';
     cssFilter = svgPrefix + 'contrast(1.11) saturate(1.13) brightness(1.02)';
   }
+  if (isAndroidReceiver && (p === 'auto' || p === 'off')) cssFilter = '';
   if (convolveEl) {
     try { convolveEl.setAttribute('kernelMatrix', kernel); } catch (e) {}
   }
