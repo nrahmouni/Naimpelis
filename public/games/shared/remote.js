@@ -14,7 +14,7 @@
   document.addEventListener('focusin',function(e){if(e.target&&e.target.matches('button,[role="button"],input,select'))selected=e.target;});
   var codes={4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};
   var names={Back:'Escape',BrowserBack:'Escape',GoBack:'Escape',Accept:'Enter',Select:'Enter',OK:'Enter',Left:'ArrowLeft',Right:'ArrowRight',Up:'ArrowUp',Down:'ArrowDown',' ':'Enter',Space:'Enter'};
-  function key(e){return codes[e.keyCode||e.which]||names[e.key]||e.key||e.code;}
+  function key(e){if([4,8,27,166,461,10009].indexOf(e.keyCode||e.which)>=0||/^(Escape|Backspace|Back|BrowserBack|GoBack|NavigateBack|Return)$/.test(e.key||e.code||''))return 'Escape';return codes[e.keyCode||e.which]||names[e.key]||e.key||e.code;}
   function visible(e){if(!e||e.disabled||e.closest('[hidden],.hidden,[aria-hidden="true"]'))return false;var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden';}
   function panel(){
     if(game==='orbit'){
@@ -57,17 +57,8 @@
     if(!down){release(mapped);return true;}
     var p=panel();
     if(k==='Escape'){
-      if(repeat)return true;clear();
-      if(!p){send(game==='serpentine'?'Space':'Escape',true,false);send(game==='serpentine'?'Space':'Escape',false,false);return true;}
-      if(game==='orbit'){
-        var close=p.querySelector('[data-action="close"],[data-action="resume"]');
-        if(close){close.click();return true;}
-        if(p.id==='dialog-layer'){var menu=p.querySelector('[data-action="menu"]');if(menu){menu.click();return true;}}
-        if(p.querySelector('.collection-page')){var back=p.querySelector('[data-action="menu"]');if(back){back.click();return true;}}
-      }
-      if(game==='serpentine'&&p.id==='settings-panel'){send('Escape',true,false);send('Escape',false,false);return true;}
-      if(game==='serpentine'&&p.id==='game-over-screen'){document.getElementById('menu-btn').click();return true;}
-      exit();return true;
+      if(!repeat){clear();if(parent!==window)exit();else if(!p){send(game==='serpentine'?'Space':'Escape',true,false);send(game==='serpentine'?'Space':'Escape',false,false);}else exit();}
+      return true;
     }
     if(p){clear();if(k==='Enter'){var target=focus(p);if(!repeat&&target&&target.click)target.click();}else move(p,k);return true;}
     if(game==='serpentine'&&mapped==='Space'&&repeat)return true;

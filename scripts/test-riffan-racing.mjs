@@ -93,7 +93,7 @@ try{
   assert.equal(await child.evaluate(()=>InputManager.state.nitro),true);
   await hostKey(23,false);
   await hostKey(10009);
-  await embedded.locator('#pause-menu').waitFor({state:'visible'});
+  await host.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   console.log('PASS: parent receiver forwards TV remote codes into embedded racing game');
   await host.close();
   const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1,userAgent:'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});

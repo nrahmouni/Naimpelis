@@ -33,7 +33,7 @@ try{
   async function launch(id){
     await page.locator('#catalog [data-game="'+id+'"]').click();
     const frame=page.frameLocator('#tv-riffan-racing-frame');
-    await frame.locator('body').waitFor();
+    await frame.locator('body').waitFor({state:'attached'});
     return frame;
   }
   const snake=await launch('serpentine');
@@ -46,8 +46,6 @@ try{
   await snake.locator('#start-screen').waitFor({state:'hidden'});
   await key(21);await key(21,false);
   await key(10009);
-  await snake.locator('#pause-badge').waitFor({state:'visible'});
-  await snake.locator('#riffan-game-exit').click();
   await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   console.log('PASS Serpentine: real game start, parent remote and exit');
   const orbit=await launch('orbit');
@@ -57,10 +55,10 @@ try{
   await orbit.locator('#game-hud').waitFor({state:'visible',timeout:90000});
   await orbit.locator('#boot').waitFor({state:'hidden',timeout:90000});
   await key(19);await key(19,false);await key(23);await key(23,false);
-  await key(10009);
-  await orbit.locator('#dialog-layer [data-action="resume"]').waitFor({state:'visible'});
-  await orbit.locator('#riffan-game-exit').click();
+  const orbitChild=page.frames().find(f=>f.url().includes('/orbit/'));
+  await orbitChild.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'BrowserBack',bubbles:true,cancelable:true})));
+
   await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   assert.deepEqual(errors,[]);
-  console.log('PASS ORBIT: WebGL start, parent remote jump/move, pause and exit');
+  console.log('PASS ORBIT: WebGL start, parent remote jump/move and child Back exit');
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

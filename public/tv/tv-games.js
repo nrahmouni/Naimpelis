@@ -113,9 +113,17 @@ if (vis.length) return vis;
 }
 return null;
 }
+function isPremiumGameBack(e) {
+  var code=e.keyCode||e.which;
+  return [4,8,27,166,461,10009].indexOf(code)>=0 || /^(Escape|Backspace|Back|BrowserBack|GoBack|NavigateBack|Return)$/.test(e.key||e.code||'');
+}
 function forwardRiffanRacingKey(e, down) {
   var frame = document.getElementById('tv-riffan-racing-frame');
   if (!frame || !frame.contentWindow) return false;
+  if(isPremiumGameBack(e)){
+    if(e.preventDefault)e.preventDefault();if(e.stopImmediatePropagation)e.stopImmediatePropagation();
+    if(down&&!e.repeat)closeTvGame();return true;
+  }
   var codes = {4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};
   var names = {Back:'Escape',BrowserBack:'Escape',GoBack:'Escape',Accept:'Enter',Select:'Enter',OK:'Enter',Left:'ArrowLeft',Right:'ArrowRight',Up:'ArrowUp',Down:'ArrowDown',' ':'Enter',Space:'Enter'};
   var key = codes[e.keyCode || e.which] || names[e.key] || e.key || e.code;
@@ -256,7 +264,7 @@ setTimeout(function () {
 if (!TV_GAME_ACTIVE && lastHubFocusedEl && lastHubFocusedEl.focus && document.documentElement.contains(lastHubFocusedEl)) {
 lastHubFocusedEl.focus();
 } else if (!TV_GAME_ACTIVE) {
-var firstCard = document.querySelector('#hub-dynamic-content .tv-game-card, #hub-nav-tabs .hub-tab-btn.active');
+var firstCard = document.querySelector('#hub-dynamic-content .tv-premium-game, #hub-dynamic-content .tv-game-card, #hub-nav-tabs .hub-tab-btn.active');
 if (firstCard && firstCard.focus) firstCard.focus();
 }
 }, 40);
@@ -530,7 +538,7 @@ function openTvGame(gameId) {
   TV_GAME_ACTIVE=selected.id;scr.setAttribute('data-game',TV_GAME_ACTIVE);
   scr.style.display='flex';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library4';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=back5';
   frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=0;
@@ -544,3 +552,5 @@ window.addEventListener('message',function(event){
   else if(event.data&&event.data.type==='riffan-racing-ready'){try{frame.focus();frame.contentWindow.focus();}catch(e){}}
 });
 window.openTvGame = openTvGame;
+
+window.addEventListener('keydown',function(e){if(TV_GAME_ACTIVE&&document.getElementById('tv-riffan-racing-frame')&&isPremiumGameBack(e))forwardRiffanRacingKey(e,true);},true);
