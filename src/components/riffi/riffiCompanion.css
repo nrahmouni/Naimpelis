@@ -1,0 +1,46 @@
+/* A persistent companion, not a blocking game overlay. Only its controls accept input. */
+.riffi-companion-layer{position:fixed;inset:0;z-index:65;pointer-events:none;isolation:isolate;color:#f6f1ff;}
+.riffi-companion{position:absolute;width:78px;height:96px;transition:left 780ms cubic-bezier(.2,.8,.2,1),top 780ms cubic-bezier(.2,.8,.2,1);pointer-events:none;}
+.riffi-companion[data-dragging=true]{transition:none;}
+.riffi-avatar{position:relative;width:78px;height:90px;display:block;pointer-events:auto;touch-action:none;cursor:grab;filter:drop-shadow(0 6px 9px #0009);animation:riffi-companion-hover 3.2s ease-in-out infinite;}
+.riffi-avatar:active{cursor:grabbing;animation:none}
+.riffi-avatar:focus-visible,.riffi-companion-panel button:focus-visible,.riffi-wake:focus-visible{outline:2px solid #d5baff;outline-offset:3px;}
+.riffi-avatar-antenna{position:absolute;left:37px;top:3px;width:4px;height:14px;background:linear-gradient(90deg,#514765,#b2a1e2);border-radius:4px}
+.riffi-avatar-antenna:before{content:'';position:absolute;left:-3px;top:-3px;width:10px;height:10px;background:#a5faff;border-radius:50%;box-shadow:0 0 11px #6ef6ff;}
+.riffi-avatar-head{position:absolute;top:15px;left:6px;right:6px;height:45px;border-radius:45% 45% 40% 40%;background:radial-gradient(ellipse at 31% 15%,#f4ecff,#b9a2df 42%,#6a518e 80%);box-shadow:inset 0 1px 2px #fff9,inset 0 -3px 4px #362a4d,0 2px 3px #0009;}
+.riffi-avatar-head:before,.riffi-avatar-head:after{content:'';position:absolute;top:12px;width:8px;height:20px;border-radius:50%;background:linear-gradient(90deg,#7151bb,#c7a6ff,#674ca4);z-index:-1}
+.riffi-avatar-head:before{left:-5px}.riffi-avatar-head:after{right:-5px}
+.riffi-avatar-visor{position:absolute;inset:7px 7px 6px;border-radius:40%;background:radial-gradient(ellipse at 50% 20%,#2b3f58,#121321 65%);box-shadow:inset 0 2px 3px #000d;display:flex;justify-content:center;align-items:center;gap:12px;}
+.riffi-avatar-visor i{width:7px;height:13px;border-radius:7px;background:#b9fdff;box-shadow:0 0 8px #70f8ff;animation:riffi-companion-blink 5s infinite;}
+.riffi-avatar-visor b{position:absolute;width:8px;height:3px;bottom:5px;border-bottom:2px solid #a8f8ff;border-radius:50%;}
+.riffi-avatar-body{position:absolute;left:21px;right:21px;top:55px;height:27px;border-radius:40% 40% 50% 50%;background:radial-gradient(ellipse at 30% 0%,#e0d5f7,#9580c6 55%,#5f458d);box-shadow:inset 0 -2px 3px #382451;display:grid;place-items:center;}
+.riffi-avatar-body:before,.riffi-avatar-body:after{content:'';position:absolute;width:10px;height:19px;border-radius:8px;background:linear-gradient(130deg,#d4c6f4,#7150a0);top:3px;}
+.riffi-avatar-body:before{left:-9px;transform:rotate(22deg)}.riffi-avatar-body:after{right:-9px;transform:rotate(-22deg)}
+.riffi-avatar-body i{height:11px;width:11px;border:2px solid #7042cc;border-radius:50%;background:#a1faff;box-shadow:0 0 8px #6ff6ff;}
+.riffi-avatar-jet{position:absolute;left:32px;top:79px;width:14px;height:15px;border-radius:30% 30% 50% 50%;background:linear-gradient(#c0ffff,#7c6fff 65%,transparent);filter:drop-shadow(0 0 5px #8b75ff);}
+.riffi-avatar-name{position:absolute;top:93px;left:0;right:0;font-size:8px;font-weight:900;letter-spacing:.13em;color:#e3d5ff;text-shadow:0 1px 4px #000;}
+.riffi-companion.is-happy .riffi-avatar{animation:riffi-companion-happy .7s ease-in-out;}
+.riffi-companion-panel{position:absolute;pointer-events:auto;width:min(224px,calc(100vw - 106px));background:#141120f5;border:1px solid #b994f84d;box-shadow:0 10px 32px #0008;border-radius:14px;padding:10px;overflow-wrap:anywhere;max-height:min(65vh,360px);overflow-y:auto;}
+.riffi-companion-panel.is-right{right:80px}.riffi-companion-panel.is-left{left:80px}
+.riffi-companion-panel.is-above{bottom:4px}.riffi-companion-panel.is-below{top:0}
+.riffi-companion-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;color:#cfb4ff;font-size:12px;}
+.riffi-companion-title button{display:grid;place-items:center;min-width:28px;height:28px;border-radius:7px;color:#e1d8f6;}
+.riffi-companion-panel p{font-size:13px;line-height:1.45;margin:0 0 4px;color:#f2effa}
+.riffi-companion-menu{display:grid;gap:2px}
+.riffi-companion-menu button,.riffi-companion-cta{display:flex;align-items:center;gap:7px;text-align:left;width:100%;border-radius:8px;min-height:36px;padding:7px;color:#eee8fa;font-size:12px;line-height:1.25}
+.riffi-companion-menu button:hover,.riffi-companion-cta:hover{background:#ffffff12}.riffi-companion-menu svg,.riffi-companion-cta svg{flex-shrink:0;color:#c7a6ff}
+.riffi-companion-cta{margin-top:7px;background:#7147a944;border:1px solid #b58aff42;font-weight:650;}
+.riffi-companion-cta img{width:34px;height:48px;object-fit:cover;border-radius:5px;flex-shrink:0}.riffi-companion-cta span{flex:1;min-width:0}.riffi-companion-cta small{display:block;color:#cebfdf;font-size:10px;margin-top:3px}
+.riffi-wake{pointer-events:auto;position:absolute;right:5px;bottom:calc(95px + env(safe-area-inset-bottom,0px));border-radius:10px 0 0 10px;background:#2c1f46cf;border:1px solid #a88bde55;color:#e5d4ff;width:30px;height:42px;font-size:13px;font-weight:900}
+.riffi-prank{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;animation:riffi-prank-fade 1.25s both;}
+.riffi-bolt-glow,.riffi-bolt-core{fill:none;stroke-linecap:round;stroke-linejoin:round}.riffi-bolt-glow{stroke:#835cff;stroke-width:11;opacity:.5;filter:drop-shadow(0 0 7px #715cff)}.riffi-bolt-core{stroke:#e2faff;stroke-width:2.5}
+.riffi-fire-stream{fill:none;stroke:#ffb15e;stroke-width:13;stroke-linecap:round;stroke-dasharray:12 6;filter:drop-shadow(0 0 6px #f95a21);animation:riffi-fire-flow .45s linear infinite}
+.riffi-prank-ring{fill:none;stroke:#d9bdff;stroke-width:2;animation:riffi-ring .75s ease-out both}.riffi-prank-fire .riffi-prank-ring{stroke:#ffc177}
+.riffi-prank-spark{fill:#fff0bd;opacity:.85;}.riffi-prank-lightning .riffi-prank-spark{fill:#c4eaff}
+@keyframes riffi-companion-hover{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes riffi-companion-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.12)}}
+@keyframes riffi-companion-happy{0%,100%{transform:scale(1)}40%{transform:translateY(-13px) rotate(-8deg) scale(1.09)}70%{transform:rotate(8deg)}}
+@keyframes riffi-prank-fade{0%{opacity:0}13%,50%{opacity:1}100%{opacity:0}}
+@keyframes riffi-fire-flow{to{stroke-dashoffset:-36}}
+@keyframes riffi-ring{from{transform:scale(.3);opacity:1}to{transform:scale(2.5);opacity:0}}
+@media(prefers-reduced-motion:reduce){.riffi-companion,.riffi-avatar,.riffi-avatar-visor i,.riffi-companion.is-happy .riffi-avatar,.riffi-prank,.riffi-fire-stream,.riffi-prank-ring{animation:none!important;transition:none!important}}
