@@ -27,7 +27,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const [done,setDone] = useState(false);
   const [error,setError] = useState(false);
   const [refresh,setRefresh] = useState(0);
-  const [muted,setMuted] = useState(true);
+  const [muted,setMuted] = useState(false);
   const [notice,setNotice] = useState('');
   const [visible,setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
   const video = useRef<TrailerVideoHandle>(null);
@@ -138,7 +138,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
         <div className="rtv-trailer-counter">{index+1} / {feed.length}{loading||catalogLoading?' +':''}</div>
         <TrailerVideo key={idOf(current.movie)+':'+current.key} ref={video} videoId={current.key} title={current.movie.title} lang={lang}
           poster={current.movie.backdrop||current.movie.poster} active={!suspended&&visible}
-          onMuteChange={setMuted} onEnded={()=>{if(tasteRef.current.autoAdvance)next(1);}}/>
+          muted={muted} onMuteChange={setMuted} onEnded={()=>{if(tasteRef.current.autoAdvance)next(1);}}/>
         <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('TRÁILER OFICIAL','TRÀILER OFICIAL','OFFICIAL TRAILER')}</p><h2>{current.movie.title}</h2><p className="rtv-trailer-meta">{[current.movie.rating?'★ '+current.movie.rating:null,current.movie.year,...(current.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className="rtv-trailer-synopsis">{current.movie.overview}</p>
           <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?onDetails:onPlay)}><Play size={19} fill="currentColor"/>{getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?t('Ver ficha','Veure fitxa','View details'):t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
         </div>
