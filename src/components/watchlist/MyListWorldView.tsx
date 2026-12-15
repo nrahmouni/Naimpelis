@@ -9,6 +9,8 @@ import type {
 } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import {dailySeed,hash,keyOf} from '../catalog/cineDiscoverEngine';
+import {shouldHandleNavigation,titleHref} from '../../utils/semanticNavigation';
 import { upgradeTmdbArtwork } from '../../utils/artworkUrl';
 
 type MyListTab = 'titles' | 'channels' | 'history';
@@ -49,8 +51,8 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
   const [activeTab, setActiveTab] = useState<MyListTab>('titles');
 
   const suggestions = useMemo(
-    () => suggestedMovies.filter((m) => m.poster || m.backdrop).slice(0, 3),
-    [suggestedMovies]
+    () => {const seen=new Set(watchHistory.filter(h=>Number(h.durationSec)>0&&Number(h.resumeTimeSec)/Number(h.durationSec)>=.92).map(h=>keyOf(h,h.mediaType)));return suggestedMovies.filter(m=>(m.poster||m.backdrop)&&!seen.has(keyOf(m,'movie'))).slice().sort((a,b)=>hash(dailySeed()+keyOf(a))-hash(dailySeed()+keyOf(b))).slice(0,6);},
+    [suggestedMovies,watchHistory]
   );
 
   const totalCount =
@@ -162,7 +164,7 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
                   ca: 'Desa pel·lícules i sèries per tenir-les sempre a mà.',
                   en: 'Save movies and series to keep them ready whenever you want to watch.',
                 })}
-              </p>
+              </p><p className="text-sm text-zinc-300 inline-flex items-center gap-2"><Bookmark size={16} aria-hidden="true"/>{pickLang(lang,{es:'Pulsa el icono de guardar en cualquier película o serie.',ca:'Prem la icona de desar en qualsevol pel·lícula o sèrie.',en:'Select the bookmark icon on any movie or series.'})}</p>
             </div>
             <div>
               <button
@@ -195,10 +197,10 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {suggestions.map((m) => (
-                    <button
+                    <a
                       key={m.id}
-                      type="button"
-                      onClick={() => onOpenMovieDetails(m)}
+                      href={titleHref(m)}
+                      onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();onOpenMovieDetails(m);}}}
                       className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-left cursor-pointer transition-colors min-h-[76px]"
                     >
                       <img
@@ -216,7 +218,7 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
                           {[m.year, m.rating ? `${m.rating}/10` : ''].filter(Boolean).join(' · ')}
                         </p>
                       </div>
-                    </button>
+                    </a>
                   ))}
                 </div>
               </div>

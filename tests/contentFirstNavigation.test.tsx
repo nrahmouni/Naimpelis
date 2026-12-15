@@ -12,7 +12,7 @@ describe('content-first navigation',()=>{
   it('offers five distinct mobile destinations, with only saved titles selected',()=>{
     const select=vi.fn();
     act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="mi_lista" onSelectTab={select}/>));
-    const buttons=Array.from(host.querySelectorAll('button'));
+    const buttons=Array.from(host.querySelectorAll('nav a,nav button')) as HTMLElement[];
     expect(buttons.map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','Más']);
     act(()=>buttons[4].click());
     expect(buttons[4].getAttribute('aria-expanded')).toBe('true');
@@ -29,8 +29,10 @@ describe('content-first navigation',()=>{
     act(()=>root.render(<DesktopNavigationRail lang="es" activeTab="series" onSelectTab={select} onSearch={()=>{}} onParty={()=>{}}/>));
     expect(host.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('Cine');
-    const buttons=Array.from(host.querySelectorAll('button'));
+    const buttons=Array.from(host.querySelectorAll<HTMLElement>('button,a'));
     expect(buttons.some(b=>b.textContent==='Buscar')).toBe(false);
+    expect(host.querySelector('a[href="/musica"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/juegos"]')).not.toBeNull();
     act(()=>buttons.find(b=>b.textContent==='Música')!.click());
     expect(select).toHaveBeenCalledWith('music');
   });

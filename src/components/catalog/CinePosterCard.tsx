@@ -124,6 +124,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 fallbackIcon={fallbackIcon}
               />
 
+              <span className="rtv-poster-quick-info pointer-events-none absolute bottom-2 inset-x-2 z-10 rounded-lg bg-black/85 px-2 py-1.5 text-center text-xs font-semibold text-white opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">{pickLang(lang,{es:'Ver ficha',ca:'Veure fitxa',en:'View details'})}</span>
               {/* Subtle hover play cue (hidden for theatrical-only movies with no HD link yet) */}
               {!theatrical?.isTheatricalOnly && (
                 <div
@@ -185,6 +186,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
         </a>
 
+        <span className="sr-only" aria-live="polite">{isBookmarked?pickLang(lang,{es:'En mi lista',ca:'A la meva llista',en:'In my list'}):''}</span>
         {onToggleBookmark && (
           <button
             type="button"

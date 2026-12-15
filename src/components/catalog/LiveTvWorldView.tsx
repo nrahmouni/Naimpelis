@@ -97,6 +97,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   onAdrarCountryFilterChange,
   onRetryTdtCatalog,
 }) => {
+  const [slowCatalog,setSlowCatalog]=useState(false);
+  useEffect(()=>{setSlowCatalog(false);if(!loadingTdt||tdtChannels.length>0)return;const t=window.setTimeout(()=>setSlowCatalog(true),5000);return()=>window.clearTimeout(t);},[loadingTdt,tdtChannels.length]);
   const [visibleLimit, setVisibleLimit] = useState(CHANNELS_BATCH_SIZE);
   const [viewMode, setViewMode] = useState<'channels' | 'guide'>('channels');
   const [dialInput, setDialInput] = useState('');
@@ -534,9 +536,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                     <p className="text-sm font-semibold text-white leading-snug line-clamp-2">
                       {epg.now?.title}
                     </p>
-                    <div className="h-1 w-full rounded-full bg-white/[0.1] overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-[#E50914] to-[#FB7185] rounded-full" style={{ width: `${pct}%` }} />
-                    </div>
+                    <div className="flex items-center gap-2"><div role="progressbar" aria-label={epg.now?.title||ch.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className="h-1 flex-1 rounded-full bg-white/[0.1] overflow-hidden"><div className="h-full bg-gradient-to-r from-[#E50914] to-[#FB7185] rounded-full" style={{ width: `${pct}%` }} /></div><span className="text-xs tabular-nums text-zinc-300">{Math.round(pct)}%</span></div>
                   </div>
                 </button>
               );
@@ -546,7 +546,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
       )}
 
       {(loadingTdt && (searchScopedChannels.length === 0 || tdtChannels.length === 0)) ? (
-        <ChannelRowSkeleton rows={6} />
+        <div aria-busy="true" className="space-y-3"><div role="status" className="rounded-xl bg-white/[0.05] border border-white/10 px-4 py-3"><p className="font-semibold text-sm text-white">{slowCatalog?pickLang(lang,{es:'La guía está tardando más de lo habitual',ca:'La guia triga més del que és habitual',en:'The guide is taking longer than usual'}):pickLang(lang,{es:'Cargando canales y programación…',ca:'Carregant canals i programació…',en:'Loading channels and programmes…'})}</p>{slowCatalog&&<p className="mt-1 text-sm text-zinc-300">{pickLang(lang,{es:'Puedes seguir explorando otras secciones o volver a intentar cuando finalice la carga.',ca:'Pots explorar altres seccions o tornar-ho a provar quan acabi la càrrega.',en:'You can explore other sections or retry when loading finishes.'})}</p>}</div><ChannelRowSkeleton rows={slowCatalog?3:6}/></div>
       ) : searchScopedChannels.length === 0 ? (
         tdtChannels.length === 0 && !tvFavOnly ? (
           <ErrorState

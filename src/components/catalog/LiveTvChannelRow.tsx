@@ -117,7 +117,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
               {ch.name}
             </span>
             {isPlaying && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E50914] shrink-0">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-300 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#E50914]" aria-hidden="true" />
                 <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
               </span>
@@ -140,7 +140,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
           </div>
 
           {chEpg?.now && Number.isFinite(chEpg.progressPct) && (
-            <div
+            <div className="flex items-center gap-2"><div
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
@@ -154,7 +154,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
                   width: `${Math.max(0, Math.min(100, chEpg.progressPct))}%`,
                 }}
               />
-            </div>
+            </div><span className="text-xs tabular-nums text-zinc-300">{Math.round(Math.max(0,Math.min(100,chEpg.progressPct)))}%</span></div>
           )}
         </div>
       </button>

@@ -70,6 +70,7 @@ interface EntryHomeScreenProps {
   onOpenDesignSystem?: () => void;
   onChangeLang?: (lang: AppLanguage) => void;
   sessionMode?: 'solo' | 'party';
+  savedCount?: number;
   isAuthenticated?: boolean;
 }
 
@@ -129,6 +130,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onPlayMatch = () => {},
   loadingItemId = null,
   isAuthenticated = false,
+  sessionMode = 'solo',
+  savedCount = 0,
+  displayName,
+  roomParticipantsCount,
 }) => {
   const [preferredTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
   const [recentChannels, setRecentChannels] = useState<RecentLiveChannel[]>(() =>
@@ -220,7 +225,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
   const handleWorldNavigate = (
     worldId: PrimaryWorldId,
-    e?: React.MouseEvent<HTMLButtonElement>
+    e?: React.MouseEvent<HTMLElement>
   ) => {
     triggerHaptic('medium');
     const r = e?.currentTarget?.getBoundingClientRect();
@@ -309,6 +314,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           />
         )}
 
+        <div className="rtv-home-account flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/10 pb-3 text-sm text-zinc-300"><span><strong className="text-white">{isAuthenticated?pickLang(lang,{es:'Hola, ',ca:'Hola, ',en:'Hi, '})+displayName:pickLang(lang,{es:'Modo invitado',ca:'Mode convidat',en:'Guest mode'})}</strong><span className="mx-2 text-zinc-500" aria-hidden="true">·</span>{sessionMode==='party'?pickLang(lang,{es:`En compañía · ${roomParticipantsCount} participantes`,ca:`En companyia · ${roomParticipantsCount} participants`,en:`Watching together · ${roomParticipantsCount} participants`}):pickLang(lang,{es:'Sesión individual',ca:'Sessió individual',en:'Solo session'})}</span><a className="inline-flex min-h-11 items-center gap-1 font-semibold text-white underline-offset-4 hover:underline" href="/mi-lista">{pickLang(lang,{es:'Mi lista',ca:'La meva llista',en:'My list'})} ({savedCount}) <ChevronRight size={16} aria-hidden="true"/></a></div>
         <section
           className="rtv-home-worlds"
           aria-label={pickLang(lang, { es: 'Accesos rápidos', ca: 'Accessos ràpids', en: 'Quick highlights' })}
@@ -354,10 +360,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
             </button>
 
-            <button
-              type="button"
+            <a
+              href="/deportes"
               className="rtv-home-world-card"
-              onClick={(event) => handleWorldNavigate('futbol', event)}
+              onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('futbol',event);}}}
               onPointerEnter={() => onPreloadWorld?.('futbol')}
             >
               <span className="rtv-home-world-icon">
@@ -379,12 +385,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 </span>
               </span>
               <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-            </button>
+            </a>
 
-            <button
-              type="button"
+            <a
+              href="/musica"
               className="rtv-home-world-card"
-              onClick={(event) => handleWorldNavigate('music', event)}
+              onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('music',event);}}}
               onPointerEnter={() => onPreloadWorld?.('music')}
             >
               <span className="rtv-home-world-icon">
@@ -398,12 +404,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 <span>{pickLang(lang, { es: 'Emisoras en directo y listas', ca: 'Emissores en directe i llistes', en: 'Live stations & mixes' })}</span>
               </span>
               <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-            </button>
+            </a>
 
-            <button
-              type="button"
+            <a
+              href="/juegos"
               className="rtv-home-world-card"
-              onClick={(event) => handleWorldNavigate('juegos', event)}
+              onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('juegos',event);}}}
               onPointerEnter={() => onPreloadWorld?.('juegos')}
             >
               <span className="rtv-home-world-icon">
@@ -420,7 +426,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 <span>{pickLang(lang, { es: 'Partidas rápidas y arcade', ca: 'Partides ràpides i arcade', en: 'Quick play & arcade' })}</span>
               </span>
               <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-            </button>
+            </a>
           </div>
         </section>
 

@@ -92,7 +92,7 @@ test.describe('Riffan TV — Real User-Journey Navigability, Dead-Click Guardrai
     }
 
     // 1B. Header logo, Search, and Profile buttons must be unobstructed
-    await assertUnobstructedControl(page, page.locator('header button[aria-label*="Inicio"]').first(), 'Header logo');
+    await assertUnobstructedControl(page, page.locator('header a[aria-label*="Inicio"]').first(), 'Header logo');
     await assertUnobstructedControl(page, page.locator('header button[aria-label="Buscar"]').first(), 'Header search');
     await assertUnobstructedControl(page, page.locator('header button[aria-label*="perfil"]').first(), 'Header profile');
 
@@ -210,14 +210,14 @@ test.describe('Riffan TV — Real User-Journey Navigability, Dead-Click Guardrai
 
     const getDesktopNavBtn = (navLabel: string) =>
       page
-        .locator(`.rtv-desktop-rail button:has-text("${navLabel}"), header.rtv-premium-header nav button:has-text("${navLabel}")`)
+        .locator(`.rtv-desktop-rail :is(a,button):has-text("${navLabel}"), header.rtv-premium-header nav :is(a,button):has-text("${navLabel}")`)
         .locator('visible=true')
         .first();
 
     if (isMobile) {
       // Test every bottom-nav tab is unobstructed and responsive
       for (const navLabel of ['Cine', 'TV', 'Deportes', 'Inicio']) {
-        const btn = page.locator(`.rtv-premium-bottom-nav button:has-text("${navLabel}")`).first();
+        const btn = page.locator(`.rtv-premium-bottom-nav :is(a,button):has-text("${navLabel}")`).first();
         await assertUnobstructedControl(page, btn, `Bottom nav "${navLabel}"`, { minHeight: 44 });
         await activate(btn);
         await page.waitForTimeout(300);
@@ -233,7 +233,7 @@ test.describe('Riffan TV — Real User-Journey Navigability, Dead-Click Guardrai
 
     // Navigate deep: Inicio -> Deportes -> Clasificaciones -> Back
     const depTrigger = isMobile
-      ? page.locator('.rtv-premium-bottom-nav button:has-text("Deportes")').first()
+      ? page.locator('.rtv-premium-bottom-nav :is(a,button):has-text("Deportes")').first()
       : getDesktopNavBtn('Deportes');
     await activate(depTrigger);
     await page.waitForSelector('.rtv-broadcast-world', { timeout: 10_000 });
@@ -258,7 +258,7 @@ test.describe('Riffan TV — Real User-Journey Navigability, Dead-Click Guardrai
 
     // Verify En tendencia rail renders real posters and zero connection error banner
     await expect(page.locator('text=No se pudo completar la conexión con el servidor.')).toBeHidden();
-    const trendingCard = page.locator('.rtv-cine-rail button, .rtv-cine-rail article').first();
+    const trendingCard = page.locator('.rtv-cine-rail a, .rtv-cine-rail button, .rtv-cine-rail article').first();
     await expect(trendingCard, 'Cine -> Series "En tendencia" must render real series posters').toBeVisible({
       timeout: 12_000,
     });
@@ -275,7 +275,7 @@ test.describe('Riffan TV — Real User-Journey Navigability, Dead-Click Guardrai
 
     // Wait for loading banner to resolve and real result cards (> 0) to render
     await expect(page.locator('text=Buscando «Nocturno»')).toBeHidden({ timeout: 14_000 });
-    const resultCards = page.locator('.rtv-cine-results-grid button, .rtv-cine-results-grid article');
+    const resultCards = page.locator('.rtv-cine-results-grid a, .rtv-cine-results-grid button, .rtv-cine-results-grid article');
     await expect(resultCards.first(), '"Nocturno" in Series must render at least 1 real result card').toBeVisible({
       timeout: 12_000,
     });

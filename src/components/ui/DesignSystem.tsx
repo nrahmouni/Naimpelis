@@ -364,7 +364,7 @@ export function SegmentedControl<T extends string>({
               compact
                 ? 'flex-none min-h-11 px-3.5 py-2 rounded-lg text-[13px] sm:text-sm font-medium gap-1.5 whitespace-nowrap'
                 : 'flex-1 min-w-0 min-h-11 px-2.5 sm:px-4 py-2 rounded-lg text-[13px] sm:text-sm font-medium gap-1.5 whitespace-nowrap'
-            } ${isActive ? 'text-zinc-950' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+            } ${isActive ? 'text-zinc-950 !font-bold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             {isActive && (
               <motion.span

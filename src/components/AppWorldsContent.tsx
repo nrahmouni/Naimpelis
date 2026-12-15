@@ -333,10 +333,11 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
 
   if (activeWorld === 'entry') {
     return (
-      <div ref={catalogScrollRef} className="w-full min-w-0 shrink-0">
+      <main id="main-world-content" tabIndex={-1} ref={catalogScrollRef} className="w-full min-w-0 shrink-0 focus:outline-none">
         <EntryHomeScreen
           lang={lang}
           sessionMode={sessionMode}
+          savedCount={watchlist.length}
           isAuthenticated={Boolean(c.authUser && !c.authUser.isAnonymous)}
           displayName={profile.name}
           isGuestName={!profile.isCustomized}
@@ -457,7 +458,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }}
           onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         />
-      </div>
+      </main>
     );
   }
 

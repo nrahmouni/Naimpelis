@@ -185,10 +185,12 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             <Menu className="w-5 h-5 pointer-events-none" aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
+          <a
+            href="/"
             data-tv-focusable="true"
-            onClick={() => {
+            onClick={e => {
+              if(!shouldHandleNavigation(e))return;
+              e.preventDefault();
               triggerHaptic('light');
               onLogoClick();
             }}
@@ -197,7 +199,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             className="h-11 px-1 flex items-center cursor-pointer shrink-0"
           >
             <RiffanBrandLogo variant="wordmark" size={30} withFrame={false} />
-          </button>
+          </a>
         </div>
 
         {/* Zone 2: Clean Single-Indicator Primary Nav (Desktop md+) */}
@@ -769,7 +771,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
-            <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-1 gap-2 max-h-[60dvh] overflow-y-auto">
               {moreDestinations.map(({ id, label, subtitle, Icon }) => {
                 const selected = id !== 'ajustes' && activeTab === id;
                 return (
@@ -817,11 +819,13 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
           {items.map(({ id, label, Icon }) => {
             const isActive = !moreOpen && (activeTab === id || (id === 'peliculas' && activeTab === 'series'));
             return (
-              <button
+              <a
                 key={id}
-                type="button"
+                href={tabHref(id)}
                 data-tv-focusable="true"
-                onClick={() => {
+                onClick={e => {
+                  if(!shouldHandleNavigation(e))return;
+                  e.preventDefault();
                   triggerHaptic('light');
                   setMoreOpen(false);
                   onSelectTab(id);
@@ -851,7 +855,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                 >
                   {label}
                 </span>
-              </button>
+              </a>
             );
           })}
 
