@@ -18,3 +18,22 @@ export function buildStudioBriefTemplate(topic:string,format:StudioBriefFormat,d
   const formatLabels={es:{review:'Crítica',curiosity:'Curiosidades',recommendation:'Recomendación',story:'Historia original'},ca:{review:'Crítica',curiosity:'Curiositats',recommendation:'Recomanació',story:'Història original'},en:{review:'Review',curiosity:'Curiosity',recommendation:'Recommendation',story:'Original story'}};
   return [labels.title+': '+topic.trim(),labels.format+': '+formatLabels[lang][format],labels.words+': '+Math.round(duration*2.15),'',...studioBriefTimeline(duration).flatMap((b,i)=>[`${b.start}–${b.end} s · ${labels.beats[i]}`,labels.cues[i],'']),labels.assets,'',labels.verify,'',labels.caption,'',labels.tags].join('\n');
 }
+
+export type StudioBriefInput={topic:string;format:StudioBriefFormat;duration:StudioBriefDuration;language:StudioBriefLanguage};
+export type StudioBriefResult={engineMode:'gemini'|'ollama'|'template';draft:string;narration:string;reason?:string;model?:string};
+export function parseStudioBriefInput(raw:unknown):StudioBriefInput|null{
+  if(!raw||typeof raw!=='object')return null;
+  const p=raw as Record<string,unknown>,topic=typeof p.topic==='string'?p.topic.trim():'';
+  if(!topic||topic.length>700||!['review','curiosity','recommendation','story'].includes(String(p.format))||!STUDIO_BRIEF_DURATIONS.includes(p.duration as StudioBriefDuration)||!['es','ca','en'].includes(String(p.language)))return null;
+  return {topic,format:p.format as StudioBriefFormat,duration:p.duration as StudioBriefDuration,language:p.language as StudioBriefLanguage};
+}
+export function parseGeneratedStudioBrief(raw:unknown):{draft:string;narration:string}|null{
+  if(typeof raw!=='string'||raw.length>16000)return null;
+  const draft=raw.trim();
+  const narration=draft.match(/\[LOCUCION\]([\s\S]*?)\[\/LOCUCION\]/i)?.[1]?.trim()||'';
+  if(narration.length<20||narration.length>1800||narration.split(/\s+/).length>230)return null;
+  return {draft,narration};
+}
+export function localStudioBrief(input:StudioBriefInput,reason:string):StudioBriefResult{
+  return {engineMode:'template',draft:buildStudioBriefTemplate(input.topic,input.format,input.duration,input.language),narration:'',reason};
+}
