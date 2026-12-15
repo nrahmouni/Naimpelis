@@ -786,7 +786,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
       <nav
         aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-        className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050508]/[0.98] border-t border-white/[0.06]"
+        className="rtv-premium-bottom-nav rtv-floating-tabs md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050508]/[0.98] border-t border-white/[0.06]"
       >
         <div className="max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
           {items.map(({ id, label, Icon }) => {
@@ -837,6 +837,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               triggerHaptic('light');
               setMoreOpen((v) => !v);
             }}
+            data-selected={isMoreSectionActive}
             aria-expanded={moreOpen}
             aria-haspopup="dialog"
             aria-label={pickLang(lang, { es: 'Más secciones', ca: 'Més seccions', en: 'More sections' })}

@@ -6,6 +6,7 @@ import { queryClient } from './hooks/useCatalogQueries';
 import { computeErrorCode, sanitizeErrorDiagnostics } from './utils/errorSanitizer';
 import './index.css';
 import './design-system/apex.css';
+import './design-system/oled.css';
 
 declare global {
   interface Window {

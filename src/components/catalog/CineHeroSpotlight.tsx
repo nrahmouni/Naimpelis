@@ -1,3 +1,4 @@
+import { paintAmbient } from '../../design-system/ambientArtwork';
 import { warmCatalog } from '../../utils/warmCatalog';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { movieRequest } from '../../utils/movieRequest';
@@ -69,6 +70,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     warmup.current = warmCatalog(movieRequest(activeHeroSlide, cineAudioOverride, checkIsNestedSandboxFrame()));
   };
 
+  const openDetails = () => onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' });
   const heroHasTrueBackdrop = hasDistinctBackdrop(activeHeroSlide.backdrop, activeHeroSlide.poster);
   const heroArtSrc = upgradeCineArtworkUrl(activeHeroSlide.backdrop || activeHeroSlide.poster);
   const heroPosterSrc = upgradeTmdbArtwork(activeHeroSlide.poster, 'w500');
@@ -77,6 +79,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     : '';
 
   return (
+    <div className="rtv-art-frame">
+      <canvas key={heroArtSrc} width="1" height="1" aria-hidden="true" />
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
@@ -108,6 +112,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       className="rtv-cine-feature group relative w-full overflow-hidden rounded-2xl bg-[#0b0b0e]"
     >
       <img
+        key={heroArtSrc}
+        onLoad={event => paintAmbient(event.currentTarget)}
         src={heroArtSrc}
         srcSet={heroHasTrueBackdrop ? buildTmdbBackdropSrcSet(activeHeroSlide.backdrop) : undefined}
         sizes="(max-width: 768px) 100vw, 1280px"
@@ -175,7 +181,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 type="button"
                 onClick={() => {
                   triggerHaptic('light');
-                  onOpenPosterItem({ ...activeHeroSlide, mediaType: 'movie' });
+                  openDetails();
                 }}
                 title={theatrical.noticeText}
                 className="bg-black/85 border border-amber-400/55 text-amber-300 hover:bg-black min-h-11 px-5 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
@@ -224,7 +230,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               type="button"
               className="rtv-cine-info min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 sm:backdrop-blur-md text-white inline-flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors"
               aria-label={pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}
-              onClick={() => onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' })}
+              onClick={openDetails}
             >
               <Info size={17} aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
@@ -306,5 +312,6 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         </div>
       </div>
     </motion.div>
+    </div>
   );
 };

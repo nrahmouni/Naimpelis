@@ -334,7 +334,7 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   ];
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="rtv-more-hub space-y-6 pb-8">
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">

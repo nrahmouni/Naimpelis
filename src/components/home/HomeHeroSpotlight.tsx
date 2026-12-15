@@ -1,3 +1,4 @@
+import { paintAmbient } from '../../design-system/ambientArtwork';
 /**
  * @module HomeHeroSpotlight
  * @description ClipBox-inspired full-bleed Hero Showcase Carousel on Home.
@@ -386,6 +387,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   };
 
   return (
+    <div className="rtv-art-frame">
+      <canvas key={activeSlide.id} width="1" height="1" aria-hidden="true" />
     <section
       aria-label={pickLang(lang, { es: 'Escaparate destacado', ca: 'Aparador destacat', en: 'Featured spotlight' })}
       onMouseEnter={() => setPaused(true)}
@@ -420,12 +423,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
           <div className="rtv-hero-match-art w-full h-full bg-[#111518]" aria-hidden="true">
-            {activeSlide.homeLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-home" src={activeSlide.homeLogo} alt="" referrerPolicy="no-referrer" />}
+            {activeSlide.homeLogo && <img onLoad={event => paintAmbient(event.currentTarget)} className="rtv-hero-match-crest rtv-hero-match-crest-home" src={activeSlide.homeLogo} alt="" referrerPolicy="no-referrer" />}
             {activeSlide.awayLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-away" src={activeSlide.awayLogo} alt="" referrerPolicy="no-referrer" />}
           </div>
         ) : activeSlide.backdrop ? (
           <img
             key={activeSlide.id}
+            onLoad={event => paintAmbient(event.currentTarget)}
             fetchPriority="high"
             decoding="async"
             srcSet={activeSlide.hasTrueBackdrop ? buildTmdbBackdropSrcSet(activeSlide.backdrop) : undefined}
@@ -809,5 +813,6 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         )}
       </div>
     </section>
+    </div>
   );
 };

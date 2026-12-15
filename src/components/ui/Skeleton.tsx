@@ -25,7 +25,7 @@ const ROUNDED_CLASSES: Record<NonNullable<SkeletonProps['rounded']>, string> = {
 export const Skeleton: React.FC<SkeletonProps> = React.memo(
   ({ className = '', variant = 'rect', width, height, rounded }) => {
     const radiusClass = rounded ? ROUNDED_CLASSES[rounded] : VARIANT_CLASSES[variant];
-    const baseClasses = 'skeleton-shimmer bg-[#161622]';
+    const baseClasses = 'skeleton-shimmer bg-[#121212]';
     const inlineStyle: React.CSSProperties | undefined =
       width !== undefined || height !== undefined
         ? {
@@ -80,7 +80,7 @@ export const HeroSkeleton: React.FC = React.memo(() => (
     role="status"
     aria-busy="true"
     aria-label="Cargando destacado..."
-    className="relative w-full aspect-[16/9] sm:aspect-[21/9] max-h-[460px] rounded-2xl overflow-hidden bg-[#0F0F16] p-5 sm:p-8 flex flex-col justify-end gap-3"
+    className="relative w-full aspect-[16/9] sm:aspect-[21/9] max-h-[460px] rounded-2xl overflow-hidden bg-[#0d0d0d] p-5 sm:p-8 flex flex-col justify-end gap-3"
   >
     <Skeleton className="w-28 h-5" rounded="full" />
     <Skeleton className="w-2/3 max-w-md h-8" rounded="md" />
@@ -98,7 +98,7 @@ export const ChannelRowSkeleton: React.FC<{ rows?: number }> = React.memo(({ row
     {Array.from({ length: rows }).map((_, i) => (
       <div
         key={i}
-        className="flex items-center gap-3 p-3.5 rounded-2xl bg-[#101018]"
+        className="flex items-center gap-3 p-3.5 rounded-2xl bg-[#101010]"
       >
         <Skeleton variant="circle" className="w-11 h-11 shrink-0" />
         <div className="flex-1 space-y-2">
@@ -121,7 +121,7 @@ export const VideoGridSkeleton: React.FC<{ count?: number; ariaLabel?: string }>
       className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
     >
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="rounded-2xl overflow-hidden bg-[#101018] p-3 space-y-3">
+        <div key={i} className="rounded-2xl overflow-hidden bg-[#101010] p-3 space-y-3">
           <Skeleton className="aspect-video w-full" rounded="lg" />
           <div className="space-y-2">
             <Skeleton variant="text" className="w-5/6 h-4" />

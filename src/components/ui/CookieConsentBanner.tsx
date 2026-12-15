@@ -41,11 +41,11 @@ export const CookieConsentBanner: React.FC<{ lang: AppLanguage }> = ({ lang }) =
     <aside
       role="dialog"
       aria-label={pickLang(lang, { es: 'Preferencias de cookies', ca: 'Preferències de cookies', en: 'Cookie preferences' })}
-      className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:max-w-md z-[130] rounded-2xl bg-[#101018]/[0.98] border border-white/[0.12] px-3.5 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.9)] flex items-center justify-between gap-2.5"
+      className="rtv-consent fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:max-w-md z-[130] rounded-2xl bg-[#101018]/[0.98] border border-white/[0.12] px-3.5 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.9)] flex items-center justify-between gap-2.5"
     >
       <div className="flex items-center gap-2 min-w-0">
         <Cookie className="w-4 h-4 text-[#A78BFA] shrink-0" aria-hidden="true" />
-        <p className="text-xs text-[#C2C6D4] leading-snug line-clamp-2">
+        <p className="text-xs text-[#C2C6D4] leading-snug">
           {pickLang(lang, {
             es: 'Guardamos tu progreso y Mi lista en este dispositivo.',
             ca: 'Desem el teu progrés i La meva llista en aquest dispositiu.',

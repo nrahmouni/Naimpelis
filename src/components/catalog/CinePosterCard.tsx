@@ -132,7 +132,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               )}
 
               {typeof rankIndex === 'number' && (
-                <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
+                <span className="rtv-ranking pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
                   {rankIndex}
                 </span>
               )}
