@@ -89,7 +89,7 @@ export function createRiffiRat(){
   const tail=new THREE.Group();body.add(tail);tail.position.set(0,-.58,-.22);
   const tailCurve=new THREE.CatmullRomCurve3([new THREE.Vector3(0,0,0),new THREE.Vector3(-.25,-.21,-.19),new THREE.Vector3(-.66,-.32,-.20),new THREE.Vector3(-.98,-.19,-.12),new THREE.Vector3(-1.1,.10,-.08)]);
   const tailGeo=new THREE.TubeGeometry(tailCurve,30,.065,9,false);geometries.push(tailGeo);mesh(tail,tailGeo,earInside,0,0,0,1,1,1);
-  // Keep the prior Rif flag as a small fabric belt accessory.
+  // Historical Rif flag sewn onto the front of the turban as a fabric patch.
   const flagCanvas=document.createElement('canvas');flagCanvas.width=192;flagCanvas.height=128;
   const ctx=flagCanvas.getContext('2d');if(ctx){
     ctx.fillStyle='#bd1e2d';ctx.fillRect(0,0,192,128);ctx.fillStyle='#fff9ec';ctx.beginPath();ctx.moveTo(96,6);ctx.lineTo(178,64);ctx.lineTo(96,122);ctx.lineTo(14,64);ctx.closePath();ctx.fill();
@@ -98,8 +98,8 @@ export function createRiffiRat(){
   }
   const tex=new THREE.CanvasTexture(flagCanvas);tex.colorSpace=THREE.SRGBColorSpace;
   const flagMat=new THREE.MeshStandardMaterial({map:tex,side:THREE.DoubleSide,roughness:.92});materials.push(flagMat);
-  const flagGeo=new THREE.PlaneGeometry(.40,.27,12,8);flagGeo.translate(.20,-.135,0);geometries.push(flagGeo);
-  const flag=mesh(body,flagGeo,flagMat,.30,-.47,.31,1,1,1);
+  const flagGeo=new THREE.PlaneGeometry(.36,.24,12,8);geometries.push(flagGeo);
+  const flag=mesh(turban,flagGeo,flagMat,.12,.035,.525,1,1,1);flag.rotation.z=-.065;
   const rest=(flagGeo.getAttribute('position') as THREE.BufferAttribute).array.slice();
   function animate(time:number,mood='idle',happy=false,talking=false,look=0){
     const dead=mood==='dead',sleep=mood==='sleep',dance=mood==='dance',boss=mood==='boss',eat=mood==='eat',walk=mood==='walk';const stride=Math.sin(time*12);
@@ -118,7 +118,7 @@ export function createRiffiRat(){
     tail.rotation.y=Math.sin(time*(walk?9:boss?5:2.5))*(walk?.35:.22);
     loose.rotation.z=.24+Math.sin(time*2.7)*.09;
     iris.color.setHex(boss?0xff8a4c:0xd8a24d);iris.emissiveIntensity=boss?.75:.32;
-    const p=flagGeo.getAttribute('position') as THREE.BufferAttribute;for(let i=0;i<p.count;i++){const x=Number(rest[3*i]),y=Number(rest[3*i+1]);p.setXYZ(i,x,y,.045*Math.sin(x*20-time*3+y*7)*Math.min(1,x*4));}p.needsUpdate=true;flagGeo.computeVertexNormals();
+    const p=flagGeo.getAttribute('position') as THREE.BufferAttribute;for(let i=0;i<p.count;i++){const x=Number(rest[3*i]),y=Number(rest[3*i+1]);p.setXYZ(i,x,y,-.55*x*x-.35*y*y);}p.needsUpdate=true;flagGeo.computeVertexNormals();
   }
   animate(0);
   return {root,animate,dispose:()=>{geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());tex.dispose();furTexture.dispose();}};
