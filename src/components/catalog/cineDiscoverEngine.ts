@@ -2,7 +2,8 @@ import type { CatalogMovie, WatchHistoryItem } from '../../types';
 export type CineKind='movie'|'tv';
 export type Feedback='like'|'love'|'hide'|'seen';
 export interface Taste { enabled:boolean; genres:string[]; follows:string[]; feedback:Record<string,Feedback>; exploration:number }
-export interface Meta { genres?:string[]; people?:string[]; directors?:string[]; keywords?:string[]; collection?:string; countries?:string[]; runtime?:number; status?:string; seasons?:number }
+export interface PersonRef {id:number;name:string;photo?:string;role?:string}
+export interface Meta { castRefs?:PersonRef[]; creatorRefs?:PersonRef[]; releaseDate?:string; genres?:string[]; people?:string[]; directors?:string[]; keywords?:string[]; collection?:string; countries?:string[]; runtime?:number; status?:string; seasons?:number }
 export const emptyTaste=():Taste=>({enabled:true,genres:[],follows:[],feedback:{},exploration:35});
 export const norm=(s:unknown)=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export const keyOf=(i:{id:string;tmdbId?:number;mediaType?:string;title?:string;year?:string},kind:CineKind='movie')=> (i.mediaType==='tv'?'tv':i.mediaType==='movie'?'movie':kind)+':'+(Number(i.tmdbId)>0?String(i.tmdbId):norm(i.title||i.id)+'-'+(i.year||''));
@@ -127,6 +128,27 @@ export const themes:Record<string,string[]> = {
 };
 export function tags(i:CatalogMovie,m?:Meta){return [...(i.genres||[]),...(m?.genres||[]),...(m?.keywords||[]),...(m?.people||[]),...(m?.directors||[]),m?.collection||'',...(m?.countries||[])].map(norm).filter(Boolean);}
 export function matchesTheme(i:CatalogMovie,m:Meta|undefined,label:string){const corpus=norm([i.title,i.overview,...tags(i,m)].join(' '));return (themes[label]||[label]).some(x=>{const t=norm(x);return t.includes(' ')?corpus.includes(t):corpus.split(/[^a-z0-9]+/).includes(t);});}
+export function followsTitle(i:CatalogMovie,m:Meta|undefined,label:string){
+ const value=norm(label);if(!value)return false;
+ return tags(i,m).includes(value)||Boolean(themes[label]&&matchesTheme(i,m,label));
+}
+export function completion(i:CatalogMovie,history:WatchHistoryItem[],taste:Taste,kind:CineKind){
+ const k=keyOf(i,kind);
+ if(taste.feedback[k]==='seen')return 'seen';
+ // Series history is episode-level: never mark an entire series as completed from one episode.
+ if(kind==='tv')return history.some(h=>keyOf(h,kind)===k)?'started':'new';
+ let started=false;for(const h of history){if(keyOf(h,kind)!==k)continue;const duration=Number(h.durationSec),resume=Number(h.resumeTimeSec);if(duration>0&&resume/duration>=.92)return 'seen';if(resume>0)started=true;}
+ return started?'started':'new';
+}
+export function sagaOrder(items:CatalogMovie[],meta:Record<string,Meta>){
+ const date=(i:CatalogMovie)=>{const d=meta[keyOf(i,'movie')]?.releaseDate||i.releaseDate||i.year;return /^\d{4}/.test(d||'')?String(d):'9999';};
+ return items.slice().sort((a,b)=>date(a).localeCompare(date(b))||a.title.localeCompare(b.title));
+}
+export function sagaProgress(items:CatalogMovie[],history:WatchHistoryItem[],taste:Taste,meta:Record<string,Meta>){
+ const ordered=sagaOrder(items,meta),seen=ordered.filter(i=>completion(i,history,taste,'movie')==='seen').length;
+ const next=ordered.find(i=>completion(i,history,taste,'movie')!=='seen');
+ return {ordered,seen,total:ordered.length,next};
+}
 export function rank(items:CatalogMovie[],kind:CineKind,taste:Taste,history:WatchHistoryItem[],saved:CatalogMovie[],meta:Record<string,Meta>,seed:string){
  const liked=new Map<string,number>(),watched=new Set<string>(),byKey=new Map(items.map(i=>[keyOf(i,kind),i]));
  function add(i:CatalogMovie,w:number){for(const t of new Set(tags(i,meta[keyOf(i,kind)])))liked.set(t,(liked.get(t)||0)+w);}
@@ -136,7 +158,7 @@ export function rank(items:CatalogMovie[],kind:CineKind,taste:Taste,history:Watc
  for(const [k,v] of Object.entries(taste.feedback)){const i=byKey.get(k);if(i&&(v==='love'||v==='like'))add(i,v==='love'?10:5);}
  for(const g of [...taste.genres,...taste.follows])liked.set(norm(g),(liked.get(norm(g))||0)+9);
  }
- return items.filter(i=>!taste.enabled||(!['hide','seen'].includes(taste.feedback[keyOf(i,kind)])&&!watched.has(keyOf(i,kind)))).map(i=>{const k=keyOf(i,kind),aff=taste.enabled?[...new Set(tags(i,meta[k]))].reduce((s,t)=>s+(liked.get(t)||0),0):0;return {i,s:Math.min(40,aff)*((100-taste.exploration)/100)+hash(seed+k)*15+Math.min(9,Number(i.rating)||0)*.35};}).sort((a,b)=>b.s-a.s).map(x=>x.i);
+ return items.filter(i=>!taste.enabled||(!['hide','seen'].includes(taste.feedback[keyOf(i,kind)])&&!watched.has(keyOf(i,kind)))).map(i=>{const k=keyOf(i,kind),aff=taste.enabled?[...new Set(tags(i,meta[k]))].reduce((s,t)=>s+(liked.get(t)||0),0)+taste.follows.filter(label=>themes[label]&&matchesTheme(i,meta[k],label)).length*9:0;return {i,s:Math.min(40,aff)*((100-taste.exploration)/100)+hash(seed+k)*15+Math.min(9,Number(i.rating)||0)*.35};}).sort((a,b)=>b.s-a.s).map(x=>x.i);
 }
 export function buildRows(items:CatalogMovie[],kind:CineKind,meta:Record<string,Meta>,seed:string,exclude:string[]=[]){
  const used=new Set(exclude),rows:{id:string;title:string;items:CatalogMovie[]}[]=[];
@@ -158,7 +180,7 @@ export function facets(items:CatalogMovie[],kind:CineKind,meta:Record<string,Met
  if(group==='decades'&&Number(i.year)>1900)labels=[Math.floor(Number(i.year)/10)*10+'s'];
  if(group==='duration'&&m.runtime)labels=[m.runtime<=90?'Hasta 90 min':m.runtime<=120?'90–120 min':'Más de 2 horas'];
  if(group==='mood'){for(const [label,terms] of Object.entries({'Quiero reírme':['comedia','comedy'],'Quiero pensar':['misterio','mystery','psychological','psicologico'],'Pura adrenalina':['accion','action','adventure','aventura'],'En familia':['family','familia','animation','animacion'],'Noche romántica':['romance','romantic'],'Quiero pasar miedo':['horror','terror']})){if(terms.some(t=>tags(i,m).some(g=>g.includes(t))))labels.push(label);}}
- if(group==='series'&&kind==='tv'){if(m.seasons===1)labels.push('Una temporada');if(m.status==='Ended'||m.status==='Canceled')labels.push('Historias terminadas');}
+ if(group==='series'&&kind==='tv'){if((m.seasons||i.seasonsCount)===1)labels.push('Una temporada');if(m.status==='Ended'||m.status==='Canceled')labels.push('Historias terminadas');}
  for(const label of [...new Set(labels)]){const a=map.get(label)||[];a.push(i);map.set(label,a);}
  }return [...map.entries()].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
 }
