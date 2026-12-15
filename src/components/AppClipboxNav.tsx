@@ -272,7 +272,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             </button>
           )}
 
-          {onOpenRiffi && <button type="button" className="hidden lg:flex items-center gap-2 min-h-11 px-3 rounded-xl text-violet-300 hover:bg-white/10" onClick={onOpenRiffi} aria-label="Riffi"><Bot size={20}/><span className="text-sm font-bold">Riffi</span></button>}
+          {onOpenRiffi && <button type="button" className="hidden md:flex items-center justify-center gap-2 min-h-11 min-w-11 xl:px-3 rounded-xl text-violet-300 hover:bg-white/10" onClick={onOpenRiffi} aria-label="Riffi" title="Riffi"><Bot size={20}/><span className="hidden xl:inline text-sm font-bold">Riffi</span></button>}
           <button
             type="button"
             data-testid="header-search-trigger"
