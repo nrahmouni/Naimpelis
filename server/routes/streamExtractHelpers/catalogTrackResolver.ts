@@ -314,7 +314,7 @@ export async function resolveOrderedCandidateTracks(opts: {
 
     if (candidate.resolverType === 'movidy_embed') {
       const mvT0 = Date.now();
-      const resolvedMv = await withExtractTimeout(
+      const resolvedMv = await withExtractTimeout<Awaited<ReturnType<typeof resolveMovidyEmbedTrack>>, typeof TIMEOUT_SENTINEL>(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
         remainingBudget(3200),
         TIMEOUT_SENTINEL
@@ -347,7 +347,7 @@ export async function resolveOrderedCandidateTracks(opts: {
 
     if (candidate.resolverType === 'vidhide_hls') {
       const vhT0 = Date.now();
-      const unpacked = await withExtractTimeout(
+      const unpacked = await withExtractTimeout<Awaited<ReturnType<typeof unpackVidhideToHls>>, typeof TIMEOUT_SENTINEL>(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
         remainingBudget(3800),
         TIMEOUT_SENTINEL
