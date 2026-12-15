@@ -503,7 +503,7 @@ export function prewarmVodHlsProxyUrl(proxyUrl: string): Promise<void> {
       return inFlightVodPipelinePrewarm.get(targetUrl)!;
     }
 
-    const task = (async () => {
+    const task = Promise.resolve().then(async () => {
       try {
         await assertSafeProxyUrl(targetUrl);
         const profile = resolveDomainHeaderProfile(
@@ -533,7 +533,7 @@ export function prewarmVodHlsProxyUrl(proxyUrl: string): Promise<void> {
           inFlightVodPipelinePrewarm.delete(targetUrl);
         }
       }
-    })();
+    });
 
     inFlightVodPipelinePrewarm.set(targetUrl, task);
     return task;
