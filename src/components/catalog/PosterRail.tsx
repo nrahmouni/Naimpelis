@@ -5,6 +5,7 @@ import { pickLang } from '../../utils/i18n';
 
 export function PosterRail({ lang, children, className }: React.PropsWithChildren<{ lang: AppLanguage; className: string }>) {
   const rail = useRef<HTMLDivElement>(null);
+  const shelf = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true, page: 0, totalPages: 1 });
 
   useEffect(() => {
@@ -41,6 +42,23 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
     };
   }, [React.Children.count(children)]);
 
+  useEffect(() => {
+    const node = shelf.current;
+    if (!node || typeof IntersectionObserver !== 'function' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Never hide offscreen rows or animate a row that already contains keyboard focus.
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      if (!node.contains(document.activeElement) &&
+          window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        node.setAttribute('data-obsidian-arrived', 'true');
+      }
+      observer.disconnect();
+    }, { threshold: 0.15 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   function move(direction: number) {
     const node = rail.current;
     if (!node) return;
@@ -59,7 +77,7 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
   }
 
   return (
-    <div className="poster-shelf group/shelf relative">
+    <div ref={shelf} className="poster-shelf group/shelf relative">
       <button
         className="shelf-step"
         disabled={edges.start}
