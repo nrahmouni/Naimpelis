@@ -63,3 +63,34 @@ describe('native TV guide UX', () => {
     expect(r.next.textContent).toBe('');
   });
 });
+
+describe('native TV living-room search and navigation', () => {
+  it('ignores a late result after the user searches for something else', () => {
+    const search = source.slice(source.indexOf('var tvSearchSequence'), source.indexOf('function appendTvCinemaTabs'));
+    const requests: { done: (error: Error | null, data?: unknown) => void }[] = [];
+    const catalogData = { searchQuery: '', searchResults: [], searching: false };
+    const ctx = {
+      activeHubTab: 'search', activeScreen: 'hub', activeTvLang: 'es', catalogData,
+      renderHubContent: () => {}, filterTdtChannels: () => [],
+      xhrJson: (_m: string, _url: string, _p: unknown, done: (error: Error | null, data?: unknown) => void) => requests.push({ done }),
+    };
+    const run = runInNewContext(search + '\nrunTvSearch;', ctx) as (q: string) => void;
+    run('old'); run('new');
+    requests[2].done(null, { movies: [{ title: 'New' }] });
+    requests[3].done(null, { series: [] });
+    requests[0].done(null, { movies: [{ title: 'Old' }] });
+    requests[1].done(null, { series: [] });
+    expect(catalogData.searchResults).toEqual([{ title: 'New' }]);
+    expect(catalogData.searching).toBe(false);
+  });
+  it('keeps cinema navigation and the living-room stylesheet on the isolated receiver', () => {
+    const html = readFileSync(new URL('../public/tv-receiver.html', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../public/tv/tv-living-room.css', import.meta.url), 'utf8');
+    expect(html).toContain('/tv/tv-living-room.css');
+    expect(html.match(/data-tab="movies"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-tab="series"');
+    expect(source).toContain('appendTvCinemaTabs(hubDynamicContent)');
+    expect(css).toContain('@media(min-width:900px)');
+    expect(css).not.toContain('backdrop-filter');
+  });
+});

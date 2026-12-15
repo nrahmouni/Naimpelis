@@ -23,6 +23,7 @@ function getFocusableRoot() {
     if (mw) return mw;
   }
   if (activeScreen === 'player' && isMiniGuideOpen && miniGuideDrawer) return miniGuideDrawer;
+  if (activeScreen === 'player' && standbyOverlay && window.getComputedStyle(standbyOverlay).display !== 'none') return standbyOverlay;
   if (activeScreen === 'player') return playerScreen;
   if (activeScreen === 'pairing') return pairingScreen;
   return hubScreen;
@@ -38,6 +39,20 @@ function invalidateTvFocusCache() {
 }
 window.invalidateTvFocusCache = invalidateTvFocusCache;
 
+function isTvFocusTargetVisible(el, root) {
+  var node = el;
+  while (node && node.nodeType === 1) {
+    if (node.hidden || node.getAttribute('aria-hidden') === 'true' || node.getAttribute('inert') !== null) return false;
+    var style = window.getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || parseFloat(style.opacity) === 0) return false;
+    if (node === root) break;
+    node = node.parentElement;
+  }
+  return true;
+}
+document.addEventListener('scroll', invalidateTvFocusCache, true);
+window.addEventListener('resize', invalidateTvFocusCache);
+
 function getVisibleFocusables() {
   var root = getFocusableRoot();
   if (!root) return [];
@@ -49,9 +64,8 @@ function getVisibleFocusables() {
   var out = [];
   for (var i = 0; i < all.length; i++) {
     var el = all[i];
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.getAttribute('aria-hidden') === 'true' || el.tabIndex < 0 || el.offsetParent === null) continue;
-    var style = window.getComputedStyle(el);
-    if (style.visibility === 'hidden' || style.display === 'none') continue;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.tabIndex < 0) continue;
+    if (!isTvFocusTargetVisible(el, root)) continue;
     var rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
     out.push({ el: el, rect: rect });
@@ -72,7 +86,7 @@ function ensureFocusVisibleInContainer(el, chosenRect) {
     var parent = el.parentNode;
     while (parent && parent !== document.body) {
       var cls = typeof parent.className === 'string' ? parent.className : '';
-      if (cls && cls.indexOf('tv-rail') !== -1) {
+      if (cls && /(?:tv-rail|tv-filter-row|tv-cinema-switch|rail-nav-list|tv-fut-scope-row|tv-chips-row)/.test(cls)) {
         railParent = parent;
         pRect = parent.getBoundingClientRect();
         break;
@@ -122,7 +136,7 @@ function moveFocusDirection(dir) {
     return;
   }
 
-  // Keep the category/content boundary predictable on a horizontal TV menu (never trip into isolated Search).
+  // Match the remote boundary to the actual desktop TV sidebar or compact horizontal menu.
   if (getFocusableRoot() === hubScreen && hubDynamicContent && activeHubTab !== 'games') {
     var topRailEl = document.getElementById('tv-side-rail');
     var firstContent = null;
@@ -130,11 +144,12 @@ function moveFocusDirection(dir) {
     for (var n = 0; n < list.length; n++) {
       var element = list[n].el;
       if (!firstContent && hubDynamicContent.contains(element)) firstContent = list[n];
-      if (element.getAttribute('data-tab') === activeHubTab) activeTab = list[n];
+      if (element.getAttribute('aria-current') === 'page' && topRailEl && topRailEl.contains(element)) activeTab = list[n];
     }
     var boundaryTarget = null;
-    if (dir === 'down' && topRailEl && topRailEl.contains(active)) boundaryTarget = firstContent;
-    if (dir === 'up' && firstContent && active === firstContent.el) boundaryTarget = activeTab || document.getElementById('btn-stage-search');
+    var sideMenu = window.innerWidth >= 900;
+    if (dir === (sideMenu ? 'right' : 'down') && topRailEl && topRailEl.contains(active)) boundaryTarget = firstContent;
+    if (dir === (sideMenu ? 'left' : 'up') && firstContent && active === firstContent.el) boundaryTarget = activeTab || document.getElementById('btn-stage-search');
     if (boundaryTarget && boundaryTarget.el) {
       boundaryTarget.el.focus();
       ensureFocusVisibleInContainer(boundaryTarget.el, boundaryTarget.rect);
@@ -213,19 +228,7 @@ var btnStageSearch = document.getElementById('btn-stage-search');
 for (var t = 0; t < tabBtns.length; t++) {
   (function (tb) {
     tb.onclick = function () {
-      for (var k = 0; k < tabBtns.length; k++) {
-        tabBtns[k].className = 'hub-tab-btn rail-item';
-        tabBtns[k].removeAttribute('aria-current');
-      }
-      var curTab = tb.getAttribute('data-tab') || 'home';
-      if (curTab !== 'search') window.__riffanLastHubTab = curTab;
-      tb.className = 'hub-tab-btn rail-item active';
-      tb.setAttribute('aria-current', 'page');
-      if (btnStageSearch) btnStageSearch.className = 'rail-item rail-util-btn rail-search-isolated';
-      activeHubTab = curTab;
-      if (curTab === 'tdt') activeLiveSearch = '';
-      if (hubScrollBody) hubScrollBody.scrollTop = 0;
-      renderHubContent();
+      selectHubTabProgrammatic(tb.getAttribute('data-tab') || 'home');
     };
   })(tabBtns[t]);
 }

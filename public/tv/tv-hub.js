@@ -296,6 +296,7 @@ function buildCardButton(item, kind) {
   btn.type = 'button';
   btn.className = kind === 'tdt' ? 'tv-card channel-card' : 'tv-card';
   btn.tabIndex = 0;
+  btn.setAttribute('aria-label', String(kind === 'tdt' ? item.name || 'TV' : item.title || tvT('movieLabel')));
 
   if (kind === 'tdt') {
     btn.setAttribute('data-tdt-id', item.id);
@@ -389,13 +390,14 @@ function buildCardButton(item, kind) {
 
 function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverride) {
   if (!items || !items.length) return;
-  var sec = document.createElement('div');
+  var sec = document.createElement('section');
   sec.className = 'tv-section';
+  sec.setAttribute('aria-label', title);
   var head = document.createElement('div');
   head.className = 'tv-section-head';
   head.innerHTML =
-    '<div class="tv-section-title">' + escapeHtml(title) + '</div>' +
-    '<div class="tv-section-sub">' + escapeHtml(subtitle) + '</div>';
+    '<h2 class="tv-section-title">' + escapeHtml(title) + '</h2>' +
+    (subtitle ? '<div class="tv-section-sub">' + escapeHtml(subtitle) + '</div>' : '');
   sec.appendChild(head);
 
   var list = document.createElement('div');
@@ -443,14 +445,17 @@ function selectHubTabProgrammatic(tabKey, filterKey) {
   for (var k = 0; k < tabBtns.length; k++) {
     var dk = tabBtns[k].getAttribute('data-tab');
     var cls = 'hub-tab-btn rail-item';
-    if (dk === tabKey) cls += ' active';
+    var selectedTab = dk === tabKey || (dk === 'movies' && (tabKey === 'series' || tabKey === 'releases' || tabKey === 'anime'));
+    if (selectedTab) cls += ' active';
     tabBtns[k].className = cls;
-    if (dk === tabKey) tabBtns[k].setAttribute('aria-current', 'page');
+    if (selectedTab) tabBtns[k].setAttribute('aria-current', 'page');
     else tabBtns[k].removeAttribute('aria-current');
   }
   var searchBtn = document.getElementById('btn-stage-search');
   if (searchBtn) {
     searchBtn.className = 'rail-item rail-util-btn rail-search-isolated' + (tabKey === 'search' ? ' active' : '');
+    if (tabKey === 'search') searchBtn.setAttribute('aria-current', 'page');
+    else searchBtn.removeAttribute('aria-current');
   }
   activeHubTab = tabKey;
   if (tabKey === 'tdt') {
@@ -522,13 +527,12 @@ function buildHeroCard(featured, showLiveShortcut) {
   var hero = document.createElement('div');
   hero.className = 'tv-hero';
   var bgSrc = featured.backdrop || featured.poster || '';
-  var posterSrc = featured.poster || featured.backdrop || '';
   var isTv = featured.mediaType === 'tv';
   var metaStr = (isTv ? tvT('heroSeriesMeta') : tvT('heroMovieMeta')) +
     (featured.year ? ' · ' + featured.year : '') +
     (featured.rating ? ' · ★ ' + featured.rating : '');
   hero.innerHTML =
-    (bgSrc ? '<img class="tv-hero-bg" src="' + escapeHtml(bgSrc) + '" alt="" />' : '') +
+    (bgSrc ? '<img class="tv-hero-bg' + (featured.backdrop ? '' : ' tv-hero-poster-fallback-art') + '" src="' + escapeHtml(bgSrc) + '" alt="" />' : '') +
     '<div class="tv-hero-grad"></div>' +
     '<div class="tv-hero-content">' +
     '<div class="tv-hero-meta">' + escapeHtml(metaStr) + '</div>' +
@@ -538,8 +542,9 @@ function buildHeroCard(featured, showLiveShortcut) {
     '<button type="button" class="tv-btn-primary" id="btn-hero-play" tabindex="0">' + SVG_ICON_PLAY + '<span>' + escapeHtml(isTv ? tvT('heroWatchSeasons') : tvT('heroPlayNow')) + '</span></button>' +
     (showLiveShortcut ? '<button type="button" class="tv-btn" id="btn-hero-live" tabindex="0">' + escapeHtml(tvT('heroLiveAction')) + '</button>' : '') +
     '<button type="button" class="tv-btn" id="btn-hero-surprise" tabindex="0">' + escapeHtml(tvT('heroSurprise')) + '</button>' +
-    '</div></div>' +
-    (posterSrc ? '<div class="tv-hero-poster-wrap"><img class="tv-hero-poster-img" src="' + escapeHtml(posterSrc) + '" alt="" /></div>' : '');
+    '</div></div>';
+  var heroImage = hero.querySelector('.tv-hero-bg');
+  if (heroImage) heroImage.onerror = function () { heroImage.style.display = 'none'; };
 
   setTimeout(function () {
     var pBtn = document.getElementById('btn-hero-play');
@@ -794,42 +799,103 @@ function renderSearchInstantChannels(stripEl, queryStr) {
   appendSection(stripEl, tvT('searchInstantLiveTitle'), matches.length + ' · ' + tvT('liveBadge'), matches.slice(0, 12), 'tdt', false);
 }
 
+var tvSearchSequence = 0;
+var tvSearchFinishedQuery = '';
+var tvSearchErrorCount = 0;
+
 function runTvSearch(queryStr) {
   var clean = String(queryStr || '').replace(/^\s+|\s+$/g, '');
+  var requestId = ++tvSearchSequence;
+  var requestLang = activeTvLang;
   catalogData.searchQuery = clean;
-  if (!clean) {
-    catalogData.searchResults = [];
-    renderHubContent();
-    return;
-  }
-  catalogData.searching = true;
-  renderHubContent();
-
+  catalogData.searchResults = [];
+  tvSearchFinishedQuery = '';
+  tvSearchErrorCount = 0;
+  catalogData.searching = !!clean;
+  if (activeHubTab === 'search') renderHubContent();
+  if (!clean) return;
   var done = 0;
-  var collected = [];
+  var errors = 0;
+  var movies = [];
+  var series = [];
+  var channels = [];
   var channelMatches = filterTdtChannels('all', clean);
   for (var c = 0; c < Math.min(18, channelMatches.length); c++) {
-    collected.push({ _isTdt: true, tdt: channelMatches[c] });
+    channels.push({ _isTdt: true, tdt: channelMatches[c] });
   }
-  function finishOne() {
+  function finishOne(error) {
+    if (requestId !== tvSearchSequence || requestLang !== activeTvLang || catalogData.searchQuery !== clean) return;
+    if (error) errors++;
     done++;
     if (done < 2) return;
     catalogData.searching = false;
-    catalogData.searchResults = collected;
-    renderHubContent(true);
+    catalogData.searchResults = channels.concat(movies, series);
+    tvSearchFinishedQuery = clean;
+    tvSearchErrorCount = errors;
+    if (activeHubTab === 'search' && activeScreen === 'hub') renderHubContent(true);
   }
-  xhrJson('GET', '/api/catalog/movies?query=' + encodeURIComponent(clean) + '&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (_e, d) {
-    if (d && Array.isArray(d.movies)) {
-      for (var i = 0; i < Math.min(12, d.movies.length); i++) collected.push(d.movies[i]);
-    }
-    finishOne();
+  xhrJson('GET', '/api/catalog/movies?query=' + encodeURIComponent(clean) + '&page=1&lang=' + encodeURIComponent(requestLang), null, function (err, d) {
+    if (!err && d && Array.isArray(d.movies)) movies = d.movies.slice(0, 12);
+    finishOne(err);
   });
-  xhrJson('GET', '/api/catalog/series?query=' + encodeURIComponent(clean) + '&lang=' + encodeURIComponent(activeTvLang) + '&page=1', null, function (_e, d) {
-    if (d && Array.isArray(d.series)) {
-      for (var i = 0; i < Math.min(12, d.series.length); i++) collected.push(d.series[i]);
-    }
-    finishOne();
+  xhrJson('GET', '/api/catalog/series?query=' + encodeURIComponent(clean) + '&lang=' + encodeURIComponent(requestLang) + '&page=1', null, function (err, d) {
+    if (!err && d && Array.isArray(d.series)) series = d.series.slice(0, 12);
+    finishOne(err);
   });
+}
+
+function appendTvCinemaTabs(parent) {
+  var group = document.createElement('nav');
+  group.className = 'tv-cinema-switch';
+  group.setAttribute('aria-label', tvEpgCopy('Catálogo de cine', 'Catàleg de cinema', 'Cinema catalogue'));
+  var options = [
+    { id: 'movies', label: tvEpgCopy('Películas', 'Pel·lícules', 'Movies') },
+    { id: 'series', label: tvEpgCopy('Series', 'Sèries', 'Series') },
+    { id: 'releases', label: tvEpgCopy('Estrenos', 'Estrenes', 'New releases') },
+    { id: 'anime', label: 'Anime' }
+  ];
+  for (var i = 0; i < options.length; i++) {
+    (function (option) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'tv-cinema-' + option.id;
+      btn.className = 'tv-filter-pill' + (activeHubTab === option.id ? ' active' : '');
+      btn.setAttribute('aria-pressed', activeHubTab === option.id ? 'true' : 'false');
+      btn.textContent = option.label;
+      btn.onclick = function () {
+        selectHubTabProgrammatic(option.id);
+        var next = document.getElementById('tv-cinema-' + option.id);
+        if (next) next.focus();
+      };
+      group.appendChild(btn);
+    })(options[i]);
+  }
+  parent.appendChild(group);
+}
+
+function appendTvCatalogState(parent) {
+  var state = document.createElement('section');
+  state.className = 'tv-empty-state';
+  var heading = document.createElement('h2');
+  heading.textContent = catalogData.loaded
+    ? tvEpgCopy('Catálogo no disponible', 'Catàleg no disponible', 'Catalogue unavailable')
+    : tvEpgCopy('Cargando catálogo…', 'Carregant catàleg…', 'Loading catalogue…');
+  state.appendChild(heading);
+  if (catalogData.loaded) {
+    var retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'tv-btn-primary';
+    retry.textContent = tvEpgCopy('Reintentar', 'Tornar-ho a provar', 'Try again');
+    retry.onclick = function () {
+      retry.disabled = true;
+      catalogData.loaded = false;
+      tvCatalogRetryCount = 0;
+      renderHubContent();
+      loadTvCatalog();
+    };
+    state.appendChild(retry);
+  } else state.setAttribute('role', 'status');
+  parent.appendChild(state);
 }
 
 function renderHubContent(focusFirstResult) {
@@ -852,7 +918,7 @@ function renderHubContent(focusFirstResult) {
     panel.className = 'tv-search-panel';
     panel.innerHTML =
       '<form id="tv-search-form" class="tv-search-row">' +
-      '<input type="text" id="tv-search-input" class="tv-search-input" placeholder="' + escapeHtml(tvT('searchPh')) + '" value="' + escapeHtml(catalogData.searchQuery) + '" tabindex="0" />' +
+      '<input type="text" id="tv-search-input" class="tv-search-input" aria-label="' + escapeHtml(tvEpgCopy('Buscar contenido', 'Cercar contingut', 'Search content')) + '" placeholder="' + escapeHtml(tvT('searchPh')) + '" value="' + escapeHtml(catalogData.searchQuery) + '" tabindex="0" />' +
       '<button type="submit" class="tv-btn-primary" tabindex="0">' + escapeHtml(tvT('searchSubmit')) + '</button>' +
       '</form>' +
       '<div class="tv-chips-row">' +
@@ -882,6 +948,15 @@ function renderHubContent(focusFirstResult) {
       if (sForm && sInput) {
         sInput.oninput = function () {
           var val = sInput.value || '';
+          if (val !== catalogData.searchQuery) {
+            tvSearchSequence++;
+            catalogData.searchResults = [];
+            catalogData.searching = false;
+            tvSearchFinishedQuery = '';
+            tvSearchErrorCount = 0;
+            var previous = document.getElementById('tv-search-results');
+            if (previous && previous.parentNode) previous.parentNode.removeChild(previous);
+          }
           catalogData.searchQuery = val;
           if (tvSearchDebounce) clearTimeout(tvSearchDebounce);
           tvSearchDebounce = setTimeout(function () {
@@ -907,34 +982,48 @@ function renderHubContent(focusFirstResult) {
       }
     }, 0);
 
+    var results = document.createElement('div');
+    results.id = 'tv-search-results';
+    results.setAttribute('aria-live', 'polite');
+    hubDynamicContent.appendChild(results);
     if (catalogData.searching) {
       var ld = document.createElement('div');
-      ld.style.cssText = 'padding:34px;text-align:center;color:#c8c8d8;font-size:18px;font-weight:700;';
+      ld.className = 'tv-empty-state';
+      ld.setAttribute('role', 'status');
       ld.textContent = tvT('searching');
-      hubDynamicContent.appendChild(ld);
-      if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
-      return;
-    }
-
-    if (catalogData.searchResults.length > 0) {
-      var mixedSec = document.createElement('div');
-      mixedSec.className = 'tv-section';
-      mixedSec.innerHTML = '<div class="tv-section-head"><div class="tv-section-title">' + escapeHtml(tvT('searchResultsFor')) + ' "' + escapeHtml(catalogData.searchQuery) + '"</div></div>';
-      var grid = document.createElement('div');
-      grid.className = 'tv-grid';
+      results.appendChild(ld);
+    } else if (tvSearchFinishedQuery && tvSearchFinishedQuery === catalogData.searchQuery) {
+      var foundChannels = [], foundMovies = [], foundSeries = [];
       for (var r = 0; r < catalogData.searchResults.length; r++) {
-        var resItem = catalogData.searchResults[r];
-        if (resItem._isTdt) grid.appendChild(buildCardButton(resItem.tdt, 'tdt'));
-        else grid.appendChild(buildCardButton(resItem, 'media'));
+        var item = catalogData.searchResults[r];
+        if (item._isTdt) foundChannels.push(item.tdt);
+        else if (item.mediaType === 'tv') foundSeries.push(item);
+        else foundMovies.push(item);
       }
-      mixedSec.appendChild(grid);
-      hubDynamicContent.appendChild(mixedSec);
-      if (focusFirstResult) {
-        setTimeout(function () {
-          var firstRes = grid.querySelector('.tv-card');
-          if (firstRes && firstRes.focus) firstRes.focus();
-        }, 40);
+      appendSection(results, tvEpgCopy('Canales', 'Canals', 'Channels'), '', foundChannels, 'tdt', false);
+      appendSection(results, tvEpgCopy('Películas', 'Pel·lícules', 'Movies'), '', foundMovies, 'media', false);
+      appendSection(results, tvEpgCopy('Series', 'Sèries', 'Series'), '', foundSeries, 'media', false);
+      if (!catalogData.searchResults.length || tvSearchErrorCount) {
+        var message = document.createElement('div');
+        message.className = 'tv-empty-state';
+        message.textContent = tvSearchErrorCount
+          ? tvEpgCopy('No se han podido consultar todos los catálogos. Puedes volver a intentarlo.', 'No s’han pogut consultar tots els catàlegs.', 'Some catalogues could not be reached. Please try again.')
+          : tvEpgCopy('No hay resultados. Prueba otro título o canal.', 'No hi ha resultats. Prova un altre títol o canal.', 'No results. Try another title or channel.');
+        if (tvSearchErrorCount) {
+          var retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'tv-btn';
+          retry.textContent = tvEpgCopy('Reintentar', 'Tornar-ho a provar', 'Try again');
+          retry.onclick = function () { runTvSearch(catalogData.searchQuery); };
+          message.appendChild(retry);
+        }
+        results.appendChild(message);
       }
+      if (focusFirstResult) setTimeout(function () {
+        if (activeHubTab !== 'search' || activeScreen !== 'hub' || !document.body.contains(results)) return;
+        var firstRes = results.querySelector('.tv-card') || results.querySelector('button') || document.getElementById('tv-search-input');
+        if (firstRes && firstRes.focus) firstRes.focus();
+      }, 40);
     } else if (catalogData.searchQuery) {
       renderSearchInstantChannels(instantLiveStrip, catalogData.searchQuery);
     }
@@ -946,21 +1035,20 @@ function renderHubContent(focusFirstResult) {
     var featured = catalogData.cinemaReleases[0] || catalogData.movies[0] || catalogData.newSeasons[0];
     var hero = buildHeroCard(featured, true);
     if (hero) hubDynamicContent.appendChild(hero);
-    hubDynamicContent.appendChild(buildQuickActionDock());
-
     // Deduplicate hero title from the first visible cinema row (Netflix / Max editorial flow)
     var releasesForRail = catalogData.cinemaReleases || [];
-    if (featured && releasesForRail.length > 1) {
+    if (featured && releasesForRail.length > 0) {
       var filteredRel = [];
       for (var ri = 0; ri < releasesForRail.length; ri++) {
         if (releasesForRail[ri] && releasesForRail[ri].title !== featured.title) {
           filteredRel.push(releasesForRail[ri]);
         }
       }
-      if (filteredRel.length > 0) releasesForRail = filteredRel;
+      releasesForRail = filteredRel;
     }
 
-    appendSection(hubDynamicContent, tvT('secReleasesTitle'), tvT('secReleasesSub'), releasesForRail, 'media', false);
+    appendSection(hubDynamicContent, tvT('secReleasesTitle'), '', releasesForRail, 'media', false);
+    hubDynamicContent.appendChild(buildQuickActionDock());
 
     var spainTdtList = filterTdtChannels('es_tdt');
     var daznMovistarList = filterTdtChannels('es_sports');
@@ -1018,6 +1106,7 @@ function renderHubContent(focusFirstResult) {
         fb.textContent = fObj.label;
         fb.tabIndex = 0;
         fb.setAttribute('data-filter', fObj.key);
+        fb.setAttribute('aria-pressed', activeLiveFilter === fObj.key ? 'true' : 'false');
         fb.onclick = function () {
           activeLiveFilter = fObj.key;
           activeLiveVisibleLimit = 36;
@@ -1037,6 +1126,7 @@ function renderHubContent(focusFirstResult) {
     epgToggleBtn.id = 'btn-live-epg-toggle';
     epgToggleBtn.className = 'tv-btn tv-live-epg-pill' + (isEpgMode ? ' active-epg' : '');
     epgToggleBtn.tabIndex = 0;
+    epgToggleBtn.setAttribute('aria-pressed', isEpgMode ? 'true' : 'false');
     epgToggleBtn.textContent = isEpgMode
       ? tvEpgCopy('Canales', 'Canals', 'Channels')
       : tvEpgCopy('Guía EPG', 'Guia EPG', 'EPG Guide');
@@ -1068,37 +1158,43 @@ function renderHubContent(focusFirstResult) {
       window.renderTvChampionsInto(hubDynamicContent);
     }
   } else if (activeHubTab === 'releases') {
+    appendTvCinemaTabs(hubDynamicContent);
     var rHero = buildHeroCard(catalogData.cinemaReleases[0] || catalogData.newSeasons[0], false);
     if (rHero) hubDynamicContent.appendChild(rHero);
     appendSection(hubDynamicContent, tvT('secReleasesTitle'), tvT('releasesAllSub'), catalogData.cinemaReleases, 'media', true);
     appendSection(hubDynamicContent, tvT('seasonsAllTitle'), tvT('seasonsAllSub'), catalogData.newSeasons, 'media', true);
   } else if (activeHubTab === 'movies') {
+    appendTvCinemaTabs(hubDynamicContent);
     var mFeat = catalogData.movies[0] || catalogData.cinemaReleases[0];
     var mHero = buildHeroCard(mFeat, false);
     if (mHero) hubDynamicContent.appendChild(mHero);
     var mList = catalogData.movies || [];
-    if (mFeat && mList.length > 1) {
+    if (mFeat && mList.length > 0) {
       var mDedup = [];
       for (var mi = 0; mi < mList.length; mi++) {
         if (mList[mi] && mList[mi].title !== mFeat.title) mDedup.push(mList[mi]);
       }
-      if (mDedup.length > 0) mList = mDedup;
+      mList = mDedup;
     }
-    appendSection(hubDynamicContent, tvT('moviesCatalogTitle'), tvT('moviesCatalogSub'), mList, 'media', true);
+    appendSection(hubDynamicContent, tvT('moviesCatalogTitle'), '', mList, 'media', true);
+    if (!mFeat && !mList.length) appendTvCatalogState(hubDynamicContent);
   } else if (activeHubTab === 'series') {
+    appendTvCinemaTabs(hubDynamicContent);
     var sFeat = catalogData.series[0] || catalogData.newSeasons[0];
     var sHero = buildHeroCard(sFeat, false);
     if (sHero) hubDynamicContent.appendChild(sHero);
     var sList = catalogData.series || [];
-    if (sFeat && sList.length > 1) {
+    if (sFeat && sList.length > 0) {
       var sDedup = [];
       for (var si = 0; si < sList.length; si++) {
         if (sList[si] && sList[si].title !== sFeat.title) sDedup.push(sList[si]);
       }
-      if (sDedup.length > 0) sList = sDedup;
+      sList = sDedup;
     }
-    appendSection(hubDynamicContent, tvT('seriesCatalogTitle'), tvT('seriesCatalogSub'), sList, 'media', true);
+    appendSection(hubDynamicContent, tvT('seriesCatalogTitle'), '', sList, 'media', true);
+    if (!sFeat && !sList.length) appendTvCatalogState(hubDynamicContent);
   } else if (activeHubTab === 'anime') {
+    appendTvCinemaTabs(hubDynamicContent);
     var aHero = buildHeroCard(catalogData.anime[0], false);
     if (aHero) hubDynamicContent.appendChild(aHero);
     appendSection(hubDynamicContent, tvT('secAnimeTitle'), tvT('animeCatalogSub'), catalogData.anime, 'media', true);
