@@ -30,7 +30,7 @@ export function createRiffiOctopus(){
   const turban=new THREE.Group();turban.position.y=1.04;head.add(turban);
   mesh(turban,sphere,fabric,0,.14,-.035,.96,.58,.77);
   for(let i=0;i<5;i++){
-    const band=mesh(turban,torus,i%2?fold:fabric,0,-.14+i*.103,0,.88-i*.043,.23,.69-i*.028);
+    const band=mesh(turban,torus,i%2?fold:fabric,0,-.14+i*.103,0,.88-i*.043,.69-i*.028,.23);
     band.rotation.x=Math.PI/2+.11;band.rotation.z=(i%2?.15:-.12);
   }
   for(const side of [-1,1]){
@@ -46,7 +46,7 @@ export function createRiffiOctopus(){
   const tentacles:Array<{angle:number;geometry:THREE.BufferGeometry;cups:THREE.Group[];length:number}>=[];
   for(let a=0;a<8;a++){
     const positions=new Float32Array((steps+1)*(sides+1)*3),indices:number[]=[];
-    for(let i=0;i<steps;i++)for(let j=0;j<sides;j++){const v=i*(sides+1)+j;indices.push(v,v+sides+1,v+1,v+1,v+sides+1,v+sides+2);}
+    for(let i=0;i<steps;i++)for(let j=0;j<sides;j++){const v=i*(sides+1)+j;indices.push(v,v+1,v+sides+1,v+1,v+sides+2,v+sides+1);}
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));geometry.setIndex(indices);geometries.push(geometry);
     const tube=new THREE.Mesh(geometry,skin);tube.frustumCulled=false;root.add(tube);
     const cups:THREE.Group[]=[];
