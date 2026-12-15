@@ -2,6 +2,7 @@ import {shouldHandleNavigation,tabHref} from '../utils/semanticNavigation';
 import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
+  Clapperboard,
   Film,
   Gamepad2,
   Home,
@@ -83,6 +84,7 @@ export function DesktopNavigationRail({
     { id: 'tv', icon: Tv, text: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }) },
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
     { id: 'music', icon: Music, text: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
+    { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
     { id: 'juegos', icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
   ] as const;
 
