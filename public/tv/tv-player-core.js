@@ -171,6 +171,13 @@ function stopLiveStallMonitor() {
   videoStallReconnectTried = false;
 }
 
+// Only restart a live stream when playback really stopped; a depleted buffer
+// must not bypass the recovery timer simply because readyState dropped.
+function tvLiveRecoveryStage(elapsed, attempted, googleTv) {
+  if (elapsed >= (googleTv ? 19000 : 13000)) return 2;
+  if (!attempted && elapsed >= (googleTv ? 8500 : 5500)) return 1;
+  return 0;
+}
 function startLiveStallMonitor() {
   stopLiveStallMonitor();
   videoStallWatchInterval = setInterval(function () {
@@ -202,9 +209,9 @@ function startLiveStallMonitor() {
       return;
     }
     videoAudioOnlyStartedAt = 0;
-    if (videoEl.readyState < 2 || !videoEl.videoWidth || videoEl.videoWidth === 0) {
-      return;
-    }
+    // Wait for initial metadata, but monitor rebuffering after playback has started.
+    if (videoLastProgressTime < 0 && (videoEl.readyState < 2 || !videoEl.videoWidth)) return;
+    if (videoEl.seeking) { videoStallStartedAt = 0; videoLastProgressTime = -1; return; }
     var curT = Number(videoEl.currentTime || 0);
 
     if (videoLastProgressTime < 0 || Math.abs(curT - videoLastProgressTime) >= 0.05) {
@@ -227,14 +234,15 @@ function startLiveStallMonitor() {
       return;
     }
     var stalledElapsedMs = nowMs - videoStallStartedAt;
-    if (stalledElapsedMs >= 5500 && !videoStallReconnectTried) {
+    var recoveryStage = tvLiveRecoveryStage(stalledElapsedMs, videoStallReconnectTried, typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice);
+    if (recoveryStage === 1) {
       videoStallReconnectTried = true;
       if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
         try { hlsInstance.startLoad(); } catch (eLoad) {}
       }
       return;
     }
-    if (stalledElapsedMs >= 13000) {
+    if (recoveryStage === 2) {
       videoStallStartedAt = nowMs;
       videoStallReconnectTried = false;
       if (hlsInstance && currentUrl) {
@@ -1166,14 +1174,15 @@ function applyVideoState(vs, forceReload) {
       nextUrl.indexOf('/api/dvb-live/') !== -1 ||
       nextUrl.indexOf('/api/belix/stream/') !== -1;
 
+    var googleTv = typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice;
     var hls = new window.Hls({
-      enableWorker: !smartTv,
+      enableWorker: !smartTv || googleTv,
       lowLatencyMode: false,
       startFragPrefetch: true,
       startPosition: isLive ? -1 : targetSec,
-      liveSyncDurationCount: isLive ? (smartTv ? 3 : (isDvbLive ? 2 : 3)) : 3,
-      liveMaxLatencyDurationCount: isLive ? (smartTv ? 9 : 8) : 12,
-      maxLiveSyncPlaybackRate: isLive ? 1.03 : 1,
+      liveSyncDurationCount: isLive ? (googleTv ? 4 : (smartTv ? 3 : (isDvbLive ? 2 : 3))) : 3,
+      liveMaxLatencyDurationCount: isLive ? (googleTv ? 12 : (smartTv ? 9 : 8)) : 12,
+      maxLiveSyncPlaybackRate: isLive && !googleTv ? 1.03 : 1,
       backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
       maxBufferLength: smartTv ? 30 : (isLive ? 36 : 45),
       maxMaxBufferLength: smartTv ? 60 : (isLive ? 72 : 90),
@@ -1183,7 +1192,7 @@ function applyVideoState(vs, forceReload) {
       nudgeMaxRetry: 10,
       capLevelToPlayerSize: true,
       maxAudioFramesDrift: isLive ? 3 : 4,
-      abrEwmaDefaultEstimate: smartTv ? 2400000 : (isLive ? 4500000 : 5500000),
+      abrEwmaDefaultEstimate: googleTv && isLive ? 1600000 : (smartTv ? 2400000 : (isLive ? 4500000 : 5500000)),
       manifestLoadingTimeOut: isDvbLive ? 12000 : 12000,
       manifestLoadingMaxRetry: 4,
       manifestLoadingRetryDelay: 250,
@@ -1221,7 +1230,7 @@ function applyVideoState(vs, forceReload) {
       nonFatalNetErrors = 0;
     });
     hls.on(window.Hls.Events.ERROR, function (_ev, data) {
-      if (!data) return;
+      if (hlsInstance !== hls || !data) return;
       var httpStatus = (data.response && typeof data.response.code === 'number') ? data.response.code : 0;
       if (!data.fatal) {
         if (

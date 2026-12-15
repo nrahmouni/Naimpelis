@@ -291,7 +291,7 @@ function buildCardButton(item, kind) {
 
   if (kind === 'tdt') {
     btn.setAttribute('data-tdt-id', item.id);
-    var dialText = item.dial ? tvT('dialPrefix') + item.dial : (item.network || tvT('liveNow'));
+    var dialText = item.dial ? String(item.dial) : '';
     var grad = getChannelBrandGradient(item);
     var chEpg = catalogData.epg ? catalogData.epg[item.id] : null;
     var nowTitle = chEpg && chEpg.now && chEpg.now.title ? chEpg.now.title : tvEpgUnknown();
@@ -304,8 +304,8 @@ function buildCardButton(item, kind) {
     btn.innerHTML =
       '<div class="tv-channel-stage" style="background:' + grad + ';">' +
       '<div class="tv-channel-stage-top">' +
-      '<span class="tv-channel-dial">' + escapeHtml(dialText) + '</span>' +
-      '<span class="tv-channel-live"><span class="tv-live-dot"></span>' + escapeHtml(tvT('liveBadge')) + '</span>' +
+      (dialText ? '<span class="tv-channel-dial" aria-label="' + escapeHtml(tvT('dialPrefix') + dialText) + '">' + escapeHtml(dialText) + '</span>' : '<span></span>') +
+      '<span class="tv-channel-live"><span class="tv-live-dot"></span>' + escapeHtml(tvEpgCopy('Directo', 'Directe', 'Live')) + '</span>' +
       '</div>' +
       '<div class="tv-channel-logo-stage">' + logoHtml + '</div>' +
       '</div>' +
@@ -411,7 +411,9 @@ function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverrid
   var width = list.clientWidth || sec.clientWidth || hubDynamicContent.clientWidth || 900;
   var size = tvShelfPageSize(kind,useGrid,width,window.innerHeight);
   var columns = size / (useGrid ? 2 : 1);
-  var cardWidth = Math.max(1, Math.floor(width / columns) - 8);
+  var cardWidth = Math.max(1, Math.floor((width - 8 * (columns - 1) - 2) / columns));
+  list.setAttribute('data-tv-columns', String(columns));
+  list.style.gridTemplateColumns = 'repeat(' + columns + ', minmax(0, 1fr))';
   var pages = Math.max(1,Math.ceil(total/size));
   var page = Math.max(0,Math.min(pages-1,tvShelfPages[key] || 0));
   prev.setAttribute('aria-label', tvEpgCopy('Página anterior de ', 'Pàgina anterior de ', 'Previous page of ') + title);
@@ -427,6 +429,7 @@ function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverrid
       card.style.minWidth = '0';
       card.style.flex = '0 0 '+cardWidth+'px';
       card.style.webkitFlex = '0 0 '+cardWidth+'px';
+      if (!(window.CSS && CSS.supports && CSS.supports('display','grid'))) card.style.setProperty('margin-right', ((i-page*size+1)%columns===0?'0':'8px'), 'important');
       fragment.appendChild(card);
     }
     list.appendChild(fragment);
@@ -1239,9 +1242,8 @@ function renderSpanishKidsHubInto(container) {
   banner.className = 'tv-kids-hero-banner';
   banner.innerHTML =
     '<div class="tv-kids-hero-copy">' +
-    '<div class="tv-kids-pill">SECCIÓN INFANTIL · 100% EN ESPAÑOL</div>' +
-    '<div class="tv-kids-title">Dibujos, Cine Familiar y Canales para Niños</div>' +
-    '<div class="tv-kids-sub">Clan RTVE, Boing, las mejores películas Pixar/Disney y series infantiles siempre con títulos y audio en español.</div>' +
+    '<h1 class="tv-kids-title">' + escapeHtml(tvEpgCopy('Infantil', 'Infantil', 'Kids')) + '</h1>' +
+    '<div class="tv-kids-sub">' + escapeHtml(tvEpgCopy('Dibujos, cine familiar y televisión en español', 'Dibuixos, cinema familiar i televisió en castellà', 'Cartoons, family films and Spanish-language TV')) + '</div>' +
     '</div>' +
     '<div class="tv-kids-actions">' +
     (kidsCh[0] ? '<button type="button" class="tv-btn-primary" id="btn-kids-live-first" tabindex="0">Ver ' + escapeHtml(kidsCh[0].name) + '</button>' : '') +
@@ -1267,13 +1269,13 @@ function renderSpanishKidsHubInto(container) {
   }, 0);
 
   if (kidsCh.length > 0) {
-    appendSection(container, 'Canales Infantiles en Directo (Español)', 'Clan RTVE y Boing 24h en castellano', kidsCh, 'tdt', false);
+    appendSection(container, tvEpgCopy('Canales en directo', 'Canals en directe', 'Live channels'), '', kidsCh, 'tdt', false);
   }
   if (catalogData.kidsSeries && catalogData.kidsSeries.length > 0) {
-    appendSection(container, 'Series de Dibujos en Español', 'Bluey, Patrulla Canina, Peppa Pig, Bob Esponja, Doraemon y más', catalogData.kidsSeries, 'media', true);
+    appendSection(container, tvEpgCopy('Series infantiles', 'Sèries infantils', 'Kids series'), '', catalogData.kidsSeries, 'media', false);
   }
   if (catalogData.kidsMovies && catalogData.kidsMovies.length > 0) {
-    appendSection(container, 'Películas Infantiles y Familiares en Español', 'Todo el cine infantil y animación en castellano', catalogData.kidsMovies, 'media', true);
+    appendSection(container, tvEpgCopy('Películas familiares', 'Pel·lícules familiars', 'Family movies'), '', catalogData.kidsMovies, 'media', false);
   }
 }
 

@@ -13,7 +13,7 @@ const movies = Array.from({length: 30}, (_, i) => ({
   poster: '/icon.svg', backdrop: '/icon.svg'
 }));
 const series = [{...movies[0], id:'tv-100',tmdbId:100, mediaType:'tv',title:'Fixture Series'}];
-const channels = Array.from({length:18},(_,i)=>({id:'fixture-'+i,name:'Fixture Channel '+i,category:'generalistas',dial:i+1,channels:[{label:'Fixture',sourceUrl:'/fixture.m3u8',resolverType:'tdt_hls'}]}));
+const channels = Array.from({length:18},(_,i)=>({id:'fixture-'+i,name:i<8?'Clan Fixture '+i:'Fixture Channel '+i,category:i<8?'kids':'generalistas',dial:i+1,channels:[{label:'Fixture',sourceUrl:'/fixture.m3u8',resolverType:'tdt_hls'}]}));
 const track = {id:'track-1',title:'Fixture Song',artist:{name:'Fixture Artist'},album:{cover:'/icon.svg'},durationSec:180};
 const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.webp':'image/webp','.woff2':'font/woff2'};
 // Use a real same-origin HTTP server so document loading, defer scripts and XHR
@@ -114,6 +114,16 @@ try {
       assert.match(await page.locator('#tv-music-result-0').innerText(),/Fixture Song/);
       await page.locator('[data-tab="tdt"]').click();
       await page.locator('.tv-paged-channels .channel-card').first().waitFor({state:'visible'});
+      await page.locator('[data-tab="kids"]').click();
+      const kids=page.locator('.tv-paged-channels').first();
+      await kids.locator('.channel-card').first().waitFor({state:'visible'});
+      const layout=await kids.evaluate(el=>{
+        const cards=[...el.querySelectorAll('.channel-card')];
+        return {count:cards.length,columns:Number(el.dataset.tvColumns),rows:new Set(cards.map(c=>Math.round(c.getBoundingClientRect().top))).size,
+          badgesFit:cards.every(c=>{const a=c.querySelector('.tv-channel-stage').getBoundingClientRect(),b=c.querySelector('.tv-channel-live').getBoundingClientRect();return b.right<=a.right+1&&b.left>=a.left-1;})};
+      });
+      assert.equal(layout.rows,1,'Kids channel shelf must have exactly one row');
+      assert.ok(layout.count<=layout.columns && layout.badgesFit,'All channel badges must fit');
       assert.equal(errors.length,0,errors.join('\n'));
       count++;
       console.log('PASS '+width+'x'+height+': menu, D-pad, pagination, movie dialog, favorites, search, music, live catalogue');

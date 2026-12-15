@@ -158,3 +158,16 @@ describe('native TV VOD retry', () => {
     expect(runInNewContext(helper+'\nretryTvVodRequest();',{...ctx,activeLiveChannel:{id:'live'}})).toBe(false);
   });
 });
+
+describe('Google TV live buffering recovery', () => {
+  it('allows extra time for the live buffer and avoids premature reloads', () => {
+    const core=readFileSync(new URL('../public/tv/tv-player-core.js', import.meta.url),'utf8');
+    const helper=core.slice(core.indexOf('function tvLiveRecoveryStage'),core.indexOf('function startLiveStallMonitor'));
+    const stage=runInNewContext(helper+'\ntvLiveRecoveryStage;',{}) as (elapsed:number,attempted:boolean,google:boolean)=>number;
+    expect(stage(6000,false,true)).toBe(0);
+    expect(stage(9000,false,true)).toBe(1);
+    expect(stage(14000,true,true)).toBe(0);
+    expect(stage(20000,true,true)).toBe(2);
+    expect(stage(6000,false,false)).toBe(1);
+  });
+});
