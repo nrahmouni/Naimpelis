@@ -9,6 +9,7 @@ import {RiffiAvatar3D} from './RiffiAvatar3D';
 
 type Phase='intro'|'ready'|'warning'|'counter'|'won'|'lost';
 type Combat={hp:number;boss:number;round:number;phase:Phase;guard:boolean};
+const difficulty=(boss:number)=>boss<=30?3:boss<=65?2:1;
 const start:Combat={hp:100,boss:100,round:0,phase:'intro',guard:false};
 export function RiffiDuel({lang,signedIn,onWin,onLose,onCancel}:{lang:AppLanguage;signedIn:boolean;onWin:()=>void;onLose:()=>Promise<void>|void;onCancel:()=>void}){
   const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
@@ -23,21 +24,21 @@ export function RiffiDuel({lang,signedIn,onWin,onLose,onCancel}:{lang:AppLanguag
     const advance=()=>{
       const c=state.current;
       if(c.phase==='ready'){transition({...c,phase:'warning',guard:false});return;}
-      if(c.phase==='warning'){const hp=Math.max(0,c.hp-(c.guard?0:30));transition({...c,hp,phase:hp===0?'lost':'counter'});return;}
+      if(c.phase==='warning'){const hp=Math.max(0,c.hp-(c.guard?0:20+difficulty(c.boss)*5));transition({...c,hp,phase:hp===0?'lost':'counter'});return;}
       if(c.phase==='counter')transition({...c,round:c.round+1,phase:'ready',guard:false});
     };
-    const timer=window.setTimeout(advance,combat.phase==='ready'?900:combat.phase==='warning'?1600:2300);
+    const timer=window.setTimeout(advance,combat.phase==='ready'?1000-difficulty(combat.boss)*100:combat.phase==='warning'?2050-difficulty(combat.boss)*250:2450-difficulty(combat.boss)*220);
     return()=>window.clearTimeout(timer);
-  },[combat.phase,combat.round]);
+  },[combat.phase,combat.round,combat.boss]);
   const guard=()=>{const c=state.current;if(c.phase==='warning'&&!c.guard)transition({...c,guard:true});};
   const attack=()=>{const c=state.current;if(c.phase!=='counter')return;setSlash(s=>s+1);const boss=Math.max(0,c.boss-(c.guard?25:20));transition({...c,boss,round:c.round+1,phase:boss===0?'won':'ready',guard:false});};
   const loss=async()=>{if(finished.current)return;finished.current=true;setBusy(true);setFailure(false);try{await onLose();}catch{finished.current=false;setBusy(false);setFailure(true);}};
   return createPortal(<div className="riffi-duel" role="dialog" aria-modal="true" aria-label="Riffi boss" ref={dialog} tabIndex={-1}>
-    <div className="riffi-duel-top"><span>RIFFI / BOSS FIGHT</span><button type="button" disabled={busy} onClick={onCancel} aria-label={t('Salir del duelo','Sortir del duel','Leave duel')}><X/></button></div>
+    <div className="riffi-duel-top"><span>RIFFI / BOSS FIGHT · {t('FASE','FASE','PHASE')} {difficulty(combat.boss)}/3</span><button type="button" disabled={busy} onClick={onCancel} aria-label={t('Salir del duelo','Sortir del duel','Leave duel')}><X/></button></div>
     <div className="riffi-duel-stats"><div><span><Heart size={15}/> {t('Tu vida','La teva vida','Your HP')} {combat.hp}%</span><i><b style={{width:combat.hp+'%'}}/></i></div><div><span>RIFFI {combat.boss}%</span><i><b style={{width:combat.boss+'%'}}/></i></div></div>
-    <div className={'riffi-duel-stage phase-'+combat.phase}>
+    <div className={'riffi-duel-stage phase-'+combat.phase+' rage-'+difficulty(combat.boss)}>
       {!ready&&<span className="riffi-boss-fallback" aria-hidden="true">🐀</span>}
-      <RiffiAvatar3D mood={combat.phase==='won'?'dead':'boss'} happy={false} onReady={setReady}/>
+      <RiffiAvatar3D mood={combat.phase==='won'?'dead':difficulty(combat.boss)===3?'rage':'boss'} happy={false} onReady={setReady}/>
       {slash>0&&<div key={slash} className="riffi-duel-slash" aria-hidden="true"/>}
     </div>
     <div className="riffi-duel-panel">
