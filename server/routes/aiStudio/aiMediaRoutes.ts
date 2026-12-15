@@ -91,7 +91,7 @@ export function registerAiMediaRoutes(app: Express): void {
       const cleanedMessages = (Array.isArray(body.messages) ? body.messages : [])
         .map((m) => ({
           role: m.role === 'assistant' || m.role === 'model' ? ('model' as const) : ('user' as const),
-          text: String(m.text || '').trim().slice(0, body.persona === 'riffi' ? 1000 : 24000),
+          text: body.persona === 'riffi' ? String(m.text || '').trim().slice(0, 1000) : String(m.text || '').trim(),
         }))
         .filter((m) => m.text.length > 0)
         .slice(-20);
