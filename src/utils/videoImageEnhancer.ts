@@ -37,7 +37,7 @@ export interface EnhancerTuningParams {
   deblock: number;
   /** Selective chroma boost for muted tones (-0.2..0.7). */
   vibrance: number;
-  /** Linear contrast multiplier (up to 1.95 in explicit dehaze mode). */
+  /** Linear contrast multiplier; dehaze uses this only as a gentle fallback/adjustment. */
   contrast: number;
   /** Linear brightness multiplier (0.88..1.20). */
   brightness: number;
@@ -108,9 +108,9 @@ const PROFILE_BASE_CURVES: Record<ResolvedEnhancerProfileId, ProfileBaseCurve> =
     shadowLift: 0,
     deblock: 0.14,
     vibrance: 0.06,
-    contrast: 1.65,
-    brightness: 0.94,
-    saturation: 1.12,
+    contrast: 1.26,
+    brightness: 1.01,
+    saturation: 1.05,
     skinProtect: 0.9,
     turfPop: 0.18,
   },
@@ -276,6 +276,11 @@ export function resolveEffectiveProfile(
   return 'cinema_hdr';
 }
 
+/** Strength of the spatial veil recovery, independent of global contrast. */
+export function getDehazeStrength(intensity: EnhancerIntensity): number {
+  return intensity === 'soft' ? 0.42 : intensity === 'max' ? 0.94 : 0.72;
+}
+
 export function buildNormalizedConvolveKernel(sharpenAmount: number): string {
   // 4-neighbor Laplacian sharpen kernel: [0, -k, 0, -k, 1 + 4k, -k, 0, -k, 0]
   // Exact sum stays 1.0000 so average image brightness never drifts.
@@ -373,10 +378,10 @@ export function resolveEffectiveEnhancerParams(input: {
   const vibrance = clamp(base.vibrance * mult, 0, 0.65);
 
   const contrastDelta = (base.contrast - 1) * mult + config.hdrOffset * 0.22;
-  const contrast = clamp(1 + contrastDelta, 0.88, effectiveProfile === 'dehaze' ? 1.95 : 1.34);
+  const contrast = clamp(1 + contrastDelta, 0.88, effectiveProfile === 'dehaze' ? 1.42 : 1.34);
 
   const brightnessDelta = (base.brightness - 1) * mult + config.hdrOffset * 0.04;
-  const brightness = clamp(1 + brightnessDelta, effectiveProfile === 'dehaze' ? 0.88 : 0.92, 1.14);
+  const brightness = clamp(1 + brightnessDelta, effectiveProfile === 'dehaze' ? 0.98 : 0.92, 1.14);
 
   const saturationDelta = (base.saturation - 1) * (0.75 + 0.25 * mult);
   const saturation = clamp(1 + saturationDelta, 0.90, 1.36);
