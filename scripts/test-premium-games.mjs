@@ -39,7 +39,7 @@ try{
   const snake=await launch('serpentine');
   await snake.locator('#level-select-screen').waitFor({state:'visible',timeout:45000});
   const child=page.frames().find(f=>f.url().includes('/serpentine/'));
-  await child.waitForFunction(()=>typeof window.riffanRacingRemote==='function');
+  await child.waitForFunction(()=>typeof window.riffanRacingRemote==='function' && document.body.dataset.gameReady==='true');
   await snake.locator('#diff-play-btn').focus();await page.locator('#outside').focus();await key(23);
   await snake.locator('#start-screen').waitFor({state:'visible'});
   await snake.locator('#start-btn').focus();await page.locator('#outside').focus();await key(23);

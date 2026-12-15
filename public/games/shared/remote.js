@@ -10,7 +10,8 @@
   exitButton.onclick=exit;document.body.appendChild(exitButton);
   if(!tv)return;
   document.body.classList.add('riffan-tv-mode');
-  var synthetic=false,held={},timers={},lastPanel=null;
+  var synthetic=false,held={},timers={},lastPanel=null,selected=null;
+  document.addEventListener('focusin',function(e){if(e.target&&e.target.matches('button,[role="button"],input,select'))selected=e.target;});
   var codes={4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};
   var names={Back:'Escape',BrowserBack:'Escape',GoBack:'Escape',Accept:'Enter',Select:'Enter',OK:'Enter',Left:'ArrowLeft',Right:'ArrowRight',Up:'ArrowUp',Down:'ArrowDown',' ':'Enter',Space:'Enter'};
   function key(e){return codes[e.keyCode||e.which]||names[e.key]||e.key||e.code;}
@@ -22,6 +23,8 @@
       var hud=document.getElementById('game-hud');if(visible(hud))return null;
       return document.getElementById('interface')||document.body;
     }
+    var loader=document.getElementById('loading-screen');if(visible(loader))return loader;
+    var failure=document.getElementById('no-webgl');if(failure&&failure.classList.contains('visible'))return failure;
     var screens=document.querySelectorAll('#settings-panel,.screen');
     for(var i=0;i<screens.length;i++)if(visible(screens[i]))return screens[i];
     return null;
@@ -31,15 +34,16 @@
     if(p.id!=='dialog-layer'&&p.id!=='settings-panel'&&a.indexOf(exitButton)<0)a.push(exitButton);
     return a;
   }
-  function focus(p){var a=candidates(p);if(a.indexOf(document.activeElement)<0&&a.length)a[0].focus();}
+  function choose(el){if(!el)return;selected=el;try{el.focus({preventScroll:true});}catch(e){el.focus();}}
+  function focus(p){var a=candidates(p);if(a.indexOf(selected)<0)selected=a.indexOf(document.activeElement)>=0?document.activeElement:(p.querySelector('#diff-play-btn,#start-btn,[data-action="play"],#restart-btn')||a[0]);if(a.indexOf(selected)<0)selected=a[0];return selected;}
   function move(p,k){
-    var a=candidates(p),current=document.activeElement;if(a.indexOf(current)<0){focus(p);return;}
+    var a=candidates(p),current=focus(p);if(!current)return;
     var r=current.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,best=null,score=Infinity;
     a.forEach(function(el){if(el===current)return;var q=el.getBoundingClientRect(),dx=q.left+q.width/2-x,dy=q.top+q.height/2-y;
       var d=k==='ArrowLeft'?-dx:k==='ArrowRight'?dx:k==='ArrowUp'?-dy:dy;
       var s=k==='ArrowLeft'||k==='ArrowRight'?Math.abs(dy):Math.abs(dx);
       if(d>2&&d+s*3<score){score=d+s*3;best=el;}
-    });if(best){best.focus();try{best.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){best.scrollIntoView(false);}}
+    });if(best){choose(best);try{best.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){best.scrollIntoView(false);}}
   }
   function send(k,down,repeat){
     synthetic=true;
@@ -65,7 +69,7 @@
       if(game==='serpentine'&&p.id==='game-over-screen'){document.getElementById('menu-btn').click();return true;}
       exit();return true;
     }
-    if(p){clear();if(k==='Enter'){focus(p);if(!repeat&&document.activeElement&&document.activeElement.click)document.activeElement.click();}else move(p,k);return true;}
+    if(p){clear();if(k==='Enter'){var target=focus(p);if(!repeat&&target&&target.click)target.click();}else move(p,k);return true;}
     if(game==='serpentine'&&mapped==='Space'&&repeat)return true;
     clearTimeout(timers[mapped]);send(mapped,true,!!held[mapped]);held[mapped]=true;
     timers[mapped]=setTimeout(function(){release(mapped);},850);return true;
@@ -77,7 +81,7 @@
   window.addEventListener('keyup',function(e){onKey(e,false);},true);
   window.addEventListener('blur',clear);
   var queued=false;
-  function refresh(){queued=false;var p=panel();if(p!==lastPanel){clear();lastPanel=p;if(p)focus(p);}}
+  function refresh(){queued=false;var p=panel();if(p!==lastPanel){clear();lastPanel=p;if(p)choose(focus(p));}}
   new MutationObserver(function(){if(!queued){queued=true;requestAnimationFrame(refresh);}}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden']});
   refresh();
   if(parent!==window)parent.postMessage({type:'riffan-racing-ready'},location.origin==='null'?'*':location.origin);

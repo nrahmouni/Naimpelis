@@ -1489,6 +1489,7 @@ function animate(now) {
 })();
 
 document.getElementById('loading-screen').style.display = 'none';
+document.body.setAttribute('data-game-ready','true');
 requestAnimationFrame(animate);
 
 }
@@ -1499,7 +1500,7 @@ if (document.readyState === 'loading') {
   initSerpentine();
 }
 </script>
-<script defer src="../shared/remote.js?v=1" data-game="serpentine"></script>
+<script defer src="../shared/remote.js?v=2" data-game="serpentine"></script>
 <style>.riffan-tv-mode :focus{outline:3px solid white;outline-offset:3px}.riffan-tv-mode .panel{max-height:91vh;overflow:auto}.riffan-tv-mode .screen h1{font-size:clamp(23px,6vh,60px)}.riffan-tv-mode .controls-list{margin-bottom:10px;line-height:1.5}.riffan-tv-mode #start-screen .controls-list{display:none}</style>
 </body>
 </html>
