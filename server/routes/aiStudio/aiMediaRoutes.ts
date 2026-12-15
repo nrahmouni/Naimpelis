@@ -11,9 +11,9 @@ import {
   type AllowedChatModel,
 } from './shared.ts';
 import { tryRiffiOllama } from './riffiOllama.ts';
-import {generateStudioOriginalBrief} from '../../services/studioOriginalBriefService.ts';
+import {generateStudioOriginalBrief,startStudioBriefJob,readStudioBriefJob,cancelStudioBriefJob} from '../../services/studioOriginalBriefService.ts';
 import {parseStudioBriefInput} from '../../../shared/studioOriginalBrief.ts';
-import {requireAdminRequest} from '../../services/adminAuthService.ts';
+import {requireAdminRequest,type AdminSessionClaims} from '../../services/adminAuthService.ts';
 import { buildTelemetryMatchInsights } from './matchAnalyticsFallback.ts';
 import { buildFallbackVoicePlan } from '../voice/fallbackPlanner.ts';
 import { searchTmdbTitlesRanked } from '../voice/tmdbSearch.ts';
@@ -75,6 +75,25 @@ export function registerAiMediaRoutes(app: Express): void {
       });
     }
     return next();
+  });
+
+  const briefOwner=(req:Request)=>(req as Request&{adminClaims:AdminSessionClaims}).adminClaims.sub;
+  app.post('/api/ai/studio-original-brief/jobs',requireAdminRequest,(req,res)=>{
+    const input=parseStudioBriefInput(req.body);
+    if(!input){res.status(400).json({ok:false,error:'Revisa los datos del guion.'});return;}
+    const job=startStudioBriefJob(briefOwner(req),input);
+    if(!job){res.status(409).json({ok:false,error:'Hay un guion en generación. Inténtalo cuando termine.'});return;}
+    res.setHeader('Cache-Control','no-store');res.status(202).json({ok:true,...job});
+  });
+  app.get('/api/ai/studio-original-brief/jobs/:id',requireAdminRequest,(req,res)=>{
+    const job=readStudioBriefJob(briefOwner(req),req.params.id);
+    res.setHeader('Cache-Control','no-store');
+    if(!job){res.status(404).json({ok:false,error:'Trabajo no disponible. El servidor puede haberse reiniciado.'});return;}
+    res.json({ok:true,...job});
+  });
+  app.delete('/api/ai/studio-original-brief/jobs/:id',requireAdminRequest,(req,res)=>{
+    if(!cancelStudioBriefJob(briefOwner(req),req.params.id)){res.status(404).json({ok:false,error:'Trabajo no disponible.'});return;}
+    res.json({ok:true});
   });
 
   // Dedicated bounded editorial workflow, independent of Riffi and generic chat.
