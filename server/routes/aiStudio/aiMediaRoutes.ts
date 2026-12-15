@@ -11,6 +11,9 @@ import {
   type AllowedChatModel,
 } from './shared.ts';
 import { tryRiffiOllama } from './riffiOllama.ts';
+import {generateStudioOriginalBrief} from '../../services/studioOriginalBriefService.ts';
+import {parseStudioBriefInput} from '../../../shared/studioOriginalBrief.ts';
+import {requireAdminRequest} from '../../services/adminAuthService.ts';
 import { buildTelemetryMatchInsights } from './matchAnalyticsFallback.ts';
 import { buildFallbackVoicePlan } from '../voice/fallbackPlanner.ts';
 import { searchTmdbTitlesRanked } from '../voice/tmdbSearch.ts';
@@ -72,6 +75,21 @@ export function registerAiMediaRoutes(app: Express): void {
       });
     }
     return next();
+  });
+
+  // Dedicated bounded editorial workflow, independent of Riffi and generic chat.
+  app.post('/api/ai/studio-original-brief', requireAdminRequest, async (req:Request,res:Response) => {
+    const input=parseStudioBriefInput(req.body);
+    if(!input){res.status(400).json({ok:false,error:'Revisa el tema, formato, duración e idioma.'});return;}
+    const cancel=new AbortController();
+    const onClose=()=>cancel.abort();
+    res.once('close',onClose);
+    try{
+      const result=await generateStudioOriginalBrief(input,cancel.signal);
+      if(!cancel.signal.aborted&&!res.destroyed){res.setHeader('Cache-Control','no-store');res.json({ok:true,...result});}
+    }catch(err){
+      if(!cancel.signal.aborted&&!res.destroyed)sendAiEndpointError(res,'studio_original_brief',err);
+    }finally{res.removeListener('close',onClose);}
   });
 
   // 1. MULTI-TURN GEMINI CHAT + SEARCH / MAPS GROUNDING
