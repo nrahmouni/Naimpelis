@@ -34,8 +34,11 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const attempted = useRef(new Set<string>());
   const request = useRef<AbortController|null>(null);
   const catalogRequest = useRef<AbortController|null>(null);
-  const touch = useRef<number|null>(null);
-  const wheelAt = useRef(0);
+  const scrollport = useRef<HTMLDivElement>(null);
+  const settleTimer = useRef<number|undefined>(undefined);
+  const selectedIndex = useRef(0);
+  const scrolling = useRef(false);
+  const [isScrolling,setIsScrolling] = useState(false);
   const tasteRef = useRef(taste);
   const candidates = useMemo(() => {
     const seen = new Set<string>();
@@ -46,9 +49,8 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     });
   },[movies,extraMovies]);
   const current = feed[index];
-  const liked = !!current && taste.likedIds.includes(idOf(current.movie));
-  const disliked = !!current && taste.dislikedIds.includes(idOf(current.movie));
-  const saved = !!current && watchlist.some(m => idOf(m) === idOf(current.movie) && m.mediaType !== 'tv');
+  const currentLiked = !!current && taste.likedIds.includes(idOf(current.movie));
+  const currentDisliked = !!current && taste.dislikedIds.includes(idOf(current.movie));
 
   useEffect(() => {
     const update = () => setVisible(!document.hidden);
@@ -116,15 +118,53 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
       setLoading(false);
     })();
   },[candidates,feed.length,index,loading,done,lang,refresh,suspended,visible]);
-  const next=(delta:number)=>setIndex(i=>Math.max(0,Math.min(feed.length-1,i+delta)));
-  const reset=()=>{request.current?.abort();catalogRequest.current?.abort();attempted.current.clear();setFeed([]);setExtraMovies([]);setIndex(0);setCatalogPage(1);setCatalogEnded(false);setCatalogLoading(false);setLoading(false);setError(false);setDone(false);setRefresh(r=>r+1);};
+  const settleScroll=()=>{
+    const el=scrollport.current;
+    if(!el||!el.clientHeight||!feed.length)return;
+    const target=Math.max(0,Math.min(feed.length-1,Math.round(el.scrollTop/el.clientHeight)));
+    selectedIndex.current=target;
+    scrolling.current=false;
+    setIndex(target);
+    setIsScrolling(false);
+  };
+  const handleScroll=()=>{
+    scrolling.current=true;
+    setIsScrolling(true);
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current=window.setTimeout(settleScroll,160);
+  };
+  const next=(delta:number)=>{
+    const el=scrollport.current;
+    const base=el&&el.clientHeight?Math.round(el.scrollTop/el.clientHeight):selectedIndex.current;
+    const target=Math.max(0,Math.min(feed.length-1,base+delta));
+    if(target===base)return;
+    if(!el||!el.clientHeight){selectedIndex.current=target;setIndex(target);return;}
+    const reduce=typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(typeof el.scrollTo==='function')el.scrollTo({top:target*el.clientHeight,behavior:reduce?'auto':'smooth'});
+    else el.scrollTop=target*el.clientHeight;
+  };
+  useEffect(()=>{
+    const el=scrollport.current;
+    if(!el)return;
+    let previous=el.clientHeight;
+    const resize=()=>{
+      if(el.clientHeight===previous)return;
+      previous=el.clientHeight;
+      el.scrollTop=selectedIndex.current*previous;
+    };
+    const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;
+    observer?.observe(el);
+    window.addEventListener('resize',resize);
+    return ()=>{observer?.disconnect();window.removeEventListener('resize',resize);window.clearTimeout(settleTimer.current);};
+  },[Boolean(current)]);
+  const reset=()=>{window.clearTimeout(settleTimer.current);selectedIndex.current=0;scrolling.current=false;setIsScrolling(false);if(scrollport.current)scrollport.current.scrollTop=0;request.current?.abort();catalogRequest.current?.abort();attempted.current.clear();setFeed([]);setExtraMovies([]);setIndex(0);setCatalogPage(1);setCatalogEnded(false);setCatalogLoading(false);setLoading(false);setError(false);setDone(false);setRefresh(r=>r+1);};
   const vote=(positive:boolean)=>{
     if(!current)return;
     const reel=asReel(current.movie);
-    if(!positive&&disliked){next(1);return;}
-    const updated=positive?applyReelLike(tasteRef.current,reel,!liked):applyReelDislike(tasteRef.current,reel);
+    if(!positive&&currentDisliked){next(1);return;}
+    const updated=positive?applyReelLike(tasteRef.current,reel,!currentLiked):applyReelDislike(tasteRef.current,reel);
     tasteRef.current=updated;setTaste(updated);
-    setNotice(positive?(liked?t('Me gusta retirado','M’agrada retirat','Like removed'):t('Me gusta guardado','M’agrada desat','Liked')):t('Verás menos de este estilo','Veuràs menys d’aquest estil','Less like this'));
+    setNotice(positive?(currentLiked?t('Me gusta retirado','M’agrada retirat','Like removed'):t('Me gusta guardado','M’agrada desat','Liked')):t('Verás menos de este estilo','Veuràs menys d’aquest estil','Less like this'));
     if(!positive)next(1);
   };
   const handoff=(action:(m:CatalogMovie)=>void)=>{if(!current)return;video.current?.stop();action(current.movie);};
@@ -132,25 +172,38 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     <header className="rtv-trailer-heading"><div><p>RIFFAN / DISCOVER</p><h1>{t('Tráilers','Tràilers','Trailers')}</h1></div><span>{t('Para ti','Per a tu','For you')}</span></header>
     {!current?<div className="rtv-trailer-empty" role="status"><Film size={34}/><h2>{loading||catalogLoading||(!candidates.length&&!catalogEnded)?t('Buscando tráilers…','Cercant tràilers…','Finding trailers…'):t('No hay tráilers disponibles','No hi ha tràilers disponibles','No trailers available')}</h2><p>{error?t('No se pudo consultar el catálogo.','No s’ha pogut consultar el catàleg.','Could not load catalog.'):t('Descubre avances de películas del catálogo.','Descobreix tràilers del catàleg.','Discover trailers from the catalog.')}</p><button type="button" onClick={reset}><RefreshCw size={16}/> {t('Actualizar','Actualitzar','Refresh')}</button></div>:
     <div className="rtv-trailer-layout">
-      <article className="rtv-trailer-stage" tabIndex={0} aria-label={current.movie.title} onTouchStart={e=>{touch.current=e.touches[0]?.clientY??null;}} onTouchEnd={e=>{const y=e.changedTouches[0]?.clientY;if(touch.current!==null&&y!==undefined&&Math.abs(y-touch.current)>55)next(y<touch.current?1:-1);touch.current=null;}} onWheel={e=>{if(Math.abs(e.deltaY)>20&&Date.now()-wheelAt.current>500){wheelAt.current=Date.now();next(e.deltaY>0?1:-1);}}}>
-        {(current.movie.backdrop||current.movie.poster)&&<img className="rtv-trailer-art" src={current.movie.backdrop||current.movie.poster} alt="" />}
+      <div className="rtv-trailer-scrollport" ref={scrollport} onScroll={handleScroll} tabIndex={0} aria-label={t('Desliza verticalmente para cambiar de tráiler','Llisca verticalment per canviar de tràiler','Scroll vertically to change trailer')} data-scrolling={isScrolling}>
+        {feed.map((entry,position)=>{
+          const active=position===index;
+          const liked=taste.likedIds.includes(idOf(entry.movie));
+          const disliked=taste.dislikedIds.includes(idOf(entry.movie));
+          const saved=watchlist.some(m=>idOf(m)===idOf(entry.movie)&&m.mediaType!=='tv');
+          if(Math.abs(position-index)>2)return <article key={idOf(entry.movie)} className="rtv-trailer-stage rtv-trailer-placeholder" aria-hidden="true" inert/>;
+          return (
+      <article className="rtv-trailer-stage" key={idOf(entry.movie)} aria-label={entry.movie.title} aria-hidden={!active} inert={!active}>
+        {(entry.movie.backdrop||entry.movie.poster)&&<img className="rtv-trailer-art" src={entry.movie.backdrop||entry.movie.poster} alt="" />}
         <div className="rtv-trailer-shade"/>
-        <div className="rtv-trailer-counter">{index+1} / {feed.length}{loading||catalogLoading?' +':''}</div>
-        <TrailerVideo key={idOf(current.movie)+':'+current.key} ref={video} videoId={current.key} title={current.movie.title} lang={lang}
-          poster={current.movie.backdrop||current.movie.poster} active={!suspended&&visible}
-          muted={muted} onMuteChange={setMuted} onEnded={()=>{if(tasteRef.current.autoAdvance)next(1);}}/>
-        <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('TRÁILER OFICIAL','TRÀILER OFICIAL','OFFICIAL TRAILER')}</p><h2>{current.movie.title}</h2><p className="rtv-trailer-meta">{[current.movie.rating?'★ '+current.movie.rating:null,current.movie.year,...(current.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className="rtv-trailer-synopsis">{current.movie.overview}</p>
-          <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?onDetails:onPlay)}><Play size={19} fill="currentColor"/>{getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?t('Ver ficha','Veure fitxa','View details'):t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
+        <div className="rtv-trailer-counter">{position+1} / {feed.length}{loading||catalogLoading?' +':''}</div>
+        {active?<TrailerVideo key={idOf(entry.movie)+':'+entry.key} ref={video} videoId={entry.key} title={entry.movie.title} lang={lang}
+          poster={entry.movie.backdrop||entry.movie.poster} active={!suspended&&visible}
+          muted={muted} onMuteChange={setMuted} onEnded={()=>{if(!scrolling.current&&tasteRef.current.autoAdvance)next(1);}}/>
+          :<div className="rtv-trailer-video rtv-trailer-preview" aria-hidden="true">{(entry.movie.backdrop||entry.movie.poster)&&<img loading="lazy" src={entry.movie.backdrop||entry.movie.poster} alt=""/>}<Play size={28}/></div>}
+        <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('TRÁILER OFICIAL','TRÀILER OFICIAL','OFFICIAL TRAILER')}</p><h2>{entry.movie.title}</h2><p className="rtv-trailer-meta">{[entry.movie.rating?'★ '+entry.movie.rating:null,entry.movie.year,...(entry.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className="rtv-trailer-synopsis">{entry.movie.overview}</p>
+          <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(getTheatricalReleaseState(entry.movie,lang)?.isTheatricalOnly?onDetails:onPlay)}><Play size={19} fill="currentColor"/>{getTheatricalReleaseState(entry.movie,lang)?.isTheatricalOnly?t('Ver ficha','Veure fitxa','View details'):t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
         </div>
         <div className="rtv-trailer-actions">
           <button type="button" aria-pressed={liked} onClick={()=>vote(true)}><Heart size={25} fill={liked?'currentColor':'none'}/><span>{t('Me gusta','M’agrada','Like')}</span></button>
           <button type="button" aria-pressed={disliked} onClick={()=>vote(false)}><ThumbsDown size={23}/><span>{t('No me gusta','No m’agrada','Dislike')}</span></button>
-          <button type="button" aria-pressed={saved} onClick={()=>onSave(current.movie)}>{saved?<Check size={25}/>:<Plus size={25}/>}<span>{t('Mi lista','La meva llista','My list')}</span></button>
+          <button type="button" aria-pressed={saved} onClick={()=>onSave(entry.movie)}>{saved?<Check size={25}/>:<Plus size={25}/>}<span>{t('Mi lista','La meva llista','My list')}</span></button>
           <button type="button" onClick={()=>video.current?.toggleMute()} disabled={suspended||!visible} aria-label={muted?t('Activar sonido','Activar so','Unmute'):t('Silenciar','Silenciar','Mute')}>{muted?<VolumeX size={23}/>:<Volume2 size={23}/>}</button>
         </div>
-        {notice&&<div className="rtv-trailer-toast" role="status">{notice}</div>}
+        {active&&notice&&<div className="rtv-trailer-toast" role="status">{notice}</div>}
+        {active&&position===0&&feed.length>1&&<div className="rtv-trailer-swipe-hint" aria-hidden="true"><ChevronUp size={16}/>{t('Desliza para descubrir más','Llisca per descobrir més','Swipe for more')}</div>}
       </article>
-      <nav className="rtv-trailer-nav" aria-label={t('Cambiar tráiler','Canviar tràiler','Change trailer')}><button type="button" disabled={index===0} onClick={()=>next(-1)} aria-label={t('Anterior','Anterior','Previous')}><ChevronUp/></button><button type="button" disabled={index>=feed.length-1} onClick={()=>next(1)} aria-label={t('Siguiente','Següent','Next')}><ChevronDown/></button>{index>=feed.length-1&&done&&<button type="button" onClick={reset} aria-label={t('Actualizar','Actualitzar','Refresh')}><RefreshCw/></button>}</nav>
+          );
+        })}
+      </div>
+      <nav className="rtv-trailer-nav" aria-label={t('Cambiar tráiler','Canviar tràiler','Change trailer')}><button type="button" disabled={index===0} onClick={()=>next(-1)} aria-label={t('Anterior','Anterior','Previous')}><ChevronUp/></button><button type="button" disabled={index>=feed.length-1} onClick={()=>next(1)} aria-label={t('Siguiente','Següent','Next')}><ChevronDown/></button>{index>=feed.length-1&&done&&catalogEnded&&<button type="button" onClick={reset} aria-label={t('Actualizar','Actualitzar','Refresh')}><RefreshCw/></button>}</nav>
     </div>}
   </section>;
 }
