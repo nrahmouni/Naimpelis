@@ -27,7 +27,7 @@ jobs:
         run: npx vitest run tests/riffiLife.test.ts tests/riffiButtonPrank.test.ts tests/riffiOllama.test.ts
       - name: Studio Ollama-only regression tests
         if: always()
-        run: npx vitest run tests/studioOllamaProvider.test.ts tests/studioNarratedRecap.test.ts
+        run: npx vitest run tests/studioOllamaProvider.test.ts tests/studioNarratedRecap.test.ts tests/studioMovieContext.test.ts
       - name: Cinematic motion regression tests
         if: always()
         run: npx vitest run tests/cinematicPosterMotion.test.ts

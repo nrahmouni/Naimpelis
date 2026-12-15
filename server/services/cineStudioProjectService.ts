@@ -948,7 +948,7 @@ async function executeAnalyzePipeline(
       project.tmdbId = tmdbMeta.tmdbId;
     }
 
-    const plotPromise=project.editorialEvidence&&project.narrationEnabled&&!internalOpts?.internalLocalFilePath?fetchMoviePlotContext(project.tmdbId,project.preferLang==='EN'?'en':'es'):Promise.resolve(null);
+    const plotPromise=project.editorialEvidence&&project.narrationEnabled&&!internalOpts?.internalLocalFilePath?fetchMoviePlotContext(input.tmdbId,project.preferLang==='EN'?'en':'es'):Promise.resolve(null);
     const screenplayText=boundedImportedText(input.screenplayText,100000);
     const timedSubtitlesText=boundedImportedText(input.timedSubtitlesText,250000);
     let sourceDurationSec = Math.max(

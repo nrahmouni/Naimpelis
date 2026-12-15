@@ -1415,7 +1415,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     let model='';
     const contextById=new Map<string,{plot:string[];script:string[]}>();
     for(const c of windows.flat(2))contextById.set(c.id,{plot:narrativeHints(opts.plotContext?.text||'',opts.dialogueCues,c.startSec-4,c.startSec+Math.min(30,targetPartSec/scenesPerPart)),script:narrativeHints(opts.screenplayText||'',opts.dialogueCues,c.startSec-4,c.startSec+Math.min(30,targetPartSec/scenesPerPart))});
-    const storyContext=opts.spoilerFree?undefined:opts.plotContext?.text.slice(0,4500);
+    const storyContext=opts.spoilerFree?opts.plotContext?.text.split(/\n{2,}/)[0]?.slice(0,800):opts.plotContext?.text.slice(0,4500);
     for(let p=0;p<windows.length;p++){
       if(opts.signal?.aborted)throw new Error('Análisis cancelado.');
       await opts.onPartProgress?.(p+1,windows.length);
@@ -1469,7 +1469,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     }
     const hashtags=['#Cine','#AnalisisDeCine','#Peliculas'];
     const attribution=opts.plotContext?'Contexto argumental: Wikipedia, colaboradores (CC BY-SA), '+opts.plotContext.sourceUrl:'';
-    const parts=buildPartSocialCopyList(acts,hashtags);
+    const parts=buildPartSocialCopyList(acts,hashtags).map(part=>({...part,tiktokCaption:[part.tiktokCaption,attribution].filter(Boolean).join('\n\n')}));
     return {usedVision:true,acts,socialCopy:{hookTitle:opts.title+' · Comentario en '+opts.partCount+' partes',description:[acts[0].sceneSummary,attribution].filter(Boolean).join('\n\n'),hashtags},partSocialCopy:parts,aiEngineMeta:{engine:'ollama',model,fallbackUsed:false,lastAction:'analyze_plan',updatedAt:Date.now()}};
   }
 
