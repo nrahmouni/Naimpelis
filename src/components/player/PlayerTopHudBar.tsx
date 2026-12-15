@@ -101,10 +101,11 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                 : 'px-3 sm:px-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-10 items-start gap-3'
             } ${showControls ? 'opacity-100' : 'opacity-0 invisible'}`}
             aria-hidden={!showControls}
+            inert={!showControls}
           >
             <div className={`min-w-0 flex-1 overflow-hidden ${shouldRotate90 ? 'pt-0' : 'pt-1'} transition-opacity ${isTouchLocked ? 'opacity-0' : 'opacity-100'}`}>
               <h2
-                className={`font-display font-bold text-white leading-tight drop-shadow ${
+                className={`rtv-obsidian-player-title font-display font-bold text-white leading-tight drop-shadow ${
                   shouldRotate90 ? 'text-xs truncate' : 'text-sm sm:text-base break-words line-clamp-2'
                 }`}
               >
@@ -122,10 +123,10 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                 )}
                 {!localPlaying && !videoState.isLive && duration > 60 && duration > currentTime && (
                   <span className="text-xs font-medium text-zinc-300 tabular-nums whitespace-nowrap shrink-0">
-                    · Termina a las{' '}
+                    · {pickLang(lang, { es: 'Termina a las', ca: 'Acaba a les', en: 'Ends at' })}{' '}
                     {new Date(
                       Date.now() + ((duration - currentTime) / (playbackSpeed || 1)) * 1000
-                    ).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+                    ).toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 )}
               </div>
