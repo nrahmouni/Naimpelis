@@ -94,7 +94,7 @@
       if (isBarcaMadridMatch(matchesInGroup[i])) hasSpainClub = true;
     }
     var score = 100;
-    if (hasLive) score -= 35;
+    if (hasLive) score -= 60;
     if (hasSpainClub) score -= 25;
     if (t.indexOf('champions league') !== -1 || t.indexOf('ucl') !== -1) score -= 30;
     else if (t.indexOf('laliga') !== -1 || t.indexOf('la liga') !== -1 || t.indexOf('primera division') !== -1) score -= 28;
@@ -196,11 +196,8 @@
         futState.cacheByKey[cacheKey] = { at: Date.now(), matches: data.matches };
         if (futState.dayOffset === 0 && !futState.autoLiveAppliedToday && !futState.calendarScope) {
           futState.autoLiveAppliedToday = true;
-          var liveCnt = 0;
-          for (var i = 0; i < data.matches.length; i++) {
-            if (data.matches[i] && data.matches[i].statusState === 'live') liveCnt++;
-          }
-          if (liveCnt > 0) futState.statusTab = 'live';
+          // Keep 'all' active by default so live matches sit pinned at top alongside today's schedule (zero empty screen)
+          futState.statusTab = 'all';
         }
       } else if (!cached) {
         futState.matches = [];
@@ -231,11 +228,15 @@
   }
 
   function formatScoreDisplay(m) {
-    if (m.statusState === 'upcoming' || (m.homeScore == null && m.awayScore == null)) {
+    var hsRaw = m.homeScore != null ? String(m.homeScore).replace(/^\s+|\s+$/g, '') : '';
+    var asRaw = m.awayScore != null ? String(m.awayScore).replace(/^\s+|\s+$/g, '') : '';
+    var hsInvalid = !hsRaw || hsRaw === '-' || hsRaw === '—' || hsRaw === '–';
+    var asInvalid = !asRaw || asRaw === '-' || asRaw === '—' || asRaw === '–';
+    if (m.statusState === 'upcoming' || (hsInvalid && asInvalid)) {
       return 'vs';
     }
-    var hs = m.homeScore != null && m.homeScore !== '' ? String(m.homeScore) : '0';
-    var as = m.awayScore != null && m.awayScore !== '' ? String(m.awayScore) : '0';
+    var hs = hsInvalid ? '0' : hsRaw;
+    var as = asInvalid ? '0' : asRaw;
     return hs + ' - ' + as;
   }
 
@@ -321,11 +322,11 @@
     var dateInfo = getDateInfoForOffset(futState.dayOffset);
 
     var scopes = [
-      { id: '', label: futText('futScopeAll', 'Hoy · Todo') },
-      { id: 'barca_madrid', label: futText('futScopeBarcaMadrid', 'Barça y Madrid') },
-      { id: 'espana', label: futText('futScopeSpain', 'Selección') },
+      { id: '', label: futText('futScopeAll', 'Todo') },
       { id: 'laliga', label: futText('futScopeLaliga', 'LaLiga') },
-      { id: 'champions', label: futText('futScopeChampions', 'Champions') }
+      { id: 'champions', label: futText('futScopeChampions', 'Champions') },
+      { id: 'barca_madrid', label: futText('futScopeBarcaMadrid', 'Barça y Madrid') },
+      { id: 'espana', label: futText('futScopeSpain', 'Selección') }
     ];
 
     var toolbar = document.createElement('div');
@@ -343,24 +344,21 @@
     toolbar.innerHTML =
       '<div class="tv-fut-top-controls">' +
       '<div class="tv-fut-tabs">' +
+      '<button type="button" class="tv-fut-tab-btn' + (futState.statusTab === 'all' ? ' active' : '') + '" data-fut-status="all" data-fut-focus="status:all" tabindex="0">' +
+      esc(futText('futAllTab', 'Todos') + ' (' + summary.totalCount + ')') + '</button>' +
       '<button type="button" class="tv-fut-tab-btn' + (futState.statusTab === 'live' ? ' active' : '') + '" data-fut-status="live" data-fut-focus="status:live" tabindex="0">' +
       esc(futText('futLiveTab', 'En vivo') + ' (' + summary.liveCount + ')') + '</button>' +
       '<button type="button" class="tv-fut-tab-btn' + (futState.statusTab === 'upcoming' ? ' active' : '') + '" data-fut-status="upcoming" data-fut-focus="status:upcoming" tabindex="0">' +
       esc(futText('futUpcomingTab', 'Próximos') + ' (' + summary.upcomingCount + ')') + '</button>' +
-      '<button type="button" class="tv-fut-tab-btn' + (futState.statusTab === 'all' ? ' active' : '') + '" data-fut-status="all" data-fut-focus="status:all" tabindex="0">' +
-      esc(futText('futAllTab', 'Todos') + ' (' + summary.totalCount + ')') + '</button>' +
       '</div>' +
       '<div class="tv-fut-day-nav">' +
       '<button type="button" class="tv-fut-day-btn" id="btn-fut-prev-day" data-fut-focus="day:prev" tabindex="0">‹</button>' +
       '<button type="button" class="tv-fut-day-label" id="btn-fut-today" data-fut-focus="day:today" tabindex="0">' + esc(dateInfo.label) + '</button>' +
       '<button type="button" class="tv-fut-day-btn" id="btn-fut-next-day" data-fut-focus="day:next" tabindex="0">›</button>' +
+      '<button type="button" class="tv-fut-dial54-btn" id="btn-fut-dial54-shortcut" data-fut-focus="dial54" tabindex="0">▶ Movistar LaLiga · DIAL 54</button>' +
       '</div>' +
       '</div>' +
-      '<div class="tv-fut-scope-row">' + scopeHtml + '</div>' +
-      '<form id="tv-fut-search-form" class="tv-search-row" style="margin-bottom:0;">' +
-      '<input type="text" id="tv-fut-search-input" class="tv-search-input" value="' + esc(futState.searchQuery) + '" placeholder="' + esc(futText('futSearchPh', 'Buscar equipo, competición o canal...')) + '" tabindex="0" />' +
-      (futState.searchQuery ? '<button type="button" id="btn-fut-clear-search" class="tv-btn" tabindex="0">' + esc(futText('liveSearchClear', 'Limpiar')) + '</button>' : '') +
-      '</form>';
+      '<div class="tv-fut-scope-row">' + scopeHtml + '</div>';
 
     container.innerHTML = '';
     container.appendChild(toolbar);
@@ -593,6 +591,26 @@
           futState.dayOffset += 1;
           futState.statusTab = 'all';
           fetchBoardForState(container, false);
+        }
+      };
+    }
+
+    var dial54Shortcut = document.getElementById('btn-fut-dial54-shortcut');
+    if (dial54Shortcut) {
+      dial54Shortcut.onclick = function () {
+        var allTdt = (typeof catalogData !== 'undefined' && catalogData && Array.isArray(catalogData.tdt)) ? catalogData.tdt : [];
+        var dial54 = null;
+        for (var di = 0; di < allTdt.length; di++) {
+          if (allTdt[di] && (allTdt[di].id === 'mplus-laliga' || allTdt[di].dial === 54)) {
+            dial54 = allTdt[di];
+            break;
+          }
+        }
+        if (dial54 && typeof playTdtChannelOnTv === 'function') {
+          if (typeof unlockAudio === 'function') unlockAudio();
+          playTdtChannelOnTv(dial54, 0, false);
+        } else if (typeof selectHubTabProgrammatic === 'function') {
+          selectHubTabProgrammatic('tdt', 'es_sports');
         }
       };
     }

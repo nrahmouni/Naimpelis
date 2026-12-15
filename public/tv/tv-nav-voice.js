@@ -122,8 +122,9 @@ function moveFocusDirection(dir) {
     return;
   }
 
-  // Keep the category/content boundary predictable on a horizontal TV menu.
+  // Keep the category/content boundary predictable on a horizontal TV menu (never trip into isolated Search).
   if (getFocusableRoot() === hubScreen && hubDynamicContent && activeHubTab !== 'games') {
+    var topRailEl = document.getElementById('tv-side-rail');
     var firstContent = null;
     var activeTab = null;
     for (var n = 0; n < list.length; n++) {
@@ -132,11 +133,15 @@ function moveFocusDirection(dir) {
       if (element.getAttribute('data-tab') === activeHubTab) activeTab = list[n];
     }
     var boundaryTarget = null;
-    if (dir === 'down' && active.hasAttribute('data-tab')) boundaryTarget = firstContent;
-    if (dir === 'up' && firstContent && active === firstContent.el) boundaryTarget = activeTab;
-    if (boundaryTarget) {
+    if (dir === 'down' && topRailEl && topRailEl.contains(active)) boundaryTarget = firstContent;
+    if (dir === 'up' && firstContent && active === firstContent.el) boundaryTarget = activeTab || document.getElementById('btn-stage-search');
+    if (boundaryTarget && boundaryTarget.el) {
       boundaryTarget.el.focus();
       ensureFocusVisibleInContainer(boundaryTarget.el, boundaryTarget.rect);
+      return;
+    } else if (boundaryTarget && boundaryTarget.focus) {
+      boundaryTarget.focus();
+      ensureFocusVisibleInContainer(boundaryTarget);
       return;
     }
   }
@@ -210,11 +215,15 @@ for (var t = 0; t < tabBtns.length; t++) {
     tb.onclick = function () {
       for (var k = 0; k < tabBtns.length; k++) {
         tabBtns[k].className = 'hub-tab-btn rail-item';
+        tabBtns[k].removeAttribute('aria-current');
       }
       var curTab = tb.getAttribute('data-tab') || 'home';
+      if (curTab !== 'search') window.__riffanLastHubTab = curTab;
       tb.className = 'hub-tab-btn rail-item active';
-      if (btnStageSearch) btnStageSearch.className = 'stage-search-btn';
+      tb.setAttribute('aria-current', 'page');
+      if (btnStageSearch) btnStageSearch.className = 'rail-item rail-util-btn rail-search-isolated';
       activeHubTab = curTab;
+      if (curTab === 'tdt') activeLiveSearch = '';
       if (hubScrollBody) hubScrollBody.scrollTop = 0;
       renderHubContent();
     };
@@ -222,6 +231,9 @@ for (var t = 0; t < tabBtns.length; t++) {
 }
 if (btnStageSearch) {
   btnStageSearch.onclick = function () {
+    if (activeHubTab && activeHubTab !== 'search') {
+      window.__riffanLastHubTab = activeHubTab;
+    }
     if (typeof selectHubTabProgrammatic === 'function') {
       selectHubTabProgrammatic('search');
     } else {
@@ -624,8 +636,13 @@ document.addEventListener('keydown', function (e) {
   var activeEl = document.activeElement;
   var targetTag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
 
-  // Broadcast Remote & Keyboard Guide (? or H outside inputs/modals)
+  // Broadcast Remote & Keyboard Guide (? or H outside inputs/modals) + Dedicated Search key (/ or Search)
   if (!document.getElementById('tv-game-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
+    if (activeScreen === 'hub' && (keyName === '/' || keyName === 'Search' || keyName === 'BrowserSearch')) {
+      if (e.preventDefault) e.preventDefault();
+      if (btnStageSearch && btnStageSearch.click) btnStageSearch.click();
+      return;
+    }
     if (keyName === '?' || ((keyName === 'h' || keyName === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey)) {
       if (e.preventDefault) e.preventDefault();
       if (typeof toggleTvRemoteHelpModal === 'function') toggleTvRemoteHelpModal();
@@ -764,6 +781,13 @@ document.addEventListener('keydown', function (e) {
       if (e.preventDefault) e.preventDefault();
       seriesModal.style.display = 'none';
       if (lastHubFocusedEl && lastHubFocusedEl.focus) lastHubFocusedEl.focus();
+      return;
+    }
+    if (activeScreen === 'hub' && activeHubTab === 'search') {
+      if (e.preventDefault) e.preventDefault();
+      if (typeof selectHubTabProgrammatic === 'function') {
+        selectHubTabProgrammatic(window.__riffanLastHubTab || 'home');
+      }
       return;
     }
     if (typeof matchModal !== 'undefined' && matchModal && matchModal.style.display === 'block') {

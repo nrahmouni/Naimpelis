@@ -1040,23 +1040,230 @@ html.is-smart-tv .tv-card:hover {
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
-/* OLED content cards and editorial broadcast surfaces. */
-.tv-card { border-radius:18px; background:#0F0F15; border-color:rgba(255,255,255,0.07); margin-right:20px; }
-.tv-card-poster-wrap { height:332px; }
-.tv-card-poster-grad { height:42px; }
-.tv-card-body { padding:15px 16px 18px; }
-.tv-card-title { font-size:20px; letter-spacing:-0.015em; }
-.tv-card-meta { color:#B4B7C5; font-size:15px; }
-.tv-card.channel-card { border-radius:18px; background:#0F0F15; border-color:rgba(255,255,255,0.07); }
-.tv-channel-stage { height:188px; }
-.tv-channel-dial { font-size:16px; }
-.tv-channel-epg-now { font-size:17px; }
-.tv-channel-epg-fill { background:linear-gradient(90deg,#9146FF,#38BDF8); }
-.tv-fut-toolbar { background:#0F0F15; border-color:rgba(255,255,255,0.07); }
-.tv-fut-card { border-radius:18px; background:#12121A; border-color:rgba(255,255,255,0.08); }
-.tv-fut-team-name { font-size:18px; }
-.tv-fut-score-box { color:#fff; background:#181824; border-color:rgba(255,255,255,0.08); font-variant-numeric:tabular-nums; }
-.voice-modal-card,.series-modal-card,.match-modal-card { background:#0E0E14; border-color:rgba(255,255,255,0.1); }
-.ep-tile-btn,.mm-signal-btn { background:#14141E; border-color:rgba(255,255,255,0.08); }
-html.is-smart-tv .tv-card { contain:none; content-visibility:visible; }
-@media (max-height:720px) { .tv-card-poster-wrap { height:300px; } .tv-channel-stage { height:158px; } }
+/* =================================================================== */
+/* NETFLIX / HBO MAX OLED CARDS, CHANNELS, SPORTS & SEARCH POLISH      */
+/* =================================================================== */
+.tv-card {
+  width: 236px;
+  border-radius: 16px;
+  background: #08080C;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  margin-right: 18px;
+  margin-bottom: 18px;
+  contain-intrinsic-size: 236px 408px;
+}
+.tv-card:focus,
+.tv-card:hover {
+  -webkit-transform: scale(1.045);
+  transform: scale(1.045);
+  background: #12121A;
+  border-color: #FFFFFF;
+}
+.tv-card-poster-wrap {
+  height: 342px;
+  background: #060609;
+}
+.tv-card-poster-grad {
+  height: 48px;
+  background: linear-gradient(to top, rgba(8, 8, 12, 0.96) 0%, rgba(8, 8, 12, 0) 100%);
+}
+.tv-card-body {
+  padding: 12px 14px 14px;
+}
+.tv-card-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-card-meta {
+  color: #9CA0B0;
+  font-size: 14px;
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Widescreen 16:9 Broadcast Channel Cards */
+.tv-card.channel-card {
+  width: 316px;
+  contain-intrinsic-size: 316px 256px;
+  border-radius: 16px;
+  background: #08080C;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tv-channel-stage {
+  height: 168px;
+}
+.tv-channel-stage::after {
+  background: linear-gradient(to top, rgba(8, 8, 12, 0.96) 0%, rgba(8, 8, 12, 0) 100%);
+}
+.tv-channel-dial {
+  font-size: 13px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: rgba(0, 0, 0, 0.7);
+}
+.tv-channel-live {
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 4px 10px;
+}
+.tv-channel-epg-now {
+  font-size: 15px;
+  color: #B8BCCB;
+}
+.tv-channel-epg-bar {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.tv-channel-epg-fill {
+  background: linear-gradient(90deg, #9146FF, #38BDF8);
+}
+
+/* Dedicated Search Workspace (Netflix/Max Clean Panel) */
+.tv-search-panel {
+  padding: 24px 26px;
+  border-radius: 20px;
+  background: #08080C;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  margin-bottom: 24px;
+}
+.tv-search-input {
+  height: 56px;
+  border-radius: 999px;
+  padding: 0 24px;
+  background: #000000;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 18px;
+}
+.tv-chip-btn {
+  height: 44px;
+  border-radius: 999px;
+  padding: 0 18px;
+  background: #12121A;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 15px;
+}
+
+/* Deportes Matchboard — Unified White Active Pills & Pure OLED Surface */
+.tv-fut-toolbar {
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: #08080C;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 22px;
+}
+.tv-fut-top-controls {
+  margin-bottom: 12px;
+}
+.tv-fut-tab-btn,
+.tv-fut-day-btn,
+.tv-fut-day-label,
+.tv-fut-scope-pill {
+  height: 44px;
+  border-radius: 999px;
+  padding: 0 18px;
+  margin: 0 8px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  background: #12121A;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #D4D4D8;
+}
+.tv-fut-day-label {
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.tv-fut-tab-btn.active,
+.tv-fut-day-btn.active,
+.tv-fut-scope-pill.active {
+  background: #FFFFFF;
+  border-color: #FFFFFF;
+  color: #000000;
+  font-weight: 800;
+}
+.tv-fut-dial54-btn {
+  height: 44px;
+  border-radius: 999px;
+  padding: 0 18px;
+  margin: 0 0 0 10px;
+  font-size: 14px;
+  font-weight: 800;
+  background: rgba(145, 70, 255, 0.22);
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  color: #FFFFFF;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tv-fut-dial54-btn:focus,
+.tv-fut-dial54-btn:hover {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: #FFFFFF;
+}
+.tv-fut-scope-row {
+  margin-bottom: 0;
+}
+.tv-fut-card {
+  border-radius: 18px;
+  background: #08080C;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 20px 22px;
+  min-height: 184px;
+}
+.tv-fut-card.is-live {
+  background: linear-gradient(135deg, #160A0E 0%, #08080C 60%);
+  border-color: rgba(239, 68, 68, 0.48);
+}
+.tv-fut-team-name {
+  font-size: 18px;
+  font-weight: 800;
+}
+.tv-fut-score-box {
+  color: #FFFFFF;
+  background: #14141E;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 6px 14px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.tv-fut-act-btn {
+  height: 44px;
+  border-radius: 999px;
+  padding: 0 18px;
+  font-size: 15px;
+  background: #14141E;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.tv-fut-act-btn.primary {
+  background: #FFFFFF;
+  border-color: #FFFFFF;
+  color: #000000;
+}
+.voice-modal-card,
+.series-modal-card,
+.match-modal-card {
+  background: #08080C;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 22px;
+}
+.ep-tile-btn,
+.mm-signal-btn {
+  background: #12121A;
+  border-color: rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+}
+html.is-smart-tv .tv-card {
+  contain: none;
+  content-visibility: visible;
+}
+@media (max-height: 760px) {
+  .tv-card-poster-wrap { height: 276px; }
+  .tv-channel-stage { height: 150px; }
+}
