@@ -11,3 +11,11 @@
 .riffi-fallback{position:absolute;left:24px;bottom:100px;width:72px;height:90px;z-index:2;pointer-events:none}.riffi-fallback-head{height:48px;border-radius:21px;background:linear-gradient(150deg,#ded6ff,#8d72bd);border:4px solid #bca6f4;display:flex;gap:12px;align-items:center;justify-content:center;box-shadow:inset 0 0 0 5px #211d37}.riffi-fallback-head i{width:9px;height:14px;background:#8bf7ff;border-radius:6px;box-shadow:0 0 10px #6cf3ff}.riffi-fallback-body{width:44px;height:38px;margin:auto;border-radius:14px;background:#9c80ef;color:white;display:grid;place-items:center;font-weight:900}
 @keyframes riffi-fade{0%{opacity:1}55%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.riffi-controls button{transition:none}.riffi-impact{animation:none}}
+
+
+.riffi-damage{position:absolute;z-index:2;pointer-events:none;transform:translate(-50%,-50%);opacity:.64;}
+.riffi-damage .riffi-crack{background:linear-gradient(140deg,#171121,#9c76de 48%,#171121 58%);filter:drop-shadow(0 1px 2px #c7a6ff);}
+.riffi-damage.riffi-impact-meteor .riffi-crack{background:linear-gradient(120deg,#241419,#a96531,#1c1015);}
+.riffi-damage.riffi-impact-gravity .riffi-crack{background:radial-gradient(transparent 40%,#9f6bce55 65%,transparent 72%);}
+.riffi-dialogue{left:112px;bottom:calc(120px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 130px);}
+@media(max-width:350px){.riffi-controls{left:6px;right:6px;gap:2px;padding:5px}.riffi-controls button{font-size:9px}}
