@@ -406,3 +406,11 @@
 @media(prefers-reduced-motion:reduce) {
   .rtv-obsidian-overlay,.rtv-obsidian-card-panel,.rtv-obsidian-poster-image,.rtv-obsidian-play {transition:none!important;transform:none!important}
 }
+
+
+@media (prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine) {
+  .poster-shelf[data-obsidian-arrived=true]:not(:focus-within) {animation:obsidian-shelf-in 360ms var(--obsidian-ease) both}
+}
+@keyframes obsidian-shelf-in {from {opacity:.85;transform:translateY(7px)} to {opacity:1;transform:none}}
+/* Keep the hover overlay and artwork in the same footprint and preserve focus geometry. */
+.rtv-cinematic-card:hover .rtv-poster-art,.rtv-cinematic-card:focus-within .rtv-poster-art {transform:none}
