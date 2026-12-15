@@ -231,6 +231,17 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
     [onOpenPreviewItem]
   );
 
+  // Reuse the same playback and episode actions as the featured hero.
+  const playDiscoveryItem = useCallback((item: CatalogMovie) => {
+    if (isSeriesTab) {
+      if (item.tmdbId) onOpenSeriesDetails(item.tmdbId, 1, item);
+      else openPosterItem({ ...item, mediaType: 'tv' });
+      return;
+    }
+    onPlayMovie(item, effectiveCineCastellano ? 'ES' : cineAudioOverride,
+      effectiveCineCastellano ? { forceSpanish: true } : undefined);
+  }, [isSeriesTab, onOpenSeriesDetails, openPosterItem, onPlayMovie, effectiveCineCastellano, cineAudioOverride]);
+
   const discoveryFilterState = useMemo(
     () => ({
       mediaType: (isSeriesTab ? 'tv' : 'movie') as 'tv' | 'movie',
@@ -600,7 +611,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onPlayMovie={onPlayMovie}
               />
 
-              {discoveryEnabled?<CineDiscoverPanel key={discoverKind} lang={lang} kind={discoverKind} items={discoverPool} history={discoverHistory} saved={discoverSaved} heroKeys={heroSlides.map(i=>keyOf(i,discoverKind))} onSelect={openPosterItem} isBookmarked={isBookmarked} onToggleBookmark={onToggleBookmark} onSurprise={onOpenSurpriseMe} allowDeep={effectiveCineCastellano && cineSpecialPortal==='none'} />:<PosterRail lang={lang} className="flex gap-3 overflow-x-auto">{discoverPool.slice(0,14).map(i=><CinePosterCard key={keyOf(i,discoverKind)} lang={lang} item={i} forcedKind={discoverKind} isBookmarked={isBookmarked(i)} onToggleBookmark={onToggleBookmark} onSelect={openPosterItem} className="w-[140px] shrink-0"/>)}</PosterRail>}
+              {discoveryEnabled?<CineDiscoverPanel key={discoverKind} lang={lang} kind={discoverKind} items={discoverPool} history={discoverHistory} saved={discoverSaved} heroKeys={heroSlides.map(i=>keyOf(i,discoverKind))} onSelect={openPosterItem} onPlay={playDiscoveryItem} isBookmarked={isBookmarked} onToggleBookmark={onToggleBookmark} onSurprise={onOpenSurpriseMe} allowDeep={effectiveCineCastellano && cineSpecialPortal==='none'} />:<PosterRail lang={lang} className="flex gap-3 overflow-x-auto">{discoverPool.slice(0,14).map(i=><CinePosterCard key={keyOf(i,discoverKind)} lang={lang} item={i} forcedKind={discoverKind} isBookmarked={isBookmarked(i)} onToggleBookmark={onToggleBookmark} onSelect={openPosterItem} onPlay={playDiscoveryItem} className="w-[140px] shrink-0"/>)}</PosterRail>}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
