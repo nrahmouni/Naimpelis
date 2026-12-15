@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   SVG_ENHANCER_FILTER_ID,
   buildNormalizedConvolveKernel,
+  getDehazeStrength,
   createDefaultImageEnhancerByCategory,
   resolveEffectiveEnhancerParams,
   resolveEffectiveProfile,
@@ -170,10 +171,11 @@ test('dehaze is opt-in, strengthens contrast progressively and preserves existin
     category:'tv',
   }));
   assert.ok(levels[0].contrast < levels[1].contrast && levels[1].contrast < levels[2].contrast);
-  assert.ok(levels[1].contrast >= 1.6 && levels[2].contrast <= 1.95);
+  assert.ok(levels[1].contrast >= 1.2 && levels[2].contrast <= 1.42);
+  assert.ok(getDehazeStrength('soft') < getDehazeStrength('pro') && getDehazeStrength('pro') < getDehazeStrength('max'));
   for(const p of levels){
     assert.equal(p.shadowLift,0);
-    assert.ok(p.brightness < 1 && p.brightness >= .88);
+    assert.ok(p.brightness >= .98 && p.brightness <= 1.05);
     assert.ok(p.cssOnlyFilter.includes('contrast(') && !p.cssOnlyFilter.includes('url('));
   }
   assert.equal(resolveEffectiveEnhancerParams({config:{...defaults.tv,profile:'dehaze',enabled:false},category:'tv'}).cssOnlyFilter,'none');
