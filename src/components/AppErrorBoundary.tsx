@@ -142,7 +142,7 @@ export class AppErrorBoundary extends React.Component<
           aria-live="polite"
           className="min-h-full w-full bg-[#000000] text-[var(--text-primary)] flex items-center justify-center p-6"
         >
-          <div className="max-w-sm w-full rounded-xl bg-[#08080D] border border-white/[0.08] p-6 text-center space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.95)]">
+          <div className="rtv-obsidian-error max-w-sm w-full rounded-xl bg-[#08080D] border border-white/[0.08] p-6 text-center space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.95)]">
             <Loader2 className="w-7 h-7 text-[#8B5CF6] animate-spin mx-auto" />
             <h2 className="font-display font-bold text-base text-white">
               {pickLang(lang, {
@@ -170,7 +170,7 @@ export class AppErrorBoundary extends React.Component<
         aria-live="assertive"
         className="min-h-full w-full bg-[#000000] text-[var(--text-primary)] flex items-center justify-center p-6"
       >
-        <div className="max-w-md w-full rounded-xl bg-[#08080D] border border-white/[0.08] p-6 text-center space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.95)]">
+        <div className="rtv-obsidian-error max-w-md w-full rounded-xl bg-[#08080D] border border-white/[0.08] p-6 text-center space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.95)]">
           <div className="text-[11px] font-mono text-zinc-400">
             {this.state.diagCode}
           </div>
