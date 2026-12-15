@@ -155,7 +155,7 @@ export type CineStudioAiAssistAction =
   | 'copilot_curate';
 
 export interface CineStudioAiEngineMeta {
-  engine: 'gemini' | 'deterministic';
+  engine: 'gemini' | 'ollama' | 'deterministic';
   model: string;
   fallbackUsed: boolean;
   fallbackReason?: string;
@@ -167,7 +167,7 @@ export interface CineStudioAiEngineMeta {
 export interface CineStudioAiCapabilityFunction {
   action: CineStudioAiAssistAction;
   label: string;
-  engine: 'deterministic' | 'gemini';
+  engine: 'deterministic' | 'gemini' | 'ollama';
   fallbackBehavior: string;
   description: string;
 }
@@ -351,7 +351,4 @@ export const CINE_STUDIO_VOICES = [
   { id: 'es-MX-DaliaNeural', label: 'Dalia (Latino · Dinámica Viral)', lang: 'LAT', provider: 'edge' },
   { id: 'en-US-ChristopherNeural', label: 'Christopher (English · Movie Trailer)', lang: 'EN', provider: 'edge' },
   { id: 'en-US-AriaNeural', label: 'Aria (English · Storyteller)', lang: 'EN', provider: 'edge' },
-  { id: 'gemini:Kore', label: 'Gemini Kore (IA Studio · Expresiva)', lang: 'MULTI', provider: 'gemini' },
-  { id: 'gemini:Charon', label: 'Gemini Charon (IA Studio · Profunda)', lang: 'MULTI', provider: 'gemini' },
-  { id: 'gemini:Fenrir', label: 'Gemini Fenrir (IA Studio · Épica)', lang: 'MULTI', provider: 'gemini' },
 ] as const;
