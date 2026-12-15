@@ -6,15 +6,20 @@ import { pickLang } from '../../utils/i18n';
 import { acquireSingleHardwareDecoder, getActiveHardwareDecoderSlot } from '../../utils/videoPlaybackStateMachine';
 
 export type TrailerVideoHandle = { stop: () => void; toggleMute: () => void };
-type Props = { videoId:string; title:string; lang:AppLanguage; active:boolean; poster?:string; onEnded:()=>void; onMuteChange:(muted:boolean)=>void };
+type Props = { videoId:string; title:string; lang:AppLanguage; active:boolean; poster?:string; muted?:boolean; onEnded:()=>void; onMuteChange:(muted:boolean)=>void };
 type Phase = 'loading'|'ready'|'playing'|'paused'|'error'|'blocked'|'idle';
 
 // YouTube manages its own DOM subtree. React never writes src=about:blank on
 // a newly mounted iframe while disposing of the previous trailer.
-export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function TrailerVideo({videoId,title,lang,active,poster,onEnded,onMuteChange},ref) {
+export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function TrailerVideo({videoId,title,lang,active,poster,muted=false,onEnded,onMuteChange},ref) {
   const host=useRef<HTMLDivElement>(null);
   const player=useRef<YouTubePlayerInstance|null>(null);
   const dispose=useRef<()=>void>(()=>{});
+  const desiredMuted=useRef(muted);
+  desiredMuted.current=muted;
+  const applyAudio=(p:YouTubePlayerInstance,value:boolean)=>{
+    if(value)p.mute?.();else {p.unMute?.();p.setVolume?.(100);}
+  };
   const callbacks=useRef({onEnded,onMuteChange});
   callbacks.current={onEnded,onMuteChange};
   const [phase,setPhase]=useState<Phase>('idle');
@@ -26,12 +31,10 @@ export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function Trail
     stop:()=>{dispose.current();setPhase('idle');},
     toggleMute:()=>{
       const p=player.current;
-      if(!p)return;
-      try{
-        const muted=Boolean(p.isMuted?.());
-        if(muted){p.unMute?.();p.setVolume?.(100);}else p.mute?.();
-        callbacks.current.onMuteChange(!muted);
-      }catch{}
+      const next=!desiredMuted.current;
+      desiredMuted.current=next;
+      callbacks.current.onMuteChange(next);
+      try{if(p)applyAudio(p,next);}catch{}
     }
   }),[]);
   useEffect(()=>{
@@ -62,7 +65,7 @@ export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function Trail
       if(cancelled)return;
       release();setPhase('error');
     };
-    setPhase('loading');callbacks.current.onMuteChange(true);
+    setPhase('loading');
     timeout=window.setTimeout(fail,15000);
     const mount=()=>{
       if(cancelled||!window.YT?.Player||instance)return;
@@ -74,20 +77,20 @@ export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function Trail
       try{
         instance=new window.YT.Player(child.id,{
           videoId,
-          playerVars:{autoplay:1,mute:1,controls:1,rel:0,playsinline:1,origin:window.location.origin},
+          playerVars:{autoplay:1,mute:desiredMuted.current?1:0,controls:1,rel:0,playsinline:1,origin:window.location.origin},
           events:{
             onReady:({target})=>{
               if(cancelled)return;
               if(timeout!==undefined)window.clearTimeout(timeout);
               player.current=target;
-              try{target.mute?.();target.playVideo();}catch{}
+              try{applyAudio(target,desiredMuted.current);target.playVideo();}catch{}
               autoplayTimer=window.setTimeout(()=>{
                 if(!cancelled&&!reachedVideo)setPhase('ready');
               },4500);
             },
             onStateChange:({data,target})=>{
               if(cancelled)return;
-              if(data===1){reachedVideo=true;if(manualTimer.current!==undefined)window.clearTimeout(manualTimer.current);setPhase('playing');callbacks.current.onMuteChange(Boolean(target.isMuted?.()));}
+              if(data===1){reachedVideo=true;if(manualTimer.current!==undefined)window.clearTimeout(manualTimer.current);setPhase('playing');if(typeof target.isMuted==='function')callbacks.current.onMuteChange(target.isMuted());}
               else if(data===2){if(reachedVideo)setPhase('paused');}
               else if(data===0&&reachedVideo){setPhase('paused');callbacks.current.onEnded();}
             },
@@ -113,7 +116,7 @@ export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function Trail
     if(manualTimer.current!==undefined)window.clearTimeout(manualTimer.current);
     setPhase('loading');
     manualTimer.current=window.setTimeout(()=>{dispose.current();setPhase('error');},10000);
-    try{p.playVideo();}catch{dispose.current();setPhase('error');}
+    try{applyAudio(p,desiredMuted.current);p.playVideo();}catch{dispose.current();setPhase('error');}
   };
   const showVideo=phase==='playing'||phase==='paused';
   return <div className="rtv-trailer-video">
