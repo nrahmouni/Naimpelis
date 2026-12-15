@@ -547,3 +547,53 @@
   .rtv-trailer-nav {position:relative;flex-shrink:0;margin-bottom:8px;}
   .rtv-trailer-video {flex-shrink:0;}
 }
+
+
+/* Reels: real native vertical scrolling with one screen per snap position. */
+.rtv-trailer-workspace {height:100%;min-height:0;box-sizing:border-box;overflow:hidden;padding-bottom:0;}
+.rtv-trailer-feed {display:flex;flex-direction:column;height:calc(100dvh - 150px);min-height:0;box-sizing:border-box;}
+.rtv-trailer-workspace .rtv-trailer-feed {height:100%;}
+.rtv-trailer-heading {flex:none;}
+.rtv-trailer-layout {flex:1;min-height:0;align-items:center;overflow:hidden;}
+.rtv-trailer-scrollport {height:100%;width:min(100%,520px);min-height:0;overflow-y:auto;overflow-x:hidden;scroll-snap-type:y mandatory;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:none;-webkit-overflow-scrolling:touch;border-radius:20px;}
+.rtv-trailer-scrollport::-webkit-scrollbar {display:none;}
+.rtv-trailer-scrollport .rtv-trailer-stage {width:100%;height:100%;min-height:100%;max-height:100%;box-sizing:border-box;scroll-snap-align:start;scroll-snap-stop:always;touch-action:pan-y;border-radius:0;}
+.rtv-trailer-scrollport .rtv-trailer-stage:first-child {border-top-left-radius:20px;border-top-right-radius:20px;}
+.rtv-trailer-scrollport .rtv-trailer-stage:last-child {border-bottom-left-radius:20px;border-bottom-right-radius:20px;}
+.rtv-trailer-placeholder {background:#08080b;}
+.rtv-trailer-art {pointer-events:none;user-select:none;-webkit-user-drag:none;}
+.rtv-trailer-preview {overflow:hidden;isolation:isolate;}
+.rtv-trailer-preview>img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55;}
+.rtv-trailer-preview>svg {position:relative;z-index:1;}
+.rtv-trailer-swipe-hint {position:absolute;top:14px;right:14px;display:flex;align-items:center;gap:4px;padding:5px 8px;font-size:10px;font-weight:600;background:#050507b0;border-radius:20px;pointer-events:none;}
+.rtv-trailer-scrollport .rtv-trailer-video {width:calc(100% - 24px);max-height:46%;flex-shrink:0;align-self:center;margin:auto 12px 10px;}
+.rtv-trailer-scrollport .rtv-trailer-copy {flex-shrink:0;}
+.rtv-trailer-feed .rtv-trailer-empty {min-height:0;flex:1;}
+@media(max-width:767px) {
+  .rtv-trailer-workspace {padding-bottom:calc(82px + env(safe-area-inset-bottom,0px));}
+  .rtv-trailer-feed {height:calc(100dvh - 190px);padding:4px 0 0;}
+  .rtv-trailer-heading {margin:0 12px 8px;align-items:center;}
+  .rtv-trailer-heading p {display:none;}
+  .rtv-trailer-heading h1 {font-size:20px;}
+  .rtv-trailer-layout {flex-direction:column;gap:0;position:relative;align-items:stretch;}
+  .rtv-trailer-scrollport {width:100%;flex:1;min-height:0;border-radius:0;}
+  .rtv-trailer-scrollport .rtv-trailer-stage,.rtv-trailer-scrollport .rtv-trailer-stage:first-child,.rtv-trailer-scrollport .rtv-trailer-stage:last-child {border-radius:0;border-left:0;border-right:0;}
+  .rtv-trailer-scrollport .rtv-trailer-nav {display:none;}
+  .rtv-trailer-layout>.rtv-trailer-nav {position:absolute;top:7px;right:7px;margin:0;flex-direction:row;gap:4px;}
+  .rtv-trailer-layout>.rtv-trailer-nav button {width:28px;height:28px;background:#050507b0;}
+  .rtv-trailer-layout>.rtv-trailer-nav button svg {width:15px;height:15px;}
+  .rtv-trailer-swipe-hint {top:46px;right:8px;}
+  .rtv-trailer-scrollport .rtv-trailer-copy {padding-bottom:12px;}
+  .rtv-trailer-scrollport .rtv-trailer-video {max-height:48%;margin:auto 12px 5px;}
+  .rtv-trailer-scrollport .rtv-trailer-actions {bottom:10px;}
+}
+@media (max-height:520px) and (orientation:landscape) {
+  .rtv-trailer-scrollport {width:min(100%,780px);}
+  .rtv-trailer-scrollport .rtv-trailer-stage {display:grid;grid-template-columns:1.2fr 1fr;align-items:center;}
+  .rtv-trailer-scrollport .rtv-trailer-video {width:calc(100% - 24px);max-height:90%;margin:12px;}
+  .rtv-trailer-scrollport .rtv-trailer-copy {padding:8px 76px 8px 10px;}
+  .rtv-trailer-scrollport .rtv-trailer-copy h2 {font-size:20px;}
+  .rtv-trailer-scrollport .rtv-trailer-synopsis {display:none;}
+  .rtv-trailer-scrollport .rtv-trailer-actions {gap:2px;bottom:5px;}
+  .rtv-trailer-scrollport .rtv-trailer-actions button {min-height:34px;}
+}
