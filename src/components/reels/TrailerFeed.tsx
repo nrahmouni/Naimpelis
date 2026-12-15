@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import './trailerFeed.css';
 import { ChevronDown, ChevronUp, Heart, ThumbsDown, Plus, Check, Play, Info, Film, Volume2, VolumeX, RefreshCw } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -29,6 +30,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const [refresh,setRefresh] = useState(0);
   const [muted,setMuted] = useState(false);
   const [notice,setNotice] = useState('');
+  const [expandedId,setExpandedId] = useState<string|null>(null);
   const [visible,setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
   const video = useRef<TrailerVideoHandle>(null);
   const attempted = useRef(new Set<string>());
@@ -128,6 +130,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     selectedIndex.current=target;
     scrolling.current=false;
     setIndex(target);
+    setExpandedId(null);
     setIsScrolling(false);
   };
   const handleScroll=()=>{
@@ -170,8 +173,8 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     if(!positive)next(1);
   };
   const handoff=(action:(m:CatalogMovie)=>void)=>{if(!current)return;video.current?.stop();action(current.movie);};
-  return <section className="rtv-trailer-feed" aria-label={t('Tráilers','Tràilers','Trailers')} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){if((e.target as HTMLElement).tagName==='IFRAME')return;e.preventDefault();e.stopPropagation();next(e.key==='ArrowDown'?1:-1);}}}>
-    <header className="rtv-trailer-heading"><div><p>RIFFAN / DISCOVER</p><h1>{t('Tráilers','Tràilers','Trailers')}</h1></div><span>{t('Para ti','Per a tu','For you')}</span></header>
+  return <section className="rtv-trailer-feed rtv-reels-cinema" aria-label={t('Tráilers','Tràilers','Trailers')} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){if((e.target as HTMLElement).tagName==='IFRAME')return;e.preventDefault();e.stopPropagation();next(e.key==='ArrowDown'?1:-1);}}}>
+    <header className="rtv-trailer-heading"><h1>{t('Tráilers','Tràilers','Trailers')}</h1><span>{t('Para ti','Per a tu','For you')}</span></header>
     {!current?<div className="rtv-trailer-empty" role="status"><Film size={34}/><h2>{loading||catalogLoading||(!candidates.length&&!catalogEnded)?t('Buscando tráilers…','Cercant tràilers…','Finding trailers…'):t('No hay tráilers disponibles','No hi ha tràilers disponibles','No trailers available')}</h2><p>{error?t('No se pudo consultar el catálogo.','No s’ha pogut consultar el catàleg.','Could not load catalog.'):t('Descubre avances de películas del catálogo.','Descobreix tràilers del catàleg.','Discover trailers from the catalog.')}</p><button type="button" onClick={reset}><RefreshCw size={16}/> {t('Actualizar','Actualitzar','Refresh')}</button></div>:
     <div className="rtv-trailer-layout">
       <div className="rtv-trailer-scrollport" ref={scrollport} onScroll={handleScroll} tabIndex={0} aria-label={t('Desliza verticalmente para cambiar de tráiler','Llisca verticalment per canviar de tràiler','Scroll vertically to change trailer')} data-scrolling={isScrolling}>
@@ -185,12 +188,15 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
       <article className="rtv-trailer-stage" key={idOf(entry.movie)} aria-label={entry.movie.title} aria-hidden={!active} inert={!active}>
         {(entry.movie.backdrop||entry.movie.poster)&&<img className="rtv-trailer-art" src={entry.movie.backdrop||entry.movie.poster} alt="" />}
         <div className="rtv-trailer-shade"/>
-        <div className="rtv-trailer-counter">{position+1} / {feed.length}{loading||catalogLoading?' +':''}</div>
+        <div className="rtv-trailer-counter" aria-label={t('Tráiler','Tràiler','Trailer')+' '+(position+1)}>{String(position+1).padStart(2,'0')} <span>/ {String(feed.length).padStart(2,'0')}</span></div>
+        <div className="rtv-reels-media">
         {active?<TrailerVideo key={idOf(entry.movie)+':'+entry.key} ref={video} videoId={entry.key} title={entry.movie.title} lang={lang}
           poster={entry.movie.backdrop||entry.movie.poster} active={!suspended&&visible&&!isScrolling}
           muted={muted} onMuteChange={setMuted} onEnded={()=>{if(!scrolling.current&&tasteRef.current.autoAdvance)next(1);}}/>
           :<div className="rtv-trailer-video rtv-trailer-preview" aria-hidden="true">{(entry.movie.backdrop||entry.movie.poster)&&<img loading="lazy" src={entry.movie.backdrop||entry.movie.poster} alt=""/>}<Play size={28}/></div>}
-        <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('TRÁILER OFICIAL','TRÀILER OFICIAL','OFFICIAL TRAILER')}</p><h2>{entry.movie.title}</h2><p className="rtv-trailer-meta">{[entry.movie.rating?'★ '+entry.movie.rating:null,entry.movie.year,...(entry.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className="rtv-trailer-synopsis">{entry.movie.overview}</p>
+        </div>
+        <div className="rtv-reels-bottom">
+        <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('Tráiler oficial','Tràiler oficial','Official trailer')}</p><h2>{entry.movie.title}</h2><p className="rtv-trailer-meta">{[entry.movie.rating?'★ '+entry.movie.rating:null,entry.movie.year,...(entry.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className={"rtv-trailer-synopsis"+(expandedId===idOf(entry.movie)?" is-expanded":"")}>{entry.movie.overview}</p>{entry.movie.overview&&entry.movie.overview.length>95&&<button type="button" className="rtv-reels-more" aria-expanded={expandedId===idOf(entry.movie)} onClick={()=>setExpandedId(v=>v===idOf(entry.movie)?null:idOf(entry.movie))}>{expandedId===idOf(entry.movie)?t('Ver menos','Veure menys','Less'):t('Más información','Més informació','More information')}</button>}
           <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(getTheatricalReleaseState(entry.movie,lang)?.isTheatricalOnly?onDetails:onPlay)}><Play size={19} fill="currentColor"/>{getTheatricalReleaseState(entry.movie,lang)?.isTheatricalOnly?t('Ver ficha','Veure fitxa','View details'):t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
         </div>
         <div className="rtv-trailer-actions">
@@ -199,8 +205,9 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
           <button type="button" aria-pressed={saved} onClick={()=>onSave(entry.movie)}>{saved?<Check size={25}/>:<Plus size={25}/>}<span>{t('Mi lista','La meva llista','My list')}</span></button>
           <button type="button" onClick={()=>video.current?.toggleMute()} disabled={suspended||!visible} aria-label={muted?t('Activar sonido','Activar so','Unmute'):t('Silenciar','Silenciar','Mute')}>{muted?<VolumeX size={23}/>:<Volume2 size={23}/>}</button>
         </div>
+                </div>
         {active&&notice&&<div className="rtv-trailer-toast" role="status">{notice}</div>}
-        {active&&position===0&&feed.length>1&&<div className="rtv-trailer-swipe-hint" aria-hidden="true"><ChevronUp size={16}/>{t('Desliza para descubrir más','Llisca per descobrir més','Swipe for more')}</div>}
+        {active&&position===0&&feed.length>1&&<span className="rtv-reels-swipe" aria-hidden="true"><ChevronUp size={16}/></span>}
       </article>
           );
         })}
