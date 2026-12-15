@@ -117,8 +117,8 @@ const AUDIO_MODES: Array<{
   },
   {
     id: 'guided_narration',
-    shortTitle: 'Voz Guiada Continua + Ambiente de Fondo',
-    desc: 'Narración continua durante la secuencia con el audio original atenuado automáticamente de fondo.',
+    shortTitle: 'Narración cinematográfica · Ollama',
+    desc: 'Gemma analiza las tomas reales por partes y redacta una narración enlazada. La voz se genera después, con ambiente original suave de fondo.'
   },
 ];
 
@@ -266,9 +266,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   // Creation form defaults: 5 parts of ~60-75s each (always >= 50s/part), Interleaved Movie + Guided Voice
   const [newPreferLang, setNewPreferLang] = useState<'ES' | 'LAT' | 'VOSE' | 'EN'>('ES');
   const [newPartCount, setNewPartCount] = useState<2 | 3 | 4 | 5 | 6>(3);
-  const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(4);
+  const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(10);
   const [newViralTemplate, setNewViralTemplate] = useState<CineStudioViralTemplate>('part_series_original');
-  const [newViralAudioMode, setNewViralAudioMode] = useState<CineStudioViralAudioMode>('original_only');
+  const [newViralAudioMode, setNewViralAudioMode] = useState<CineStudioViralAudioMode>('guided_narration');
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
 
@@ -433,6 +433,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       partCount: newPartCount,
       targetDurationMin: newDurationMin,
       aspectRatio: '9:16',
+      reframeMode: newViralAudioMode==='guided_narration'?'letterbox_blur':'smart_pan',
       narrativeStyle: newViralAudioMode === 'original_only' ? 'no_narrator' : 'viral_fast',
       narrationEnabled: newViralAudioMode !== 'original_only',
       viralFactoryMode: true,
@@ -450,7 +451,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               ? 'floating_pill'
               : 'top_bar_part_badge',
       subtitlePreset:
-        newViralTemplate === 'pov_rhythm_edit'
+        newViralAudioMode === 'guided_narration' ? 'single_word_flash' : newViralTemplate === 'pov_rhythm_edit'
           ? 'kinetic_glow_center'
           : newViralTemplate === 'flash_1word_cliffhanger' || newViralTemplate === 'dreamfilm_cold_open'
             ? 'single_word_flash'
