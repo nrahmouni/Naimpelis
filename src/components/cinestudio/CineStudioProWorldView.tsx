@@ -867,10 +867,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="flex items-center gap-3 min-w-0">
               <Loader2 className="w-6 h-6 animate-spin text-rose-400 shrink-0" />
               <div className="min-w-0">
-                <h3 className="font-display font-bold text-base text-white truncate">
-                  Analizando hasta {activeProject.partCount} partes para "{activeProject.title}"...
+                <h3 className="font-display font-bold text-base text-white break-words">
+                  Analizando {activeProject.title} · {activeProject.partCount} partes
                 </h3>
-                <p className="text-xs text-zinc-300 truncate">{activeProject.statusMessage}</p>
+                <p className="text-xs text-zinc-300 break-words" role="status" aria-live="polite">{activeProject.statusMessage}</p>
               </div>
             </div>
             <span className="font-mono text-sm font-bold text-rose-300 tabular-nums shrink-0">
