@@ -11,15 +11,17 @@ describe('trailer playback recovery', () => {
   let originalYT: typeof window.YT;
   let events: NonNullable<ConstructorParameters<YouTubeNamespace['Player']>[1]['events']>;
   let player: YouTubePlayerInstance;
+  let playerVars: Record<string, string | number> | undefined;
   const ended = vi.fn();
   const mute = vi.fn();
   beforeEach(() => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     vi.useFakeTimers();
     originalYT = window.YT;
-    player = { playVideo: vi.fn(), pauseVideo: vi.fn(), mute: vi.fn(), isMuted: () => true, destroy: vi.fn() };
+    player = { playVideo: vi.fn(), pauseVideo: vi.fn(), mute: vi.fn(), unMute: vi.fn(), setVolume: vi.fn(), isMuted: () => false, destroy: vi.fn() };
     window.YT = { Player: function(_id: string, config: ConstructorParameters<YouTubeNamespace['Player']>[1]) {
       events = config.events!;
+      playerVars = config.playerVars;
       return player;
     } as unknown as YouTubeNamespace['Player'] };
     host = document.createElement('div');
@@ -34,8 +36,23 @@ describe('trailer playback recovery', () => {
     window.YT = originalYT;
     vi.useRealTimers();
   });
-  const render = (active = true) => act(() => root.render(<TrailerVideo videoId="abcdefghijk" title="Test" lang="es" active={active} poster="/poster.jpg" onEnded={ended} onMuteChange={mute}/>));
+  const render = (active = true, muted = false) => act(() => root.render(<TrailerVideo videoId="abcdefghijk" title="Test" lang="es" active={active} muted={muted} poster="/poster.jpg" onEnded={ended} onMuteChange={mute}/>));
   const emit = (key: 'onReady' | 'onStateChange' | 'onError', data: number) => act(() => events[key]?.({ target: player, data } as YouTubePlayerEvent));
+  it('starts with audio enabled by default', () => {
+    render();
+    expect(playerVars?.mute).toBe(0);
+    emit('onReady', 0);
+    expect(player.unMute).toHaveBeenCalled();
+    expect(player.setVolume).toHaveBeenCalledWith(100);
+    expect(player.mute).not.toHaveBeenCalled();
+  });
+  it('respects an explicit muted preference', () => {
+    render(true, true);
+    expect(playerVars?.mute).toBe(1);
+    emit('onReady', 0);
+    expect(player.mute).toHaveBeenCalled();
+    expect(player.unMute).not.toHaveBeenCalled();
+  });
   it('keeps artwork visible until playback is confirmed', () => {
     render();
     expect(host.querySelector('.rtv-trailer-video-cover')).not.toBeNull();
