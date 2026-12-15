@@ -43,7 +43,7 @@ import {
   CineStudioTimeline,
   computeEffectiveSceneDuration,
 } from './CineStudioTimeline';
-import { MarketingStudioDeck } from './MarketingStudioDeck';
+import { StudioOriginalBrief } from './StudioOriginalBrief';
 import { StudioWorkspaceHeader, StudioEditorialReview } from './StudioWorkspaceHeader';
 import {
   buildNarrativeArcPlan,
@@ -51,6 +51,8 @@ import {
   filterVerifiedCandidates,
   type NarrativeArcBeat,
 } from '../../../shared/cineStudioEditorialAudit';
+
+const MarketingStudioDeck = React.lazy(() => import('./MarketingStudioDeck').then(m=>({default:m.MarketingStudioDeck})));
 
 interface CineStudioProWorldViewProps {
   lang: AppLanguage;
@@ -253,6 +255,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   // 'create' -> Step 1: Choose movie, template & audio mode
   // 'parts'  -> Step 2: Preview 9:16, Render & Share directly to TikTok (Default once project exists!)
   // 'edit'   -> Step 3: Simple adjustments, interleaved voice & scenes
+  const [workspace,setWorkspace] = useState<'original'|'clips'|'marketing'>('original');
+  const [advancedCreation,setAdvancedCreation] = useState(false);
   const [mobileStep, setMobileStep] = useState<'create' | 'parts' | 'edit'>('create');
   const [activePartTab, setActivePartTab] = useState<number>(0);
   const [showAdvancedTimeline, setShowAdvancedTimeline] = useState(false);
@@ -330,6 +334,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   useEffect(() => {
     if (seedMovie) {
+      setWorkspace('clips');
+      setRightsConfirmed(false);
       setChosenMovie(seedMovie);
       setMovieQuery(seedMovie.title);
       setSearchHits([]);
@@ -795,6 +801,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     <div className="rtv-creator max-w-[1600px] mx-auto space-y-7 pb-2 font-sans">
       <audio ref={audioRef} className="hidden" />
 
+      <section className="rounded-2xl bg-[#101018] border border-white/10 p-4 sm:p-6 space-y-4">
+        <div><p className="text-xs font-bold tracking-widest text-violet-300">RIFFAN / ESTUDIO PRO</p><h1 className="text-2xl sm:text-3xl font-bold text-white mt-1">Viral Factory</h1><p className="text-sm text-zinc-400 mt-1">Crea, revisa y prepara contenido vertical para publicar.</p></div>
+        <nav className="grid grid-cols-1 sm:grid-cols-3 gap-2" aria-label="Espacios de creación">
+          {([{id:'original',title:'Crear con IA',desc:'Guiones y contenido original',Icon:Sparkles},{id:'clips',title:'Editor de vídeo',desc:'Material autorizado y proyectos',Icon:Film},{id:'marketing',title:'Marketing Studio',desc:'Promoción, ritmo y tráileres',Icon:Flame}] as const).map(({id,title,desc,Icon})=><button type="button" key={id} aria-pressed={workspace===id} onClick={()=>setWorkspace(id)} className={'min-h-16 rounded-xl border p-3 flex items-center gap-3 text-left '+(workspace===id?'bg-violet-500/15 border-violet-400':'bg-black/25 border-white/10')}><Icon size={20} className="shrink-0 text-violet-300"/><span><strong className="block text-white text-sm">{title}</strong><small className="block text-zinc-400 text-xs">{desc}</small></span></button>)}
+        </nav>
+      </section>
+      <div hidden={workspace!=='original'}><StudioOriginalBrief/></div>
+      {workspace==='clips'&&<>
       <StudioWorkspaceHeader projects={projects} project={activeProject} step={mobileStep} onStep={step=>{triggerHaptic('light');setMobileStep(step);}} onProject={id=>{void selectProject(id);setMobileStep('parts');}} onDelete={id=>void deleteProject(id)} dirty={hasUnrenderedChanges}/>
       {activeProject&&<StudioEditorialReview project={activeProject} dirty={hasUnrenderedChanges}/>}
 
@@ -818,7 +832,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               Parte {tiktokDesktopHelperPart.partNumber} descargada ({tiktokDesktopHelperPart.fileName}) · Texto y Hashtags copiados al portapapeles
             </p>
             <p className="text-xs text-zinc-400">
-              En móvil el botón envía el vídeo directo a la app de TikTok. En ordenador, abre TikTok Studio Web, arrastra el MP4 y pulsa Pegar (Ctrl+V).
+              En móvil, el botón abre el menú de compartir si el dispositivo lo admite. En ordenador, abre TikTok Studio Web, arrastra el MP4 y pulsa Pegar (Ctrl+V).
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -977,6 +991,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             )}
           </div>
 
+          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 space-y-2"><p className="text-sm text-white font-semibold">Configuración rápida</p><p className="text-xs text-zinc-400">{newPartCount} partes · {newDurationMin>=10?'~92 s':newDurationMin>=6?'~74 s':newDurationMin>=5?'~62 s':'~54 s'} por parte · {newPreferLang} · {AUDIO_MODES.find(m=>m.id===newViralAudioMode)?.shortTitle}</p><button type="button" className="min-h-11 px-3 rounded-lg bg-white/10 text-sm text-white" onClick={()=>setAdvancedCreation(v=>!v)} aria-expanded={advancedCreation}>{advancedCreation?'Ocultar ajustes':'Personalizar ajustes'}</button></div>
+          {advancedCreation&&<>
           {/* 2. Modo de Audio Realista (Intercalado Película + Voz Guiada) */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-zinc-200 block">
@@ -1057,7 +1073,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 className="w-full min-h-[48px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-sm font-semibold text-white font-mono tabular-nums"
               >
                 <option value={4}>4 Partes con Cliffhanger</option>
-                <option value={5}>5 Partes (Ideal TikTok)</option>
+                <option value={5}>5 partes</option>
                 <option value={6}>6 Partes (Serie Completa)</option>
                 <option value={3}>3 Partes</option>
                 <option value={2}>2 Partes</option>
@@ -1099,6 +1115,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
           </div>
 
+          </>}
           <label className="flex items-start gap-3 p-4 rounded-xl border border-white/10 bg-black/30 text-sm text-zinc-300"><input type="checkbox" checked={rightsConfirmed} onChange={e=>setRightsConfirmed(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-violet-500" /><span>Tengo autorización para editar y publicar el material seleccionado. Revisaré el montaje y sus derechos antes de compartirlo.</span></label>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
             <button
@@ -2477,14 +2494,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </div>
       )}
 
-      <MarketingStudioDeck
+      </>}
+      {workspace==='marketing'&&<React.Suspense fallback={<p role="status" className="text-sm text-zinc-400">Cargando Marketing Studio…</p>}><MarketingStudioDeck
         activeProject={activeProject}
         onProjectUpdated={(updated) => {
           void patchProject({ scenes: updated.scenes }, true);
         }}
         onPlayVideo={onPlayVideo}
         onNotify={notify}
-      />
+      /></React.Suspense>}
     </div>
   );
 };
