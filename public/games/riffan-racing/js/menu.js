@@ -16,6 +16,8 @@ const MenuSystem = (() => {
   // ── Animated Background ──────────────────────────────────────────
 
   function initMenuBackground() {
+    // TV browsers have limited GPU memory; use the existing CSS menu on TV rather than a second WebGL scene.
+    if(/[?&]platform=tv(?:&|$)/.test(location.search)){const bg=document.getElementById('menu-bg-canvas');if(bg){bg.style.display='none';}return;}
     const canvas = document.getElementById('menu-bg-canvas');
     if (!canvas) return;
 
@@ -506,10 +508,10 @@ const MenuSystem = (() => {
     // Create renderer
     const renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: window.devicePixelRatio < 2,
+      antialias: !/[?&]platform=tv(?:&|$)/.test(location.search) && window.devicePixelRatio < 2,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, /[?&]platform=tv(?:&|$)/.test(location.search) ? 1 : 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, /[?&]platform=tv(?:&|$)/.test(location.search) ? 0.85 : 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = SaveSystem.get().settings.shadows && !/[?&]platform=tv(?:&|$)/.test(location.search);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;

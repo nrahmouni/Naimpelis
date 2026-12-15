@@ -114,5 +114,16 @@ try{
   await soccer.locator('#homeScreen').waitFor({state:'hidden'});
   await key(22);await key(22,false);await key(23);await key(23,false);await key(10009);
   await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  const race=await launch('riffan-racing');
+  await race.locator('body').waitFor({state:'attached'});
+  await page.waitForFunction(()=>document.activeElement && document.activeElement.id==='tv-games-screen');
+  await key(10009,false);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  await page.locator('#tv-games-screen').waitFor({state:'hidden'});
+  const raceAgain=await launch('riffan-racing');
+  await raceAgain.locator('body').waitFor({state:'attached'});
+  await page.evaluate(()=>{const event=new Event('tizenhwkey',{bubbles:true,cancelable:true});Object.defineProperty(event,'keyName',{value:'back'});document.dispatchEvent(event);});
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  console.log('PASS Velocity Rush: receiver focus, keyup-only Back and Tizen hardware Back');
   assert.deepEqual(errors,[]);
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

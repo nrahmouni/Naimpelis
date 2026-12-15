@@ -255,6 +255,14 @@
   <div id="damage-flash"></div>
 
   <!-- Scripts (Three.js CDN) -->
+  <script>
+/* Back must work even before the racing engine or its normal bridge has initialized. */
+(function(){if(!/[?&]platform=tv(?:&|$)/.test(location.search)||parent===window)return;
+function leave(e){var code=e.keyCode||e.which;var k=e.key||e.code||'';if([4,8,27,158,166,461,10009,65307].indexOf(code)<0&&!/^(Escape|Esc|Backspace|Back|BrowserBack|GoBack|NavigateBack|Return|XF86Back|Exit)$/.test(k))return;e.preventDefault();e.stopImmediatePropagation();parent.postMessage({type:'riffan-racing-exit'},location.origin==='null'?'*':location.origin);}
+window.addEventListener('keydown',leave,true);window.addEventListener('keyup',leave,true);
+document.addEventListener('tizenhwkey',function(e){if(/^(back|return|exit)$/i.test(e.keyName||'')){e.preventDefault();parent.postMessage({type:'riffan-racing-exit'},location.origin==='null'?'*':location.origin);}},true);
+})();
+</script>
   <script src="vendor/three.min.js"></script>
   <script src="js/config.js"></script>
   <script src="js/save.js"></script>
@@ -269,8 +277,8 @@
   <script src="js/physics.js"></script>
   <script src="js/game.js"></script>
   <script src="js/garage.js"></script>
-  <script src="js/menu.js"></script>
+  <script src="js/menu.js?v=tv-lite2"></script>
   <script src="js/main.js"></script>
-  <script src="js/riffan-bridge.js?v=back5"></script>
+  <script src="js/riffan-bridge.js?v=back6"></script>
 </body>
 </html>

@@ -7,6 +7,32 @@ var tvGameKeyUpHandler = null;
 var TV_GAME_LOADED_SCRIPTS = {};
 var TV_GAME_LOADING_SCRIPTS = {};
 var TV_GAME_OPEN_TOKEN = 0;
+var TV_GAME_BACK_UNTIL = 0;
+var TV_GAME_FOCUS_TIMER = null;
+var TV_GAME_HISTORY_TOKEN = null;
+var TV_GAME_HISTORY_CLOSING = false;
+function tvGameFocusHost() {
+  var scr=document.getElementById('tv-games-screen');
+  if(!TV_GAME_ACTIVE||!scr||!document.getElementById('tv-riffan-racing-frame'))return;
+  try { scr.focus({preventScroll:true}); } catch(e) { try{scr.focus();}catch(err){} }
+}
+function tvGamePushHistory() {
+  try {
+    if(TV_GAME_HISTORY_CLOSING)return;
+    TV_GAME_HISTORY_TOKEN='riffan-game-'+TV_GAME_OPEN_TOKEN+'-'+Date.now();
+    var state=Object.assign({},history.state||{});
+    state.riffanGameToken=TV_GAME_HISTORY_TOKEN;
+    history.pushState(state,'',location.href);
+  } catch(e) { TV_GAME_HISTORY_TOKEN=null; }
+}
+function tvGameReleaseHistory(fromPop) {
+  var token=TV_GAME_HISTORY_TOKEN;TV_GAME_HISTORY_TOKEN=null;
+  try { if(!fromPop&&token&&history.state&&history.state.riffanGameToken===token){TV_GAME_HISTORY_CLOSING=true;history.back();} }catch(e){TV_GAME_HISTORY_CLOSING=false;}
+}
+window.addEventListener('popstate',function(e){
+  if(TV_GAME_HISTORY_CLOSING){TV_GAME_HISTORY_CLOSING=false;if(TV_GAME_ACTIVE&&!TV_GAME_HISTORY_TOKEN)tvGamePushHistory();return;}
+  if(TV_GAME_ACTIVE&&TV_GAME_HISTORY_TOKEN&&(!e.state||e.state.riffanGameToken!==TV_GAME_HISTORY_TOKEN))closeTvGame(true);
+});
 var TV_GAME_SCRIPT_DEPS = {
 velocityrush: ['/tv/riffan-originals.js'],
 orbitdefender: ['/tv/riffan-originals.js'],
@@ -115,7 +141,7 @@ return null;
 }
 function isPremiumGameBack(e) {
   var code=e.keyCode||e.which;
-  return [4,8,27,166,461,10009].indexOf(code)>=0 || /^(Escape|Backspace|Back|BrowserBack|GoBack|NavigateBack|Return)$/.test(e.key||e.code||'');
+  return [4,8,27,158,166,461,10009,65307].indexOf(code)>=0 || /^(Escape|Esc|Backspace|Back|BrowserBack|GoBack|NavigateBack|Return|XF86Back|Exit)$/.test(e.key||'') || /^(Escape|Backspace|BrowserBack|GoBack|NavigateBack)$/.test(e.code||'');
 }
 function forwardRiffanRacingKey(e, down) {
   var frame = document.getElementById('tv-riffan-racing-frame');
@@ -131,13 +157,8 @@ function forwardRiffanRacingKey(e, down) {
   if (e.preventDefault) e.preventDefault();
   if (e.stopPropagation) e.stopPropagation();
   var data = {type:'riffan-racing-remote',key:key,down:down,repeat:!!e.repeat};
-  try {
-    if (typeof frame.contentWindow.riffanRacingRemote === 'function') {
-      frame.contentWindow.riffanRacingRemote(data);
-      return true;
-    }
-  } catch (err) {}
-  frame.contentWindow.postMessage(data, location.origin === 'null' ? '*' : location.origin);
+  // Never synchronously enter a potentially busy game engine from the receiver.
+  try { frame.contentWindow.postMessage(data, location.origin === 'null' ? '*' : location.origin); } catch(err) {}
   return true;
 }
 function handleTvGameKeyDown(e) {
@@ -211,7 +232,19 @@ if (tvGameKeyUpHandler) return tvGameKeyUpHandler(e, code);
 return false;
 }
 window.handleTvGameKeyUp = handleTvGameKeyUp;
-function closeTvGame() {
+function closeTvGame(fromPop) {
+var embeddedFrame=document.getElementById('tv-riffan-racing-frame');
+if(embeddedFrame){
+  // Remove the game first. Legacy cleanup or its WebGL renderer must never block exit.
+  var oldScreen=document.getElementById('tv-games-screen');
+  TV_GAME_ACTIVE='';TV_GAME_OPEN_TOKEN+=1;
+  clearInterval(TV_GAME_FOCUS_TIMER);TV_GAME_FOCUS_TIMER=null;
+  tvGameKeyHandler=null;tvGameKeyUpHandler=null;
+  if(oldScreen){oldScreen.style.display='none';oldScreen.innerHTML='';oldScreen.removeAttribute('data-game');}
+  tvGameReleaseHistory(fromPop===true);
+  setTimeout(function(){if(!TV_GAME_ACTIVE){var card=(typeof lastHubFocusedEl!=='undefined'&&lastHubFocusedEl&&document.documentElement.contains(lastHubFocusedEl))?lastHubFocusedEl:document.querySelector('#hub-dynamic-content .tv-premium-game,#catalog .tv-premium-game');if(card&&card.focus)card.focus();}},40);
+  return;
+}
 if (window.forestDriveHandle) { window.forestDriveHandle.destroy(); window.forestDriveHandle = null; }
 if (window.riffanOriginalHandle) { window.riffanOriginalHandle.destroy(); window.riffanOriginalHandle = null; }
 if (TV_GAME_RAF) {
@@ -548,21 +581,48 @@ function openTvGame(gameId) {
   var scr=document.getElementById('tv-games-screen');if(!scr)return;
   var selected=RIFFAN_PREMIUM_GAMES.filter(function(g){return g.id===gameId;})[0]||RIFFAN_PREMIUM_GAMES[0];
   TV_GAME_ACTIVE=selected.id;scr.setAttribute('data-game',TV_GAME_ACTIVE);
-  scr.style.display='flex';
+  scr.style.display='flex';scr.tabIndex=-1;
+  scr.style.outline='none';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library13';
-  frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library14';
+  frame.style.cssText='display:block;width:100%;height:100%;min-height:0;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
-  frame.tabIndex=0;
+  frame.tabIndex=-1;
   scr.appendChild(frame);
-  frame.onload=function(){if(TV_GAME_ACTIVE===selected.id){try{frame.focus();frame.contentWindow.focus();}catch(e){}}};
+  var escapeButton=document.createElement('button');escapeButton.type='button';escapeButton.id='tv-premium-exit';
+  escapeButton.textContent='Atrás · Salir';escapeButton.setAttribute('aria-label','Salir del juego');
+  escapeButton.style.cssText='position:absolute;top:8px;right:10px;z-index:2147483647;background:#101827e8;border:1px solid #ffffff66;border-radius:8px;padding:6px 12px;color:#fff;font:600 13px Arial;cursor:pointer;';
+  escapeButton.onclick=function(){TV_GAME_BACK_UNTIL=Date.now()+500;closeTvGame();};scr.appendChild(escapeButton);
+  tvGamePushHistory();tvGameFocusHost();
+  frame.onload=function(){if(TV_GAME_ACTIVE===selected.id&&frame===document.getElementById('tv-riffan-racing-frame'))tvGameFocusHost();};
+  clearInterval(TV_GAME_FOCUS_TIMER);
+  TV_GAME_FOCUS_TIMER=setInterval(function(){if(TV_GAME_ACTIVE&&document.activeElement===frame)tvGameFocusHost();},250);
 }
 window.addEventListener('message',function(event){
   var frame=document.getElementById('tv-riffan-racing-frame');
   if(!frame||event.source!==frame.contentWindow||event.origin!==location.origin)return;
   if(event.data&&event.data.type==='riffan-racing-exit')closeTvGame();
-  else if(event.data&&event.data.type==='riffan-racing-ready'){try{frame.focus();frame.contentWindow.focus();}catch(e){}}
+  else if(event.data&&event.data.type==='riffan-racing-ready'){tvGameFocusHost();}
 });
 window.openTvGame = openTvGame;
 
-window.addEventListener('keydown',function(e){if(TV_GAME_ACTIVE&&document.getElementById('tv-riffan-racing-frame')&&isPremiumGameBack(e))forwardRiffanRacingKey(e,true);},true);
+// Receiver owns the hardware remote, including repeat/keyup-only Back implementations.
+function tvPremiumCapture(e,down){
+  var frame=document.getElementById('tv-riffan-racing-frame'),back=isPremiumGameBack(e);
+  if(back&&(TV_GAME_ACTIVE&&frame||Date.now()<TV_GAME_BACK_UNTIL)){
+    if(e.preventDefault)e.preventDefault();if(e.stopImmediatePropagation)e.stopImmediatePropagation();
+    if(TV_GAME_ACTIVE&&frame){TV_GAME_BACK_UNTIL=Date.now()+700;closeTvGame();}
+    else if(down&&e.repeat)TV_GAME_BACK_UNTIL=Date.now()+700;
+    return;
+  }
+  if(TV_GAME_ACTIVE&&frame){forwardRiffanRacingKey(e,down);if(e.stopImmediatePropagation)e.stopImmediatePropagation();}
+}
+window.addEventListener('keydown',function(e){tvPremiumCapture(e,true);},true);
+window.addEventListener('keyup',function(e){tvPremiumCapture(e,false);},true);
+function tvPremiumHardwareBack(e){
+  if(!TV_GAME_ACTIVE||!document.getElementById('tv-riffan-racing-frame'))return;
+  var name=String(e.keyName||(e.detail&&e.detail.keyName)||'').toLowerCase();
+  if(name==='back'||name==='return'||name==='exit'){if(e.preventDefault)e.preventDefault();if(e.stopImmediatePropagation)e.stopImmediatePropagation();TV_GAME_BACK_UNTIL=Date.now()+700;closeTvGame();}
+}
+document.addEventListener('tizenhwkey',tvPremiumHardwareBack,true);
+window.addEventListener('tizenhwkey',tvPremiumHardwareBack,true);
