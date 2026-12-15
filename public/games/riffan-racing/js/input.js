@@ -5,6 +5,7 @@
 
 const InputManager = (() => {
   const keys = {};
+  const remote = {};
   const tvMode = /[?&]platform=tv(?:&|$)/.test(location.search);
   let gamepadPause = false;
   const state = {
@@ -42,7 +43,8 @@ const InputManager = (() => {
     state.drift  = !!(keys['ShiftLeft'] || keys['ShiftRight']);
   }
 
-  function clearInput() { Object.keys(keys).forEach(k => { keys[k] = false; }); Object.keys(state).forEach(k => { state[k] = false; }); }
+  function clearInput() { Object.keys(keys).forEach(k => { keys[k] = false; }); Object.keys(remote).forEach(k => { remote[k] = false; }); Object.keys(state).forEach(k => { state[k] = false; }); }
+  function remotePress(action, pressed) { remote[action] = !!pressed; state[action] = !!pressed; }
   window.addEventListener('blur', clearInput);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
 
@@ -86,6 +88,7 @@ const InputManager = (() => {
     if (gp.buttons[15]?.pressed) state.right = true;
 
     // Start = pause
+    if(tvMode) Object.keys(remote).forEach(k=>{if(remote[k])state[k]=true;});
     const pausePressed = !!gp.buttons[9]?.pressed;
     if (pausePressed && !gamepadPause && window.Game) window.Game.togglePause();
     gamepadPause = pausePressed;
@@ -93,6 +96,7 @@ const InputManager = (() => {
 
   // Analog steering value (-1 to 1)
   function getAnalogSteer() {
+    if(tvMode&&(remote.left||remote.right))return remote.left?1:-1;
     if (gamepadIndex !== null) {
       const gp = navigator.getGamepads ? navigator.getGamepads()[gamepadIndex] : null;
       if (gp) {
@@ -109,6 +113,7 @@ const InputManager = (() => {
   }
 
   function getThrottle() {
+    if(tvMode&&remote.brake)return -1;
     if (gamepadIndex !== null) {
       const gp = navigator.getGamepads ? navigator.getGamepads()[gamepadIndex] : null;
       if (gp) {
@@ -135,6 +140,7 @@ const InputManager = (() => {
   return {
     state,
     clearInput,
+    remotePress,
     mobilePress,
     pollGamepad,
     getAnalogSteer,

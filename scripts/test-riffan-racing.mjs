@@ -5,10 +5,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const root=path.resolve('public/games/riffan-racing');
+const tvScript=await fs.readFile(path.resolve('public/tv/tv-games.js'),'utf8');
 const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'};
 const server=http.createServer(async(req,res)=>{
   const p=new URL(req.url,'http://127.0.0.1').pathname;
-  const filename=path.resolve(root,'.'+(p==='/'?'/index.html':p));
+  if(p==='/host'){
+    res.writeHead(200,{'Content-Type':'text/html'});
+    res.end('<!doctype html><html><body style="margin:0"><button id="outside">Host</button><div id="tv-games-screen" style="position:fixed;inset:30px 0 0"></div><script src="/host-tv.js"></script><script>var lastHubFocusedEl=document.getElementById("outside");document.addEventListener("keydown",handleTvGameKeyDown);document.addEventListener("keyup",handleTvGameKeyUp);openTvGame("riffan-racing");</script></body></html>');return;
+  }
+  if(p==='/host-tv.js'){res.writeHead(200,{'Content-Type':'application/javascript'});res.end(tvScript);return;}
+  const relative=p.replace(/^\/games\/riffan-racing\//,'/');
+  const filename=path.resolve(root,'.'+(relative==='/'?'/index.html':relative));
   if(!filename.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}
   try{const b=await fs.readFile(filename);res.writeHead(200,{'Content-Type':mime[path.extname(filename)]||'text/plain'});res.end(b);}
   catch{res.writeHead(404);res.end();}
@@ -55,6 +62,40 @@ try{
   assert.deepEqual(errors,[]);
   console.log('PASS: actual WebGL race, AI, remote pause, return, solo time trial and garage');
   await page.close();
+  const host=await browser.newPage({viewport:{width:960,height:540}});
+  await host.goto(origin+'/host');
+  const embedded=host.frameLocator('#tv-riffan-racing-frame');
+  await embedded.locator('#main-menu').waitFor({state:'visible',timeout:30000});
+  const child=host.frames().find(f=>f.url().includes('platform=tv'));
+  assert.ok(child);
+  async function hostKey(code,down=true){
+    await host.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
+  }
+  await child.locator('#btn-quick-race').focus();
+  await host.locator('#outside').focus();
+  await hostKey(20);
+  assert.equal(await child.evaluate(()=>document.activeElement.id),'btn-career');
+  await hostKey(19);
+  await hostKey(23);
+  await embedded.locator('#race-select-screen').waitFor({state:'visible'});
+  await child.locator('#start-race-btn').focus();
+  await host.locator('#outside').focus();
+  await hostKey(66);
+  await child.waitForFunction(()=>window.Game&&window.Game.state==='racing',{},{timeout:45000});
+  await hostKey(21);
+  assert.equal(await child.evaluate(()=>InputManager.getAnalogSteer()),1);
+  await hostKey(21,false);
+  assert.equal(await child.evaluate(()=>InputManager.getAnalogSteer()),0);
+  await hostKey(22);
+  assert.equal(await child.evaluate(()=>InputManager.getAnalogSteer()),-1);
+  await hostKey(22,false);
+  await hostKey(23);
+  assert.equal(await child.evaluate(()=>InputManager.state.nitro),true);
+  await hostKey(23,false);
+  await hostKey(10009);
+  await embedded.locator('#pause-menu').waitFor({state:'visible'});
+  console.log('PASS: parent receiver forwards TV remote codes into embedded racing game');
+  await host.close();
   const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1,userAgent:'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
   await mobile.goto(origin+'/');
   await mobile.locator('#main-menu').waitFor({state:'visible'});

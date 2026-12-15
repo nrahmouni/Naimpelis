@@ -113,8 +113,28 @@ if (vis.length) return vis;
 }
 return null;
 }
+function forwardRiffanRacingKey(e, down) {
+  var frame = document.getElementById('tv-riffan-racing-frame');
+  if (!frame || !frame.contentWindow) return false;
+  var codes = {4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};
+  var names = {Back:'Escape',BrowserBack:'Escape',GoBack:'Escape',Accept:'Enter',Select:'Enter',OK:'Enter',Left:'ArrowLeft',Right:'ArrowRight',Up:'ArrowUp',Down:'ArrowDown',' ':'Enter',Space:'Enter'};
+  var key = codes[e.keyCode || e.which] || names[e.key] || e.key || e.code;
+  if (!/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Escape)$/.test(key || '')) return true;
+  if (e.preventDefault) e.preventDefault();
+  if (e.stopPropagation) e.stopPropagation();
+  var data = {type:'riffan-racing-remote',key:key,down:down,repeat:!!e.repeat};
+  try {
+    if (typeof frame.contentWindow.riffanRacingRemote === 'function') {
+      frame.contentWindow.riffanRacingRemote(data);
+      return true;
+    }
+  } catch (err) {}
+  frame.contentWindow.postMessage(data, location.origin === 'null' ? '*' : location.origin);
+  return true;
+}
 function handleTvGameKeyDown(e) {
 if (!TV_GAME_ACTIVE) return false;
+if (TV_GAME_ACTIVE === 'riffan-racing' && forwardRiffanRacingKey(e,true)) return true;
 var code = e.keyCode || e.which;
 if (code === 27 || code === 8 || code === 4 || code === 10009 || code === 461) {
 if (e.preventDefault) e.preventDefault();
@@ -177,6 +197,7 @@ return false;
 window.handleTvGameKeyDown = handleTvGameKeyDown;
 function handleTvGameKeyUp(e) {
 if (!TV_GAME_ACTIVE) return false;
+if (TV_GAME_ACTIVE === 'riffan-racing' && forwardRiffanRacingKey(e,false)) return true;
 var code = e.keyCode || e.which;
 if (tvGameKeyUpHandler) return tvGameKeyUpHandler(e, code);
 return false;
@@ -500,15 +521,17 @@ function openTvGame(gameId) {
   TV_GAME_ACTIVE='riffan-racing';scr.setAttribute('data-game',TV_GAME_ACTIVE);
   scr.style.display='flex';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title='Riffan Racing';frame.src=(location.protocol==='file:'?'./':'/')+'games/riffan-racing/index.html?platform=tv';
+  frame.title='Riffan Racing';frame.src=(location.protocol==='file:'?'./':'/')+'games/riffan-racing/index.html?platform=tv&v=remote2';
   frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
+  frame.tabIndex=0;
   scr.appendChild(frame);
-  frame.onload=function(){if(TV_GAME_ACTIVE==='riffan-racing'&&frame.contentWindow)frame.contentWindow.focus();};
+  frame.onload=function(){if(TV_GAME_ACTIVE==='riffan-racing'){try{frame.focus();frame.contentWindow.focus();}catch(e){}}};
 }
 window.addEventListener('message',function(event){
   var frame=document.getElementById('tv-riffan-racing-frame');
   if(!frame||event.source!==frame.contentWindow||event.origin!==location.origin)return;
   if(event.data&&event.data.type==='riffan-racing-exit')closeTvGame();
+  else if(event.data&&event.data.type==='riffan-racing-ready'){try{frame.focus();frame.contentWindow.focus();}catch(e){}}
 });
 window.openTvGame = openTvGame;

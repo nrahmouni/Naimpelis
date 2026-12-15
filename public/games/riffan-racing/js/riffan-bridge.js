@@ -38,34 +38,63 @@
       if(p>3&&p+q*3<score){score=p+q*3;best=el;}
     });if(best){best.focus();try{best.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){best.scrollIntoView(false);}}
   }
-  function key(e){var codes={4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};return codes[e.keyCode]||e.code||e.key;}
+  function key(e){var codes={4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};var names={Back:'Escape',BrowserBack:'Escape',GoBack:'Escape',Accept:'Enter',Select:'Enter',OK:'Enter',Left:'ArrowLeft',Right:'ArrowRight',Up:'ArrowUp',Down:'ArrowDown',' ':'Enter',Space:'Enter'};return codes[e.keyCode||e.which]||names[e.key]||e.key||e.code;}
   var actions={ArrowLeft:'left',ArrowRight:'right',ArrowDown:'brake',ArrowUp:'accel',Enter:'nitro'};
+  var releaseTimers={};
+  function remoteAction(k,down){
+    var a=actions[k];if(!a)return;
+    clearTimeout(releaseTimers[k]);InputManager.remotePress(a,down);
+    // Some remotes send repeating keydown without reliable keyup.
+    if(down)releaseTimers[k]=setTimeout(function(){InputManager.remotePress(a,false);},800);
+  }
+  function clearRemote(){
+    Object.keys(releaseTimers).forEach(function(k){clearTimeout(releaseTimers[k]);});
+    InputManager.clearInput();
+  }
+  function handleRemote(k,down,repeat){
+    if(k!=='Escape'&&!actions[k])return false;
+    if(!down){remoteAction(k,false);return true;}
+    var panel=activePanel();
+    if(k==='Escape'){
+      if(repeat)return true;
+      clearRemote();
+      if(window.Game&&window.Game.state==='racing'){window.Game.togglePause();focusFirst();}
+      else if(panel&&panel.id==='pause-menu'){if(window.Game)window.Game.togglePause();}
+      else if(panel&&panel.id!=='main-menu'){var back=panel.querySelector('.back-btn,#result-menu');if(back)back.click();else exit();}
+      else if(window.Game&&window.Game.state==='countdown'){window.Game.dispose();window.Game=null;document.getElementById('game-canvas').classList.add('hidden');MenuSystem.showMainMenu();}
+      else exit();
+      return true;
+    }
+    if(panel){
+      if(k==='Enter'){focusFirst();if(document.activeElement&&document.activeElement.click&&!repeat)document.activeElement.click();}
+      else if(document.activeElement&&document.activeElement.type==='range'&&(k==='ArrowLeft'||k==='ArrowRight')){
+        var field=document.activeElement;field.value=String(Number(field.value)+(k==='ArrowRight'?1:-1)*Number(field.step||1));field.dispatchEvent(new Event('input',{bubbles:true}));
+      }else menuMove(k,panel);
+      return true;
+    }
+    remoteAction(k,true);
+    return true;
+  }
   if(tv){
-    window.addEventListener('keydown',function(e){
-      var k=key(e),panel=activePanel();
-      if(k==='Escape'){
-        e.preventDefault();e.stopImmediatePropagation();InputManager.clearInput();
-        if(window.Game&&window.Game.state==='racing'){window.Game.togglePause();focusFirst();}
-        else if(panel&&panel.id==='pause-menu'){window.Game.togglePause();}
-        else if(panel&&panel.id!=='main-menu'){var back=panel.querySelector('.back-btn,#result-menu');if(back)back.click();else exit();}
-        else exit();
-        return;
-      }
-      if(panel&&(/^Arrow/.test(k)||k==='Enter')){
-        e.preventDefault();e.stopImmediatePropagation();
-        if(k==='Enter'){focusFirst();if(document.activeElement&&document.activeElement.click&&!e.repeat)document.activeElement.click();}
-        else if(document.activeElement&&document.activeElement.type==='range'&&(k==='ArrowLeft'||k==='ArrowRight')){
-          var field=document.activeElement;field.value=String(Number(field.value)+(k==='ArrowRight'?1:-1)*Number(field.step||1));field.dispatchEvent(new Event('input',{bubbles:true}));
-        }else menuMove(k,panel);
-        return;
-      }
-      if(!panel&&actions[k]){e.preventDefault();e.stopImmediatePropagation();InputManager.mobilePress(actions[k],true);}
-    },true);
-    window.addEventListener('keyup',function(e){var k=key(e);if(actions[k])InputManager.mobilePress(actions[k],false);},true);
+    window.riffanRacingRemote=function(data){
+      if(!data||data.type!=='riffan-racing-remote')return false;
+      return handleRemote(data.key,!!data.down,!!data.repeat);
+    };
+    window.addEventListener('message',function(e){
+      if(e.source!==parent||e.origin!==location.origin)return;
+      window.riffanRacingRemote(e.data);
+    });
+    function listenRemote(e,down){
+      if(handleRemote(key(e),down,!!e.repeat)){e.preventDefault();e.stopImmediatePropagation();}
+    }
+    window.addEventListener('keydown',function(e){listenRemote(e,true);},true);
+    window.addEventListener('keyup',function(e){listenRemote(e,false);},true);
+    window.addEventListener('blur',clearRemote);
     var observer=new MutationObserver(function(){focusFirst();});
     Array.prototype.forEach.call(document.querySelectorAll('.screen,#pause-menu,#race-result'),function(el){observer.observe(el,{attributes:true,attributeFilter:['class']});});
     document.addEventListener('click',function(){setTimeout(focusFirst,0);});
     setTimeout(focusFirst,100);
+    if(parent!==window)parent.postMessage({type:'riffan-racing-ready'},location.origin==='null'?'*':location.origin);
   }
   var touchMap={'m-left':'left','m-right':'right','m-accel':'accel','m-brake':'brake','mobile-nitro':'nitro','mobile-drift':'drift'};
   Object.keys(touchMap).forEach(function(id){var el=document.getElementById(id);if(!el)return;el.addEventListener('touchcancel',function(){InputManager.mobilePress(touchMap[id],false);});});
