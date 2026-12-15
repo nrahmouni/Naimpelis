@@ -19,6 +19,8 @@ ENV CI=true
 
 COPY package*.json ./
 RUN (npm ci --omit=dev --no-audit --no-fund --legacy-peer-deps || npm install --omit=dev --no-audit --no-fund --legacy-peer-deps) && npm cache clean --force
+# Verify server-side QR rendering against the production-only dependency set.
+RUN node --input-type=module -e "import React from 'react'; import { renderToStaticMarkup } from 'react-dom/server'; import { QRCodeSVG } from 'qrcode.react'; if (!renderToStaticMarkup(React.createElement(QRCodeSVG, { value: 'riffan-production-smoke' })).includes('<svg')) process.exit(1)"
 
 FROM node:22-bookworm-slim AS runner
 
