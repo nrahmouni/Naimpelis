@@ -86,14 +86,12 @@ export async function extractGnulaHdTracks(
 
     let meta: GnulaPageMetadata | null = null;
     if (isTvHint && slugFromVer) {
+      // GnulaHD episode slugs are almost always zero-padded (e.g. /from-4x02/, /gremlins-...-1x01/).
+      // Never block Promise.all on the unpadded 404 variant (-4x2/); only fall back to it below if padded misses.
       const directEpUrlPadded = `${activeOrigin}/${slugFromVer}-${sNum}x${epPadded}/`;
-      const directEpUrlUnpadded = `${activeOrigin}/${slugFromVer}-${sNum}x${eNum}/`;
-      const [hubMeta, paddedMeta, unpaddedMeta] = await Promise.all([
+      const [hubMeta, paddedMeta] = await Promise.all([
         fetchGnulaPageMetadata(targetUrl).catch(() => null),
         fetchGnulaPageMetadata(directEpUrlPadded).catch(() => null),
-        directEpUrlUnpadded !== directEpUrlPadded
-          ? fetchGnulaPageMetadata(directEpUrlUnpadded).catch(() => null)
-          : Promise.resolve(null),
       ]);
       if (hubMeta && opts?.expectedTitleHints && opts.expectedTitleHints.length > 0 && hubMeta.cleanTitle) {
         const check = verifyGnulaMetaMatch(hubMeta, {
@@ -107,9 +105,7 @@ export async function extractGnulaHdTracks(
           return [];
         }
       }
-      const fastEp =
-        (paddedMeta?.pid && paddedMeta?.token ? paddedMeta : null) ||
-        (unpaddedMeta?.pid && unpaddedMeta?.token ? unpaddedMeta : null);
+      const fastEp = paddedMeta?.pid && paddedMeta?.token ? paddedMeta : null;
       if (fastEp) {
         meta = fastEp;
         targetUrl = fastEp.resolvedUrl || directEpUrlPadded;
@@ -147,16 +143,22 @@ export async function extractGnulaHdTracks(
       ].filter(Boolean);
 
       const uniqueCandidates = Array.from(new Set(epCandidates));
-      const candidateMetas = await Promise.all(
-        uniqueCandidates.map((epUrl) => fetchGnulaPageMetadata(epUrl).catch(() => null))
-      );
       let epMeta: GnulaPageMetadata | null = null;
-      for (let i = 0; i < uniqueCandidates.length; i++) {
-        const candidateMeta = candidateMetas[i];
-        if (candidateMeta && candidateMeta.pid && candidateMeta.token) {
-          epMeta = candidateMeta;
-          targetUrl = candidateMeta.resolvedUrl || uniqueCandidates[i];
-          break;
+      if (uniqueCandidates.length > 0) {
+        try {
+          const winner = await Promise.any(
+            uniqueCandidates.map(async (epUrl) => {
+              const candidateMeta = await fetchGnulaPageMetadata(epUrl).catch(() => null);
+              if (candidateMeta && candidateMeta.pid && candidateMeta.token) {
+                return { meta: candidateMeta, url: candidateMeta.resolvedUrl || epUrl };
+              }
+              throw new Error('gnula_episode_candidate_missing');
+            })
+          );
+          epMeta = winner.meta;
+          targetUrl = winner.url;
+        } catch {
+          epMeta = null;
         }
       }
       if (!epMeta) return [];
@@ -268,7 +270,7 @@ export async function extractGnulaHdTracks(
             directHls = await Promise.race([
               unpackVidhideToHls(srcUrl).catch(() => null),
               new Promise<null>((r) => {
-                unpackTimer = setTimeout(() => r(null), 2400);
+                unpackTimer = setTimeout(() => r(null), 1800);
                 unpackTimer.unref?.();
               }),
             ]).finally(() => {

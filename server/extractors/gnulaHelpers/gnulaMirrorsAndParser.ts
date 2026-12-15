@@ -18,12 +18,12 @@ import { logger } from '../../utils/logger.ts';
 export const GNULA_DIRECTORY_URL = 'https://dominiosgnulahd.com/';
 
 export const GNULA_MIRRORS = [
+  'https://gnulahd.bid',
   'https://ww3.gnulahd.nu',
+  'https://gnulahd.click',
+  'https://gnulahd.nu',
   'https://ww4.gnulahd.nu',
   'https://ww2.gnulahd.nu',
-  'https://gnulahd.nu',
-  'https://gnulahd.click',
-  'https://gnulahd.bid',
   'https://gnula.life',
 ];
 
@@ -199,7 +199,7 @@ export async function fetchGnulaPathWithMirrorFailover(
 ): Promise<{ text: string; origin: string; url: string } | null> {
   const allMirrors = await getOrderedGnulaMirrors();
   const healthyMirrors = allMirrors.filter((origin) => !isGnulaMirrorCoolingDown(origin));
-  const mirrors = healthyMirrors.length > 0 ? healthyMirrors : allMirrors;
+  const mirrors = (healthyMirrors.length > 0 ? healthyMirrors : allMirrors).slice(0, 3);
   let relPath = relativePathOrUrl.trim();
   if (/^https?:\/\//i.test(relPath)) {
     try {
@@ -212,7 +212,7 @@ export async function fetchGnulaPathWithMirrorFailover(
     relPath = `/${relPath}`;
   }
 
-  const timeoutMs = opts?.timeoutMs || 4800;
+  const timeoutMs = opts?.timeoutMs || 3200;
   try {
     return await Promise.any(
       mirrors.map(async (origin) => {
@@ -234,11 +234,15 @@ export async function fetchGnulaPathWithMirrorFailover(
         const is404ErrorPage =
           /<title>[^<]*(?:404|p[áa]gina no encontrada|page not found|nothing found)/i.test(snippet) ||
           /<body[^>]+class=["'][^"']*error404/i.test(snippet);
+        if (is404ErrorPage) {
+          // A genuine GnulaHD 404 page means the mirror is alive and healthy; never poison its cooldown.
+          recordGnulaMirrorOutcome(origin, true);
+          throw new Error('gnula_path_not_found');
+        }
         if (
           html &&
           html.length > 20 &&
           isValidJsonIfNeeded &&
-          !is404ErrorPage &&
           !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))
         ) {
           recordGnulaMirrorOutcome(origin, true);

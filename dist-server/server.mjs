@@ -79626,12 +79626,12 @@ init_lruCache2();
 init_logger();
 var GNULA_DIRECTORY_URL = "https://dominiosgnulahd.com/";
 var GNULA_MIRRORS = [
+  "https://gnulahd.bid",
   "https://ww3.gnulahd.nu",
+  "https://gnulahd.click",
+  "https://gnulahd.nu",
   "https://ww4.gnulahd.nu",
   "https://ww2.gnulahd.nu",
-  "https://gnulahd.nu",
-  "https://gnulahd.click",
-  "https://gnulahd.bid",
   "https://gnula.life"
 ];
 var GNULA_MIRROR_COOLDOWN_MS = 3 * 60 * 1e3;
@@ -79729,7 +79729,7 @@ async function getOrderedGnulaMirrors() {
 async function fetchGnulaPathWithMirrorFailover(relativePathOrUrl, opts) {
   const allMirrors = await getOrderedGnulaMirrors();
   const healthyMirrors = allMirrors.filter((origin) => !isGnulaMirrorCoolingDown(origin));
-  const mirrors = healthyMirrors.length > 0 ? healthyMirrors : allMirrors;
+  const mirrors = (healthyMirrors.length > 0 ? healthyMirrors : allMirrors).slice(0, 3);
   let relPath = relativePathOrUrl.trim();
   if (/^https?:\/\//i.test(relPath)) {
     try {
@@ -79741,7 +79741,7 @@ async function fetchGnulaPathWithMirrorFailover(relativePathOrUrl, opts) {
   } else if (!relPath.startsWith("/")) {
     relPath = `/${relPath}`;
   }
-  const timeoutMs = opts?.timeoutMs || 4800;
+  const timeoutMs = opts?.timeoutMs || 3200;
   try {
     return await Promise.any(
       mirrors.map(async (origin) => {
@@ -79761,7 +79761,11 @@ async function fetchGnulaPathWithMirrorFailover(relativePathOrUrl, opts) {
         const trimmedStart = String(html || "").trimStart();
         const isValidJsonIfNeeded = !opts?.acceptJson || trimmedStart.startsWith("{") || trimmedStart.startsWith("[");
         const is404ErrorPage = /<title>[^<]*(?:404|p[áa]gina no encontrada|page not found|nothing found)/i.test(snippet) || /<body[^>]+class=["'][^"']*error404/i.test(snippet);
-        if (html && html.length > 20 && isValidJsonIfNeeded && !is404ErrorPage && !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))) {
+        if (is404ErrorPage) {
+          recordGnulaMirrorOutcome(origin, true);
+          throw new Error("gnula_path_not_found");
+        }
+        if (html && html.length > 20 && isValidJsonIfNeeded && !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))) {
           recordGnulaMirrorOutcome(origin, true);
           activeGnulaOrigin = origin;
           return { text: html, origin, url: fullUrl };
@@ -80315,11 +80319,9 @@ async function extractGnulaHdTracks(pageUrl, opts) {
     let meta = null;
     if (isTvHint && slugFromVer) {
       const directEpUrlPadded = `${activeOrigin}/${slugFromVer}-${sNum}x${epPadded}/`;
-      const directEpUrlUnpadded = `${activeOrigin}/${slugFromVer}-${sNum}x${eNum}/`;
-      const [hubMeta, paddedMeta, unpaddedMeta] = await Promise.all([
+      const [hubMeta, paddedMeta] = await Promise.all([
         fetchGnulaPageMetadata(targetUrl).catch(() => null),
-        fetchGnulaPageMetadata(directEpUrlPadded).catch(() => null),
-        directEpUrlUnpadded !== directEpUrlPadded ? fetchGnulaPageMetadata(directEpUrlUnpadded).catch(() => null) : Promise.resolve(null)
+        fetchGnulaPageMetadata(directEpUrlPadded).catch(() => null)
       ]);
       if (hubMeta && opts?.expectedTitleHints && opts.expectedTitleHints.length > 0 && hubMeta.cleanTitle) {
         const check = verifyGnulaMetaMatch(hubMeta, {
@@ -80333,7 +80335,7 @@ async function extractGnulaHdTracks(pageUrl, opts) {
           return [];
         }
       }
-      const fastEp = (paddedMeta?.pid && paddedMeta?.token ? paddedMeta : null) || (unpaddedMeta?.pid && unpaddedMeta?.token ? unpaddedMeta : null);
+      const fastEp = paddedMeta?.pid && paddedMeta?.token ? paddedMeta : null;
       if (fastEp) {
         meta = fastEp;
         targetUrl = fastEp.resolvedUrl || directEpUrlPadded;
@@ -80365,16 +80367,22 @@ async function extractGnulaHdTracks(pageUrl, opts) {
         slug ? `${activeOrigin}/${slug}-${sNum}x${eNum}/` : ""
       ].filter(Boolean);
       const uniqueCandidates = Array.from(new Set(epCandidates));
-      const candidateMetas = await Promise.all(
-        uniqueCandidates.map((epUrl) => fetchGnulaPageMetadata(epUrl).catch(() => null))
-      );
       let epMeta = null;
-      for (let i = 0; i < uniqueCandidates.length; i++) {
-        const candidateMeta = candidateMetas[i];
-        if (candidateMeta && candidateMeta.pid && candidateMeta.token) {
-          epMeta = candidateMeta;
-          targetUrl = candidateMeta.resolvedUrl || uniqueCandidates[i];
-          break;
+      if (uniqueCandidates.length > 0) {
+        try {
+          const winner = await Promise.any(
+            uniqueCandidates.map(async (epUrl) => {
+              const candidateMeta = await fetchGnulaPageMetadata(epUrl).catch(() => null);
+              if (candidateMeta && candidateMeta.pid && candidateMeta.token) {
+                return { meta: candidateMeta, url: candidateMeta.resolvedUrl || epUrl };
+              }
+              throw new Error("gnula_episode_candidate_missing");
+            })
+          );
+          epMeta = winner.meta;
+          targetUrl = winner.url;
+        } catch {
+          epMeta = null;
         }
       }
       if (!epMeta) return [];
@@ -80440,7 +80448,7 @@ async function extractGnulaHdTracks(pageUrl, opts) {
             directHls = await Promise.race([
               unpackVidhideToHls(srcUrl).catch(() => null),
               new Promise((r) => {
-                unpackTimer = setTimeout(() => r(null), 2400);
+                unpackTimer = setTimeout(() => r(null), 1800);
                 unpackTimer.unref?.();
               })
             ]).finally(() => {
@@ -91970,7 +91978,7 @@ async function handleCatalogMediaExtract(params) {
       effectiveEpisode,
       preferLang
     }),
-    4600,
+    5600,
     []
   ).then((res) => {
     gnulaTracks = res;

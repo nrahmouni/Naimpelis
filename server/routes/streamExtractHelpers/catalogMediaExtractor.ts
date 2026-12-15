@@ -402,7 +402,7 @@ export async function handleCatalogMediaExtract(
             effectiveEpisode,
             preferLang,
           }),
-          4600,
+          5600,
           [] as TrackRecord[]
         ).then((res) => {
           gnulaTracks = res;
