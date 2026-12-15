@@ -442,6 +442,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           loadingSeries={vod.loadingSeries}
           loadingMoreSeries={vod.loadingMoreSeries}
           loadingHomeSearch={vod.loadingHomeSearch}
+          onRetryHomeSearch={vod.retryHomeSearch}
           homeMovieResults={vod.homeMovieResults}
           homeSeriesResults={vod.homeSeriesResults}
           catalaItems={vod.catalaItems}

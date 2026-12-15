@@ -74,6 +74,7 @@ export interface CineWorldViewProps {
   loadingSeries: boolean;
   loadingMoreSeries: boolean;
   loadingHomeSearch: boolean;
+  onRetryHomeSearch?: () => void;
   homeMovieResults: CatalogMovie[];
   homeSeriesResults: CatalogMovie[];
   catalaItems: CatalaCatalogItem[];
@@ -141,6 +142,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   loadingSeries,
   loadingMoreSeries,
   loadingHomeSearch,
+  onRetryHomeSearch,
   homeMovieResults,
   homeSeriesResults,
   catalaItems,
@@ -499,6 +501,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
           trimmedSearch={trimmedSearch}
           isSeriesTab={isSeriesTab}
           loadingHomeSearch={loadingHomeSearch}
+          onRetrySearch={onRetryHomeSearch}
           homeMovieResults={homeMovieResults}
           homeSeriesResults={homeSeriesResults}
           isBookmarked={isBookmarked}

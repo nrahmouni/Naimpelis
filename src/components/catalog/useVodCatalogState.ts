@@ -43,18 +43,28 @@ export function useVodCatalogState({
 
   const [homeQuery, setHomeQuery] = useState(initialCineSearch);
   const [debouncedHomeQuery, setDebouncedHomeQuery] = useState(initialHomeDebounced);
+  const [homeSearchRetryNonce, setHomeSearchRetryNonce] = useState(0);
+  const [settledHomeQuery, setSettledHomeQuery] = useState('');
   const [homeMovieResults, setHomeMovieResults] = useState<CatalogMovie[]>([]);
   const [homeSeriesResults, setHomeSeriesResults] = useState<CatalogMovie[]>([]);
-  const [loadingHomeMovies, setLoadingHomeMovies] = useState(false);
-  const [loadingHomeSeries, setLoadingHomeSeries] = useState(false);
+  const [loadingHomeMovies, setLoadingHomeMovies] = useState(initialHomeDebounced.length >= 2);
+  const [loadingHomeSeries, setLoadingHomeSeries] = useState(initialHomeDebounced.length >= 2);
   const effectiveRawHomeQuery = (externalSearchQuery ?? homeQuery).trim();
   const isHomeSearchPendingDebounce =
     effectiveRawHomeQuery.length >= 2 &&
     !/^https?:\/\//i.test(effectiveRawHomeQuery) &&
     effectiveRawHomeQuery !== debouncedHomeQuery;
+  const isHomeSearchAwaitingEffect =
+    debouncedHomeQuery.length >= 2 &&
+    settledHomeQuery !== `${debouncedHomeQuery}#${homeSearchRetryNonce}` &&
+    (effectiveCineTab === 'series' ? homeSeriesResults.length === 0 : homeMovieResults.length === 0);
   const loadingHomeSearch =
     isHomeSearchPendingDebounce ||
+    isHomeSearchAwaitingEffect ||
     (effectiveCineTab === 'series' ? loadingHomeSeries : loadingHomeMovies);
+  const retryHomeSearch = useCallback(() => {
+    setHomeSearchRetryNonce((n) => n + 1);
+  }, []);
   const [homeShowcaseMovies, setHomeShowcaseMovies] = useState<CatalogMovie[]>([]);
   const [homeShowcaseSeries, setHomeShowcaseSeries] = useState<CatalogMovie[]>([]);
   const [heroSlideIndex, setHeroSlideIndex] = useState(0);
@@ -236,6 +246,7 @@ export function useVodCatalogState({
       setHomeSeriesResults((prev) => (prev.length === 0 ? prev : []));
       setLoadingHomeMovies((prev) => (prev ? false : prev));
       setLoadingHomeSeries((prev) => (prev ? false : prev));
+      setSettledHomeQuery((prev) => (prev ? '' : prev));
       return;
     }
 
@@ -406,9 +417,10 @@ export function useVodCatalogState({
       if (!active) return;
       primaryMoviesSettled = true;
       primarySeriesSettled = true;
+      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
       emitMovies(true);
       emitSeries(true);
-    }, 9500);
+    }, 12_000);
 
     // Ultra-fast PG + Redis v1 local catalog fast-lane (< 50ms) paints hits immediately while external enrichment completes
     const pgFastPromise = safeFetchJson<{
@@ -482,7 +494,7 @@ export function useVodCatalogState({
 
     const moviePrimaryPromise = safeFetchJson<{ movies?: CatalogMovie[]; items?: CatalogMovie[] }>(
       movieEndpoint,
-      { signal: controller.signal, retries: 1, timeoutMs: 9000 }
+      { signal: controller.signal, retries: 2, timeoutMs: 11_000 }
     )
       .then((r) => {
         if (!active) return;
@@ -507,7 +519,7 @@ export function useVodCatalogState({
       `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
         seriesSort
       )}&page=1&lang=${apiSeriesLang}&query=${encodeURIComponent(debouncedHomeQuery)}`,
-      { signal: controller.signal, retries: 1, timeoutMs: 9000 }
+      { signal: controller.signal, retries: 2, timeoutMs: 11_000 }
     )
       .then((r) => {
         if (!active) return;
@@ -560,12 +572,16 @@ export function useVodCatalogState({
       .catch(() => undefined);
 
     Promise.all([pgFastPromise, moviePrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+      if (!active) return;
       primaryMoviesSettled = true;
+      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
       emitMovies(true);
     });
 
     Promise.all([pgFastPromise, seriesPrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
+      if (!active) return;
       primarySeriesSettled = true;
+      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
       emitSeries(true);
     });
 
@@ -578,6 +594,7 @@ export function useVodCatalogState({
     worldMode,
     activeSection,
     debouncedHomeQuery,
+    homeSearchRetryNonce,
     effectiveCineCastellano,
     cineAudioOverride,
     seriesLangMode,
@@ -812,6 +829,7 @@ export function useVodCatalogState({
     homeMovieResults,
     homeSeriesResults,
     loadingHomeSearch,
+    retryHomeSearch,
     homeShowcaseMovies,
     homeShowcaseSeries,
     heroSlideIndex,

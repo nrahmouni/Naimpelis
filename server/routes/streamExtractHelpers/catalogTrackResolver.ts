@@ -194,6 +194,7 @@ export async function resolveOrderedCandidateTracks(opts: {
   isSandboxedFrame?: boolean;
   directOnly?: boolean;
   maxResolveBudgetMs?: number;
+  hardStopAt?: number;
   deadUrls?: Set<string>;
 }): Promise<ResolvedCandidateTracksResult | null> {
   const {
@@ -202,9 +203,10 @@ export async function resolveOrderedCandidateTracks(opts: {
     deadUrls,
   } = opts;
 
-  let deadlineAt = Date.now() + Math.max(1_500, opts.maxResolveBudgetMs ?? 7_000);
+  const rawDeadlineAt = Date.now() + Math.max(900, opts.maxResolveBudgetMs ?? 7_000);
+  let deadlineAt = opts.hardStopAt ? Math.min(rawDeadlineAt, opts.hardStopAt) : rawDeadlineAt;
   const remainingBudget = (capMs: number): number =>
-    Math.min(capMs, Math.max(650, deadlineAt - Date.now()));
+    Math.min(capMs, Math.max(450, deadlineAt - Date.now()));
 
   let primaryStreamUrl = '';
   let primaryMode: 'hls' | 'direct' = 'hls';
@@ -452,16 +454,22 @@ export async function resolveOrderedCandidateTracks(opts: {
       }
     }
     if (untouchedResolvedIndices.length > 0) {
-      deadlineAt = Math.max(deadlineAt, Date.now() + 1_300);
-      const rescued = await withExtractTimeout(
-        raceBatchForFirstWinner(untouchedResolvedIndices.slice(0, 6)),
-        1_300,
-        null
-      );
-      if (rescued) {
-        primaryStreamUrl = rescued.streamUrl;
-        primaryMode = rescued.mode;
-        resolvedTrack = rescued.updatedTrack;
+      const rescueCeiling = opts.hardStopAt
+        ? Math.min(Date.now() + 1_200, opts.hardStopAt)
+        : Date.now() + 1_200;
+      const rescueMs = rescueCeiling - Date.now();
+      if (rescueMs >= 350) {
+        deadlineAt = Math.max(deadlineAt, rescueCeiling);
+        const rescued = await withExtractTimeout(
+          raceBatchForFirstWinner(untouchedResolvedIndices.slice(0, 6)),
+          rescueMs,
+          null
+        );
+        if (rescued) {
+          primaryStreamUrl = rescued.streamUrl;
+          primaryMode = rescued.mode;
+          resolvedTrack = rescued.updatedTrack;
+        }
       }
     }
   }

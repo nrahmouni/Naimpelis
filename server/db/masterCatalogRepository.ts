@@ -1398,13 +1398,15 @@ export async function listMasterMovies(opts?: {
   if (!opts?.includeInactive) {
     conds.push('is_active = TRUE AND merged_into_id IS NULL');
   }
+  let orderBy = 'ORDER BY popularity DESC, updated_at DESC';
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
     conds.push(
       `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
     );
-    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
-    idx += 2;
+    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`, norm, `${norm}%`);
+    orderBy = `ORDER BY CASE WHEN normalized_title = $${idx + 2} THEN 0 WHEN normalized_title LIKE $${idx + 3} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
+    idx += 4;
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 50));
@@ -1413,10 +1415,10 @@ export async function listMasterMovies(opts?: {
   const [countRes, rowsRes] = await Promise.all([
     opts?.skipCount
       ? Promise.resolve(null)
-      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params, 'master_movies_count'),
+      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params.slice(0, conds.length > 0 && opts?.q?.trim() ? 2 : 0), 'master_movies_count'),
     pgQuery<Record<string, unknown>>(
       `SELECT * FROM movies ${where}
-       ORDER BY popularity DESC, updated_at DESC
+       ${orderBy}
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, limit, offset],
       'master_movies_list'
@@ -1465,13 +1467,15 @@ export async function listMasterSeries(opts?: {
   if (!opts?.includeInactive) {
     conds.push('is_active = TRUE AND merged_into_id IS NULL');
   }
+  let orderBy = 'ORDER BY popularity DESC, updated_at DESC';
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
     conds.push(
       `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
     );
-    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
-    idx += 2;
+    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`, norm, `${norm}%`);
+    orderBy = `ORDER BY CASE WHEN normalized_title = $${idx + 2} THEN 0 WHEN normalized_title LIKE $${idx + 3} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
+    idx += 4;
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 50));
@@ -1480,10 +1484,10 @@ export async function listMasterSeries(opts?: {
   const [countRes, rowsRes] = await Promise.all([
     opts?.skipCount
       ? Promise.resolve(null)
-      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM series ${where}`, params, 'master_series_count'),
+      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM series ${where}`, params.slice(0, conds.length > 0 && opts?.q?.trim() ? 2 : 0), 'master_series_count'),
     pgQuery<Record<string, unknown>>(
       `SELECT * FROM series ${where}
-       ORDER BY popularity DESC, updated_at DESC
+       ${orderBy}
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, limit, offset],
       'master_series_list'

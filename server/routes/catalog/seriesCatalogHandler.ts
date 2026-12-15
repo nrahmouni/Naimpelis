@@ -564,7 +564,7 @@ export async function handleSeriesCatalogRequest(
         : Promise.resolve(null),
       Promise.race([
         tmdbUrlJson<any>(endpoint, 5 * 60 * 1000).catch(() => null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), query ? 3800 : 3400)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), query ? 2800 : 3200)),
       ]),
       pgSeriesSearchPromise,
     ]);
@@ -574,8 +574,8 @@ export async function handleSeriesCatalogRequest(
       curatedAnimeRaw.length > 0 ||
       pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS ||
       (Array.isArray(oJson?.results) && oJson.results.length > 0) ||
-      primaryTmdbCount >= 3;
-    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 220 : 280) : (query ? 2200 : 1500);
+      primaryTmdbCount >= 2;
+    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 180 : 250) : (query ? 1300 : 1400);
     const [movidySeriesData, gnulaSeriesData] = await Promise.race([
       Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
       new Promise<[MovidySeriesResult, GnulaSeriesResult]>((resolve) =>
@@ -612,7 +612,7 @@ export async function handleSeriesCatalogRequest(
               normalizeNoSpaceForSearch(s?.original_name || '') === compactQ) &&
             Number(s?.vote_count || 0) >= 60
         );
-        if (!hasStrongExactMatch && results.length < 3) {
+        if (!hasStrongExactMatch && results.length < 2) {
           const variants = buildSmartConcatQueryVariants(query);
           const extraQueries: Array<Promise<any[]>> = [];
           if (langParam !== 'en-US') {
@@ -642,7 +642,7 @@ export async function handleSeriesCatalogRequest(
             const extraLists = await Promise.race([
               Promise.all(extraQueries),
               new Promise<any[][]>((resolve) => {
-                extraTimer = setTimeout(() => resolve([]), 1800);
+                extraTimer = setTimeout(() => resolve([]), 1100);
                 extraTimer.unref?.();
               }),
             ]).finally(() => {
@@ -836,7 +836,7 @@ export async function handleSeriesCatalogRequest(
       const fallbackTv = shouldBlockOnLiveFallback
         ? await Promise.race([
             liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []),
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2200)),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1200)),
           ])
         : [];
 

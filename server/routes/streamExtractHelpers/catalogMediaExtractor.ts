@@ -819,8 +819,11 @@ export async function handleCatalogMediaExtract(
   }
 
   // Wave 2 (Bounded Rescue): stay strictly within the 12s server budget so valid streams never hit false 504s.
+  // Hard stop ceiling leaves >=2.2s headroom for buildResolvedCatalogStreamResult + subtitles + response flush.
+  const hardResolveStopAt = extractStartedAt + (wave1FallbackSelection ? 8_400 : 9_800);
   if (!resolvedSelection) {
-    const wave2RemainingForWait = Math.max(250, 6_800 - (Date.now() - extractStartedAt));
+    const wave2WaitCeiling = wave1FallbackSelection ? 6_200 : 6_800;
+    const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
     const fallbackLang = String(wave1FallbackSelection?.resolvedTrack?.lang || '').toUpperCase();
     const fallbackIsForeignForSpanish =
       Boolean(wave1FallbackSelection) &&
@@ -829,26 +832,60 @@ export async function handleCatalogMediaExtract(
       fallbackLang !== 'LAT' &&
       fallbackLang !== 'VOSE';
     const wave2WaitCap = !wave1FallbackSelection
-      ? 2_800
+      ? 3_600
       : fallbackIsForeignForSpanish
       ? 2_400
-      : 1_100;
+      : 1_000;
     const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
     await withExtractTimeout(fullDiscoveryPromise, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
 
-    const maxResolveBudgetMs = Math.max(800, Math.min(3_800, 9_400 - (Date.now() - extractStartedAt)));
-    resolvedSelection = await resolveOrderedCandidateTracks({
-      orderedTracks: snap2.orderedTracks,
-      getLangScore: snap2.getLangScore,
-      sourcePriority: snap2.sourcePriority,
-      getTrackHealthScore: snap2.getTrackHealthScore,
-      isSandboxedFrame,
-      directOnly: true,
-      maxResolveBudgetMs,
-      deadUrls,
-    });
+    const wave2BudgetRemaining = hardResolveStopAt - Date.now();
+    if (wave2BudgetRemaining >= 600) {
+      resolvedSelection = await resolveOrderedCandidateTracks({
+        orderedTracks: snap2.orderedTracks,
+        getLangScore: snap2.getLangScore,
+        sourcePriority: snap2.sourcePriority,
+        getTrackHealthScore: snap2.getTrackHealthScore,
+        isSandboxedFrame,
+        directOnly: true,
+        maxResolveBudgetMs: Math.min(3_200, wave2BudgetRemaining),
+        hardStopAt: hardResolveStopAt,
+        deadUrls,
+      });
+    }
+
+    // Late-arrival harvest: if Gnula / SeriesMetro / Xtream settled while Wave 2 was resolving,
+    // harvest and resolve them strictly inside hardResolveStopAt before giving up!
+    if (!resolvedSelection && !wave1FallbackSelection && hardResolveStopAt - Date.now() >= 900) {
+      if (!allDiscoverySettled) {
+        const lateWaitMs = Math.max(0, Math.min(1_200, hardResolveStopAt - Date.now() - 1_200));
+        if (lateWaitMs > 120) {
+          await withExtractTimeout(fullDiscoveryPromise, lateWaitMs, undefined);
+        }
+      }
+      const snapLate = buildRankedSnapshot();
+      const hasUntriedLateTracks = snapLate.orderedTracks.some((tr) => {
+        const key = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
+        return Boolean(key) && !deadUrls.has(key);
+      });
+      const lateBudgetRemaining = hardResolveStopAt - Date.now();
+      if (hasUntriedLateTracks && lateBudgetRemaining >= 600) {
+        orderedTracks = snapLate.orderedTracks;
+        resolvedSelection = await resolveOrderedCandidateTracks({
+          orderedTracks: snapLate.orderedTracks,
+          getLangScore: snapLate.getLangScore,
+          sourcePriority: snapLate.sourcePriority,
+          getTrackHealthScore: snapLate.getTrackHealthScore,
+          isSandboxedFrame,
+          directOnly: true,
+          maxResolveBudgetMs: lateBudgetRemaining,
+          hardStopAt: hardResolveStopAt,
+          deadUrls,
+        });
+      }
+    }
 
     // If Wave 2 didn't find a better link, use the valid Wave 1 stream rather than delaying/503
     if (!resolvedSelection && wave1FallbackSelection) {

@@ -26386,22 +26386,24 @@ async function listMasterMovies(opts) {
   if (!opts?.includeInactive) {
     conds.push("is_active = TRUE AND merged_into_id IS NULL");
   }
+  let orderBy = "ORDER BY popularity DESC, updated_at DESC";
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
     conds.push(
       `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
     );
-    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
-    idx += 2;
+    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`, norm, `${norm}%`);
+    orderBy = `ORDER BY CASE WHEN normalized_title = $${idx + 2} THEN 0 WHEN normalized_title LIKE $${idx + 3} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
+    idx += 4;
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 50));
   const offset = Math.max(0, opts?.offset ?? 0);
   const [countRes, rowsRes] = await Promise.all([
-    opts?.skipCount ? Promise.resolve(null) : pgQuery(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params, "master_movies_count"),
+    opts?.skipCount ? Promise.resolve(null) : pgQuery(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params.slice(0, conds.length > 0 && opts?.q?.trim() ? 2 : 0), "master_movies_count"),
     pgQuery(
       `SELECT * FROM movies ${where}
-       ORDER BY popularity DESC, updated_at DESC
+       ${orderBy}
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, limit, offset],
       "master_movies_list"
@@ -26443,22 +26445,24 @@ async function listMasterSeries(opts) {
   if (!opts?.includeInactive) {
     conds.push("is_active = TRUE AND merged_into_id IS NULL");
   }
+  let orderBy = "ORDER BY popularity DESC, updated_at DESC";
   if (opts?.q && opts.q.trim()) {
     const norm = normalizeTextForDedupe(opts.q);
     conds.push(
       `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
     );
-    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`);
-    idx += 2;
+    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`, norm, `${norm}%`);
+    orderBy = `ORDER BY CASE WHEN normalized_title = $${idx + 2} THEN 0 WHEN normalized_title LIKE $${idx + 3} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
+    idx += 4;
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 50));
   const offset = Math.max(0, opts?.offset ?? 0);
   const [countRes, rowsRes] = await Promise.all([
-    opts?.skipCount ? Promise.resolve(null) : pgQuery(`SELECT COUNT(*)::text AS total FROM series ${where}`, params, "master_series_count"),
+    opts?.skipCount ? Promise.resolve(null) : pgQuery(`SELECT COUNT(*)::text AS total FROM series ${where}`, params.slice(0, conds.length > 0 && opts?.q?.trim() ? 2 : 0), "master_series_count"),
     pgQuery(
       `SELECT * FROM series ${where}
-       ORDER BY popularity DESC, updated_at DESC
+       ${orderBy}
        LIMIT $${idx} OFFSET $${idx + 1}`,
       [...params, limit, offset],
       "master_series_list"
@@ -87130,13 +87134,13 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           ]) : Promise.resolve(null),
           Promise.race([
             tmdbUrlJson(endpoint, 5 * 60 * 1e3).catch(() => null),
-            new Promise((resolve) => setTimeout(() => resolve(null), query ? 3800 : 3400))
+            new Promise((resolve) => setTimeout(() => resolve(null), query ? 2800 : 3200))
           ]),
           pgSeriesSearchPromise
         ]);
         const primaryTmdbCount = Array.isArray(json?.results) ? json.results.length : 0;
-        const hasPrimarySeries = curatedAnimeRaw.length > 0 || pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS || Array.isArray(oJson?.results) && oJson.results.length > 0 || primaryTmdbCount >= 3;
-        const seriesScraperGraceMs = hasPrimarySeries ? query ? 220 : 280 : query ? 2200 : 1500;
+        const hasPrimarySeries = curatedAnimeRaw.length > 0 || pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS || Array.isArray(oJson?.results) && oJson.results.length > 0 || primaryTmdbCount >= 2;
+        const seriesScraperGraceMs = hasPrimarySeries ? query ? 180 : 250 : query ? 1300 : 1400;
         const [movidySeriesData, gnulaSeriesData] = await Promise.race([
           Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
           new Promise(
@@ -87162,7 +87166,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             const hasStrongExactMatch = results.some(
               (s) => (normalizeNoSpaceForSearch(s?.name || "") === compactQ || normalizeNoSpaceForSearch(s?.original_name || "") === compactQ) && Number(s?.vote_count || 0) >= 60
             );
-            if (!hasStrongExactMatch && results.length < 3) {
+            if (!hasStrongExactMatch && results.length < 2) {
               const variants = buildSmartConcatQueryVariants(query);
               const extraQueries = [];
               if (langParam !== "en-US") {
@@ -87188,7 +87192,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
                 const extraLists = await Promise.race([
                   Promise.all(extraQueries),
                   new Promise((resolve) => {
-                    extraTimer = setTimeout(() => resolve([]), 1800);
+                    extraTimer = setTimeout(() => resolve([]), 1100);
                     extraTimer.unref?.();
                   })
                 ]).finally(() => {
@@ -87354,7 +87358,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           }
           const fallbackTv = shouldBlockOnLiveFallback ? await Promise.race([
             liveOnDemandFallbackSearch(cleanSeriesQ, "tv").catch(() => []),
-            new Promise((resolve) => setTimeout(() => resolve([]), 2200))
+            new Promise((resolve) => setTimeout(() => resolve([]), 1200))
           ]) : [];
           for (const extra of [...indexedTv, ...fallbackTv]) {
             if (extra.tmdbId) {
@@ -91187,8 +91191,9 @@ async function resolveOrderedCandidateTracks(opts) {
     getLangScore,
     deadUrls
   } = opts;
-  let deadlineAt = Date.now() + Math.max(1500, opts.maxResolveBudgetMs ?? 7e3);
-  const remainingBudget = (capMs) => Math.min(capMs, Math.max(650, deadlineAt - Date.now()));
+  const rawDeadlineAt = Date.now() + Math.max(900, opts.maxResolveBudgetMs ?? 7e3);
+  let deadlineAt = opts.hardStopAt ? Math.min(rawDeadlineAt, opts.hardStopAt) : rawDeadlineAt;
+  const remainingBudget = (capMs) => Math.min(capMs, Math.max(450, deadlineAt - Date.now()));
   let primaryStreamUrl = "";
   let primaryMode = "hls";
   let resolvedTrack = null;
@@ -91384,16 +91389,20 @@ async function resolveOrderedCandidateTracks(opts) {
       }
     }
     if (untouchedResolvedIndices.length > 0) {
-      deadlineAt = Math.max(deadlineAt, Date.now() + 1300);
-      const rescued = await withExtractTimeout(
-        raceBatchForFirstWinner(untouchedResolvedIndices.slice(0, 6)),
-        1300,
-        null
-      );
-      if (rescued) {
-        primaryStreamUrl = rescued.streamUrl;
-        primaryMode = rescued.mode;
-        resolvedTrack = rescued.updatedTrack;
+      const rescueCeiling = opts.hardStopAt ? Math.min(Date.now() + 1200, opts.hardStopAt) : Date.now() + 1200;
+      const rescueMs = rescueCeiling - Date.now();
+      if (rescueMs >= 350) {
+        deadlineAt = Math.max(deadlineAt, rescueCeiling);
+        const rescued = await withExtractTimeout(
+          raceBatchForFirstWinner(untouchedResolvedIndices.slice(0, 6)),
+          rescueMs,
+          null
+        );
+        if (rescued) {
+          primaryStreamUrl = rescued.streamUrl;
+          primaryMode = rescued.mode;
+          resolvedTrack = rescued.updatedTrack;
+        }
       }
     }
   }
@@ -92077,26 +92086,59 @@ async function handleCatalogMediaExtract(params) {
       }
     }
   }
+  const hardResolveStopAt = extractStartedAt + (wave1FallbackSelection ? 8400 : 9800);
   if (!resolvedSelection) {
-    const wave2RemainingForWait = Math.max(250, 6800 - (Date.now() - extractStartedAt));
+    const wave2WaitCeiling = wave1FallbackSelection ? 6200 : 6800;
+    const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
     const fallbackLang = String(wave1FallbackSelection?.resolvedTrack?.lang || "").toUpperCase();
     const fallbackIsForeignForSpanish = Boolean(wave1FallbackSelection) && (preferLang === "ES" || preferLang === "LAT") && fallbackLang !== "ES" && fallbackLang !== "LAT" && fallbackLang !== "VOSE";
-    const wave2WaitCap = !wave1FallbackSelection ? 2800 : fallbackIsForeignForSpanish ? 2400 : 1100;
+    const wave2WaitCap = !wave1FallbackSelection ? 3600 : fallbackIsForeignForSpanish ? 2400 : 1e3;
     const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
     await withExtractTimeout2(fullDiscoveryPromise, wave2WaitMs, void 0);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
-    const maxResolveBudgetMs = Math.max(800, Math.min(3800, 9400 - (Date.now() - extractStartedAt)));
-    resolvedSelection = await resolveOrderedCandidateTracks({
-      orderedTracks: snap2.orderedTracks,
-      getLangScore: snap2.getLangScore,
-      sourcePriority: snap2.sourcePriority,
-      getTrackHealthScore: snap2.getTrackHealthScore,
-      isSandboxedFrame,
-      directOnly: true,
-      maxResolveBudgetMs,
-      deadUrls
-    });
+    const wave2BudgetRemaining = hardResolveStopAt - Date.now();
+    if (wave2BudgetRemaining >= 600) {
+      resolvedSelection = await resolveOrderedCandidateTracks({
+        orderedTracks: snap2.orderedTracks,
+        getLangScore: snap2.getLangScore,
+        sourcePriority: snap2.sourcePriority,
+        getTrackHealthScore: snap2.getTrackHealthScore,
+        isSandboxedFrame,
+        directOnly: true,
+        maxResolveBudgetMs: Math.min(3200, wave2BudgetRemaining),
+        hardStopAt: hardResolveStopAt,
+        deadUrls
+      });
+    }
+    if (!resolvedSelection && !wave1FallbackSelection && hardResolveStopAt - Date.now() >= 900) {
+      if (!allDiscoverySettled) {
+        const lateWaitMs = Math.max(0, Math.min(1200, hardResolveStopAt - Date.now() - 1200));
+        if (lateWaitMs > 120) {
+          await withExtractTimeout2(fullDiscoveryPromise, lateWaitMs, void 0);
+        }
+      }
+      const snapLate = buildRankedSnapshot();
+      const hasUntriedLateTracks = snapLate.orderedTracks.some((tr) => {
+        const key = String(tr.resolvedStreamUrl || tr.sourceUrl || "").trim();
+        return Boolean(key) && !deadUrls.has(key);
+      });
+      const lateBudgetRemaining = hardResolveStopAt - Date.now();
+      if (hasUntriedLateTracks && lateBudgetRemaining >= 600) {
+        orderedTracks = snapLate.orderedTracks;
+        resolvedSelection = await resolveOrderedCandidateTracks({
+          orderedTracks: snapLate.orderedTracks,
+          getLangScore: snapLate.getLangScore,
+          sourcePriority: snapLate.sourcePriority,
+          getTrackHealthScore: snapLate.getTrackHealthScore,
+          isSandboxedFrame,
+          directOnly: true,
+          maxResolveBudgetMs: lateBudgetRemaining,
+          hardStopAt: hardResolveStopAt,
+          deadUrls
+        });
+      }
+    }
     if (!resolvedSelection && wave1FallbackSelection) {
       resolvedSelection = wave1FallbackSelection;
     }

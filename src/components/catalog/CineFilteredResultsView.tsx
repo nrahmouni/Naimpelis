@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, ArrowRightLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Loader2, RefreshCw } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -20,6 +20,7 @@ interface CineUnifiedSearchResultsProps {
   onToggleBookmark: (item: CatalogMovie, e: React.MouseEvent) => void;
   onOpenPosterItem: (item: CatalogMovie) => void;
   onSwitchTab?: (tab: 'movies' | 'series') => void;
+  onRetrySearch?: () => void;
   onSearchWithAi?: (query: string, mediaType?: 'all' | 'movie' | 'tv') => void;
 }
 
@@ -34,6 +35,7 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
   onToggleBookmark,
   onOpenPosterItem,
   onSwitchTab,
+  onRetrySearch,
 }) => {
   const activeResults = isSeriesTab ? homeSeriesResults : homeMovieResults;
   const otherResults = isSeriesTab ? homeMovieResults : homeSeriesResults;
@@ -130,6 +132,25 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
                 })}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {onRetrySearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onRetrySearch();
+                }}
+                className="min-h-11 px-4 rounded-2xl bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#9146FF]/40 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-[#D8B4FE]" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Reintentar búsqueda',
+                    ca: 'Tornar a cercar',
+                    en: 'Retry search',
+                  })}
+                </span>
+              </button>
+            )}
             {otherResults.length > 0 && onSwitchTab && (
               <button
                 type="button"
