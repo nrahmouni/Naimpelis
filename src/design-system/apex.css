@@ -452,3 +452,21 @@
   .rtv-obsidian-skeleton {animation:none!important}
   .rtv-obsidian-empty {animation:none!important}
 }
+
+
+/* Obsidian playback: retain all controls and avoid changes to video geometry. */
+.rtv-transport-bar.rtv-transport-vod {background:linear-gradient(0deg,rgba(0,0,0,.98),rgba(0,0,0,.70) 56%,transparent);}
+.rtv-player-osd {background:linear-gradient(180deg,rgba(0,0,0,.86),rgba(0,0,0,.48) 56%,transparent);}
+.rtv-obsidian-player-title {letter-spacing:-.02em;}
+.rtv-obsidian-seek-tooltip {border:1px solid rgba(255,255,255,.18);box-shadow:0 6px 16px #0008;}
+.rtv-transport-scrubber:focus-within .rtv-seek-track {outline:2px solid #fff;outline-offset:4px;}
+.rtv-transport-bar .rtv-seek-thumb {transition:box-shadow 140ms ease;}
+.rtv-transport-scrubber:hover .rtv-seek-thumb,.rtv-transport-scrubber:focus-within .rtv-seek-thumb {box-shadow:0 0 0 5px #ffffff38!important;}
+.rtv-player-options-dialog,.rtv-player-actions {background:#141419;border-color:rgba(255,255,255,.12);}
+.rtv-player-control-dock {background:#08080b;border-color:rgba(255,255,255,.09);}
+.rtv-player-options-header h2 {letter-spacing:-.02em;font-weight:650;}
+[data-cinema-immersive="true"] .rtv-player-control-dock {background:#050507;border-color:#ffffff12;}
+[data-cinema-immersive="true"] .rtv-world-ambient {opacity:0;}
+@media (prefers-reduced-motion:reduce) {
+  .rtv-transport-bar,.rtv-player-osd,.rtv-seek-thumb,.rtv-seek-track {transition:none!important;}
+}
