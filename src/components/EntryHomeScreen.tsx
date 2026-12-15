@@ -212,6 +212,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     });
   }, [liveMatches]);
 
+  const cover = watchHistory[0] || movies[0];
+  const fixture = featuredFootballMatches[0]?.matchMeta;
   const liveSectionTab = !recommendedTdtChannels.length ? 'futbol'
     : !featuredFootballMatches.length ? 'tv' : preferredTab;
 
@@ -332,6 +334,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               onPointerEnter={() => onPreloadWorld?.('cine')}
             >
               <span className="rtv-home-world-icon">
+                {(cover?.backdrop || cover?.poster) && <img className="rtv-shortcut-art" src={cover.backdrop || cover.poster} alt="" loading="lazy" referrerPolicy="no-referrer" />}
                 <Clock size={20} aria-hidden="true" />
               </span>
               <span className="rtv-home-world-copy">
@@ -356,6 +359,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               onPointerEnter={() => onPreloadWorld?.('futbol')}
             >
               <span className="rtv-home-world-icon">
+                <span className="rtv-shortcut-teams" aria-hidden="true">
+                  {[fixture?.homeLogo,fixture?.awayLogo].map((src,i) => src ? <img key={i} alt="" loading="lazy" referrerPolicy="no-referrer" src={src} /> : null)}
+                </span>
                 <Trophy size={20} aria-hidden="true" />
               </span>
               <span className="rtv-home-world-copy">
@@ -380,6 +386,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               onPointerEnter={() => onPreloadWorld?.('music')}
             >
               <span className="rtv-home-world-icon">
+                <svg className="rtv-shortcut-lines" viewBox="0 0 118 48" aria-hidden="true">
+                  <path d="M2 21v6m6-14v22m6-30v38m6-27v16m6-12v8m6-16v24m6-34v44m6-37v30m6-24v18m6-14v10m6-22v34m6-29v24m6-19v14m6-10v6m6-18v30m6-34v38m6-30v22m6-17v12m6-9v6" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/>
+                </svg>
                 <Music2 size={20} aria-hidden="true" />
               </span>
               <span className="rtv-home-world-copy">
@@ -396,6 +405,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               onPointerEnter={() => onPreloadWorld?.('juegos')}
             >
               <span className="rtv-home-world-icon">
+                <svg className="rtv-shortcut-lines" viewBox="0 0 118 48" aria-hidden="true">
+                  <g stroke="currentColor" fill="none" strokeWidth="2.5" transform="rotate(-16 60 24)">
+                    <path d="M17 15h9v-9h9v9h9v9h-9v9h-9v-9h-9zM66 10l10 18H56z"/>
+                    <circle cx="92" cy="27" r="10"/>
+                  </g>
+                </svg>
                 <Gamepad2 size={20} aria-hidden="true" />
               </span>
               <span className="rtv-home-world-copy">
@@ -564,7 +579,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
         {/* Separate editorial shelves: avoid repeating the hero lead movie as the first poster card. */}
         {([{kind:'movies',items:movies,select:onOpenMovieDetails},{kind:'series',items:series,select:onOpenSeriesPage}] as const).map(({kind,items,select})=>items.length>0&&(
-          <section key={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}>
+          <section key={kind} data-shelf={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">{kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}</h2>
               <button type="button" onClick={()=>openCineSection(kind)} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">

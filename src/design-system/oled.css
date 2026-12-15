@@ -164,7 +164,12 @@
     letter-spacing: -.012em;
     color: #cbcad2;
   }
-  .rtv-floating-tabs > div > button:is([aria-current=page],[data-selected=true]) {
+  .rtv-tab-indicator {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 20%;
+    pointer-events: none;
+    border-radius: 40px;
     background: linear-gradient(160deg,#ffffff30,#ffffff17);
     box-shadow: inset 0 0 0 1px #ffffff14;
   }
@@ -257,3 +262,134 @@
 @media (prefers-reduced-motion:reduce) {
   .rtv-art-frame *, .rtv-floating-tabs *, .skeleton-shimmer { transition:none !important; animation:none !important; }
 }
+
+/* Compact masthead. The mark remains in the drawer and launch surfaces. */
+header.rtv-premium-header { background: #000; border-color: #ffffff10; }
+.rtv-premium-header .rtv-brand-word { display: block; width: 98px; height: auto; }
+@media (max-width: 1023px) {
+  header.rtv-premium-header > div { padding-inline: 5px 9px; gap: 4px; }
+  header.rtv-premium-header > div > div { gap: 0; }
+  header.rtv-premium-header > div > div:last-child > button:not(:hover) { background: transparent; }
+  header.rtv-premium-header > div > div:last-child > button > svg { width: 19px; height: 19px; color: #eee; }
+  header.rtv-premium-header button > div.rounded-full { width: 29px; height: 29px; }
+}
+@media (max-width:350px) {
+  .rtv-premium-header .rtv-brand-word { width: 82px; }
+}
+.rtv-home-content .rtv-home-world-card {
+  position: relative; isolation: isolate; overflow: hidden;
+  border-color: #ffffff12; background: #111113;
+}
+.rtv-home-world-card .rtv-home-world-icon { color: white; background: #0006; }
+.rtv-shortcut-art,.rtv-shortcut-teams,.rtv-shortcut-lines {
+  position: absolute; z-index: -1; pointer-events: none;
+}
+.rtv-shortcut-art { inset: 0; width:100%; height:100%; object-fit:cover; opacity:.72; }
+.rtv-shortcut-teams {
+  inset: 6px 6px auto auto; width: 65%; height: 64%;
+  display:flex; justify-content:flex-end; align-items:center;
+}
+.rtv-shortcut-teams img { width:46%; height:100%; object-fit:contain; }
+.rtv-shortcut-lines { top: 5px; right: 3%; width: 66%; color: #b490ff; }
+.rtv-home-world-card:nth-child(4) .rtv-shortcut-lines { color: #77ded9; }
+.rtv-home-world-card::after {
+  content: ""; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(90deg,#0d0d10 5%,#0d0d10d9 57%,#0d0d1050);
+}
+.rtv-home-content .rtv-home-world-copy > span { color:#cccbd2; line-height:1.35; }
+.rtv-home-content .rtv-home-world-copy strong { letter-spacing:-.02em; }
+.rtv-home-editorial [data-shelf=series] .rtv-home-poster-card { flex-basis:clamp(142px,40vw,216px); }
+.rtv-continue-rail > button { border-radius: 14px; background:#0b0b0c; }
+.rtv-continue-rail [role=progressbar] { height:4px; }
+.rtv-continue-rail > button > div:last-child { padding:12px; }
+:is(.rtv-home-editorial,.rtv-cine-world,.rtv-media-body) h2 { letter-spacing:-.035em; text-wrap:balance; }
+@media(max-width:767px) {
+  .rtv-home-world-card::after { background:linear-gradient(180deg,#0c0c100a,#0c0c10da 51%,#0c0c10 88%); }
+  .rtv-home-content .rtv-home-world-card { justify-content:flex-end; gap:12px; min-height:128px; }
+  .rtv-home-content .rtv-home-world-copy { flex:0 1 auto; margin-top:auto; }
+  .rtv-home-content .rtv-home-world-copy strong { white-space:normal; }
+  .rtv-art-frame .rtv-home-hero { touch-action:pan-y pinch-zoom; }
+  .rtv-home-hero [role=tablist] { touch-action:pan-x pan-y; }
+}
+@media (min-height:780px) and (max-width: 767px) and (orientation:portrait) {
+  .rtv-home-content .rtv-art-frame .rtv-home-hero:not([data-hero-kind=match]),
+  .rtv-art-frame .rtv-cine-feature { min-height:clamp(430px,58svh,575px); }
+}
+
+/* Detail and source sheets */
+.rtv-sheet-grip { display:none; }
+.rtv-media-details .rtv-cast-person {
+  flex:0 0 100px; background:none; border:0; padding:4px;
+  scroll-snap-align:start;
+}
+.rtv-cast-person > :is(img,div:first-child) {
+  width:76px; height:76px; border-radius:50%; object-position:center 25%;
+  box-shadow:0 0 0 1px #ffffff18;
+}
+.rtv-media-details .rtv-media-advanced { background:#111113; border-radius:16px; }
+.rtv-media-details .rtv-media-body { overscroll-behavior:contain; }
+.rtv-series-sheet .rtv-episode-scroll { background:#000; }
+.rtv-series-sheet .rtv-episode-card { border-radius:14px; gap:12px; }
+.rtv-episode-card .rtv-episode-thumbnail { border-radius:10px; align-self:flex-start; }
+.rtv-episode-card .rtv-episode-play { background:#000a; color:white; border:1px solid #fff9; }
+.rtv-episode-placeholder {
+  height:94px; border-radius:12px; background-color:#171719;
+  -webkit-mask:linear-gradient(black,black) left center/31% 82% no-repeat,
+    linear-gradient(black,black) 80% 32%/55% 14% no-repeat,
+    linear-gradient(black,black) 56% 61%/36% 10% no-repeat;
+}
+.rtv-series-sheet .rtv-series-title h3 { font-weight:740; text-wrap:balance; }
+.rtv-series-actions .rtv-cta-primary,.rtv-media-body .rtv-cta-primary { border-radius:14px; }
+.rtv-source-sheet .rtv-source-filters button { border-radius:24px; padding-inline:14px; }
+.rtv-source-sheet .rtv-source-list button { border-radius:14px; }
+.rtv-source-sheet .rtv-source-heading { padding-inline:16px; }
+.rtv-source-sheet .rtv-source-heading span { font-size:16px; letter-spacing:-.02em; }
+@media(max-width:639px) {
+  .rtv-sheet-grip {
+    display:grid; place-items:center; touch-action:none; cursor:grab;
+    height:28px; width:32%; margin-inline:auto; flex:none; z-index:24;
+  }
+  .rtv-sheet-grip::before { content:""; width:38px; height:4px; background:#fffa; border-radius:6px; box-shadow:0 1px 5px #0007; }
+  .rtv-media-details,.rtv-series-sheet { position:relative; background:#000; height:100dvh; max-height:100dvh; border-radius:0; padding-top:env(safe-area-inset-top,0px); }
+  :is(.rtv-media-details,.rtv-series-sheet) > .rtv-sheet-grip { position:absolute; top:env(safe-area-inset-top,0px); left:34%; }
+  .rtv-media-details .rtv-details-art { max-height:38dvh; }
+  .rtv-media-details .rtv-media-body { padding-inline:18px; }
+  .rtv-source-sheet { bottom:max(10px,env(safe-area-inset-bottom,0px)); background:#101012; border-radius:24px; }
+}
+@media(max-height:500px) and (orientation:landscape) {
+  .rtv-series-sheet { overflow-y:auto; }
+  .rtv-series-sheet .rtv-episode-scroll { flex:none; overflow:visible; }
+}
+
+/* Live guide, fixtures and player */
+.rtv-live-world .rtv-channel-row[data-playing=false] { background:transparent; box-shadow:none; border:0; border-bottom:1px solid #ffffff14; border-radius:0; }
+.rtv-live-world .rtv-channel-row { padding-inline:6px; }
+.rtv-channel-row .rtv-channel-brand { transform:scale(1.09); }
+.rtv-broadcast-timeline .rtv-timeline-program { border-radius:10px; }
+.rtv-broadcast-timeline .rtv-timeline-program.is-live { background:#23242b; border-color:#ffffff36; }
+.rtv-timeline-track .rtv-timeline-now { background:#ff4656; box-shadow:0 0 8px #ff465654; }
+.rtv-channel-schedule .rtv-schedule-slot { border-radius:4px 14px 14px 4px; border-left:2px solid #ffffff30; }
+.rtv-channel-schedule .rtv-schedule-slot[data-current=true] { border-color:transparent; border-left-color:#ff4156; background:#171719; }
+.rtv-crest-light { position:absolute; inset:0; overflow:hidden; border-radius:inherit; pointer-events:none; }
+.rtv-crest-light img { position:absolute; width:116px; height:116px; object-fit:contain; right:5%; top:1%; opacity:.12; filter:blur(20px) saturate(1.7); }
+.rtv-crest-light img + img { top:32%; right:24%; }
+.rtv-match-mobile-teams img { width:32px; height:32px; }
+.rtv-table-rank { font:800 1.4rem/1 var(--font-display,sans-serif); font-variant-numeric:tabular-nums; }
+@supports (-webkit-text-stroke:1px white) {
+  .rtv-table-rank { color:#101014; -webkit-text-stroke:1.2px #f4f4f5; }
+}
+.rtv-transport-bar .rtv-transport-groups { align-items:center; }
+.rtv-transport-bar .rtv-seek-track { height:4px; background-color:#ffffff40; }
+.rtv-center-transport > button { border-color:#ffffff24; background:#09090b9e; box-shadow:0 3px 18px #0004; }
+.rtv-player-dock-layout .rtv-player-dock-source button,.rtv-player-dock-layout .rtv-player-dock-actions > button { border-radius:28px; }
+.rtv-tuning > img { filter:none; opacity:.42; object-position:50% 32%; }
+.rtv-tuning::after { content:""; position:absolute; inset:0; background:radial-gradient(ellipse,#0006,#000c); pointer-events:none; }
+.rtv-buffer-note { border:1px solid #ffffff1f; border-radius:32px; }
+@media(prefers-reduced-motion:no-preference) {
+  .rtv-tab-indicator { transition:transform .28s cubic-bezier(.22,.85,.25,1); }
+  .rtv-score-value { animation:rtv-score-in .34s ease-out; }
+  .rtv-tuning > div { animation:rtv-art-in .32s ease-out; }
+  .rtv-art-frame > canvas { animation:rtv-light-in .66s ease-out; }
+  .rtv-episode-card:active,.rtv-source-list button:active { transform:scale(.985); }
+}
+@keyframes rtv-score-in { from { opacity:.5; transform:translateY(4px) scale(.93); } }

@@ -526,7 +526,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {isExtracting && (
-        <div className="pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
+        <div className="rtv-tuning pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
           {videoState.poster && (
             <img
               src={videoState.poster}
@@ -595,7 +595,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           <div
             role="status"
             aria-live="polite"
-            className={`pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#101016]/88 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.72)] ${
+            className={`rtv-buffer-note pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#101016]/88 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.72)] ${
               isMinimized
                 ? 'top-2 left-2 p-1.5 rounded-lg'
                 : 'bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'

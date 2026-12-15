@@ -1,3 +1,4 @@
+import { SheetGrip } from '../../design-system/SheetGrip';
 import { warmCatalog } from '../../utils/warmCatalog';
 import { checkIsNestedSandboxFrame } from '../../utils/appSessionHelpers';
 /**
@@ -298,6 +299,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
         onClick={(e) => e.stopPropagation()}
         className="rtv-series-sheet w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10] ring-1 ring-white/[0.06] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
       >
+        <SheetGrip dismiss={onCloseAll} fromPoster />
         <SeriesPickerHeader
           lang={lang}
           shareRoomId={shareRoomId}
@@ -411,7 +413,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-24 rounded-2xl bg-[#121218] skeleton-shimmer"
+                  className="rtv-episode-placeholder skeleton-shimmer"
                 />
               ))}
             </div>

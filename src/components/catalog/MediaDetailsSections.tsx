@@ -99,7 +99,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
   setTrailerMuted,
   onClose,
 }) => (
-  <div className="relative w-full aspect-video max-h-[36dvh] sm:max-h-[380px] bg-[#000000] shrink-0 overflow-hidden">
+  <div className="rtv-details-art relative w-full aspect-video max-h-[36dvh] sm:max-h-[380px] bg-[#000000] shrink-0 overflow-hidden">
     {playTrailer && details?.trailerKey ? (
       trailerState.status === 'error' || !trailerEmbedUrl ? (
         <div
@@ -188,9 +188,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
       </div>
     )}
 
-    <div className="sm:hidden absolute top-2 inset-x-0 z-20 flex justify-center pointer-events-none">
-      <div className="sheet-handle bg-white/40" />
-    </div>
+
 
     <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
       {playTrailer && details?.trailerKey && trailerState.status !== 'error' && (
@@ -347,7 +345,7 @@ export const MediaDetailsCastAndSimilar: React.FC<MediaDetailsCastAndSimilarProp
               return (
                 <div
                   key={actor.id}
-                  className="w-[122px] sm:w-[136px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-3 flex flex-col items-center text-center gap-2"
+                  className="rtv-cast-person w-[122px] sm:w-[136px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-3 flex flex-col items-center text-center gap-2"
                 >
                   {actor.photo ? (
                     <img

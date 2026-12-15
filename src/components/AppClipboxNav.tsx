@@ -144,7 +144,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   return (
     <header
       data-testid="app-main-header"
-      className={`rtv-premium-header relative shrink-0 z-40 h-16 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)] ${
+      className={`rtv-premium-header relative shrink-0 z-40 h-[50px] md:h-14 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)] ${
         hiddenOnMobile ? 'hidden md:block' : ''
       }`}
     >
@@ -180,7 +180,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             aria-label="RiffanTV — Inicio"
             className="h-11 px-1 flex items-center cursor-pointer shrink-0"
           >
-            <RiffanBrandLogo variant="full" size={28} withFrame={false} />
+            <RiffanBrandLogo variant="wordmark" size={30} withFrame={false} />
           </button>
         </div>
 
@@ -226,7 +226,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
         )}
 
         {/* Zone 3: Consolidated Search, Optional Watch Party & Profile */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="rtv-head-tools flex items-center gap-1.5 shrink-0">
           {onOpenSala && (
             <button
               type="button"
@@ -683,6 +683,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     activeTab === 'mi_lista' ||
     activeTab === 'sala';
 
+  const selectedPosition = isMoreSectionActive ? 4 : items.findIndex(({ id }) =>
+    id === activeTab || (id === 'peliculas' && activeTab === 'series')
+  );
   const moreDestinations: Array<{
     id: ClipboxTabKey | 'ajustes';
     label: string;
@@ -788,7 +791,11 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
         aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
         className="rtv-premium-bottom-nav rtv-floating-tabs md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050508]/[0.98] border-t border-white/[0.06]"
       >
-        <div className="max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
+        <div className="relative max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
+          {selectedPosition >= 0 && (
+            <span aria-hidden="true" className="rtv-tab-indicator"
+              style={{ transform: 'translateX(' + selectedPosition * 100 + '%)' }} />
+          )}
           {items.map(({ id, label, Icon }) => {
             const isActive = !moreOpen && (activeTab === id || (id === 'peliculas' && activeTab === 'series'));
             return (

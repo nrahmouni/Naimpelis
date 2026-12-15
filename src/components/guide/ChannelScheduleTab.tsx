@@ -281,7 +281,8 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
                     triggerHaptic('light');
                     onToggleProgKey(isExpanded ? null : key);
                   }}
-                  className={`w-full text-left rounded-xl px-3 py-2.5 border transition-all cursor-pointer ${
+                  data-current={isLiveNow}
+                  className={`rtv-schedule-slot w-full text-left rounded-xl px-3 py-2.5 border transition-all cursor-pointer ${
                     isLiveNow
                       ? 'bg-[var(--brand-primary)]/16 border-[var(--brand-primary)]/55'
                       : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06]'

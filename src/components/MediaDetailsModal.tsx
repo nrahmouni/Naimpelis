@@ -1,3 +1,4 @@
+import { SheetGrip } from '../design-system/SheetGrip';
 import { warmCatalog } from '../utils/warmCatalog';
 import { getTheatricalReleaseState } from '../utils/theatricalRelease';
 import { movieRequest } from '../utils/movieRequest';
@@ -524,6 +525,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         style={{ ['--ambient-poster-glow' as string]: ambientGlow }}
         className="rtv-media-details w-full sm:max-w-[1040px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10] ring-1 ring-white/[0.06] shadow-[0_32px_100px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden outline-none"
       >
+        <SheetGrip dismiss={onClose} fromPoster />
         <MediaDetailsHero
           lang={lang}
           title={title}

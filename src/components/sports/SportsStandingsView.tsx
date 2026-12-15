@@ -205,7 +205,7 @@ export const SportsStandingsView: React.FC<SportsStandingsViewProps> = ({
                             style={{ backgroundColor: row.qualColor }}
                           />
                         )}
-                        {row.rank}
+                        <span className="rtv-table-rank">{row.rank}</span>
                       </td>
                       <td className="py-2.5 px-2">
                         <div className="flex items-center gap-2.5 min-w-0">

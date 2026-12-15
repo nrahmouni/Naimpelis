@@ -1,3 +1,4 @@
+import { rememberPoster } from '../../design-system/SheetGrip';
 import React from 'react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -101,7 +102,8 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           onFocus={handleWarmIntent}
           onPointerLeave={handleCancelWarm}
           onBlur={handleCancelWarm}
-          onClick={() => {
+          onClick={event => {
+            rememberPoster(event.currentTarget);
             triggerHaptic('light');
             onSelect(normalized);
           }}

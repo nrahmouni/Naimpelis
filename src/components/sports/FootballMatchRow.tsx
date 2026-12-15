@@ -225,6 +225,9 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       }`}
     >
       {/* Responsive Broadcast Band: vertical on mobile, balanced horizontal on md+ */}
+      <div aria-hidden="true" className="rtv-crest-light">
+        {[item.homeLogo,item.awayLogo].map((src,i) => src ? <img key={i} alt="" loading="lazy" referrerPolicy="no-referrer" src={src} /> : null)}
+      </div>
       <div className="rtv-match-layout relative z-[1] flex flex-col lg:flex-row lg:items-center gap-2.5 lg:gap-4">
         {/* LEFT + CENTER ZONE: Match metadata + Teams/Scoreboard */}
         <div className="flex-1 min-w-0 space-y-1.5">
@@ -361,7 +364,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
                   <span aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })} className="font-display text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
                 ) : showNumericScore ? (
-                  <span className="font-display text-xl font-extrabold tabular-nums text-white shrink-0">{item.homeScore}</span>
+                  <span key={item.homeScore} className="rtv-score-value font-display text-xl font-extrabold tabular-nums text-white shrink-0">{item.homeScore}</span>
                 ) : null}
               </div>
 
@@ -377,7 +380,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
                   <span aria-hidden="true" className="font-display text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
                 ) : showNumericScore ? (
-                  <span className="font-display text-xl font-extrabold tabular-nums text-white shrink-0">{item.awayScore}</span>
+                  <span key={item.awayScore} className="rtv-score-value font-display text-xl font-extrabold tabular-nums text-white shrink-0">{item.awayScore}</span>
                 ) : null}
               </div>
             </div>
