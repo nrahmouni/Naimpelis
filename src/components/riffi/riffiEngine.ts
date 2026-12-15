@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {createRiffiOctopus} from './riffiOctopus';
+import {createRiffiRat} from './riffiRat';
 
 export type RiffiWeapon = 'rocket' | 'meteor' | 'gravity';
 export type RiffiTarget = { x:number; y:number; width:number; height:number; color:string };
@@ -26,7 +26,7 @@ export function createRiffiEngine(canvas:HTMLCanvasElement) {
   const mesh=(g:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number,parent:THREE.Group|THREE.Scene)=>{
     const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);parent.add(o);return o;
   };
-  const octopus=createRiffiOctopus();const robot=octopus.root;scene.add(robot);
+  const rat=createRiffiRat();const robot=rat.root;scene.add(robot);
   const flights:Flight[]=[],debris:Debris[]=[],rings:Ring[]=[];
   const fragmentMaterials=palette.map(c=>mat(c,.35,.33,c,.16));
   const sparkMat=mat(0xffe6a2,.1,.4,0xff8a16,2);
@@ -79,7 +79,7 @@ export function createRiffiEngine(canvas:HTMLCanvasElement) {
     pet=Math.max(0,pet-dt*1.8);
     const scale=width<500?33:43;robot.scale.setScalar(scale*(1+Math.sin(pet*Math.PI)*.07));
     robot.position.copy(world(65+scale*.35,height-150+Math.sin(elapsed*3)*6,70));
-    octopus.animate(elapsed,'idle',pet>0,false,THREE.MathUtils.clamp((aimX-width*.5)/width,-1,1));
+    rat.animate(elapsed,'idle',pet>0,false,THREE.MathUtils.clamp((aimX-width*.5)/width,-1,1));
     for(let i=flights.length-1;i>=0;i--){
       const f=flights[i];f.age+=dt;const p=Math.min(1,f.age/f.duration);
       f.mesh.position.lerpVectors(f.start,f.end,p);f.mesh.position.y+=Math.sin(p*Math.PI)*35;
@@ -94,5 +94,5 @@ export function createRiffiEngine(canvas:HTMLCanvasElement) {
     renderer.render(scene,camera);
   };
   frame=requestAnimationFrame(tick);
-  return {fire,clear,pet:()=>{pet=1;},aim:(x:number,y:number)=>{aimX=x;aimY=y;},dispose:()=>{disposed=true;cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',resize);clear();octopus.dispose();for(const g of geometries)g.dispose();for(const m of materials)m.dispose();renderer.dispose();}};
+  return {fire,clear,pet:()=>{pet=1;},aim:(x:number,y:number)=>{aimX=x;aimY=y;},dispose:()=>{disposed=true;cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',resize);clear();rat.dispose();for(const g of geometries)g.dispose();for(const m of materials)m.dispose();renderer.dispose();}};
 }
