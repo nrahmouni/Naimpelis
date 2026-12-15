@@ -166,6 +166,8 @@ export function useWorldNavigation({
       void import('../components/movistardazn/DaznMovistarWorldView').catch(noop);
     } else if (world === 'champions') {
       void import('../components/champions/ChampionsWorldView').catch(noop);
+    } else if (world === 'trailers') {
+      void import('../components/reels/TrailerFeed').catch(noop);
     } else if (world === 'music') {
       void import('../components/music/RiffanMusicWorldView').catch(noop);
     } else if (world === 'server') {
