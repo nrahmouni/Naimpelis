@@ -438,6 +438,7 @@ export async function fetchTmdbMovieCatalog(opts: {
         title: m.title || m.original_title || 'Película',
         originalTitle: m.original_title || m.title || '',
         year: m.release_date ? String(m.release_date).split('-')[0] : 'HD',
+        releaseDate: m.release_date ? String(m.release_date).trim() : undefined,
         rating: m.vote_average ? Number(m.vote_average).toFixed(1) : '',
         overview:
           m.overview ||

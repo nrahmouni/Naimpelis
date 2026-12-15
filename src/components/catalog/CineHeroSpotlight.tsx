@@ -222,7 +222,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 
             <button
               type="button"
-              className="rtv-cine-info min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 backdrop-blur-md text-white inline-flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors"
+              className="rtv-cine-info min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 sm:backdrop-blur-md text-white inline-flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors"
               aria-label={pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}
               onClick={() => onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' })}
             >
@@ -244,7 +244,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 ca: 'La meva llista',
                 en: 'My list',
               })}
-              className={`min-h-11 min-w-11 px-3.5 rounded-xl backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors ${
+              className={`min-h-11 min-w-11 px-3.5 rounded-xl sm:backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors ${
                 isBookmarked(activeHeroSlide)
                   ? 'bg-[#9146FF] text-white'
                   : 'bg-white/12 hover:bg-white/20 text-white'
@@ -264,7 +264,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           </div>
 
           {heroSlides.length > 1 && (
-            <div className="rtv-cine-carousel inline-flex items-center gap-1 rounded-full bg-black/50 backdrop-blur-md px-1.5 py-1">
+            <div className="rtv-cine-carousel inline-flex items-center gap-1 rounded-full bg-black/75 sm:backdrop-blur-md px-1.5 py-1">
               <button
                 type="button"
                 aria-label={pickLang(lang, { es: 'Anterior', ca: 'Anterior', en: 'Previous' })}

@@ -183,8 +183,8 @@ export function scheduleFocusDwellPrewarm(
     } else if ((target.kind === 'movie' || target.kind === 'series') && target.tmdbId) {
       const endpoint =
         target.kind === 'series'
-          ? `/api/tmdb/tv/${target.tmdbId}`
-          : `/api/tmdb/movie/${target.tmdbId}`;
+          ? `/api/catalog/tv/${target.tmdbId}/details?season=1&lang=es`
+          : `/api/catalog/details/movie/${target.tmdbId}?lang=es`;
       fetch(endpoint, { signal: ctrl.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {

@@ -9,6 +9,7 @@ import { useReducedMotion } from 'motion/react';
 import { CalendarClock, ChevronLeft, ChevronRight, Info, Pause, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatLocalKickoffTime } from '../../utils/localMatchTime';
 import { formatCleanSynopsis } from '../../utils/editorialText';
@@ -619,6 +620,29 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           {/* Action Row: Crisp White Primary CTA + Glass Secondary + Unified Carousel Controls */}
           <div className="rtv-hero-actions flex flex-wrap items-center justify-between gap-3 pt-1.5">
             <div className="rtv-hero-cta-group flex flex-wrap items-center gap-2.5">
+              {(() => {
+                const heroTheatrical =
+                  activeSlide.kind === 'movie'
+                    ? getTheatricalReleaseState(activeSlide.item, lang)
+                    : null;
+                if (heroTheatrical?.isTheatricalOnly && activeSlide.kind === 'movie') {
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        if (onOpenMovieDetails) {
+                          onOpenMovieDetails(activeSlide.item);
+                        }
+                      }}
+                      title={heroTheatrical.noticeText}
+                      className="min-h-11 px-5 rounded-xl bg-black/85 border border-amber-400/55 text-amber-300 hover:bg-black text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+                    >
+                      <span>{heroTheatrical.badgeText}</span>
+                    </button>
+                  );
+                }
+                return (
               <button
                 type="button"
                 onClick={handlePrimaryAction}
@@ -641,6 +665,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     : pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })}
                 </span>
               </button>
+                );
+              })()}
 
               {activeSlide.kind !== 'match' && (
                 <button
@@ -655,7 +681,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                       onPlayMovie(activeSlide.item);
                     }
                   }}
-                  className="min-h-11 px-4 rounded-xl bg-white/12 hover:bg-white/20 border border-white/18 backdrop-blur-md text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+                  className="min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 border border-white/18 sm:backdrop-blur-md text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
                 >
                   <Info size={16} aria-hidden="true" />
                   <span>{pickLang(lang, { es: 'Más información', ca: 'Més informació', en: 'More info' })}</span>

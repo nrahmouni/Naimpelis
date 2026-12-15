@@ -86,7 +86,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
       )}
 
       {!loading && showSeasons && newSeasons.length > 0 && (
-        <div className="space-y-3">
+        <div className="rtv-contain-rail space-y-3">
           <div className="flex items-baseline justify-between gap-2 px-0.5">
             <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
               {pickLang(lang, {
@@ -132,7 +132,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
       )}
 
       {!loading && showCinema && cinemaReleases.length > 0 && (
-        <div className="space-y-3">
+        <div className="rtv-contain-rail space-y-3">
           <div className="flex items-baseline justify-between gap-2 px-0.5">
             <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
               {pickLang(lang, {

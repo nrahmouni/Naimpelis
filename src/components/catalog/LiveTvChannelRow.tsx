@@ -69,11 +69,13 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
     cancelFocusDwellPrewarm(ch.id);
   };
 
-  const fallbackProgramCopy = pickLang(lang, {
-    es: 'Sin programación',
-    ca: 'Sense programació',
-    en: 'No schedule',
-  });
+  const fallbackProgramCopy =
+    ch.network?.trim() ||
+    pickLang(lang, {
+      es: 'En directo',
+      ca: 'En directe',
+      en: 'Live now',
+    });
 
   const showDialBadge =
     ch.dial != null &&

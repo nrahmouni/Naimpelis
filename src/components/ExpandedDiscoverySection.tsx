@@ -315,7 +315,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
           });
 
           return (
-            <section key={col.id} className="space-y-3">
+            <section key={col.id} className="rtv-contain-rail space-y-3">
               <div className="flex items-baseline justify-between gap-2 px-0.5">
                 <h3 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight truncate">
                   {title}
