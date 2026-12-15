@@ -313,3 +313,96 @@
 @media(prefers-reduced-motion:no-preference){.rtv-cinematic-art{animation:rtv-art-arrival .65s ease-out both}.rtv-poster-save[aria-pressed=true] svg{animation:rtv-save-pop .25s ease-out both}.rtv-world-shell.rtv-view-transition{animation:rtv-cine-view-arrival .22s ease-out both}}
 @keyframes rtv-art-arrival{from{opacity:.55}to{opacity:1}}@keyframes rtv-save-pop{0%{transform:scale(.75)}65%{transform:scale(1.15)}100%{transform:scale(1)}}@keyframes rtv-cine-view-arrival{from{opacity:.78;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.rtv-cinematic-art,.rtv-cinematic-card .rtv-poster-art,.rtv-poster-save svg,.rtv-world-shell.rtv-view-transition{animation:none!important;transition:none!important;transform:none!important}}
+
+
+/* Obsidian: shared cinematic primitives. Content and playback remain unchanged. */
+:root {
+  --obsidian-bg:#050507;
+  --obsidian-surface:#141419;
+  --obsidian-text:#f5f5f7;
+  --obsidian-muted:#b8b8c2;
+  --obsidian-accent:#c7a6ff;
+  --obsidian-border:rgba(255,255,255,.12);
+  --obsidian-gutter:clamp(16px,3vw,48px);
+  --obsidian-section-gap:clamp(28px,4vw,64px);
+  --obsidian-card-radius:12px;
+  --obsidian-ease:cubic-bezier(.2,.8,.2,1);
+  --obsidian-shadow:0 12px 32px rgba(0,0,0,.65);
+}
+.rtv-cinematic-card .rtv-poster-art {
+  border-radius:var(--obsidian-card-radius);
+  box-shadow:inset 0 0 0 1px var(--obsidian-border);
+  transition:box-shadow 240ms var(--obsidian-ease),transform 240ms var(--obsidian-ease);
+}
+.rtv-cinematic-card .rtv-obsidian-poster-image {transition:transform 420ms var(--obsidian-ease)}
+.rtv-obsidian-overlay {
+  display:flex;align-items:flex-end;overflow:hidden;
+  background:linear-gradient(180deg,transparent 15%,rgba(5,5,7,.35) 35%,rgba(5,5,7,.96) 76%,#050507 100%);
+  opacity:0;transition:opacity 220ms var(--obsidian-ease);
+}
+.rtv-obsidian-card-panel {
+  width:100%;min-width:0;padding:12px;
+  display:flex;flex-direction:column;gap:7px;
+  transform:translateY(6px);transition:transform 240ms var(--obsidian-ease);
+}
+.rtv-obsidian-card-actions {display:flex;align-items:center;gap:8px;min-width:0}
+.rtv-obsidian-play {
+  display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;
+  background:#fff;color:#08080b;border:0;cursor:pointer;pointer-events:none;
+  transition:background 160ms ease,transform 160ms ease;
+}
+.rtv-obsidian-play:hover {background:#e8e8ed}
+.rtv-obsidian-play:active {transform:scale(.94)}
+.rtv-obsidian-play:focus-visible {outline:2px solid var(--obsidian-accent);outline-offset:3px}
+.rtv-obsidian-action-label {font-size:11px;font-weight:700;line-height:1.2;color:white;overflow:hidden;text-overflow:ellipsis}
+.rtv-obsidian-card-meta {display:flex;flex-wrap:wrap;gap:3px 6px;font-size:11px;line-height:1.35;color:#e5e5ea}
+.rtv-obsidian-card-meta strong {color:#f4d28a;font-weight:700}
+.rtv-obsidian-card-synopsis {font-size:11px;line-height:1.4;color:#e5e5ea;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0}
+.rtv-cinematic-card:focus-within .rtv-obsidian-overlay {opacity:1}
+.rtv-cinematic-card:focus-within .rtv-obsidian-card-panel {transform:none}
+.rtv-cinematic-card:focus-within .rtv-obsidian-play {pointer-events:auto}
+.rtv-cinematic-card:focus-within .rtv-poster-art {box-shadow:0 0 0 2px var(--obsidian-accent),var(--obsidian-shadow)}
+.rtv-cinematic-card .rtv-poster-save {border:1px solid rgba(255,255,255,.3)}
+.rtv-cinematic-card .rtv-poster-save[aria-pressed=true] {background:#f5f5f7;color:#101014}
+.rtv-cinematic-card .rtv-poster-caption p:first-child {color:var(--obsidian-text);font-weight:600;letter-spacing:-.012em}
+.rtv-cinematic-card .rtv-poster-caption p:nth-child(2) {color:var(--obsidian-muted)}
+@media(hover:hover) and (pointer:fine) {
+  .rtv-cinematic-card:hover .rtv-obsidian-overlay {opacity:1}
+  .rtv-cinematic-card:hover .rtv-obsidian-card-panel {transform:none}
+  .rtv-cinematic-card:hover .rtv-obsidian-play {pointer-events:auto}
+  .rtv-cinematic-card:hover .rtv-poster-art {transform:translateY(-2px);box-shadow:var(--obsidian-shadow)}
+  .rtv-cinematic-card:hover .rtv-obsidian-poster-image {transform:scale(1.05)}
+}
+@media (hover:none) {
+  .rtv-cinematic-card .rtv-poster-save {opacity:1;pointer-events:auto}
+}
+.rtv-obsidian-discover {display:flex;flex-direction:column;gap:var(--obsidian-section-gap)}
+.rtv-obsidian-row {min-width:0}
+.rtv-obsidian-row > h2 {font-size:clamp(19px,2vw,28px);font-weight:650;line-height:1.2;letter-spacing:-.025em;margin-bottom:12px}
+.rtv-obsidian-rail {padding-block:6px 12px;scroll-padding-inline:6px;gap:clamp(12px,1.3vw,20px)}
+.rtv-obsidian-rail > * {scroll-snap-align:start}
+.poster-shelf .shelf-step:not(:disabled) {background:rgba(8,8,11,.88);border:1px solid rgba(255,255,255,.24);border-radius:50%;box-shadow:0 4px 16px #0006}
+.poster-shelf .shelf-step:not(:disabled):hover {background:#f5f5f7;color:#08080b}
+.rtv-shelf-progress {font-size:12px;font-weight:500;color:var(--obsidian-muted)}
+.rtv-cine-feature .rtv-cine-feature-content {max-width: min(100%, 950px)}
+.rtv-cine-feature .rtv-cine-hero-description {color:#e0e0e6;max-width:52ch}
+.rtv-cine-feature .rtv-cine-feature-copy h2 {max-width:17ch}
+.rtv-cine-feature .rtv-cine-hero-buttons {flex-wrap:wrap}
+.rtv-cine-carousel,.rtv-home-hero .rtv-hero-carousel-controls {border-radius:999px;background:rgba(8,8,11,.8);border-color:rgba(255,255,255,.22)}
+.rtv-cine-carousel>button,.rtv-home-hero .rtv-hero-carousel-controls>button {border-radius:50%;background:transparent;border-color:transparent}
+.rtv-cine-carousel>button:hover,.rtv-home-hero .rtv-hero-carousel-controls>button:hover {background:#ffffff24}
+.rtv-readable-footer {padding-block:clamp(24px,4vw,56px);border-top:1px solid var(--obsidian-border);color:var(--obsidian-muted)}
+.rtv-readable-footer nav {gap:12px}
+@media(min-width:1025px) and (min-height:720px) {
+  .rtv-cine-feature {min-height:clamp(460px,66vh,760px);max-height:none}
+  .rtv-home-hero:not([data-hero-kind="match"]) {min-height:clamp(460px,66vh,760px);max-height:none}
+}
+@media(max-width:600px) {
+  .rtv-obsidian-card-panel {padding:8px;gap:5px}
+  .rtv-obsidian-card-synopsis {-webkit-line-clamp:2}
+  .rtv-obsidian-action-label {font-size:10px}
+  .rtv-cine-feature .rtv-cine-hero-buttons > button:first-child {min-width:0}
+}
+@media(prefers-reduced-motion:reduce) {
+  .rtv-obsidian-overlay,.rtv-obsidian-card-panel,.rtv-obsidian-poster-image,.rtv-obsidian-play {transition:none!important;transform:none!important}
+}
