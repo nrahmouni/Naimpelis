@@ -218,7 +218,7 @@
   .rtv-home-content .rtv-hero-actions { row-gap: 12px; }
   .rtv-home-content .rtv-hero-meta { font-size: 12px; }
   .rtv-home-content .rtv-home-hero .rtv-hero-title,
-  .rtv-cine-world .rtv-cine-feature-content h3 { font-size: clamp(26px,8vw,40px); line-height: 1.07; }
+  .rtv-cine-world .rtv-cine-feature-content :is(h2,h3) { font-size: clamp(26px,8vw,40px); line-height: 1.07; }
   .rtv-home-content .rtv-home-poster-rail > .rtv-home-poster-card { flex-basis: clamp(114px,33vw,162px); }
   .rtv-cine-world .rtv-cine-rail > .rtv-poster-tile { flex-basis: clamp(136px,40vw,192px); }
   .rtv-home-content .rtv-home-world-card { padding: 12px; }
@@ -413,7 +413,7 @@ header.rtv-premium-header { background: #000; border-color: #ffffff10; }
   .rtv-art-frame .rtv-cine-feature-art, .rtv-home-hero > div:first-child > img {
     animation: rtv-art-in .36s ease-out, rtv-push-in 10s ease-in-out forwards;
   }
-  :is(.rtv-home-editorial,.rtv-cine-world,.rtv-live-world,.rtv-broadcast-world,.rtv-more-hub,.rtv-music-home) :is(h1,.rtv-hero-title,.rtv-cine-feature-content h3) {
+  :is(.rtv-home-editorial,.rtv-cine-world,.rtv-live-world,.rtv-broadcast-world,.rtv-more-hub,.rtv-music-home) :is(h1,.rtv-hero-title,.rtv-cine-feature-content :is(h2,h3)) {
     animation: rtv-lift .34s cubic-bezier(.18,.75,.22,1);
   }
   :is(.rtv-home-world-card,.rtv-home-poster-card,.rtv-poster-tile,.rtv-channel-row,.rtv-fixture-toolbar button,.rtv-media-details button,.rtv-source-sheet button) {

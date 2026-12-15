@@ -884,12 +884,12 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-premium-header,.rtv-premium-bottom-nav { background:var(--bg-obsidian); }
 .rtv-nav-scroll { scrollbar-width:none; }
 .rtv-nav-scroll::-webkit-scrollbar { display:none; }
-.rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav button:focus-visible { outline:2px solid #c4b5fd; outline-offset:2px; }
+.rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav :is(button,a):focus-visible { outline:2px solid #c4b5fd; outline-offset:2px; }
 @media (pointer:coarse) {
  .rtv-premium-header button { min-width:44px; min-height:44px; }
 }
 @media (prefers-reduced-motion:reduce) {
- .rtv-premium-header button,.rtv-premium-bottom-nav button { transition:none; }
+ .rtv-premium-header button,.rtv-premium-bottom-nav :is(button,a) { transition:none; }
 }
 
 /* Creator Studio shares the OLED system, with a restrained editorial accent. */
@@ -1004,8 +1004,8 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 
 /* Multiplatform UX: scoped tokens, safe areas and remote-first density. */
 .rtv-premium-header, .rtv-premium-bottom-nav, .rtv-nav-drawer { color: var(--text-primary); }
-.rtv-premium-header button[aria-current="page"], .rtv-premium-bottom-nav button[aria-current="page"] { color: var(--text-primary); }
-.rtv-premium-header button[aria-current="page"] span[aria-hidden], .rtv-premium-bottom-nav button[aria-current="page"] span[aria-hidden] { background: var(--brand-primary); }
+.rtv-premium-header button[aria-current="page"], .rtv-premium-bottom-nav :is(button,a)[aria-current="page"] { color: var(--text-primary); }
+.rtv-premium-header button[aria-current="page"] span[aria-hidden], .rtv-premium-bottom-nav :is(button,a)[aria-current="page"] span[aria-hidden] { background: var(--brand-primary); }
 .rtv-nav-content-padding { padding-bottom: 76px; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 .rtv-player-actions { bottom: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
 @media (min-width: 768px) { .rtv-nav-content-padding { padding-bottom: 24px; } }
@@ -1049,7 +1049,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-arcade-library > * { min-width:0; }
 .rtv-discovery-toolbar { padding:0 0 16px; border-bottom:1px solid var(--border-subtle); }
 @media (min-width:768px) { .rtv-nav-content-padding { padding-bottom:24px; } .rtv-world-heading { padding-bottom:24px; } }
-@media (max-width:380px) { .rtv-world-destinations { gap:8px; } .rtv-world-destinations .rtv-world-tile { padding:12px; } .rtv-premium-bottom-nav button span:not([aria-hidden]) { font-size:11px; } }
+@media (max-width:380px) { .rtv-world-destinations { gap:8px; } .rtv-world-destinations .rtv-world-tile { padding:12px; } .rtv-premium-bottom-nav :is(button,a) span:not([aria-hidden]) { font-size:11px; } }
 @media (prefers-reduced-motion:reduce) { .rtv-world-ambient { display:none; } .rtv-home-hero *, .rtv-world-tile { transition:none; } }
 :root[data-lite="true"] .rtv-world-ambient { display:none; }
 
@@ -1217,8 +1217,8 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   font-family: var(--font-sans, system-ui), sans-serif;
 }
 .rtv-home-editorial h2,.rtv-cine-world h2,.rtv-media-details h2 { font-family:inherit; letter-spacing:-.025em; }
-.rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav button:focus-visible,.rtv-poster-tile button:focus-visible { outline:2px solid var(--text-primary); outline-offset:2px; }
-.rtv-premium-bottom-nav button[aria-current="page"] span[aria-hidden],.rtv-premium-header button[aria-current="page"] span[aria-hidden] { background:var(--text-primary); }
+.rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav :is(button,a):focus-visible,.rtv-poster-tile button:focus-visible { outline:2px solid var(--text-primary); outline-offset:2px; }
+.rtv-premium-bottom-nav :is(button,a)[aria-current="page"] span[aria-hidden],.rtv-premium-header button[aria-current="page"] span[aria-hidden] { background:var(--text-primary); }
 .rtv-home-editorial .rtv-home-poster-rail { scrollbar-width:thin; scroll-padding-inline:4px; padding:4px 4px 12px; }
 .rtv-home-hero { touch-action:pan-y; }
 .rtv-home-hero button:focus-visible { outline:2px solid white; outline-offset:3px; }
@@ -1412,7 +1412,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 /* Editorial streaming system: shared presentation only. */
 .rtv-premium-header,.rtv-premium-bottom-nav,.rtv-mobile-navigation,.rtv-desktop-rail { border-color:var(--border-subtle);box-shadow:none; }
 .rtv-premium-bottom-nav,.rtv-mobile-navigation { background:var(--bg-obsidian,#000);padding-bottom:env(safe-area-inset-bottom,0px); }
-.rtv-premium-bottom-nav button[aria-current="page"],.rtv-mobile-navigation :is(button,a)[aria-current="page"] { color:var(--text-primary,#fff);font-weight:650; }
+.rtv-premium-bottom-nav :is(button,a)[aria-current="page"],.rtv-mobile-navigation :is(button,a)[aria-current="page"] { color:var(--text-primary,#fff);font-weight:650; }
 .rtv-mobile-navigation :is(button,a)[aria-current="page"] svg { color:var(--text-primary,#fff); }
 .rtv-home-hero { border-radius:14px;border:1px solid rgba(255,255,255,.08); }
 .rtv-home-hero { min-height:clamp(360px,45vw,540px); }
@@ -1616,7 +1616,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-cine-feature-scrim { background:linear-gradient(to top,#000 0%,rgba(0,0,0,.84) 18%,rgba(0,0,0,.15) 60%,transparent 100%); }
 .rtv-cine-feature-side { background:linear-gradient(to right,#000 0%,rgba(0,0,0,.75) 25%,rgba(0,0,0,.05) 75%); }
 .rtv-cine-feature-content { position:relative; padding:clamp(18px,4vw,48px); max-width:680px; z-index:1; margin-top:100px; }
-.rtv-cine-feature-content h3 { font-size:clamp(34px,4.6vw,64px); font-weight:700; letter-spacing:-.045em; line-height:1.04; }
+.rtv-cine-feature-content :is(h2,h3) { font-size:clamp(34px,4.6vw,64px); font-weight:700; letter-spacing:-.045em; line-height:1.04; }
 .rtv-cine-hero-description { max-width:48ch; font-size:14px; }
 .rtv-cine-hero-buttons { flex-wrap:wrap; gap:8px; }
 .rtv-cine-hero-buttons > button { min-height:44px; }
@@ -1630,7 +1630,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-cine-feature-art { object-position:center top; height:78%; }
   .rtv-cine-feature-scrim { background:linear-gradient(to top,#000 3%,#000 20%,rgba(0,0,0,.78) 38%,transparent 82%); }
   .rtv-cine-feature-content { padding:16px; }
-  .rtv-cine-feature-content h3 { font-size:32px; }
+  .rtv-cine-feature-content :is(h2,h3) { font-size:32px; }
   .rtv-cine-hero-description { font-size:13px; }
   .rtv-cine-hero-buttons { width:100%; gap:8px; flex-wrap:wrap; }
   .rtv-cine-hero-buttons > button:first-child { flex:1 1 auto; justify-content:center; padding-inline:14px; }
@@ -1891,7 +1891,7 @@ body,
 /* Touch target minimum 44x44px across interactive controls on mobile/tablet (T-44) */
 @media (max-width: 1024px), (pointer: coarse) {
   .rtv-premium-header button,
-  .rtv-premium-bottom-nav button,
+  .rtv-premium-bottom-nav :is(button,a),
   .rtv-world-actions button,
   .rtv-channel-actions button,
   .rtv-match-card button,

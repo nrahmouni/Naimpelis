@@ -679,6 +679,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   onOpenSettings,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreDialogRef=useRef<HTMLDivElement>(null);
+  useFocusTrap(moreOpen,()=>setMoreOpen(false),moreDialogRef);
+  useBackInterceptor(moreOpen,'clipbox-more-navigation',()=>setMoreOpen(false),{priority:35,lockScroll:true});
 
   const items = useMemo<
     Array<{
@@ -752,6 +755,8 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
           onClick={() => setMoreOpen(false)}
         >
           <div
+            ref={moreDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={pickLang(lang, { es: 'Más secciones', ca: 'Més seccions', en: 'More sections' })}

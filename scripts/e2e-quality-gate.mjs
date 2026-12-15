@@ -142,7 +142,7 @@ for (const [key, label] of [
   ['tv', 'TV'],
   ['deportes', 'Deportes'],
 ]) {
-  const btn = page.locator('.rtv-premium-bottom-nav button', { hasText: new RegExp(`^${label}$`, 'i') }).first();
+  const btn = page.locator('.rtv-premium-bottom-nav :is(a,button)', { hasText: new RegExp(`^${label}$`, 'i') }).first();
   await btn.click();
   await page.waitForTimeout(1200);
   allFailures.push(...(await checkScreen(key)).map((f) => `${key}: ${f}`));

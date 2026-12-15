@@ -89,7 +89,7 @@ export const AppStatusToasts: React.FC<AppStatusToastsProps> = React.memo(
             role="status"
             aria-live="polite"
             style={{ bottom: 'calc(4.75rem + env(safe-area-inset-bottom, 0px))' }}
-            className="fixed left-1/2 -translate-x-1/2 z-[136] w-auto max-w-[calc(100%-1.5rem)] pl-3.5 pr-2 py-2 rounded-2xl bg-[#101018]/98 backdrop-blur-xl border border-white/[0.14] text-[13px] font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex items-center gap-2.5 animate-fade-in"
+            className="fixed left-1/2 -translate-x-1/2 z-[136] w-auto max-w-[calc(100%-1.5rem)] pl-3.5 pr-2 py-3 rounded-2xl bg-[#151821] border border-white/25 text-sm font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex items-center gap-2.5 animate-fade-in"
           >
             <span className="w-5 h-5 rounded-full bg-[#9146FF]/25 border border-[#9146FF]/50 flex items-center justify-center text-[#C4B5FD] shrink-0">
               <Check className="w-3 h-3" />
@@ -103,7 +103,7 @@ export const AppStatusToasts: React.FC<AppStatusToastsProps> = React.memo(
                   setActionToast(null);
                   undoFn?.();
                 }}
-                className="min-h-9 px-3 rounded-xl bg-white/[0.1] hover:bg-white/[0.18] text-[#D8B4FE] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                className="min-h-11 px-3 rounded-xl bg-white/[0.1] hover:bg-white/[0.18] text-[#D8B4FE] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>
