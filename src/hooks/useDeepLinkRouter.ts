@@ -7,7 +7,10 @@ import {
   parseTimestampParam,
   resolveActiveTvPackSlug,
   slugify,
+  SUPPORTED_URL_LOCALES,
+  withUrlLocalePrefix,
   type AppRouteTarget,
+  type UrlLocaleCode,
 } from '../shared/dedicatedRoutes';
 import { useAppStore, type SessionMode, type WorldId } from '../store/useAppStore';
 import { useMusicStore } from '../store/useMusicStore';
@@ -551,6 +554,12 @@ export function useDeepLinkRouter({
       nextRoute = '/';
     }
 
+    const activeDocLang =
+      typeof document !== 'undefined' ? String(document.documentElement.lang || '').toLowerCase() : '';
+    const activeUrlLocale: UrlLocaleCode | undefined = (SUPPORTED_URL_LOCALES as readonly string[]).includes(activeDocLang)
+      ? (activeDocLang as UrlLocaleCode)
+      : undefined;
+    const localizedNextRoute = withUrlLocalePrefix(nextRoute, activeUrlLocale);
     const currentFull = `${window.location.pathname}${window.location.search}`;
     const hasMusicDeepQuery =
       activeWorld === 'music' &&
@@ -560,9 +569,9 @@ export function useDeepLinkRouter({
         window.location.search.includes('view=') ||
         window.location.search.includes('import=') ||
         window.location.search.includes('url='));
-    if (currentFull !== nextRoute && !hasMusicDeepQuery) {
-      lastObservedHrefRef.current = nextRoute;
-      window.history.replaceState(window.history.state, '', nextRoute);
+    if (currentFull !== localizedNextRoute && !hasMusicDeepQuery) {
+      lastObservedHrefRef.current = localizedNextRoute;
+      window.history.replaceState(window.history.state, '', localizedNextRoute);
     }
   }, [
     sessionMode,

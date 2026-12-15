@@ -22,6 +22,7 @@ import { closeTelemetryStore } from './server/services/telemetryStore.ts';
 import { serverMetricsCollector } from './server/services/serverMetricsService.ts';
 import { registerOperationalRoutes } from './server/routes/health.ts';
 import { registerExpandedCatalogRoutes } from './server/routes/expandedCatalog.ts';
+import { registerReleaseAlertsRoutes } from './server/routes/releaseAlertsRoutes.ts';
 import { registerProxyRoutes } from './server/routes/proxies.ts';
 import { registerVoiceAssistantRoutes } from './server/routes/voiceAssistant.ts';
 import { registerAiMediaRoutes } from './server/routes/aiStudio/aiMediaRoutes.ts';
@@ -424,6 +425,7 @@ registerAdminRoutes(app, {
 registerMasterCatalogPublicRoutes(app);
 
 registerExpandedCatalogRoutes(app);
+registerReleaseAlertsRoutes(app);
 registerProxyRoutes(app, { getPublicOrigin });
 registerSportsRoutes(app);
 registerDeepLinkRoutes(app, { getPublicOrigin });

@@ -33,6 +33,7 @@ import {
 import { extractVidRockHlsTracks } from '../../extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
 import { prewarmVodHlsProxyUrl } from '../proxies/liveManifestWarmCache.ts';
+import { recordVerifiedPlayableMedia } from '../../services/verifiedCatalogService.ts';
 import { findBestWarmProviderStreams } from '../../services/providers/xtreamMultiProviderService.ts';
 import {
   buildFallbackCatalogResult,
@@ -1048,6 +1049,15 @@ export async function handleCatalogMediaExtract(
   if (resolvedSelection) {
     if (resolvedSelection.primaryMode === 'hls' && resolvedSelection.primaryStreamUrl) {
       void prewarmVodHlsProxyUrl(resolvedSelection.primaryStreamUrl).catch(() => {});
+    }
+    if (resolvedTmdbId) {
+      recordVerifiedPlayableMedia({
+        mediaType: effectiveMediaType,
+        tmdbId: Number(resolvedTmdbId),
+        lang: resolvedSelection.resolvedTrack?.lang || preferLang,
+        mode: resolvedSelection.primaryMode,
+        quality: resolvedSelection.resolvedTrack?.quality || '1080p',
+      });
     }
     const subtitleSyncBudgetMs = preferLang === 'ES' || preferLang === 'LAT' ? 150 : 550;
     const subtitlesPromise =

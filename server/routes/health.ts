@@ -21,6 +21,11 @@ import { getTelemetryStorageStatus, persistQoeSample } from '../services/telemet
 import { getCineStudioRuntimeSummary } from '../services/cineStudioProjectService.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
+import { getWorkerPlaneMode } from '../services/backgroundLoadGuard.ts';
+import {
+  getSyntheticHealthSnapshot,
+  runSyntheticHealthProbe,
+} from '../services/syntheticHealthMonitor.ts';
 import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
 
 export const clientErrorReportSchema = z.object({
@@ -165,6 +170,8 @@ export function registerOperationalRoutes(
         latencyMs: storage.redis?.lastLatencyMs ?? null,
       },
       worker: snap.worker,
+      workerPlane: getWorkerPlaneMode(),
+      synthetic: getSyntheticHealthSnapshot().latest,
       sse: livePushHub.getStats(),
       mediaPlane: {
         deploymentMode: mediaPlane.deploymentMode,
@@ -180,6 +187,15 @@ export function registerOperationalRoutes(
       channelHealth: channelHealthMonitor.getSummary(),
       ts: Date.now(),
     });
+  });
+
+  app.get('/api/health/synthetic', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (String(req.query.run || '') === '1') {
+      await runSyntheticHealthProbe().catch(() => {});
+    }
+    const snapshot = getSyntheticHealthSnapshot();
+    res.json({ ok: true, ...snapshot, ts: Date.now() });
   });
 
   app.get('/api/channels/health', (_req, res) => {

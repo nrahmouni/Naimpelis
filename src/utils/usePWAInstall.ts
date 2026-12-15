@@ -30,7 +30,10 @@ export function usePWAInstall() {
   );
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isIPad, setIsIPad] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
+  const [isSafari, setIsSafari] = useState(false);
+  const [isAndroidApkWebView, setIsAndroidApkWebView] = useState(false);
 
   useEffect(() => {
     const isStandalone =
@@ -39,9 +42,24 @@ export function usePWAInstall() {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
 
-    const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
-    setIsAndroid(/android/.test(ua));
+    const uaRaw = window.navigator.userAgent || '';
+    const ua = uaRaw.toLowerCase();
+    const touchPoints = window.navigator.maxTouchPoints || 0;
+    const detectedIpadOs =
+      /ipad/.test(ua) || (/macintosh/.test(ua) && touchPoints > 1);
+    const detectedIos = /iphone|ipod/.test(ua) || detectedIpadOs;
+    const detectedAndroid = /android/.test(ua);
+    const detectedSafari =
+      /safari/.test(ua) && !/chrome|crios|fxios|edgios|edg|opr|opera|android/.test(ua);
+    const detectedWebView =
+      detectedAndroid &&
+      (/\bwv\b/.test(ua) || /; wv\)/i.test(uaRaw) || /riffanandroid/i.test(ua));
+
+    setIsIPad(detectedIpadOs);
+    setIsIOS(detectedIos);
+    setIsAndroid(detectedAndroid);
+    setIsSafari(detectedSafari);
+    setIsAndroidApkWebView(detectedWebView);
 
     const listener = (ev: BeforeInstallPromptEvent | null) => {
       setDeferredPrompt(ev);
@@ -90,7 +108,10 @@ export function usePWAInstall() {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isIOS,
+    isIPad,
     isAndroid,
+    isSafari,
+    isAndroidApkWebView,
     bootedAsMusic: BOOTED_AS_MUSIC_PWA,
     install,
   };

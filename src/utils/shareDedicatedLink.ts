@@ -1,7 +1,9 @@
 import { triggerHaptic } from './haptics';
 import {
   buildCanonicalShareUrl,
+  SUPPORTED_URL_LOCALES,
   type CanonicalLinkInput,
+  type UrlLocaleCode,
 } from '../shared/dedicatedRoutes';
 import { resolvePublicLinkOrigin } from './shortLink';
 import { useAppStore } from '../store/useAppStore';
@@ -68,6 +70,7 @@ export interface ShareDedicatedLinkOptions {
   channel?: string;
   signal?: string;
   trackIndex?: number;
+  lang?: UrlLocaleCode;
 }
 
 export async function shareDedicatedLink({
@@ -82,7 +85,15 @@ export async function shareDedicatedLink({
   channel,
   signal,
   trackIndex,
+  lang,
 }: ShareDedicatedLinkOptions): Promise<{ url: string; copied: boolean }> {
+  const activeDocLang =
+    typeof document !== 'undefined' ? String(document.documentElement.lang || '').toLowerCase() : '';
+  const resolvedLang: UrlLocaleCode | undefined =
+    lang ||
+    ((SUPPORTED_URL_LOCALES as readonly string[]).includes(activeDocLang)
+      ? (activeDocLang as UrlLocaleCode)
+      : undefined);
   const url = buildCanonicalShareUrl(target, {
     roomId,
     tSec,
@@ -91,6 +102,7 @@ export async function shareDedicatedLink({
     channel,
     signal,
     trackIndex,
+    lang: resolvedLang,
   });
   triggerHaptic('medium');
 

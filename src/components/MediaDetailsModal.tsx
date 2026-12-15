@@ -3,7 +3,7 @@ import { getTheatricalReleaseState } from '../utils/theatricalRelease';
 import { movieRequest } from '../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Bookmark, Plus, Share2, Clapperboard, Sparkles, RotateCw, ChevronDown } from 'lucide-react';
+import { Play, Bookmark, Plus, Share2, Clapperboard, Sparkles, RotateCw, ChevronDown, Bell, BellRing } from 'lucide-react';
 import { RiffanSpinner } from './ui/RiffanIcons';
 import { useAppStore } from '../store/useAppStore';
 import { useDriveStore } from '../store/useDriveStore';
@@ -80,6 +80,61 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const [trailerState, setTrailerState] = useState<VideoModuleState>({ status: 'idle' });
   const [trailerRetryNonce, setTrailerRetryNonce] = useState(0);
   const [queuedFeedback, setQueuedFeedback] = useState(false);
+  const [releaseAlertActive, setReleaseAlertActive] = useState(false);
+  const [releaseAlertBusy, setReleaseAlertBusy] = useState(false);
+  const resolvedTmdbForAlert = Number(item?.tmdbId || details?.tmdbId || 0);
+
+  useEffect(() => {
+    if (!resolvedTmdbForAlert) {
+      setReleaseAlertActive(false);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem('rtv_release_hd_alerts_v1');
+      const ids = raw ? (JSON.parse(raw) as number[]) : [];
+      setReleaseAlertActive(Array.isArray(ids) && ids.includes(resolvedTmdbForAlert));
+    } catch {
+      setReleaseAlertActive(false);
+    }
+  }, [resolvedTmdbForAlert]);
+
+  const handleToggleReleaseAlert = useCallback(async (releaseDateIso?: string) => {
+    if (!item || !resolvedTmdbForAlert || releaseAlertBusy) return;
+    triggerHaptic('medium');
+    setReleaseAlertBusy(true);
+    const next = !releaseAlertActive;
+    setReleaseAlertActive(next);
+    try {
+      const raw = localStorage.getItem('rtv_release_hd_alerts_v1');
+      const existing = new Set<number>(raw ? (JSON.parse(raw) as number[]) : []);
+      if (next) existing.add(resolvedTmdbForAlert);
+      else existing.delete(resolvedTmdbForAlert);
+      localStorage.setItem('rtv_release_hd_alerts_v1', JSON.stringify(Array.from(existing)));
+    } catch {
+      // Ignore storage quota
+    }
+    try {
+      if (next) {
+        await fetch('/api/catalog/release-alerts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tmdbId: resolvedTmdbForAlert,
+            title: item.title || details?.title || 'Película',
+            releaseDate: releaseDateIso || details?.releaseDate || item.releaseDate || null,
+          }),
+        });
+      } else {
+        await fetch(`/api/catalog/release-alerts/${resolvedTmdbForAlert}`, {
+          method: 'DELETE',
+        });
+      }
+    } catch {
+      // Local state still saved cleanly
+    } finally {
+      setReleaseAlertBusy(false);
+    }
+  }, [item, details, resolvedTmdbForAlert, releaseAlertActive, releaseAlertBusy]);
   const [forcingSpanish, setForcingSpanish] = useState(false);
   const [, setForceSpanishStatus] = useState<'idle' | 'found' | 'launched'>('idle');
   const [selectedAudioLang, setSelectedAudioLang] =
@@ -676,15 +731,53 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 );
                 if (theatricalBtn?.isTheatricalOnly) {
                   return (
-                    <button
-                      type="button"
-                      disabled
-                      title={theatricalBtn.noticeText}
-                      className="flex-1 sm:flex-initial min-h-[48px] px-5 rounded-xl bg-amber-500/12 border border-amber-400/40 text-amber-300 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed opacity-90"
-                    >
-                      <Clapperboard className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{theatricalBtn.badgeText}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial">
+                      <button
+                        type="button"
+                        disabled
+                        title={theatricalBtn.noticeText}
+                        className="min-h-[48px] px-4 rounded-xl bg-amber-500/12 border border-amber-400/40 text-amber-300 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed opacity-90"
+                      >
+                        <Clapperboard className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{theatricalBtn.badgeText}</span>
+                      </button>
+                      {resolvedTmdbForAlert > 0 && (
+                        <button
+                          type="button"
+                          disabled={releaseAlertBusy}
+                          onClick={() => void handleToggleReleaseAlert(theatricalBtn.releaseDateIso)}
+                          aria-pressed={releaseAlertActive}
+                          className={`min-h-[48px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all border ${
+                            releaseAlertActive
+                              ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                              : 'bg-white text-black hover:bg-zinc-200 border-white'
+                          }`}
+                        >
+                          {releaseAlertActive ? (
+                            <BellRing className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>
+                            {releaseAlertActive
+                              ? pickLang(lang, {
+                                  es: 'Aviso HD activo',
+                                  ca: 'Avís HD actiu',
+                                  en: 'HD alert active',
+                                  zh: '高清提醒已开启',
+                                  rif: 'Alɛlam HD yexdem',
+                                })
+                              : pickLang(lang, {
+                                  es: 'Avísame en HD',
+                                  ca: 'Avisa’m en HD',
+                                  en: 'Notify me in HD',
+                                  zh: '高清上线提醒我',
+                                  rif: 'Ɛlem-ayi s HD',
+                                })}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   );
                 }
                 return (

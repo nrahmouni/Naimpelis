@@ -30,6 +30,7 @@ export const CookieConsentBanner: React.FC<{ lang: AppLanguage }> = ({ lang }) =
   const saveChoice = (choice: CookieChoice) => {
     try {
       localStorage.setItem(COOKIE_PREF_KEY, choice);
+      window.dispatchEvent(new Event('rtv:cookie-consent-saved'));
     } catch {
       // ignore storage quota errors
     }
@@ -49,6 +50,8 @@ export const CookieConsentBanner: React.FC<{ lang: AppLanguage }> = ({ lang }) =
             es: 'Guardamos tu progreso y Mi lista en este dispositivo.',
             ca: 'Desem el teu progrés i La meva llista en aquest dispositiu.',
             en: 'We store your progress & My List locally on this device.',
+            zh: '我们在本地保存您的观看进度和收藏列表。',
+            rif: 'Nḥefḍeḍ amecwar-nnek d llista-nnek di tmacint-a.',
           })}
         </p>
       </div>
@@ -58,14 +61,14 @@ export const CookieConsentBanner: React.FC<{ lang: AppLanguage }> = ({ lang }) =
           onClick={() => saveChoice('essential')}
           className="min-h-9 px-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-zinc-200 cursor-pointer transition-colors whitespace-nowrap"
         >
-          {pickLang(lang, { es: 'Esenciales', ca: 'Essencials', en: 'Essential' })}
+          {pickLang(lang, { es: 'Esenciales', ca: 'Essencials', en: 'Essential', zh: '仅必要', rif: 'Lmuhim waha' })}
         </button>
         <button
           type="button"
           onClick={() => saveChoice('all')}
           className="min-h-9 px-3 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer transition-colors whitespace-nowrap"
         >
-          {pickLang(lang, { es: 'Aceptar', ca: 'Acceptar', en: 'Accept' })}
+          {pickLang(lang, { es: 'Aceptar', ca: 'Acceptar', en: 'Accept', zh: '接受', rif: 'Qbel' })}
         </button>
         <button
           type="button"

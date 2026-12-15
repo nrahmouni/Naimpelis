@@ -37,6 +37,12 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useAppStore, type SessionMode, type WorldId } from '../store/useAppStore';
 import { useNotificationStore } from '../store/useNotificationStore';
 import { readSwrCache, writeSwrCache } from '../utils/swrLocalCache';
+import {
+  extractUrlLocalePrefix,
+  SUPPORTED_URL_LOCALES,
+  withUrlLocalePrefix,
+  type UrlLocaleCode,
+} from '../shared/dedicatedRoutes';
 import { useCloudSyncSubscriptions } from './useCloudSyncSubscriptions';
 import { useTvRemoteBridge } from './useTvRemoteBridge';
 import { useGameVoiceChat } from './useGameVoiceChat';
@@ -69,7 +75,70 @@ import {
 } from '../utils/appSessionHelpers';
 
 export function useAppController() {
-  const [lang, setLang] = useState<AppLanguage>('es');
+  const [lang, setLangState] = useState<AppLanguage>(() => {
+    if (typeof window === 'undefined') return 'es';
+    const { locale: pathLocale } = extractUrlLocalePrefix(window.location.pathname);
+    if (pathLocale) return pathLocale;
+    const qp = new URLSearchParams(window.location.search).get('lang')?.trim().toLowerCase();
+    if (qp && (SUPPORTED_URL_LOCALES as readonly string[]).includes(qp)) {
+      return qp as AppLanguage;
+    }
+    try {
+      const saved = localStorage.getItem('rtv_app_lang_v1')?.trim().toLowerCase();
+      if (saved && (SUPPORTED_URL_LOCALES as readonly string[]).includes(saved)) {
+        return saved as AppLanguage;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'es';
+  });
+
+  const setLang = useCallback((nextLang: AppLanguage) => {
+    setLangState(nextLang);
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem('rtv_app_lang_v1', nextLang);
+    } catch {
+      // ignore storage errors
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = nextLang;
+    }
+    try {
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      const nextUrl = withUrlLocalePrefix(currentFull, nextLang as UrlLocaleCode);
+      if (nextUrl !== currentFull) {
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem('rtv_app_lang_v1', lang);
+    } catch {
+      // ignore
+    }
+    const { locale: pathLocale } = extractUrlLocalePrefix(window.location.pathname);
+    if (lang !== 'es' && pathLocale !== lang) {
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      const nextUrl = withUrlLocalePrefix(currentFull, lang as UrlLocaleCode);
+      if (nextUrl !== currentFull) {
+        try {
+          window.history.replaceState(window.history.state, '', nextUrl);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [lang]);
   const [profile, setProfile] = useState<StoredProfile>(() => getStoredProfile());
   const [recentRooms, setRecentRooms] = useState(() => getRecentRooms());
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>(() => getWatchHistory());

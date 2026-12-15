@@ -288,8 +288,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             value={viewMode}
             onChange={(value) => setViewMode(value === 'guide' ? 'guide' : 'channels')}
             options={[
-              { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
-              { id: 'guide', label: pickLang(lang, { es: 'Guía TV', ca: 'Guia TV', en: 'Guide' }) },
+              { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels', zh: '频道', rif: 'Lkanalat' }) },
+              { id: 'guide', label: pickLang(lang, { es: 'Guía TV', ca: 'Guia TV', en: 'Guide', zh: '节目表', rif: 'Lbarnamaj' }) },
             ]}
           />
         </div>
@@ -298,8 +298,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           <details className="rtv-tv-dial relative">
             <summary className="min-h-11 px-3 sm:px-3.5 rounded-xl bg-[#12121A] hover:bg-[#1a1a24] flex items-center gap-1.5 text-[13px] font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
               <Hash size={14} aria-hidden="true" />
-              <span className="sm:hidden">{pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Dial' })}</span>
-              <span className="hidden sm:inline">{pickLang(lang, { es: 'Ir al canal', ca: 'Anar al canal', en: 'Go to channel' })}</span>
+              <span className="sm:hidden">{pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Dial', zh: '频道号', rif: 'Uṭṭun' })}</span>
+              <span className="hidden sm:inline">{pickLang(lang, { es: 'Ir al canal', ca: 'Anar al canal', en: 'Go to channel', zh: '跳转频道', rif: 'Raḥ ɣer lkanal' })}</span>
             </summary>
             <form
               onSubmit={handleDirectDialSubmit}

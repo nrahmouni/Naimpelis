@@ -75,6 +75,8 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
       es: 'En directo',
       ca: 'En directe',
       en: 'Live now',
+      zh: '正在直播',
+      rif: 'Srid direkt',
     });
 
   const showDialBadge =

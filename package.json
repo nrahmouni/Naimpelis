@@ -16,6 +16,7 @@
     "lint": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e-gate": "node scripts/e2e-quality-gate.mjs",
     "test:perf": "vitest run tests/perf",
     "bench:speed": "tsx scripts/speedBenchmark300.ts"
   },

@@ -7,6 +7,13 @@ import {
 } from '../server/services/vodHostCircuitBreaker';
 import { rankCandidateTracks } from '../server/services/trackRankingService';
 import { isUnstreamableCatalogNoise } from '../server/db/masterCatalogRepository';
+import { getWorkerPlaneMode, shouldRunBackgroundWorkerTasks } from '../server/services/backgroundLoadGuard';
+import {
+  buildCanonicalRoute,
+  extractUrlLocalePrefix,
+  parseAppRoute,
+  withUrlLocalePrefix,
+} from '../src/shared/dedicatedRoutes';
 
 describe('theatricalRelease helper', () => {
   const fixedToday = new Date('2026-12-15T10:00:00Z');
@@ -133,5 +140,47 @@ describe('isUnstreamableCatalogNoise guard', () => {
         metadata: { movidyUrl: 'https://movidy.ink/x' },
       })
     ).toBe(false);
+  });
+});
+
+describe('backgroundLoadGuard worker plane split', () => {
+  it('supports RIFFAN_WORKER_MODE=api|worker|all cleanly', () => {
+    const prev = process.env.RIFFAN_WORKER_MODE;
+    try {
+      delete process.env.RIFFAN_WORKER_MODE;
+      expect(getWorkerPlaneMode()).toBe('all');
+      expect(shouldRunBackgroundWorkerTasks()).toBe(true);
+
+      process.env.RIFFAN_WORKER_MODE = 'api';
+      expect(getWorkerPlaneMode()).toBe('api');
+      expect(shouldRunBackgroundWorkerTasks()).toBe(false);
+
+      process.env.RIFFAN_WORKER_MODE = 'worker';
+      expect(getWorkerPlaneMode()).toBe('worker');
+      expect(shouldRunBackgroundWorkerTasks()).toBe(true);
+    } finally {
+      if (prev === undefined) delete process.env.RIFFAN_WORKER_MODE;
+      else process.env.RIFFAN_WORKER_MODE = prev;
+    }
+  });
+});
+
+describe('localized URL routing (/zh, /en, /ca, /rif, /es)', () => {
+  it('parses /zh and /zh/cine cleanly without mistaking zh for a room slug', () => {
+    expect(extractUrlLocalePrefix('/zh')).toEqual({ locale: 'zh', strippedPathname: '/' });
+    expect(extractUrlLocalePrefix('/zh/cine')).toEqual({ locale: 'zh', strippedPathname: '/cine' });
+    expect(parseAppRoute('/zh').kind).toBe('home');
+    expect(parseAppRoute('/zh/cine')).toMatchObject({ kind: 'world', world: 'cine' });
+    expect(parseAppRoute('/en/tv')).toMatchObject({ kind: 'world', world: 'tv' });
+    expect(parseAppRoute('/rif/deportes')).toMatchObject({ kind: 'world', world: 'futbol' });
+  });
+
+  it('builds canonical localized URLs preserving query params and stripping duplicate prefixes', () => {
+    expect(withUrlLocalePrefix('/cine', 'zh')).toBe('/zh/cine');
+    expect(withUrlLocalePrefix('/zh/cine', 'en')).toBe('/en/cine');
+    expect(withUrlLocalePrefix('/zh/cine', 'es')).toBe('/cine');
+    expect(withUrlLocalePrefix('/', 'zh')).toBe('/zh');
+    expect(buildCanonicalRoute({ kind: 'world', world: 'cine', cineTab: 'movies' }, { lang: 'zh' })).toBe('/zh/cine');
+    expect(buildCanonicalRoute({ kind: 'home' }, { lang: 'zh' })).toBe('/zh');
   });
 });

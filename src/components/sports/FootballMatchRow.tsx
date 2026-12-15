@@ -495,6 +495,20 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     ? pickLang(lang, { es: 'Ver en directo', ca: 'Veure en directe', en: 'Watch live' })
                     : pickLang(lang, { es: 'Ver partido', ca: 'Veure partit', en: 'Watch match' })}
                 </span>
+                {!isExtracting && primaryEntry.info.badgeText && (
+                  <span
+                    className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md shrink-0 inline-flex items-center gap-1 ${
+                      activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
+                        ? 'bg-white/20 text-white'
+                        : 'bg-black/10 text-black/80'
+                    }`}
+                  >
+                    {primaryEntry.ch.health?.status === 'up' && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{primaryEntry.info.badgeText}</span>
+                  </span>
+                )}
               </button>
 
               <div className="flex items-center justify-between gap-1 flex-wrap sm:flex-nowrap">

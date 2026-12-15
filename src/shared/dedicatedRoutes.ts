@@ -795,7 +795,51 @@ export const SYSTEM_RESERVED_SLUGS = new Set<string>([
   'clip',
 ]);
 
+export const SUPPORTED_URL_LOCALES = ['es', 'ca', 'en', 'zh', 'rif'] as const;
+export type UrlLocaleCode = (typeof SUPPORTED_URL_LOCALES)[number];
+
+export function extractUrlLocalePrefix(pathname: string): {
+  locale: UrlLocaleCode | null;
+  strippedPathname: string;
+} {
+  const segs = String(pathname || '/')
+    .split('/')
+    .map((s) => {
+      try {
+        return decodeURIComponent(s).trim();
+      } catch {
+        return s.trim();
+      }
+    })
+    .filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if ((SUPPORTED_URL_LOCALES as readonly string[]).includes(first)) {
+    const rest = segs.slice(1);
+    return {
+      locale: first as UrlLocaleCode,
+      strippedPathname: rest.length > 0 ? `/${rest.join('/')}` : '/',
+    };
+  }
+  return { locale: null, strippedPathname: pathname || '/' };
+}
+
+export function withUrlLocalePrefix(path: string, locale?: UrlLocaleCode | null): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  const qIdx = clean.indexOf('?');
+  const pathnamePart = qIdx >= 0 ? clean.slice(0, qIdx) : clean;
+  const queryPart = qIdx >= 0 ? clean.slice(qIdx + 1) : '';
+  const { strippedPathname } = extractUrlLocalePrefix(pathnamePart || '/');
+  const prefixed =
+    locale && locale !== 'es'
+      ? strippedPathname === '/'
+        ? `/${locale}`
+        : `/${locale}${strippedPathname}`
+      : strippedPathname;
+  return queryPart ? `${prefixed}?${queryPart}` : prefixed;
+}
+
 export const ALL_RESERVED_SLUGS = new Set<string>([
+  ...SUPPORTED_URL_LOCALES,
   ...SYSTEM_RESERVED_SLUGS,
   ...DEDICATED_WORLD_ROUTES,
   ...Object.keys(TV_PACK_MAPPINGS),
@@ -968,7 +1012,8 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   const musicTrackParam = rawTrackParam || undefined;
   const musicQuery = params.get('musicq')?.trim() || undefined;
 
-  const segments = String(pathname || '/')
+  const { strippedPathname } = extractUrlLocalePrefix(pathname);
+  const segments = String(strippedPathname || '/')
     .split('/')
     .map((s) => decodeURIComponent(s).trim())
     .filter(Boolean);
@@ -1313,6 +1358,7 @@ export interface CanonicalRouteOptions {
   channel?: string;
   signal?: string;
   trackIndex?: number;
+  lang?: UrlLocaleCode;
 }
 
 export function buildCanonicalRoute(
@@ -1492,12 +1538,13 @@ export function buildCanonicalRoute(
   if (typeof opts?.trackIndex === 'number' && Number.isFinite(opts.trackIndex) && opts.trackIndex >= 0) {
     extraParams.set('track', String(Math.floor(opts.trackIndex)));
   }
+  const localizedBase = withUrlLocalePrefix(basePath, opts?.lang);
   const extraQs = extraParams.toString();
   if (extraQs) {
-    const sep = basePath.includes('?') ? '&' : '?';
-    return `${basePath}${sep}${extraQs}`;
+    const sep = localizedBase.includes('?') ? '&' : '?';
+    return `${localizedBase}${sep}${extraQs}`;
   }
-  return basePath;
+  return localizedBase;
 }
 
 export function buildCanonicalShareUrl(

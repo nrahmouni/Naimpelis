@@ -242,10 +242,10 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
         <span className="sm:hidden whitespace-nowrap">
-          {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })}
+          {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed', zh: '线路', rif: 'Tɣuni' })}
         </span>
         <span className="hidden sm:inline truncate">
-          {pickLang(lang, { es: 'Cambiar señal', ca: 'Canviar senyal', en: 'Switch feed' })}
+          {pickLang(lang, { es: 'Cambiar señal', ca: 'Canviar senyal', en: 'Switch feed', zh: '切换线路', rif: 'Beddel tɣuni' })}
         </span>
         <span
           className={`text-[11px] font-semibold tabular-nums shrink-0 ${

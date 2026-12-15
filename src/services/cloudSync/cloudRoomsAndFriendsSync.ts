@@ -217,8 +217,33 @@ export function subscribeUserCloudCollections(
 
   void hydrateFromServer();
 
+  // Cross-device continuity (Mobile <-> Smart TV <-> PC): re-hydrate cloud watch history,
+  // watchlist, and favorite channels whenever the app returns to foreground (throttled 15s).
+  let lastVisibilitySyncAt = Date.now();
+  const handleForegroundSync = () => {
+    if (cancelled) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (now - lastVisibilitySyncAt < 15_000) return;
+    lastVisibilitySyncAt = now;
+    void hydrateFromServer();
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', handleForegroundSync);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleForegroundSync);
+  }
+
   return () => {
     cancelled = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('focus', handleForegroundSync);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleForegroundSync);
+    }
   };
 }
 

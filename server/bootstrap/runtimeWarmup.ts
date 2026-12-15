@@ -2,6 +2,11 @@ import { logger } from '../utils/logger.ts';
 import { ENV } from '../config/env.ts';
 import { hydrateChannelBenchmarksFromStore } from '../services/channelBenchmarkService.ts';
 import { hydrateVodHostCircuitBreakerFromRedis } from '../services/vodHostCircuitBreaker.ts';
+import { shouldRunBackgroundWorkerTasks } from '../services/backgroundLoadGuard.ts';
+import {
+  startSyntheticHealthMonitor,
+  stopSyntheticHealthMonitor,
+} from '../services/syntheticHealthMonitor.ts';
 import { hydrateChannelPrioritiesFromStore } from '../services/channelPriorityStore.ts';
 import { initializeTelemetryStore, pruneOldTelemetryRecords } from '../services/telemetryStore.ts';
 import { onPostgresReady } from '../db/postgresClient.ts';
@@ -156,6 +161,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
         livePushHub.start();
         workerBridge.start();
         roomPubSubBridge.startSyncLoop();
+        startSyntheticHealthMonitor();
 
         // Phase 1 (1.0s): Fast live registries (Belix, IPTV playlists, FutbolVivo) & Cinema discovery prewarm
         scheduleOnce(1_000, () => {
@@ -229,10 +235,12 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
         scheduleNextTopTdtWarmup(75_000, 5_000);
 
         scheduleOnce(90_000, () => {
+          if (!shouldRunBackgroundWorkerTasks()) return;
           startCatalogRefreshScheduler(20 * 60 * 1000, 10_000);
         });
 
         scheduleOnce(115_000, () => {
+          if (!shouldRunBackgroundWorkerTasks()) return;
           channelHealthMonitor.startScheduler(
             () => [
               ...applySyncedStreamsToChannels(getLiveChannelsFromRegistry()),
@@ -266,6 +274,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
         pgPruneInterval = null;
       }
       stopMasterCatalogSyncScheduler();
+      stopSyntheticHealthMonitor();
     },
   };
 }

@@ -222,8 +222,13 @@ export function useWorldNavigation({
             navStore.pushWorldHistory(prevWorld);
           }
         }
-      } else if (opts?.clearHistory) {
-        navStore.clearWorldHistory();
+      } else {
+        if (opts?.clearHistory) {
+          navStore.clearWorldHistory();
+        }
+        // Native iOS tab-bar ergonomics: tapping the already-active tab scrolls smoothly to top
+        mainScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+        catalogScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
       }
 
       navStore.setRequestedMovieModal(null);
@@ -236,9 +241,15 @@ export function useWorldNavigation({
       }
       clearPortalTimers();
 
+      const shouldRestoreSaved =
+        opts?.restoreScroll !== undefined
+          ? Boolean(opts.restoreScroll)
+          : prevWorld !== nextWorld &&
+            (nextWorld === 'entry' || nextWorld === 'cine' || nextWorld === 'tv' || nextWorld === 'futbol');
+
       const applyOpts = {
-        skipScrollReset: Boolean(opts?.restoreScroll),
-        restoreScroll: Boolean(opts?.restoreScroll),
+        skipScrollReset: shouldRestoreSaved,
+        restoreScroll: shouldRestoreSaved,
       };
 
       if (

@@ -201,10 +201,10 @@
 .rtv-home-match-item:hover, .rtv-home-channel-item:hover { border-color: var(--brand-glow); background: var(--bg-elevated); }
 
 /* Edge-to-edge cover (max 60vh) and a filmstrip for direct selection. */
-.rtv-home-content { --gutter:clamp(16px,3vw,48px); padding:0 var(--gutter) 48px; }
+.rtv-home-content { --gutter:clamp(16px,3vw,48px); padding:0 var(--gutter) 12px; }
 .rtv-home-content .rtv-home-hero {
   width:calc(100% + 2 * var(--gutter)); margin-inline:calc(-1 * var(--gutter));
-  border:0; border-radius:0; min-height:clamp(380px,48vh,540px); max-height:min(60vh,560px);
+  border:0; border-radius:0; min-height:clamp(330px,44vh,520px); max-height:min(56vh,540px);
 }
 .rtv-home-hero > div:first-child::after {
   content:""; position:absolute; inset:0;
@@ -217,7 +217,7 @@
   border-radius:var(--radius-sm); overflow:hidden; background:var(--bg-elevated); opacity:.76; cursor:pointer; border:1px solid rgba(255,255,255,.14); transition:opacity .2s ease, transform .2s ease, border-color .2s ease; }
 .feature-strip img { width:100%; height:100%; object-fit:cover; }
 .feature-strip button:is(:hover,[aria-pressed=true]) { opacity:1; border-color:rgba(255,255,255,.88); transform:translateY(-2px); }
-.rtv-home-hero .rtv-hero-carousel-controls { position:absolute; top:16px; right:var(--gutter); width:auto; margin:0; border:1px solid var(--border-strong); border-radius:var(--radius-pill); background:rgba(0,0,0,.62); backdrop-filter:blur(10px); padding:2px 6px; opacity:.9; transition:opacity .2s ease; }
+.rtv-home-hero .rtv-hero-carousel-controls { position:absolute; top:16px; right:var(--gutter); width:auto; margin:0; border:1px solid var(--border-strong); border-radius:var(--radius-pill); background:rgba(0,0,0,.62); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); padding:2px 6px; opacity:.9; transition:opacity .2s ease; }
 .rtv-home-hero:hover .rtv-hero-carousel-controls { opacity:1; }
 .rtv-home-hero .rtv-hero-carousel-controls button { min-width:44px; min-height:44px; }
 .rtv-home-hero .rtv-hero-carousel-controls button:hover { color:var(--brand-glow); }

@@ -288,7 +288,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           event.preventDefault();
           handleLaunchChannel(laLigaDial54Channel);
         }}
-        className="rtv-broadcast-feature group w-full min-h-[68px] px-3.5 sm:px-5 py-3 rounded-2xl bg-[#0B0B0D] hover:bg-[#151518] border border-white/[0.08] flex items-center justify-between gap-2.5 sm:gap-4 text-left transition-colors cursor-pointer active:scale-[0.99]"
+        className="rtv-broadcast-feature group w-full min-h-[58px] px-3 sm:px-5 py-2 sm:py-3 rounded-2xl bg-[#0B0B0D] hover:bg-[#151518] border border-white/[0.08] flex items-center justify-between gap-2.5 sm:gap-4 text-left transition-colors cursor-pointer active:scale-[0.99]"
       >
         <div className="flex items-center gap-3 min-w-0 flex-1">
           {laLigaDial54Channel ? (

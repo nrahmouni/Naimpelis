@@ -59,6 +59,12 @@ const MovieRecapStudioModal = lazyWithRetry(() =>
 
 export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => {
   const [installSheetOpen, setInstallSheetOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const onOpenInstall = () => setInstallSheetOpen(true);
+    window.addEventListener('rtv:open-install-sheet', onOpenInstall);
+    return () => window.removeEventListener('rtv:open-install-sheet', onOpenInstall);
+  }, []);
   const [vpnGatewayOpen, setVpnGatewayOpen] = React.useState(false);
   const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
   const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);

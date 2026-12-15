@@ -1,0 +1,44 @@
+name: Quality Gate (Typecheck, Build, Tests & Mobile E2E)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit & regression tests
+        run: npx vitest run tests/theatricalAndCircuitBreaker.test.ts tests/mobileRuntimeRegressions.test.ts tests/versioningAndStableUpdate.test.ts tests/i18nAndCatalogPillar.test.ts tests/vodFailoverAndDetails.test.ts tests/catalogScrapersAndResync.test.ts server/services/trackRankingService.test.ts
+
+      - name: Production build (1536MB memory cap)
+        env:
+          NODE_OPTIONS: "--max-old-space-size=1536"
+        run: npm run build
+
+      - name: Install Playwright Chromium & run Mobile 390x844 E2E WCAG Gate
+        run: |
+          npx playwright install chromium
+          PORT=3000 NODE_ENV=production node dist-server/server.mjs &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/api/health >/dev/null; then break; fi
+            sleep 1
+          done
+          BASE_URL=http://127.0.0.1:3000 node scripts/e2e-quality-gate.mjs
+          kill $SERVER_PID || true
