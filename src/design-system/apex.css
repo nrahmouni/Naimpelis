@@ -519,3 +519,13 @@
   .rtv-trailer-stage {height:auto;min-height:440px;max-width:760px;}
   .rtv-trailer-video {width:65%;margin:16px auto;}
 }
+
+
+.rtv-trailer-recovery {display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px;text-align:center;}
+.rtv-trailer-recovery button {display:inline-flex;align-items:center;gap:8px;min-height:44px;background:#ffffff16;border:1px solid #ffffff30;border-radius:10px;padding:10px 16px;font-size:14px;color:#fff;}
+.rtv-trailer-recovery a {color:#d2bcff;font-size:13px;text-decoration:underline;}
+.rtv-trailer-actions button:disabled {opacity:.4;}
+@media (max-height:520px) and (orientation:landscape) {
+  .rtv-trailer-stage {height:auto;min-height:420px;max-width:760px;}
+  .rtv-trailer-video {width:65%;margin:16px auto;}
+}
