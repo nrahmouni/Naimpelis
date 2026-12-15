@@ -45,24 +45,31 @@ export function DesktopNavigationRail({
   onOpenSettings,
   onOpenProfile,
 }: Props) {
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
+  // A manual preference wins; otherwise the rail adapts to available space.
+  const [preference, setPreference] = useState<boolean | null>(() => {
     try {
-      const stored=window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY);
-      return stored===null?window.innerWidth<1440:stored==='1';
-    } catch {
-      return false;
-    }
+      const stored = window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY);
+      return stored === '1' ? true : stored === '0' ? false : null;
+    } catch { return null; }
   });
-
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1440);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(RAIL_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
-    } catch {
-      // ignore storage errors
+    const query = window.matchMedia('(max-width: 1439px)');
+    const update = () => setCompact(query.matches);
+    update();
+    if (query.addEventListener) {
+      query.addEventListener('change', update);
+      return () => query.removeEventListener('change', update);
     }
-  }, [collapsed]);
+    query.addListener(update);
+    return () => query.removeListener(update);
+  }, []);
+  const collapsed = preference ?? compact;
+  const toggleRail = () => {
+    const next = !collapsed;
+    setPreference(next);
+    try { window.localStorage.setItem(RAIL_COLLAPSED_STORAGE_KEY, next ? '1' : '0'); } catch {}
+  };
 
   const destinations = [
     { id: 'inicio', icon: Home, text: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }) },
@@ -93,7 +100,7 @@ export function DesktopNavigationRail({
             type="button"
             onClick={() => {
               triggerHaptic('light');
-              setCollapsed((v) => !v);
+              toggleRail();
             }}
             title={
               collapsed
