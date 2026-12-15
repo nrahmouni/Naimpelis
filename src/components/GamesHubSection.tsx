@@ -728,29 +728,38 @@ export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
   );
 };
 
-/** Single public game destination. Preserve legacy code for room protocol compatibility. */
+/** Premium games destination. Old room implementations remain for compatibility. */
+const PREMIUM_GAMES = [
+  { id: 'riffan-racing', name: 'Velocity Rush', art: 'racing', genre: 'Carreras 3D', desc: '9 circuitos · 20 coches · Garaje y rivales IA' },
+  { id: 'orbit', name: 'ORBIT', art: 'orbit', genre: 'Aventura · Puzles 3D', desc: '24 niveles · 4 mundos · Gravedad y exploración' },
+  { id: 'serpentine', name: 'Serpentine', art: 'serpentine', genre: 'Arcade 3D', desc: '3 dificultades · Reflejos · Récords personales' },
+] as const;
 export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState<(typeof PREMIUM_GAMES)[number] | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     const listener = (event: MessageEvent) => {
-      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'riffan-racing-exit') setPlaying(false);
+      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'riffan-racing-exit') setPlaying(null);
     };
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
   }, []);
   const copy = (es: string, ca: string, en: string) => pickLang(lang, { es, ca, en });
+  const base = window.location.protocol === 'file:' ? './games/' : '/games/';
   if (playing) return (
-    <div role="dialog" aria-modal="true" aria-label="Riffan Racing" className="fixed inset-0 z-[185] flex flex-col bg-[#101318]">
-      <button type="button" onClick={() => setPlaying(false)} className="min-h-11 self-start px-4 text-white font-semibold">← {copy('Volver','Tornar','Back')}</button>
-      <iframe ref={frame} src={window.location.protocol === 'file:' ? './games/riffan-racing/index.html' : '/games/riffan-racing/index.html'} title="Riffan Racing" allow="autoplay; fullscreen; gamepad" allowFullScreen className="w-full flex-1 min-h-0 border-0" />
+    <div role="dialog" aria-modal="true" aria-label={playing.name} className="fixed inset-0 z-[185] flex flex-col bg-[#101318]">
+      <button type="button" onClick={() => setPlaying(null)} className="min-h-11 self-start px-4 text-white font-semibold">← {copy('Volver','Tornar','Back')}</button>
+      <iframe ref={frame} src={base + playing.id + '/index.html'} title={playing.name} allow="autoplay; fullscreen; gamepad" allowFullScreen className="w-full flex-1 min-h-0 border-0" />
     </div>
   );
-  return <section className="relative mx-auto max-w-5xl overflow-hidden rounded-2xl bg-[#14191e] p-6 sm:p-10 text-white">
-    <p className="text-sm tracking-widest font-bold text-lime-300">RIFFAN RACING</p>
-    <h2 className="mt-3 text-4xl sm:text-6xl font-black tracking-tight">Velocity Rush</h2>
-    <p className="mt-4 max-w-xl text-zinc-300">{copy('Compite en carreras 3D, consigue monedas y mejora tu garaje.','Competeix en curses 3D, aconsegueix monedes i millora el teu garatge.','Race in 3D, earn coins and upgrade your garage.')}</p>
-    <p className="mt-3 text-sm text-zinc-300">9 {copy('circuitos','circuits','tracks')} · 20 {copy('coches','cotxes','cars')} · {copy('Rivales IA','Rivals IA','AI rivals')}</p>
-    <button type="button" onClick={() => setPlaying(true)} className="mt-6 min-h-12 rounded-lg bg-lime-300 px-6 text-zinc-950 font-bold">{copy('Jugar','Jugar','Play')}</button>
+  return <section className="mx-auto max-w-6xl text-white">
+    <h2 className="text-2xl sm:text-4xl font-black tracking-tight">Riffan Games</h2>
+    <p className="mt-2 mb-6 text-zinc-400">{copy('Elige tu próxima aventura.','Tria la teva pròxima aventura.','Choose your next adventure.')}</p>
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {PREMIUM_GAMES.map(game => <button key={game.id} type="button" onClick={()=>setPlaying(game)} className="overflow-hidden rounded-xl bg-[#171b20] text-left border border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+        <img src={base+'shared/'+game.art+'.svg'} alt="" className="aspect-video w-full object-cover"/>
+        <div className="p-4"><p className="text-xs font-bold tracking-widest text-lime-300">{game.genre}</p><h3 className="mt-2 text-2xl font-bold">{game.name}</h3><p className="mt-2 text-sm text-zinc-300">{game.desc}</p><span className="mt-4 inline-block text-sm font-bold">{copy('Jugar','Jugar','Play')} →</span></div>
+      </button>)}
+    </div>
   </section>;
 };

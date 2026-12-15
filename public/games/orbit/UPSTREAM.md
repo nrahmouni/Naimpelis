@@ -1,0 +1,1 @@
+Imported from https://github.com/jaydemks/orbit_game at tree 0de33b116774e8cf3c6671ef5b38000830de0374. MIT license retained. Original levels, visuals and game logic retained. RiffanTV adaptations: local build, TV remote input, compact TV CSS and balanced GPU quality. Requires WebGL 2. Source fonts replaced with system fallbacks to avoid adding dependencies.

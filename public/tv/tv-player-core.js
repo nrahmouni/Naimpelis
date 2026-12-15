@@ -157,6 +157,7 @@ var videoNoAudioStartedAt = 0;
 var videoNoAudioAnchorTime = 0;
 var videoNoAudioTranscodeRetriedUrl = '';
 var videoStallReconnectTried = false;
+var tvAutoResyncState = {key:'',attempts:[],last:0};
 
 function stopLiveStallMonitor() {
   if (videoStallWatchInterval) {
@@ -191,6 +192,24 @@ function tvNextBufferedGap(ranges, time) {
     }
   } catch (e) {}
   return null;
+}
+// A bounded re-tune uses the same resolution path as the manual Resync
+// button. Keep the budget across applyVideoState / decoder restarts.
+function tvCanAutoResync(state,key,now) {
+  if(state.key!==key){state.key=key;state.attempts=[];state.last=0;}
+  state.attempts=state.attempts.filter(function(t){return now-t<120000;});
+  if(state.attempts.length>=3 || (state.last && now-state.last<18000))return false;
+  state.last=now;state.attempts.push(now);return true;
+}
+function tryTvAutoResync() {
+  if(activeScreen!=='player'||!currentIsLive||!isLocalPlayback||isPaired||!activeLiveChannel||autoFailoverLock)return false;
+  var ch=activeLiveChannel;
+  var key=String(ch.id||ch.name||currentUrl);
+  if(!tvCanAutoResync(tvAutoResyncState,key,Date.now()))return false;
+  if(ch.id&&typeof clearTvChannelBadTracks==='function')clearTvChannelBadTracks(ch.id);
+  // Refresh the actual source, not a potentially expired HLS manifest.
+  playTdtChannelOnTv(ch,activeLiveTrackIdx);
+  return true;
 }
 function startLiveStallMonitor() {
   stopLiveStallMonitor();
@@ -248,6 +267,11 @@ function startLiveStallMonitor() {
       return;
     }
     var stalledElapsedMs = nowMs - videoStallStartedAt;
+    // Give transient buffering a chance to resolve first. If the media clock
+    // remains stuck, use a fresh channel resolution (including Google TV).
+    if (stalledElapsedMs >= 10000 && activeLiveChannel && isLocalPlayback && !isPaired) {
+      if (tryTvAutoResync()) return;
+    }
     var recoveryStage = tvLiveRecoveryStage(stalledElapsedMs, videoStallReconnectTried, typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice);
     if (recoveryStage === 1) {
       videoStallReconnectTried = true;
@@ -265,6 +289,12 @@ function startLiveStallMonitor() {
     if (recoveryStage === 2) {
       videoStallStartedAt = nowMs;
       videoStallReconnectTried = false;
+      if (activeLiveChannel && isLocalPlayback && !isPaired) {
+        // Bounded retunes have already been attempted; don't keep reloading
+        // the same stale manifest in an endless loop.
+        triggerPlaybackFailover('Automatic live recovery exhausted');
+        return;
+      }
       if (hlsInstance && currentUrl) {
         try {
           hlsInstance.stopLoad();
@@ -464,8 +494,9 @@ function markVideoFrameActive() {
   clearVideoWatchdog();
   autoFailoverLock = false;
   videoAudioOnlyStartedAt = 0;
-  videoLastProgressTime = Number(videoEl.currentTime || 0);
-  videoStallStartedAt = 0;
+  // Metadata/canplay may fire repeatedly without advancing playback. Only
+  // the stall monitor can reset the timer on real media clock progress.
+  if (videoLastProgressTime < 0) videoLastProgressTime = Number(videoEl.currentTime || 0);
   if (standbyOverlay && standbyOverlay.style.display !== 'none') {
     standbyOverlay.style.display = 'none';
   }
@@ -474,6 +505,9 @@ function markVideoFrameActive() {
 
 if (videoEl) {
   videoEl.addEventListener('waiting', tvRecordWaiting);
+  videoEl.addEventListener('ended', function () {
+    if (currentIsLive && (currentMode==='hls'||currentMode==='direct') && activeScreen==='player') tryTvAutoResync();
+  });
   videoEl.addEventListener('playing', function () {
     tvRecordPlaying();
     if (videoEl.videoWidth > 0) markVideoFrameActive();
@@ -1527,6 +1561,7 @@ function handleRemoteCommand(cmd) {
     else hideHudImmediately();
   } else if (cmd === 'reload_tv') {
     if (activeLiveChannel) {
+      tvAutoResyncState={key:'',attempts:[],last:0};
       if (activeLiveChannel.id && typeof clearTvChannelBadTracks === 'function') {
         clearTvChannelBadTracks(activeLiveChannel.id);
       }

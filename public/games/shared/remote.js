@@ -1,0 +1,84 @@
+/* Shared TV remote adapter for imported games. Each game keeps its own gameplay logic. */
+(function(){
+  'use strict';
+  var game=document.currentScript.getAttribute('data-game');
+  var tv=/[?&]platform=tv(?:&|$)/.test(location.search);
+  function exit(){if(parent!==window)parent.postMessage({type:'riffan-racing-exit'},location.origin==='null'?'*':location.origin);else location.href='../../../';}
+  var exitButton=document.createElement('button');
+  exitButton.type='button';exitButton.id='riffan-game-exit';exitButton.textContent='← RiffanTV';
+  exitButton.style.cssText='position:fixed;z-index:110;bottom:8px;left:8px;background:#171b20;color:white;border:1px solid #ffffff55;border-radius:6px;padding:7px 10px;font:600 12px Arial;cursor:pointer;pointer-events:auto;';
+  exitButton.onclick=exit;document.body.appendChild(exitButton);
+  if(!tv)return;
+  document.body.classList.add('riffan-tv-mode');
+  var synthetic=false,held={},timers={},lastPanel=null;
+  var codes={4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};
+  var names={Back:'Escape',BrowserBack:'Escape',GoBack:'Escape',Accept:'Enter',Select:'Enter',OK:'Enter',Left:'ArrowLeft',Right:'ArrowRight',Up:'ArrowUp',Down:'ArrowDown',' ':'Enter',Space:'Enter'};
+  function key(e){return codes[e.keyCode||e.which]||names[e.key]||e.key||e.code;}
+  function visible(e){if(!e||e.disabled||e.closest('[hidden],.hidden,[aria-hidden="true"]'))return false;var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden';}
+  function panel(){
+    if(game==='orbit'){
+      var boot=document.getElementById('boot');if(visible(boot))return boot;
+      var dialog=document.getElementById('dialog-layer');if(visible(dialog))return dialog;
+      var hud=document.getElementById('game-hud');if(visible(hud))return null;
+      return document.getElementById('interface')||document.body;
+    }
+    var screens=document.querySelectorAll('#settings-panel,.screen');
+    for(var i=0;i<screens.length;i++)if(visible(screens[i]))return screens[i];
+    return null;
+  }
+  function candidates(p){
+    var a=Array.prototype.filter.call(p.querySelectorAll('button:not(:disabled),[role="button"],input,select'),visible);
+    if(p.id!=='dialog-layer'&&p.id!=='settings-panel'&&a.indexOf(exitButton)<0)a.push(exitButton);
+    return a;
+  }
+  function focus(p){var a=candidates(p);if(a.indexOf(document.activeElement)<0&&a.length)a[0].focus();}
+  function move(p,k){
+    var a=candidates(p),current=document.activeElement;if(a.indexOf(current)<0){focus(p);return;}
+    var r=current.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,best=null,score=Infinity;
+    a.forEach(function(el){if(el===current)return;var q=el.getBoundingClientRect(),dx=q.left+q.width/2-x,dy=q.top+q.height/2-y;
+      var d=k==='ArrowLeft'?-dx:k==='ArrowRight'?dx:k==='ArrowUp'?-dy:dy;
+      var s=k==='ArrowLeft'||k==='ArrowRight'?Math.abs(dy):Math.abs(dx);
+      if(d>2&&d+s*3<score){score=d+s*3;best=el;}
+    });if(best){best.focus();try{best.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){best.scrollIntoView(false);}}
+  }
+  function send(k,down,repeat){
+    synthetic=true;
+    try{window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key:k==='Space'?' ':k,code:k,bubbles:true,cancelable:true,repeat:!!repeat}));}finally{synthetic=false;}
+  }
+  function release(k){clearTimeout(timers[k]);if(held[k])send(k,false,false);delete held[k];}
+  function clear(){Object.keys(held).forEach(release);}
+  function action(k,down,repeat){
+    if(!/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Escape)$/.test(k||''))return false;
+    var mapped=k==='Enter'?'Space':k;
+    if(!down){release(mapped);return true;}
+    var p=panel();
+    if(k==='Escape'){
+      if(repeat)return true;clear();
+      if(!p){send(game==='serpentine'?'Space':'Escape',true,false);send(game==='serpentine'?'Space':'Escape',false,false);return true;}
+      if(game==='orbit'){
+        var close=p.querySelector('[data-action="close"],[data-action="resume"]');
+        if(close){close.click();return true;}
+        if(p.id==='dialog-layer'){var menu=p.querySelector('[data-action="menu"]');if(menu){menu.click();return true;}}
+        if(p.querySelector('.collection-page')){var back=p.querySelector('[data-action="menu"]');if(back){back.click();return true;}}
+      }
+      if(game==='serpentine'&&p.id==='settings-panel'){send('Escape',true,false);send('Escape',false,false);return true;}
+      if(game==='serpentine'&&p.id==='game-over-screen'){document.getElementById('menu-btn').click();return true;}
+      exit();return true;
+    }
+    if(p){clear();if(k==='Enter'){focus(p);if(!repeat&&document.activeElement&&document.activeElement.click)document.activeElement.click();}else move(p,k);return true;}
+    if(game==='serpentine'&&mapped==='Space'&&repeat)return true;
+    clearTimeout(timers[mapped]);send(mapped,true,!!held[mapped]);held[mapped]=true;
+    timers[mapped]=setTimeout(function(){release(mapped);},850);return true;
+  }
+  window.riffanRacingRemote=function(d){return !!d&&d.type==='riffan-racing-remote'&&action(d.key,!!d.down,!!d.repeat);};
+  window.addEventListener('message',function(e){if(e.source===parent&&e.origin===location.origin)window.riffanRacingRemote(e.data);});
+  function onKey(e,down){if(!synthetic&&action(key(e),down,!!e.repeat)){e.preventDefault();e.stopImmediatePropagation();}}
+  window.addEventListener('keydown',function(e){onKey(e,true);},true);
+  window.addEventListener('keyup',function(e){onKey(e,false);},true);
+  window.addEventListener('blur',clear);
+  var queued=false;
+  function refresh(){queued=false;var p=panel();if(p!==lastPanel){clear();lastPanel=p;if(p)focus(p);}}
+  new MutationObserver(function(){if(!queued){queued=true;requestAnimationFrame(refresh);}}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden']});
+  refresh();
+  if(parent!==window)parent.postMessage({type:'riffan-racing-ready'},location.origin==='null'?'*':location.origin);
+})();

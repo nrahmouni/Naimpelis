@@ -134,7 +134,7 @@ function forwardRiffanRacingKey(e, down) {
 }
 function handleTvGameKeyDown(e) {
 if (!TV_GAME_ACTIVE) return false;
-if (TV_GAME_ACTIVE === 'riffan-racing' && forwardRiffanRacingKey(e,true)) return true;
+if (TV_GAME_ACTIVE && document.getElementById('tv-riffan-racing-frame') && forwardRiffanRacingKey(e,true)) return true;
 var code = e.keyCode || e.which;
 if (code === 27 || code === 8 || code === 4 || code === 10009 || code === 461) {
 if (e.preventDefault) e.preventDefault();
@@ -197,7 +197,7 @@ return false;
 window.handleTvGameKeyDown = handleTvGameKeyDown;
 function handleTvGameKeyUp(e) {
 if (!TV_GAME_ACTIVE) return false;
-if (TV_GAME_ACTIVE === 'riffan-racing' && forwardRiffanRacingKey(e,false)) return true;
+if (TV_GAME_ACTIVE && document.getElementById('tv-riffan-racing-frame') && forwardRiffanRacingKey(e,false)) return true;
 var code = e.keyCode || e.which;
 if (tvGameKeyUpHandler) return tvGameKeyUpHandler(e, code);
 return false;
@@ -437,14 +437,22 @@ if (['motiontv','gyrospace','gyrolab'].indexOf(id) !== -1) return 'motion';
 if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzle';
 return 'arcade';
 }
+var RIFFAN_PREMIUM_GAMES = [
+  {id:'riffan-racing',name:'Velocity Rush',genre:'CARRERAS 3D',description:'9 circuitos · 20 coches · Garaje y rivales IA',art:'racing'},
+  {id:'orbit',name:'ORBIT',genre:'AVENTURA · PUZLES 3D',description:'24 niveles · 4 mundos · Gravedad y exploración',art:'orbit'},
+  {id:'serpentine',name:'Serpentine',genre:'ARCADE 3D',description:'3 dificultades · Reflejos · Récords personales',art:'serpentine'}
+];
 function renderTvGamesCatalogInto(container) {
   if(!container)return;
   container.innerHTML='';
-  var hero=document.createElement('section');
-  hero.className='tv-games-hero rtv-racing-feature';
-  hero.innerHTML='<div class="tv-console-copy"><div class="tv-console-kicker">RIFFAN RACING</div><h2 class="tv-games-hero-title">Velocity Rush</h2><p class="tv-games-hero-sub">Carreras 3D · 9 circuitos · 20 coches · Garaje y rivales IA</p><p style="margin:12px 0;color:#d4d4d8">Mando: izquierda / derecha para girar, abajo para frenar, OK para nitro.</p><button type="button" class="tv-btn-primary" id="tv-racing-play">Jugar</button></div>';
-  container.appendChild(hero);
-  hero.querySelector('button').onclick=function(){lastHubFocusedEl=this;openTvGame('riffan-racing');};
+  var header=document.createElement('h2');header.className='tv-section-title';header.textContent='Riffan Games';container.appendChild(header);
+  var grid=document.createElement('div');grid.className='tv-premium-games-grid';
+  RIFFAN_PREMIUM_GAMES.forEach(function(game){
+    var card=document.createElement('button');card.type='button';card.className='tv-premium-game '+game.art;card.setAttribute('data-game',game.id);
+    card.innerHTML='<img class="tv-premium-game-art" alt="" src="'+(location.protocol==='file:'?'./':'/')+'games/shared/'+game.art+'.svg"><span class="tv-premium-game-copy"><small>'+game.genre+'</small><strong>'+game.name+'</strong><span>'+game.description+'</span><b>Jugar →</b></span>';
+    card.onclick=function(){lastHubFocusedEl=card;openTvGame(game.id);};grid.appendChild(card);
+  });
+  container.appendChild(grid);
 }
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
 function launchLoadedTvGame(gameId, scr) {
@@ -518,15 +526,16 @@ function launchTvGameSafely(gameId, scr) {
 function openTvGame(gameId) {
   closeTvGame();
   var scr=document.getElementById('tv-games-screen');if(!scr)return;
-  TV_GAME_ACTIVE='riffan-racing';scr.setAttribute('data-game',TV_GAME_ACTIVE);
+  var selected=RIFFAN_PREMIUM_GAMES.filter(function(g){return g.id===gameId;})[0]||RIFFAN_PREMIUM_GAMES[0];
+  TV_GAME_ACTIVE=selected.id;scr.setAttribute('data-game',TV_GAME_ACTIVE);
   scr.style.display='flex';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title='Riffan Racing';frame.src=(location.protocol==='file:'?'./':'/')+'games/riffan-racing/index.html?platform=tv&v=remote2';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library3';
   frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=0;
   scr.appendChild(frame);
-  frame.onload=function(){if(TV_GAME_ACTIVE==='riffan-racing'){try{frame.focus();frame.contentWindow.focus();}catch(e){}}};
+  frame.onload=function(){if(TV_GAME_ACTIVE===selected.id){try{frame.focus();frame.contentWindow.focus();}catch(e){}}};
 }
 window.addEventListener('message',function(event){
   var frame=document.getElementById('tv-riffan-racing-frame');

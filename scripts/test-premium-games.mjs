@@ -1,0 +1,66 @@
+// Real browser smoke test of the imported games through the TV receiver's key bridge.
+import {chromium} from '@playwright/test';
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const root=path.resolve('public');
+const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml'};
+const server=http.createServer(async(req,res)=>{
+  const p=new URL(req.url,'http://127.0.0.1').pathname;
+  if(p==='/host'){
+    res.writeHead(200,{'Content-Type':'text/html'});
+    res.end('<!doctype html><body style="margin:0"><button id="outside">Host</button><div id="catalog"></div><div id="tv-games-screen" style="position:fixed;inset:30px 0 0;display:none"></div><script src="/tv/tv-games.js"></script><script>var lastHubFocusedEl=document.getElementById("outside");document.addEventListener("keydown",handleTvGameKeyDown);document.addEventListener("keyup",handleTvGameKeyUp);renderTvGamesCatalogInto(document.getElementById("catalog"));</script></body>');return;
+  }
+  const f=path.resolve(root,'.'+p);
+  if(!f.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}
+  try{const b=await fs.readFile(f);res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream'});res.end(b);}catch{res.writeHead(404);res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+let browser;
+try{
+  browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const page=await browser.newPage({viewport:{width:960,height:540}});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await page.goto(origin+'/host');
+  assert.equal(await page.locator('#catalog .tv-premium-game').count(),3);
+  async function key(code,down=true){
+    await page.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
+  }
+  async function launch(id){
+    await page.locator('#catalog [data-game="'+id+'"]').click();
+    const frame=page.frameLocator('#tv-riffan-racing-frame');
+    await frame.locator('body').waitFor();
+    return frame;
+  }
+  const snake=await launch('serpentine');
+  await snake.locator('#level-select-screen').waitFor({state:'visible',timeout:45000});
+  const child=page.frames().find(f=>f.url().includes('/serpentine/'));
+  await child.waitForFunction(()=>typeof window.riffanRacingRemote==='function');
+  await snake.locator('#diff-play-btn').focus();await page.locator('#outside').focus();await key(23);
+  await snake.locator('#start-screen').waitFor({state:'visible'});
+  await snake.locator('#start-btn').focus();await page.locator('#outside').focus();await key(23);
+  await snake.locator('#start-screen').waitFor({state:'hidden'});
+  await key(21);await key(21,false);
+  await key(10009);
+  await snake.locator('#pause-badge').waitFor({state:'visible'});
+  await snake.locator('#riffan-game-exit').click();
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  console.log('PASS Serpentine: real game start, parent remote and exit');
+  const orbit=await launch('orbit');
+  await orbit.locator('#boot').waitFor({state:'hidden',timeout:90000});
+  await orbit.locator('[data-action="play"]').waitFor({state:'visible',timeout:90000});
+  await orbit.locator('[data-action="play"]').focus();await page.locator('#outside').focus();await key(23);
+  await orbit.locator('#game-hud').waitFor({state:'visible',timeout:90000});
+  await orbit.locator('#boot').waitFor({state:'hidden',timeout:90000});
+  await key(19);await key(19,false);await key(23);await key(23,false);
+  await key(10009);
+  await orbit.locator('#dialog-layer [data-action="resume"]').waitFor({state:'visible'});
+  await orbit.locator('#riffan-game-exit').click();
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  assert.deepEqual(errors,[]);
+  console.log('PASS ORBIT: WebGL start, parent remote jump/move, pause and exit');
+}finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

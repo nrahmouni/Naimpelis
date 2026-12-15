@@ -210,3 +210,26 @@ describe('Android TV playback path and health', () => {
     expect(ahead({currentTime:29,buffered})).toBe(1);
   });
 });
+
+describe('bounded TV live resynchronisation', () => {
+  const script=readFileSync(new URL('../public/tv/tv-player-core.js', import.meta.url),'utf8');
+  const helper=script.slice(script.indexOf('function tvCanAutoResync'),script.indexOf('function startLiveStallMonitor'));
+  it('limits automatic retunes across decoder reloads, resets for another channel', () => {
+    const allow=runInNewContext(helper+'\ntvCanAutoResync;',{}) as (s:object,k:string,n:number)=>boolean;
+    const s={key:'',attempts:[],last:0};
+    expect(allow(s,'boing',100000)).toBe(true);
+    expect(allow(s,'boing',105000)).toBe(false);
+    expect(allow(s,'boing',120000)).toBe(true);
+    expect(allow(s,'boing',140000)).toBe(true);
+    expect(allow(s,'boing',160000)).toBe(false);
+    expect(allow(s,'clan',160000)).toBe(true);
+  });
+  it('resolves the selected channel again without touching paired playback', () => {
+    const calls: unknown[][]=[];
+    const ch={id:'boing',name:'Boing'};
+    const ctx={activeScreen:'player',currentIsLive:true,isLocalPlayback:true,isPaired:false,activeLiveChannel:ch,autoFailoverLock:false,activeLiveTrackIdx:2,currentUrl:'/live',tvAutoResyncState:{key:'',attempts:[],last:0},clearTvChannelBadTracks:()=>{},playTdtChannelOnTv:(...args:unknown[])=>calls.push(args)};
+    expect(runInNewContext(helper+'\ntryTvAutoResync();',ctx)).toBe(true);
+    expect(calls[0]).toEqual([ch,2]);
+    expect(runInNewContext(helper+'\ntryTvAutoResync();',{...ctx,isPaired:true})).toBe(false);
+  });
+});
