@@ -3,7 +3,7 @@ import {parseOriginalImages,type OriginalImage} from './studioOriginalVisuals';
 
 import {parseOriginalClips,type OriginalClip} from './studioOriginalClips';
 
-export type OriginalRenderInput={title:string;narration:string;language:StudioBriefLanguage;duration:StudioBriefDuration;resolution:'preview'|'full';theme:'obsidian'|'amber'|'ocean';rightsConfirmed:true;images?:OriginalImage[];clips?:OriginalClip[]};
+export type OriginalRenderInput={title:string;narration:string;language:StudioBriefLanguage;duration:StudioBriefDuration;resolution:'preview'|'full';theme:'obsidian'|'amber'|'ocean';rightsConfirmed:true;images?:OriginalImage[];clips?:OriginalClip[];autoSelect?:boolean};
 export type OriginalRenderStatus={id:string;status:'queued'|'voice'|'rendering'|'completed'|'failed'|'cancelled';progress:number;message:string;durationSec?:number;width?:number;height?:number;error?:string};
 
 export function parseOriginalRenderInput(input:unknown):OriginalRenderInput|null{
@@ -16,8 +16,9 @@ export function parseOriginalRenderInput(input:unknown):OriginalRenderInput|null
   if(p.duration!==30&&p.duration!==60&&p.duration!==90)return null;
   if(p.resolution!=='preview'&&p.resolution!=='full')return null;
   if(p.theme!=='obsidian'&&p.theme!=='amber'&&p.theme!=='ocean')return null;
+  if(p.autoSelect!==undefined&&typeof p.autoSelect!=='boolean')return null;
   const images=parseOriginalImages(p.images),clips=parseOriginalClips(p.clips);if(!images||!clips||images.length+clips.length>6)return null;
-  return {title,narration,language:p.language,duration:p.duration,resolution:p.resolution,theme:p.theme,rightsConfirmed:true,images,clips};
+  return {title,narration,language:p.language,duration:p.duration,resolution:p.resolution,theme:p.theme,rightsConfirmed:true,images,clips,autoSelect:p.autoSelect===true};
 }
 export function originalDimensions(resolution:OriginalRenderInput['resolution']){
   return resolution==='full'?{width:1080,height:1920}:{width:540,height:960};
