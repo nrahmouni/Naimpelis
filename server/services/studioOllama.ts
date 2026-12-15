@@ -1,3 +1,4 @@
+import {logger} from '../utils/logger.ts';
 /** Private Ollama only. No client-controlled endpoint or model. */
 export function studioOllamaConfig(){
   const raw=process.env.OLLAMA_BASE_URL?.trim();
@@ -21,6 +22,7 @@ export async function studioOllamaChat(opts:{system:string;prompt:string;images?
   if(active)throw new StudioOllamaError('BUSY');
   if(opts.signal?.aborted)throw new StudioOllamaError('CANCELLED');
   active=true;
+  const started=Date.now();
   const controller=new AbortController(),abort=()=>controller.abort();
   opts.signal?.addEventListener('abort',abort,{once:true});
   if(opts.signal?.aborted)abort();
@@ -34,11 +36,14 @@ export async function studioOllamaChat(opts:{system:string;prompt:string;images?
     })});
     if(res.status===404)throw new StudioOllamaError('MODEL_NOT_FOUND');
     if(!res.ok)throw new StudioOllamaError('OLLAMA_UNAVAILABLE');
-    const data=await res.json() as {message?:{content?:unknown}};
+    const data=await res.json() as {message?:{content?:unknown};total_duration?:number;load_duration?:number;prompt_eval_duration?:number;eval_duration?:number;eval_count?:number};
     const text=typeof data.message?.content==='string'?data.message.content.trim():'';
     if(!text||text.length>64000)throw new StudioOllamaError('INVALID_RESPONSE');
+    const ms=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)&&n>=0?Math.round(n/1e6):undefined;
+    logger.info({model:cfg.model,images:images.length,wallMs:Date.now()-started,totalMs:ms(data.total_duration),loadMs:ms(data.load_duration),promptMs:ms(data.prompt_eval_duration),generationMs:ms(data.eval_duration),tokens:data.eval_count,tokensPerSec:data.eval_duration&&data.eval_count?Math.round(data.eval_count*1e10/data.eval_duration)/10:undefined},'studio_ollama_timing');
     return {text,model:cfg.model};
   }catch(e){
+    logger.warn({model:cfg.model,wallMs:Date.now()-started,reason:controller.signal.aborted?'TIMEOUT_OR_CANCELLED':e instanceof StudioOllamaError?e.code:'OLLAMA_UNAVAILABLE'},'studio_ollama_timing_failed');
     if(opts.signal?.aborted)throw new StudioOllamaError('CANCELLED');
     if(controller.signal.aborted)throw new StudioOllamaError('TIMEOUT');
     throw e instanceof StudioOllamaError?e:new StudioOllamaError('OLLAMA_UNAVAILABLE');
