@@ -4,7 +4,7 @@ import https from 'https';
 import type { LookupAddress, LookupOneOptions, LookupAllOptions } from 'dns';
 import type { Readable } from 'stream';
 import zlib from 'zlib';
-import { fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
+import { Agent as UndiciAgent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from './lruCache.ts';
 import { assertSafeProxyUrl, isPrivateIpAddress } from './ssrfGuard.ts';
@@ -122,6 +122,19 @@ const plainHttpAgent = new http.Agent({
   keepAliveMsecs: 15_000,
   maxSockets: 64,
   lookup: cachedDnsLookup as never,
+});
+
+// Dedicated undici Keep-Alive pool shared across HLS manifests, variants, and TS segments
+// so consecutive master -> variant -> seg_0 requests reuse warm TLS sockets and cached DNS.
+const sharedKeepAliveDispatcher = new UndiciAgent({
+  keepAliveTimeout: 30_000,
+  keepAliveMaxTimeout: 60_000,
+  connections: 32,
+  pipelining: 1,
+  connect: {
+    lookup: cachedDnsLookup as never,
+    timeout: 8_000,
+  },
 });
 
 const STREAMING_TLS_RELAX_PATTERNS = [
@@ -699,24 +712,16 @@ async function fetchFollowingSafeRedirects(
   let currentBody = options.rawInit.body;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const res = options.dispatcher
-      ? ((await undiciFetch(currentUrl.toString(), {
-          ...(options.rawInit as unknown as UndiciRequestInit),
-          method: currentMethod,
-          headers: currentHeaders,
-          body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : (currentBody as never),
-          dispatcher: options.dispatcher as never,
-          redirect: 'manual',
-          signal: options.signal,
-        })) as unknown as Response)
-      : await fetch(currentUrl.toString(), {
-          ...options.rawInit,
-          method: currentMethod,
-          headers: currentHeaders,
-          body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
-          redirect: 'manual',
-          signal: options.signal,
-        });
+    const activeDispatcher = options.dispatcher || sharedKeepAliveDispatcher;
+    const res = (await undiciFetch(currentUrl.toString(), {
+      ...(options.rawInit as unknown as UndiciRequestInit),
+      method: currentMethod,
+      headers: currentHeaders,
+      body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : (currentBody as never),
+      dispatcher: activeDispatcher as never,
+      redirect: 'manual',
+      signal: options.signal,
+    })) as unknown as Response;
 
     if (
       [301, 302, 303, 307, 308].includes(res.status) &&

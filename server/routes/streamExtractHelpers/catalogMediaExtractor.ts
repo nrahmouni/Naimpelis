@@ -32,6 +32,7 @@ import {
 } from '../../extractors/clipboxDirectExtractor.ts';
 import { extractVidRockHlsTracks } from '../../extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
+import { prewarmVodHlsProxyUrl } from '../proxies/liveManifestWarmCache.ts';
 import { findBestWarmProviderStreams } from '../../services/providers/xtreamMultiProviderService.ts';
 import {
   buildFallbackCatalogResult,
@@ -1045,13 +1046,17 @@ export async function handleCatalogMediaExtract(
   }
 
   if (resolvedSelection) {
+    if (resolvedSelection.primaryMode === 'hls' && resolvedSelection.primaryStreamUrl) {
+      void prewarmVodHlsProxyUrl(resolvedSelection.primaryStreamUrl).catch(() => {});
+    }
+    const subtitleSyncBudgetMs = preferLang === 'ES' || preferLang === 'LAT' ? 150 : 550;
     const subtitlesPromise =
       !skipSubtitlesWait && (resolvedTmdbId || titleHint)
         ? fetchAndCacheSubtitles(
             String(resolvedTmdbId || ''),
             effectiveMediaType === 'tv' ? effectiveSeason : 0,
             effectiveMediaType === 'tv' ? effectiveEpisode : 0,
-            550,
+            subtitleSyncBudgetMs,
             {
               title: tmdbResolvedTitle || titleHint || undefined,
               mediaType: effectiveMediaType,

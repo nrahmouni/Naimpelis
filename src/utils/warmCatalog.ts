@@ -28,7 +28,7 @@ export function warmCatalog(params: URLSearchParams, delay = 120) {
   const timer = setTimeout(() => {
     if ((prepared.get(key) || 0) > Date.now()) return;
     if (prepared.size >= 80) prepared.clear();
-    const until = Date.now() + 12_000;
+    const until = Date.now() + 90_000;
     prepared.set(key, until);
     const invalidate = () => {
       if (prepared.get(key) === until) prepared.delete(key);

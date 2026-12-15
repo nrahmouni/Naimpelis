@@ -603,12 +603,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             : 1
           : 2,
         manifestLoadingRetryDelay: 200,
-        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 7_500 : 4_800) : 6_500,
+        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 7_500 : 4_800) : 5_000,
         levelLoadingMaxRetry: videoState.isLive ? 1 : 2,
         levelLoadingRetryDelay: 200,
-        fragLoadingTimeOut: videoState.isLive ? 14_000 : 15_000,
-        fragLoadingMaxRetry: 3,
-        fragLoadingRetryDelay: 300,
+        fragLoadingTimeOut: videoState.isLive ? 14_000 : 10_000,
+        fragLoadingMaxRetry: videoState.isLive ? 3 : 2,
+        fragLoadingRetryDelay: 250,
       });
       hlsRef.current = hls;
 

@@ -320,7 +320,7 @@ export function registerDetailsAndSubtitlesRoutes(
             force,
           }).catch(() => [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[]),
           new Promise<('ES' | 'LAT' | 'VOSE' | 'EN')[]>((resolve) =>
-            setTimeout(() => resolve([]), force ? 4400 : 2700)
+            setTimeout(() => resolve([]), force ? 4400 : 750)
           ),
         ]),
         fetchTmdbTitleLogo(Number(cleanId), effectiveMediaType, req.query.lang === 'en' ? 'en' : 'es'),

@@ -47,18 +47,21 @@ interface InternalWarmSegmentRecord {
   expiresAt: number;
 }
 
-export const MAX_PREFETCH_SEGMENT_BYTES = 3 * 1024 * 1024;
-export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 24 * 1024 * 1024;
-export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 12;
+export const MAX_PREFETCH_SEGMENT_BYTES = 4 * 1024 * 1024;
+export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 32 * 1024 * 1024;
+export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 16;
 export const WARM_SEGMENT_CACHE_TTL_MS = 5_000;
+export const VOD_WARM_SEGMENT_CACHE_TTL_MS = 45_000;
 
 const warmRawManifestCache = new LruTtlCache<string, WarmManifestEntry>(64, 4_500);
+const warmVodRawManifestCache = new LruTtlCache<string, WarmManifestEntry>(96, 60_000);
 const warmSegmentEntries = new Map<string, InternalWarmSegmentRecord>();
 let warmSegmentTotalBytes = 0;
 let warmSegmentHits = 0;
 let warmSegmentMisses = 0;
 let lastWarmPruneAt = 0;
 const inFlightSegmentPrefetch = new Map<string, Promise<void>>();
+const inFlightVodPipelinePrewarm = new Map<string, Promise<void>>();
 
 function deleteWarmSegmentEntry(targetUrl: string): boolean {
   const existing = warmSegmentEntries.get(targetUrl);
@@ -87,7 +90,11 @@ function hasFreshWarmSegment(targetUrl: string): boolean {
   return true;
 }
 
-export function storeWarmSegmentEntry(targetUrl: string, entry: WarmSegmentEntry): void {
+export function storeWarmSegmentEntry(
+  targetUrl: string,
+  entry: WarmSegmentEntry,
+  ttlMs = WARM_SEGMENT_CACHE_TTL_MS
+): void {
   const bytes = entry.buffer.byteLength;
   if (!targetUrl || bytes <= 0 || bytes > MAX_PREFETCH_SEGMENT_BYTES) return;
 
@@ -118,18 +125,28 @@ export function storeWarmSegmentEntry(targetUrl: string, entry: WarmSegmentEntry
   warmSegmentEntries.set(targetUrl, {
     entry,
     bytes,
-    expiresAt: now + WARM_SEGMENT_CACHE_TTL_MS,
+    expiresAt: now + Math.max(1_000, ttlMs),
   });
   warmSegmentTotalBytes += bytes;
 }
 
-export function setWarmRawManifest(targetUrl: string, entry: WarmManifestEntry): void {
+export function setWarmRawManifest(
+  targetUrl: string,
+  entry: WarmManifestEntry,
+  options?: { isVod?: boolean }
+): void {
   if (!targetUrl || !entry.text) return;
-  warmRawManifestCache.set(targetUrl, entry);
+  if (options?.isVod) {
+    warmVodRawManifestCache.set(targetUrl, entry);
+  } else {
+    warmRawManifestCache.set(targetUrl, entry);
+  }
 }
 
 export function consumeWarmRawManifest(targetUrl: string): WarmManifestEntry | null {
   if (!targetUrl) return null;
+  const vodHit = warmVodRawManifestCache.get(targetUrl) || null;
+  if (vodHit) return vodHit;
   const hit = warmRawManifestCache.get(targetUrl) || null;
   if (hit) {
     warmRawManifestCache.delete(targetUrl);
@@ -155,6 +172,7 @@ export function getWarmPrefetchedSegment(targetUrl: string): WarmSegmentEntry | 
 
 export function clearWarmSegmentCache(): void {
   warmSegmentEntries.clear();
+  warmVodRawManifestCache.clear();
   warmSegmentTotalBytes = 0;
   warmSegmentHits = 0;
   warmSegmentMisses = 0;
@@ -178,11 +196,13 @@ export function getWarmSegmentCacheStats(): WarmSegmentCacheStats {
 export async function prefetchSegmentToWarmCache(
   targetUrl: string,
   referer: string,
-  options?: { signal?: AbortSignal }
+  options?: { signal?: AbortSignal; ttlMs?: number; timeoutMs?: number }
 ): Promise<void> {
   if (!targetUrl || options?.signal?.aborted || hasFreshWarmSegment(targetUrl)) return;
   const existing = inFlightSegmentPrefetch.get(targetUrl);
   if (existing) return existing;
+  const entryTtlMs = options?.ttlMs ?? WARM_SEGMENT_CACHE_TTL_MS;
+  const segTimeoutMs = options?.timeoutMs ?? 3_500;
 
   const task = (async () => {
     let releaseSlot: (() => void) | null = null;
@@ -211,7 +231,7 @@ export async function prefetchSegmentToWarmCache(
       );
 
       const prefetchCtrl = new AbortController();
-      const timeoutTimer = setTimeout(() => prefetchCtrl.abort(), 3_500);
+      const timeoutTimer = setTimeout(() => prefetchCtrl.abort(), segTimeoutMs);
       timeoutTimer.unref?.();
       const onParentAbort = () => prefetchCtrl.abort();
       options?.signal?.addEventListener('abort', onParentAbort, { once: true });
@@ -220,7 +240,7 @@ export async function prefetchSegmentToWarmCache(
       try {
         const res = await streamingFetch(targetUrl, {
           headers,
-          timeoutMs: 3_500,
+          timeoutMs: segTimeoutMs,
           signal: prefetchCtrl.signal,
           stageHint: 'segment_http',
         }).catch(() => null);
@@ -266,11 +286,15 @@ export async function prefetchSegmentToWarmCache(
             totalBytes > 0 &&
             totalBytes <= MAX_PREFETCH_SEGMENT_BYTES
           ) {
-            storeWarmSegmentEntry(targetUrl, {
-              status: res.status,
-              contentType: res.headers.get('content-type') || 'video/mp2t',
-              buffer: Buffer.concat(chunks, totalBytes),
-            });
+            storeWarmSegmentEntry(
+              targetUrl,
+              {
+                status: res.status,
+                contentType: res.headers.get('content-type') || 'video/mp2t',
+                buffer: Buffer.concat(chunks, totalBytes),
+              },
+              entryTtlMs
+            );
             return;
           }
         } else if (res) {
@@ -281,7 +305,14 @@ export async function prefetchSegmentToWarmCache(
         options?.signal?.removeEventListener('abort', onParentAbort);
       }
 
-      if (exceededSizeCap || options?.signal?.aborted || prefetchCtrl.signal.aborted) return;
+      if (
+        exceededSizeCap ||
+        options?.signal?.aborted ||
+        prefetchCtrl.signal.aborted ||
+        /fastream\./i.test(targetUrl)
+      ) {
+        return;
+      }
 
       const curlRes = await curlGetBufferWithStatus(targetUrl, headers, 4).catch(() => ({
         buf: Buffer.alloc(0),
@@ -294,11 +325,15 @@ export async function prefetchSegmentToWarmCache(
         curlRes.status >= 200 &&
         curlRes.status < 400
       ) {
-        storeWarmSegmentEntry(targetUrl, {
-          status: curlRes.status,
-          contentType: 'video/mp2t',
-          buffer: curlRes.buf,
-        });
+        storeWarmSegmentEntry(
+          targetUrl,
+          {
+            status: curlRes.status,
+            contentType: 'video/mp2t',
+            buffer: curlRes.buf,
+          },
+          entryTtlMs
+        );
       }
     } catch {
       // Non-fatal background warm-up
@@ -310,4 +345,199 @@ export async function prefetchSegmentToWarmCache(
 
   inFlightSegmentPrefetch.set(targetUrl, task);
   return task;
+}
+
+function pickBestVodVariantFromMaster(masterText: string, masterBaseUrl: string): string | null {
+  const lines = masterText.split(/\r?\n/);
+  let bestUrl: string | null = null;
+  let bestBandwidth = -1;
+  let pendingBandwidth = -1;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const bwMatch = line.match(/BANDWIDTH=(\d+)/i);
+      pendingBandwidth = bwMatch ? Number(bwMatch[1]) : 0;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    if (pendingBandwidth >= 0) {
+      try {
+        const absUrl = new URL(line, masterBaseUrl).toString();
+        if (pendingBandwidth > bestBandwidth || !bestUrl) {
+          bestBandwidth = pendingBandwidth;
+          bestUrl = absUrl;
+        }
+      } catch {
+        // ignore malformed relative URI
+      }
+      pendingBandwidth = -1;
+    }
+  }
+  return bestUrl;
+}
+
+function extractFirstMediaSegments(mediaText: string, mediaBaseUrl: string, limit = 2): string[] {
+  const segs: string[] = [];
+  const lines = mediaText.split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    try {
+      const absUrl = new URL(line, mediaBaseUrl).toString();
+      if (/^https?:\/\//i.test(absUrl)) {
+        segs.push(absUrl);
+        if (segs.length >= limit) break;
+      }
+    } catch {
+      // ignore malformed segment URI
+    }
+  }
+  return segs;
+}
+
+/**
+ * Non-blocking VOD HLS pipeline pre-warmer: caches master -> best variant -> first 2 segments
+ * in RAM so the browser's hls.js hits warm cache in <30ms right after /api/extract/stream returns.
+ */
+export function prewarmVodHlsPipeline(
+  masterTargetUrl: string,
+  masterText: string,
+  masterBaseUrl: string,
+  referer: string
+): Promise<void> {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return Promise.resolve();
+  if (!masterTargetUrl || !masterText || !masterText.includes('#EXTM3U')) return Promise.resolve();
+
+  const existing = inFlightVodPipelinePrewarm.get(masterTargetUrl);
+  if (existing) return existing;
+
+  setWarmRawManifest(
+    masterTargetUrl,
+    { text: masterText, baseUrl: masterBaseUrl || masterTargetUrl, referer },
+    { isVod: true }
+  );
+
+  const task = (async () => {
+    try {
+      let mediaText = masterText;
+      let mediaBaseUrl = masterBaseUrl || masterTargetUrl;
+
+      if (masterText.includes('#EXT-X-STREAM-INF')) {
+        const variantUrl = pickBestVodVariantFromMaster(masterText, mediaBaseUrl);
+        if (!variantUrl) return;
+        const cachedVariant = warmVodRawManifestCache.get(variantUrl);
+        if (cachedVariant) {
+          mediaText = cachedVariant.text;
+          mediaBaseUrl = cachedVariant.baseUrl || variantUrl;
+        } else {
+          await assertSafeProxyUrl(variantUrl);
+          const profile = resolveDomainHeaderProfile(
+            variantUrl,
+            referer ? { Referer: referer } : undefined
+          );
+          const headers = enforceRangePolicy(variantUrl, stripProxyAndInternalHeaders(profile.headers), {
+            isManifest: true,
+          });
+          const variantRes = await streamingFetch(variantUrl, {
+            headers,
+            timeoutMs: 4_500,
+            stageHint: 'manifest_http',
+          }).catch(() => null);
+          if (!variantRes || !variantRes.ok) {
+            void variantRes?.body?.cancel().catch(() => {});
+            return;
+          }
+          const txt = await variantRes.text().catch(() => '');
+          if (!txt.includes('#EXTM3U')) return;
+          mediaText = txt;
+          mediaBaseUrl = variantRes.url || variantUrl;
+          setWarmRawManifest(
+            variantUrl,
+            { text: mediaText, baseUrl: mediaBaseUrl, referer },
+            { isVod: true }
+          );
+        }
+      }
+
+      const isLiveRolling =
+        !mediaText.includes('#EXT-X-ENDLIST') && /#EXT-X-MEDIA-SEQUENCE:/i.test(mediaText);
+      const allSegments = extractFirstMediaSegments(mediaText, mediaBaseUrl, isLiveRolling ? 64 : 2);
+      const targetSegments = isLiveRolling ? allSegments.slice(-2) : allSegments.slice(0, 2);
+      if (targetSegments.length === 0) return;
+
+      // Warm segment #0 immediately for VOD (or live edge for live), then next segment in parallel
+      await Promise.allSettled(
+        targetSegments.map((segUrl) =>
+          prefetchSegmentToWarmCache(segUrl, referer, {
+            ttlMs: isLiveRolling ? WARM_SEGMENT_CACHE_TTL_MS : VOD_WARM_SEGMENT_CACHE_TTL_MS,
+            timeoutMs: 6_000,
+          })
+        )
+      );
+    } catch {
+      // Non-fatal background VOD prewarm
+    } finally {
+      inFlightVodPipelinePrewarm.delete(masterTargetUrl);
+    }
+  })();
+
+  inFlightVodPipelinePrewarm.set(masterTargetUrl, task);
+  return task;
+}
+
+export function prewarmVodHlsProxyUrl(proxyUrl: string): Promise<void> {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return Promise.resolve();
+  if (!proxyUrl || !/^\/api\/hls-proxy\//i.test(proxyUrl)) return Promise.resolve();
+  try {
+    const parsed = new URL(proxyUrl, 'http://localhost');
+    const targetUrl = String(parsed.searchParams.get('url') || '').trim();
+    const referer = String(parsed.searchParams.get('referer') || '').trim();
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return Promise.resolve();
+
+    const cachedMaster = warmVodRawManifestCache.get(targetUrl);
+    if (cachedMaster) {
+      return prewarmVodHlsPipeline(targetUrl, cachedMaster.text, cachedMaster.baseUrl, referer || cachedMaster.referer);
+    }
+    if (inFlightVodPipelinePrewarm.has(targetUrl)) {
+      return inFlightVodPipelinePrewarm.get(targetUrl)!;
+    }
+
+    const task = (async () => {
+      try {
+        await assertSafeProxyUrl(targetUrl);
+        const profile = resolveDomainHeaderProfile(
+          targetUrl,
+          referer ? { Referer: referer } : undefined
+        );
+        const headers = enforceRangePolicy(targetUrl, stripProxyAndInternalHeaders(profile.headers), {
+          isManifest: true,
+        });
+        const res = await streamingFetch(targetUrl, {
+          headers,
+          timeoutMs: 4_500,
+          stageHint: 'manifest_http',
+        }).catch(() => null);
+        if (!res || !res.ok) {
+          void res?.body?.cancel().catch(() => {});
+          return;
+        }
+        const text = await res.text().catch(() => '');
+        if (!text.includes('#EXTM3U')) return;
+        inFlightVodPipelinePrewarm.delete(targetUrl);
+        await prewarmVodHlsPipeline(targetUrl, text, res.url || targetUrl, referer);
+      } catch {
+        // non-fatal
+      } finally {
+        if (inFlightVodPipelinePrewarm.get(targetUrl) === task) {
+          inFlightVodPipelinePrewarm.delete(targetUrl);
+        }
+      }
+    })();
+
+    inFlightVodPipelinePrewarm.set(targetUrl, task);
+    return task;
+  } catch {
+    return Promise.resolve();
+  }
 }

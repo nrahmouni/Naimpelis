@@ -112,11 +112,23 @@ export async function fetchTvSeriesDetailsPayload(opts: {
     }
   }
 
-  const showJson = await fetchTmdbJson<any>(
-    `/tv/${cleanId}`,
-    { language: langParam },
-    15 * 60 * 1000
-  ).catch(() => null);
+  // Fetch show metadata AND the requested season in parallel to halve cold TV sheet latency.
+  const preSeasonNum = cleanId === '95479' ? 1 : requestedSeason;
+  const [showJson, preSeasonEsRaw, preSeasonEnRaw] = await Promise.all([
+    fetchTmdbJson<any>(`/tv/${cleanId}`, { language: langParam }, 15 * 60 * 1000).catch(() => null),
+    fetchTmdbJson<any>(
+      `/tv/${cleanId}/season/${preSeasonNum}`,
+      { language: langParam },
+      15 * 60 * 1000
+    ).catch(() => null),
+    !isEn
+      ? fetchTmdbJson<any>(
+          `/tv/${cleanId}/season/${preSeasonNum}`,
+          { language: 'en-US' },
+          15 * 60 * 1000
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
   if (!showJson) return null;
 
@@ -185,24 +197,27 @@ export async function fetchTvSeriesDetailsPayload(opts: {
 
     const tmdbSeasonToFetch = isJjkSplit ? 1 : effectiveSeason;
 
-    const seasonRequests: Promise<any>[] = [
-      fetchTmdbJson<any>(
-        `/tv/${cleanId}/season/${tmdbSeasonToFetch}`,
-        { language: langParam },
-        15 * 60 * 1000
-      ).catch(() => null),
-    ];
-    if (!isEn) {
-      seasonRequests.push(
+    let seasonJsonRaw: any = preSeasonEsRaw;
+    let seasonEnJsonRaw: any = preSeasonEnRaw;
+    if (tmdbSeasonToFetch !== preSeasonNum) {
+      const seasonRequests: Promise<any>[] = [
         fetchTmdbJson<any>(
           `/tv/${cleanId}/season/${tmdbSeasonToFetch}`,
-          { language: 'en-US' },
+          { language: langParam },
           15 * 60 * 1000
-        ).catch(() => null)
-      );
+        ).catch(() => null),
+      ];
+      if (!isEn) {
+        seasonRequests.push(
+          fetchTmdbJson<any>(
+            `/tv/${cleanId}/season/${tmdbSeasonToFetch}`,
+            { language: 'en-US' },
+            15 * 60 * 1000
+          ).catch(() => null)
+        );
+      }
+      [seasonJsonRaw, seasonEnJsonRaw] = await Promise.all(seasonRequests);
     }
-
-    const [seasonJsonRaw, seasonEnJsonRaw] = await Promise.all(seasonRequests);
     const seasonJson: any = seasonJsonRaw || { episodes: [] };
     const seasonEnJson: any = seasonEnJsonRaw || { episodes: [] };
 

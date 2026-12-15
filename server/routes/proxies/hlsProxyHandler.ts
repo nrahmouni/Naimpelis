@@ -34,8 +34,10 @@ import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { observability } from '../../services/observabilityService.ts';
 import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.ts';
 import {
+  VOD_WARM_SEGMENT_CACHE_TTL_MS,
   consumeWarmRawManifest,
   prefetchSegmentToWarmCache,
+  prewarmVodHlsPipeline,
 } from './liveManifestWarmCache.ts';
 import {
   getStreamStabilitySnapshot,
@@ -823,6 +825,22 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
 
       if (!forceAac && isStaticVodManifest) {
         vodHlsManifestCache.set(vodCacheKey, finalManifest);
+        if (req.method !== 'HEAD' && !requestAbortCtrl.signal.aborted && discoveredTsUrls.length > 0) {
+          for (const firstSeg of discoveredTsUrls.slice(0, 2)) {
+            if (!firstSeg) continue;
+            void prefetchSegmentToWarmCache(firstSeg, effectiveReferer, {
+              ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
+              timeoutMs: 6_000,
+            }).catch(() => {});
+          }
+        }
+      } else if (!forceAac && manifestText.includes('#EXT-X-STREAM-INF') && req.method !== 'HEAD') {
+        vodHlsManifestCache.set(vodCacheKey, finalManifest);
+        if (!requestAbortCtrl.signal.aborted) {
+          void prewarmVodHlsPipeline(targetUrl, manifestText, baseUrl, effectiveReferer).catch(
+            () => {}
+          );
+        }
       } else if (!isStaticVodManifest && req.method !== 'HEAD') {
         markStreamHealthy(`hls:${targetUrl}`, {
           component: 'hls-proxy',

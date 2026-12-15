@@ -238,16 +238,23 @@ export async function extractGnulaHdTracks(
     const langDisplay = (lang: 'ES' | 'LAT' | 'VOSE') =>
       lang === 'ES' ? 'Castellano' : lang === 'LAT' ? 'Español Latino' : 'Subtitulado VOSE';
 
+    const isUnpackableHlsHost = (url: string): boolean =>
+      /byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed|fastream/i.test(
+        url.toLowerCase()
+      );
+    const unpackableJobs = jobs.filter((j) => isUnpackableHlsHost(j.srcUrl));
     const prefLangUp = String(opts?.preferLang || 'ES').trim().toUpperCase();
     const targetEagerLang: 'ES' | 'LAT' | 'VOSE' =
       (prefLangUp === 'LAT' || prefLangUp === 'VOSE' || prefLangUp === 'ES') &&
-      jobs.some((j) => j.lang === prefLangUp)
+      unpackableJobs.some((j) => j.lang === prefLangUp)
         ? (prefLangUp as 'ES' | 'LAT' | 'VOSE')
-        : jobs.some((j) => j.lang === 'ES')
+        : unpackableJobs.some((j) => j.lang === 'ES')
         ? 'ES'
-        : jobs[0]?.lang || 'ES';
+        : unpackableJobs.some((j) => j.lang === 'LAT')
+        ? 'LAT'
+        : unpackableJobs[0]?.lang || jobs[0]?.lang || 'ES';
 
-    const eagerLangHasTopHost = jobs.some(
+    const eagerLangHasTopHost = unpackableJobs.some(
       (j) => j.lang === targetEagerLang && j.hostPriority <= 2
     );
 

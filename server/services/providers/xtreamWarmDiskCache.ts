@@ -256,11 +256,11 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
     }
 
     const now = Date.now();
-    for (const provider of activeProviders) {
-      if (serverCatalogCache.has(provider.id)) continue;
-
-      // 1. Local persistent volume (.json.gz / .json) first: fastest (<200ms) and survives Dokploy redeploys.
-      if (diskDirExists) {
+    // Pass 1: hydrate ALL local persistent disk (.json.gz / .json) caches first (<400ms total)
+    // so warm full catalogs are in RAM immediately before any network/Redis/PG lookup runs.
+    if (diskDirExists) {
+      for (const provider of activeProviders) {
+        if (serverCatalogCache.has(provider.id)) continue;
         const fromDisk = await readCatalogFromDiskAsync(provider.id).catch(() => null);
         if (
           fromDisk &&
@@ -272,9 +272,13 @@ export async function hydrateWarmProviderCachesFromDiskAsync(
           });
           hydrated += 1;
           await yieldLoop();
-          continue;
         }
       }
+    }
+
+    // Pass 2: fallback to Redis / compact PostgreSQL snapshots only for providers missing on disk.
+    for (const provider of activeProviders) {
+      if (serverCatalogCache.has(provider.id)) continue;
 
       // 2. Redis fallback (handles compact/chunked snapshots)
       const fromRedis = await readCatalogFromRedis(provider.id).catch(() => null);

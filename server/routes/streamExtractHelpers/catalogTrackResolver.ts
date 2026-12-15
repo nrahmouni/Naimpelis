@@ -27,6 +27,7 @@ import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { quarantineVodSourceUrl } from '../../services/vodSourceMapService.ts';
 import { resolveDomainHeaderProfile } from '../proxies/domainHeaderProfiles.ts';
+import { prewarmVodHlsPipeline, setWarmRawManifest } from '../proxies/liveManifestWarmCache.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -79,10 +80,20 @@ async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 2_400): 
       void res.body?.cancel().catch(() => {});
       return false;
     }
-    const text = (await res.text()).slice(0, 2048);
-    if (!text.includes('#EXTM3U') || /^\s*<(?:!doctype|html)/i.test(text)) {
+    const fullText = await res.text();
+    const headSnippet = fullText.slice(0, 2048);
+    if (!headSnippet.includes('#EXTM3U') || /^\s*<(?:!doctype|html)/i.test(headSnippet)) {
       return false;
     }
+    // Reuse the verified master manifest we just downloaded instead of discarding it,
+    // and pre-warm variant + first 2 VOD segments in RAM before returning HTTP 200.
+    const resolvedBaseUrl = res.url || targetUrl;
+    setWarmRawManifest(
+      targetUrl,
+      { text: fullText, baseUrl: resolvedBaseUrl, referer: effectiveRef },
+      { isVod: true }
+    );
+    void prewarmVodHlsPipeline(targetUrl, fullText, resolvedBaseUrl, effectiveRef).catch(() => {});
     return true;
   } catch (err) {
     const msg =

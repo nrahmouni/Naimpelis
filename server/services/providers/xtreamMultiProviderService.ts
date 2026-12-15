@@ -940,12 +940,32 @@ export async function syncProviderLiveCatalogOnly(
         if (res.catalog) {
           providerCooldownMap.delete(provider.id);
           activeAccountIndexMap.set(provider.id, index);
+          const latest = serverCatalogCache.get(provider.id)?.data;
+          const mergedCatalog: ProviderCatalogData =
+            latest &&
+            latest.status === 'ready' &&
+            (latest.vodStreams.length > 0 || latest.seriesList.length > 0) &&
+            res.catalog.vodStreams.length === 0 &&
+            res.catalog.seriesList.length === 0
+              ? {
+                  ...res.catalog,
+                  vodCategories: latest.vodCategories,
+                  seriesCategories: latest.seriesCategories,
+                  vodStreams: latest.vodStreams,
+                  seriesList: latest.seriesList,
+                  counts: {
+                    live: res.catalog.counts.live,
+                    movies: latest.counts.movies,
+                    series: latest.counts.series,
+                  },
+                }
+              : res.catalog;
           serverCatalogCache.set(provider.id, {
-            data: res.catalog,
+            data: mergedCatalog,
             expiresAt: Date.now() + SERVER_SYNC_TTL_MS,
           });
           notifyWarmCatalogUpdated();
-          return res.catalog;
+          return mergedCatalog;
         }
       } catch {
         // Rotate to next configured account silently
