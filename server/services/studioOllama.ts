@@ -17,7 +17,7 @@ export class StudioOllamaError extends Error{
   constructor(public code:string){super(code);}
 }
 let active=false;
-export async function studioOllamaChat(opts:{system:string;prompt:string;images?:string[];json?:boolean;maxTokens?:number;signal?:AbortSignal}){
+export async function studioOllamaChat(opts:{system:string;prompt:string;images?:string[];json?:boolean;maxTokens?:number;signal?:AbortSignal;minimumTimeoutMs?:number}){
   const cfg=studioOllamaConfig();
   if(!cfg)throw new StudioOllamaError('OLLAMA_NOT_CONFIGURED');
   if(active)throw new StudioOllamaError('BUSY');
@@ -27,7 +27,9 @@ export async function studioOllamaChat(opts:{system:string;prompt:string;images?
   const controller=new AbortController(),abort=()=>controller.abort();
   opts.signal?.addEventListener('abort',abort,{once:true});
   if(opts.signal?.aborted)abort();
-  const timer=setTimeout(abort,cfg.timeoutMs);
+  const requested=opts.minimumTimeoutMs;
+  const timeoutMs=typeof requested==='number'&&Number.isFinite(requested)?Math.max(cfg.timeoutMs,Math.min(120000,requested)):cfg.timeoutMs;
+  const timer=setTimeout(abort,timeoutMs);
   try{
     const images=(opts.images||[]).filter(s=>s.length<=500000&&/^[A-Za-z0-9+/]+={0,2}$/.test(s)).slice(0,6);
     const res=await fetch(cfg.url,{method:'POST',redirect:'error',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({
@@ -44,7 +46,7 @@ export async function studioOllamaChat(opts:{system:string;prompt:string;images?
     logger.info({model:cfg.model,images:images.length,wallMs:Date.now()-started,totalMs:ms(data.total_duration),loadMs:ms(data.load_duration),promptMs:ms(data.prompt_eval_duration),generationMs:ms(data.eval_duration),tokens:data.eval_count,tokensPerSec:data.eval_duration&&data.eval_count?Math.round(data.eval_count*1e10/data.eval_duration)/10:undefined},'studio_ollama_timing');
     return {text,model:cfg.model};
   }catch(e){
-    logger.warn({model:cfg.model,wallMs:Date.now()-started,reason:controller.signal.aborted?'TIMEOUT_OR_CANCELLED':e instanceof StudioOllamaError?e.code:'OLLAMA_UNAVAILABLE'},'studio_ollama_timing_failed');
+    logger.warn({model:cfg.model,wallMs:Date.now()-started,timeoutMs,reason:controller.signal.aborted?'TIMEOUT_OR_CANCELLED':e instanceof StudioOllamaError?e.code:'OLLAMA_UNAVAILABLE'},'studio_ollama_timing_failed');
     if(opts.signal?.aborted)throw new StudioOllamaError('CANCELLED');
     if(controller.signal.aborted)throw new StudioOllamaError('TIMEOUT');
     throw e instanceof StudioOllamaError?e:new StudioOllamaError('OLLAMA_UNAVAILABLE');
