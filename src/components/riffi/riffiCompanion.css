@@ -209,3 +209,24 @@
 @keyframes riffi-chat-spin {to{transform:rotate(360deg)}}
 @media(max-width:600px) {.riffi-chat {right:8px;bottom:calc(8px + var(--riffi-keyboard,0px));width:calc(100vw - 16px);height:min(520px,calc(var(--riffi-vh,100dvh) - 16px));}}
 @media(prefers-reduced-motion:reduce){.riffi-chat-thinking svg{animation:none}}
+
+/* Riffi patrol and washable mess. The real page remains fully interactive. */
+.riffi-companion.riffi-walking {transition:left var(--riffi-walk-ms,1800ms) linear,top var(--riffi-walk-ms,1800ms) linear;}
+.riffi-companion.riffi-walking .riffi-avatar {animation:none;}
+.riffi-companion.riffi-walking .riffi-rat-fallback {animation:riffi-walk-fallback .28s ease-in-out infinite alternate;}
+.riffi-broom {position:absolute;left:2px;bottom:calc(147px + env(safe-area-inset-bottom,0px));z-index:5;pointer-events:auto;display:flex;align-items:center;gap:7px;min-width:40px;height:44px;padding:5px;border:1px solid #ffffff15;background:#141018a8;border-radius:0 10px 10px 0;opacity:.72;}
+.riffi-broom svg {width:27px;height:27px;flex-shrink:0;}
+.riffi-broom.is-active {opacity:1;background:#30251d;border-color:#c5a372;color:#f8e6bf;}
+.riffi-broom span {font-size:11px;font-weight:700;white-space:nowrap;padding-right:5px;}
+.riffi-broom-target .riffi-avatar {cursor:crosshair;outline:1px dashed #e2c47a88;outline-offset:3px;border-radius:50%;}
+.riffi-mess {position:absolute;z-index:1;width:32px;height:28px;padding:0;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 2px 3px #0008);animation:riffi-mess-drop .25s ease-out both;}
+.riffi-mess svg {width:100%;height:100%;}
+.riffi-mess.is-cleanable {pointer-events:auto;cursor:crosshair;outline:1px dashed #d4b98970;border-radius:7px;}
+.riffi-mess.is-cleanable:focus-visible,.riffi-broom:focus-visible {outline:2px solid #fff;outline-offset:2px;}
+.riffi-sweep {position:absolute;width:82px;height:82px;z-index:8;pointer-events:none;transform:translate(-50%,-50%);animation:riffi-broom-swing .48s ease-out both;filter:drop-shadow(0 3px 4px #000b);}
+.riffi-sweep svg {width:100%;height:100%;}
+.riffi-companion-layer.is-chatting .riffi-broom,.riffi-companion-layer.is-chatting .riffi-mess,.riffi-companion-layer.is-chatting .riffi-sweep {visibility:hidden;}
+@keyframes riffi-walk-fallback {from{transform:scaleX(var(--riffi-facing,1)) translateY(0) rotate(-3deg)}to{transform:scaleX(var(--riffi-facing,1)) translateY(-4px) rotate(3deg)}}
+@keyframes riffi-mess-drop {from{opacity:0;scale:.35}to{opacity:1;scale:1}}
+@keyframes riffi-broom-swing {0%{opacity:0;transform:translate(-50%,-50%) rotate(80deg)}25%{opacity:1}65%{transform:translate(-50%,-50%) rotate(-50deg);opacity:1}100%{opacity:0;transform:translate(-50%,-50%) rotate(-65deg)}}
+@media(prefers-reduced-motion:reduce){.riffi-companion.riffi-walking,.riffi-companion.riffi-walking .riffi-rat-fallback,.riffi-mess,.riffi-sweep{animation:none!important;transition:none!important}}
