@@ -55,7 +55,7 @@
 .riffi-companion-menu .riffi-tool-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-bottom:6px;border-bottom:1px solid #ffffff14}
 .riffi-companion-menu .riffi-tool-picker button{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:3px;min-height:74px;padding:5px 2px;background:#282331;border:1px solid #ffffff17;border-radius:8px;font-size:10px;font-weight:700}
 .riffi-tool-picker button small{font-size:8px;color:#b9afc5;font-weight:500}.riffi-tool-picker button:hover{background:#3a3047}
-.riffi-active-tool,.riffi-cleanup-shortcut{position:absolute;left:8px;bottom:calc(95px + env(safe-area-inset-bottom,0px));z-index:6;pointer-events:auto;display:flex;align-items:center;gap:7px;padding:6px 8px;min-height:44px;background:#201b2a;border:1px solid #a68fc866;border-radius:10px;color:#f1e8fc;font-size:12px;font-weight:650;box-shadow:0 4px 14px #0006}
+.riffi-active-tool,.riffi-cleanup-shortcut{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(95px + env(safe-area-inset-bottom,0px));z-index:6;pointer-events:auto;display:flex;align-items:center;gap:7px;padding:6px 8px;min-height:44px;background:#201b2a;border:1px solid #a68fc866;border-radius:10px;color:#f1e8fc;font-size:12px;font-weight:650;box-shadow:0 4px 14px #0006}
 .riffi-active-tool button{display:grid;place-items:center;min-width:32px;height:32px;background:#ffffff0d;border-radius:6px}
 .riffi-active-tool button:focus-visible,.riffi-cleanup-shortcut:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .riffi-companion-layer.is-chatting .riffi-active-tool,.riffi-companion-layer.is-chatting .riffi-cleanup-shortcut{visibility:hidden}
