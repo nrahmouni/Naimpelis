@@ -25,7 +25,7 @@ export function RiffiAvatar3D({mood,happy,talking=false,onReady}:{mood:string;ha
     const fill=new THREE.DirectionalLight(0x9fe5ff,1.4);fill.position.set(-3,-2,2);scene.add(fill);
     const octopus=createRiffiOctopus();scene.add(octopus.root);
     let frame=0,last=0,elapsed=0,disposed=false;
-    const resize=()=>{const w=Math.max(1,node.clientWidth),h=Math.max(1,node.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.render(scene,camera);};
+    const resize=()=>{const w=Math.max(1,node.clientWidth),h=Math.max(1,node.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;const distance=Math.max(3.35,3.8/camera.aspect)/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));camera.position.set(.18,.73,distance*1.05);camera.lookAt(.18,.10,0);camera.updateProjectionMatrix();renderer.render(scene,camera);};
     const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;observer?.observe(node);resize();
     const tick=(now:number)=>{if(disposed)return;frame=requestAnimationFrame(tick);if(document.hidden){last=now;return;}if(last&&now-last<33)return;const dt=Math.min(.08,last?(now-last)/1000:0);last=now;if(!reduce)elapsed+=dt;
       const {mood,happy,talking}=state.current;octopus.animate(elapsed,mood,happy,talking);renderer.render(scene,camera);
