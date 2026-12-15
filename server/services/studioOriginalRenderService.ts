@@ -5,6 +5,29 @@ import {randomUUID} from 'node:crypto';
 import {originalDimensions,originalVoice,ORIGINAL_THEMES,type OriginalRenderInput,type OriginalRenderStatus} from '../../shared/studioOriginalRender.ts';
 import {buildAssSubtitleDocument,chunkWordsForDynamicCaptions,estimateWordTimestampsProportional,synthesizeNarrationWithTimestamps,verifyRenderedMp4Integrity} from './cineStudioEngine.ts';
 import {escapeFfmpegFilterPath,runFfmpegClipRender} from './clipFfmpegRenderer.ts';
+import {planOriginalVisuals} from '../../shared/studioOriginalVisuals.ts';
+
+// Inspect JPEG frame headers before passing uploaded bytes to a media decoder.
+export function boundedOriginalJpeg(buffer:Buffer):boolean{
+  if(buffer.length<16||buffer.length>180000||buffer[0]!==255||buffer[1]!==216)return false;
+  let p=2;
+  while(p+4<=buffer.length){
+    if(buffer[p++]!==255)return false;
+    while(buffer[p]===255)p++;
+    const marker=buffer[p++];
+    if(marker===0xda||marker===0xd9)return false;
+    if(p+2>buffer.length)return false;
+    const length=buffer.readUInt16BE(p);
+    if(length<2||p+length>buffer.length)return false;
+    if(marker===0xc0||marker===0xc2){
+      if(length<8||buffer[p+2]!==8)return false;
+      const h=buffer.readUInt16BE(p+3),w=buffer.readUInt16BE(p+5);
+      return w>=32&&h>=32&&w<=1280&&h<=1280&&w*h<=1600000;
+    }
+    p+=length;
+  }
+  return false;
+}
 
 type Job={owner:string;public:OriginalRenderStatus;controller:AbortController;dir:string;updated:number};
 const jobs=new Map<string,Job>();
@@ -47,6 +70,12 @@ async function execute(job:Job,input:OriginalRenderInput){
   const deadline=setTimeout(()=>job.controller.abort(),180000);
   try{
     update(job,{status:'voice',progress:10,message:'Generando locución'});
+    const files:string[]=[];
+    for(const [i,image] of (input.images||[]).entries()){
+      const buffer=Buffer.from(image.base64,'base64');
+      if(!boundedOriginalJpeg(buffer))throw new Error('Imagen no válida. Usa imágenes JPEG de hasta 1280 píxeles.');
+      const file=path.join(job.dir,'visual-'+i+'.jpg');await fs.writeFile(file,buffer);files.push(file);
+    }
     const voice=await synthesizeNarrationWithTimestamps({text:input.narration,voiceId:originalVoice(input.language),voiceProvider:'edge',voiceRate:1.04,preferLang:input.language==='en'?'EN':'ES',outputDir:job.dir,fileStem:'voice',signal});
     if(signal.aborted)throw new Error('Cancelado');
     if(!voice.ok||!voice.audioPath||!Number.isFinite(voice.durationSec)||voice.durationSec<2||voice.durationSec>120)throw new Error('La locución no está disponible o supera 120 segundos. Acorta el texto o reintenta.');
@@ -75,7 +104,25 @@ async function execute(job:Job,input:OriginalRenderInput){
       'drawbox=x=iw*0.08:y=ih*0.62:w=iw*0.84:h=ih*0.004:color='+theme.accent+'@0.35:t=fill',
       'ass='+escapeFfmpegFilterPath(captionPath)
     ].join(',');
-    await runFfmpegClipRender(['-y','-loglevel','error','-filter_threads','1','-f','lavfi','-i','color=c='+theme.background+':s='+width+'x'+height+':r=30','-i',voice.audioPath,'-vf',filters,'-map','0:v:0','-map','1:a:0','-t',String(duration),'-c:v','libx264','-preset','veryfast','-crf','23','-threads','2','-pix_fmt','yuv420p','-af','apad,alimiter=limit=0.95','-c:a','aac','-b:a','128k','-movflags','+faststart',output],120000,{signal});
+    const encoding=['-t',String(duration),'-c:v','libx264','-preset','veryfast','-crf','23','-threads','2','-pix_fmt','yuv420p','-af','apad,alimiter=limit=0.95','-c:a','aac','-b:a','128k','-movflags','+faststart',output];
+    if(files.length){
+      const beats=planOriginalVisuals(files.length,duration,words.filter(w=>/[.!?;:]$/.test(w.text)).map(w=>w.endSec));
+      const inputs=beats.flatMap(b=>['-i',files[b.imageIndex]]);
+      const segments=beats.map((b,i)=>{
+        const frames=Math.max(1,Math.ceil(b.end*30)-Math.ceil(b.start*30));
+        const zoom="1+0.06*on/"+Math.max(1,frames-1);
+        return '['+i+':v]scale='+width+':'+height+':force_original_aspect_ratio=increase,crop='+width+':'+height+',setsar=1,zoompan=z=\''+zoom+'\':x=\'iw/2-iw/zoom/2\':y=\'ih/2-ih/zoom/2\':d='+frames+':s='+width+'x'+height+':fps=30,setsar=1,format=yuv420p[v'+i+']';
+      });
+      const join=beats.map((_,i)=>'[v'+i+']').join('')+'concat=n='+beats.length+':v=1:a=0[shots]';
+      const overlay=[
+        "drawbox=x=0:y=0:w=iw:h=ih*0.24:color=black@0.55:t=fill:enable='lt(t,3)'",
+        "drawtext=font=DejaVu Sans:expansion=none:textfile="+escapeFfmpegFilterPath(titlePath)+":fontcolor=white:fontsize="+Math.round(width*.051)+":line_spacing=8:x=(w-text_w)/2:y=h*0.06:enable='lt(t,3)'",
+        'ass='+escapeFfmpegFilterPath(captionPath)
+      ].join(',');
+      await runFfmpegClipRender(['-y','-loglevel','error','-filter_complex_threads','1',...inputs,'-i',voice.audioPath,'-filter_complex',[...segments,join,'[shots]'+overlay+'[out]'].join(';'),'-map','[out]','-map',beats.length+':a:0',...encoding],120000,{signal});
+    }else{
+      await runFfmpegClipRender(['-y','-loglevel','error','-filter_threads','1','-f','lavfi','-i','color=c='+theme.background+':s='+width+'x'+height+':r=30','-i',voice.audioPath,'-vf',filters,'-map','0:v:0','-map','1:a:0',...encoding],120000,{signal});
+    }
     if(signal.aborted)throw new Error('Cancelado');
     update(job,{progress:95,message:'Comprobando archivo MP4'});
     const verified=await verifyRenderedMp4Integrity(output,Math.max(1,voice.durationSec-.75));
@@ -83,7 +130,7 @@ async function execute(job:Job,input:OriginalRenderInput){
     if(!verified.ok||!verified.hasFastStart)throw new Error('No se pudo verificar el MP4 generado');
     update(job,{status:'completed',progress:100,message:'Vídeo listo para revisar',durationSec:verified.durationSec});
   }catch(e){
-    update(job,{status:signal.aborted?'cancelled':'failed',message:signal.aborted?'Trabajo cancelado o tiempo agotado':'No se pudo producir el vídeo',error:signal.aborted?'Cancelado o tiempo agotado':e instanceof Error&&/^(La locución|No se pudieron|No se pudo verificar)/.test(e.message)?e.message:'No se pudo generar el MP4. Comprueba los motores de voz y FFmpeg.'});
+    update(job,{status:signal.aborted?'cancelled':'failed',message:signal.aborted?'Trabajo cancelado o tiempo agotado':'No se pudo producir el vídeo',error:signal.aborted?'Cancelado o tiempo agotado':e instanceof Error&&/^(La locución|No se pudieron|No se pudo verificar|Imagen no válida)/.test(e.message)?e.message:'No se pudo generar el MP4. Comprueba los motores de voz y FFmpeg.'});
     await fs.rm(job.dir,{recursive:true,force:true}).catch(()=>{});
   }finally{clearTimeout(deadline);}
 }
