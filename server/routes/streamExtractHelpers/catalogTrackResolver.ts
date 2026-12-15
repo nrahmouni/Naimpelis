@@ -38,12 +38,12 @@ export interface SubtitleCandidateRecord {
   source?: string;
 }
 
-async function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+async function withExtractTimeout<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       p.catch(() => fallback),
-      new Promise<T>(resolve => { timer = setTimeout(() => resolve(fallback), ms); }),
+      new Promise<F>(resolve => { timer = setTimeout(() => resolve(fallback), ms); }),
     ]);
   } finally {
     clearTimeout(timer);
