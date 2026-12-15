@@ -446,6 +446,11 @@ if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzl
 return 'arcade';
 }
 var RIFFAN_PREMIUM_GAMES = [
+  {id:'starfall',name:'Starfall Squadron',genre:'ACCIÓN ESPACIAL 2D',description:'8 sectores · Jefes · Escudos y disparos',art:'starfall'},
+  {id:'prismbreak',name:'Prism Break',genre:'ARCADE 2D',description:'12 fases · Bloques resistentes · Combos',art:'prismbreak'},
+  {id:'moonrunner',name:'Moon Runner',genre:'PLATAFORMAS 2D',description:'10 etapas · Saltos · Cristales y enemigos',art:'moonrunner'},
+  {id:'vaultshift',name:'Vault Shift',genre:'PUZLES 2D',description:'15 cámaras · Empuja cajas · Deshacer',art:'vaultshift'},
+  {id:'iceclash',name:'Ice Clash',genre:'DEPORTE 2D',description:'3 dificultades progresivas · Hockey contra IA',art:'iceclash'},
   {id:'riffan-racing',name:'Velocity Rush',genre:'CARRERAS 3D',description:'9 circuitos · 20 coches · Garaje y rivales IA',art:'racing'},
   {id:'orbit',name:'ORBIT',genre:'AVENTURA · PUZLES 3D',description:'24 niveles · 4 mundos · Gravedad y exploración',art:'orbit'},
   {id:'orbit2',name:'ORBIT 2',genre:'AVENTURA · PUZLES 3D',description:'40 niveles · 4 mundos · Física Easy y Extreme',art:'orbit2'},
@@ -542,7 +547,7 @@ function openTvGame(gameId) {
   TV_GAME_ACTIVE=selected.id;scr.setAttribute('data-game',TV_GAME_ACTIVE);
   scr.style.display='flex';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library9';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library10';
   frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=0;

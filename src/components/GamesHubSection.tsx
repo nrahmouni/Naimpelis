@@ -730,6 +730,11 @@ export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
 
 /** Premium games destination. Old room implementations remain for compatibility. */
 const PREMIUM_GAMES = [
+  { id: 'starfall', name: 'Starfall Squadron', art: 'starfall', genre: 'Acción espacial 2D', desc: '8 sectores · Jefes · Escudos y disparos' },
+  { id: 'prismbreak', name: 'Prism Break', art: 'prismbreak', genre: 'Arcade 2D', desc: '12 fases · Bloques resistentes · Combos' },
+  { id: 'moonrunner', name: 'Moon Runner', art: 'moonrunner', genre: 'Plataformas 2D', desc: '10 etapas · Saltos · Cristales y enemigos' },
+  { id: 'vaultshift', name: 'Vault Shift', art: 'vaultshift', genre: 'Puzles 2D', desc: '15 cámaras · Empuja cajas · Deshacer' },
+  { id: 'iceclash', name: 'Ice Clash', art: 'iceclash', genre: 'Deporte 2D', desc: '3 dificultades progresivas · Hockey contra IA' },
   { id: 'riffan-racing', name: 'Velocity Rush', art: 'racing', genre: 'Carreras 3D', desc: '9 circuitos · 20 coches · Garaje y rivales IA' },
   { id: 'orbit', name: 'ORBIT', art: 'orbit', genre: 'Aventura · Puzles 3D', desc: '24 niveles · 4 mundos · Gravedad y exploración' },
   { id: 'orbit2', name: 'ORBIT 2', art: 'orbit2', genre: 'Aventura · Puzles 3D', desc: '40 niveles · 4 mundos · Física Easy y Extreme' },
