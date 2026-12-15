@@ -55,7 +55,7 @@ try{
   assert.deepEqual(errors,[]);
   console.log('PASS: actual WebGL race, AI, remote pause, return, solo time trial and garage');
   await page.close();
-  const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  const mobile=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1,userAgent:'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
   await mobile.goto(origin+'/');
   await mobile.locator('#main-menu').waitFor({state:'visible'});
   await mobile.locator('#btn-quick-race').click();
