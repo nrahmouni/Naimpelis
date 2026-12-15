@@ -1,0 +1,122 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {Heart,Gamepad2,Volume2,VolumeX,EyeOff,X,Play,Trophy,Zap} from 'lucide-react';
+import type {AppLanguage,CatalogMovie,LiveScoreMatch} from '../../types';
+import {pickLang} from '../../utils/i18n';
+import {triggerHaptic} from '../../utils/haptics';
+import './riffiCompanion.css';
+
+type Props={lang:AppLanguage; movies:CatalogMovie[]; matches:LiveScoreMatch[]; world:string; onGame:()=>void; onMovie:(movie:CatalogMovie)=>void; onSports:()=>void};
+type Position={x:number;y:number};
+type Bubble={text:string;movie?:CatalogMovie;sports?:boolean};
+type Effect={id:number;kind:'fire'|'lightning';from:Position;to:Position};
+const PREF='riffan:riffi:companion:v1';
+function readPref(){try{const p=JSON.parse(localStorage.getItem(PREF)||'{}');return {quiet:Boolean(p.quiet),hidden:Boolean(p.hidden)};}catch{return {quiet:false,hidden:false};}}
+function initialPosition(){return {x:Math.max(8,window.innerWidth-94),y:Math.max(72,window.innerHeight-225)};}
+function clamp(p:Position){return {x:Math.max(8,Math.min(window.innerWidth-86,p.x)),y:Math.max(72,Math.min(window.innerHeight-152,p.y))};}
+export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSports}:Props){
+  const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
+  const [prefs,setPrefs]=useState(readPref);
+  const [pos,setPos]=useState(initialPosition);
+  const [bubble,setBubble]=useState<Bubble|null>(null);
+  const [menu,setMenu]=useState(false);
+  const [effect,setEffect]=useState<Effect|null>(null);
+  const [happy,setHappy]=useState(false);
+  const posRef=useRef(pos);posRef.current=pos;
+  const props=useRef({lang,movies,matches,world});props.current={lang,movies,matches,world};
+  const seenMatch=useRef(new Set<string>());
+  const lastMovie=useRef('');
+  const drag=useRef<{id:number;x:number;y:number;origin:Position;moved:boolean}|null>(null);
+  const dragged=useRef(false);
+  const timers=useRef<{bubble?:number;effect?:number;happy?:number}>({});
+  const sequence=useRef(0);
+  const setPreference=(p:typeof prefs)=>{setPrefs(p);try{localStorage.setItem(PREF,JSON.stringify(p));}catch{}};
+  const speak=(b:Bubble)=>{setBubble(b);window.clearTimeout(timers.current.bubble);timers.current.bubble=window.setTimeout(()=>setBubble(null),12000);};
+  const move=()=>{
+    if(drag.current||document.hidden)return;
+    const side=posRef.current.x>window.innerWidth/2?12:window.innerWidth-90;
+    const y=72+Math.random()*Math.max(0,window.innerHeight-255);
+    setPos(clamp({x:side,y}));
+  };
+  const mischief=()=>{
+    if(document.hidden)return;
+    const p=posRef.current;
+    const kind=Math.random()>.5?'fire':'lightning';
+    const targets=Array.from(document.querySelectorAll<HTMLElement>('[data-workspace-scroll] .rtv-poster-art,[data-workspace-scroll] .rtv-channel-row,[data-workspace-scroll] .rtv-match-card,[data-workspace-scroll] article')).map(el=>el.getBoundingClientRect()).filter(r=>r.width>30&&r.height>20&&r.top>60&&r.bottom<window.innerHeight-80);
+    const target=targets[Math.floor(Math.random()*targets.length)];
+    const to=target?{x:target.left+target.width/2,y:target.top+target.height/2}:{x:window.innerWidth*.5,y:window.innerHeight*.38};
+    setEffect({id:++sequence.current,kind,from:{x:p.x+38,y:p.y+35},to});
+    window.clearTimeout(timers.current.effect);timers.current.effect=window.setTimeout(()=>setEffect(null),1250);
+  };
+  const recommend=()=>{
+    const list=props.current.movies.filter(m=>m.mediaType!=='tv'&&m.title&&m.id&&m.id!==lastMovie.current);
+    const movie=list[Math.floor(Math.random()*Math.min(24,list.length))];
+    if(!movie){speak({text:t('No encuentro pelis todavía. ¡Qué drama!','Encara no trobo pel·lis!','No movies yet. What a drama!')});return;}
+    lastMovie.current=movie.id;
+    speak({text:t('Deja de dar vueltas, máquina. Mira esta peli:','Deixa de donar voltes, crac. Mira aquesta pel·li:','Stop scrolling, genius. Watch this:'),movie});
+  };
+  const alertMatch=()=>{
+    const match=props.current.matches.find(m=>m.isLive&&!seenMatch.current.has(m.id));
+    if(!match)return false;
+    seenMatch.current.add(match.id);
+    speak({text:t('¡Espabila, hay partido!','Espavila, hi ha partit!','Wake up, match is live!')+' '+match.homeTeam+' – '+match.awayTeam+' · '+match.homeScore+'–'+match.awayScore,sports:true});return true;
+  };
+  const jokes=()=>[
+    t('¿Vas a elegir peli o vas a jubilarte haciendo scroll?','Triaràs una pel·li o et jubilaràs fent scroll?','Picking a movie or retiring while scrolling?'),
+    t('Eres un paquete eligiendo películas. Menos mal que me tienes.','Ets un paquet triant pel·lis. Sort que em tens.','You are hopeless at picking movies. Good thing I am here.'),
+    t('¡No me mires así! El botón no se ha quemado solo.','No em miris així! El botó no s’ha cremat sol.','Do not look at me! That button did not burn itself.'),
+    t('Tengo más energía que tú un lunes.','Tinc més energia que tu un dilluns.','I have more energy than you on a Monday.'),
+    t('¿Otra vez aquí? Te voy a cobrar alquiler.','Un altre cop aquí? Et cobraré lloguer.','Here again? I should charge you rent.')
+  ];
+  useEffect(()=>{
+    if(prefs.hidden||prefs.quiet)return;
+    const tick=()=>{if(document.hidden||drag.current||menu)return;if(document.querySelector('[aria-modal="true"]'))return;
+      if(props.current.world!=='futbol'&&alertMatch())return;
+      const r=Math.random();if(r<.28)recommend();else if(r<.68){move();mischief();}else {const j=jokes();speak({text:j[Math.floor(Math.random()*j.length)]});}
+    };
+    const first=window.setTimeout(tick,12000);
+    const interval=window.setInterval(tick,28000);
+    return ()=>{window.clearTimeout(first);window.clearInterval(interval);};
+  },[prefs.hidden,prefs.quiet,menu,lang]);
+  useEffect(()=>{
+    if(prefs.hidden||prefs.quiet||world==='futbol'||document.hidden||menu||document.querySelector('[aria-modal="true"]'))return;
+    alertMatch();
+  },[matches,prefs.hidden,prefs.quiet,world,menu]);
+  useEffect(()=>{const resize=()=>setPos(p=>clamp(p));window.addEventListener('resize',resize);return ()=>window.removeEventListener('resize',resize);},[]);
+  useEffect(()=>()=>{Object.values(timers.current).forEach(id=>window.clearTimeout(id));},[]);
+  useEffect(()=>{if(prefs.quiet||prefs.hidden){setBubble(null);setEffect(null);setMenu(false);}},[prefs.quiet,prefs.hidden]);
+  const pet=()=>{setHappy(true);speak({text:t('¡Ey! Así sí, humano.','Ei! Així sí, humà.','Hey! That is more like it, human.')});triggerHaptic('light');window.clearTimeout(timers.current.happy);timers.current.happy=window.setTimeout(()=>setHappy(false),1000);};
+  const openGame=()=>{setMenu(false);setBubble(null);onGame();};
+  const chooseMovie=(m:CatalogMovie)=>{setBubble(null);setMenu(false);onMovie(m);};
+  const right=pos.x>window.innerWidth/2;
+  const above=pos.y>window.innerHeight*.55;
+  return createPortal(<div className="riffi-companion-layer" aria-label="Riffi">
+    {prefs.hidden?<button type="button" className="riffi-wake" aria-label={t('Mostrar a Riffi','Mostrar Riffi','Show Riffi')} onClick={()=>setPreference({...prefs,hidden:false})}>R</button>:<>
+      {effect&&<svg key={effect.id} className={'riffi-prank riffi-prank-'+effect.kind} viewBox={'0 0 '+window.innerWidth+' '+window.innerHeight} aria-hidden="true">
+        {effect.kind==='lightning'?<><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-glow"/><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-core"/></>:<path d={'M '+effect.from.x+' '+effect.from.y+' Q '+((effect.from.x+effect.to.x)/2)+' '+(Math.min(effect.from.y,effect.to.y)-45)+' '+effect.to.x+' '+effect.to.y} className="riffi-fire-stream"/>}
+        <g transform={'translate('+effect.to.x+' '+effect.to.y+')'}><circle r="26" className="riffi-prank-ring"/>{Array.from({length:10},(_,i)=><path key={i} d="M 0 0 L 12 -22 L 5 -33 L -4 -16 Z" transform={'rotate('+(i*36)+')'} className="riffi-prank-spark"/>)}</g>
+      </svg>}
+      <div className={'riffi-companion '+(happy?'is-happy':'')} style={{left:pos.x,top:pos.y}} data-dragging={!!drag.current}>
+        <button type="button" className="riffi-avatar" aria-label={t('Riffi, abrir opciones o arrastrar','Riffi, obrir opcions o arrossegar','Riffi, open options or drag')} aria-expanded={menu}
+          onPointerDown={e=>{drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,origin:posRef.current,moved:false};dragged.current=false;e.currentTarget.setPointerCapture?.(e.pointerId);}}
+          onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>7){d.moved=true;dragged.current=true;setPos(clamp({x:d.origin.x+dx,y:d.origin.y+dy}));}}}
+          onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
+          onClick={()=>{if(dragged.current){dragged.current=false;return;}setMenu(v=>!v);setBubble(null);}}>
+          <span className="riffi-avatar-antenna"/><span className="riffi-avatar-head"><span className="riffi-avatar-visor"><i/><i/><b/></span></span><span className="riffi-avatar-body"><i/></span><span className="riffi-avatar-jet"/><span className="riffi-avatar-name">RIFFI</span>
+        </button>
+        {(bubble||menu)&&<div className={'riffi-companion-panel '+(right?'is-right':'is-left')+' '+(above?'is-above':'is-below')}>
+          <div className="riffi-companion-title"><strong>Riffi</strong><button type="button" aria-label={t('Cerrar mensaje','Tancar missatge','Close message')} onClick={()=>{setBubble(null);setMenu(false);}}><X size={15}/></button></div>
+          {menu?<div className="riffi-companion-menu">
+            <button type="button" onClick={openGame}><Gamepad2 size={16}/>{t('Jugar · Modo caos','Jugar · Mode caos','Play · Chaos mode')}</button>
+            <button type="button" onClick={()=>{setMenu(false);recommend();}}><Play size={16}/>{t('Recomiéndame una peli','Recomana’m una pel·li','Recommend a movie')}</button>
+            <button type="button" onClick={()=>{setMenu(false);if(!alertMatch())speak({text:t('Ahora no veo partidos nuevos en directo.','Ara no veig partits nous en directe.','No new live matches right now.'),sports:true});}}><Trophy size={16}/>{t('¿Hay partido?','Hi ha partit?','Any matches?')}</button>
+            <button type="button" onClick={()=>{setMenu(false);mischief();}}><Zap size={16}/>{t('Lanza rayos o fuego','Llança llamps o foc','Fire or lightning')}</button>
+            <button type="button" onClick={()=>{setMenu(false);pet();}}><Heart size={16}/>{t('Dar cariño','Donar afecte','Pet')}</button>
+            <button type="button" onClick={()=>{setPreference({...prefs,quiet:!prefs.quiet});setMenu(false);}}>{prefs.quiet?<Volume2 size={16}/>:<VolumeX size={16}/>} {prefs.quiet?t('Activar travesuras','Activar entremaliadures','Enable pranks'):t('Modo tranquilo','Mode tranquil','Quiet mode')}</button>
+            <button type="button" onClick={()=>setPreference({...prefs,hidden:true})}><EyeOff size={16}/>{t('Ocultar mascota','Amagar mascota','Hide pet')}</button>
+          </div>:bubble&&<><p>{bubble.text}</p>{bubble.movie&&<button type="button" className="riffi-companion-cta" onClick={()=>chooseMovie(bubble.movie!)}>{bubble.movie.poster&&<img src={bubble.movie.poster} alt=""/>}<span>{bubble.movie.title}<small>{t('Ver película','Veure pel·lícula','Watch movie')}</small></span><Play size={15}/></button>}{bubble.sports&&<button type="button" className="riffi-companion-cta" onClick={()=>{setBubble(null);onSports();}}><Trophy size={17}/>{t('Ir a Deportes','Anar a Esports','Go to Sports')}</button>}</>}
+        </div>}
+      </div>
+    </>}
+  </div>,document.body);
+}
