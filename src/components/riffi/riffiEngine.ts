@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createRiffiOctopus} from './riffiOctopus';
 
 export type RiffiWeapon = 'rocket' | 'meteor' | 'gravity';
 export type RiffiTarget = { x:number; y:number; width:number; height:number; color:string };
@@ -25,24 +26,7 @@ export function createRiffiEngine(canvas:HTMLCanvasElement) {
   const mesh=(g:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number,parent:THREE.Group|THREE.Scene)=>{
     const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);parent.add(o);return o;
   };
-  const robot=new THREE.Group();scene.add(robot);
-  const body=mesh(sphere,shell,0,-12,0,31,34,25,robot);
-  mesh(sphere,dark,0,-11,19,24,24,10,robot);mesh(torus,violet,0,-12,28,12,12,12,robot);mesh(sphere,cyan,0,-12,29,6,6,4,robot);
-  const head=new THREE.Group();head.position.y=32;robot.add(head);
-  mesh(sphere,shell,0,0,0,43,33,30,head);mesh(sphere,dark,0,-2,21,35,23,13,head);
-  const eyes=[mesh(sphere,cyan,-13,1,33,7,9,3,head),mesh(sphere,cyan,13,1,33,7,9,3,head)];
-  mesh(sphere,white,-15,4,35,2.1,2.1,1,head);mesh(sphere,white,11,4,35,2.1,2.1,1,head);
-  mesh(sphere,cyan,0,-12,33,5,1.5,2,head);
-  for(const side of [-1,1]){
-    const ear=mesh(cylinder,violet,side*40,1,0,11,8,11,head);ear.rotation.z=Math.PI/2;
-    mesh(sphere,cyan,side*43,1,4,4,4,4,head);
-    const arm=mesh(sphere,shell,side*34,-12,0,11,23,12,robot);arm.rotation.z=side*.28;
-    mesh(sphere,dark,side*40,-27,4,12,12,12,robot);
-    mesh(sphere,violet,side*15,-43,0,12,9,17,robot);
-  }
-  mesh(cylinder,dark,0,34,0,2,12,2,head);mesh(sphere,cyan,0,43,0,5,5,5,head);
-  const jet=mesh(cone,cyan,0,-52,0,9,25,9,robot);jet.rotation.z=Math.PI;
-  const orbit=mesh(torus,violet,0,-65,0,37,37,37,robot);orbit.rotation.x=Math.PI/2;
+  const octopus=createRiffiOctopus();const robot=octopus.root;scene.add(robot);
   const flights:Flight[]=[],debris:Debris[]=[],rings:Ring[]=[];
   const fragmentMaterials=palette.map(c=>mat(c,.35,.33,c,.16));
   const sparkMat=mat(0xffe6a2,.1,.4,0xff8a16,2);
@@ -93,11 +77,9 @@ export function createRiffiEngine(canvas:HTMLCanvasElement) {
     if(document.hidden){last=now;return;}
     const dt=Math.min(.04,last?(now-last)/1000:0);last=now;elapsed+=dt;
     pet=Math.max(0,pet-dt*1.8);
-    const scale=width<500?.8:1;robot.scale.setScalar(scale*(1+Math.sin(pet*Math.PI)*.11));
-    robot.position.copy(world(65*scale+14,height-145*scale+Math.sin(elapsed*3)*6,70));
-    head.rotation.y=THREE.MathUtils.clamp((aimX-width*.5)/width,-.45,.45);head.rotation.x=THREE.MathUtils.clamp((aimY-height*.5)/height,-.22,.22);
-    body.rotation.z=Math.sin(elapsed*1.7)*.035;orbit.rotation.z+=dt*.4;jet.scale.y=21+Math.sin(elapsed*18)*5;
-    const blink=elapsed%4.5>4.33?.12:1;for(const eye of eyes)eye.scale.y=9*blink;
+    const scale=width<500?33:43;robot.scale.setScalar(scale*(1+Math.sin(pet*Math.PI)*.07));
+    robot.position.copy(world(65+scale*.35,height-150+Math.sin(elapsed*3)*6,70));
+    octopus.animate(elapsed,'idle',pet>0,false,THREE.MathUtils.clamp((aimX-width*.5)/width,-1,1));
     for(let i=flights.length-1;i>=0;i--){
       const f=flights[i];f.age+=dt;const p=Math.min(1,f.age/f.duration);
       f.mesh.position.lerpVectors(f.start,f.end,p);f.mesh.position.y+=Math.sin(p*Math.PI)*35;
@@ -112,5 +94,5 @@ export function createRiffiEngine(canvas:HTMLCanvasElement) {
     renderer.render(scene,camera);
   };
   frame=requestAnimationFrame(tick);
-  return {fire,clear,pet:()=>{pet=1;},aim:(x:number,y:number)=>{aimX=x;aimY=y;},dispose:()=>{disposed=true;cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',resize);clear();for(const g of geometries)g.dispose();for(const m of materials)m.dispose();renderer.dispose();}};
+  return {fire,clear,pet:()=>{pet=1;},aim:(x:number,y:number)=>{aimX=x;aimY=y;},dispose:()=>{disposed=true;cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',resize);clear();octopus.dispose();for(const g of geometries)g.dispose();for(const m of materials)m.dispose();renderer.dispose();}};
 }
