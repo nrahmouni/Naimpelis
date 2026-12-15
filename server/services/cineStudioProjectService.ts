@@ -1076,9 +1076,10 @@ async function executeAnalyzePipeline(
       viralAudioMode: project.viralAudioMode,
       aspectRatio: project.aspectRatio,
       colorGrade: project.colorGrade,
-      onPartProgress: async(part,total)=>{
-        project.progressPct=66+Math.round((part-1)/total*17);
-        project.statusMessage='Ollama · analizando escenas y escribiendo la parte '+part+' de '+total+'…';
+      onPartProgress: async(part,total,completedFraction=0,detail='analizando escenas')=>{
+        project.progressPct=Math.max(project.progressPct,66+Math.round((part-1+Math.max(0,Math.min(1,completedFraction)))/Math.max(1,total)*17));
+        project.statusMessage='Ollama · parte '+part+' de '+total+' · '+detail;
+        project.updatedAt=Date.now();
         await persistProjectToDisk(project);
         broadcastProjectUpdate(project);
       },
@@ -1263,7 +1264,8 @@ async function executeAnalyzePipeline(
     return project;
   } catch (err) {
     project.status = 'failed';
-    project.error = (err as Error)?.message || 'Error analizando la película';
+    const reason=(err as Error)?.message || 'Error analizando la película';
+    project.error=reason==='TIMEOUT'?'Ollama agotó el tiempo de respuesta. Comprueba los recursos del servidor y el registro studio_ollama_timing_failed. Puedes volver a analizar sin eliminar el proyecto.':reason;
     project.statusMessage = project.error;
     project.updatedAt = Date.now();
     await persistProjectToDisk(project).catch(() => {});
