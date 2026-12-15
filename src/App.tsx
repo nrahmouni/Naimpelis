@@ -31,6 +31,7 @@ import { AppFooter } from './components/ui/AppFooter';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 import { runViewTransition } from './utils/viewTransition';
 
+const RiffiCompanion = lazyWithRetry(() => import('./components/riffi/RiffiCompanion').then(m=>({default:m.RiffiCompanion})));
 const RiffiPlayground = lazyWithRetry(() => import('./components/riffi/RiffiPlayground').then(m=>({default:m.RiffiPlayground})));
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
@@ -59,7 +60,7 @@ export function App() {
     isAdminPage, isSamsungPage, isWebOsPage,
     isControllerPage, isCastPage, isMotionCamPage,
     tvClaimStatus, setSmartTvModalOpen,
-    quickPool, reducedMotion, activeWorld,
+    quickPool, liveScores, reducedMotion, activeWorld,
     cineTab, setCineTab,
     showWatchlistOnly, setShowWatchlistOnly,
     isFloatingRoomOpen, setIsFloatingRoomOpen, showDesignSystem,
@@ -747,6 +748,15 @@ export function App() {
               />
             )}
 
+          {canPlayRiffi && !riffiOpen && !mobileSearchActive && !isMobileKeyboardOpen && !clipboxDrawerOpen && (
+            <SectionErrorBoundary sectionName="Riffi" lang={lang} fallback={null}>
+              <React.Suspense fallback={null}>
+                <RiffiCompanion lang={lang} movies={quickPool.movies} matches={liveScores} world={activeWorld}
+                  onGame={openRiffi} onSports={()=>enterWorld('futbol')}
+                  onMovie={movie=>{void playback.handlePlayMovie(movie);}}/>
+              </React.Suspense>
+            </SectionErrorBoundary>
+          )}
           {riffiOpen && canPlayRiffi && (
             <SectionErrorBoundary sectionName="Riffi" lang={lang}>
               <React.Suspense fallback={<div className="fixed inset-0 z-[180] bg-black/80 flex flex-col items-center justify-center gap-4 text-white"><span role="status">Riffi…</span><button type="button" className="px-5 py-3 rounded-xl bg-white/10" onClick={closeRiffi}>{pickLang(lang,{es:'Cerrar',ca:'Tancar',en:'Close'})}</button></div>}>
