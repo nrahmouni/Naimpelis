@@ -1,0 +1,37 @@
+import type {CineStudioSceneCandidate} from '../../shared/cineStudioTypes.ts';
+import {editorialCandidates,isEditorialSequence} from './cineStudioEditorialPlan.ts';
+
+export type RecapAct={partIndex:number;actTitle:string;selectedCandidateId:string;narrationText:string;subtitleText:string;sceneSummary:string;keepOriginalDialogue:boolean};
+
+/** Partition real samples into disjoint chronological windows. At most six
+ * images per request: up to two alternatives per narrated scene. */
+export function recapPartWindows(input:CineStudioSceneCandidate[],parts:number,scenesPerPart:number){
+  const pool=editorialCandidates(input).filter(c=>(c.thumbnailDataUrl?.length||0)<500000);
+  const count=parts*scenesPerPart;
+  if(parts<2||parts>6||scenesPerPart<2||scenesPerPart>3||pool.length<count)throw new Error('No hay suficientes fotogramas reales para narrar todas las partes.');
+  return Array.from({length:parts},(_,p)=>Array.from({length:scenesPerPart},(_,i)=>{
+    const slot=p*scenesPerPart+i;
+    return pool.slice(Math.floor(slot*pool.length/count),Math.floor((slot+1)*pool.length/count))
+      .sort((a,b)=>(b.audioPeakScore+b.motionScore)-(a.audioPeakScore+a.motionScore))
+      .slice(0,2).sort((a,b)=>a.startSec-b.startSec);
+  }));
+}
+const clean=(value:unknown,max:number)=>typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,max):'';
+export function validateRecapPart(raw:unknown,windows:CineStudioSceneCandidate[][],partIndex:number,mode:'guided_narration'|'interleaved_hybrid'|'original_only'):RecapAct[]|null{
+  if(!raw||typeof raw!=='object')return null;
+  const parsed=raw as {scenes?:unknown[]};
+  if(!Array.isArray(parsed.scenes)||parsed.scenes.length!==windows.length)return null;
+  const result:RecapAct[]=[];
+  for(let i=0;i<windows.length;i++){
+    const sc=parsed.scenes[i] as Record<string,unknown>|null;
+    if(!sc||typeof sc!=='object'||typeof sc.selectedCandidateId!=='string'||!windows[i].some(c=>c.id===sc.selectedCandidateId))return null;
+    const keepOriginalDialogue=mode==='original_only'||(mode==='interleaved_hybrid'&&i>0&&sc.keepOriginalDialogue===true);
+    const narrationText=keepOriginalDialogue?'':clean(sc.narrationText,460);
+    const sceneSummary=clean(sc.sceneSummary,220);
+    if(!sceneSummary||(!keepOriginalDialogue&&(narrationText.split(/\s+/).length<8||narrationText.split(/\s+/).length>75)))return null;
+    result.push({partIndex,actTitle:clean(sc.actTitle,65)||'Parte '+(partIndex+1),selectedCandidateId:sc.selectedCandidateId,narrationText,subtitleText:narrationText,sceneSummary,keepOriginalDialogue});
+  }
+  if(!isEditorialSequence(result.map(a=>a.selectedCandidateId),windows.flat(),windows.length))return null;
+  if(mode==='guided_narration'&&new Set(result.map(a=>a.narrationText.toLowerCase())).size!==result.length)return null;
+  return result;
+}
