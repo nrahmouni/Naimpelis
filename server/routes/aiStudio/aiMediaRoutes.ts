@@ -10,6 +10,7 @@ import {
   sendAiEndpointError,
   type AllowedChatModel,
 } from './shared.ts';
+import { tryRiffiOllama } from './riffiOllama.ts';
 import { buildTelemetryMatchInsights } from './matchAnalyticsFallback.ts';
 import { buildFallbackVoicePlan } from '../voice/fallbackPlanner.ts';
 import { searchTmdbTitlesRanked } from '../voice/tmdbSearch.ts';
@@ -155,6 +156,20 @@ export function registerAiMediaRoutes(app: Express): void {
           mapsWidgetToken: null,
         });
       };
+
+      // Riffi has an independent self-hosted model; the studio retains its original provider.
+      if (riffi) {
+        const cancel = new AbortController();
+        const onClose = () => cancel.abort();
+        res.once('close', onClose);
+        const local = await tryRiffiOllama(String(config.systemInstruction), cleanedMessages, cancel.signal);
+        res.removeListener('close', onClose);
+        if (cancel.signal.aborted || res.destroyed) return;
+        if (local) {
+          res.json({ ok: true, engineMode: 'ollama', reply: local.reply, model: local.model, grounding: 'none', sources: [], mapsWidgetToken: null });
+          return;
+        }
+      }
 
       const ai = getGenAiClientSafe();
       if (!ai) {
