@@ -596,7 +596,7 @@ function openTvGame(gameId) {
   scr.style.display='flex';scr.tabIndex=-1;
   scr.style.outline='none';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library20';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library21';
   frame.style.cssText='display:block;width:100%;height:100%;min-height:0;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=-1;

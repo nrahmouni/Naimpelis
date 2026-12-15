@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const root=path.resolve('public');
-const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml'};
+const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.wav':'audio/wav'};
 const server=http.createServer(async(req,res)=>{
   const p=new URL(req.url,'http://127.0.0.1').pathname;
   if(p==='/host'){
@@ -19,7 +19,7 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 let browser;
 try{
-  browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   const page=await browser.newPage({viewport:{width:960,height:540}});
   const origin='http://127.0.0.1:'+server.address().port;
   const errors=[];
@@ -128,6 +128,8 @@ try{
   const classic=await launch('snakeclassic');
   await classic.locator('body[data-game-ready=true]').waitFor({state:'attached'});
   assert.equal(await classic.locator('[data-skin]').count(),6);
+  await classic.locator('body[data-music-playing=true]').waitFor({state:'attached',timeout:15000});
+  assert.ok(await classic.locator('#party-music').evaluate(a=>a.loop&&!a.paused&&a.duration>10));
   const before=await classic.locator('[data-skin][aria-pressed="true"]').getAttribute('data-skin');
   await key(22);await key(22,false);
   await classic.locator('[data-skin="'+((Number(before)+1)%6)+'"][aria-pressed="true"]').waitFor({state:'visible'});
