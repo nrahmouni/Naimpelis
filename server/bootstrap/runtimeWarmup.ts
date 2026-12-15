@@ -1,6 +1,7 @@
 import { logger } from '../utils/logger.ts';
 import { ENV } from '../config/env.ts';
 import { hydrateChannelBenchmarksFromStore } from '../services/channelBenchmarkService.ts';
+import { hydrateVodHostCircuitBreakerFromRedis } from '../services/vodHostCircuitBreaker.ts';
 import { hydrateChannelPrioritiesFromStore } from '../services/channelPriorityStore.ts';
 import { initializeTelemetryStore, pruneOldTelemetryRecords } from '../services/telemetryStore.ts';
 import { onPostgresReady } from '../db/postgresClient.ts';
@@ -128,6 +129,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             }
             await hydrateChannelPrioritiesFromStore().catch(() => {});
             await hydrateChannelBenchmarksFromStore().catch(() => {});
+            await hydrateVodHostCircuitBreakerFromRedis().catch(() => {});
             await pruneOldTelemetryRecords(14).catch(() => {});
             void runMasterCatalogSync('all').catch((err) =>
               logger.warn({ err }, 'master_catalog_boot_sync_failed')

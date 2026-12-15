@@ -20,9 +20,17 @@ import { readSeriesSeason, rememberSeriesSeason } from '../../utils/seriesSeason
 import { triggerHaptic } from '../../utils/haptics';
 import { isSameCatalogItem } from '../../utils/storage';
 import { useAppStore, type PlaybackReturnContext } from '../../store/useAppStore';
-import { MediaDetailsModal } from '../MediaDetailsModal';
-import { SeriesEpisodePickerModal } from './SeriesEpisodePickerModal';
-import { ProviderSeriesModal } from '../providers/ProviderSeriesModal';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const MediaDetailsModal = lazyWithRetry(() =>
+  import('../MediaDetailsModal').then((m) => ({ default: m.MediaDetailsModal }))
+);
+const SeriesEpisodePickerModal = lazyWithRetry(() =>
+  import('./SeriesEpisodePickerModal').then((m) => ({ default: m.SeriesEpisodePickerModal }))
+);
+const ProviderSeriesModal = lazyWithRetry(() =>
+  import('../providers/ProviderSeriesModal').then((m) => ({ default: m.ProviderSeriesModal }))
+);
 
 interface GlobalVodModalsProps {
   lang: AppLanguage;
@@ -354,7 +362,8 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
   }, [setRequestedSeriesModal]);
 
   return (
-    <>
+    <React.Suspense fallback={null}>
+      {requestedMovieModal && (
       <MediaDetailsModal
         item={requestedMovieModal}
         lang={lang}
@@ -407,7 +416,9 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           setRequestedMovieModal(sim);
         }}
       />
+      )}
 
+      {(selectedSeries || loadingSeriesDetails) && (
       <SeriesEpisodePickerModal
         lang={lang}
         selectedSeries={selectedSeries}
@@ -471,7 +482,9 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         }}
         onAddToQueue={onAddToQueue}
       />
+      )}
 
+      {requestedProviderSeriesModal && (
       <ProviderSeriesModal
         series={requestedProviderSeriesModal}
         onClose={() => setRequestedProviderSeriesModal(null)}
@@ -486,6 +499,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           }
         }}
       />
-    </>
+      )}
+    </React.Suspense>
   );
 };

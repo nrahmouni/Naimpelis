@@ -178,9 +178,11 @@ export function useRoomSocialActions({
     }
   }, [lang, needsDiscovery, setQuickPool, setQuickPoolLoading]);
 
+  const initialSwrRefreshDoneRef = useRef(false);
   useEffect(() => {
     if (!isAppEntered) return;
-    if (quickPoolMoviesLen > 0 && quickPoolSeriesLen > 0) return;
+    if (initialSwrRefreshDoneRef.current && quickPoolMoviesLen > 0 && quickPoolSeriesLen > 0) return;
+    initialSwrRefreshDoneRef.current = true;
 
     let cancelled = false;
     const win =

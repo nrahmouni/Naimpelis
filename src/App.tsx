@@ -15,7 +15,6 @@ import { DesktopNavigationRail } from './components/DesktopNavigationRail';
 import { PlayerStageContainer } from './components/PlayerStageContainer';
 import { useAppController } from './hooks/useAppController';
 import { lazyWithRetry } from './utils/lazyWithRetry';
-import { GlobalMusicLayer } from './components/music/GlobalMusicLayer';
 import { LocalAuthModal } from './components/LocalAuthModal';
 import { useMusicStore } from './store/useMusicStore';
 import { useAppStore } from './store/useAppStore';
@@ -29,12 +28,22 @@ import {
 import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
 import { SkipToContentLink } from './components/ui/A11yUtilities';
 import { AppFooter } from './components/ui/AppFooter';
-import { CookieConsentBanner } from './components/ui/CookieConsentBanner';
-import { BetaFeatureIntroModal } from './components/ui/BetaFeatureIntroModal';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
+import { runViewTransition } from './utils/viewTransition';
 
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
+);
+const GlobalMusicLayer = lazyWithRetry(() =>
+  import('./components/music/GlobalMusicLayer').then((m) => ({ default: m.GlobalMusicLayer }))
+);
+const CookieConsentBanner = lazyWithRetry(() =>
+  import('./components/ui/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
+);
+const BetaFeatureIntroModal = lazyWithRetry(() =>
+  import('./components/ui/BetaFeatureIntroModal').then((m) => ({
+    default: m.BetaFeatureIntroModal,
+  }))
 );
 
 export function App() {
@@ -81,6 +90,18 @@ export function App() {
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
   useEffect(() => {
+    // Load CJK webfont only when Chinese UI language is active (saves initial mobile bandwidth)
+    if (lang !== 'zh' || typeof document === 'undefined') return;
+    const id = 'rtv-font-noto-sc';
+    if (document.getElementById(id)) return;
+    const link = document.createElement('link');
+    link.id = id;
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600;700&display=swap';
+    document.head.appendChild(link);
+  }, [lang]);
+
+  useEffect(() => {
     // A cold device would otherwise sync every provider twelve seconds into
     // playback. The full catalog is only consumed by the Servers portal.
     if (activeWorld === 'server') ensureXtreamCatalogSyncStarted(false);
@@ -117,45 +138,47 @@ export function App() {
 
   const handleSelectClipboxTab = useCallback(
     (tab: ClipboxTabKey) => {
-      if (tab === 'inicio') {
-        setShowWatchlistOnly(false);
-        enterWorld('entry');
-      } else if (tab === 'tv') {
-        setShowWatchlistOnly(false);
-        enterWorld('tv');
-      } else if (tab === 'peliculas') {
-        setShowWatchlistOnly(false);
-        useAppStore.getState().setCineProvider('all');
-        setCineTab('movies');
-        enterWorld('cine');
-      } else if (tab === 'series') {
-        setShowWatchlistOnly(false);
-        useAppStore.getState().setCineProvider('all');
-        setCineTab('series');
-        enterWorld('cine');
-      } else if (tab === 'futbol') {
-        setShowWatchlistOnly(false);
-        enterWorld('futbol');
-      } else if (tab === 'music') {
-        setShowWatchlistOnly(false);
-        enterWorld('music');
-      } else if (tab === 'juegos') {
-        setShowWatchlistOnly(false);
-        enterWorld('juegos');
-      } else if (tab === 'servidores') {
-        setShowWatchlistOnly(false);
-        useAppStore.getState().setActiveServerId('all');
-        useAppStore.getState().setServerTab('overview');
-        enterWorld('server');
-      } else if (tab === 'mi_lista') {
-        setShowWatchlistOnly(false);
-        enterWorld('mi_lista');
-      } else if (tab === 'sala') {
-        setShowWatchlistOnly(false);
-        enterWorld('sala');
-      }
+      runViewTransition(() => {
+        if (tab === 'inicio') {
+          setShowWatchlistOnly(false);
+          enterWorld('entry');
+        } else if (tab === 'tv') {
+          setShowWatchlistOnly(false);
+          enterWorld('tv');
+        } else if (tab === 'peliculas') {
+          setShowWatchlistOnly(false);
+          useAppStore.getState().setCineProvider('all');
+          setCineTab('movies');
+          enterWorld('cine');
+        } else if (tab === 'series') {
+          setShowWatchlistOnly(false);
+          useAppStore.getState().setCineProvider('all');
+          setCineTab('series');
+          enterWorld('cine');
+        } else if (tab === 'futbol') {
+          setShowWatchlistOnly(false);
+          enterWorld('futbol');
+        } else if (tab === 'music') {
+          setShowWatchlistOnly(false);
+          enterWorld('music');
+        } else if (tab === 'juegos') {
+          setShowWatchlistOnly(false);
+          enterWorld('juegos');
+        } else if (tab === 'servidores') {
+          setShowWatchlistOnly(false);
+          useAppStore.getState().setActiveServerId('all');
+          useAppStore.getState().setServerTab('overview');
+          enterWorld('server');
+        } else if (tab === 'mi_lista') {
+          setShowWatchlistOnly(false);
+          enterWorld('mi_lista');
+        } else if (tab === 'sala') {
+          setShowWatchlistOnly(false);
+          enterWorld('sala');
+        }
+      }, reducedMotion);
     },
-    [enterWorld, setCineTab, setShowWatchlistOnly]
+    [enterWorld, setCineTab, setShowWatchlistOnly, reducedMotion]
   );
 
   const handleDismissLanguageNotice = useCallback(() => {
@@ -687,18 +710,22 @@ export function App() {
             exitToastVisible={exitToastVisible}
             shareToast={shareToast}
           />
-          {!isTvMode && !isPlayerFullscreenStage && <CookieConsentBanner lang={lang} />}
-          <BetaFeatureIntroModal lang={lang} />
+          <React.Suspense fallback={null}>
+            {!isTvMode && !isPlayerFullscreenStage && <CookieConsentBanner lang={lang} />}
+            <BetaFeatureIntroModal lang={lang} />
+          </React.Suspense>
         </div>
       </div>
       )}
-      {!isTvMode && (
-        <GlobalMusicLayer
-          isFullscreenVideoActive={
-            !isEarlyRoute && isPlayerActive && !isDockedMini && !isPlayerClosedLocally
-          }
-          onOpenMusicWorld={handleOpenMusicWorldFromBar}
-        />
+      {!isTvMode && (activeWorld === 'music' || hasActiveMusicBar) && (
+        <React.Suspense fallback={null}>
+          <GlobalMusicLayer
+            isFullscreenVideoActive={
+              !isEarlyRoute && isPlayerActive && !isDockedMini && !isPlayerClosedLocally
+            }
+            onOpenMusicWorld={handleOpenMusicWorldFromBar}
+          />
+        </React.Suspense>
       )}
       <LocalAuthModal />
     </MotionConfig>

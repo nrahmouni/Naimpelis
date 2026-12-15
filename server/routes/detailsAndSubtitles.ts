@@ -361,6 +361,7 @@ export function registerDetailsAndSubtitlesRoutes(
         originalTitle,
         tagline: data.tagline || undefined,
         year: tmdbYear || 'HD',
+        releaseDate: rawReleaseDate || undefined,
         rating: data.vote_average ? Number(data.vote_average).toFixed(1) : '',
         runtimeText,
         genres: (Array.isArray(data?.genres) ? data.genres : [])
@@ -389,6 +390,7 @@ export function registerDetailsAndSubtitlesRoutes(
             title: item.title || item.name || 'Título',
             originalTitle: item.original_title || item.original_name || '',
             year: String(item.release_date || item.first_air_date || '').split('-')[0] || 'HD',
+            releaseDate: String(item.release_date || item.first_air_date || '').trim() || undefined,
             rating: item.vote_average ? Number(item.vote_average).toFixed(1) : '',
             overview: item.overview || '',
             poster: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : '',

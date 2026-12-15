@@ -27,6 +27,7 @@ export function useWatchHistorySync({
 }: UseWatchHistorySyncOptions) {
   const [livePlaybackSec, setLivePlaybackSec] = useState<number>(0);
   const livePlaybackSecRef = useRef<number>(0);
+  const lastUiProgressCommitAtRef = useRef<number>(0);
   const activeHistoryIdRef = useRef<string | null>(null);
   const lastCloudProgressSyncRef = useRef<number>(0);
   const nextEpPreloadRef = useRef<string>('');
@@ -114,14 +115,21 @@ export function useWatchHistorySync({
     (currentTimeSec: number, durationSec: number) => {
       const floored = Math.max(0, Math.floor(currentTimeSec));
       livePlaybackSecRef.current = floored;
-      setLivePlaybackSec(floored);
+      const now = Date.now();
+      const shouldCommitUiState = now - lastUiProgressCommitAtRef.current >= 10_000;
+      if (shouldCommitUiState) {
+        lastUiProgressCommitAtRef.current = now;
+        setLivePlaybackSec(floored);
+      }
       const activeId = activeHistoryIdRef.current;
       if (!activeId || currentTimeSec <= 4) return;
 
-      // Pre-resolve next episode in background when < 2 minutes remain for instant transitions
+      // Pre-resolve & pre-warm next episode HLS pipeline at >=85% or <2.5 min remaining
       const vs = videoStateRef.current;
       const meta = vs.seriesMeta;
-      if (meta && !vs.isLive && durationSec > 120 && durationSec - currentTimeSec <= 120) {
+      const nearEndByPct = durationSec > 120 && currentTimeSec / durationSec >= 0.85;
+      const nearEndByTime = durationSec > 120 && durationSec - currentTimeSec <= 150;
+      if (meta && !vs.isLive && (nearEndByPct || nearEndByTime)) {
         let nextSeason = meta.season;
         let nextEp = meta.episode + 1;
         if (meta.totalEpisodesInSeason && nextEp > meta.totalEpisodesInSeason) {
@@ -147,6 +155,7 @@ export function useWatchHistorySync({
               season: String(nextSeason),
               episode: String(nextEp),
               preferLang,
+              prefetch: '1',
               title: meta.seriesTitle,
               ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
             });
@@ -155,17 +164,18 @@ export function useWatchHistorySync({
         }
       }
 
-      const { list, updated } = updateWatchHistoryProgress(activeId, currentTimeSec, durationSec);
-      setWatchHistory(list);
+      if (shouldCommitUiState) {
+        const { list, updated } = updateWatchHistoryProgress(activeId, currentTimeSec, durationSec);
+        setWatchHistory(list);
 
-      const now = Date.now();
-      if (now - lastCloudProgressSyncRef.current >= 12000 && updated) {
-        lastCloudProgressSyncRef.current = now;
-        updateCloudWatchProgressOnly(
-          activeId,
-          updated.resumeTimeSec || 0,
-          updated.durationSec || 0
-        ).catch(() => {});
+        if (now - lastCloudProgressSyncRef.current >= 12000 && updated) {
+          lastCloudProgressSyncRef.current = now;
+          updateCloudWatchProgressOnly(
+            activeId,
+            updated.resumeTimeSec || 0,
+            updated.durationSec || 0
+          ).catch(() => {});
+        }
       }
     },
     [isNestedSandboxFrame, videoStateRef, setWatchHistory]

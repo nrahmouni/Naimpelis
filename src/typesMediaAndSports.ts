@@ -88,6 +88,7 @@ export interface CatalogMovie {
   title: string;
   originalTitle?: string;
   year: string;
+  releaseDate?: string;
   rating: string;
   overview: string;
   poster: string;
@@ -123,6 +124,7 @@ export interface MediaRichDetails {
   originalTitle: string;
   tagline?: string;
   year: string;
+  releaseDate?: string;
   rating: string;
   runtimeText?: string;
   genres: string[];

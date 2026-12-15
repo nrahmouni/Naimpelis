@@ -347,7 +347,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         <div
           data-testid="mobile-search-takeover"
           role="search"
-          className="md:hidden sticky top-0 z-40 w-full h-14 px-2 bg-[#000000]/98 backdrop-blur-xl border-b border-white/[0.08] flex items-center gap-1.5 shrink-0"
+          className="md:hidden sticky top-0 z-40 w-full h-14 px-2 bg-[#000000] border-b border-white/[0.08] flex items-center gap-1.5 shrink-0"
         >
           <button
             type="button"

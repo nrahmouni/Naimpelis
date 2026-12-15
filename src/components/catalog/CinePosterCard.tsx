@@ -7,6 +7,7 @@ import {
   scheduleFocusDwellPrewarm,
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
+import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { Bookmark, Play } from 'lucide-react';
 
 export interface CinePosterCardProps {
@@ -45,6 +46,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   className = 'w-full',
 }) => {
   const normalized: CatalogMovie = forcedKind ? { ...item, mediaType: forcedKind } : item;
+  const theatrical = getTheatricalReleaseState(normalized, lang);
   const is4kCard = normalized.is4k === true;
   const ratingFormatted = formatRatingTen(normalized.rating);
   const genreOrDuration =
@@ -72,7 +74,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
     .join(', ');
 
   const handleWarmIntent = () => {
-    if (!normalized.tmdbId) return;
+    if (!normalized.tmdbId || theatrical?.isTheatricalOnly) return;
     scheduleFocusDwellPrewarm(
       {
         id: String(normalized.tmdbId),
@@ -117,15 +119,17 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 fallbackIcon={fallbackIcon}
               />
 
-              {/* Subtle hover play cue */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-200 flex items-center justify-center"
-              >
-                <span className="w-11 h-11 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 shadow-lg">
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                </span>
-              </div>
+              {/* Subtle hover play cue (hidden for theatrical-only movies with no HD link yet) */}
+              {!theatrical?.isTheatricalOnly && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-200 flex items-center justify-center"
+                >
+                  <span className="w-11 h-11 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 shadow-lg">
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </span>
+                </div>
+              )}
 
               {typeof rankIndex === 'number' && (
                 <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
@@ -133,11 +137,18 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 </span>
               )}
 
-              {is4kCard && (
-                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-xs text-[11px] font-semibold text-white">
+              {theatrical?.isTheatricalOnly ? (
+                <span
+                  title={theatrical.noticeText}
+                  className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3.25rem)] z-10 px-2 py-0.5 rounded-md bg-black/90 border border-amber-400/50 text-[10px] sm:text-[11px] font-bold text-amber-300 truncate leading-tight"
+                >
+                  {theatrical.badgeText}
+                </span>
+              ) : is4kCard ? (
+                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/85 text-[11px] font-semibold text-white">
                   4K
                 </span>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -180,10 +191,10 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar en mi lista', ca: 'Desar a la meva llista', en: 'Save to my list' }) + ': ' + normalized.title}
             title={isBookmarked ? pickLang(lang, { es: 'Quitar de Mi lista', ca: 'Treure de La meva llista', en: 'Remove from My list' }) : pickLang(lang, { es: 'Guardar en Mi lista', ca: 'Desar a La meva llista', en: 'Save to My list' })}
             aria-pressed={isBookmarked}
-            className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-[#9146FF] text-white opacity-100 shadow-md'
-                : 'bg-black/65 text-white opacity-0 pointer-events-none sm:pointer-events-auto sm:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto hover:bg-black/85'
+                : 'bg-black/78 text-white opacity-0 pointer-events-none sm:pointer-events-auto sm:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto hover:bg-black/90'
             }`}
           >
             <Bookmark size={16} fill={isBookmarked ? 'currentColor' : 'none'} aria-hidden="true" />

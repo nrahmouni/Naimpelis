@@ -5,6 +5,7 @@ const ready = new Map<string, { data: unknown; expires: number }>();
 
 function catalogKey(params: URLSearchParams) {
   const copy = new URLSearchParams(params);
+  copy.delete('prefetch');
   copy.sort();
   return copy.toString();
 }
@@ -33,7 +34,9 @@ export function warmCatalog(params: URLSearchParams, delay = 120) {
     const invalidate = () => {
       if (prepared.get(key) === until) prepared.delete(key);
     };
-    void fetch('/api/extract/stream?' + key, {
+    const fetchParams = new URLSearchParams(key);
+    fetchParams.set('prefetch', '1');
+    void fetch('/api/extract/stream?' + fetchParams.toString(), {
       priority: 'low', signal: controller.signal, cache: 'no-store',
     }).then(async response => {
       const data = response.ok ? await response.json() : null;

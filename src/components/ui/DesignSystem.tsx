@@ -216,7 +216,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
-          className="fixed inset-0 z-[235] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
+          className="fixed inset-0 z-[235] bg-black/82 sm:backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
           onClick={onClose}
         >
           <motion.div
@@ -247,8 +247,16 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               <div className="w-10 h-1 rounded-full bg-white/25" />
             </div>
 
-            {/* Sticky Header */}
-            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-white/[0.09] flex items-center justify-between gap-3 min-w-0 bg-[var(--bg-surface)]">
+            {/* Sticky Header — draggable on mobile for native iOS sheet physics */}
+            <div
+              onPointerDown={(event) => {
+                if (reduceMotion) return;
+                const target = event.target as HTMLElement | null;
+                if (target?.closest('button, a, input, select, textarea')) return;
+                dragControls.start(event);
+              }}
+              className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-white/[0.09] flex items-center justify-between gap-3 min-w-0 bg-[var(--bg-surface)] touch-none sm:touch-auto"
+            >
               <div className="flex items-center gap-3 min-w-0">
                 {icon && (
                   <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.12] flex items-center justify-center text-white shrink-0">

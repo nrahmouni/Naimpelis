@@ -1,4 +1,5 @@
 import { warmCatalog } from '../utils/warmCatalog';
+import { getTheatricalReleaseState } from '../utils/theatricalRelease';
 import { movieRequest } from '../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -307,6 +308,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   useEffect(() => {
     if (!item) return;
     const isSeriesMedia = (details?.mediaType || item.mediaType) === 'tv';
+    if (!isSeriesMedia) {
+      const theatricalCheck = getTheatricalReleaseState(
+        { ...item, releaseDate: details?.releaseDate || item.releaseDate },
+        lang,
+        { availableLanguages: details?.availableLanguages }
+      );
+      if (theatricalCheck?.isTheatricalOnly) return;
+    }
     const resolvedTmdbId = item.tmdbId || details?.tmdbId;
     if (
       !resolvedTmdbId &&
@@ -351,7 +360,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     }
 
     return warmCatalog(params);
-  }, [item, details, selectedAudioLang]);
+  }, [item, details, selectedAudioLang, lang]);
 
   const handleForceSpanishSearch = useCallback(async () => {
     if (!item || forcingSpanish) return;
@@ -451,7 +460,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       data-tv-modal="true"
       aria-label={title}
       onClick={onClose}
-      className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[65] bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         ref={dialogRef}
@@ -550,6 +559,29 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
             )}
 
             {/* Pre-Screening Audio & Language Selector — visibly disables unavailable tracks (T-05) */}
+            {(() => {
+              const theatrical = !isSeries
+                ? getTheatricalReleaseState(
+                    { ...item, releaseDate: details?.releaseDate || item.releaseDate },
+                    lang,
+                    { availableLanguages: details?.availableLanguages }
+                  )
+                : null;
+              if (theatrical?.isTheatricalOnly) {
+                return (
+                  <div
+                    role="status"
+                    className="mt-1 rounded-2xl bg-amber-500/10 border border-amber-400/35 px-4 py-3 text-xs sm:text-sm text-amber-200 flex items-start gap-2.5"
+                  >
+                    <Clapperboard className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold text-amber-300">{theatrical.badgeText}</p>
+                      <p className="text-amber-100/90 leading-snug">{theatrical.noticeText}</p>
+                    </div>
+                  </div>
+                );
+              }
+              return (
             <div className="pt-1 space-y-2">
               <div className="flex items-center gap-2 text-[13px] text-[#C2C6D4]">
                 <span className="font-semibold text-zinc-200">
@@ -607,6 +639,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 })}
               </div>
             </div>
+              );
+            })()}
 
             {/* Action Buttons Row */}
             <div className="pt-2 flex flex-wrap items-center gap-2.5">
@@ -634,7 +668,26 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   </button>
 
                 </>
-              ) : (
+              ) : (() => {
+                const theatricalBtn = getTheatricalReleaseState(
+                  { ...item, releaseDate: details?.releaseDate || item.releaseDate },
+                  lang,
+                  { availableLanguages: details?.availableLanguages }
+                );
+                if (theatricalBtn?.isTheatricalOnly) {
+                  return (
+                    <button
+                      type="button"
+                      disabled
+                      title={theatricalBtn.noticeText}
+                      className="flex-1 sm:flex-initial min-h-[48px] px-5 rounded-xl bg-amber-500/12 border border-amber-400/40 text-amber-300 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed opacity-90"
+                    >
+                      <Clapperboard className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{theatricalBtn.badgeText}</span>
+                    </button>
+                  );
+                }
+                return (
                 <>
                   <button
                     type="button"
@@ -664,9 +717,15 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   </button>
 
                 </>
-              )}
+                );
+              })()}
 
-              {!isSeries && (
+              {!isSeries &&
+                !getTheatricalReleaseState(
+                  { ...item, releaseDate: details?.releaseDate || item.releaseDate },
+                  lang,
+                  { availableLanguages: details?.availableLanguages }
+                )?.isTheatricalOnly && (
                 <button
                   type="button"
                   onClick={() => {

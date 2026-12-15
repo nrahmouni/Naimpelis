@@ -1,4 +1,5 @@
 import { warmCatalog } from '../../utils/warmCatalog';
+import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { movieRequest } from '../../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../../utils/appSessionHelpers';
 import React, { useRef } from 'react';
@@ -61,8 +62,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   const warmup = useRef<(() => void) | undefined>(undefined);
   React.useEffect(() => () => warmup.current?.(), [activeHeroSlide, cineAudioOverride, effectiveCineCastellano]);
   if (!activeHeroSlide) return null;
+  const theatrical = !isSeriesTab && activeHeroSlide ? getTheatricalReleaseState(activeHeroSlide, lang) : null;
   const prepareMovie = () => {
-    if (isSeriesTab || effectiveCineCastellano || !activeHeroSlide.tmdbId) return;
+    if (isSeriesTab || effectiveCineCastellano || !activeHeroSlide.tmdbId || theatrical?.isTheatricalOnly) return;
     warmup.current?.();
     warmup.current = warmCatalog(movieRequest(activeHeroSlide, cineAudioOverride, checkIsNestedSandboxFrame()));
   };
@@ -168,6 +170,19 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-1 w-full">
           <div className="rtv-cine-hero-buttons flex items-center gap-2.5">
+            {theatrical?.isTheatricalOnly ? (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenPosterItem({ ...activeHeroSlide, mediaType: 'movie' });
+                }}
+                title={theatrical.noticeText}
+                className="bg-black/85 border border-amber-400/55 text-amber-300 hover:bg-black min-h-11 px-5 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
+              >
+                <span>{theatrical.badgeText}</span>
+              </button>
+            ) : (
             <button
               type="button"
               onPointerEnter={prepareMovie}
@@ -203,6 +218,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                     })}
               </span>
             </button>
+            )}
 
             <button
               type="button"

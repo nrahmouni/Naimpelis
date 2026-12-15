@@ -3,6 +3,7 @@ import { ChevronRight, Loader2, Sparkles, X } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, RoomQueueItem } from '../types';
 import { pickLang } from '../utils/i18n';
 import { safeFetchJson } from '../utils/safeFetchJson';
+import { fetchCineBundle, readCachedCineBundle } from '../utils/cineBundleClient';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { PosterRail } from './catalog/PosterRail';
 import { VirtualizedPosterGrid } from './VirtualizedPosterGrid';
@@ -85,8 +86,9 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
   onClearProvider,
   onViewAllCollection,
 }) => {
-  const [collections, setCollections] = useState<EditorialCollection[]>([]);
-  const [loadingCollections, setLoadingCollections] = useState(true);
+  const cachedBundle = readCachedCineBundle(lang);
+  const [collections, setCollections] = useState<EditorialCollection[]>(() => cachedBundle?.collections || []);
+  const [loadingCollections, setLoadingCollections] = useState<boolean>(() => !cachedBundle);
   const onGenresLoadedRef = useRef(onGenresLoaded);
   onGenresLoadedRef.current = onGenresLoaded;
 
@@ -106,21 +108,25 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
 
   useEffect(() => {
     let active = true;
-    setLoadingCollections(true);
-    safeFetchJson<{ collections?: EditorialCollection[]; genres?: CatalogGenreItem[] }>(
-      `/api/catalog/collections?lang=${encodeURIComponent(lang)}`
-    )
-      .then(({ data: colData }) => {
+    const warm = readCachedCineBundle(lang);
+    if (warm) {
+      setCollections(warm.collections);
+      if (Array.isArray(warm.genres) && warm.genres.length > 0) {
+        onGenresLoadedRef.current?.(warm.genres);
+      }
+      setLoadingCollections(false);
+    } else {
+      setLoadingCollections(true);
+    }
+    fetchCineBundle(lang)
+      .then((colData) => {
         if (!active || !colData) return;
-        if (Array.isArray(colData.collections)) {
+        if (Array.isArray(colData.collections) && colData.collections.length > 0) {
           setCollections(colData.collections);
         }
-        if (Array.isArray(colData.genres)) {
+        if (Array.isArray(colData.genres) && colData.genres.length > 0) {
           onGenresLoadedRef.current?.(colData.genres);
         }
-      })
-      .catch(() => {
-        // Silent fallback if upstream TMDB is momentarily busy
       })
       .finally(() => {
         if (active) setLoadingCollections(false);

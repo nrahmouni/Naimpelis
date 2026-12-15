@@ -26,6 +26,7 @@ import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiPr
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { quarantineVodSourceUrl } from '../../services/vodSourceMapService.ts';
+import { recordVodHostOutcome } from '../../services/vodHostCircuitBreaker.ts';
 import { resolveDomainHeaderProfile } from '../proxies/domainHeaderProfiles.ts';
 import { prewarmVodHlsPipeline, setWarmRawManifest } from '../proxies/liveManifestWarmCache.ts';
 
@@ -280,14 +281,21 @@ export async function resolveOrderedCandidateTracks(opts: {
         // If probe timed out (alive === null), still allow playback rather than discarding a live Xtream VOD stream
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
+        const probeT0 = Date.now();
         const alive = await withExtractTimeout(
           probeHlsProxyManifestAlive(u, remainingBudget(2400)),
           remainingBudget(2500),
           null
         );
         if (alive === false) {
+          recordVodHostOutcome(u, false, Date.now() - probeT0);
+          recordVodHostOutcome(candidate.sourceUrl, false, Date.now() - probeT0);
           markDead(idx, candidate, true);
           return null;
+        }
+        if (alive === true) {
+          recordVodHostOutcome(u, true, Date.now() - probeT0);
+          recordVodHostOutcome(candidate.sourceUrl, true, Date.now() - probeT0);
         }
       }
       return {
@@ -305,12 +313,14 @@ export async function resolveOrderedCandidateTracks(opts: {
     const TIMEOUT_SENTINEL = Symbol('extract_timeout');
 
     if (candidate.resolverType === 'movidy_embed') {
+      const mvT0 = Date.now();
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
         remainingBudget(3200),
         TIMEOUT_SENTINEL
       );
       if (resolvedMv === TIMEOUT_SENTINEL) {
+        recordVodHostOutcome(candidate.sourceUrl, false, Date.now() - mvT0);
         // Timed out within this wave's budget; do NOT poison deadUrls so Wave 2 can still try it.
         return null;
       }
@@ -321,24 +331,29 @@ export async function resolveOrderedCandidateTracks(opts: {
           null
         );
         if (alive !== false) {
+          recordVodHostOutcome(candidate.sourceUrl, true, Date.now() - mvT0);
           const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
           orderedTracks[idx] = updatedTrack;
           return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
         }
+        recordVodHostOutcome(candidate.sourceUrl, false, Date.now() - mvT0);
         markDead(idx, candidate, true);
         return null;
       }
+      recordVodHostOutcome(candidate.sourceUrl, false, Date.now() - mvT0);
       markDead(idx, candidate, false);
       return null;
     }
 
     if (candidate.resolverType === 'vidhide_hls') {
+      const vhT0 = Date.now();
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
         remainingBudget(3800),
         TIMEOUT_SENTINEL
       );
       if (unpacked === TIMEOUT_SENTINEL) {
+        recordVodHostOutcome(candidate.sourceUrl, false, Date.now() - vhT0);
         // Timed out within this wave's budget; keep eligible for subsequent wave.
         return null;
       }
@@ -349,13 +364,16 @@ export async function resolveOrderedCandidateTracks(opts: {
           null
         );
         if (alive !== false) {
+          recordVodHostOutcome(candidate.sourceUrl, true, Date.now() - vhT0);
           const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
           orderedTracks[idx] = updatedTrack;
           return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
         }
+        recordVodHostOutcome(candidate.sourceUrl, false, Date.now() - vhT0);
         markDead(idx, candidate, true);
         return null;
       }
+      recordVodHostOutcome(candidate.sourceUrl, false, Date.now() - vhT0);
       markDead(idx, candidate, false);
       return null;
     }

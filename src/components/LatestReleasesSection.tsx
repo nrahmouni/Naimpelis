@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronRight, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../types';
 import { pickLang } from '../utils/i18n';
-import { safeFetchJson } from '../utils/safeFetchJson';
+import { fetchCineBundle, readCachedCineBundle } from '../utils/cineBundleClient';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { PosterRail } from './catalog/PosterRail';
 
@@ -25,27 +25,30 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
   onSelectSeries,
   onViewAll,
 }) => {
-  const [cinemaReleases, setCinemaReleases] = useState<CatalogMovie[]>([]);
-  const [newSeasons, setNewSeasons] = useState<CatalogMovie[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cached = readCachedCineBundle(lang);
+  const [cinemaReleases, setCinemaReleases] = useState<CatalogMovie[]>(() => cached?.cinemaReleases || []);
+  const [newSeasons, setNewSeasons] = useState<CatalogMovie[]>(() => cached?.newSeasons || []);
+  const [loading, setLoading] = useState<boolean>(() => !cached);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    safeFetchJson<{ cinemaReleases?: CatalogMovie[]; newSeasons?: CatalogMovie[] }>(
-      `/api/catalog/latest-releases?lang=${encodeURIComponent(lang)}`
-    )
-      .then(({ data }) => {
+    const warm = readCachedCineBundle(lang);
+    if (warm) {
+      setCinemaReleases(warm.cinemaReleases);
+      setNewSeasons(warm.newSeasons);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    fetchCineBundle(lang)
+      .then((data) => {
         if (!active || !data) return;
-        if (Array.isArray(data?.cinemaReleases)) {
+        if (Array.isArray(data.cinemaReleases) && data.cinemaReleases.length > 0) {
           setCinemaReleases(data.cinemaReleases);
         }
-        if (Array.isArray(data?.newSeasons)) {
+        if (Array.isArray(data.newSeasons) && data.newSeasons.length > 0) {
           setNewSeasons(data.newSeasons);
         }
-      })
-      .catch(() => {
-        // Keep empty gracefully if upstream TMDB fails temporarily
       })
       .finally(() => {
         if (active) setLoading(false);

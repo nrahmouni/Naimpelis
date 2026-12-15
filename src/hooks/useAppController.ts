@@ -36,6 +36,7 @@ import type { ProfileHubTab } from '../components/UserProfileHubModal';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAppStore, type SessionMode, type WorldId } from '../store/useAppStore';
 import { useNotificationStore } from '../store/useNotificationStore';
+import { readSwrCache, writeSwrCache } from '../utils/swrLocalCache';
 import { useCloudSyncSubscriptions } from './useCloudSyncSubscriptions';
 import { useTvRemoteBridge } from './useTvRemoteBridge';
 import { useGameVoiceChat } from './useGameVoiceChat';
@@ -151,7 +152,27 @@ export function useAppController() {
     movies: CatalogMovie[];
     series: CatalogMovie[];
     tdt: SpanishTdtChannel[];
-  }>({ movies: [], series: [], tdt: [] });
+  }>(() => {
+    const cached = readSwrCache<{
+      movies?: CatalogMovie[];
+      series?: CatalogMovie[];
+      tdt?: SpanishTdtChannel[];
+    }>('quickpool:v1', 12 * 60 * 60 * 1000);
+    return {
+      movies: Array.isArray(cached?.movies) ? cached.movies : [],
+      series: Array.isArray(cached?.series) ? cached.series : [],
+      tdt: Array.isArray(cached?.tdt) ? cached.tdt : [],
+    };
+  });
+
+  useEffect(() => {
+    if (quickPool.movies.length === 0 && quickPool.series.length === 0 && quickPool.tdt.length === 0) return;
+    writeSwrCache('quickpool:v1', {
+      movies: quickPool.movies.slice(0, 24),
+      series: quickPool.series.slice(0, 24),
+      tdt: quickPool.tdt.slice(0, 60),
+    });
+  }, [quickPool]);
   const [quickPoolLoading, setQuickPoolLoading] = useState<boolean>(false);
   const [nativeApkUpdate, setNativeApkUpdate] = useState<NativeApkUpdateAvailable | null>(null);
 

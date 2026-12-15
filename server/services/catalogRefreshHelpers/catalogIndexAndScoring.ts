@@ -35,6 +35,7 @@ export interface IndexedCatalogEntry {
   seriesKaoUrl?: string;
   seriesMetroUrl?: string;
   vestUrl?: string;
+  releaseDate?: string;
   languages: string[];
   sources: CatalogSourceTag[];
   popularity: number;
@@ -585,6 +586,7 @@ export function mapTmdbRawToIndexed(
     title,
     originalTitle,
     year: String(raw.release_date || raw.first_air_date || '').split('-')[0] || 'HD',
+    releaseDate: String(raw.release_date || raw.first_air_date || '').trim() || undefined,
     rating: raw.vote_average ? Number(raw.vote_average).toFixed(1) : '',
     overview: raw.overview || '',
     poster: raw.poster_path ? `https://image.tmdb.org/t/p/w500${raw.poster_path}` : '',

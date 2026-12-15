@@ -218,6 +218,7 @@ function mapTmdbRowToCatalogItem(
     title,
     originalTitle: row.original_title || row.original_name || title,
     year,
+    releaseDate: rawDate || undefined,
     rating: row.vote_average ? row.vote_average.toFixed(1) : '7.5',
     overview: row.overview || '',
     poster: buildTmdbImageUrl(row.poster_path, 'w500'),

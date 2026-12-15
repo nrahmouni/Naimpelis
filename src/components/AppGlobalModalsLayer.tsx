@@ -1,16 +1,8 @@
 import React from 'react';
-import {
-  FriendsInviteModal,
-  GlobalIncomingInviteBanner,
-} from './FriendsInviteModal';
-import { NaimcineIntro } from './NaimcineIntro';
+import { GlobalIncomingInviteBanner } from './FriendsInviteModal';
 import { WorldPortalTransition } from './home/WorldPortalTransition';
-import { AvatarMenuSheet } from './AvatarMenuSheet';
-import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
-import { GameMatchInviteModal } from './games/GameMatchInviteModal';
 import { AppDiscoveryModalsGroup } from './app/AppDiscoveryModalsGroup';
 import { GlobalVodModals } from './catalog/GlobalVodModals';
-import { RoomPinPromptModal } from './RoomPinPromptModal';
 import { GlobalA11yHost } from './ui/A11yUtilities';
 import { DriveConfirmModal } from './drive/DriveConfirmModal';
 import { useAppStore } from '../store/useAppStore';
@@ -20,6 +12,25 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
 import type { SpanishTdtChannel } from '../types';
 import type { AppGlobalModalsLayerProps } from './app/appGlobalModalsTypes';
+
+const FriendsInviteModal = lazyWithRetry(() =>
+  import('./FriendsInviteModal').then((m) => ({ default: m.FriendsInviteModal }))
+);
+const NaimcineIntro = lazyWithRetry(() =>
+  import('./NaimcineIntro').then((m) => ({ default: m.NaimcineIntro }))
+);
+const AvatarMenuSheet = lazyWithRetry(() =>
+  import('./AvatarMenuSheet').then((m) => ({ default: m.AvatarMenuSheet }))
+);
+const PWAInstallOptionsSheet = lazyWithRetry(() =>
+  import('./PWAInstallPrompt').then((m) => ({ default: m.PWAInstallOptionsSheet }))
+);
+const GameMatchInviteModal = lazyWithRetry(() =>
+  import('./games/GameMatchInviteModal').then((m) => ({ default: m.GameMatchInviteModal }))
+);
+const RoomPinPromptModal = lazyWithRetry(() =>
+  import('./RoomPinPromptModal').then((m) => ({ default: m.RoomPinPromptModal }))
+);
 
 const UserProfileHubModal = lazyWithRetry(() =>
   import('./UserProfileHubModal').then((m) => ({ default: m.UserProfileHubModal }))
@@ -247,6 +258,8 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         onDismissFriendNotice={onDismissFriendNotice}
       />
 
+      <React.Suspense fallback={null}>
+      {friendsModalOpen && (
       <FriendsInviteModal
         isOpen={friendsModalOpen}
         onClose={() => setFriendsModalOpen(false)}
@@ -299,6 +312,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         }}
         inviteSentFeedback={inviteSentFeedback}
       />
+      )}
 
       {showIntro && (
         <NaimcineIntro
@@ -328,6 +342,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           onLeaveProtectedRoom={onLeaveRoom}
         />
       )}
+      </React.Suspense>
 
       <React.Suspense fallback={null}>
         {smartTvModalOpen && (
@@ -409,6 +424,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           />
         )}
 
+        {avatarMenuOpen && (
         <AvatarMenuSheet
           isOpen={avatarMenuOpen}
           onClose={() => setAvatarMenuOpen(false)}
@@ -446,12 +462,15 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           onLeaveRoom={onLeaveRoom}
           onSignOut={onSignOut}
         />
+        )}
 
+        {installSheetOpen && (
         <PWAInstallOptionsSheet
           isOpen={installSheetOpen}
           onClose={() => setInstallSheetOpen(false)}
           lang={lang}
         />
+        )}
 
         {settingsSheetOpen && (
           <SettingsBottomSheet
@@ -545,12 +564,16 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         lang={lang}
       />
 
-      <GameMatchInviteModal
-        invite={incomingGameInvite}
-        lang={lang}
-        onAccept={onAcceptGameInvite}
-        onDismiss={onDismissGameInvite}
-      />
+      {incomingGameInvite && (
+        <React.Suspense fallback={null}>
+          <GameMatchInviteModal
+            invite={incomingGameInvite}
+            lang={lang}
+            onAccept={onAcceptGameInvite}
+            onDismiss={onDismissGameInvite}
+          />
+        </React.Suspense>
+      )}
 
       <GlobalVodModals
         lang={lang}

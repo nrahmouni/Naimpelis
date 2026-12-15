@@ -433,7 +433,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-black/80 backdrop-blur-xs"
+        className="fixed inset-0 bg-black/84"
       />
       <aside
         id="rtv-clipbox-drawer"
@@ -725,7 +725,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     <>
       {moreOpen && (
         <div
-          className="md:hidden fixed inset-0 z-[120] bg-black/70 backdrop-blur-md flex items-end"
+          className="md:hidden fixed inset-0 z-[120] bg-black/80 flex items-end"
           onClick={() => setMoreOpen(false)}
         >
           <div
@@ -786,7 +786,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
       <nav
         aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-        className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#07070A]/96 backdrop-blur-xl border-t border-white/[0.06]"
+        className="rtv-premium-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050508]/[0.98] border-t border-white/[0.06]"
       >
         <div className="max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
           {items.map(({ id, label, Icon }) => {

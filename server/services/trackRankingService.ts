@@ -1,5 +1,6 @@
 import type { TrackRecord } from '../extractors/httpHelpers.ts';
 import type { TrackHealthInfo } from '../services/channelHealthMonitor.ts';
+import { getVodHostPenaltyScore, isVodHostInCooldown } from './vodHostCircuitBreaker.ts';
 
 export interface RankCandidateTracksInput {
   allDiscovered: TrackRecord[];
@@ -136,23 +137,29 @@ export function rankCandidateTracks({
   const getEffectiveDownPenalty = (tr: TrackRecord): number => {
     const key = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
     const info = (key && healthMap[key]) || healthMap[String(tr.sourceUrl || '').trim()];
-    if (!info) return 0;
-    if (info.status === 'down') return 2;
-    if ((info.qoeFailures || 0) >= 2) return 1;
-    return 0;
+    const hostCooldownPenalty =
+      isVodHostInCooldown(tr.resolvedStreamUrl) || isVodHostInCooldown(tr.sourceUrl) ? 1 : 0;
+    if (!info) return hostCooldownPenalty;
+    if (info.status === 'down') return 2 + hostCooldownPenalty;
+    if ((info.qoeFailures || 0) >= 2) return 1 + hostCooldownPenalty;
+    return hostCooldownPenalty;
   };
 
   const getTrackHealthScore = (tr: TrackRecord): number => {
     const key = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
     const info = (key && healthMap[key]) || healthMap[String(tr.sourceUrl || '').trim()];
-    if (!info) return 100;
+    const hostPenalty = Math.max(
+      getVodHostPenaltyScore(tr.resolvedStreamUrl),
+      getVodHostPenaltyScore(tr.sourceUrl)
+    );
+    if (!info) return 100 + hostPenalty;
     const statusBase = healthStatusRank(info.status) * 1000;
     const qoePenalty =
       (info.qoeFailures || 0) * 80 +
       (info.qoeRebuffers || 0) * 15 +
       (info.failCount || 0) * 50;
     const latencyScore = Math.min(400, Math.round((info.latencyMs || 150) / 10));
-    return statusBase + qoePenalty + latencyScore;
+    return statusBase + qoePenalty + latencyScore + hostPenalty;
   };
 
   const orderedTracks: TrackRecord[] = [...allDiscovered].sort((a, b) => {
