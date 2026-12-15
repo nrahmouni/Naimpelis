@@ -11,13 +11,15 @@ const token = () => crypto.randomBytes(24).toString('hex');
 export function registerSnakeSelfieRoutes(app: express.Application, getOrigin: (req: express.Request) => string) {
   const sessions = new Map<string, Session>();
   const uploads = new Map<string, Session>();
+  const creates = new Map<string, {count:number; until:number}>();
   const erase = (s: Session) => { sessions.delete(s.read); uploads.delete(s.upload); delete s.photo; };
-  const reap = () => { const now = Date.now(); for (const s of sessions.values()) if (s.expires <= now) erase(s); };
+  const reap = () => { const now = Date.now(); for (const s of sessions.values()) if (s.expires <= now) erase(s); for (const [k,v] of creates) if(v.until<=now)creates.delete(k); };
   const timer = setInterval(reap, 15_000); timer.unref();
   const valid = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{48}$/.test(v);
   const headers = (res: express.Response) => { res.set('Cache-Control', 'no-store, private'); res.set('Referrer-Policy', 'no-referrer'); };
   app.post('/api/games/snake-selfie/create', (req, res) => {
     headers(res); reap();
+    const ip=req.ip||'unknown';let rate=creates.get(ip);if(!rate){if(creates.size>=1000)return res.status(429).json({error:'Inténtalo más tarde'});rate={count:0,until:Date.now()+60_000};creates.set(ip,rate);}if(++rate.count>8)return res.status(429).json({error:'Demasiadas solicitudes'});
     if (sessions.size >= LIMIT) return res.status(429).json({error:'Sesiones ocupadas. Inténtalo más tarde.'});
     let origin: URL; try { origin = new URL(getOrigin(req)); } catch { return res.status(400).json({error:'Origen no válido'}); }
     if (!['https:','http:'].includes(origin.protocol)) return res.status(400).json({error:'Origen no válido'});

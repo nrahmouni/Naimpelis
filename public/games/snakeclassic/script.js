@@ -17,7 +17,7 @@ function fitBoard(){const wrap=document.querySelector('.board-wrap'),w=wrap.clie
 const skins=[["Kiwi","#79df62","#dcff98","#319e58","#245c42","#28664a"],["Bubble","#52c9ff","#c4f8ff","#3579c9","#235477","#2c6386"],["Flama","#ff9c49","#ffe39a","#df654b","#724735","#80523b"],["Luna","#b68cff","#f2dcff","#7859d7","#443d75","#4c4583"],["Candy","#ff80b6","#ffe2ef","#cf5799","#733e66","#80496f"],["Arcoíris","#79e5d4","#fff0a5","#3f9bc6","#285a63","#326872"]];
 let skin=0,mode='easy',sound=true;
 const countries=[["Original",""],["España","🇪🇸",["#e53e46","#ffd85e","#e53e46"]],["Marruecos","🇲🇦",["#d73c45","#188655","#d73c45"]],["Bélgica","🇧🇪",["#242a37","#ffe058","#e54b56"]],["Irlanda","🇮🇪",["#2eaf78","#fff5dc","#f6a049"]],["Francia","🇫🇷",["#397ae0","#f8f6e8","#ef5b65"]],["Portugal","🇵🇹",["#1d9e67","#e74a50","#f9d55f"]],["Brasil","🇧🇷",["#2ca963","#ffdc55","#3978d6"]],["Argentina","🇦🇷",["#7bcaec","#ffffff","#7bcaec"]],["Alemania","🇩🇪",["#252935","#e84d50","#ffd458"]],["Italia","🇮🇹",["#2ba768","#fff6e5","#e95059"]],["Inglaterra","🏴",["#faf4e9","#e64b53","#faf4e9"]],["Países Bajos","🇳🇱",["#e6505b","#fff5e3","#3b78d3"]],["México","🇲🇽",["#23895b","#fff4df","#e74f5a"]]];
-let country=0,selfieImage=null,selfieSession=null,selfiePoll=0,selfieGeneration=0,turboMs=0;
+let country=0,selfieImage=null,selfieSession=null,selfiePoll=0,selfieGeneration=0,turboMs=0,selfieChoice=0;
 try{country=Math.max(0,Math.min(countries.length-1,Number(localStorage.getItem('riffan.snake.country'))||0));}catch(e){}
 function selectCountry(i){country=(i+countries.length)%countries.length;const c=countries[country];document.getElementById('country-name').textContent=(c[1]+' '+c[0]).trim();document.getElementById('country-swatch').style.background=c[2]?'linear-gradient(90deg,'+c[2].map((v,j)=>v+' '+(j*100/3)+'% '+((j+1)*100/3)+'%').join(',')+')':skins[skin][1];try{localStorage.setItem('riffan.snake.country',String(country));}catch(e){}draw();}
 function speedRate(){return turboMs>0?Math.max(65,Math.round(tickRate*.65)):tickRate;}
@@ -27,7 +27,7 @@ try{skin=Math.max(0,Math.min(5,Number(localStorage.getItem('riffan.snake.skin'))
 const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let sparks=[],prevSnake=[],lastMove=0,animId=0,lastPaint=0,menuRow=0,overChoice=0;
 function persist(){try{localStorage.setItem('riffan.snake.skin',String(skin));localStorage.setItem('riffan.snake.mode',mode);localStorage.setItem('riffan.snake.sound',sound?'on':'off');}catch(e){}}
-function selectSkin(i){skin=(i+6)%6;document.querySelectorAll('[data-skin]').forEach((el,j)=>el.setAttribute('aria-pressed',String(j===skin)));persist();updateWorldUI();draw();}
+function selectSkin(i){skin=(i+6)%6;document.querySelectorAll('[data-skin]').forEach((el,j)=>el.setAttribute('aria-pressed',String(j===skin)));persist();updateWorldUI();selectCountry(country);draw();}
 function selectMode(m){mode=m;document.querySelectorAll('[data-mode]').forEach(el=>el.setAttribute('aria-pressed',String(el.getAttribute('data-mode')===mode)));persist();}
 let audio=null,musicPending=false,musicWanted=false;
 const soundtrack=document.getElementById('party-music');
@@ -426,9 +426,10 @@ if(isTv)document.body.classList.add("snake-tv");
 function exitSnake(){closeSelfie();removeSelfie();stopMusic();cancelAnimationFrame(animId);clearInterval(timerId);running=false;if(parent!==window)parent.postMessage({type:"riffan-racing-exit"},location.origin==="null"?"*":location.origin);else location.href="../../../";}
 async function selfieApi(action,body){const r=await fetch('/api/games/snake-selfie/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{}),cache:'no-store'});if(!r.ok)throw Error('Sesión no disponible o caducada');return r.json();}
 function closeSelfie(){selfieGeneration++;clearTimeout(selfiePoll);const token=selfieSession;selfieSession=null;if(token)selfieApi('cancel',{token}).catch(()=>{});document.getElementById('selfie-panel').hidden=true;document.getElementById('selfie-qr').removeAttribute('src');}
+function selfieFocus(){document.getElementById('selfie-close').classList.toggle('remote-selected',selfieChoice===0);document.getElementById('selfie-remove').classList.toggle('remote-selected',selfieChoice===1);}
 function removeSelfie(){selfieImage=null;document.getElementById('selfie-button').textContent='📷 Mi cara (QR)';draw();}
 async function openSelfie(){
- closeSelfie();const generation=selfieGeneration,panel=document.getElementById('selfie-panel'),status=document.getElementById('selfie-status');panel.hidden=false;status.textContent='Generando código…';
+ closeSelfie();const generation=selfieGeneration,panel=document.getElementById('selfie-panel'),status=document.getElementById('selfie-status');panel.hidden=false;selfieChoice=0;selfieFocus();status.textContent='Generando código…';
  try{const data=await selfieApi('create');if(generation!==selfieGeneration){selfieApi('cancel',{token:data.read}).catch(()=>{});return;}selfieSession=data.read;document.getElementById('selfie-qr').src=data.qr;status.textContent='Escanea con la cámara del móvil. Válido 5 minutos.';
  const poll=async()=>{if(generation!==selfieGeneration)return;if(Date.now()>=data.expires){status.textContent='Código caducado. Cierra y vuelve a abrir.';return;}try{const r=await selfieApi('poll',{token:data.read});if(generation!==selfieGeneration)return;if(r.photo){const img=new Image();img.onload=()=>{if(generation!==selfieGeneration)return;selfieImage=img;closeSelfie();document.getElementById('selfie-button').textContent='📷 Foto lista · QR';notify('¡Tu cara está lista!');draw();};img.onerror=()=>{status.textContent='Foto no válida';};img.src=r.photo;return;}}catch(e){if(generation!==selfieGeneration)return;status.textContent='No se pudo conectar. Puedes cerrar y reintentar.';}selfiePoll=setTimeout(poll,1800);};selfiePoll=setTimeout(poll,900);
  }catch(e){if(generation===selfieGeneration)status.textContent='QR no disponible. Puedes jugar sin foto.';}
@@ -438,7 +439,7 @@ function menuFocus(){document.querySelectorAll('.remote-selected').forEach(el=>e
 function returnMenu(){stopMusic();clearInterval(timerId);running=false;paused=false;overOverlay.classList.remove('visible');startOverlay.classList.add('visible');menuRow=0;menuFocus();startMusic();}
 function remoteKey(key,down,repeat){
  if(down&&!repeat&&key!=='Escape')retryAudio();
- if(!document.getElementById('selfie-panel').hidden&&key!=='Escape'){if(down&&!repeat&&key==='Enter')closeSelfie();return true;}
+ if(!document.getElementById('selfie-panel').hidden&&key!=='Escape'){if(down&&!repeat){if(/^Arrow/.test(key)){selfieChoice=1-selfieChoice;selfieFocus();}else if(key==='Enter'){if(selfieChoice===1)removeSelfie();closeSelfie();menuFocus();}}return true;}
  if(down&&!repeat&&startOverlay.classList.contains('visible')&&key!=='Escape'){
   if(key==='ArrowLeft'||key==='ArrowRight'){if(menuRow===0)selectSkin(skin+(key==='ArrowRight'?1:-1));if(menuRow===1)selectMode(mode==='easy'?'normal':'easy');if(menuRow===3)selectCountry(country+(key==='ArrowRight'?1:-1));}
   else if(key==='ArrowDown'||key==='ArrowUp'){menuRow=(menuRow+(key==='ArrowDown'?1:5))%6;}

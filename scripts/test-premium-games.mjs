@@ -128,6 +128,8 @@ try{
   const classic=await launch('snakeclassic');
   await classic.locator('body[data-game-ready=true]').waitFor({state:'attached'});
   assert.equal(await classic.locator('[data-skin]').count(),6);
+  assert.ok(await classic.locator('#country-button').isVisible());
+  assert.ok(await classic.locator('#selfie-button').isVisible());
   await classic.locator('body[data-music-playing=true]').waitFor({state:'attached',timeout:15000});
   assert.ok(await classic.locator('#party-music').evaluate(a=>a.loop&&!a.paused&&a.duration>10));
   const before=await classic.locator('[data-skin][aria-pressed="true"]').getAttribute('data-skin');
