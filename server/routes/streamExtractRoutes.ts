@@ -22,6 +22,7 @@ import {
   normalizeVodLanguageCode,
   quarantineVodSourceUrl,
 } from '../services/vodSourceMapService.ts';
+import { getCatalogRefreshStatus } from '../services/catalogRefreshService.ts';
 
 const extractionCache = new LruTtlCache<string, ExtractedStreamResult>(400, 15 * 60 * 1000);
 
@@ -73,15 +74,22 @@ export function registerStreamExtractRoute(
   const formatResp = (req: express.Request, payload: ExtractedStreamResult) =>
     formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
 
-  app.get('/api/vod/options', async (req, res) => {
+  const handleVodSourcesRequest = async (req: express.Request, res: express.Response) => {
     const mediaTypeParam =
       String(req.query.mediaType || req.query.type || 'movie').toLowerCase() === 'tv'
         ? 'tv'
         : 'movie';
     const tmdbIdParam = String(req.query.tmdbId || '').replace(/\D/g, '');
-    const titleHint = String(req.query.title || '').trim();
+    const titleHint = String(req.query.title || req.query.q || req.query.query || '').trim();
     if (!tmdbIdParam && !titleHint) {
-      return res.status(400).json({ success: false, error: 'Missing tmdbId or title.' });
+      const status = getCatalogRefreshStatus();
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({
+        success: true,
+        schedulerRunning: status.schedulerRunning,
+        totalIndexed: status.totalIndexed,
+        sources: status.sources,
+      });
     }
     const seasonParam = parseInt(String(req.query.season || '1'), 10) || 1;
     const episodeParam = parseInt(String(req.query.episode || '1'), 10) || 1;
@@ -111,7 +119,10 @@ export function registerStreamExtractRoute(
       preferLang,
       ...tree,
     });
-  });
+  };
+
+  app.get('/api/vod/options', handleVodSourcesRequest);
+  app.get('/api/catalog/sources', handleVodSourcesRequest);
 
   app.post('/api/stream/quarantine', (req, res) => {
     const body =

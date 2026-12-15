@@ -400,14 +400,15 @@ export function useVodCatalogState({
       }
     };
 
-    // Safety ceiling: never flash "Sin series directas" while cold TMDB+provider fallback or retry is in flight.
+    // Safety ceiling: give cold searches enough room so we never falsely flash "Sin series directas"
+    // before /api/catalog/movies or /api/catalog/series finishes, while still preventing infinite spinners.
     const hardDeadlineTimer = window.setTimeout(() => {
       if (!active) return;
       primaryMoviesSettled = true;
       primarySeriesSettled = true;
       emitMovies(true);
       emitSeries(true);
-    }, 5500);
+    }, 9500);
 
     // Ultra-fast PG + Redis v1 local catalog fast-lane (< 50ms) paints hits immediately while external enrichment completes
     const pgFastPromise = safeFetchJson<{
@@ -437,6 +438,8 @@ export function useVodCatalogState({
       }>;
     }>(`/api/v1/catalog/search?q=${encodeURIComponent(debouncedHomeQuery)}&limit=16`, {
       signal: controller.signal,
+      retries: 1,
+      timeoutMs: 6500,
     })
       .then((r) => {
         if (!active || !r.data) return;
@@ -479,7 +482,7 @@ export function useVodCatalogState({
 
     const moviePrimaryPromise = safeFetchJson<{ movies?: CatalogMovie[]; items?: CatalogMovie[] }>(
       movieEndpoint,
-      { signal: controller.signal }
+      { signal: controller.signal, retries: 1, timeoutMs: 9000 }
     )
       .then((r) => {
         if (!active) return;
@@ -491,12 +494,12 @@ export function useVodCatalogState({
           : [];
         primaryMovieHits = nextHits;
         primaryMoviesSettled = true;
-        emitMovies(false);
+        emitMovies(true);
       })
       .catch(() => {
         if (active) {
           primaryMoviesSettled = true;
-          emitMovies(false);
+          emitMovies(true);
         }
       });
 
@@ -504,7 +507,7 @@ export function useVodCatalogState({
       `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
         seriesSort
       )}&page=1&lang=${apiSeriesLang}&query=${encodeURIComponent(debouncedHomeQuery)}`,
-      { signal: controller.signal }
+      { signal: controller.signal, retries: 1, timeoutMs: 9000 }
     )
       .then((r) => {
         if (!active) return;
@@ -516,12 +519,12 @@ export function useVodCatalogState({
           : [];
         primarySeriesHits = nextHits;
         primarySeriesSettled = true;
-        emitSeries(false);
+        emitSeries(true);
       })
       .catch(() => {
         if (active) {
           primarySeriesSettled = true;
-          emitSeries(false);
+          emitSeries(true);
         }
       });
 
@@ -530,6 +533,8 @@ export function useVodCatalogState({
       series?: typeof providerSeriesHits;
     }>(`/api/providers/search?q=${encodeURIComponent(debouncedHomeQuery)}&limit=14`, {
       signal: controller.signal,
+      retries: 1,
+      timeoutMs: 5000,
     })
       .then((r) => {
         if (!active) return;
@@ -542,7 +547,7 @@ export function useVodCatalogState({
 
     const sharedClipboxPromise = safeFetchJson<{ items?: typeof clipboxRawItems }>(
       `/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`,
-      { signal: controller.signal }
+      { signal: controller.signal, retries: 1, timeoutMs: 5000 }
     )
       .then((r) => {
         if (!active) return;

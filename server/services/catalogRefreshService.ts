@@ -76,47 +76,45 @@ export async function liveOnDemandFallbackSearch(
   let directMovidyEntry: IndexedCatalogEntry | null = null;
 
   try {
-    try {
-      const hintsToTry = Array.from(
-        new Set([
-          ...generateSpanishTitleHints(cleanQ),
-          ...generateSpanishTitleHints(tmdbSearchQ),
-          tmdbSearchQ,
-          cleanQ,
-        ])
-      ).filter((h) => h && h.length >= 2);
+    const hintsToTry = Array.from(
+      new Set([
+        ...generateSpanishTitleHints(cleanQ),
+        ...generateSpanishTitleHints(tmdbSearchQ),
+        tmdbSearchQ,
+        cleanQ,
+      ])
+    ).filter((h) => h && h.length >= 2);
+    const expectedMediaType = wantMediaType === 'all' ? undefined : wantMediaType;
 
-      const expectedMediaType = wantMediaType === 'all' ? undefined : wantMediaType;
-      const movidyUrl = await findMovidyUrlByTitle(hintsToTry[0] || cleanQ, undefined, {
-        titleHints: hintsToTry,
-        expectedMediaType,
-      }).catch(() => null);
-
-      if (movidyUrl) {
+    const movidyDirectTask = (async () => {
+      try {
+        const movidyUrl = await findMovidyUrlByTitle(hintsToTry[0] || cleanQ, undefined, {
+          titleHints: hintsToTry,
+          expectedMediaType,
+        }).catch(() => null);
+        if (!movidyUrl) return null;
         const mvMeta = await fetchMovidyPageMetadata(movidyUrl).catch(() => null);
-        if (mvMeta && mvMeta.cleanTitle?.trim()) {
-          directMovidyEntry = {
-            id: `movidy-ondemand-${normalizeCompactCatalogQuery(mvMeta.cleanTitle)}`,
-            mediaType: mvMeta.isTvShow ? 'tv' : 'movie',
-            title: mvMeta.cleanTitle,
-            originalTitle: mvMeta.cleanTitle,
-            year: mvMeta.year || 'HD',
-            rating: '',
-            overview: mvMeta.overview || 'Disponible en Movidy.',
-            poster: '',
-            backdrop: '',
-            movidyUrl,
-            languages: ['Castellano', 'Latino', 'VOSE', 'EN'],
-            sources: ['movidy'],
-            popularity: 100,
-            indexedAt: Date.now(),
-          };
-          discovered.push(directMovidyEntry);
-        }
+        if (!mvMeta || !mvMeta.cleanTitle?.trim()) return null;
+        return {
+          id: `movidy-ondemand-${normalizeCompactCatalogQuery(mvMeta.cleanTitle)}`,
+          mediaType: (mvMeta.isTvShow ? 'tv' : 'movie') as 'movie' | 'tv',
+          title: mvMeta.cleanTitle,
+          originalTitle: mvMeta.cleanTitle,
+          year: mvMeta.year || 'HD',
+          rating: '',
+          overview: mvMeta.overview || 'Disponible en Movidy.',
+          poster: '',
+          backdrop: '',
+          movidyUrl,
+          languages: ['Castellano', 'Latino', 'VOSE', 'EN'],
+          sources: ['movidy'] as Array<'movidy'>,
+          popularity: 100,
+          indexedAt: Date.now(),
+        };
+      } catch {
+        return null;
       }
-    } catch {
-      // ignore
-    }
+    })();
 
     const tmdbUrls: Array<{ url: string; lang: 'en-US' | 'es-ES'; forcedType?: 'movie' | 'tv' }> = [
       {
@@ -145,11 +143,15 @@ export async function liveOnDemandFallbackSearch(
     type TmdbRawRow = Parameters<typeof mapTmdbRawToIndexed>[0] & { media_type?: unknown };
     type GnulaLiveItems = Awaited<ReturnType<typeof scrapeGnulaCatalog>>['items'];
 
-    const [tmdbPayloads, gnulaLive] = await Promise.all([
+    const [movidyDirectResult, tmdbPayloads, gnulaLive] = await Promise.all([
+      Promise.race([
+        movidyDirectTask,
+        new Promise<null>((r) => setTimeout(() => r(null), 2800)),
+      ]),
       Promise.all(
         tmdbUrls.map(async (reqCfg) => {
           try {
-            const r = await fetch(reqCfg.url, { signal: AbortSignal.timeout(4000) });
+            const r = await fetch(reqCfg.url, { signal: AbortSignal.timeout(3500) });
             if (!r.ok) return { rows: [] as TmdbRawRow[], reqCfg };
             const json = (await r.json()) as { results?: TmdbRawRow[] };
             return { rows: Array.isArray(json?.results) ? json.results : [], reqCfg };
@@ -164,10 +166,14 @@ export async function liveOnDemandFallbackSearch(
           hasMore: false,
         })),
         new Promise<{ items: GnulaLiveItems; hasMore: boolean }>((r) =>
-          setTimeout(() => r({ items: [], hasMore: false }), 3500)
+          setTimeout(() => r({ items: [], hasMore: false }), 2800)
         ),
       ]),
     ]);
+    if (movidyDirectResult) {
+      directMovidyEntry = movidyDirectResult;
+      discovered.push(directMovidyEntry);
+    }
 
     for (const { rows, reqCfg } of tmdbPayloads) {
       for (const row of rows) {
@@ -430,7 +436,7 @@ export async function liveOnDemandFallbackSearch(
   }
 }
 
-const SOURCE_REFRESH_TIMEOUT_MS = 14_000;
+const SOURCE_REFRESH_TIMEOUT_MS = 28_000;
 
 async function withSourceTimeout<T>(
   fn: () => Promise<T>,

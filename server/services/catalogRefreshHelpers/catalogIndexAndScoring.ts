@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ENV } from '../../config/env.ts';
 import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
+import { upsertMasterMovie, upsertMasterSeries } from '../../db/masterCatalogRepository.ts';
 import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { CHROME_UA, curlGetText } from '../../extractors/httpHelpers.ts';
@@ -61,7 +62,7 @@ const INDEX_TTL_MS = 6 * 60 * 60 * 1000;
 const ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1000;
 
 export const indexedCatalogCache = new LruTtlCache<string, IndexedCatalogEntry>(
-  3000,
+  8000,
   INDEX_TTL_MS
 );
 export const onDemandQueryCache = new LruTtlCache<string, IndexedCatalogEntry[]>(
@@ -285,8 +286,8 @@ interface CatalogSnapshotPayload {
 
 const CATALOG_SNAPSHOT_REDIS_KEY = 'catalog:index:snapshot:v1';
 const CATALOG_SNAPSHOT_TTL_SEC = 6 * 60 * 60;
-const CATALOG_SNAPSHOT_MAX_ENTRIES = 900;
-const CATALOG_SNAPSHOT_MAX_BYTES = 1_200_000;
+const CATALOG_SNAPSHOT_MAX_ENTRIES = 3000;
+const CATALOG_SNAPSHOT_MAX_BYTES = 4_000_000;
 
 function resolveCatalogSnapshotDiskPath(customDiskPath?: string): string {
   if (customDiskPath && customDiskPath.trim()) {
@@ -315,7 +316,7 @@ export function getIndexedCatalogEntriesSnapshot(limit = 300): IndexedCatalogEnt
   return collectPersistableEntries(safeLimit);
 }
 
-export async function persistCatalogIndexToPostgres(maxRows = 240): Promise<number> {
+export async function persistCatalogIndexToPostgres(maxRows = 1500): Promise<number> {
   if (!isPostgresReady()) return 0;
   const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
   const entries = collectPersistableEntries(safeMax);
@@ -343,7 +344,53 @@ export async function persistCatalogIndexToPostgres(maxRows = 240): Promise<numb
     if (res) {
       written += 1;
     }
-    if ((idx + 1) % 20 === 0) {
+
+    // Also persist Movidy, Gnula, SeriesMetro & TMDB indexed entries into master movies/series tables
+    // so /api/v1/catalog/search and PostgreSQL queries find the entire mapped catalog instantly.
+    const yearNum = parseInt(String(entry.year || ''), 10);
+    const ratingNum = parseFloat(String(entry.rating || ''));
+    const entryMeta: Record<string, unknown> = {
+      sources: entry.sources,
+      ...(entry.movidyUrl ? { movidyUrl: entry.movidyUrl } : {}),
+      ...(entry.gnulaUrl ? { gnulaUrl: entry.gnulaUrl } : {}),
+      ...(entry.seriesMetroUrl ? { seriesMetroUrl: entry.seriesMetroUrl } : {}),
+      ...(entry.seriesKaoUrl ? { seriesKaoUrl: entry.seriesKaoUrl } : {}),
+      ...(entry.vestUrl ? { vestUrl: entry.vestUrl } : {}),
+      ...(entry.altTitle ? { altTitle: entry.altTitle } : {}),
+    };
+    if (entry.mediaType === 'tv') {
+      await upsertMasterSeries({
+        externalId: entry.id,
+        tmdbId,
+        title: entry.title.slice(0, 220),
+        originalTitle: (entry.originalTitle || entry.title).slice(0, 220),
+        year: Number.isFinite(yearNum) && yearNum > 1900 ? yearNum : null,
+        rating: Number.isFinite(ratingNum) ? ratingNum : 0,
+        overview: entry.overview || '',
+        posterUrl: entry.poster || null,
+        backdropUrl: entry.backdrop || entry.poster || null,
+        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ['ES'],
+        popularity: Number(entry.popularity || 0),
+        metadata: entryMeta,
+      }).catch(() => null);
+    } else {
+      await upsertMasterMovie({
+        externalId: entry.id,
+        tmdbId,
+        title: entry.title.slice(0, 220),
+        originalTitle: (entry.originalTitle || entry.title).slice(0, 220),
+        year: Number.isFinite(yearNum) && yearNum > 1900 ? yearNum : null,
+        rating: Number.isFinite(ratingNum) ? ratingNum : 0,
+        overview: entry.overview || '',
+        posterUrl: entry.poster || null,
+        backdropUrl: entry.backdrop || entry.poster || null,
+        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ['ES'],
+        popularity: Number(entry.popularity || 0),
+        metadata: entryMeta,
+      }).catch(() => null);
+    }
+
+    if ((idx + 1) % 15 === 0) {
       await yieldToEventLoop();
     }
   }

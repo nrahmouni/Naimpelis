@@ -43,6 +43,7 @@ import {
   resolveOrderedCandidateTracks,
 } from './catalogTrackResolver.ts';
 import type { RankCandidateTracksFn } from '../streamExtractRoutes.ts';
+import { searchIndexedCatalog } from '../../services/catalogRefreshService.ts';
 import { getAuthorizedVodFeed } from '../../services/providers/authorizedVodFeed.ts';
 import {
   isVodSourceUrlQuarantined,
@@ -275,8 +276,25 @@ export async function handleCatalogMediaExtract(
     persistedSourceTracks = res;
   });
 
-  // Tier 1 (Fast Primary): only fast, verified VOD sources run at t=0ms so slow/dead
-  // scrapers never saturate libuv DNS threads or starve Embed69 / Movidy / HLS unpacking.
+  // Enrich missing direct Movidy/Gnula URLs from our warm indexed catalog (0ms RAM lookup)
+  let resolvedMovidyUrl = effectiveMovidyUrl;
+  let resolvedGnulaUrl = effectiveGnulaUrl;
+  if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && (combinedTitleHints.length > 0 || resolvedTmdbId)) {
+    const idxQuery = tmdbResolvedTitle || combinedTitleHints[0] || titleHint || '';
+    if (idxQuery.length >= 2) {
+      const idxMatches = searchIndexedCatalog(idxQuery, { mediaType: effectiveMediaType, limit: 8 });
+      const bestIdx =
+        (resolvedTmdbId
+          ? idxMatches.find((e) => Number(e.tmdbId || 0) === Number(resolvedTmdbId))
+          : null) || idxMatches[0];
+      if (bestIdx) {
+        if (!resolvedMovidyUrl && bestIdx.movidyUrl) resolvedMovidyUrl = bestIdx.movidyUrl;
+        if (!resolvedGnulaUrl && bestIdx.gnulaUrl) resolvedGnulaUrl = bestIdx.gnulaUrl;
+      }
+    }
+  }
+
+  // Tier 1 (Fast Primary): run Embed69, Movidy, Gnula, SeriesMetro (TV), ClipBox & Warm Providers in parallel at t=0ms
   const embed69P =
     !directOnly && (resolvedTmdbId || combinedTitleHints.length > 0)
       ? withExtractTimeout(
@@ -295,7 +313,7 @@ export async function handleCatalogMediaExtract(
             force: forceExtract,
             skipGnula: true,
           }),
-          3800,
+          4200,
           [] as TrackRecord[]
         ).then((res) => {
           esTracks = res;
@@ -304,7 +322,7 @@ export async function handleCatalogMediaExtract(
 
   const movidyP = withExtractTimeout(
     resolveMovidyTracksForCatalog({
-      effectiveMovidyUrl,
+      effectiveMovidyUrl: resolvedMovidyUrl,
       combinedTitleHints,
       effectiveYearForExtract,
       effectiveMediaType,
@@ -314,7 +332,7 @@ export async function handleCatalogMediaExtract(
       season: effectiveSeason,
       episode: effectiveEpisode,
     }),
-    3000,
+    3800,
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
@@ -330,7 +348,7 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
             preferLang,
-            limit: 20,
+            limit: 12,
           }),
           1800,
           [] as TrackRecord[]
@@ -339,24 +357,69 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
 
-  const gnulaExplicitP = hasExplicitGnulaUrl
+  const gnulaExplicitP =
+    resolvedGnulaUrl || combinedTitleHints.length > 0
+      ? withExtractTimeout(
+          resolveGnulaTracksForCatalog({
+            effectiveGnulaUrl: resolvedGnulaUrl,
+            combinedTitleHints,
+            effectiveYearForExtract,
+            effectiveMediaType,
+            resolvedTmdbId,
+            tmdbDirector,
+            tmdbRuntimeMin,
+            effectiveSeason,
+            effectiveEpisode,
+            preferLang,
+          }),
+          3800,
+          [] as TrackRecord[]
+        ).then((res) => {
+          gnulaTracks = res;
+        })
+      : Promise.resolve();
+
+  const seriesMetroP =
+    effectiveMediaType === 'tv' && combinedTitleHints.length > 0
+      ? withExtractTimeout(
+          extractSpanishSeriesTracks({
+            tmdbId: resolvedTmdbId,
+            mediaType: effectiveMediaType,
+            season: effectiveSeason,
+            episode: effectiveEpisode,
+            titleHints: combinedTitleHints,
+          }),
+          3800,
+          [] as TrackRecord[]
+        ).then((res) => {
+          spanishSeriesTracks = res;
+        })
+      : Promise.resolve();
+
+  const clipboxTier1P = resolvedTmdbId
     ? withExtractTimeout(
-        resolveGnulaTracksForCatalog({
-          effectiveGnulaUrl,
-          combinedTitleHints,
-          effectiveYearForExtract,
-          effectiveMediaType,
-          resolvedTmdbId,
-          tmdbDirector,
-          tmdbRuntimeMin,
-          effectiveSeason,
-          effectiveEpisode,
-          preferLang,
+        extractClipboxDirectStreams({
+          tmdbId: resolvedTmdbId,
+          mediaType: effectiveMediaType,
+          season: effectiveSeason,
+          episode: effectiveEpisode,
+          originalLanguage: tmdbOriginalLanguage,
+          skipStreamProbe: true,
         }),
         3200,
-        [] as TrackRecord[]
+        { tracks: [], subtitles: [] } as ClipboxDirectExtractResult
       ).then((res) => {
-        gnulaTracks = res;
+        if (res.tracks.length > 0) {
+          clipboxExtracted = {
+            tracks: res.tracks.map((tr) => ({
+              ...tr,
+              label: /^clipbox\b/i.test(tr.label || '')
+                ? tr.label
+                : `ClipBox · ${String(tr.label || 'Original HD').replace(/\s*·\s*ClipBox\s*(?:HLS|MP4)?/gi, '').trim()}`,
+            })),
+            subtitles: res.subtitles.length > 0 ? res.subtitles : clipboxExtracted.subtitles,
+          };
+        }
       })
     : Promise.resolve();
 
@@ -419,6 +482,8 @@ export async function handleCatalogMediaExtract(
     movidyP,
     providerP,
     gnulaExplicitP,
+    seriesMetroP,
+    clipboxTier1P,
     montepinarP,
     vestP,
     trackedAuthorizedVodP,
@@ -672,7 +737,7 @@ export async function handleCatalogMediaExtract(
         getTrackHealthScore: snap1.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: 2400,
+        maxResolveBudgetMs: Math.max(900, Math.min(2200, 8_400 - (Date.now() - extractStartedAt))),
         deadUrls,
       });
       if (wave1Result) {
@@ -723,14 +788,15 @@ export async function handleCatalogMediaExtract(
     }
   }
 
-  // Wave 2 (Bounded Rescue): wait briefly for remaining providers instead of blocking 10-25s on dead mirrors.
+  // Wave 2 (Bounded Rescue): stay strictly within the 12s server budget so valid streams never hit false 504s.
   if (!resolvedSelection) {
-    const wave2WaitMs = wave1FallbackSelection ? 1400 : 3400;
+    const wave2RemainingForWait = Math.max(300, 7_200 - (Date.now() - extractStartedAt));
+    const wave2WaitMs = Math.min(wave1FallbackSelection ? 1100 : 2500, wave2RemainingForWait);
     await withExtractTimeout(fullDiscoveryPromise, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
 
-    const maxResolveBudgetMs = Math.max(1800, Math.min(3200, 8_500 - (Date.now() - extractStartedAt)));
+    const maxResolveBudgetMs = Math.max(900, Math.min(2600, 9_200 - (Date.now() - extractStartedAt)));
     resolvedSelection = await resolveOrderedCandidateTracks({
       orderedTracks: snap2.orderedTracks,
       getLangScore: snap2.getLangScore,
@@ -747,8 +813,8 @@ export async function handleCatalogMediaExtract(
       resolvedSelection = wave1FallbackSelection;
     }
 
-    // Last-chance fast rescue if all sources returned empty/timed out on first try and budget remains
-    if (!resolvedSelection && Date.now() - extractStartedAt < 6_500) {
+    // Last-chance fast rescue only if plenty of wall-clock budget remains (< 6.0s elapsed)
+    if (!resolvedSelection && Date.now() - extractStartedAt < 6_000) {
       const retryTasks: Array<Promise<void>> = [];
       if (resolvedTmdbId && clipboxExtracted.tracks.length === 0) {
         retryTasks.push(

@@ -221,27 +221,22 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
   const started = Date.now();
   let count = 0;
   try {
-    const targets: Array<{ path: string; mediaType: 'movie' | 'tv' }> = [
-      { path: '/pelis/', mediaType: 'movie' },
-      { path: '/pelis/page/2/', mediaType: 'movie' },
-      { path: '/shows/', mediaType: 'tv' },
-      { path: '/shows/page/2/', mediaType: 'tv' },
-    ];
+    const targets: Array<{ path: string; mediaType: 'movie' | 'tv' }> = [];
+    for (let p = 1; p <= 8; p += 1) {
+      targets.push({ path: p === 1 ? '/pelis/' : `/pelis/page/${p}/`, mediaType: 'movie' });
+      targets.push({ path: p === 1 ? '/shows/' : `/shows/page/${p}/`, mediaType: 'tv' });
+    }
 
-    const settledPages = await Promise.allSettled(
-      targets.map(async (target) => ({
-        target,
-        html: await fetchMovidyWithMirrorFailover(target.path, '/', 6_000),
-      }))
-    );
-
-    for (const outcome of settledPages) {
-      if (outcome.status !== 'fulfilled') continue;
-      const { target, html } = outcome.value;
-      if (!html) continue;
+    const seenSlugs = new Set<string>();
+    await runBoundedPool(targets, 4, async (target) => {
+      const html = await fetchMovidyWithMirrorFailover(target.path, '/', 5_500).catch(() => '');
+      if (!html) return;
       const cards = parseMovidyCardsFromHtml(html);
       for (const card of cards) {
-        if (!card.posterUrl) continue;
+        if (!card.posterUrl || !card.slug) continue;
+        const dedupeKey = `${target.mediaType}:${card.slug}`;
+        if (seenSlugs.has(dedupeKey)) continue;
+        seenSlugs.add(dedupeKey);
         upsertIndexedEntry({
           id: `movidy-${card.slug}`,
           mediaType: target.mediaType,
@@ -260,12 +255,12 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
           indexedAt: Date.now(),
         });
         count += 1;
-        if (count % 20 === 0) {
+        if (count % 25 === 0) {
           await yieldToEventLoop();
         }
       }
       await yieldToEventLoop();
-    }
+    });
 
     const warmCount = count > 0 ? count : countIndexedEntriesBySource('movidy');
     const metric: SourceRefreshMetric = {
@@ -305,46 +300,48 @@ async function refreshGnulaSource(force = false): Promise<SourceRefreshMetric> {
     ]).finally(() => {
       if (dirTimer) clearTimeout(dirTimer);
     });
-    const [moviesP1, seriesP1, moviesP2, seriesP2, animeP1] = await Promise.all([
-      scrapeGnulaCatalog({ mediaType: 'movie', page: 1, bypassCache: force }).catch(() => ({ items: [], hasMore: false })),
-      scrapeGnulaCatalog({ mediaType: 'tv', page: 1, bypassCache: force }).catch(() => ({ items: [], hasMore: false })),
-      scrapeGnulaCatalog({ mediaType: 'movie', page: 2, bypassCache: force }).catch(() => ({ items: [], hasMore: false })),
-      scrapeGnulaCatalog({ mediaType: 'tv', page: 2, bypassCache: force }).catch(() => ({ items: [], hasMore: false })),
-      scrapeGnulaCatalog({ mediaType: 'tv', category: 'anime', page: 1, bypassCache: force }).catch(() => ({
-        items: [],
-        hasMore: false,
-      })),
-    ]);
-
-    const combinedItems = [
-      ...moviesP1.items,
-      ...moviesP2.items,
-      ...seriesP1.items,
-      ...seriesP2.items,
-      ...animeP1.items,
-    ];
-    for (const item of combinedItems) {
-      upsertIndexedEntry({
-        id: item.id,
-        mediaType: item.mediaType,
-        title: item.title,
-        originalTitle: item.originalTitle || item.title,
-        year: item.year || 'HD',
-        rating: item.rating || '',
-        overview: item.overview,
-        poster: item.poster,
-        backdrop: item.backdrop || item.poster,
-        gnulaUrl: item.gnulaUrl,
-        languages: item.languages,
-        sources: ['gnula'],
-        popularity: 21,
-        indexedAt: Date.now(),
-      });
-      gCount += 1;
-      if (gCount % 20 === 0) {
-        await yieldToEventLoop();
-      }
+    const gnulaTargets: Array<{ mediaType: 'movie' | 'tv'; page: number; category?: string }> = [];
+    for (let p = 1; p <= 6; p += 1) {
+      gnulaTargets.push({ mediaType: 'movie', page: p });
+      gnulaTargets.push({ mediaType: 'tv', page: p });
     }
+    gnulaTargets.push({ mediaType: 'tv', category: 'anime', page: 1 });
+    gnulaTargets.push({ mediaType: 'tv', category: 'anime', page: 2 });
+
+    const seenGnulaIds = new Set<string>();
+    await runBoundedPool(gnulaTargets, 4, async (t) => {
+      const res = await scrapeGnulaCatalog({
+        mediaType: t.mediaType,
+        category: t.category,
+        page: t.page,
+        bypassCache: force,
+      }).catch(() => ({ items: [] as Awaited<ReturnType<typeof scrapeGnulaCatalog>>['items'], hasMore: false }));
+      for (const item of res.items) {
+        if (!item?.id || seenGnulaIds.has(item.id)) continue;
+        seenGnulaIds.add(item.id);
+        upsertIndexedEntry({
+          id: item.id,
+          mediaType: item.mediaType,
+          title: item.title,
+          originalTitle: item.originalTitle || item.title,
+          year: item.year || 'HD',
+          rating: item.rating || '',
+          overview: item.overview,
+          poster: item.poster,
+          backdrop: item.backdrop || item.poster,
+          gnulaUrl: item.gnulaUrl,
+          languages: item.languages,
+          sources: ['gnula'],
+          popularity: 21,
+          indexedAt: Date.now(),
+        });
+        gCount += 1;
+        if (gCount % 25 === 0) {
+          await yieldToEventLoop();
+        }
+      }
+      await yieldToEventLoop();
+    });
 
     const warmCount = gCount > 0 ? gCount : countIndexedEntriesBySource('gnula');
     const metric: SourceRefreshMetric = {
@@ -591,16 +588,20 @@ export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
     }
 
     if (htmlPages.length > 0 && activeCatalogPath !== '/') {
-      const page2Url = `${activeOrigin}${activeCatalogPath.replace(/\/+$/, '')}/page/2/`;
-      const page2Html = await fetchHtmlSafe(page2Url, `${activeOrigin}${activeCatalogPath}`);
-      if (page2Html && page2Html.length > 500 && /\/serie\/[a-z0-9-]+/i.test(page2Html)) {
-        htmlPages.push(page2Html);
-      }
+      const extraPageNums = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+      const baseCatalogClean = activeCatalogPath.replace(/\/+$/, '');
+      await runBoundedPool(extraPageNums, 3, async (pageNum) => {
+        const pageUrl = `${activeOrigin}${baseCatalogClean}/page/${pageNum}/`;
+        const pageHtml = await fetchHtmlSafe(pageUrl, `${activeOrigin}${activeCatalogPath}`).catch(() => '');
+        if (pageHtml && pageHtml.length > 500 && /\/serie\/[a-z0-9-]+/i.test(pageHtml)) {
+          htmlPages.push(pageHtml);
+        }
+      });
     }
 
     const seenSlugs = new Set<string>();
     for (const pageHtml of htmlPages) {
-      const cards = parseSeriesMetroCardsFromHtml(pageHtml, activeOrigin, 40);
+      const cards = parseSeriesMetroCardsFromHtml(pageHtml, activeOrigin, 60);
       for (const card of cards) {
         if (seenSlugs.has(card.slug)) continue;
         seenSlugs.add(card.slug);

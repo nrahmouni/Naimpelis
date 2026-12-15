@@ -247,22 +247,23 @@ export async function resolveOrderedCandidateTracks(opts: {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
           probeProviderStreamAlive(u),
-          remainingBudget(2400),
+          remainingBudget(1500),
           null
         );
-        if (!alive) {
-          markDead(idx, candidate, alive === false);
+        if (alive === false) {
+          markDead(idx, candidate, true);
           return null;
         }
+        // If probe timed out (alive === null), still allow playback rather than discarding a live Xtream VOD stream
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(u, remainingBudget(2000)),
-          remainingBudget(2100),
+          probeHlsProxyManifestAlive(u, remainingBudget(1700)),
+          remainingBudget(1800),
           null
         );
-        if (!alive) {
-          markDead(idx, candidate, alive === false);
+        if (alive === false) {
+          markDead(idx, candidate, true);
           return null;
         }
       }
