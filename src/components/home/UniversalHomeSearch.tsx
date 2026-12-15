@@ -269,7 +269,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           controller.abort();
           setLoadingRemote(false);
         }
-      }, 4800);
+      }, 10_500);
       let pendingCatalog = 2;
       let fastMovies: CatalogMovie[] = [];
       let fastSeries: CatalogMovie[] = [];
@@ -419,7 +419,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           setRemoteMusic(nextMusic);
         })
         .catch(() => undefined);
-    }, 140);
+    }, 260);
 
     return () => {
       active = false;

@@ -130,7 +130,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           controller.abort();
           setLoadingRemote(false);
         }
-      }, 4500);
+      }, 10_500);
 
       let pendingPrimary = 2;
       let fastMovies: CatalogMovie[] = [];
@@ -264,7 +264,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           });
         })
         .catch(() => undefined);
-    }, 120);
+    }, 260);
 
     return () => {
       active = false;
