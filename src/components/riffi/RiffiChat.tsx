@@ -9,15 +9,19 @@ type Message={role:'user'|'assistant';text:string;movie?:CatalogMovie;local?:boo
 type Props={open:boolean;lang:AppLanguage;movies:CatalogMovie[];matches:LiveScoreMatch[];onClose:()=>void;onVoice:(text:string)=>void;onMovie:(movie:CatalogMovie)=>void};
 export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Props){
   const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
+  const [viewport,setViewport]=useState({height:0,bottom:0});
   const [messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState(''),[pending,setPending]=useState(false);
   const request=useRef<AbortController|null>(null),busy=useRef(false),list=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
   const callbacks=useRef({onVoice,onClose});callbacks.current={onVoice,onClose};
   useBackInterceptor(open,'riffi-chat',()=>callbacks.current.onClose(),{priority:75});
   useEffect(()=>{
     if(!open){request.current?.abort();request.current=null;busy.current=false;setPending(false);return;}
+    const vv=window.visualViewport;
+    const update=()=>setViewport({height:vv?.height||window.innerHeight,bottom:Math.max(0,window.innerHeight-(vv?.height||window.innerHeight)-(vv?.offsetTop||0))});
+    update();vv?.addEventListener('resize',update);vv?.addEventListener('scroll',update);window.addEventListener('resize',update);
     input.current?.focus({preventScroll:true});
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();callbacks.current.onClose();}};
-    document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);
+    document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);vv?.removeEventListener('resize',update);vv?.removeEventListener('scroll',update);window.removeEventListener('resize',update);};
   },[open]);
   useEffect(()=>()=>request.current?.abort(),[]);
   useEffect(()=>{if(open&&list.current)list.current.scrollTop=list.current.scrollHeight;},[messages,pending,open]);
@@ -44,7 +48,7 @@ export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Pro
   };
   const send=async(value:string)=>{
     const text=value.trim().slice(0,500);if(!text||busy.current||!open)return;
-    const history:Message[]=[...messages,{role:'user',text}].slice(-30);
+    const history:Message[]=[...messages,{role:'user' as const,text}].slice(-30);
     setMessages(history);setDraft('');setPending(true);busy.current=true;
     const ctrl=new AbortController();request.current=ctrl;
     const timeout=window.setTimeout(()=>ctrl.abort(),22000);
@@ -64,7 +68,7 @@ export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Pro
     setMessages(old=>[...old,response].slice(-30));callbacks.current.onVoice(response.text);
   };
   if(!open)return null;
-  return <section className="riffi-chat" role="dialog" aria-label={t('Chat con Riffi','Xat amb Riffi','Chat with Riffi')}>
+  return <section className="riffi-chat" style={{"--riffi-vh":viewport.height?viewport.height+"px":"100dvh","--riffi-keyboard":viewport.bottom+"px"} as React.CSSProperties} role="dialog" aria-label={t('Chat con Riffi','Xat amb Riffi','Chat with Riffi')}>
     <header><span className="riffi-chat-mark"><MessageCircle size={20}/></span><div><strong>RIFFI</strong><small>{t('Habla, humano.','Parla, humà.','Speak, human.')}</small></div><button type="button" disabled={pending} onClick={()=>setMessages([])} aria-label={t('Borrar conversación','Esborrar conversa','Clear conversation')}><Trash2 size={17}/></button><button type="button" onClick={onClose} aria-label={t('Cerrar chat','Tancar xat','Close chat')}><X size={21}/></button></header>
     <div ref={list} className="riffi-chat-history" role="log" aria-live="polite">
       {!messages.length&&<div className="riffi-chat-welcome"><strong>{t('¿Qué quieres?','Què vols?','What do you want?')}</strong><p>{t('Pregúntame lo que quieras. No prometo ser simpático.','Pregunta’m el que vulguis. No prometo ser simpàtic.','Ask me anything. No promises I will be nice.')}</p><div>{[t('Recomiéndame una peli','Recomana’m una pel·li','Recommend a movie'),t('¿Hay partido?','Hi ha partit?','Any matches?'),t('¿Cómo está Riffina?','Com està la Riffina?','How is Riffina?')].map(q=><button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div></div>}
