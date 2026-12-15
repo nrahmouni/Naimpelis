@@ -4,6 +4,7 @@ import {Heart,Gamepad2,Volume2,VolumeX,EyeOff,X,Play,Trophy,Zap} from 'lucide-re
 import type {AppLanguage,CatalogMovie,LiveScoreMatch} from '../../types';
 import {pickLang} from '../../utils/i18n';
 import {triggerHaptic} from '../../utils/haptics';
+import {RiffiAvatar3D} from './RiffiAvatar3D';
 import './riffiCompanion.css';
 
 type Props={lang:AppLanguage; movies:CatalogMovie[]; matches:LiveScoreMatch[]; world:string; onGame:()=>void; onMovie:(movie:CatalogMovie)=>void; onSports:()=>void};
@@ -13,8 +14,8 @@ type Bubble={text:string;movie?:CatalogMovie;sports?:boolean};
 type Effect={id:number;kind:'fire'|'lightning'|'spit'|'vomit';from:Position;to:Position};
 const PREF='riffan:riffi:companion:v1';
 function readPref(){try{const p=JSON.parse(localStorage.getItem(PREF)||'{}');return {quiet:Boolean(p.quiet),hidden:Boolean(p.hidden)};}catch{return {quiet:false,hidden:false};}}
-function initialPosition(){return {x:Math.max(8,window.innerWidth-94),y:Math.max(72,window.innerHeight-225)};}
-function clamp(p:Position){return {x:Math.max(8,Math.min(window.innerWidth-86,p.x)),y:Math.max(72,Math.min(window.innerHeight-152,p.y))};}
+function initialPosition(){return {x:Math.max(8,window.innerWidth-124),y:Math.max(72,window.innerHeight-245)};}
+function clamp(p:Position){return {x:Math.max(8,Math.min(window.innerWidth-116,p.x)),y:Math.max(72,Math.min(window.innerHeight-190,p.y))};}
 export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSports}:Props){
   const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
   const [prefs,setPrefs]=useState(readPref);
@@ -23,6 +24,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const [menu,setMenu]=useState(false);
   const [effect,setEffect]=useState<Effect|null>(null);
   const [happy,setHappy]=useState(false);
+  const [avatarReady,setAvatarReady]=useState(false);
   const [routine,setRoutine]=useState<Routine|null>(null);
   const routineRef=useRef<Routine|null>(null);
   const routineTimer=useRef<number|undefined>(undefined);
@@ -49,7 +51,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   };
   const move=()=>{
     if(drag.current||document.hidden||routineRef.current)return;
-    const side=posRef.current.x>window.innerWidth/2?12:window.innerWidth-90;
+    const side=posRef.current.x>window.innerWidth/2?12:window.innerWidth-120;
     const y=72+Math.random()*Math.max(0,window.innerHeight-255);
     setPos(clamp({x:side,y}));
   };
@@ -61,7 +63,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     const targets=Array.from(document.querySelectorAll<HTMLElement>('[data-workspace-scroll] .rtv-poster-art,[data-workspace-scroll] .rtv-channel-row,[data-workspace-scroll] .rtv-match-card,[data-workspace-scroll] article')).map(el=>el.getBoundingClientRect()).filter(r=>r.width>30&&r.height>20&&r.top>60&&r.bottom<window.innerHeight-80);
     const target=targets[Math.floor(Math.random()*targets.length)];
     const to=target?{x:target.left+target.width/2,y:target.top+target.height/2}:{x:window.innerWidth*.5,y:window.innerHeight*.38};
-    setEffect({id:++sequence.current,kind,from:{x:p.x+38,y:p.y+35},to});
+    setEffect({id:++sequence.current,kind,from:{x:p.x+53,y:p.y+61},to});
     window.clearTimeout(timers.current.effect);timers.current.effect=window.setTimeout(()=>setEffect(null),kind==='spit'||kind==='vomit'?2600:1250);
     if(kind==='spit')speak({text:t('¡Pffft! Limpia eso, anda.','Pfff! Neteja això!','Pfft! Clean that up.')});
     if(kind==='vomit')speak({text:t('Uf… demasiadas palomitas. ¡Perdón!','Uf… massa crispetes. Perdó!','Ugh… too much popcorn. Sorry!')});
@@ -120,7 +122,19 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>7){d.moved=true;dragged.current=true;setPos(clamp({x:d.origin.x+dx,y:d.origin.y+dy}));}}}
           onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
           onClick={()=>{if(dragged.current){dragged.current=false;return;}setMenu(v=>!v);setBubble(null);}}>
-          <span className="riffi-avatar-antenna"/><span className="riffi-avatar-head"><span className="riffi-avatar-visor"><i/><i/><b/></span></span><span className="riffi-avatar-body"><i/></span><span className="riffi-avatar-jet"/><span className="riffi-avatar-name">RIFFI</span>
+          <span className="riffi-octopus-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
+            <svg viewBox="0 0 120 130" width="100%" height="100%">
+              <defs><radialGradient id="riffi-skin" cx=".35" cy=".2" r=".8"><stop stopColor="#d4a0ed"/><stop offset="1" stopColor="#773d9d"/></radialGradient><linearGradient id="riffi-cloth" x2=".8" y2="1"><stop stopColor="#fff5df"/><stop offset="1" stopColor="#c6a988"/></linearGradient></defs>
+              {Array.from({length:8},(_,i)=>{const a=(i-3.5)*.43;const x=60+Math.sin(a)*48;return <path key={i} d={'M '+(60+Math.sin(a)*22)+' 77 Q '+x+' 107 '+(x+Math.sin(a)*7)+' '+(108-i%2*8)} fill="none" stroke="#9857ba" strokeWidth="12" strokeLinecap="round"/>;})}
+              <ellipse cx="60" cy="61" rx="35" ry="38" fill="url(#riffi-skin)"/>
+              <ellipse cx="60" cy="27" rx="39" ry="23" fill="url(#riffi-cloth)"/>
+              <path d="M25 35 Q59 14 95 35 M29 24 Q61 6 90 23" fill="none" stroke="#cfb99a" strokeWidth="5" strokeLinecap="round"/>
+              <ellipse cx="64" cy="34" rx="7" ry="9" fill="#d9aa55"/><ellipse cx="64" cy="34" rx="4" ry="6" fill="#1d9696"/>
+              {[45,75].map(x=><g key={x}><ellipse cx={x} cy="60" rx="13" ry="16" fill="#fff9ed"/><ellipse cx={x} cy="61" rx="7" ry="10" fill="#2c8996"/><ellipse cx={x} cy="62" rx="4" ry="6" fill="#17101d"/><circle cx={x-2} cy="57" r="2" fill="#fff"/></g>)}
+              <path d="M51 83 Q60 89 69 83" fill="none" stroke="#5b255d" strokeWidth="3" strokeLinecap="round"/>
+            </svg></span>
+          <RiffiAvatar3D mood={routine||'idle'} happy={happy} talking={Boolean(bubble)} onReady={setAvatarReady}/>
+          <span className="riffi-avatar-name">RIFFI</span>
         </button>
         {routine&&<div className={'riffi-routine-scene riffi-scene-'+routine} aria-hidden="true">{routine==='eat'?<><span className="riffi-snack">🍿</span><i className="riffi-crumb">✦</i></>:routine==='sleep'?<><span className="riffi-pillow"/><span className="riffi-zzz">Z z z</span></>:routine==='bathroom'?<div className="riffi-bathroom"><span>WC</span><i/><small>🚽</small></div>:routine==='date'?<><div className="riffi-date-set"><div className="riffi-bed"><div className="riffi-bed-headboard"/><div className="riffi-bed-pillow"/><div className="riffi-bed-pillow second"/><div className="riffi-bed-pair"><span className="riffi-bed-face"><i/><i/></span><span className="riffi-bed-face riffina-face"><i/><i/></span></div><div className="riffi-bed-duvet"/><div className="riffi-bed-curtain"/></div><span className="riffi-date-hearts">♥ ♡ ♥</span><span className="riffi-date-caption">{t('No molestar','No molesteu','Do not disturb')}</span></div></>:<span className="riffi-dance-notes">♪ ♫</span>}</div>}
         {(bubble||menu)&&<div className={'riffi-companion-panel '+(right?'is-right':'is-left')+' '+(above?'is-above':'is-below')}>
