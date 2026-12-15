@@ -230,3 +230,9 @@
 @keyframes riffi-mess-drop {from{opacity:0;scale:.35}to{opacity:1;scale:1}}
 @keyframes riffi-broom-swing {0%{opacity:0;transform:translate(-50%,-50%) rotate(80deg)}25%{opacity:1}65%{transform:translate(-50%,-50%) rotate(-50deg);opacity:1}100%{opacity:0;transform:translate(-50%,-50%) rotate(-65deg)}}
 @media(prefers-reduced-motion:reduce){.riffi-companion.riffi-walking,.riffi-companion.riffi-walking .riffi-rat-fallback,.riffi-mess,.riffi-sweep{animation:none!important;transition:none!important}}
+
+
+.riffi-companion.riffi-fleeing {pointer-events:none;animation:riffi-flee .42s ease-in both;}
+.riffi-companion.riffi-fleeing .riffi-avatar {pointer-events:none;animation:none;}
+@keyframes riffi-flee {0%{opacity:1;transform:translate(0,0) rotate(0)}22%{transform:translate(5px,-10px) rotate(-12deg)}100%{opacity:0;transform:translate(calc(var(--riffi-facing,1)*90px),-28px) scale(.60) rotate(20deg)}}
+@media(prefers-reduced-motion:reduce){.riffi-companion.riffi-fleeing{animation:none;opacity:0}}
