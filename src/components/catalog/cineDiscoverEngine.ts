@@ -150,12 +150,12 @@ export function sagaProgress(items:CatalogMovie[],history:WatchHistoryItem[],tas
  return {ordered,seen,total:ordered.length,next};
 }
 // Explain only genuine genre overlap with a title the viewer actually watched.
-export function becauseYouWatched(items:CatalogMovie[],history:WatchHistoryItem[],kind:CineKind,meta:Record<string,Meta>,excluded:string[]=[]){
+export function becauseYouWatched(items:CatalogMovie[],history:WatchHistoryItem[],kind:CineKind,meta:Record<string,Meta>,excluded:string[]=[],sourceCatalog:CatalogMovie[]=items){
  const blocked=new Set(excluded),seen=new Set(history.map(h=>keyOf(h,h.mediaType)));
  const recent=history.filter(h=>h.mediaType===kind&&Number(h.durationSec)>0&&Number(h.resumeTimeSec)/Number(h.durationSec)>=.5).slice().sort((a,b)=>Number(b.watchedAt)-Number(a.watchedAt)).slice(0,12);
  for(const h of recent){
-  const source=items.find(i=>keyOf(i,kind)===keyOf(h,kind))||h;
-  const genres=new Set((source.genres||[]).map(norm).filter(Boolean));if(!genres.size)continue;
+  const source=sourceCatalog.find(i=>keyOf(i,kind)===keyOf(h,kind));
+  const genres=new Set([...(source?.genres||[]),...(meta[keyOf(h,kind)]?.genres||[])].map(norm).filter(Boolean));if(!genres.size)continue;
   const matches=items.filter(i=>!blocked.has(keyOf(i,kind))&&!seen.has(keyOf(i,kind))&&keyOf(i,kind)!==keyOf(h,kind)).map(i=>({i,n:[...new Set([...(i.genres||[]),...(meta[keyOf(i,kind)]?.genres||[])].map(norm))].filter(g=>genres.has(g)).length})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).slice(0,10).map(x=>x.i);
   if(matches.length>=3)return {title:h.title,items:matches};
  }
