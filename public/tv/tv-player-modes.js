@@ -1130,17 +1130,28 @@ function zapLiveChannel(step) {
   }
 }
 
-function playMovieOnTv(movie) {
+// Mirror the mobile movie request contract (src/utils/movieRequest.ts).
+function buildTvMovieRequest(movie, preferLang) {
+  var values = {
+    mediaType: 'movie',
+    tmdbId: movie.tmdbId ? String(movie.tmdbId) : '',
+    url: movie.movidyUrl || movie.gnulaUrl || movie.vestUrl || '',
+    directUrl: movie.directPlaybackUrl || '',
+    movidyUrl: movie.movidyUrl || '',
+    gnulaUrl: movie.gnulaUrl || '',
+    vestUrl: movie.vestUrl || '',
+    preferLang: preferLang || 'ES',
+    title: movie.title || ''
+  };
+  if (movie.originalTitle) values.origTitle = movie.originalTitle;
+  if (movie.year && /^\d{4}$/.test(String(movie.year))) values.year = movie.year;
+  return Object.keys(values).map(function (key) {
+    return encodeURIComponent(key) + '=' + encodeURIComponent(String(values[key]));
+  }).join('&');
+}
+function playMovieOnTv(movie, preferLang) {
   if (!movie) return;
-  var parts = [
-    'mediaType=movie',
-    'preferLang=ES',
-    'title=' + encodeURIComponent(movie.title || '')
-  ];
-  if (movie.tmdbId) parts.push('tmdbId=' + encodeURIComponent(String(movie.tmdbId)));
-  if (movie.movidyUrl) parts.push('movidyUrl=' + encodeURIComponent(movie.movidyUrl));
-  if (movie.vestUrl) parts.push('vestUrl=' + encodeURIComponent(movie.vestUrl));
-  playLocalStream(movie.title, (movie.year || 'HD') + ' · ' + tvT('movieLabel'), parts.join('&'));
+  playLocalStream(movie.title, (movie.year || 'HD') + ' · ' + tvT('movieLabel'), buildTvMovieRequest(movie, preferLang));
 }
 
 function openSeriesModalOnTv(item) {

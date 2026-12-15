@@ -86,7 +86,7 @@ function ensureFocusVisibleInContainer(el, chosenRect) {
     var parent = el.parentNode;
     while (parent && parent !== document.body) {
       var cls = typeof parent.className === 'string' ? parent.className : '';
-      if (cls && /(?:tv-rail|tv-filter-row|tv-cinema-switch|rail-nav-list|tv-fut-scope-row|tv-chips-row)/.test(cls)) {
+      if (cls && /(?:^|\s)tv-rail(?:\s|$)/.test(cls)) {
         railParent = parent;
         pRect = parent.getBoundingClientRect();
         break;
@@ -137,7 +137,7 @@ function moveFocusDirection(dir) {
   }
 
   // Match the remote boundary to the actual desktop TV sidebar or compact horizontal menu.
-  if (getFocusableRoot() === hubScreen && hubDynamicContent && activeHubTab !== 'games') {
+  if (getFocusableRoot() === hubScreen && hubDynamicContent) {
     var topRailEl = document.getElementById('tv-side-rail');
     var firstContent = null;
     var activeTab = null;
@@ -147,9 +147,8 @@ function moveFocusDirection(dir) {
       if (element.getAttribute('aria-current') === 'page' && topRailEl && topRailEl.contains(element)) activeTab = list[n];
     }
     var boundaryTarget = null;
-    var sideMenu = window.innerWidth >= 900;
-    if (dir === (sideMenu ? 'right' : 'down') && topRailEl && topRailEl.contains(active)) boundaryTarget = firstContent;
-    if (dir === (sideMenu ? 'left' : 'up') && firstContent && active === firstContent.el) boundaryTarget = activeTab || document.getElementById('btn-stage-search');
+    if (dir === 'right' && topRailEl && topRailEl.contains(active) && document.getElementById('hub-nav-tabs').contains(active)) boundaryTarget = firstContent;
+    if (dir === 'left' && firstContent && active === firstContent.el) boundaryTarget = activeTab || document.getElementById('btn-stage-search');
     if (boundaryTarget && boundaryTarget.el) {
       boundaryTarget.el.focus();
       ensureFocusVisibleInContainer(boundaryTarget.el, boundaryTarget.rect);
@@ -161,6 +160,17 @@ function moveFocusDirection(dir) {
     }
   }
 
+  // Menus are fixed, not horizontally scrolling strips. Vertical movement stays in the menu.
+  var menu = document.getElementById('hub-nav-tabs');
+  if (getFocusableRoot() === hubScreen && menu && menu.contains(active) && (dir === 'up' || dir === 'down')) {
+    var entries = menu.querySelectorAll('button');
+    for (var mi = 0; mi < entries.length; mi++) {
+      if (entries[mi] !== active) continue;
+      var next = entries[mi + (dir === 'down' ? 1 : -1)];
+      if (next) { next.focus(); return; }
+      break;
+    }
+  }
   var cx = activeRect.left + activeRect.width / 2;
   var cy = activeRect.top + activeRect.height / 2;
   var isHorizontal = dir === 'left' || dir === 'right';

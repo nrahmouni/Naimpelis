@@ -94,3 +94,20 @@ describe('native TV living-room search and navigation', () => {
     expect(css).not.toContain('backdrop-filter');
   });
 });
+
+describe('native TV shares mobile catalogue and movie requests', () => {
+  it('merges all four live buckets with base precedence and keeps the original tracks', () => {
+    const merge = source.slice(source.indexOf('function mergeTvLiveCatalog'), source.indexOf('function channelMatchesCategoryFilter'));
+    const base = { id: 'a', channels: [{ sourceUrl: '/stream' }] };
+    const catalogData = { tdtBase: [base], rbtvChannels: [{ id: 'a' }, { id: 'b' }], belixChannels: [{ id: 'c' }], worldTv: [{ id: 'd' }], tdt: [] };
+    runInNewContext(merge + '\nmergeTvLiveCatalog();', { catalogData, getChannelPriorityRank: () => 0 });
+    expect(catalogData.tdt).toEqual([base, { id: 'b' }, { id: 'c' }, { id: 'd' }]);
+  });
+  it('uses the same movie extraction fields as mobile', () => {
+    const player = readFileSync(new URL('../public/tv/tv-player-modes.js', import.meta.url), 'utf8');
+    const helper = player.slice(player.indexOf('function buildTvMovieRequest'), player.indexOf('function playMovieOnTv'));
+    const build = runInNewContext(helper + '\nbuildTvMovieRequest;', {}) as (movie: object, lang: string) => string;
+    const params = new URLSearchParams(build({ title: 'Example', tmdbId: 42, originalTitle: 'Original', year: '2025', directPlaybackUrl: '/direct', gnulaUrl: '/source' }, 'LAT'));
+    expect(Object.fromEntries(params)).toMatchObject({ mediaType: 'movie', tmdbId: '42', url: '/source', directUrl: '/direct', gnulaUrl: '/source', preferLang: 'LAT', origTitle: 'Original', year: '2025' });
+  });
+});

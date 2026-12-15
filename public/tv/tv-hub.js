@@ -200,32 +200,22 @@ function getChannelPriorityRank(ch) {
   return 500 + (ch.dial || 99);
 }
 
+// Same four catalogue buckets as the mobile client. Keep server-provided tracks intact.
 function mergeTvLiveCatalog() {
-  var base = Array.isArray(catalogData.tdtBase) ? catalogData.tdtBase : [];
-  var world = Array.isArray(catalogData.worldTv) ? catalogData.worldTv : [];
+  var sources = [catalogData.tdtBase, catalogData.rbtvChannels, catalogData.belixChannels, catalogData.worldTv];
   var decorated = [];
-  var seen = {};
-  var i;
-  for (i = 0; i < base.length; i++) {
-    if (base[i] && base[i].id && !seen[base[i].id] && !isExcludedKidsChannel(base[i])) {
-      seen[base[i].id] = true;
-      decorated.push({ ch: base[i], rank: getChannelPriorityRank(base[i]) });
+  var seen = Object.create(null);
+  for (var b = 0; b < sources.length; b++) {
+    var list = Array.isArray(sources[b]) ? sources[b] : [];
+    for (var i = 0; i < list.length; i++) {
+      var channel = list[i];
+      if (!channel || !channel.id || seen[channel.id]) continue;
+      seen[channel.id] = true;
+      decorated.push({ ch: channel, rank: getChannelPriorityRank(channel) });
     }
   }
-  for (i = 0; i < world.length; i++) {
-    if (world[i] && world[i].id && !seen[world[i].id] && !isExcludedKidsChannel(world[i])) {
-      seen[world[i].id] = true;
-      decorated.push({ ch: world[i], rank: getChannelPriorityRank(world[i]) });
-    }
-  }
-  decorated.sort(function (a, b) {
-    return a.rank - b.rank;
-  });
-  var merged = new Array(decorated.length);
-  for (i = 0; i < decorated.length; i++) {
-    merged[i] = decorated[i].ch;
-  }
-  catalogData.tdt = merged;
+  decorated.sort(function (a, b) { return a.rank - b.rank; });
+  catalogData.tdt = decorated.map(function (entry) { return entry.ch; });
 }
 
 function channelMatchesCategoryFilter(c, filterKey) {
@@ -834,11 +824,11 @@ function runTvSearch(queryStr) {
     tvSearchErrorCount = errors;
     if (activeHubTab === 'search' && activeScreen === 'hub') renderHubContent(true);
   }
-  xhrJson('GET', '/api/catalog/movies?query=' + encodeURIComponent(clean) + '&page=1&lang=' + encodeURIComponent(requestLang), null, function (err, d) {
+  xhrJson('GET', '/api/catalog/movies?provider=all&query=' + encodeURIComponent(clean) + '&page=1&lang=' + encodeURIComponent(requestLang), null, function (err, d) {
     if (!err && d && Array.isArray(d.movies)) movies = d.movies.slice(0, 12);
     finishOne(err);
   });
-  xhrJson('GET', '/api/catalog/series?query=' + encodeURIComponent(clean) + '&lang=' + encodeURIComponent(requestLang) + '&page=1', null, function (err, d) {
+  xhrJson('GET', '/api/catalog/series?provider=all&query=' + encodeURIComponent(clean) + '&lang=' + encodeURIComponent(requestLang) + '&page=1', null, function (err, d) {
     if (!err && d && Array.isArray(d.series)) series = d.series.slice(0, 12);
     finishOne(err);
   });
@@ -1362,7 +1352,7 @@ function loadTvCatalog() {
     tvCatalogWave2Timer = null;
   }
 
-  var pending = 8;
+  var pending = 10;
   var anySuccess = false;
   function onPartialReady() {
     if (loadSeq !== tvCatalogLoadSeq) return;
@@ -1453,13 +1443,26 @@ function loadTvCatalog() {
     }
     checkDone();
   });
+  function loadSharedLiveBucket(url, field) {
+    xhrJson('GET', url, null, function (err, data) {
+      if (loadSeq !== tvCatalogLoadSeq) return;
+      if (!err && data && Array.isArray(data.channels)) {
+        anySuccess = true;
+        catalogData[field] = data.channels;
+        mergeTvLiveCatalog();
+      }
+      checkDone();
+    });
+  }
+  loadSharedLiveBucket('/api/rbtv/channels', 'rbtvChannels');
+  loadSharedLiveBucket('/api/belix/channels', 'belixChannels');
   loadLiveEpg();
 
   // Wave 2 (deferred ~600ms): secondary catalogs to keep Smart TV boot fast & responsive
   tvCatalogWave2Timer = setTimeout(function () {
     tvCatalogWave2Timer = null;
     if (loadSeq !== tvCatalogLoadSeq) return;
-    xhrJson('GET', '/api/catalog/movies?category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
+    xhrJson('GET', '/api/catalog/movies?provider=all&category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
       if (loadSeq !== tvCatalogLoadSeq) return;
       if (!err && d && Array.isArray(d.movies)) {
         anySuccess = true;
@@ -1467,7 +1470,7 @@ function loadTvCatalog() {
       }
       checkDone();
     });
-    xhrJson('GET', '/api/catalog/series?category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
+    xhrJson('GET', '/api/catalog/series?provider=all&category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
       if (loadSeq !== tvCatalogLoadSeq) return;
       if (!err && d && Array.isArray(d.series)) {
         anySuccess = true;
