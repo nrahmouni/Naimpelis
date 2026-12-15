@@ -414,3 +414,41 @@
 @keyframes obsidian-shelf-in {from {opacity:.85;transform:translateY(7px)} to {opacity:1;transform:none}}
 /* Keep the hover overlay and artwork in the same footprint and preserve focus geometry. */
 .rtv-cinematic-card:hover .rtv-poster-art,.rtv-cinematic-card:focus-within .rtv-poster-art {transform:none}
+
+
+/* Obsidian across worlds: one hierarchy, distinct content, no competing chrome. */
+.rtv-world-shell {background-color:var(--obsidian-bg);color:var(--obsidian-text)}
+.rtv-world-ambient {opacity:.16}
+.rtv-world-shell[data-world="tv"] .rtv-live-world {display:flex;flex-direction:column;gap:clamp(16px,2.1vw,30px)}
+.rtv-channel-row {background:#111116;border-color:rgba(255,255,255,.07);border-radius:12px}
+.rtv-channel-row[data-playing=true] {background:#191622;border-color:var(--obsidian-accent)}
+.rtv-channel-row:focus-within {border-color:var(--obsidian-accent)}
+.rtv-broadcast-feature {background:linear-gradient(115deg,#182028 0%,#101116 55%,#09090c 100%);border-radius:16px}
+.rtv-match-card {background:#111116;border-color:rgba(255,255,255,.08);border-radius:14px}
+.rtv-match-scoreboard {background:#09090d;border-color:rgba(255,255,255,.08)}
+.rtv-fixture-date {background:var(--obsidian-bg)}
+.rtv-music-spotlight {background:radial-gradient(ellipse at 86% 20%,rgba(145,70,255,.20) 0%,#14111d 42%,#09090d 85%);border:1px solid var(--obsidian-border);border-radius:18px}
+.rtv-music-player-bar {background:#101014;border-color:var(--obsidian-border)}
+.rtv-track-row {border-radius:8px}
+.rtv-games-world .rtv-games-spotlight {border-radius:18px;box-shadow:0 12px 32px #0005}
+.rtv-games-world .nc-game-card {border-radius:12px}
+.rtv-desktop-rail {background:#08080b;border-color:rgba(255,255,255,.07)}
+.rtv-desktop-rail .rtv-rail-group :is(button,a) {border-radius:9px;color:var(--obsidian-muted);font-weight:550;min-height:44px}
+.rtv-desktop-rail .rtv-rail-group :is(button,a)[aria-current="page"] {background:#1b1922;color:var(--obsidian-text);box-shadow:inset 3px 0 var(--obsidian-accent);font-weight:650}
+.rtv-desktop-rail .rtv-rail-group :is(button,a):hover {color:var(--obsidian-text);background:#19191e}
+.rtv-desktop-rail .rtv-rail-heading {color:#b0aebb;font-size:11px;letter-spacing:.08em}
+.rtv-desktop-rail .rtv-rail-toggle {background:#131318;border-color:var(--obsidian-border)}
+.rtv-obsidian-empty,.rtv-obsidian-error {background:#111116;border:1px solid var(--obsidian-border);border-radius:16px;box-shadow:none}
+.rtv-obsidian-empty h4,.rtv-obsidian-error :is(h2,p.font-display) {font-size:clamp(18px,2vw,24px);letter-spacing:-.025em;line-height:1.2}
+.rtv-obsidian-empty > p,.rtv-obsidian-error p:not(.font-display) {font-size:14px;color:var(--obsidian-muted);line-height:1.6}
+.rtv-obsidian-state-icon {border-radius:50%;box-shadow:none}
+.rtv-obsidian-empty .rtv-obsidian-state-icon {background:#1f1b28;border-color:transparent;color:var(--obsidian-accent)}
+.rtv-obsidian-skeleton {background-color:#19191e}
+.rtv-obsidian-hero-skeleton {background-color:#101014;border:1px solid rgba(255,255,255,.06)}
+@media (min-width:1025px) and (min-height:720px) {
+  .rtv-obsidian-hero-skeleton {min-height:clamp(460px,66vh,760px);max-height:none;aspect-ratio:auto}
+}
+@media (prefers-reduced-motion:reduce) {
+  .rtv-obsidian-skeleton {animation:none!important}
+  .rtv-obsidian-empty {animation:none!important}
+}
