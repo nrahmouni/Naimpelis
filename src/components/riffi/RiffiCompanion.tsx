@@ -159,15 +159,16 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
           onClick={()=>{if(dragged.current){dragged.current=false;return;}if(armed){strike();return;}if(dead)return;setMenu(v=>!v);setBubble(null);}}>
           <span className="riffi-octopus-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
-            <svg viewBox="0 0 120 130" width="100%" height="100%">
-              <defs><radialGradient id="riffi-skin" cx=".35" cy=".2" r=".8"><stop stopColor="#d4a0ed"/><stop offset="1" stopColor="#773d9d"/></radialGradient><linearGradient id="riffi-cloth" x2=".8" y2="1"><stop stopColor="#fff5df"/><stop offset="1" stopColor="#c6a988"/></linearGradient></defs>
-              {Array.from({length:8},(_,i)=>{const a=(i-3.5)*.43;const x=60+Math.sin(a)*48;return <path key={i} d={'M '+(60+Math.sin(a)*22)+' 77 Q '+x+' 107 '+(x+Math.sin(a)*7)+' '+(108-i%2*8)} fill="none" stroke="#9857ba" strokeWidth="12" strokeLinecap="round"/>;})}
-              <ellipse cx="60" cy="61" rx="35" ry="38" fill="url(#riffi-skin)"/>
-              <ellipse cx="60" cy="27" rx="39" ry="23" fill="url(#riffi-cloth)"/>
-              <path d="M25 35 Q59 14 95 35 M29 24 Q61 6 90 23" fill="none" stroke="#cfb99a" strokeWidth="5" strokeLinecap="round"/>
-              <ellipse cx="64" cy="34" rx="7" ry="9" fill="#d9aa55"/><ellipse cx="64" cy="34" rx="4" ry="6" fill="#1d9696"/>
-              {[45,75].map(x=><g key={x}><ellipse cx={x} cy="60" rx="13" ry="16" fill="#fff9ed"/><ellipse cx={x} cy="61" rx="7" ry="10" fill="#2c8996"/><ellipse cx={x} cy="62" rx="4" ry="6" fill="#17101d"/><circle cx={x-2} cy="57" r="2" fill="#fff"/></g>)}
-              <path d="M51 83 Q60 89 69 83" fill="none" stroke="#5b255d" strokeWidth="3" strokeLinecap="round"/>
+            <svg viewBox="0 0 142 130" width="100%" height="100%">
+              <defs><radialGradient id="riffi-skin" cx=".35" cy=".2" r=".8"><stop stopColor="#80589b"/><stop offset="1" stopColor="#23152d"/></radialGradient><linearGradient id="riffi-cloth" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
+              {Array.from({length:8},(_,i)=>{const a=(i-3.5)*.43;const x=60+Math.sin(a)*48;return <path key={i} d={'M '+(60+Math.sin(a)*22)+' 77 Q '+x+' 107 '+(x+Math.sin(a)*7)+' '+(108-i%2*8)} fill="none" stroke="#573866" strokeWidth="12" strokeLinecap="round"/>;})}
+              <ellipse cx="60" cy="61" rx="38" ry="38" fill="url(#riffi-skin)"/>
+              <ellipse cx="60" cy="27" rx="40" ry="19" fill="url(#riffi-cloth)"/>
+              <path d="M22 30 Q59 9 98 31 M25 22 Q61 3 94 22 M24 36 Q60 22 96 37" fill="none" stroke="#c0b5a6" strokeWidth="4" strokeLinecap="round"/>
+              <path d="M91 33 Q100 49 95 59" fill="none" stroke="#d7ccbc" strokeWidth="8" strokeLinecap="round"/>
+              {[44,76].map((x,i)=><g key={x}><ellipse cx={x} cy="60" rx="13" ry="11" fill="#ddd8e4"/><ellipse cx={x} cy="61" rx="7" ry="9" fill="#b28aff"/><ellipse cx={x} cy="62" rx="4" ry="6" fill="#17101d"/><circle cx={x-2} cy="57" r="2" fill="#fff"/><path d={i===0?'M30 48 L56 57':'M64 57 L90 48'} stroke="#35223e" strokeWidth="8" strokeLinecap="round"/></g>)}
+              <path d="M49 83 Q60 76 72 83" fill="none" stroke="#180d20" strokeWidth="4" strokeLinecap="round"/>
+              <g transform="translate(95 93) rotate(-8)"><path d="M0 -10 L0 22" stroke="#b3a7bc" strokeWidth="2"/><rect width="43" height="29" fill="#bd1e2d" rx=".8"/><path d="M21.5 1 L40 14.5 L21.5 28 L3 14.5 Z" fill="#fff9ec"/><circle cx="18" cy="14.5" r="6.3" fill="#17784b"/><circle cx="20" cy="13" r="5.3" fill="#fff9ec"/><path d="M27 10 L28.3 12.4 L31 12.4 L29.7 14.5 L31 16.8 L28.3 16.8 L27 19 L25.7 16.8 L23 16.8 L24.3 14.5 L23 12.4 L25.7 12.4 Z" fill="#17784b"/></g>
             </svg></span>
           <RiffiAvatar3D mood={dead?'dead':routine||'idle'} happy={happy} talking={speaking} onReady={setAvatarReady}/>
           <span className="riffi-avatar-name">RIFFI</span>
