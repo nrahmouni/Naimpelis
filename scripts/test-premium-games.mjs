@@ -26,7 +26,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   await page.goto(origin+'/host');
-  assert.equal(await page.locator('#catalog .tv-premium-game').count(),14);
+  assert.equal(await page.locator('#catalog .tv-premium-game').count(),15);
   async function key(code,down=true){
     await page.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
   }
@@ -108,5 +108,11 @@ try{
   await padi.locator('#btn-1p').focus();await page.locator('#outside').focus();await key(23);await key(23,false);
   await padi.locator('#screen-setup').waitFor({state:'visible'});
   await key(10009);await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  const soccer=await launch('soccerfive');
+  await soccer.locator('body[data-game-ready=true]').waitFor({state:'attached'});
+  await soccer.locator('#quickMatchBtn').focus();await page.locator('#outside').focus();await key(23);await key(23,false);
+  await soccer.locator('#homeScreen').waitFor({state:'hidden'});
+  await key(22);await key(22,false);await key(23);await key(23,false);await key(10009);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   assert.deepEqual(errors,[]);
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
