@@ -528,6 +528,8 @@ export function useDeepLinkRouter({
       nextRoute = '/movistar-dazn';
     } else if (activeWorld === 'champions') {
       nextRoute = '/champions';
+    } else if (activeWorld === 'trailers') {
+      nextRoute = '/trailers';
     } else if (activeWorld === 'music') {
       nextRoute = '/musica';
     } else if (activeWorld === 'mas') {
@@ -649,6 +651,7 @@ export function useDeepLinkRouter({
       juegos: 'RiffanTV · Juegos',
       sala: 'RiffanTV · Ver en compañía',
       music: 'RiffanTV · Música y radios',
+      trailers: 'RiffanTV · Tráilers',
       atresplayer: 'RiffanTV · Atresmedia',
       movistardazn: 'RiffanTV · Deportes Premium',
       belix: 'RiffanTV · Canales internacionales',
