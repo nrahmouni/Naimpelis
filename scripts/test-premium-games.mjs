@@ -26,7 +26,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   await page.goto(origin+'/host');
-  assert.equal(await page.locator('#catalog .tv-premium-game').count(),15);
+  assert.equal(await page.locator('#catalog .tv-premium-game').count(),16);
   async function key(code,down=true){
     await page.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
   }
@@ -125,5 +125,12 @@ try{
   await page.evaluate(()=>{const event=new Event('tizenhwkey',{bubbles:true,cancelable:true});Object.defineProperty(event,'keyName',{value:'back'});document.dispatchEvent(event);});
   await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   console.log('PASS Velocity Rush: receiver focus, keyup-only Back and Tizen hardware Back');
+  const classic=await launch('snakeclassic');
+  await classic.locator('body[data-game-ready=true]').waitFor({state:'attached'});
+  await key(23);await key(23,false);
+  await classic.locator('#start-overlay').waitFor({state:'hidden'});
+  await key(19);await key(19,false);await key(21);await key(21,false);
+  await key(10009);await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  console.log('PASS Snake Classic: remote start, turn and exit');
   assert.deepEqual(errors,[]);
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

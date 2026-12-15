@@ -1,0 +1,366 @@
+/* ---------------------------------------------------------------
+   Snake Game
+   Classic grid-based snake built with the canvas API. Demonstrates
+   game-loop timing, keyboard event handling, collision detection,
+   and DOM updates for score / game state.
+--------------------------------------------------------------- */
+
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+
+const GRID_SIZE = 20;
+const CELL = canvas.width / GRID_SIZE;
+
+const scoreEl = document.getElementById("score");
+const highScoreEl = document.getElementById("high-score");
+const finalScoreEl = document.getElementById("final-score");
+const startOverlay = document.getElementById("start-overlay");
+const overOverlay = document.getElementById("over-overlay");
+const startBtn = document.getElementById("start-btn");
+const restartBtn = document.getElementById("restart-btn");
+
+const COLORS = {
+  gridA: "#0E141B",
+  gridB: "#111922",
+  snakeHead: "#C6F24E",
+  snakeBody: "#8BC63F",
+  snakeBodyAlt: "#4C8A1E",
+  eye: "#0A0E13",
+  apple: "#E4402D",
+  appleShine: "#FF8A73",
+  leaf: "#4C8A1E",
+};
+
+const HIGH_SCORE_KEY = "riffan.snakeclassic.highScore";
+let memoryBest=0, paused=false, turnQueued=false;
+
+let snake, direction, nextDirection, food, score, tickRate, timerId, running;
+
+function loadHighScore() {
+  try { return Math.max(memoryBest, parseInt(localStorage.getItem(HIGH_SCORE_KEY) || "0", 10) || 0); } catch(e) { return memoryBest; }
+}
+
+function saveHighScoreIfNeeded() {
+  const best = loadHighScore();
+  if (score > best) {
+    memoryBest=score; try { localStorage.setItem(HIGH_SCORE_KEY, String(score)); } catch(e) {}
+  }
+  highScoreEl.textContent = Math.max(best, score);
+}
+
+function randomCell() {
+  const free=[];
+  for(let y=0;y<GRID_SIZE;y++)for(let x=0;x<GRID_SIZE;x++)if(!snake.some(seg=>seg.x===x&&seg.y===y))free.push({x,y});
+  return free.length?free[Math.floor(Math.random()*free.length)]:null;
+}
+
+function resetState() {
+  snake = [
+    { x: 9, y: 10 },
+    { x: 8, y: 10 },
+    { x: 7, y: 10 },
+  ];
+  direction = { x: 1, y: 0 };
+  nextDirection = { x: 1, y: 0 };
+  score = 0;
+  tickRate = 180;
+  turnQueued=false; paused=false;
+  food = randomCell();
+  scoreEl.textContent = score;
+}
+
+function startGame() {
+  startOverlay.classList.remove("visible");
+  overOverlay.classList.remove("visible");
+  resetState();
+  overOverlay.querySelector(".overlay-title").textContent="Fin de partida";
+  document.getElementById("pause-btn").textContent="Ⅱ";
+  running = true;
+  clearInterval(timerId);
+  timerId = setInterval(tick, tickRate);
+  draw();
+}
+
+function endGame() {
+  running = false;
+  clearInterval(timerId);
+  saveHighScoreIfNeeded();
+  finalScoreEl.textContent = score;
+  overOverlay.classList.add("visible");
+}
+
+function tick() {
+  direction = nextDirection;
+  turnQueued=false;
+  const head = {
+    x: snake[0].x + direction.x,
+    y: snake[0].y + direction.y,
+  };
+
+  const hitWall =
+    head.x < 0 || head.x >= GRID_SIZE || head.y < 0 || head.y >= GRID_SIZE;
+  const eating = food && head.x === food.x && head.y === food.y;
+  const hitSelf = (eating ? snake : snake.slice(0,-1)).some((seg) => seg.x === head.x && seg.y === head.y);
+
+  if (hitWall || hitSelf) {
+    endGame();
+    return;
+  }
+
+  snake.unshift(head);
+
+  if (eating) {
+    score += 10;
+    scoreEl.textContent = score;
+    food = randomCell();
+    saveHighScoreIfNeeded();
+    if (!food) { endGame(); overOverlay.querySelector(".overlay-title").textContent="¡Tablero completado!"; draw(); return; }
+
+    if (score % 50 === 0 && tickRate > 70) {
+      tickRate -= 8;
+      clearInterval(timerId);
+      timerId = setInterval(tick, tickRate);
+    }
+  } else {
+    snake.pop();
+  }
+
+  draw();
+}
+
+function drawGrid() {
+  for (let y = 0; y < GRID_SIZE; y++) {
+    for (let x = 0; x < GRID_SIZE; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? COLORS.gridA : COLORS.gridB;
+      ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+    }
+  }
+}
+
+function drawFood() {
+  if(!food)return;
+  const cx = food.x * CELL + CELL / 2;
+  const cy = food.y * CELL + CELL / 2;
+  const r = CELL * 0.36;
+
+  ctx.fillStyle = COLORS.apple;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = COLORS.appleShine;
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.35, cy - r * 0.35, r * 0.32, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = COLORS.leaf;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx + 2, cy - r);
+  ctx.lineTo(cx + 2, cy - r - 5);
+  ctx.stroke();
+
+  ctx.fillStyle = COLORS.leaf;
+  ctx.beginPath();
+  ctx.ellipse(cx + 6, cy - r - 5, 4, 2.4, 0.6, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSnake() {
+  snake.forEach((seg, i) => {
+    const x = seg.x * CELL;
+    const y = seg.y * CELL;
+    const pad = 1.5;
+
+    ctx.fillStyle =
+      i === 0
+        ? COLORS.snakeHead
+        : i % 2 === 0
+          ? COLORS.snakeBody
+          : COLORS.snakeBodyAlt;
+    roundRect(x + pad, y + pad, CELL - pad * 2, CELL - pad * 2, 5);
+    ctx.fill();
+
+    if (i === 0) {
+      drawEyes(x, y);
+    }
+  });
+}
+
+function drawEyes(x, y) {
+  const offsets = {
+    "1,0": [
+      [CELL * 0.62, CELL * 0.3],
+      [CELL * 0.62, CELL * 0.7],
+    ],
+    "-1,0": [
+      [CELL * 0.38, CELL * 0.3],
+      [CELL * 0.38, CELL * 0.7],
+    ],
+    "0,1": [
+      [CELL * 0.3, CELL * 0.62],
+      [CELL * 0.7, CELL * 0.62],
+    ],
+    "0,-1": [
+      [CELL * 0.3, CELL * 0.38],
+      [CELL * 0.7, CELL * 0.38],
+    ],
+  };
+  const key = `${direction.x},${direction.y}`;
+  const pair = offsets[key] || offsets["1,0"];
+
+  ctx.fillStyle = COLORS.eye;
+  pair.forEach(([dx, dy]) => {
+    ctx.beginPath();
+    ctx.arc(x + dx, y + dy, CELL * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  drawGrid();
+  drawFood();
+  drawSnake();
+}
+
+function setDirection(x, y) {
+  if (turnQueued || (direction.x === -x && direction.y === -y) || (direction.x===x&&direction.y===y)) return;
+  nextDirection = { x, y }; turnQueued=true;
+}
+
+function handleKey(e) {
+  const key = e.key;
+  if(key==="Enter"||key===" "){e.preventDefault();if(e.repeat)return;if(!running)startGame();else togglePause();return;}
+  const moveKeys = [
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "w",
+    "a",
+    "s",
+    "d",
+    "W",
+    "A",
+    "S",
+    "D",
+  ];
+  if (moveKeys.includes(key) || key === " ") e.preventDefault();
+
+  if (!running) {
+    if (key === " " && startOverlay.classList.contains("visible")) {
+      startGame();
+      return;
+    }
+    if (
+      (key === "r" || key === "R") &&
+      overOverlay.classList.contains("visible")
+    ) {
+      startGame();
+      return;
+    }
+    return;
+  }
+
+  switch (key) {
+    case "ArrowUp":
+    case "w":
+    case "W":
+      setDirection(0, -1);
+      break;
+    case "ArrowDown":
+    case "s":
+    case "S":
+      setDirection(0, 1);
+      break;
+    case "ArrowLeft":
+    case "a":
+    case "A":
+      setDirection(-1, 0);
+      break;
+    case "ArrowRight":
+    case "d":
+    case "D":
+      setDirection(1, 0);
+      break;
+    case "r":
+    case "R":
+      startGame();
+      break;
+  }
+}
+
+// touch swipe support
+let touchStart = null;
+canvas.addEventListener(
+  "touchstart",
+  (e) => {
+    const t = e.changedTouches[0];
+    touchStart = { x: t.clientX, y: t.clientY };
+  },
+  { passive: true },
+);
+
+canvas.addEventListener(
+  "touchend",
+  (e) => {
+    if (!touchStart) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStart.x;
+    const dy = t.clientY - touchStart.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+
+    if (!running) {
+      startGame();
+      return;
+    }
+
+    if (Math.abs(dx) > Math.abs(dy)) {
+      setDirection(dx > 0 ? 1 : -1, 0);
+    } else {
+      setDirection(0, dy > 0 ? 1 : -1);
+    }
+    touchStart = null;
+  },
+  { passive: true },
+);
+
+function togglePause(){if(!running)return;paused=!paused;clearInterval(timerId);document.getElementById("pause-btn").textContent=paused?"▶":"Ⅱ";if(paused){draw();ctx.fillStyle="#0009";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#fff";ctx.font="bold 28px Arial";ctx.textAlign="center";ctx.fillText("PAUSA",canvas.width/2,canvas.height/2);ctx.textAlign="start";}else timerId=setInterval(tick,tickRate);}
+const isTv=/[?&]platform=tv(?:&|$)/.test(location.search);
+if(isTv)document.body.classList.add("snake-tv");
+function exitSnake(){clearInterval(timerId);running=false;if(parent!==window)parent.postMessage({type:"riffan-racing-exit"},location.origin==="null"?"*":location.origin);else location.href="../../../";}
+function remoteKey(key,down,repeat){if(key==="Escape"){if(down)exitSnake();return true;}if(!/^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Enter)$/.test(key))return false;if(down&&!repeat){if(paused&&key!=="Enter")return true;handleKey({key,repeat:false,preventDefault:function(){}});}return true;}
+window.riffanRacingRemote=function(d){return !!d&&d.type==="riffan-racing-remote"&&remoteKey(d.key,d.down,d.repeat);};
+window.addEventListener("message",function(e){if(e.source===parent&&e.origin===location.origin)window.riffanRacingRemote(e.data);});
+var codes={4:"Escape",8:"Escape",27:"Escape",158:"Escape",166:"Escape",461:"Escape",10009:"Escape",65307:"Escape",13:"Enter",23:"Enter",66:"Enter",37:"ArrowLeft",38:"ArrowUp",39:"ArrowRight",40:"ArrowDown",19:"ArrowUp",20:"ArrowDown",21:"ArrowLeft",22:"ArrowRight"};
+window.addEventListener("keydown",function(e){var k=codes[e.keyCode||e.which]||({Back:"Escape",BrowserBack:"Escape",GoBack:"Escape",NavigateBack:"Escape",OK:"Enter",Select:"Enter",Accept:"Enter"})[e.key]||e.key;if(remoteKey(k,true,e.repeat)){e.preventDefault();e.stopImmediatePropagation();}},true);
+document.addEventListener("keydown",function(e){if(!paused||e.key==="Enter"||e.key===" ")handleKey(e);});
+document.querySelectorAll("[data-dir]").forEach(function(b){b.addEventListener("click",function(){if(!running)startGame();if(!paused)remoteKey(b.getAttribute("data-dir"),true,false);});});
+document.getElementById("pause-btn").addEventListener("click",togglePause);
+document.addEventListener("visibilitychange",function(){if(document.hidden&&running&&!paused)togglePause();});
+document.body.dataset.gameReady="true";
+if(parent!==window)parent.postMessage({type:"riffan-racing-ready"},location.origin==="null"?"*":location.origin);
+startBtn.addEventListener("click", startGame);
+restartBtn.addEventListener("click", startGame);
+
+// initial paint before the first game starts
+snake = [
+  { x: 9, y: 10 },
+  { x: 8, y: 10 },
+  { x: 7, y: 10 },
+];
+direction = { x: 1, y: 0 };
+food = randomCell();
+running = false;
+highScoreEl.textContent = loadHighScore();
+draw();

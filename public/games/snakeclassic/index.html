@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Snake Classic | Riffan Games</title>
+    
+    
+    
+    <link rel="stylesheet" href="style.css?v=1" />
+  </head>
+  <body>
+    <div class="frame">
+      <header class="title-block">
+        <h1 class="game-title">
+          <span class="line white">Snake</span>
+          <span class="line green">Classic</span>
+        </h1>
+        <div class="rule"><span class="dot"></span></div>
+        <p class="tagline">
+          Come manzanas. <span class="accent">Crece.</span> Supera tu récord.
+        </p>
+      </header>
+
+      <div class="stats-row">
+        <div class="stat-card">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M7 4h10v3a5 5 0 0 1-10 0V4z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M7 5H4a3 3 0 0 0 3 3M17 5h3a3 3 0 0 1-3 3"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <path
+                d="M9 17h6M12 13v4M9 20h6"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <div>
+            <span class="stat-label">Puntos</span>
+            <span class="stat-value" id="score">0</span>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect
+                x="10"
+                y="2"
+                width="4"
+                height="4"
+                rx="1"
+                stroke="currentColor"
+                stroke-width="1.6"
+              />
+              <rect
+                x="10"
+                y="10"
+                width="4"
+                height="4"
+                rx="1"
+                stroke="currentColor"
+                stroke-width="1.6"
+              />
+              <rect
+                x="2"
+                y="10"
+                width="4"
+                height="4"
+                rx="1"
+                stroke="currentColor"
+                stroke-width="1.6"
+              />
+              <rect
+                x="18"
+                y="10"
+                width="4"
+                height="4"
+                rx="1"
+                stroke="currentColor"
+                stroke-width="1.6"
+              />
+            </svg>
+          </span>
+          <div>
+            <span class="stat-label">Flechas</span>
+            <span class="stat-value small">Mover</span>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M3 12a9 9 0 1 1 3 6.7"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <path
+                d="M3 8v5h5"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div>
+            <span class="stat-label">R</span>
+            <span class="stat-value small">Reiniciar</span>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M12 3l2.4 5.5L20 9.3l-4 3.9.9 5.6L12 16l-4.9 2.8.9-5.6-4-3.9 5.6-.8L12 3z"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div>
+            <span class="stat-label">Récord</span>
+            <span class="stat-value" id="high-score">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="board-wrap">
+        <canvas id="board" width="400" height="400"></canvas>
+
+        <div class="overlay visible" id="start-overlay">
+          <p class="overlay-title">¿Preparado?</p>
+          <p class="overlay-sub">
+            Guía la serpiente hacia las manzanas.
+          </p>
+          <button class="overlay-btn" id="start-btn">
+            Jugar · OK
+          </button>
+        </div>
+
+        <div class="overlay" id="over-overlay">
+          <p class="overlay-title danger">Fin de partida</p>
+          <p class="overlay-sub">
+            Puntos: <span id="final-score">0</span>
+          </p>
+          <button class="overlay-btn" id="restart-btn">
+            Otra partida · OK
+          </button>
+        </div>
+      </div>
+
+      <div class="snake-touch" aria-label="Controles táctiles"><button type="button" data-dir="ArrowLeft" aria-label="Izquierda">←</button><button type="button" data-dir="ArrowUp" aria-label="Arriba">↑</button><button type="button" data-dir="ArrowDown" aria-label="Abajo">↓</button><button type="button" data-dir="ArrowRight" aria-label="Derecha">→</button><button type="button" id="pause-btn" aria-label="Pausa">Ⅱ</button></div>
+      <p class="hint">Flechas para moverte · OK para pausar · Atrás para salir.</p>
+    </div>
+
+    <script src="script.js?v=1"></script>
+  </body>
+</html>
