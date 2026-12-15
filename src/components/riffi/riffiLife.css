@@ -42,3 +42,10 @@
 @media(prefers-reduced-motion:reduce){.riffi-life-scene,.riffi-life-scene *{animation:none!important;transition:none!important}}
 
 .riffi-chat form .riffi-chat-mic{background:#272131;color:#e3c9ff;flex:none}.riffi-chat form .riffi-chat-mic.is-listening{background:#6b324f;color:#fff}.riffi-mic-error{font-size:11px;color:#ffccae;padding:4px 12px}.riffi-duel-stage.rage-2:before{background:#c66c463d}.riffi-duel-stage.rage-3:before{background:#f4495777;filter:blur(24px)}
+
+
+.riffi-companion.riffi-jumping .riffi-avatar {animation:riffi-parkour-arc var(--riffi-walk-ms,900ms) ease-in-out both;transform-origin:50% 90%;}
+.riffi-bait{position:absolute;z-index:3;pointer-events:none;transform:translate(-50%,-50%);font-size:28px;filter:drop-shadow(0 3px 4px #0009);animation:riffi-bait-glow 1.4s ease-in-out infinite alternate;}
+@keyframes riffi-parkour-arc{0%,100%{transform:translateY(0) scale(1)}15%{transform:translateY(3px) scale(1.05,.94)}50%{transform:translateY(-42px) rotate(7deg) scale(.98,1.04)}85%{transform:translateY(-8px) rotate(-4deg)}}
+@keyframes riffi-bait-glow{to{filter:drop-shadow(0 0 8px #f4c35d88)}}
+@media(prefers-reduced-motion:reduce){.riffi-companion.riffi-jumping .riffi-avatar,.riffi-bait{animation:none!important;}}
