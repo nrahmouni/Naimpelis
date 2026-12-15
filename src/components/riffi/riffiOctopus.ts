@@ -5,42 +5,62 @@ export function createRiffiOctopus(){
   const material=(color:number,roughness:number,metalness=0,clearcoat=0)=>{
     const m=new THREE.MeshPhysicalMaterial({color,roughness,metalness,clearcoat,clearcoatRoughness:.22});materials.push(m);return m;
   };
-  const skin=material(0x9256bd,.37,0,.62),belly=material(0xb77ed0,.48,0,.3),sucker=material(0xf5b2bf,.42,0,.3),suckerInside=material(0x8e416c,.56);
-  const fabric=material(0xf4e8d1,.82),fold=material(0xdac6a7,.87),gold=material(0xdba950,.3,.78),gem=material(0x1b8c8d,.19,.35,.9);
-  const eyeWhite=material(0xfffaf1,.25,0,.7),iris=material(0x36a1aa,.22,0,.7),pupil=material(0x14101c,.15,0,.8),mouthMat=material(0x4a1f51,.48);
+  const skin=material(0x382344,.36,0,.65),belly=material(0x50335b,.49,0,.3),sucker=material(0xae86ce,.43,0,.3),suckerInside=material(0x48295e,.56);
+  const fabric=material(0xece3d3,.87),fold=material(0xc8bcac,.92),seamDark=material(0x8c8274,.95),armor=material(0x25212f,.29,.45,.45);
+  const eyeWhite=material(0xd8d2dc,.28,0,.6),iris=material(0xb28aff,.21,0,.7),pupil=material(0x0b0810,.15,0,.8),mouthMat=material(0x140b19,.5);iris.emissive.setHex(0x8055d0);iris.emissiveIntensity=.30;
   const sphere=new THREE.SphereGeometry(1,28,20),torus=new THREE.TorusGeometry(1,.17,10,36);geometries.push(sphere,torus);
   const mesh=(parent:THREE.Object3D,g:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);parent.add(o);return o;};
-  mesh(head,sphere,skin,0,.37,0,.86,.86,.73);
-  mesh(head,sphere,belly,0,.03,.35,.65,.46,.43);
+  mesh(head,sphere,skin,0,.37,0,.94,.87,.76);
+  mesh(head,sphere,belly,0,.015,.35,.68,.38,.43);
   const eyes:THREE.Group[]=[],brows:THREE.Mesh[]=[];
   for(const side of [-1,1]){
-    const e=new THREE.Group();e.position.set(side*.34,.40,.65);head.add(e);eyes.push(e);
+    const e=new THREE.Group();e.position.set(side*.37,.37,.69);head.add(e);eyes.push(e);
     mesh(e,sphere,skin,0,0,-.05,.34,.39,.17);
-    mesh(e,sphere,eyeWhite,0,0,0,.285,.32,.18);
-    mesh(e,sphere,iris,side*-.025,-.015,.15,.166,.197,.075);
-    mesh(e,sphere,pupil,side*-.025,-.015,.21,.091,.125,.032);
+    mesh(e,sphere,eyeWhite,0,0,0,.29,.235,.17);
+    mesh(e,sphere,iris,side*-.025,-.015,.15,.145,.16,.075);
+    mesh(e,sphere,pupil,side*-.025,-.015,.21,.072,.113,.032);
     mesh(e,sphere,eyeWhite,-.055,.065,.235,.047,.05,.024);
     mesh(e,sphere,eyeWhite,.045,-.06,.233,.018,.02,.012);
-    const brow=mesh(head,sphere,skin,side*.34,.79,.64,.29,.071,.11);brow.rotation.z=side*-.13;brows.push(brow);
-    mesh(head,sphere,sucker,side*.50,.06,.65,.11,.065,.035);
+    const brow=mesh(head,sphere,skin,side*.37,.57,.79,.35,.115,.14);brow.rotation.z=side*.38;brows.push(brow);
+    const cheek=mesh(head,sphere,armor,side*.60,.04,.57,.16,.07,.07);cheek.rotation.z=side*.40;
   }
-  const mouth=mesh(head,sphere,mouthMat,0,-.045,.76,.19,.072,.045);
-  mesh(head,sphere,belly,0,-.11,.746,.16,.03,.03);
-  // Draped fabric layers have real curved geometry, not painted stripes.
-  const turban=new THREE.Group();turban.position.y=1.04;head.add(turban);
-  mesh(turban,sphere,fabric,0,.14,-.035,.96,.58,.77);
-  for(let i=0;i<5;i++){
-    const band=mesh(turban,torus,i%2?fold:fabric,0,-.14+i*.103,0,.88-i*.043,.69-i*.028,.23);
-    band.rotation.x=Math.PI/2+.11;band.rotation.z=(i%2?.15:-.12);
+  const mouth=mesh(head,sphere,mouthMat,0,-.055,.76,.24,.055,.045);
+  mesh(head,sphere,belly,0,-.12,.746,.21,.027,.03);
+  // Rif-inspired tightly wound off-white cloth: low silhouette, asymmetric folds,
+  // no fantasy jewel. The dark styling belongs to the fictional character.
+  const turban=new THREE.Group();turban.position.y=.99;head.add(turban);
+  mesh(turban,sphere,fabric,0,.075,-.02,.96,.40,.78);
+  for(let i=0;i<7;i++){
+    const band=mesh(turban,torus,i%3===0?fold:fabric,0,-.17+i*.065,0,.96-i*.019,.76-i*.013,.26);
+    band.rotation.x=Math.PI/2+.065;band.rotation.z=(i%2?.13:-.09);
   }
   for(const side of [-1,1]){
-    const drape=mesh(turban,sphere,fabric,side*.34,-.065,.60,.59,.15,.16);drape.rotation.z=side*.38;
-    const seam=mesh(turban,sphere,fold,side*.36,-.105,.62,.48,.045,.12);seam.rotation.z=side*.38;
+    const drape=mesh(turban,sphere,fabric,side*.29,-.105,.64,.63,.115,.14);drape.rotation.z=side*.25;
+    const seam=mesh(turban,sphere,fold,side*.30,-.145,.65,.56,.035,.105);seam.rotation.z=side*.25;
   }
-  mesh(turban,sphere,fold,.10,.03,.71,.18,.18,.13);
-  mesh(turban,sphere,gold,.10,.04,.80,.135,.17,.065);
-  mesh(turban,sphere,gem,.10,.04,.855,.087,.113,.04);
-  const tail=mesh(turban,sphere,fabric,.68,-.29,-.15,.20,.53,.18);tail.rotation.z=.42;
+  mesh(turban,sphere,fold,.70,-.06,.40,.19,.20,.18);
+  const tail=mesh(turban,sphere,fabric,.81,-.31,-.08,.14,.53,.13);tail.rotation.z=.25;
+  const tailSeam=mesh(turban,sphere,seamDark,.85,-.37,.02,.025,.40,.02);tailSeam.rotation.z=.25;
+  // Historical Rif flag: red field, white diamond, green crescent and six-point star.
+  const flagCanvas=document.createElement('canvas');flagCanvas.width=384;flagCanvas.height=256;
+  const ctx=flagCanvas.getContext('2d');
+  if(ctx){
+    ctx.fillStyle='#bd1e2d';ctx.fillRect(0,0,384,256);
+    ctx.fillStyle='#fff9ec';ctx.beginPath();ctx.moveTo(192,13);ctx.lineTo(355,128);ctx.lineTo(192,243);ctx.lineTo(29,128);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#17784b';ctx.beginPath();ctx.arc(168,128,56,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fff9ec';ctx.beginPath();ctx.arc(187,116,48,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#17784b';ctx.beginPath();
+    for(let i=0;i<12;i++){const ang=-Math.PI/2+i*Math.PI/6,r=i%2?18:32;const x=233+Math.cos(ang)*r,y=128+Math.sin(ang)*r;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
+    ctx.closePath();ctx.fill();
+    ctx.globalAlpha=.07;ctx.strokeStyle='#120b17';for(let y=0;y<256;y+=3){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(384,y);ctx.stroke();}ctx.globalAlpha=1;
+  }
+  const flagTexture=new THREE.CanvasTexture(flagCanvas);flagTexture.colorSpace=THREE.SRGBColorSpace;flagTexture.anisotropy=4;
+  const flagMaterial=new THREE.MeshPhysicalMaterial({map:flagTexture,roughness:.88,side:THREE.DoubleSide,metalness:0});materials.push(flagMaterial);
+  const flagGeometry=new THREE.PlaneGeometry(.79,.53,18,12);flagGeometry.translate(.395,-.265,0);geometries.push(flagGeometry);
+  const flag=new THREE.Group();root.add(flag);
+  const flagCloth=new THREE.Mesh(flagGeometry,flagMaterial);flagCloth.frustumCulled=false;flag.add(flagCloth);
+  const tie=mesh(flag,torus,seamDark,0,0,0,.10,.10,.10);tie.rotation.y=.6;
+  const flagRest=(flagGeometry.getAttribute('position') as THREE.BufferAttribute).array.slice();
   // Eight independently animated tapered tubes, each with a row of suction cups.
   const steps=22,sides=10;
   const tentacles:Array<{angle:number;geometry:THREE.BufferGeometry;cups:THREE.Group[];length:number}>=[];
@@ -59,7 +79,7 @@ export function createRiffiOctopus(){
   }
   const center=new THREE.Vector3(),ahead=new THREE.Vector3(),tangent=new THREE.Vector3(),normal=new THREE.Vector3(),binormal=new THREE.Vector3(),radial=new THREE.Vector3(),point=new THREE.Vector3(),cupNormal=new THREE.Vector3(),axisZ=new THREE.Vector3(0,0,1);
   function path(a:number,l:number,t:number,time:number,energy:number,out:THREE.Vector3){
-    const spread=.39+l*(1.12*t-.18*t*t),twist=.19*Math.sin(time*2.7+a*2+t*5)*t*energy;
+    const spread=.39+l*(1.12*t-.18*t*t),twist=.25*Math.sin(time*2.7+a*2+t*5)*t*energy;
     return out.set(Math.cos(a+twist)*spread,-.17-.90*Math.sin(t*Math.PI*.72)+.28*t*t+.13*Math.sin(time*3+a+t*7)*t*energy,Math.sin(a+twist)*spread*.77);
   }
   function frame(a:number,l:number,t:number,time:number,energy:number){
@@ -72,11 +92,11 @@ export function createRiffiOctopus(){
     root.rotation.z=dead?1.16:sleep?-.16:dance?Math.sin(time*8)*.13:Math.sin(time*2)*.027;
     root.rotation.y=Math.sin(time*1.1)*.075+look*.16;
     head.position.y=Math.sin(time*3)*.035*energy;head.scale.set(1+.024*Math.sin(time*3)*energy,1-.022*Math.sin(time*3)*energy,1);
-    const blink=sleep||dead?.055:time%4.6>4.42?.09:boss?.65:happy?.76:1;eyes.forEach(e=>e.scale.y=blink);
-    brows.forEach((b,i)=>b.rotation.z=(i?1:-1)*(boss?.44:happy?-.25:dead?.22:.1+Math.sin(time*1.6)*.035));
+    const blink=sleep||dead?.055:time%4.6>4.42?.09:boss?.58:happy?.9:.83;eyes.forEach((e,i)=>{e.scale.y=blink;e.rotation.z=(i?1:-1)*.12;});
+    brows.forEach((b,i)=>b.rotation.z=(i?1:-1)*(boss?.58:happy?.05:dead?.12:.38+Math.sin(time*1.6)*.035));
     mouth.scale.y=eat||talking?.055+Math.abs(Math.sin(time*12))*.07:.072;
     tail.rotation.z=.42+Math.sin(time*3)*.08*energy;
-    skin.color.setHex(boss?0x8c315d:0x9256bd);iris.color.setHex(boss?0xff9635:0x36a1aa);
+    skin.color.setHex(boss?0x602638:0x382344);iris.color.setHex(boss?0xff9a53:0xb28aff);iris.emissive.setHex(boss?0xd03d19:0x8055d0);
     for(const arm of tentacles){
       const attr=arm.geometry.getAttribute('position') as THREE.BufferAttribute;
       for(let i=0;i<=steps;i++){
@@ -91,7 +111,9 @@ export function createRiffiOctopus(){
         cup.position.copy(center).addScaledVector(cupNormal,radius(t)*.94);cup.quaternion.setFromUnitVectors(axisZ,cupNormal);cup.scale.setScalar(radius(t)*.61);
       });
     }
+    const carrier=tentacles[0];path(carrier.angle,carrier.length,.74,time,energy,center);flag.position.copy(center);flag.position.z+=.13;flag.rotation.set(.04*Math.sin(time*2),-.13+.12*Math.sin(time*2.5),-.09+.08*Math.sin(time*3));
+    const cloth=flagGeometry.getAttribute('position') as THREE.BufferAttribute;for(let i=0;i<cloth.count;i++){const x=Number(flagRest[i*3]),y=Number(flagRest[i*3+1]);cloth.setXYZ(i,x,y,.095*Math.sin(x*11-time*3+y*3)*Math.min(1,x*2));}cloth.needsUpdate=true;flagGeometry.computeVertexNormals();
   }
   animate(0);
-  return {root,animate,dispose:()=>{geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());}};
+  return {root,animate,dispose:()=>{geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());flagTexture.dispose();}};
 }
