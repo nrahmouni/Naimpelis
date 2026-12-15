@@ -1,7 +1,7 @@
 import React,{useEffect,useRef} from 'react';
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {createRiffiOctopus} from './riffiOctopus';
+import {createRiffiRat} from './riffiRat';
 
 export function RiffiAvatar3D({mood,happy,talking=false,onReady}:{mood:string;happy:boolean;talking?:boolean;onReady:(ready:boolean)=>void}){
   const canvas=useRef<HTMLCanvasElement>(null);
@@ -23,16 +23,16 @@ export function RiffiAvatar3D({mood,happy,talking=false,onReady}:{mood:string;ha
     const key=new THREE.DirectionalLight(0xfff0da,3);key.position.set(-3,4,5);scene.add(key);
     const rim=new THREE.DirectionalLight(0xa185ff,2.7);rim.position.set(3,1,-2);scene.add(rim);
     const fill=new THREE.DirectionalLight(0x9fe5ff,1.4);fill.position.set(-3,-2,2);scene.add(fill);
-    const octopus=createRiffiOctopus();scene.add(octopus.root);
+    const rat=createRiffiOctopus();scene.add(rat.root);
     let frame=0,last=0,elapsed=0,disposed=false;
-    const resize=()=>{const w=Math.max(1,node.clientWidth),h=Math.max(1,node.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;const distance=Math.max(3.35,3.8/camera.aspect)/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));camera.position.set(.18,.73,distance*1.05);camera.lookAt(.18,.10,0);camera.updateProjectionMatrix();renderer.render(scene,camera);};
+    const resize=()=>{const w=Math.max(1,node.clientWidth),h=Math.max(1,node.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;const distance=Math.max(3.05,2.7/camera.aspect)/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));camera.position.set(.18,.73,distance*1.05);camera.lookAt(.10,.18,0);camera.updateProjectionMatrix();renderer.render(scene,camera);};
     const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;observer?.observe(node);resize();
     const tick=(now:number)=>{if(disposed)return;frame=requestAnimationFrame(tick);if(document.hidden){last=now;return;}if(last&&now-last<33)return;const dt=Math.min(.08,last?(now-last)/1000:0);last=now;if(!reduce)elapsed+=dt;
-      const {mood,happy,talking}=state.current;octopus.animate(elapsed,mood,happy,talking);renderer.render(scene,camera);
+      const {mood,happy,talking}=state.current;rat.animate(elapsed,mood,happy,talking);renderer.render(scene,camera);
     };
     const lost=(e:Event)=>{e.preventDefault();notify.current(false);cancelAnimationFrame(frame);};
     node.addEventListener('webglcontextlost',lost);renderer.render(scene,camera);notify.current(true);frame=requestAnimationFrame(tick);
-    return()=>{disposed=true;cancelAnimationFrame(frame);observer?.disconnect();node.removeEventListener('webglcontextlost',lost);octopus.dispose();env?.dispose();renderer.dispose();};
+    return()=>{disposed=true;cancelAnimationFrame(frame);observer?.disconnect();node.removeEventListener('webglcontextlost',lost);rat.dispose();env?.dispose();renderer.dispose();};
   },[]);
   return <canvas className="riffi-3d-canvas" ref={canvas} aria-hidden="true"/>;
 }
