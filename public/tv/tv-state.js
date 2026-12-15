@@ -950,6 +950,7 @@ function syncPlayerDockMode(isLiveFlag) {
 }
 
 function switchTvScreen(mode) {
+  if (mode !== 'hub' && typeof stopTvMusic === 'function') stopTvMusic();
   activeScreen = mode;
   hubScreen.style.display = mode === 'hub' ? 'flex' : 'none';
   pairingScreen.style.display = mode === 'pairing' ? 'flex' : 'none';

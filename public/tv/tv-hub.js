@@ -287,6 +287,7 @@ function buildCardButton(item, kind) {
   btn.className = kind === 'tdt' ? 'tv-card channel-card' : 'tv-card';
   btn.tabIndex = 0;
   btn.setAttribute('aria-label', String(kind === 'tdt' ? item.name || 'TV' : item.title || tvT('movieLabel')));
+  btn.setAttribute('data-tv-focus-key', kind + ':' + String(item.id || item.tmdbId || item.title || item.name || ''));
 
   if (kind === 'tdt') {
     btn.setAttribute('data-tdt-id', item.id);
@@ -370,9 +371,9 @@ function buildCardButton(item, kind) {
       '</div>';
     btn.onclick = function () {
       lastHubFocusedEl = btn;
-      unlockAudio();
       if (isTv) openSeriesModalOnTv(item);
-      else playMovieOnTv(item);
+      else if (typeof openTvMovieDetails === 'function') openTvMovieDetails(item);
+      else { unlockAudio(); playMovieOnTv(item); }
     };
   }
   return btn;
@@ -417,6 +418,7 @@ function updateStageHeaderTitle(tabKey) {
     anime: 'tabAnime',
     kids: 'tabKids',
     games: 'tabGames',
+    music: 'tabMusic',
     aircast: 'tabAirCast'
   };
   if (tvStageTitleEl && map[tabKey]) {
@@ -428,6 +430,7 @@ function updateStageHeaderTitle(tabKey) {
 }
 
 function selectHubTabProgrammatic(tabKey, filterKey) {
+  if (activeHubTab === 'music' && tabKey !== 'music' && typeof stopTvMusic === 'function') stopTvMusic();
   if (tabKey && tabKey !== 'search') {
     window.__riffanLastHubTab = tabKey;
   }
@@ -1190,6 +1193,8 @@ function renderHubContent(focusFirstResult) {
     appendSection(hubDynamicContent, tvT('secAnimeTitle'), tvT('animeCatalogSub'), catalogData.anime, 'media', true);
   } else if (activeHubTab === 'kids') {
     renderSpanishKidsHubInto(hubDynamicContent);
+  } else if (activeHubTab === 'music') {
+    if (typeof renderTvMusicInto === 'function') renderTvMusicInto(hubDynamicContent);
   } else if (activeHubTab === 'games') {
     if (typeof window.renderTvGamesCatalogInto === 'function') {
       window.renderTvGamesCatalogInto(hubDynamicContent);
@@ -1256,10 +1261,34 @@ function renderProgressiveIfSafe(immediate) {
   if (activeScreen !== 'hub') return;
   var runRender = function () {
     tvProgressiveRenderTimer = null;
-    if (!catalogData.loaded || activeScreen !== 'hub') return;
+    if (!catalogData.loaded || activeScreen !== 'hub' || activeHubTab === 'music' || activeHubTab === 'search' || activeHubTab === 'games' || activeHubTab === 'futbol' || activeHubTab === 'aircast') return;
+    if (typeof getFocusableRoot === 'function' && getFocusableRoot() !== hubScreen) return;
     var activeEl = document.activeElement;
     if (activeEl && activeEl.tagName === 'INPUT') return;
     if (activeEl && hubDynamicContent && hubDynamicContent.contains(activeEl)) {
+      var key = activeEl.getAttribute('data-tv-focus-key');
+      if (!key) return;
+      var section = activeEl.parentNode && activeEl.parentNode.parentNode;
+      var label = section && section.getAttribute && section.getAttribute('aria-label');
+      var oldScroll = hubScrollBody ? hubScrollBody.scrollTop : 0;
+      var oldHorizontal = activeEl.parentNode.scrollLeft || 0;
+      renderHubContent();
+      var cards = hubDynamicContent.querySelectorAll('[data-tv-focus-key]');
+      var candidate = null;
+      for (var c = 0; c < cards.length; c++) {
+        if (cards[c].getAttribute('data-tv-focus-key') !== key) continue;
+        if (!candidate) candidate = cards[c];
+        var container = cards[c].parentNode && cards[c].parentNode.parentNode;
+        if (label && container && container.getAttribute && container.getAttribute('aria-label') === label) { candidate = cards[c]; break; }
+      }
+      if (candidate) {
+        candidate.focus();
+        candidate.parentNode.scrollLeft = oldHorizontal;
+        if (hubScrollBody) hubScrollBody.scrollTop = oldScroll;
+      } else {
+        var current = document.querySelector('#hub-nav-tabs [aria-current="page"]');
+        if (current) current.focus();
+      }
       return;
     }
     renderHubContent();
@@ -1364,7 +1393,7 @@ function loadTvCatalog() {
       catalogData.kidsMovies.length > 0;
     if (hasAny && !catalogData.loaded) {
       catalogData.loaded = true;
-      renderHubContent();
+      if (activeHubTab !== 'music' && activeHubTab !== 'search') renderHubContent();
     } else if (hasAny) {
       renderProgressiveIfSafe();
     }

@@ -111,3 +111,17 @@ describe('native TV shares mobile catalogue and movie requests', () => {
     expect(Object.fromEntries(params)).toMatchObject({ mediaType: 'movie', tmdbId: '42', url: '/source', directUrl: '/direct', gnulaUrl: '/source', preferLang: 'LAT', origTitle: 'Original', year: '2025' });
   });
 });
+
+describe('native TV music uses shared mobile contracts', () => {
+  const script = readFileSync(new URL('../public/tv/tv-living-features.js', import.meta.url), 'utf8');
+  it('passes track resolution metadata to the shared music endpoint', () => {
+    const build = runInNewContext(script + '\ntvMusicTrackParams;', {}) as (track: object) => string;
+    expect(Object.fromEntries(new URLSearchParams(build({ id: '42', title: 'Track', artist: { name: 'Artist' }, durationSec: 123, youtubeVideoId: 'vid', isrc: 'id' })))).toMatchObject({ trackId: '42', title: 'Track', artist: 'Artist', duration: '123', preferAudio: '1', ytId: 'vid', isrc: 'id' });
+  });
+  it('prefers full audio and labels a preview rather than passing a YouTube video as audio', () => {
+    const resolve = runInNewContext(script + '\ntvMusicSource;', {}) as (data: object, track: object) => unknown;
+    expect(resolve({ sourceType: 'youtube', alternatives: [{ sourceType: 'audio-mp3', fullLength: true, proxiedUrl: '/api/music/stream-proxy?url=audio' }] }, {})).toMatchObject({ preview: false, hls: false });
+    expect(resolve({ sourceType: 'youtube' }, { previewUrl: 'https://example.com/preview.mp3' })).toMatchObject({ preview: true });
+    expect(resolve({ sourceType: 'youtube' }, {})).toBeNull();
+  });
+});

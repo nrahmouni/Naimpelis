@@ -1143,6 +1143,7 @@ function buildTvMovieRequest(movie, preferLang) {
     preferLang: preferLang || 'ES',
     title: movie.title || ''
   };
+  if (movie._forceEs) { values.preferLang = 'ES'; values.force = '1'; values.forceSpanish = '1'; }
   if (movie.originalTitle) values.origTitle = movie.originalTitle;
   if (movie.year && /^\d{4}$/.test(String(movie.year))) values.year = movie.year;
   return Object.keys(values).map(function (key) {
@@ -1192,13 +1193,17 @@ function openSeriesModalOnTv(item) {
   loadTvSeriesSeason(item.tmdbId, activeSeriesSeason);
 }
 
+var tvSeriesRequestSequence = 0;
 function loadTvSeriesSeason(tmdbId, seasonNum) {
+  var requestId = ++tvSeriesRequestSequence;
+  var requestedItem = activeSeriesItem;
   var smSeasons = document.getElementById('sm-seasons-row');
   var smEpisodes = document.getElementById('sm-episodes-grid');
   smEpisodes.innerHTML = '<div style="color:#adadb8;font-size:16px;padding:14px;">' + escapeHtml(tvT('loadingSeasonNum') + seasonNum) + '...</div>';
   var reqLang = activeSeriesItem && activeSeriesItem._forceEs ? 'es' : activeTvLang;
 
   xhrJson('GET', '/api/catalog/tv/' + encodeURIComponent(String(tmdbId)) + '?season=' + seasonNum + '&lang=' + encodeURIComponent(reqLang), null, function (err, res) {
+    if (requestId !== tvSeriesRequestSequence || requestedItem !== activeSeriesItem || seriesModal.style.display !== 'block') return;
     if (err || !res || !res.details) {
       smEpisodes.innerHTML = '<div style="color:#fda4af;font-size:16px;">' + escapeHtml(tvT('episodesLoadErr')) + '</div>';
       return;
@@ -1217,6 +1222,7 @@ function loadTvSeriesSeason(tmdbId, seasonNum) {
         sb.className = 'series-pill-btn' + (Number(s.seasonNumber) === Number(details.activeSeason || seasonNum) ? ' active' : '');
         sb.textContent = s.name || tvT('seasonFallback') + s.seasonNumber;
         sb.tabIndex = 0;
+        sb.setAttribute('aria-pressed', Number(s.seasonNumber) === Number(details.activeSeason || seasonNum) ? 'true' : 'false');
         sb.onclick = function () {
           activeSeriesSeason = s.seasonNumber;
           loadTvSeriesSeason(tmdbId, s.seasonNumber);
@@ -1255,7 +1261,15 @@ function loadTvSeriesSeason(tmdbId, seasonNum) {
             'preferLang=' + encodeURIComponent(activeSeriesLang),
             'title=' + encodeURIComponent(details.title || activeSeriesItem.title || ''),
             'episodeTitle=' + encodeURIComponent(ep.title || '')
-          ].join('&');
+          ];
+          var fields = ['movidyUrl', 'gnulaUrl', 'vestUrl', 'originalTitle', 'year'];
+          for (var f = 0; f < fields.length; f++) {
+            var field = fields[f];
+            var value = details[field] || requestedItem[field];
+            if (value && (field !== 'year' || /^\d{4}$/.test(String(value)))) q.push((field === 'originalTitle' ? 'origTitle' : field) + '=' + encodeURIComponent(String(value)));
+          }
+          if (requestedItem._forceEs) q.push('force=1', 'forceSpanish=1');
+          q = q.join('&');
           playLocalStream(
             (details.title || activeSeriesItem.title) + ' (' + ep.seasonNumber + 'x' + epNumStr + ')',
             (ep.title || tvT('episodeFallback')) + ' · ' + activeSeriesLang,
@@ -1266,6 +1280,7 @@ function loadTvSeriesSeason(tmdbId, seasonNum) {
       })(eps[j]);
     }
     setTimeout(function () {
+      if (requestId !== tvSeriesRequestSequence || seriesModal.style.display !== 'block') return;
       var firstEpBtn = smEpisodes.querySelector('.ep-tile-btn');
       if (firstEpBtn && firstEpBtn.focus) firstEpBtn.focus();
     }, 60);

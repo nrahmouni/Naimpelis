@@ -4,6 +4,8 @@
 function getFocusableRoot() {
   var help = document.querySelector('.tv-remote-help-modal');
   if (help && help.style.display === 'flex') return help;
+  var movie = document.getElementById('tv-movie-details');
+  if (movie) return movie;
   var details = document.getElementById('tv-game-details');
   if (details && details.getBoundingClientRect().width > 0) return details;
   if (typeof window.isTvAirCastActive === 'function' && window.isTvAirCastActive()) {
@@ -755,6 +757,12 @@ document.addEventListener('keydown', function (e) {
     moveFocusDirection('down');
     return;
   }
+  if ((code === 23 || code === 66 || code === 13) && targetTag === 'INPUT' && activeEl.form) {
+    if (e.preventDefault) e.preventDefault();
+    var submit = activeEl.form.querySelector('button[type="submit"]');
+    if (submit) submit.click();
+    return;
+  }
   if (code === 23 || code === 66 || (code === 13 && targetTag !== 'INPUT')) {
     if (activeEl && activeEl.click) {
       if (e.preventDefault) e.preventDefault();
@@ -763,13 +771,22 @@ document.addEventListener('keydown', function (e) {
     return;
   }
 
-  if (targetTag === 'INPUT' && code !== 27 && code !== 10009) return;
+  if (targetTag === 'INPUT' && code !== 27 && code !== 10009 && code !== 461 && code !== 4) return;
 
   // Back / Escape / Tizen Return (10009) / LG webOS Back (461) / Android Back (4)
   if (code === 27 || code === 8 || code === 4 || code === 10009 || code === 461) {
     if (targetTag === 'INPUT') {
       if (e.preventDefault) e.preventDefault();
       activeEl.blur();
+      return;
+    }
+    if (document.getElementById('tv-movie-details')) {
+      if (e.preventDefault) e.preventDefault();
+      closeTvMovieDetails(true);
+      return;
+    }
+    if (activeScreen === 'hub' && activeHubTab === 'music' && typeof tvMusicBack === 'function' && tvMusicBack()) {
+      if (e.preventDefault) e.preventDefault();
       return;
     }
     if (activeScreen === 'player' && isMiniGuideOpen) {
