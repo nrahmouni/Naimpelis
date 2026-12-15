@@ -160,3 +160,21 @@ test('useAppStore keeps per-category HDR+ settings isolated and clamps split per
   assert.equal(afterReset.intensity, 'pro');
   assert.equal(afterReset.sharpnessOffset, 0);
 });
+
+test('dehaze is opt-in, strengthens contrast progressively and preserves existing defaults', () => {
+  const defaults = createDefaultImageEnhancerByCategory();
+  assert.equal(defaults.tv.profile, 'auto');
+  assert.equal(resolveEffectiveProfile('dehaze', 'tv', 480), 'dehaze');
+  const levels = (['soft', 'pro', 'max'] as const).map(intensity => resolveEffectiveEnhancerParams({
+    config: {...defaults.tv, enabled:true, profile:'dehaze', intensity},
+    category:'tv',
+  }));
+  assert.ok(levels[0].contrast < levels[1].contrast && levels[1].contrast < levels[2].contrast);
+  assert.ok(levels[1].contrast >= 1.6 && levels[2].contrast <= 1.95);
+  for(const p of levels){
+    assert.equal(p.shadowLift,0);
+    assert.ok(p.brightness < 1 && p.brightness >= .88);
+    assert.ok(p.cssOnlyFilter.includes('contrast(') && !p.cssOnlyFilter.includes('url('));
+  }
+  assert.equal(resolveEffectiveEnhancerParams({config:{...defaults.tv,profile:'dehaze',enabled:false},category:'tv'}).cssOnlyFilter,'none');
+});
