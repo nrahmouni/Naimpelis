@@ -6,7 +6,7 @@ export interface Meta { genres?:string[]; people?:string[]; directors?:string[];
 export const emptyTaste=():Taste=>({enabled:true,genres:[],follows:[],feedback:{},exploration:35});
 export const norm=(s:unknown)=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export const keyOf=(i:{id:string;tmdbId?:number;mediaType?:string;title?:string;year?:string},kind:CineKind='movie')=> (i.mediaType==='tv'?'tv':i.mediaType==='movie'?'movie':kind)+':'+(Number(i.tmdbId)>0?String(i.tmdbId):norm(i.title||i.id)+'-'+(i.year||''));
-export function unique(items:CatalogMovie[],kind:CineKind){const map=new Map<string,CatalogMovie>();for(const i of items){if(!i?.title||!i.poster||i.mediaType&&i.mediaType!==kind)continue;const k=keyOf(i,kind);if(!map.has(k))map.set(k,i);}return [...map.values()];}
+export function unique(items:CatalogMovie[],kind:CineKind){const map=new Map<string,CatalogMovie>();for(const i of items){if(!i?.title||i.mediaType&&i.mediaType!==kind)continue;const k=keyOf(i,kind);if(!map.has(k))map.set(k,i);}return [...map.values()];}
 export function dailySeed(){return new Date().toISOString().slice(0,10);}
 export function hash(s:string){let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0)/4294967296;}
 export const themes:Record<string,string[]> = {
@@ -129,14 +129,14 @@ export function tags(i:CatalogMovie,m?:Meta){return [...(i.genres||[]),...(m?.ge
 export function matchesTheme(i:CatalogMovie,m:Meta|undefined,label:string){const corpus=norm([i.title,i.overview,...tags(i,m)].join(' '));return (themes[label]||[label]).some(x=>{const t=norm(x);return t.includes(' ')?corpus.includes(t):corpus.split(/[^a-z0-9]+/).includes(t);});}
 export function rank(items:CatalogMovie[],kind:CineKind,taste:Taste,history:WatchHistoryItem[],saved:CatalogMovie[],meta:Record<string,Meta>,seed:string){
  const liked=new Map<string,number>(),watched=new Set<string>(),byKey=new Map(items.map(i=>[keyOf(i,kind),i]));
- function add(i:CatalogMovie,w:number){for(const t of tags(i,meta[keyOf(i,kind)]))liked.set(t,(liked.get(t)||0)+w);}
+ function add(i:CatalogMovie,w:number){for(const t of new Set(tags(i,meta[keyOf(i,kind)])))liked.set(t,(liked.get(t)||0)+w);}
  if(taste.enabled){
- for(const i of saved){const k=keyOf(i,kind),v=byKey.get(k);if(v)add(v,4);}
+ for(const i of saved){const k=keyOf(i,kind),v=byKey.get(k);if(v)add(v,4);else if((i.mediaType||kind)===kind)add(i,4);}
  for(const h of history){const k=keyOf(h,kind),v=byKey.get(k);if(!v)continue;const progress=(h.resumeTimeSec||0)/Math.max(1,h.durationSec||1);if(progress>.5){add(v,progress>.85?6:3);if(progress>.92&&kind==='movie')watched.add(k);}}
  for(const [k,v] of Object.entries(taste.feedback)){const i=byKey.get(k);if(i&&(v==='love'||v==='like'))add(i,v==='love'?10:5);}
  for(const g of [...taste.genres,...taste.follows])liked.set(norm(g),(liked.get(norm(g))||0)+9);
  }
- return items.filter(i=>!taste.enabled||(!['hide','seen'].includes(taste.feedback[keyOf(i,kind)])&&!watched.has(keyOf(i,kind)))).map(i=>{const k=keyOf(i,kind),aff=taste.enabled?tags(i,meta[k]).reduce((s,t)=>s+(liked.get(t)||0),0):0;return {i,s:Math.min(40,aff)*((100-taste.exploration)/100)+hash(seed+k)*15+Math.min(9,Number(i.rating)||0)*.35};}).sort((a,b)=>b.s-a.s).map(x=>x.i);
+ return items.filter(i=>!taste.enabled||(!['hide','seen'].includes(taste.feedback[keyOf(i,kind)])&&!watched.has(keyOf(i,kind)))).map(i=>{const k=keyOf(i,kind),aff=taste.enabled?[...new Set(tags(i,meta[k]))].reduce((s,t)=>s+(liked.get(t)||0),0):0;return {i,s:Math.min(40,aff)*((100-taste.exploration)/100)+hash(seed+k)*15+Math.min(9,Number(i.rating)||0)*.35};}).sort((a,b)=>b.s-a.s).map(x=>x.i);
 }
 export function buildRows(items:CatalogMovie[],kind:CineKind,meta:Record<string,Meta>,seed:string,exclude:string[]=[]){
  const used=new Set(exclude),rows:{id:string;title:string;items:CatalogMovie[]}[]=[];
