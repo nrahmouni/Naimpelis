@@ -842,6 +842,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </div>
       )}
 
+      {activeProject && activeProject.status!=='analyzing' && activeProject.scenes.length===0 && mobileStep!=='create' && (
+        <section role="alert" className="rounded-2xl bg-[#141018] border border-rose-500/30 p-4 space-y-3">
+          <h3 className="font-bold text-white">No se ha completado el análisis de {activeProject.title}</h3>
+          <p className="text-sm text-rose-200">{activeProject.error||activeProject.statusMessage||'No se encontraron escenas disponibles.'}</p>
+          <button type="button" className="min-h-11 px-4 rounded-xl bg-rose-600 text-white font-semibold" onClick={()=>{setMovieQuery(activeProject.title);setNewPartCount(activeProject.partCount);setRightsConfirmed(false);setMobileStep('create');void runCatalogSearch(activeProject.title);}}>Volver a analizar</button>
+        </section>
+      )}
       {/* LIVE PROGRESS BAR WHEN ANALYZING A NEW MOVIE */}
       {activeProject?.status === 'analyzing' && (
         <section className="rounded-2xl bg-[#0B0C13] border border-rose-500/40 p-5 sm:p-6 space-y-3">
@@ -1139,7 +1146,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {/* =====================================================================
           STEP 2: TUS PARTES LISTAS PARA TIKTOK (MOBILE-FIRST PREVIEW + 1-TAP SHARE)
       ===================================================================== */}
-      {activeProject && activeProject.status !== 'analyzing' && mobileStep === 'parts' && (
+      {activeProject && activeProject.status !== 'analyzing' && activeProject.scenes.length>0 && mobileStep === 'parts' && (
         <div className="rtv-studio-edit-grid grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* LEFT / TOP ON MOBILE: 9:16 VERTICAL PHONE MONITOR + RENDER BUTTON */}
           <div className="rtv-studio-preview lg:col-span-5 rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-3.5 space-y-3">
@@ -1669,7 +1676,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {/* =====================================================================
           STEP 3: AJUSTAR AUDIO INTERCALADO, ESTILO Y ESCENAS (SIMPLE MOBILE CARDS)
       ===================================================================== */}
-      {activeProject && activeProject.status !== 'analyzing' && mobileStep === 'edit' && (
+      {activeProject && activeProject.status !== 'analyzing' && activeProject.scenes.length>0 && mobileStep === 'edit' && (
         <div className="space-y-4">
           {/* COPILOTO IA: EDICIÓN RÁPIDA POR INSTRUCCIÓN */}
           <section className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 space-y-3">

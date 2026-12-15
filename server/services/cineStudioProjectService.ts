@@ -269,8 +269,9 @@ async function hydrateProjectsFromPostgresOnce(): Promise<void> {
     const existing = projectsMap.get(parsed.id);
     if (existing && existing.updatedAt >= parsed.updatedAt) continue;
     if (parsed.status === 'rendering' || parsed.status === 'analyzing') {
-      parsed.status = 'ready';
-      parsed.statusMessage = 'Listo para editar o exportar';
+      parsed.status = parsed.scenes?.length ? 'ready' : 'failed';
+      parsed.statusMessage = parsed.scenes?.length ? 'Listo para editar o exportar' : 'El análisis se interrumpió al reiniciar el servidor. Vuelve a analizar la película.';
+      if(parsed.status==='failed')parsed.error=parsed.statusMessage;
     }
     reconcileProjectOutputsOnDisk(parsed);
     projectsMap.set(parsed.id, parsed);
@@ -297,8 +298,9 @@ async function loadProjectsFromDiskOnce(): Promise<void> {
       const parsed = JSON.parse(raw) as CineStudioProject;
       if (parsed && parsed.id === ent.name) {
         if (parsed.status === 'rendering' || parsed.status === 'analyzing') {
-          parsed.status = 'ready';
-          parsed.statusMessage = 'Listo para editar o exportar';
+          parsed.status = parsed.scenes?.length ? 'ready' : 'failed';
+          parsed.statusMessage = parsed.scenes?.length ? 'Listo para editar o exportar' : 'El análisis se interrumpió al reiniciar el servidor. Vuelve a analizar la película.';
+          if(parsed.status==='failed')parsed.error=parsed.statusMessage;
         }
         reconcileProjectOutputsOnDisk(parsed);
         projectsMap.set(parsed.id, parsed);
@@ -1033,6 +1035,7 @@ async function executeAnalyzePipeline(
       );
     }
 
+    project.candidatePool = candidates;
     project.progressPct = 66;
     project.statusMessage =
       !studioOllamaConfig()
@@ -1160,7 +1163,7 @@ async function executeAnalyzePipeline(
       await persistProjectToDisk(project);
       broadcastProjectUpdate(project);
 
-      const BATCH_SIZE = 4;
+      const BATCH_SIZE = 2;
       for (let i = 0; i < builtScenes.length; i += BATCH_SIZE) {
         const batch = builtScenes.slice(i, i + BATCH_SIZE);
         await Promise.all(
@@ -1186,7 +1189,7 @@ async function executeAnalyzePipeline(
           })
         );
       }
-      if(project.editorialEvidence && builtScenes.some(sc=>!sc.keepOriginalDialogue&&!sc.narrationAudioFile))throw new Error('No se pudo generar la locución de todas las escenas. Comprueba el servicio de voz y reintenta.');
+      // Keep the validated timeline if TTS fails; render already retries missing tracks.
     } else {
       project.progressPct = 88;
       project.statusMessage = 'Sincronizando audio original 100% y subtítulos dinámicos...';
@@ -1237,7 +1240,8 @@ async function executeAnalyzePipeline(
     };
     project.status = 'ready';
     project.progressPct = 100;
-    project.statusMessage = project.editorialEvidence ? `${builtScenes.length} tomas verificadas. Revisa vídeo y audio antes de exportar.` : `${builtScenes.length} escenas listas en el editor NLE`;
+    const missingVoices=builtScenes.filter(sc=>!sc.keepOriginalDialogue&&!sc.narrationAudioFile).length;
+    project.statusMessage = missingVoices ? `${builtScenes.length} escenas listas · ${missingVoices} locuciones pendientes; se reintentarán al exportar.` : project.editorialEvidence ? `${builtScenes.length} tomas verificadas. Revisa vídeo y audio antes de exportar.` : `${builtScenes.length} escenas listas en el editor NLE`;
     project.updatedAt = Date.now();
 
     await persistProjectToDisk(project);

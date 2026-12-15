@@ -35,3 +35,8 @@ export function validateRecapPart(raw:unknown,windows:CineStudioSceneCandidate[]
   if(mode==='guided_narration'&&new Set(result.map(a=>a.narrationText.toLowerCase())).size!==result.length)return null;
   return result;
 }
+
+/** Accept the occasional fenced JSON response, but never invent a candidate ID. */
+export function parseRecapJson(text:string):unknown{
+ try{return JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));}catch{return null;}
+}
