@@ -153,3 +153,23 @@
 @keyframes riffi-duel-slash{from{opacity:1;scale:.25 1}to{opacity:0;scale:1.15 .2}}
 @media(max-height:500px) and (orientation:landscape){.riffi-duel{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto 1fr;gap:8px;}.riffi-duel-top,.riffi-duel-stats{grid-column:1/-1;margin:0;max-width:none;}.riffi-duel-stage{height:100%;min-height:100px;}.riffi-duel-panel{padding:10px;gap:5px;}}
 @media(prefers-reduced-motion:reduce){.riffi-duel-stage,.riffi-duel-slash,.riffi-secret-sword,.riffi-duel-stats b{animation:none!important;transition:none!important}}
+
+/* Compact Obsidian mascot: 88 x 98 CSS pixels, separate from the giant boss. */
+.riffi-companion,.riffi-avatar {width:88px;height:98px;}
+.riffi-companion .riffi-3d-canvas,.riffi-octopus-fallback {width:88px;height:95px;}
+.riffi-companion .riffi-avatar {filter:drop-shadow(0 3px 5px #000b);animation-duration:4.8s;}
+.riffi-avatar-name {font-size:7px;letter-spacing:.18em;color:#d9cfe5;}
+.riffi-companion-panel.is-right {right:92px;}
+.riffi-companion-panel.is-left {left:92px;}
+.riffi-companion-panel {width:min(224px,calc(100vw - 110px));}
+.riffi-snack {left:55px;top:50px;font-size:25px;}
+.riffi-crumb {left:44px;top:48px;}
+.riffi-pillow {left:8px;top:70px;width:72px;}
+.riffi-date-set {left:5px;top:3px;}
+.riffi-bathroom {inset:5px 5px 0;}
+@media(max-height:400px) and (orientation:landscape) {
+ .riffi-companion,.riffi-avatar {width:76px;height:86px;}
+ .riffi-companion .riffi-3d-canvas,.riffi-octopus-fallback {width:76px;height:83px;}
+ .riffi-companion-panel.is-right {right:80px;}
+ .riffi-companion-panel.is-left {left:80px;}
+}
