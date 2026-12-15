@@ -460,29 +460,6 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/78 via-black/25 to-transparent" />
       </div>
 
-      {slides.length > 1 && <div className="feature-strip">
-        {slides.map((slide,index) => <button type="button" key={slide.id} aria-label={slide.title}
-          aria-pressed={index === activeIdx} onClick={() => setSlideIndex(index)}>
-          {slide.kind === 'match' ? (
-            <span className="w-full h-full px-1.5 flex items-center justify-center gap-1.5 bg-gradient-to-br from-[#1A1529] via-[#0F131D] to-[#090B10]">
-              {slide.homeLogo ? (
-                <img src={slide.homeLogo} alt={slide.homeTeam} loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
-              ) : (
-                <span className="text-[11px] font-bold text-white/90">{slide.homeTeam.slice(0, 3).toUpperCase()}</span>
-              )}
-              <span className="text-[11px] font-semibold text-zinc-300">vs</span>
-              {slide.awayLogo ? (
-                <img src={slide.awayLogo} alt={slide.awayTeam} loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
-              ) : (
-                <span className="text-[11px] font-bold text-white/90">{slide.awayTeam.slice(0, 3).toUpperCase()}</span>
-              )}
-            </span>
-          ) : (
-            <img src={slide.backdrop} alt={slide.title} loading="lazy" referrerPolicy="no-referrer" />
-          )}
-        </button>)}
-      </div>}
-
       {/* Foreground Content */}
       <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-8 lg:p-10 flex items-end justify-between gap-6">
         {activeSlide.kind !== 'match' && !activeSlide.hasTrueBackdrop && activeSlide.poster && (
