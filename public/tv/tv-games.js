@@ -303,6 +303,17 @@ if (firstCard && firstCard.focus) firstCard.focus();
 }, 40);
 }
 window.closeTvGame = closeTvGame;
+// The Google TV APK's Activity.onBackPressed calls this exact JS function.
+// Native Back is not a DOM keyboard event and must bypass iframe focus entirely.
+window.__riffanAndroidBackPress = function(){
+  if(TV_GAME_ACTIVE || document.getElementById('tv-riffan-racing-frame')){
+    TV_GAME_BACK_UNTIL=Date.now()+700;closeTvGame();return true;
+  }
+  if(Date.now()<TV_GAME_BACK_UNTIL)return true;
+  var e=document.createEvent('Event');e.initEvent('keydown',true,true);
+  try{Object.defineProperty(e,'keyCode',{value:4});Object.defineProperty(e,'which',{value:4});Object.defineProperty(e,'key',{value:'BrowserBack'});}catch(err){}
+  document.dispatchEvent(e);return true;
+};
 function getTvCardSvg(gameId) {
 var originalArt = {"velocityrush":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M60 10h40l15 42H45z M80 10v42\" stroke=\"#38bdf8\" stroke-width=\"3\" fill=\"none\"/></svg>","orbitdefender":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M80 5l30 45-30-10-30 10z\" stroke=\"#c084fc\" stroke-width=\"3\" fill=\"none\"/></svg>","crystalheist":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M80 5l25 25-25 25-25-25z\" stroke=\"#2dd4bf\" stroke-width=\"3\" fill=\"none\"/></svg>","precisiongolf":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M110 8v44M110 8h30v15h-30M35 44h40\" stroke=\"#a3e635\" stroke-width=\"3\" fill=\"none\"/></svg>","neonrally":"<svg viewBox=\"0 0 160 60\" aria-hidden=\"true\"><rect width=\"160\" height=\"60\" rx=\"8\" fill=\"#080b12\"/><path d=\"M20 12v36M140 12v36M80 0v60\" stroke=\"#fb7185\" stroke-width=\"3\" fill=\"none\"/></svg>"};
 if (originalArt[gameId]) return originalArt[gameId];
@@ -585,10 +596,12 @@ function openTvGame(gameId) {
   scr.style.display='flex';scr.tabIndex=-1;
   scr.style.outline='none';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library15';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library16';
   frame.style.cssText='display:block;width:100%;height:100%;min-height:0;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=-1;
+  // Keep the Android WebView's spatial focus in the receiver, not the game browsing context.
+  frame.style.pointerEvents='none';
   scr.appendChild(frame);
   var escapeButton=document.createElement('button');escapeButton.type='button';escapeButton.id='tv-premium-exit';
   escapeButton.textContent='Atrás · Salir';escapeButton.setAttribute('aria-label','Salir del juego');
@@ -597,7 +610,7 @@ function openTvGame(gameId) {
   tvGamePushHistory();tvGameFocusHost();
   frame.onload=function(){if(TV_GAME_ACTIVE===selected.id&&frame===document.getElementById('tv-riffan-racing-frame'))tvGameFocusHost();};
   clearInterval(TV_GAME_FOCUS_TIMER);
-  TV_GAME_FOCUS_TIMER=setInterval(function(){if(TV_GAME_ACTIVE&&document.activeElement===frame)tvGameFocusHost();},250);
+  TV_GAME_FOCUS_TIMER=setInterval(function(){if(TV_GAME_ACTIVE&&document.activeElement!==scr&&document.activeElement!==escapeButton)tvGameFocusHost();},250);
 }
 window.addEventListener('message',function(event){
   var frame=document.getElementById('tv-riffan-racing-frame');

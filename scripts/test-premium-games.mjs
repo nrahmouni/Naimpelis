@@ -132,5 +132,17 @@ try{
   await key(19);await key(19,false);await key(21);await key(21,false);
   await key(10009);await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   console.log('PASS Snake Classic: remote start, turn and exit');
+  // Match the exact call made by Google TV's native Android Activity.
+  const nativeGame=await launch('snakeclassic');
+  await nativeGame.locator('body[data-game-ready=true]').waitFor({state:'attached'});
+  await page.waitForFunction(()=>document.activeElement && document.activeElement.id==='tv-games-screen');
+  await page.keyboard.press('Enter');
+  await nativeGame.locator('#start-overlay').waitFor({state:'hidden'});
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(()=>window.__riffanAndroidBackPress()),true);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  await page.locator('#tv-games-screen').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.isTvGameActive()),false);
+  console.log('PASS Google TV native onBackPressed: closes active game and restores receiver');
   assert.deepEqual(errors,[]);
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
