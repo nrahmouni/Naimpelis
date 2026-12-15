@@ -36,3 +36,21 @@ describe('Studio Ollama-only brief provider',()=>{
    expect(fetcher).not.toHaveBeenCalled();
  });
 });
+
+describe('Studio asynchronous script jobs',()=>{
+ beforeEach(()=>{vi.resetModules();vi.stubEnv('OLLAMA_BASE_URL','http://riffan-ollama:11434');vi.stubEnv('OLLAMA_MODEL','gemma3:4b');});
+ afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ it('returns immediately, isolates results by authenticated owner and completes asynchronously',async()=>{
+   let finish!:(response:Response)=>void;
+   const pending=new Promise<Response>(resolve=>{finish=resolve;});
+   vi.stubGlobal('fetch',vi.fn().mockReturnValue(pending));
+   const {startStudioBriefJob,readStudioBriefJob,cancelStudioBriefJob}=await import('../server/services/studioOriginalBriefService');
+   const job=startStudioBriefJob('owner-a',input)!;
+   expect(job.status).toBe('running');
+   expect(startStudioBriefJob('owner-b',input)).toBeNull();
+   expect(readStudioBriefJob('owner-b',job.id)).toBeNull();
+   expect(cancelStudioBriefJob('owner-b',job.id)).toBe(false);
+   finish(new Response(JSON.stringify({message:{content:reply}}),{status:200}));
+   await vi.waitFor(()=>expect(readStudioBriefJob('owner-a',job.id)?.result?.engineMode).toBe('ollama'));
+ });
+});
