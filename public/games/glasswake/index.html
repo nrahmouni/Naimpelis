@@ -6,13 +6,6 @@
 <title>GLASSWAKE — keep the light awake</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./styles.css">
-<script type="importmap">
-{
-  "imports": {
-    "three": "./vendor/three.module.min.js"
-  }
-}
-</script>
 </head>
 <body>
 <canvas id="stage" aria-label="GLASSWAKE: steer the keeper of the light around the glass dome, aim with the mouse and ricochet bolts off the rim to break the shadow shards"></canvas>
@@ -108,6 +101,6 @@
 
 <div id="status" role="status" aria-live="polite"></div>
 <script defer src="../shared/remote.js?v=4" data-game="glasswake"></script>
-<script type="module" src="./src/main.js"></script>
+<script defer src="./game.js"></script>
 </body>
 </html>
