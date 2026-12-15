@@ -7,6 +7,7 @@ import { computeErrorCode, sanitizeErrorDiagnostics } from './utils/errorSanitiz
 import './index.css';
 import './design-system/apex.css';
 import './design-system/oled.css';
+import './design-system/cinematic.css';
 
 declare global {
   interface Window {

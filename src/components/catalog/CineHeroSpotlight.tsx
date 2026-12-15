@@ -6,10 +6,10 @@ import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { movieRequest } from '../../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../../utils/appSessionHelpers';
 import React, { useRef } from 'react';
+import {CinematicTrailerPreview} from '../ui/CinematicTrailerPreview';
+import {useCinematicVisibility} from '../ui/useCinematicVisibility';
 import { motion, useReducedMotion } from 'motion/react';
-import { Check, ChevronLeft, ChevronRight, Info, Play, Plus, Film, X } from 'lucide-react';
-import { safeFetchJson } from '../../utils/safeFetchJson';
-import { acquireSingleHardwareDecoder, getActiveHardwareDecoderSlot, normalizeAndValidateVideoSource, releaseIframeElement } from '../../utils/videoPlaybackStateMachine';
+import { Check, ChevronLeft, ChevronRight, Info, Play, Plus } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -22,107 +22,6 @@ import {
 
 function upgradeCineArtworkUrl(url: string | undefined): string | undefined {
   return upgradeTmdbArtwork(url, 'w1280');
-}
-
-// Only load a verified official trailer after an intentional user action.
-function CineHeroPreview({ item, kind, lang }: { item: CatalogMovie; kind: 'movie' | 'tv'; lang: AppLanguage }) {
-  const [phase, setPhase] = React.useState<'idle' | 'loading' | 'playing' | 'unavailable'>('idle');
-  const [src, setSrc] = React.useState('');
-  const button = React.useRef<HTMLButtonElement>(null);
-  const iframe = React.useRef<HTMLIFrameElement>(null);
-  const request = React.useRef<AbortController | null>(null);
-  const release = React.useRef<(() => void) | null>(null);
-  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mounted = React.useRef(false);
-  const slot = 'cine-hero-preview-' + React.useId();
-  const stop = React.useCallback(() => {
-    request.current?.abort();
-    request.current = null;
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = null;
-    const dispose = release.current;
-    release.current = null;
-    dispose?.();
-    releaseIframeElement(iframe.current);
-    if (mounted.current) { setSrc(''); setPhase('idle'); }
-  }, []);
-  React.useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; stop(); };
-  }, [stop]);
-  React.useEffect(() => {
-    if (phase !== 'loading' && phase !== 'playing') return;
-    const onOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !button.current?.contains(event.target)) stop();
-    };
-    const onVisibility = () => { if (document.hidden) stop(); };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') stop(); };
-    const onFocus = (event: FocusEvent) => {
-      if (event.target instanceof Node && !button.current?.contains(event.target)) stop();
-    };
-    document.addEventListener('pointerdown', onOutside, true);
-    document.addEventListener('focusin', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onOutside, true);
-      document.removeEventListener('focusin', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [phase, stop]);
-  const start = async () => {
-    if (phase === 'playing' || phase === 'loading') { stop(); return; }
-    if (!item.tmdbId || getActiveHardwareDecoderSlot()) { setPhase('unavailable'); return; }
-    const ctrl = new AbortController();
-    request.current = ctrl;
-    setPhase('loading');
-    try {
-      const { data } = await safeFetchJson<{ success?: boolean; details?: { trailerKey?: string } }>(
-        '/api/catalog/details/' + kind + '/' + encodeURIComponent(String(item.tmdbId)) +
-          '?lang=' + encodeURIComponent(lang) + '&title=' + encodeURIComponent(item.title || ''),
-        { signal: ctrl.signal, retries: 0, timeoutMs: 6500 }
-      );
-      if (ctrl.signal.aborted || !mounted.current) return;
-      const verified = normalizeAndValidateVideoSource(data?.success ? data.details?.trailerKey : null, 'youtube');
-      if (!verified.valid || getActiveHardwareDecoderSlot()) { setPhase('unavailable'); return; }
-      release.current = acquireSingleHardwareDecoder(slot, () => {
-        releaseIframeElement(iframe.current);
-        if (timer.current !== null) clearTimeout(timer.current);
-        timer.current = null;
-        if (mounted.current) { setSrc(''); setPhase('idle'); }
-      });
-      setSrc('https://www.youtube.com/embed/' + encodeURIComponent(verified.normalizedUrl) +
-        '?autoplay=1&mute=1&controls=0&playsinline=1&rel=0');
-      setPhase('playing');
-      timer.current = setTimeout(stop, 25000);
-    } catch {
-      if (!ctrl.signal.aborted && mounted.current) setPhase('unavailable');
-    } finally {
-      if (request.current === ctrl) request.current = null;
-    }
-  };
-  if (!item.tmdbId) return null;
-  const active = phase === 'loading' || phase === 'playing';
-  const label = active
-    ? pickLang(lang, { es: 'Cerrar avance', ca: 'Tancar avanç', en: 'Close preview' })
-    : pickLang(lang, { es: 'Ver avance', ca: 'Veure avanç', en: 'Preview' });
-  return <>
-    {src && <iframe ref={iframe} src={src} title={pickLang(lang, { es: 'Avance silenciado', ca: 'Avanç silenciat', en: 'Muted preview' })}
-      tabIndex={-1} aria-hidden="true" allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin"
-      className="pointer-events-none absolute inset-0 w-full h-full border-0 bg-black"
-      onError={stop} />}
-    <div className="absolute top-3 right-3 z-20 flex max-w-[85%] flex-col items-end gap-1">
-      <button ref={button} type="button" onClick={start} aria-pressed={active} aria-label={label}
-        className="min-h-11 rounded-full bg-black/80 border border-white/30 px-3 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black focus-visible:ring-2 focus-visible:ring-white">
-        {active ? <X size={15} aria-hidden="true" /> : <Film size={15} aria-hidden="true" />}
-        {phase === 'loading' ? pickLang(lang, { es: 'Cargando…', ca: 'Carregant…', en: 'Loading…' }) : label}
-      </button>
-      {phase === 'unavailable' && <span role="status" className="rounded-lg bg-black/90 px-2 py-1 text-xs text-white">
-        {pickLang(lang, { es: 'Avance no disponible. Abre la ficha para más información.', ca: 'Avanç no disponible. Obre la fitxa per a més informació.', en: 'Preview unavailable. Open details for more information.' })}
-      </span>}
-    </div>
-  </>;
 }
 
 interface CineHeroSpotlightProps {
@@ -162,6 +61,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 }) => {
   const heroTouchStart = useRef<{ x: number; y: number } | null>(null);
   const reduceMotion = useReducedMotion();
+  const stage=useCinematicVisibility<HTMLDivElement>();
+  const [previewActive,setPreviewActive]=React.useState(false);
   const activeHeroIdx = heroSlides.length > 0 ? heroSlideIndex % heroSlides.length : 0;
   const activeHeroSlide = heroSlides[activeHeroIdx] || null;
 
@@ -190,6 +91,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     <div className="rtv-art-frame">
       <canvas key={heroArtSrc} width="1" height="1" aria-hidden="true" />
     <motion.div
+      ref={stage.ref}
+      data-cinematic-active={stage.visible&&!previewActive}
       initial={reduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
@@ -230,11 +133,11 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         fetchPriority="high"
         decoding="async"
         referrerPolicy="no-referrer"
-        className={`rtv-cinematic-art rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-[50%_22%] ${
-          heroHasTrueBackdrop ? 'opacity-100' : 'opacity-40 blur-2xl scale-110'
+        className={`rtv-cinematic-art rtv-cinematic-motion-art rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-[50%_22%] ${
+          heroHasTrueBackdrop ? 'opacity-100 rtv-cinematic-true-art' : 'opacity-40 blur-2xl scale-110'
         }`}
       />
-      <CineHeroPreview key={JSON.stringify([activeHeroSlide.id, activeHeroSlide.tmdbId, isSeriesTab, lang])} item={activeHeroSlide} kind={isSeriesTab ? 'tv' : 'movie'} lang={lang} />
+      <CinematicTrailerPreview onActiveChange={setPreviewActive} key={JSON.stringify([activeHeroSlide.id, activeHeroSlide.tmdbId, isSeriesTab, lang])} item={activeHeroSlide} kind={isSeriesTab ? 'tv' : 'movie'} lang={lang} />
       {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
       <div className="rtv-cine-feature-scrim absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/55 to-transparent" />
       <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-black/84 via-black/32 to-transparent" />
@@ -255,7 +158,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               ? pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' })
               : pickLang(lang, { es: 'Película destacada', ca: 'Pel·lícula destacada', en: 'Featured cinema' })}
           </p>
-          <h2 key={activeHeroSlide.id} className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl text-white leading-[1.04] tracking-[-0.03em] text-balance line-clamp-2">
+          <h2 key={activeHeroSlide.id} data-cinematic-title="true" className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl text-white leading-[1.04] tracking-[-0.03em] text-balance line-clamp-2">
             <FeatureTitle item={activeHeroSlide} />
           </h2>
           <p className="text-xs sm:text-sm text-zinc-200 tabular-nums break-words">
@@ -279,7 +182,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         </div>
 
         {cleanOverview && (
-          <p className="rtv-cine-hero-description text-sm sm:text-base text-zinc-200/90 leading-relaxed max-w-xl">
+          <p key={activeHeroSlide.id} data-cinematic-copy="true" className="rtv-cine-hero-description text-sm sm:text-base text-zinc-200/90 leading-relaxed max-w-xl">
             {cleanOverview}
           </p>
         )}

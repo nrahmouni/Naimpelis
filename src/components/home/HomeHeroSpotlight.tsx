@@ -9,6 +9,8 @@ import { paintAmbient } from '../../design-system/ambientArtwork';
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
+import {CinematicTrailerPreview} from '../ui/CinematicTrailerPreview';
+import {useCinematicVisibility} from '../ui/useCinematicVisibility';
 import { CalendarClock, ChevronLeft, ChevronRight, Info, Pause, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -100,6 +102,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   const [autoRotate, setAutoRotate] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
   const reduceMotion = useReducedMotion();
+  const stage=useCinematicVisibility<HTMLElement>();
+  const [previewActive,setPreviewActive]=useState(false);
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef(0);
   const nowMs = externalNowMs ?? Date.now();
@@ -360,13 +364,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   }, [hasSpecialSlideFirst]);
 
   useEffect(() => {
-    if (!autoRotate || slides.length <= 1 || paused || focusWithin || reduceMotion) return;
+    if (!autoRotate || slides.length <= 1 || paused || focusWithin || reduceMotion || !stage.visible || previewActive) return;
     const intervalMs = hasSpecialSlideFirst && slideIndex === 0 ? 15000 : 9000;
     const timer = window.setInterval(() => {
       setSlideIndex((prev) => (prev + 1) % slides.length);
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [slides.length, paused, focusWithin, reduceMotion, hasSpecialSlideFirst, slideIndex, autoRotate]);
+  }, [slides.length, paused, focusWithin, reduceMotion, hasSpecialSlideFirst, slideIndex, autoRotate, stage.visible, previewActive]);
 
   if (slides.length === 0) return null;
 
@@ -392,6 +396,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
     <div className="rtv-art-frame">
       <canvas key={activeSlide.id} width="1" height="1" aria-hidden="true" />
     <section
+      ref={stage.ref}
+      data-cinematic-active={stage.visible&&!previewActive}
       aria-label={pickLang(lang, { es: 'Escaparate destacado', ca: 'Aparador destacat', en: 'Featured spotlight' })}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -445,9 +451,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className={`rtv-cinematic-art w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ${
+            className={`rtv-cinematic-art rtv-cinematic-motion-art w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ${
               activeSlide.hasTrueBackdrop
-                ? 'opacity-100'
+                ? 'opacity-100 rtv-cinematic-true-art'
                 : 'opacity-40 blur-2xl scale-110'
             }`}
           />
@@ -460,6 +466,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/78 via-black/25 to-transparent" />
       </div>
 
+      {activeSlide.kind !== 'match' && <CinematicTrailerPreview key={activeSlide.id} item={activeSlide.item} kind={activeSlide.kind==='series'?'tv':'movie'} lang={lang} onActiveChange={setPreviewActive}/>}
       {/* Foreground Content */}
       <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-8 lg:p-10 flex items-end justify-between gap-6">
         {activeSlide.kind !== 'match' && !activeSlide.hasTrueBackdrop && activeSlide.poster && (
@@ -528,7 +535,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </div>
 
           {/* Editorial Display Title */}
-          <h2 key={activeSlide.id} className="rtv-hero-title font-display font-extrabold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
+          <h2 key={activeSlide.id} data-cinematic-title="true" className="rtv-hero-title font-display font-extrabold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
             {activeSlide.kind === 'match' ? activeSlide.title : <FeatureTitle item={activeSlide.item} />}
           </h2>
 
@@ -596,7 +603,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           )}
 
           {/* Concise synopsis */}
-          <p className="rtv-hero-synopsis text-sm sm:text-base text-zinc-300 line-clamp-3 max-w-xl leading-relaxed">
+          <p key={activeSlide.id} data-cinematic-copy="true" className="rtv-hero-synopsis text-sm sm:text-base text-zinc-300 line-clamp-3 max-w-xl leading-relaxed">
             {activeSlide.synopsis}
           </p>
 

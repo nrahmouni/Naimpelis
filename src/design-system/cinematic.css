@@ -1,0 +1,19 @@
+/* Cinematic motion: finite compositor-only artwork movement, static on lite/TV. */
+.rtv-cinematic-motion-art {animation:none!important}
+.rtv-home-hero,.rtv-cine-feature {isolation:isolate;}
+.rtv-home-hero:not([data-hero-kind=match]) .rtv-hero-content,.rtv-cine-feature-content {z-index:10}
+.rtv-cine-feature-content {padding-bottom:clamp(20px,3vw,44px)}
+.rtv-home-hero .rtv-cinematic-primary,.rtv-cine-feature .rtv-cinematic-primary {min-height:48px;box-shadow:0 6px 24px #0005}
+.rtv-home-hero .rtv-cinematic-secondary,.rtv-cine-feature .rtv-cinematic-secondary {border:1px solid #ffffff25}
+.rtv-home-hero .rtv-hero-carousel-controls,.rtv-cine-feature .rtv-cine-carousel {border:1px solid #ffffff20;background:#08080bc9}
+@media (min-width:900px) {
+ .rtv-cine-feature .rtv-cine-feature-copy h2 {font-size:clamp(2.4rem,4.6vw,4.6rem);letter-spacing:-.045em;line-height:1.04}
+ .rtv-home-hero .rtv-hero-title {letter-spacing:-.045em}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine) {
+ :root:not([data-lite=true]) [data-cinematic-active=true] .rtv-cinematic-true-art {animation:riffan-hero-drift 9s cubic-bezier(.2,.6,.35,1) both!important}
+ :root:not([data-lite=true]) [data-cinematic-active=true] [data-cinematic-title] {animation:riffan-title-arrival .52s cubic-bezier(.16,1,.3,1) both}
+ :root:not([data-lite=true]) [data-cinematic-active=true] [data-cinematic-copy] {animation:riffan-title-arrival .52s .07s cubic-bezier(.16,1,.3,1) both}
+}
+@keyframes riffan-hero-drift {from{opacity:.72;transform:scale(1.015)} 8%{opacity:1} to{opacity:1;transform:scale(1.075) translate(-.5%,.35%)}}
+@keyframes riffan-title-arrival {from{opacity:.25;transform:translateY(9px)}to{opacity:1;transform:none}}
