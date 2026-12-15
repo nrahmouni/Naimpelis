@@ -1466,7 +1466,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
             system:textOnly?'Escribe un comentario cinematográfico original usando exclusivamente los subtítulos sincronizados como evidencia. No afirmes haber visto la imagen ni describas acciones visuales no demostradas. Las pistas argumentales son contexto, no hechos temporales. No copies diálogos. Responde JSON con narrationText (15 a 60 palabras), sceneSummary y actTitle. Enlaza con el comentario anterior.':'Escribe una observación cinematográfica original en el idioma solicitado sobre la imagen adjunta y los subtítulos disponibles. No inventes acciones, nombres ni diálogos. Responde solo JSON con narrationText (entre 15 y 60 palabras), sceneSummary y actTitle. La narración debe ser natural y enlazar con el comentario anterior.',
             prompt:JSON.stringify({title:opts.title,language,part:p+1,totalParts:opts.partCount,scene:i+1,wordsPerScene,previous:[...previous,...recovered.map(x=>({summary:x.sceneSummary,narration:x.narrationText}))].slice(-3),evidence:context}),
             ...(textOnly?{}:{images:[chosen.thumbnailDataUrl!.slice('data:image/jpeg;base64,'.length)]}),
-            json:true,maxTokens:400,signal:opts.signal
+            json:true,maxTokens:400,signal:opts.signal,...(!textOnly&&!hasDialogue?{minimumTimeoutMs:120000}:{})
           });
           let textOnly=visionTimedOut&&hasDialogue;
           if(textOnly)await opts.onPartProgress?.(p+1,windows.length,i/group.length,'escena '+(i+1)+' de '+group.length+' · narración con subtítulos sincronizados');
