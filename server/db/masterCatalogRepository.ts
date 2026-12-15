@@ -1099,6 +1099,49 @@ export async function upsertStreamHealth(input: Omit<MasterStreamHealthRecord, '
 // Movies, Series, Seasons, Episodes & Deduplication
 // ============================================================================
 
+const UNSTREAMABLE_MOVIE_TITLE_RE =
+  /\b(?:parody|drum derby|making of|behind the scenes|featurette|b-roll|bonus features|short film)\b/i;
+const UNSTREAMABLE_SERIES_TITLE_RE =
+  /\b(?:tonight show|late show|late night with|daily show|watch what happens|tagesschau|good morning america|noticiero|telediario|coronation street|binnelanders|goede tijden|sturm der liebe|malhação)\b/i;
+const UNSTREAMABLE_SERIES_GENRE_RE = /\b(?:talk|news|soap|noticias|entrevistas|telenovela)\b/i;
+
+export function isUnstreamableCatalogNoise(params: {
+  mediaType: 'movie' | 'tv';
+  title: string;
+  originalTitle?: string | null;
+  year?: number | null;
+  rating?: number | null;
+  popularity?: number | null;
+  genres?: string[];
+  metadata?: Record<string, unknown>;
+}): boolean {
+  const meta = params.metadata || {};
+  // Never block entries with verified playable URLs or explicit admin keep flags
+  if (meta.movidyUrl || meta.gnulaUrl || meta.vestUrl || meta.forceKeep === true) {
+    return false;
+  }
+  const combinedTitle = `${params.title || ''} ${params.originalTitle || ''}`.trim();
+  const rating = Number(params.rating) || 0;
+  const popularity = Number(params.popularity) || 0;
+  const year = typeof params.year === 'number' && Number.isFinite(params.year) ? params.year : null;
+
+  if (params.mediaType === 'movie') {
+    if (UNSTREAMABLE_MOVIE_TITLE_RE.test(combinedTitle)) return true;
+    if (year !== null && year < 1980 && rating < 6.8) return true;
+    if (rating > 0 && rating < 4.5 && popularity < 25) return true;
+    if (rating === 0 && popularity < 15 && (year === null || year < new Date().getUTCFullYear())) return true;
+    return false;
+  }
+
+  // TV series noise filter: skip daily news, talk shows, soaps, and obscure pre-1985 shows
+  const genresText = Array.isArray(params.genres) ? params.genres.join(' ') : '';
+  if (UNSTREAMABLE_SERIES_GENRE_RE.test(genresText)) return true;
+  if (UNSTREAMABLE_SERIES_TITLE_RE.test(combinedTitle)) return true;
+  if (year !== null && year < 1985 && rating < 7.2) return true;
+  if (rating > 0 && rating < 5.0 && popularity < 25) return true;
+  return false;
+}
+
 export async function upsertMasterMovie(input: {
   id?: string;
   externalId?: string | null;
@@ -1122,6 +1165,21 @@ export async function upsertMasterMovie(input: {
   const normalizedTitle = normalizeTextForDedupe(input.title);
   if (!normalizedTitle) return null;
   const yearNum = typeof input.year === 'number' && Number.isFinite(input.year) ? Math.round(input.year) : null;
+  if (
+    input.isActive !== false &&
+    isUnstreamableCatalogNoise({
+      mediaType: 'movie',
+      title: input.title,
+      originalTitle: input.originalTitle,
+      year: yearNum,
+      rating: input.rating,
+      popularity: input.popularity,
+      genres: input.genres,
+      metadata: input.metadata,
+    })
+  ) {
+    return null;
+  }
   const dedupeHash = buildDedupeHash([normalizedTitle, yearNum ?? '']);
   const canonicalSlug = buildCanonicalSlug(input.title, input.tmdbId ?? yearNum ?? dedupeHash.slice(0, 6));
   const id = (input.tmdbId ? `mov_tmdb_${input.tmdbId}` : `mov_${dedupeHash.slice(0, 14)}`).slice(0, 96);
@@ -1224,6 +1282,21 @@ export async function upsertMasterSeries(input: {
   const normalizedTitle = normalizeTextForDedupe(input.title);
   if (!normalizedTitle) return null;
   const yearNum = typeof input.year === 'number' && Number.isFinite(input.year) ? Math.round(input.year) : null;
+  if (
+    input.isActive !== false &&
+    isUnstreamableCatalogNoise({
+      mediaType: 'tv',
+      title: input.title,
+      originalTitle: input.originalTitle,
+      year: yearNum,
+      rating: input.rating,
+      popularity: input.popularity,
+      genres: input.genres,
+      metadata: input.metadata,
+    })
+  ) {
+    return null;
+  }
   const dedupeHash = buildDedupeHash([normalizedTitle, yearNum ?? '']);
   const canonicalSlug = buildCanonicalSlug(input.title, input.tmdbId ?? yearNum ?? dedupeHash.slice(0, 6));
   const id = (input.tmdbId ? `ser_tmdb_${input.tmdbId}` : `ser_${dedupeHash.slice(0, 14)}`).slice(0, 96);

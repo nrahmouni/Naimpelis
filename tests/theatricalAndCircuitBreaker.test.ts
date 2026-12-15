@@ -6,6 +6,7 @@ import {
   resetVodHostCircuitBreakerForTest,
 } from '../server/services/vodHostCircuitBreaker';
 import { rankCandidateTracks } from '../server/services/trackRankingService';
+import { isUnstreamableCatalogNoise } from '../server/db/masterCatalogRepository';
 
 describe('theatricalRelease helper', () => {
   const fixedToday = new Date('2026-12-15T10:00:00Z');
@@ -109,5 +110,28 @@ describe('vodHostCircuitBreaker & rankCandidateTracks integration', () => {
       healthMap: {},
     });
     expect(orderedTracks[0].id).toBe('gnula-b');
+  });
+});
+
+describe('isUnstreamableCatalogNoise guard', () => {
+  it('blocks nightly news, talk shows, soaps, and obscure parodies without sources', () => {
+    expect(isUnstreamableCatalogNoise({ mediaType: 'tv', title: 'Tagesschau', year: 1952, rating: 6.2 })).toBe(true);
+    expect(isUnstreamableCatalogNoise({ mediaType: 'tv', title: 'The Tonight Show Starring Jimmy Fallon', year: 2014, rating: 5.9 })).toBe(true);
+    expect(isUnstreamableCatalogNoise({ mediaType: 'tv', title: 'Daily Show', genres: ['Talk', 'News'], year: 1996, rating: 7.4 })).toBe(true);
+    expect(isUnstreamableCatalogNoise({ mediaType: 'movie', title: 'Outception: A Parody Of Inception', year: 2024, rating: 5.5 })).toBe(true);
+  });
+
+  it('preserves high-rated classics, modern titles, and any title with playable URLs', () => {
+    expect(isUnstreamableCatalogNoise({ mediaType: 'movie', title: 'El Padrino', year: 1972, rating: 8.7 })).toBe(false);
+    expect(isUnstreamableCatalogNoise({ mediaType: 'tv', title: 'Breaking Bad', year: 2008, rating: 8.9 })).toBe(false);
+    expect(
+      isUnstreamableCatalogNoise({
+        mediaType: 'movie',
+        title: 'Obscure Short Film',
+        year: 1970,
+        rating: 4.0,
+        metadata: { movidyUrl: 'https://movidy.ink/x' },
+      })
+    ).toBe(false);
   });
 });
