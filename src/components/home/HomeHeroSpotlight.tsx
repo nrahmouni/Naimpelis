@@ -445,7 +445,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ${
+            className={`rtv-cinematic-art w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ${
               activeSlide.hasTrueBackdrop
                 ? 'opacity-100'
                 : 'opacity-40 blur-2xl scale-110'
@@ -653,7 +653,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               <button
                 type="button"
                 onClick={handlePrimaryAction}
-                className="min-h-11 px-5 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
+                className="rtv-cinematic-primary min-h-11 px-5 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
               >
                 {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch ? (
                   <Trophy className="w-4 h-4 shrink-0" />
@@ -689,7 +689,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                       onPlayMovie(activeSlide.item);
                     }
                   }}
-                  className="min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 border border-white/18 sm:backdrop-blur-md text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+                  className="rtv-cinematic-secondary min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 border border-white/18 sm:backdrop-blur-md text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
                 >
                   <Info size={16} aria-hidden="true" />
                   <span>{pickLang(lang, { es: 'Más información', ca: 'Més informació', en: 'More info' })}</span>

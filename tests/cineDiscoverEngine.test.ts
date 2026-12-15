@@ -1,8 +1,9 @@
 import {describe,it,expect} from 'vitest';
-import {emptyTaste,unique,keyOf,rank,buildRows,facets,themes,followsTitle,sagaProgress,completion} from '../src/components/catalog/cineDiscoverEngine';
+import {emptyTaste,unique,keyOf,rank,buildRows,facets,themes,becauseYouWatched,followsTitle,sagaProgress,completion} from '../src/components/catalog/cineDiscoverEngine';
 import type {CatalogMovie,WatchHistoryItem} from '../src/types';
 const item=(id:number,genre='Acción'):CatalogMovie=>({id:'m'+id,tmdbId:id,mediaType:'movie',title:'Title '+id,year:'2000',rating:'8',poster:'/poster.jpg',backdrop:'',overview:'aventura',languages:[],genres:[genre]});
 describe('cinema discovery',()=>{
+ it('explains recommendations only with actual watched history and matching genres',()=>{const a=item(1),b=item(2),c=item(3),d=item(4),e=item(5,'Romance');const h={...a,watchedAt:1,preferLang:'ES',durationSec:100,resumeTimeSec:80} as WatchHistoryItem;expect(becauseYouWatched([a,b,c,d,e],[h],'movie',{})?.items).toEqual([b,c,d]);expect(becauseYouWatched([a,b,c,d,e],[],'movie',{})).toBeNull();});
  it('matches followed microgenres using their actual keywords',()=>{const a={...item(1),overview:'Un atraco imposible'};expect(followsTitle(a,undefined,'Atracos y golpes maestros')).toBe(true);expect(followsTitle(a,undefined,'Viajes en el tiempo')).toBe(false);});
  it('orders saga by release and recommends first unseen available movie',()=>{const a={...item(1),year:'2010'},b={...item(2),year:'2000'},c={...item(3),year:'2020'};const taste=emptyTaste();taste.feedback[keyOf(b)]='seen';const r=sagaProgress([c,a,b],[],taste,{});expect(r.ordered).toEqual([b,a,c]);expect(r.seen).toBe(1);expect(r.next).toBe(a);});
  it('recognizes followed creators only from matching metadata',()=>{const a=item(1);expect(followsTitle(a,{directors:['Pedro Almodóvar']},'Pedro Almodovar')).toBe(true);expect(followsTitle(a,undefined,'Pedro Almodovar')).toBe(false);});

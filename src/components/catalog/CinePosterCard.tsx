@@ -96,7 +96,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   };
 
   return (
-    <div className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile ${className}`}>
+    <div className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card ${className}`}>
       <div className="relative">
         <a
           href={titleHref(normalized)}
@@ -126,14 +126,14 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 fallbackIcon={fallbackIcon}
               />
 
-              <div aria-hidden="true" className="rtv-poster-preview pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/95 to-transparent p-3 pt-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"><p className="text-xs font-semibold text-white line-clamp-3 leading-relaxed">{normalized.overview||normalized.title}</p><span className="mt-2 inline-flex items-center gap-1 rounded-md bg-white text-black px-2 py-1 text-xs font-bold">{pickLang(lang,{es:'Ver ficha',ca:'Veure fitxa',en:'View details'})}</span></div>
+              <div aria-hidden="true" className="rtv-poster-preview pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/95 to-transparent p-3 pt-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"><p className="text-xs font-semibold text-white line-clamp-3 leading-relaxed">{normalized.overview||normalized.title}</p><p className="mt-1 text-[11px] text-zinc-300">{[normalized.year,genreOrDuration,ratingFormatted].filter(Boolean).join(" · ")}</p><span className="mt-2 inline-flex items-center gap-1 rounded-md bg-white text-black px-2 py-1 text-xs font-bold">{pickLang(lang,{es:'Ver ficha',ca:'Veure fitxa',en:'View details'})}</span></div>
               {/* Subtle hover play cue (hidden for theatrical-only movies with no HD link yet) */}
               {!theatrical?.isTheatricalOnly && (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-200 flex items-center justify-center"
                 >
-                  <span className="w-11 h-11 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100 transition-all duration-200 shadow-lg">
+                  <span className="w-12 h-12 rounded-full bg-black/85 border border-white/50 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100 transition-all duration-200 shadow-lg">
                     <Play className="w-4 h-4 fill-current ml-0.5" />
                   </span>
                 </div>

@@ -127,7 +127,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         fetchPriority="high"
         decoding="async"
         referrerPolicy="no-referrer"
-        className={`rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-[50%_22%] ${
+        className={`rtv-cinematic-art rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-[50%_22%] ${
           heroHasTrueBackdrop ? 'opacity-100' : 'opacity-40 blur-2xl scale-110'
         }`}
       />
@@ -213,7 +213,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                   );
                 }
               }}
-              className="bg-white text-black hover:bg-zinc-200 min-h-11 px-6 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all shadow-sm"
+              className="rtv-cinematic-primary bg-white text-black hover:bg-zinc-200 min-h-11 px-6 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all shadow-sm"
             >
               <Play className="w-4 h-4 fill-current shrink-0" />
               <span>
@@ -234,7 +234,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 
             <button
               type="button"
-              className="rtv-cine-info min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 sm:backdrop-blur-md text-white inline-flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors"
+              className="rtv-cinematic-secondary rtv-cine-info min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 sm:backdrop-blur-md text-white inline-flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors"
               aria-label={pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}
               onClick={openDetails}
             >
