@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useFocusTrap } from '../../utils/useFocusTrap';
+import { useBackInterceptor } from '../../lib/backInterceptor';
 import { HelpCircle, Keyboard, ShieldCheck, X } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -13,6 +15,9 @@ export interface AppFooterProps {
 
 export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
   const [activeDoc, setActiveDoc] = useState<FooterDocKey>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(Boolean(activeDoc), () => setActiveDoc(null), dialogRef);
+  useBackInterceptor(Boolean(activeDoc), 'footer-document', () => setActiveDoc(null), { priority: 20 });
 
   const docs: Record<Exclude<FooterDocKey, null>, { title: string; body: string[] }> = {
     help: {
@@ -78,6 +83,10 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
         aria-label="Pie de página de RiffanTV"
         className="rtv-readable-footer w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-6 border-t border-white/20 text-sm text-white"
       >
+        <div className="rtv-obsidian-footer-brand mb-5">
+          <span className="font-display font-extrabold text-lg tracking-tight text-white">Riffan<span className="text-[#c7a6ff]">TV</span></span>
+          <p className="mt-1 text-sm text-zinc-400">{pickLang(lang, { es: "Tu universo de entretenimiento.", ca: "El teu univers d’entreteniment.", en: "Your entertainment universe." })}</p>
+        </div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <nav aria-label={pickLang(lang,{es:'Ayuda y privacidad',ca:'Ajuda i privacitat',en:'Help and privacy'})} className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <button
@@ -144,6 +153,7 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
           className="fixed inset-0 z-[230] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div
+            ref={dialogRef}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-2xl bg-[#0D0D14] border border-white/[0.12] p-5 sm:p-6 space-y-4 shadow-2xl"
           >
