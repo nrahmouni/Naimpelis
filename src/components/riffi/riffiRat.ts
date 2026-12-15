@@ -102,8 +102,8 @@ export function createRiffiRat(){
   const flag=mesh(turban,flagGeo,flagMat,.12,.035,.525,1,1,1);flag.rotation.z=-.065;
   const rest=(flagGeo.getAttribute('position') as THREE.BufferAttribute).array.slice();
   function animate(time:number,mood='idle',happy=false,talking=false,look=0){
-    const dead=mood==='dead',sleep=mood==='sleep',dance=mood==='dance',boss=mood==='boss',eat=mood==='eat',walk=mood==='walk';const stride=Math.sin(time*12);
-    root.rotation.z=dead?1.18:sleep?-.16:dance?Math.sin(time*8)*.16:Math.sin(time*2)*.025;
+    const dead=mood==='dead',sleep=mood==='sleep',dance=mood==='dance',boss=mood==='boss'||mood==='rage',eat=mood==='eat',walk=mood==='walk';const stride=Math.sin(time*12);
+    root.rotation.z=dead?1.18:sleep?-.16:dance?Math.sin(time*8)*.16:mood==='rage'?Math.sin(time*7)*.07:Math.sin(time*2)*.025;
     root.rotation.y=walk?look*.95:Math.sin(time*1.1)*.07+look*.22;
     body.position.y=walk?Math.abs(stride)*.075:0;body.rotation.z=walk?Math.sin(time*12)*.045:0;
     head.rotation.x=sleep?.20:boss?-.075:.02*Math.sin(time*3);
@@ -117,7 +117,7 @@ export function createRiffiRat(){
     legs.forEach((l,i)=>l.rotation.x=walk?Math.sin(time*12+i*Math.PI)*.65:dance?Math.sin(time*8+i*Math.PI)*.35:.045*Math.sin(time*3+i));
     tail.rotation.y=Math.sin(time*(walk?9:boss?5:2.5))*(walk?.35:.22);
     loose.rotation.z=.24+Math.sin(time*2.7)*.09;
-    iris.color.setHex(boss?0xff8a4c:0xd8a24d);iris.emissiveIntensity=boss?.75:.32;
+    iris.color.setHex(boss?0xff8a4c:0xd8a24d);iris.emissiveIntensity=mood==='rage'?1.5:boss?.75:.32;
     const p=flagGeo.getAttribute('position') as THREE.BufferAttribute;for(let i=0;i<p.count;i++){const x=Number(rest[3*i]),y=Number(rest[3*i+1]);p.setXYZ(i,x,y,-.55*x*x-.35*y*y);}p.needsUpdate=true;flagGeo.computeVertexNormals();
   }
   animate(0);
