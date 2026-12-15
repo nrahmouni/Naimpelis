@@ -108,6 +108,7 @@ import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
 import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
 import { stopTeamAutoGoalDvrService } from './server/services/teamAutoGoalDvrService.ts';
+import { registerSnakeSelfieRoutes } from './server/routes/snakeSelfieRoutes.ts';
 import { registerSystemMiscRoutes } from './server/routes/systemMiscRoutes.ts';
 import { type WarmupSchedulerHandle } from './server/bootstrap/runtimeWarmup.ts';
 import {
@@ -350,6 +351,7 @@ app.use((req, res, next) => {
 app.use('/api', serviceMeshGatewayMiddleware);
 
 registerSystemMiscRoutes(app, { rootDir: ROOT_DIR, getPublicOrigin });
+registerSnakeSelfieRoutes(app, getPublicOrigin);
 
 const roomHub = createRoomHub(app, wss);
 
