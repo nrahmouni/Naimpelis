@@ -858,12 +858,13 @@ function runTvSearch(queryStr) {
 function tvCineKey(i,kind){return kind+':'+(Number(i.tmdbId)>0?String(i.tmdbId):String(i.title||i.id||'').toLowerCase()+'-'+(i.year||''));}
 function tvCineHash(s){var h=2166136261;for(var i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0)/4294967296;}
 function tvCinePool(items,kind){var seen={},out=[];for(var i=0;i<items.length;i++){var x=items[i];if(!x||!x.title)continue;var k=tvCineKey(x,kind);if(!seen[k]){seen[k]=true;out.push(x);}}return out;}
-var tvCineTasteCache={},tvCineDailyCache={};
+var tvCineTasteCache={},tvCineDailyCache={},tvCineTasteLoaded={},tvCineTasteRevision={};
 function tvCineUid(){return typeof tvLibrary!=='undefined'&&tvLibrary.user&&tvLibrary.user.uid?String(tvLibrary.user.uid):'guest';}
 function tvCineDefaultTaste(){return {enabled:true,genres:[],follows:[],feedback:{},exploration:35};}
 function tvCineTaste(){var uid=tvCineUid(),v=tvCineTasteCache[uid];if(v)return v;try{v=JSON.parse(localStorage.getItem('riffan.cine.taste.v1.'+uid)||'null');}catch(e){}return tvCineTasteCache[uid]=v&&Array.isArray(v.genres)&&Array.isArray(v.follows)?v:tvCineDefaultTaste();}
-function tvCineSaveTaste(value,done){var uid=tvCineUid();tvCineTasteCache[uid]=value;try{localStorage.setItem('riffan.cine.taste.v1.'+uid,JSON.stringify(value));}catch(e){}if(uid==='guest'){if(done)done(true);return;}xhrJson('PUT','/api/user/cine-taste',value,function(err,d){if(done)done(!err&&!!(d&&d.ok));});}
-function tvCineFetchTaste(done){var uid=tvCineUid();if(uid==='guest'){done(tvCineTaste());return;}xhrJson('GET','/api/user/cine-taste',null,function(err,d){if(uid!==tvCineUid())return;if(!err&&d&&d.taste&&Array.isArray(d.taste.genres)&&Array.isArray(d.taste.follows)){tvCineTasteCache[uid]=d.taste;try{localStorage.setItem('riffan.cine.taste.v1.'+uid,JSON.stringify(d.taste));}catch(e){}}done(tvCineTaste());});}
+function tvCineSaveTaste(value,done){var uid=tvCineUid();tvCineTasteRevision[uid]=(tvCineTasteRevision[uid]||0)+1;tvCineTasteCache[uid]=value;try{localStorage.setItem('riffan.cine.taste.v1.'+uid,JSON.stringify(value));}catch(e){}if(uid==='guest'){if(done)done(true);return;}xhrJson('PUT','/api/user/cine-taste',value,function(err,d){if(done)done(!err&&!!(d&&d.ok));});}
+function tvCineFetchTaste(done){var uid=tvCineUid(),revision=tvCineTasteRevision[uid]||0;if(uid==='guest'){done(tvCineTaste());return;}xhrJson('GET','/api/user/cine-taste',null,function(err,d){if(uid!==tvCineUid())return;if(!err&&d&&d.ok){tvCineTasteLoaded[uid]=Date.now();if((tvCineTasteRevision[uid]||0)===revision&&d.taste&&Array.isArray(d.taste.genres)&&Array.isArray(d.taste.follows)){tvCineTasteCache[uid]=d.taste;try{localStorage.setItem('riffan.cine.taste.v1.'+uid,JSON.stringify(d.taste));}catch(e){}}}done(tvCineTaste());});}
+function tvCinePrimeTaste(){var uid=tvCineUid();if(uid==='guest'||Date.now()-(tvCineTasteLoaded[uid]||0)<120000)return;tvCineTasteLoaded[uid]=Date.now();tvCineFetchTaste(function(){});}
 function tvCineTastePanel(parent){
  var open=document.createElement('button');open.id='tv-cine-taste-open';open.type='button';open.className='tv-filter-pill';open.textContent='Mis gustos';parent.appendChild(open);var pane=document.createElement('section');pane.className='tv-section';pane.style.display='none';parent.appendChild(pane);
  function refresh(){if(typeof invalidateTvFocusCache==='function')invalidateTvFocusCache();}
@@ -878,7 +879,7 @@ function tvCineTastePanel(parent){
 }
 function tvCineDailyShelf(parent,pool,kind,seen){
  var day=new Date().toISOString().slice(0,10),k=kind+':'+activeTvLang+':'+day,selected=2+Math.floor(tvCineHash(day+kind)*4),slot=document.createElement('div');parent.appendChild(slot);
- function show(items){if(!parent.contains(slot)||!document.documentElement.contains(slot))return;var old={};pool.forEach(function(i){old[tvCineKey(i,kind)]=true;});var fresh=tvCinePool(items,kind).filter(function(i){return !old[tvCineKey(i,kind)]&&!seen[tvCineKey(i,kind)];}).slice(0,12);if(fresh.length){appendSection(slot,tvEpgCopy('Nuevos descubrimientos de hoy','Nous descobriments d’avui','Today’s discoveries'),'',fresh,'media',false);if(typeof invalidateTvFocusCache==='function')invalidateTvFocusCache();}}
+ function show(items){if(!parent.contains(slot)||!document.documentElement.contains(slot))return;var old={};pool.forEach(function(i){old[tvCineKey(i,kind)]=true;});var fresh=tvCineSort(tvCinePool(items,kind),kind).filter(function(i){return !old[tvCineKey(i,kind)]&&!seen[tvCineKey(i,kind)];}).slice(0,12);if(fresh.length){appendSection(slot,tvEpgCopy('Nuevos descubrimientos de hoy','Nous descobriments d’avui','Today’s discoveries'),'',fresh,'media',false);if(typeof invalidateTvFocusCache==='function')invalidateTvFocusCache();}}
  var entry=tvCineDailyCache[k];if(entry){if(entry.items)show(entry.items);else entry.callbacks.push(show);return;}
  if(Object.keys(tvCineDailyCache).length>8)tvCineDailyCache={};
  entry=tvCineDailyCache[k]={callbacks:[show]};setTimeout(function(){xhrJson('GET','/api/catalog/'+(kind==='tv'?'series':'movies')+'?provider=all&category=trending&sort=trending&page='+selected+'&lang='+encodeURIComponent(k.split(':')[1]),null,function(err,d){var items=d&&(d.items||d.movies||d.series);entry.items=!err&&Array.isArray(items)?items:[];entry.callbacks.forEach(function(fn){fn(entry.items);});entry.callbacks=[];});},650);
@@ -912,6 +913,7 @@ function tvCineExplorer(parent,pool,kind){
 }
 
 function tvCineShelves(parent,items,kind,hero){
+ tvCinePrimeTaste();
  var pool=tvCineSort(tvCinePool(items,kind),kind),seen={};if(hero)seen[tvCineKey(hero,kind)]=true;
  function shelf(title,subtitle,candidates){var chosen=candidates.filter(function(i){return !seen[tvCineKey(i,kind)];}).slice(0,12);if(chosen.length<2)return;chosen.forEach(function(i){seen[tvCineKey(i,kind)]=true;});appendSection(parent,title,subtitle,chosen,'media',false);}
  var lib=typeof tvLibrary!=='undefined'?tvLibrary:null,taste=tvCineTaste(),personal=taste.enabled&&((lib&&(lib.history.length||lib.watchlist.length))||taste.genres.length||taste.follows.length);
