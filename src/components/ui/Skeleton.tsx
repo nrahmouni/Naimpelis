@@ -25,7 +25,7 @@ const ROUNDED_CLASSES: Record<NonNullable<SkeletonProps['rounded']>, string> = {
 export const Skeleton: React.FC<SkeletonProps> = React.memo(
   ({ className = '', variant = 'rect', width, height, rounded }) => {
     const radiusClass = rounded ? ROUNDED_CLASSES[rounded] : VARIANT_CLASSES[variant];
-    const baseClasses = 'skeleton-shimmer bg-[#121212]';
+    const baseClasses = 'rtv-obsidian-skeleton skeleton-shimmer bg-[#121212]';
     const inlineStyle: React.CSSProperties | undefined =
       width !== undefined || height !== undefined
         ? {
@@ -80,7 +80,7 @@ export const HeroSkeleton: React.FC = React.memo(() => (
     role="status"
     aria-busy="true"
     aria-label="Cargando destacado..."
-    className="relative w-full aspect-[16/9] sm:aspect-[21/9] max-h-[460px] rounded-2xl overflow-hidden bg-[#0d0d0d] p-5 sm:p-8 flex flex-col justify-end gap-3"
+    className="rtv-obsidian-hero-skeleton relative w-full aspect-[16/9] sm:aspect-[21/9] max-h-[460px] rounded-2xl overflow-hidden bg-[#0d0d0d] p-5 sm:p-8 flex flex-col justify-end gap-3"
   >
     <Skeleton className="w-28 h-5" rounded="full" />
     <Skeleton className="w-2/3 max-w-md h-8" rounded="md" />
