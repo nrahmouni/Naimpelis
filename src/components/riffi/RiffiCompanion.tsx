@@ -10,7 +10,7 @@ import {resolveSpeechLocale} from '../voice/voiceAudioHelpers';
 import {RiffiAvatar3D} from './RiffiAvatar3D';
 import './riffiCompanion.css';
 
-type Props={lang:AppLanguage; movies:CatalogMovie[]; matches:LiveScoreMatch[]; world:string; onGame:()=>void; onMovie:(movie:CatalogMovie)=>void; onSports:()=>void; signedIn:boolean; onSignOut:()=>Promise<void>|void};
+type Props={lang:AppLanguage; movies:CatalogMovie[]; matches:LiveScoreMatch[]; world:string; onGame:()=>void; onMovie:(movie:CatalogMovie)=>void; onSports:()=>void; signedIn:boolean; onSignOut:()=>Promise<void>|void; keyboardOpen?:boolean};
 type Position={x:number;y:number};
 type Routine='eat'|'sleep'|'bathroom'|'date'|'dance';
 type Bubble={text:string;movie?:CatalogMovie;sports?:boolean};
@@ -19,7 +19,7 @@ const PREF='riffan:riffi:companion:v1';
 function readPref(){try{const p=JSON.parse(localStorage.getItem(PREF)||'{}');return {quiet:Boolean(p.quiet),hidden:Boolean(p.hidden),voice:p.voice!==false};}catch{return {quiet:false,hidden:false,voice:true};}}
 function initialPosition(){return {x:Math.max(8,window.innerWidth-100),y:Math.max(72,window.innerHeight-218)};}
 function clamp(p:Position){return {x:Math.max(8,Math.min(window.innerWidth-96,p.x)),y:Math.max(72,Math.min(window.innerHeight-164,p.y))};}
-export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSports,signedIn,onSignOut}:Props){
+export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSports,signedIn,onSignOut,keyboardOpen=false}:Props){
   const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
   const [prefs,setPrefs]=useState(readPref);
   const [pos,setPos]=useState(initialPosition);
@@ -120,7 +120,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     t('¿Otra vez aquí? Te voy a cobrar alquiler.','Un altre cop aquí? Et cobraré lloguer.','Here again? I should charge you rent.')
   ];
   useEffect(()=>{
-    if(prefs.hidden||prefs.quiet||duel||chatOpen)return;
+    if(prefs.hidden||prefs.quiet||duel||chatOpen||keyboardOpen)return;
     const tick=()=>{if(document.hidden||drag.current||menu||routineRef.current||deadRef.current)return;if(document.querySelector('[aria-modal="true"]'))return;
       if(props.current.world!=='futbol'&&alertMatch())return;
       const r=Math.random();if(r<.22)recommend();else if(r<.46){mischief();}else if(r<.82){move();doRoutine();}else {const j=jokes();speak({text:j[Math.floor(Math.random()*j.length)]});}
@@ -128,11 +128,11 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     const first=window.setTimeout(tick,12000);
     const interval=window.setInterval(tick,28000);
     return ()=>{window.clearTimeout(first);window.clearInterval(interval);};
-  },[prefs.hidden,prefs.quiet,menu,lang,duel,prefs.voice,chatOpen]);
+  },[prefs.hidden,prefs.quiet,menu,lang,duel,prefs.voice,chatOpen,keyboardOpen]);
   useEffect(()=>{
-    if(prefs.hidden||prefs.quiet||duel||chatOpen||deadRef.current||world==='futbol'||document.hidden||menu||document.querySelector('[aria-modal="true"]'))return;
+    if(prefs.hidden||prefs.quiet||duel||chatOpen||keyboardOpen||deadRef.current||world==='futbol'||document.hidden||menu||document.querySelector('[aria-modal="true"]'))return;
     alertMatch();
-  },[matches,prefs.hidden,prefs.quiet,world,menu,duel,chatOpen]);
+  },[matches,prefs.hidden,prefs.quiet,world,menu,duel,chatOpen,keyboardOpen]);
   useEffect(()=>{const resize=()=>setPos(p=>clamp(p));window.addEventListener('resize',resize);return ()=>window.removeEventListener('resize',resize);},[]);
   useEffect(()=>{
     const unlock=()=>{voiceUnlocked.current=true;};const visibility=()=>{if(document.hidden)stopVoice();};
@@ -146,8 +146,9 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const chooseMovie=(m:CatalogMovie)=>{setBubble(null);setMenu(false);onMovie(m);};
   const right=pos.x>window.innerWidth/2;
   const above=pos.y>window.innerHeight*.55;
+  if(keyboardOpen&&!chatOpen&&!duel)return null;
   if(duel)return <RiffiDuel lang={lang} signedIn={signedIn} onCancel={()=>setDuel(false)} onWin={()=>{setPreference({...prefs,hidden:true});setDuel(false);}} onLose={async()=>{if(signedIn)await onSignOut();setDuel(false);}}/>;
-  return createPortal(<div className="riffi-companion-layer" aria-label="Riffi">
+  return createPortal(<div className={"riffi-companion-layer"+(chatOpen?" is-chatting":"")} aria-label="Riffi">
     {prefs.hidden?<button type="button" className="riffi-wake" aria-label={t('Mostrar a Riffi','Mostrar Riffi','Show Riffi')} onClick={()=>setPreference({...prefs,hidden:false})}>R</button>:<>
       <button type="button" className={'riffi-secret-sword '+(armed?'is-armed':'')} aria-label={t('Espada secreta','Espasa secreta','Secret sword')} aria-pressed={armed} onClick={()=>{setArmed(v=>!v);setMenu(false);}}><Sword size={22}/></button>
       {effect&&<svg key={effect.id} className={'riffi-prank riffi-prank-'+effect.kind} viewBox={'0 0 '+window.innerWidth+' '+window.innerHeight} aria-hidden="true">
