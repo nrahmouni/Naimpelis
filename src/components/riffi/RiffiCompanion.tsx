@@ -35,7 +35,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const record=(event:LifeEvent)=>commitLife(reactLife(advanceLife(lifeRef.current,Date.now()),event));
   const finish=(action:LifeAction)=>commitLife(finishLife(advanceLife(lifeRef.current,Date.now()),action));
   const [pos,setPos]=useState(initialPosition);
-  const [bubble,setBubble]=useState<Bubble|null>(null);
+  const [suggestion,setSuggestion]=useState<Bubble|null>(null);
   const [menu,setMenu]=useState(false);
   const [chatOpen,setChatOpen]=useState(false);
   const [effect,setEffect]=useState<Effect|null>(null);
@@ -60,7 +60,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const lastMovie=useRef('');
   const drag=useRef<{id:number;x:number;y:number;origin:Position;moved:boolean}|null>(null);
   const dragged=useRef(false);
-  const timers=useRef<{bubble?:number;effect?:number;happy?:number;respawn?:number;walk?:number;broom?:number;sweep?:number;flee?:number;scene?:number;bait?:number;chew?:number}>({});
+  const timers=useRef<{effect?:number;happy?:number;respawn?:number;walk?:number;broom?:number;sweep?:number;flee?:number;scene?:number;bait?:number;chew?:number}>({});
   const sequence=useRef(0);
   const setPreference=(p:typeof prefs)=>{setPrefs(p);try{localStorage.setItem(PREF,JSON.stringify(p));}catch{}};
   const stopVoice=()=>{if(utterance.current&&'speechSynthesis' in window){utterance.current.onend=null;utterance.current.onerror=null;window.speechSynthesis.cancel();utterance.current=null;}setSpeaking(false);};
@@ -77,10 +77,10 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     u.onstart=()=>{if(utterance.current===u)setSpeaking(true);};u.onend=finish;u.onerror=finish;
     utterance.current=u;try{window.speechSynthesis.speak(u);}catch{finish();}
   };
-  const speak=(b:Bubble)=>{setBubble(b);window.clearTimeout(timers.current.bubble);timers.current.bubble=window.setTimeout(()=>setBubble(null),12000);say(b.text+(b.movie?' '+b.movie.title:''));};
+  const speak=(b:Bubble)=>{if(b.movie||b.sports)setSuggestion(b);say(b.text+(b.movie?' '+b.movie.title:''));};
   const haltWalk=()=>{window.clearTimeout(timers.current.walk);if(walkingRef.current){const rect=mascot.current?.getBoundingClientRect();walkingRef.current=false;setWalking(false);setJumping(false);if(rect)setPos(clamp({x:rect.left,y:rect.top}));}};
   const restoreButton=()=>{stolen.current?.();stolen.current=null;window.clearTimeout(timers.current.chew);setChewing(false);};
-  const clearRoutine=()=>{restoreButton();haltWalk();window.clearTimeout(timers.current.scene);sceneRef.current=false;setScene(null);window.clearTimeout(timers.current.bait);setBait(null);toolRef.current=null;setTool(null);window.clearTimeout(routineTimer.current);routineRef.current=null;setRoutine(null);setEffect(null);setBubble(null);setMenu(false);};
+  const clearRoutine=()=>{restoreButton();haltWalk();window.clearTimeout(timers.current.scene);sceneRef.current=false;setScene(null);window.clearTimeout(timers.current.bait);setBait(null);toolRef.current=null;setTool(null);window.clearTimeout(routineTimer.current);routineRef.current=null;setRoutine(null);setEffect(null);setMenu(false);};
   const strike=()=>{
     if(!armed||deadRef.current)return;
     setArmed(false);deadRef.current=true;setDead(true);clearRoutine();
@@ -173,8 +173,8 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     lastMovie.current=movie.id;
     speak({text:t('Deja de dar vueltas, máquina. Mira esta peli:','Deixa de donar voltes, crac. Mira aquesta pel·li:','Stop scrolling, genius. Watch this:'),movie});
   };
-  const alertMatch=()=>{
-    const match=props.current.matches.find(m=>m.isLive&&!seenMatch.current.has(m.id));
+  const alertMatch=(requested=false)=>{
+    const match=props.current.matches.find(m=>m.isLive&&(requested||!seenMatch.current.has(m.id)));
     if(!match)return false;
     seenMatch.current.add(match.id);
     speak({text:t('¡Espabila, hay partido!','Espavila, hi ha partit!','Wake up, match is live!')+' '+match.homeTeam+' – '+match.awayTeam+' · '+match.homeScore+'–'+match.awayScore,sports:true});return true;
@@ -225,10 +225,10 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   useEffect(()=>{if(chatOpen||keyboardOpen||duel){restoreButton();haltWalk();}},[chatOpen,keyboardOpen,duel]);
   useEffect(()=>{restoreButton();},[world]);
   useEffect(()=>{if(!prefs.voice||prefs.quiet||prefs.hidden||duel)stopVoice();},[prefs.voice,prefs.quiet,prefs.hidden,duel]);
-  useEffect(()=>{if(prefs.quiet||prefs.hidden){clearRoutine();setMess([]);broomRef.current=false;setBroom(false);shovelRef.current=false;setShovel(false);setArmed(false);setBubble(null);setEffect(null);setMenu(false);window.clearTimeout(routineTimer.current);routineRef.current=null;setRoutine(null);}},[prefs.quiet,prefs.hidden]);
+  useEffect(()=>{if(prefs.quiet||prefs.hidden){clearRoutine();setMess([]);broomRef.current=false;setBroom(false);shovelRef.current=false;setShovel(false);setArmed(false);setEffect(null);setMenu(false);window.clearTimeout(routineTimer.current);routineRef.current=null;setRoutine(null);}},[prefs.quiet,prefs.hidden]);
   const pet=()=>{record('pet');setHappy(true);speak({text:t('¡Ey! Así sí, humano.','Ei! Així sí, humà.','Hey! That is more like it, human.')});triggerHaptic('light');window.clearTimeout(timers.current.happy);timers.current.happy=window.setTimeout(()=>setHappy(false),1000);};
   const openGame=()=>{selectHandTool(null);onGame();};
-  const chooseMovie=(m:CatalogMovie)=>{setBubble(null);setMenu(false);onMovie(m);};
+  const chooseMovie=(m:CatalogMovie)=>{setSuggestion(null);setMenu(false);onMovie(m);};
   const right=pos.x>window.innerWidth/2;
   const above=pos.y>window.innerHeight*.55;
   if(keyboardOpen&&!chatOpen&&!duel)return null;
@@ -255,7 +255,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           onPointerDown={e=>{touchAt.current=performance.now();const r=mascot.current?.getBoundingClientRect();haltWalk();drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,origin:r?{x:r.left,y:r.top}:posRef.current,moved:false};dragged.current=false;e.currentTarget.setPointerCapture?.(e.pointerId);}}
           onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>7){d.moved=true;dragged.current=true;setPos(clamp({x:d.origin.x+dx,y:d.origin.y+dy}));}}}
           onPointerUp={()=>{if(drag.current&&!drag.current.moved&&performance.now()-touchAt.current>600&&!broomRef.current&&!shovelRef.current&&!toolRef.current&&!armed){record('tickle');setHappy(true);window.clearTimeout(timers.current.happy);timers.current.happy=window.setTimeout(()=>setHappy(false),1200);dragged.current=true;}drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
-          onClick={()=>{if(dragged.current){dragged.current=false;return;}if(awayRef.current)return;if(toolRef.current){useTool();return;}if(broomRef.current){chaseAway();return;}if(shovelRef.current){selectHandTool(null);setMenu(true);return;}if(armed){strike();return;}if(dead)return;if(chatOpen){setChatOpen(false);stopVoice();return;}setMenu(v=>!v);setBubble(null);}}>
+          onClick={()=>{if(dragged.current){dragged.current=false;return;}if(awayRef.current)return;if(toolRef.current){useTool();return;}if(broomRef.current){chaseAway();return;}if(shovelRef.current){selectHandTool(null);setMenu(true);return;}if(armed){strike();return;}if(dead)return;if(chatOpen){setChatOpen(false);stopVoice();return;}setMenu(v=>!v);}}>
           <span className="riffi-rat-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
             <svg viewBox="0 0 120 130" width="100%" height="100%">
               <defs><radialGradient id="riffi-rat-fur"><stop stopColor="#837883"/><stop offset="1" stopColor="#37313f"/></radialGradient><linearGradient id="riffi-rat-wrap" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
@@ -276,15 +276,17 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           <span className="riffi-avatar-name">RIFFI</span>
         </button>
         {routine&&<div className={'riffi-routine-scene riffi-scene-'+routine} aria-hidden="true">{routine==='eat'?<><span className="riffi-snack">🍿</span><i className="riffi-crumb">✦</i></>:routine==='sleep'?<><span className="riffi-pillow"/><span className="riffi-zzz">Z z z</span></>:routine==='bathroom'?<div className="riffi-bathroom"><span>WC</span><i/><small>🚽</small></div>:routine==='date'?<><div className="riffi-date-set"><div className="riffi-bed"><div className="riffi-bed-headboard"/><div className="riffi-bed-pillow"/><div className="riffi-bed-pillow second"/><div className="riffi-bed-pair"><span className="riffi-bed-face"><i/><i/></span><span className="riffi-bed-face riffina-face"><i/><i/></span></div><div className="riffi-bed-duvet"/><div className="riffi-bed-curtain"/></div><span className="riffi-date-hearts">♥ ♡ ♥</span><span className="riffi-date-caption">{t('No molestar','No molesteu','Do not disturb')}</span></div></>:<span className="riffi-dance-notes">♪ ♫</span>}</div>}
-        {(bubble||menu)&&<div className={'riffi-companion-panel '+(right?'is-right':'is-left')+' '+(above?'is-above':'is-below')}>
-          <div className="riffi-companion-title"><strong>Riffi</strong><button type="button" aria-label={t('Cerrar mensaje','Tancar missatge','Close message')} onClick={()=>{setBubble(null);setMenu(false);}}><X size={15}/></button></div>
-          {menu?<div className="riffi-companion-menu">
+        {menu&&<div className={'riffi-companion-panel '+(right?'is-right':'is-left')+' '+(above?'is-above':'is-below')}>
+          <div className="riffi-companion-title"><strong>Riffi</strong><button type="button" aria-label={t('Cerrar mensaje','Tancar missatge','Close message')} onClick={()=>{setMenu(false);}}><X size={15}/></button></div>
+          <div className="riffi-companion-menu">
             <div className="riffi-tool-picker" role="group" aria-label={t('Herramientas','Eines','Tools')}>
               <button type="button" onClick={()=>selectHandTool('shovel')}><CleanupIcon shovel/><span>{t('Pala','Pala','Shovel')}</span><small>{t('Recoger','Recollir','Pick up')}</small></button>
               <button type="button" onClick={()=>selectHandTool('broom')}><CleanupIcon/><span>{t('Escoba','Escombra','Broom')}</span><small>{t('Barrer','Escombrar','Sweep')}</small></button>
               <button type="button" onClick={()=>selectHandTool('sword')}><Sword size={24}/><span>{t('Espada','Espasa','Sword')}</span><small>{t('Combatir','Combatre','Fight')}</small></button>
             </div>
             <RiffiLifeStatus life={life} lang={lang}/>
+            {suggestion?.movie&&<button type="button" className="riffi-companion-cta" onClick={()=>chooseMovie(suggestion.movie!)}>{suggestion.movie.poster&&<img src={suggestion.movie.poster} alt=""/>}<span>{suggestion.movie.title}<small>{t('Película recomendada','Pel·lícula recomanada','Recommended movie')}</small></span><Play size={15}/></button>}
+            {suggestion?.sports&&<button type="button" className="riffi-companion-cta" onClick={()=>{setSuggestion(null);setMenu(false);onSports();}}><Trophy size={17}/>{t('Ir a Deportes','Anar a Esports','Go to Sports')}</button>}
             <button type="button" onClick={()=>{setMenu(false);if(!stealButton())speak({text:t('No veo ningún botón apetitoso aquí.','No veig cap botó apetitós.','No tasty buttons here.')});}}> {t('Cómete un botón','Menja un botó','Eat a button')}</button>
             <button type="button" onClick={()=>{clearRoutine();record('feed');doRoutine('eat');}}>🧀 {t('Dar comida','Donar menjar','Feed')}</button>
             <button type="button" onClick={()=>{clearRoutine();shovelRef.current=false;setShovel(false);toolRef.current='water';setTool('water');setArmed(false);broomRef.current=false;setBroom(false);speak({text:t('¿Agua? No te atrevas.','Aigua? No t’atreveixis.','Water? Do not dare.')});}}>💧 {t('Pistola de agua','Pistola d’aigua','Water gun')}</button>
@@ -295,8 +297,8 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
             <button type="button" onClick={()=>{setMenu(false);move(true);}}>{t('Pasear y hacer travesuras','Passejar i fer entremaliadures','Roam and cause trouble')}</button>
             <button type="button" onClick={()=>{setMenu(false);dropMess(posRef.current);speak({text:t('Te dejo un regalito.','Et deixo un regalet.','A little gift for you.')});}}>{t('Dejar un regalito','Deixar un regalet','Leave a little gift')}</button>
             <button type="button" onClick={openGame}><Gamepad2 size={16}/>{t('Jugar · Modo caos','Jugar · Mode caos','Play · Chaos mode')}</button>
-            <button type="button" onClick={()=>{setMenu(false);recommend();}}><Play size={16}/>{t('Recomiéndame una peli','Recomana’m una pel·li','Recommend a movie')}</button>
-            <button type="button" onClick={()=>{setMenu(false);if(!alertMatch())speak({text:t('Ahora no veo partidos nuevos en directo.','Ara no veig partits nous en directe.','No new live matches right now.'),sports:true});}}><Trophy size={16}/>{t('¿Hay partido?','Hi ha partit?','Any matches?')}</button>
+            <button type="button" onClick={()=>recommend()}><Play size={16}/>{t('Recomiéndame una peli','Recomana’m una pel·li','Recommend a movie')}</button>
+            <button type="button" onClick={()=>{if(!alertMatch(true))speak({text:t('Ahora no veo partidos en directo.','Ara no veig partits en directe.','No live matches right now.'),sports:true});}}><Trophy size={16}/>{t('¿Hay partido?','Hi ha partit?','Any matches?')}</button>
             <button type="button" onClick={()=>{setMenu(false);mischief(Math.random()>.5?'fire':'lightning');}}><Zap size={16}/>{t('Lanza rayos o fuego','Llança llamps o foc','Fire or lightning')}</button>
             <button type="button" onClick={()=>{setMenu(false);mischief('spit');}}>{t('Escupir a la pantalla','Escopir a la pantalla','Spit on screen')}</button>
             <button type="button" onClick={()=>{setMenu(false);mischief('vomit');}}>{t('Vomitar','Vomitar','Throw up')}</button>
@@ -305,7 +307,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
             <button type="button" onClick={()=>{setPreference({...prefs,quiet:!prefs.quiet});setMenu(false);}}>{prefs.quiet?<Volume2 size={16}/>:<VolumeX size={16}/>} {prefs.quiet?t('Activar travesuras','Activar entremaliadures','Enable pranks'):t('Modo tranquilo','Mode tranquil','Quiet mode')}</button>
             <button type="button" onClick={()=>{setPreference({...prefs,voice:!prefs.voice});setMenu(false);}}>{prefs.voice?<VolumeX size={16}/>:<Volume2 size={16}/>} {prefs.voice?t('Silenciar voz','Silenciar veu','Mute voice'):t('Activar voz','Activar veu','Enable voice')}</button>
             <button type="button" onClick={startDuel}><EyeOff size={16}/>{t('Ocultar mascota','Amagar mascota','Hide pet')}</button>
-          </div>:bubble&&<><p>{bubble.text}</p>{bubble.movie&&<button type="button" className="riffi-companion-cta" onClick={()=>chooseMovie(bubble.movie!)}>{bubble.movie.poster&&<img src={bubble.movie.poster} alt=""/>}<span>{bubble.movie.title}<small>{t('Ver película','Veure pel·lícula','Watch movie')}</small></span><Play size={15}/></button>}{bubble.sports&&<button type="button" className="riffi-companion-cta" onClick={()=>{setBubble(null);onSports();}}><Trophy size={17}/>{t('Ir a Deportes','Anar a Esports','Go to Sports')}</button>}</>}
+          </div>
         </div>}
       </div>}
     </>}
