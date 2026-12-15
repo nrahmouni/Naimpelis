@@ -1,0 +1,101 @@
+/* TV density: measured in CSS viewport pixels, never in panel pixels or DPR.
+   Loaded last on the isolated receiver. Do not zoom video, canvas or remote coordinates. */
+html,body.rtv-living-room{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+.rtv-living-room .tv-side-rail,.rtv-living-room .tv-side-rail.expanded,.rtv-living-room .tv-side-rail:hover{width:152px;width:clamp(88px,12vw,184px);padding:10px 7px 8px;overflow:hidden;}
+.rtv-living-room .rail-brand{margin:0 0 9px;padding:0 3px;flex-shrink:0;-webkit-flex-shrink:0;}
+.rtv-living-room .brand-logo-box{width:26px;height:26px;border-radius:6px;}
+.rtv-living-room .brand-logo-img{width:22px;height:22px;}
+.rtv-living-room .brand-title{font-size:16px;letter-spacing:-.03em;}
+.rtv-living-room .rail-nav-list{padding:1px;overflow:visible!important;}
+.rtv-living-room .tv-side-rail .rail-nav-list .rail-item{height:36px;min-height:36px;height:clamp(25px,5.1vh,46px);min-height:clamp(25px,5.1vh,46px);margin:0 0 3px;padding:0 7px;font-size:15px;font-size:clamp(11px,1.8vh,19px);border-radius:7px;line-height:1.15;}
+.rtv-living-room .tv-side-rail .rail-item .rail-icon,.rtv-living-room .tv-side-rail .rail-item .rail-icon svg{width:16px;height:16px;width:clamp(13px,2.1vh,21px);height:clamp(13px,2.1vh,21px);}
+.rtv-living-room .rail-label,.rtv-living-room .tv-side-rail.expanded .rail-label,.rtv-living-room .tv-side-rail:hover .rail-label{margin-left:6px;}
+.rtv-living-room .rail-footer{margin:5px 0 0;padding:4px 0 0;justify-content:center;-webkit-justify-content:center;}
+.rtv-living-room .rail-footer .rail-pair-pill{height:30px;min-height:30px;margin:0 0 4px;font-size:12px;padding:0 4px;}
+.rtv-living-room .rail-footer .rail-util-btn{width:30px;min-width:30px;height:30px;min-height:30px;margin:0 2px 3px;padding:0;}
+.rtv-living-room .rail-footer .stage-clock{font-size:13px;margin:2px 0 0;}
+.rtv-living-room .tv-main-stage{padding:12px 18px 0!important;padding:clamp(7px,1.5vh,20px) clamp(9px,1.5vw,28px) 0!important;}
+.rtv-living-room .hub-scroll-body{padding:3px 2px 24px;}
+.rtv-living-room .tv-hero{min-height:230px!important;min-height:37vh!important;padding:18px 22px!important;padding:clamp(10px,2.5vh,32px) clamp(12px,2.1vw,38px)!important;margin-bottom:14px!important;border-radius:10px!important;}
+.rtv-living-room .tv-hero-content{max-width:85%;padding-right:0;}
+.rtv-living-room .tv-hero-title{font-size:32px!important;font-size:clamp(23px,4.35vh,50px)!important;line-height:1.07!important;margin-bottom:7px!important;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;}
+.rtv-living-room .tv-hero-meta{font-size:12px!important;font-size:clamp(10px,1.7vh,17px)!important;margin-bottom:5px;}
+.rtv-living-room .tv-hero-desc{font-size:14px!important;font-size:clamp(11px,1.95vh,20px)!important;line-height:1.35!important;margin-bottom:10px!important;-webkit-line-clamp:2;}
+.rtv-living-room .tv-hero-btns> *{margin:0 6px 4px 0;}
+.rtv-living-room .tv-btn,.rtv-living-room .tv-btn-primary,.rtv-living-room .tv-btn-fullscreen,
+.rtv-living-room .tv-hero-btns .tv-btn,.rtv-living-room .tv-hero-btns .tv-btn-primary,
+.rtv-living-room .tv-filter-pill,.rtv-living-room .tv-chip-btn,.rtv-living-room .tv-live-epg-pill,
+.rtv-living-room .series-pill-btn,.rtv-living-room .mm-signal-btn,.rtv-living-room .tv-fut-tab-btn,
+.rtv-living-room .tv-fut-day-btn,.rtv-living-room .tv-fut-scope-pill,.rtv-living-room .tv-fut-act-btn,
+.rtv-living-room .dock-btn-group .tv-btn,.rtv-living-room .dock-btn-group .tv-btn-primary,.rtv-living-room .dock-btn-group .tv-btn-fullscreen{
+  height:auto;min-height:32px!important;min-height:clamp(27px,4.65vh,50px)!important;padding:5px 10px!important;font-size:14px!important;font-size:clamp(11px,1.85vh,19px)!important;border-radius:7px!important;line-height:1.2;
+}
+.rtv-living-room .tv-hero-btns svg,.rtv-living-room .tv-btn svg,.rtv-living-room .tv-btn-primary svg{width:16px;height:16px;width:clamp(12px,2.2vh,22px);height:clamp(12px,2.2vh,22px);}
+.rtv-living-room .tv-section{margin-bottom:13px!important;}
+.rtv-living-room .tv-section-head{margin:0 0 5px;padding:0;}
+.rtv-living-room .tv-section-title{font-size:20px!important;font-size:clamp(15px,2.7vh,28px)!important;}
+.rtv-living-room .tv-section-sub,.rtv-living-room .tv-living-meta,.rtv-living-room .tv-shelf-pager span{font-size:12px!important;font-size:clamp(10px,1.7vh,17px)!important;}
+.rtv-living-room .tv-paged-grid{padding:3px 0 4px!important;align-items:flex-start;-webkit-align-items:flex-start;}
+.rtv-living-room .tv-paged-grid .tv-card{margin:3px 8px 3px 0!important;border-radius:7px;}
+.rtv-living-room .tv-paged-grid .tv-card:not(.channel-card) .tv-card-poster-wrap{height:0!important;padding-bottom:150%;max-height:none;min-height:0;}
+.rtv-living-room .tv-card-body{padding:6px!important;}
+.rtv-living-room .tv-card-title{font-size:13px!important;font-size:clamp(11px,1.8vh,19px)!important;line-height:1.2;}
+.rtv-living-room .tv-card:not(.channel-card) .tv-card-title{height:2.4em;}
+.rtv-living-room .tv-card-meta,.rtv-living-room .tv-channel-epg-now{font-size:11px!important;font-size:clamp(10px,1.6vh,17px)!important;}
+.rtv-living-room .tv-channel-stage{height:78px;height:clamp(54px,12vh,135px)!important;}
+.rtv-living-room .tv-shelf-pager{margin:0 0 5px;}
+.rtv-living-room .tv-shelf-pager span{margin:0 7px;}
+.rtv-living-room .tv-home-destinations{margin-bottom:12px!important;}
+.rtv-living-room .tv-home-dock .tv-destination{width:calc(25% - 12px)!important;min-height:38px!important;padding:6px 9px!important;margin:0 6px 5px!important;font-size:12px!important;font-size:clamp(10px,1.7vh,17px)!important;}
+.rtv-living-room .tv-cinema-switch{padding:2px 0 3px;margin-bottom:5px;}
+.rtv-living-room .tv-filter-pill,.rtv-living-room .tv-chip-btn,.rtv-living-room .series-pill-btn{margin-bottom:3px!important;}
+.rtv-living-room .tv-search-workspace-title,.rtv-living-room .tv-music-title,.rtv-living-room .tv-games-hero-title,.rtv-living-room .tv-kids-title{font-size:25px;font-size:clamp(19px,3.8vh,38px);margin-bottom:8px;}
+.rtv-living-room .tv-search-workspace-sub,.rtv-living-room .tv-games-hero-sub,.rtv-living-room .tv-kids-sub,.rtv-living-room .tv-game-card-desc{font-size:13px;font-size:clamp(11px,1.8vh,19px);}
+.rtv-living-room .tv-search-input{min-height:32px;font-size:15px;font-size:clamp(12px,2.1vh,22px);padding:5px 9px;}
+.rtv-living-room .tv-empty-state{padding:16px 10px;font-size:15px;margin:7px 0;}
+.rtv-living-room .tv-empty-state h2{font-size:18px;margin:0 0 7px;}
+.rtv-living-room .tv-fut-card{padding:10px;}
+.rtv-living-room .tv-fut-team-name,.rtv-living-room .tv-game-card-title,.rtv-living-room .ep-tile-title{font-size:15px;font-size:clamp(12px,2vh,22px);}
+.rtv-living-room .tv-fut-score-box{font-size:19px;}
+.rtv-living-room .tv-music-cover{height:105px;height:clamp(65px,16vh,180px);}
+.rtv-living-room .tv-music-card{width:calc(20% - 12px);padding:6px;}
+.rtv-living-room .tv-music-card-title{font-size:13px;font-size:clamp(11px,1.85vh,19px);}
+.rtv-living-room .tv-music-now{padding:10px 12px;margin-bottom:8px;}
+.rtv-living-room .tv-music-now strong{font-size:17px;}
+.rtv-living-room .tv-living-actions{margin:5px 0;}
+.rtv-living-room .tv-living-actions>*{margin:0 5px 4px 0;}
+.rtv-living-room .tv-living-movie-panel{max-width:84vw;padding:16px;max-height:92vh;}
+.rtv-living-room .tv-living-movie-art{max-width:25%;max-height:68vh;object-fit:contain;margin-right:15px;}
+.rtv-living-room .tv-living-movie-copy h1,.rtv-living-room .sm-modal-heading{font-size:28px;font-size:clamp(20px,4.1vh,42px);margin:9px 0 6px;}
+.rtv-living-room .tv-living-synopsis,.rtv-living-room .sm-modal-overview{font-size:14px;font-size:clamp(12px,2.1vh,22px);line-height:1.4;margin:8px 0;}
+.rtv-living-room #player-hud{padding:12px 18px 22px;}
+.rtv-living-room #player-bottom-dock{padding:20px 18px 12px;}
+.rtv-living-room .hud-meta-title{font-size:22px;font-size:clamp(16px,3vh,32px);}
+.rtv-living-room .hud-meta-sub{font-size:13px;font-size:clamp(11px,1.85vh,20px);}
+.rtv-living-room .dock-btn-group>*{margin:2px 4px 2px 0;}
+.rtv-living-room .mg-ch-row{min-height:38px;}
+.rtv-living-room .mg-ch-epg{font-size:12px;}
+@media(max-width:899px){
+  .rtv-living-room .tv-side-rail,.rtv-living-room .tv-side-rail.expanded,.rtv-living-room .tv-side-rail:hover{width:94px;padding:6px 4px;}
+  .rtv-living-room .rail-brand{margin:0 auto 5px;}
+  .rtv-living-room .tv-side-rail .rail-nav-list .rail-item{flex-direction:row;-webkit-flex-direction:row;justify-content:flex-start;-webkit-justify-content:flex-start;padding:0 3px;}
+  .rtv-living-room .rail-nav-list .rail-label{font-size:10px;margin:0 0 0 3px;}
+  .rtv-living-room .rail-footer .rail-util-btn{width:24px;min-width:24px;height:24px;min-height:24px;}
+  .rtv-living-room .rail-footer .rail-pair-pill{height:24px;min-height:24px;}
+  .rtv-living-room .tv-home-dock .tv-destination{width:calc(50% - 12px)!important;}
+  .rtv-living-room .tv-music-card{width:calc(25% - 12px);}
+}
+@media(max-height:460px){
+  .rtv-living-room .tv-side-rail,.rtv-living-room .tv-side-rail.expanded,.rtv-living-room .tv-side-rail:hover{padding-top:4px;padding-bottom:3px;}
+  .rtv-living-room .rail-brand{margin-bottom:3px;}
+  .rtv-living-room .tv-side-rail .rail-nav-list .rail-item{height:24px;min-height:24px;margin-bottom:1px;}
+  .rtv-living-room .rail-footer{margin:2px 0 0;padding-top:2px;}
+  .rtv-living-room .rail-footer .stage-clock{display:none;}
+  .rtv-living-room .tv-hero{padding:9px 12px!important;margin-bottom:7px!important;}
+  .rtv-living-room .tv-hero-desc{margin-bottom:6px!important;-webkit-line-clamp:1;}
+}
+@media(min-height:1500px){
+  .rtv-living-room .tv-side-rail,.rtv-living-room .tv-side-rail.expanded,.rtv-living-room .tv-side-rail:hover{width:235px;}
+  .rtv-living-room .tv-main-stage{padding:25px 38px 0!important;}
+  .rtv-living-room .tv-hero-title{font-size:62px!important;}
+}

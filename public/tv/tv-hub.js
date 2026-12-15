@@ -381,8 +381,10 @@ function buildCardButton(item, kind) {
 }
 
 var tvShelfPages = Object.create(null);
-function tvShelfPageSize(kind, full, width) {
-  var columns = Math.max(1, Math.min(kind === 'tdt' ? 6 : 8, Math.floor(Math.max(100, width) / (kind === 'tdt' ? 230 : 154))));
+function tvShelfPageSize(kind, full, width, height) {
+  var h = Math.max(360, Number(height) || 720);
+  var target = kind === 'tdt' ? Math.max(115, Math.min(290, h * 0.235)) : Math.max(76, Math.min(190, h * 0.155));
+  var columns = Math.max(1, Math.min(kind === 'tdt' ? 9 : 12, Math.floor(Math.max(0, Number(width) || 0) / (target + 8))));
   return columns * (full ? 2 : 1);
 }
 function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverride) {
@@ -406,7 +408,10 @@ function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverrid
   sec.appendChild(head); sec.appendChild(list); sec.appendChild(controls); parent.appendChild(sec);
   var key = activeHubTab + ':' + title + ':' + (activeHubTab === 'tdt' ? activeLiveFilter + ':' + activeLiveSearch : activeHubTab === 'search' ? catalogData.searchQuery : '');
   var total = typeof maxOverride === 'number' && maxOverride > 0 ? Math.min(items.length,maxOverride) : items.length;
-  var size = tvShelfPageSize(kind,useGrid,sec.clientWidth || hubDynamicContent.clientWidth || 900);
+  var width = list.clientWidth || sec.clientWidth || hubDynamicContent.clientWidth || 900;
+  var size = tvShelfPageSize(kind,useGrid,width,window.innerHeight);
+  var columns = size / (useGrid ? 2 : 1);
+  var cardWidth = Math.max(1, Math.floor(width / columns) - 8);
   var pages = Math.max(1,Math.ceil(total/size));
   var page = Math.max(0,Math.min(pages-1,tvShelfPages[key] || 0));
   prev.setAttribute('aria-label', tvEpgCopy('Página anterior de ', 'Pàgina anterior de ', 'Previous page of ') + title);
@@ -415,7 +420,15 @@ function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverrid
     tvShelfPages[key] = page;
     list.innerHTML = '';
     var fragment = document.createDocumentFragment();
-    for(var i=page*size;i<Math.min(total,(page+1)*size);i++) fragment.appendChild(buildCardButton(items[i],kind));
+    for(var i=page*size;i<Math.min(total,(page+1)*size);i++) {
+      var card = buildCardButton(items[i],kind);
+      card.style.width = cardWidth+'px';
+      card.style.maxWidth = cardWidth+'px';
+      card.style.minWidth = '0';
+      card.style.flex = '0 0 '+cardWidth+'px';
+      card.style.webkitFlex = '0 0 '+cardWidth+'px';
+      fragment.appendChild(card);
+    }
     list.appendChild(fragment);
     prev.disabled = page === 0; next.disabled = page >= pages-1;
     count.textContent = String(page+1)+' / '+String(pages);

@@ -53,13 +53,15 @@ var isTizenDevice =
 try {
   if (isTizenDevice) localStorage.setItem('naim_is_tizen_tv', '1');
 } catch (e) {}
-var isSmartTvUa = isWebOsDevice || isLgWebOsUa || isTizenDevice || /Tizen|SMART-TV|GoogleTV|Android TV|BRAVIA|AFT|VIDAA/i.test(uaStr);
+var isGoogleTvDevice = /Google[ -]?TV|Android[ -]?TV|BRAVIA|SHIELD|Chromecast/i.test(uaStr) || /[?&]platform=(?:google-?tv|android-?tv)\b/i.test(searchStr);
+var isSmartTvUa = isWebOsDevice || isLgWebOsUa || isTizenDevice || isGoogleTvDevice || /Tizen|SMART-TV|AFT|VIDAA/i.test(uaStr);
 try {
   if (isSmartTvUa && document.documentElement) {
     var tvCls = document.documentElement.className || '';
     if (tvCls.indexOf('is-smart-tv') === -1) tvCls += (tvCls ? ' ' : '') + 'is-smart-tv';
     if (isTizenDevice && tvCls.indexOf('is-tizen-tv') === -1) tvCls += ' is-tizen-tv';
     if (isWebOsDevice && tvCls.indexOf('is-webos-tv') === -1) tvCls += ' is-webos-tv';
+    if (isGoogleTvDevice && tvCls.indexOf('is-google-tv') === -1) tvCls += ' is-google-tv';
     document.documentElement.className = tvCls;
   }
 } catch (e) {}

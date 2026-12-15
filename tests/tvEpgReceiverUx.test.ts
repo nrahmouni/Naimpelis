@@ -139,8 +139,8 @@ describe('native TV page layout and library identity', () => {
   it('uses bounded pages instead of unbounded horizontal rails', () => {
     const helper = source.slice(source.indexOf('function tvShelfPageSize'), source.indexOf('function appendSection'));
     const size = runInNewContext(helper + '\ntvShelfPageSize;', {}) as (kind: string, full: boolean, width: number) => number;
-    expect(size('media',false,1200)).toBe(7);
-    expect(size('tdt',true,1200)).toBe(10);
+    expect(size('media',false,1200)).toBe(10);
+    expect(size('tdt',true,1200)).toBe(12);
     expect(size('media',false,0)).toBe(1);
     expect(source).toContain('tv-paged-grid');
   });

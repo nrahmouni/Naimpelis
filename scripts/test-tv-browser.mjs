@@ -45,8 +45,8 @@ let browser;
 let count=0;
 try {
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-  for (const [width,height] of [[960,540],[1280,720],[1920,1080]]) {
-    const context=await browser.newContext({viewport:{width,height},locale:'es-ES'});
+  for (const [width,height,dpr,platform] of [[720,405,2,'googletv'],[960,540,2,'googletv'],[1280,720,1.5,'googletv'],[1920,1080,1,'tizen']]) {
+    const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:dpr,locale:'es-ES',...(platform==='googletv'?{userAgent:'Mozilla/5.0 (Linux; Android 12; Google TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'}:{})});
     const page=await context.newPage();
     const errors=[], network=[], logs=[];
     page.on('pageerror',error=>errors.push(error.message));
@@ -55,7 +55,7 @@ try {
     await page.routeWebSocket('**/ws',()=>{});
     await page.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
     try {
-      const response=await page.goto(origin+'/tv?platform=tizen');
+      const response=await page.goto(origin+'/tv?platform='+platform);
       assert.equal(response.status(),200);
       await page.waitForFunction(()=>typeof window.renderHubContent==='function' && typeof window.selectHubTabProgrammatic==='function');
       await page.locator('#btn-hero-play').waitFor({state:'visible'});
@@ -67,6 +67,20 @@ try {
           inside:[...nav.querySelectorAll('button')].every(b=>{const x=b.getBoundingClientRect();return x.height>0&&x.top>=r.top-1&&x.bottom<=r.bottom+1;})};
       });
       assert.deepEqual(geometry,{vertical:true,left:true,inside:true},'Menu must fit at '+width+'x'+height);
+      const density=await page.evaluate(()=>{
+        const hero=document.querySelector('.tv-hero').getBoundingClientRect();
+        const rail=document.querySelector('#tv-side-rail').getBoundingClientRect();
+        const btn=document.querySelector('[data-tab="home"]').getBoundingClientRect();
+        const first=document.querySelector('.tv-paged-grid .tv-card').getBoundingClientRect();
+        const title=parseFloat(getComputedStyle(document.querySelector('.tv-hero-title')).fontSize);
+        return {hero:hero.height/innerHeight,rail:rail.width/innerWidth,button:btn.height/innerHeight,card:first.width/innerWidth,title:title/innerHeight};
+      });
+      console.log('Density '+width+'x'+height+' DPR '+dpr+': '+JSON.stringify(density));
+      assert.ok(density.hero<=0.53,'Hero occupies too much vertical space');
+      assert.ok(density.rail<=0.16,'Sidebar occupies too much horizontal space');
+      assert.ok(density.button<=0.075,'Menu controls are oversized');
+      assert.ok(density.card<=0.20,'Poster is oversized');
+      assert.ok(density.title<=0.065,'Hero title is oversized');
       const home=page.locator('[data-tab="home"]');
       await home.focus();await page.keyboard.press('ArrowDown');
       assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('data-tab')),'movies');
