@@ -425,8 +425,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
           <div className="rtv-hero-match-art w-full h-full bg-[#111518]" aria-hidden="true">
-            {activeSlide.homeLogo && <img onLoad={event => paintAmbient(event.currentTarget)} className="rtv-hero-match-crest rtv-hero-match-crest-home" src={activeSlide.homeLogo} alt="" referrerPolicy="no-referrer" />}
-            {activeSlide.awayLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-away" src={activeSlide.awayLogo} alt="" referrerPolicy="no-referrer" />}
+            {activeSlide.homeLogo && <img onLoad={event => paintAmbient(event.currentTarget)} className="rtv-hero-match-crest rtv-hero-match-crest-home" src={activeSlide.homeLogo} alt={activeSlide.homeTeam} referrerPolicy="no-referrer" />}
+            {activeSlide.awayLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-away" src={activeSlide.awayLogo} alt={activeSlide.awayTeam} referrerPolicy="no-referrer" />}
           </div>
         ) : activeSlide.backdrop ? (
           <img

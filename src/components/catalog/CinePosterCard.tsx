@@ -10,7 +10,7 @@ import {
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
-import { Bookmark, Play } from 'lucide-react';
+import { Bookmark, Check, Play } from 'lucide-react';
 
 export interface CinePosterCardProps {
   item: CatalogMovie;
@@ -70,7 +70,8 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
     normalized.title,
     kindLabel,
     normalized.year ? String(normalized.year) : '',
-    ratingFormatted ? `nota ${ratingFormatted}` : '',
+    genreOrDuration,
+    ratingFormatted ? pickLang(lang,{es:ratingFormatted.replace('/10',' sobre 10'),ca:ratingFormatted.replace('/10',' sobre 10'),en:ratingFormatted.replace('/10',' out of 10').replace(',','.')}) : '',
     theatrical?.isTheatricalOnly ? theatrical.badgeText : '',
   ]
     .filter(Boolean)
@@ -125,7 +126,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 fallbackIcon={fallbackIcon}
               />
 
-              <span className="rtv-poster-quick-info pointer-events-none absolute bottom-2 inset-x-2 z-10 rounded-lg bg-black/85 px-2 py-1.5 text-center text-xs font-semibold text-white opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">{pickLang(lang,{es:'Ver ficha',ca:'Veure fitxa',en:'View details'})}</span>
+              <div aria-hidden="true" className="rtv-poster-preview pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/95 to-transparent p-3 pt-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"><p className="text-xs font-semibold text-white line-clamp-3 leading-relaxed">{normalized.overview||normalized.title}</p><span className="mt-2 inline-flex items-center gap-1 rounded-md bg-white text-black px-2 py-1 text-xs font-bold">{pickLang(lang,{es:'Ver ficha',ca:'Veure fitxa',en:'View details'})}</span></div>
               {/* Subtle hover play cue (hidden for theatrical-only movies with no HD link yet) */}
               {!theatrical?.isTheatricalOnly && (
                 <div
@@ -199,13 +200,13 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar en mi lista', ca: 'Desar a la meva llista', en: 'Save to my list' }) + ': ' + normalized.title}
             title={isBookmarked ? pickLang(lang, { es: 'Quitar de Mi lista', ca: 'Treure de La meva llista', en: 'Remove from My list' }) : pickLang(lang, { es: 'Guardar en Mi lista', ca: 'Desar a La meva llista', en: 'Save to My list' })}
             aria-pressed={isBookmarked}
-            className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-11 h-11 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
                 ? 'bg-[#9146FF] text-white opacity-100 shadow-md'
                 : 'bg-black/78 text-white opacity-100 pointer-events-auto sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-black/90'
             }`}
           >
-            <Bookmark size={16} fill={isBookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
+            {isBookmarked?<Check size={21} aria-hidden="true"/>:<Bookmark size={19} aria-hidden="true"/>}
           </button>
         )}
       </div>

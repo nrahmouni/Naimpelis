@@ -315,6 +315,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         )}
 
         <div className="rtv-home-account flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/10 pb-3 text-sm text-zinc-300"><span><strong className="text-white">{isAuthenticated?pickLang(lang,{es:'Hola, ',ca:'Hola, ',en:'Hi, '})+displayName:pickLang(lang,{es:'Modo invitado',ca:'Mode convidat',en:'Guest mode'})}</strong><span className="mx-2 text-zinc-500" aria-hidden="true">·</span>{sessionMode==='party'?pickLang(lang,{es:`En compañía · ${roomParticipantsCount} participantes`,ca:`En companyia · ${roomParticipantsCount} participants`,en:`Watching together · ${roomParticipantsCount} participants`}):pickLang(lang,{es:'Sesión individual',ca:'Sessió individual',en:'Solo session'})}</span><a className="inline-flex min-h-11 items-center gap-1 font-semibold text-white underline-offset-4 hover:underline" href="/mi-lista" onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();handleWorldNavigate('mi_lista',e);}}}>{pickLang(lang,{es:'Mi lista',ca:'La meva llista',en:'My list'})} ({savedCount}) <ChevronRight size={16} aria-hidden="true"/></a></div>
+        <a href="/ver-en-compania" onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();handleWorldNavigate('sala',e);}}} className="rtv-party-discovery flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm"><span><strong className="block text-white">{pickLang(lang,{es:'Ver en compañía',ca:'Veure en companyia',en:'Watch together'})}</strong><span className="text-zinc-300">{pickLang(lang,{es:'Comparte una sesión de cine con tus amigos.',ca:'Comparteix una sessió de cinema amb els amics.',en:'Share a cinema session with friends.'})}</span></span><ChevronRight size={20} aria-hidden="true"/></a>
         <section
           className="rtv-home-worlds"
           aria-label={pickLang(lang, { es: 'Accesos rápidos', ca: 'Accessos ràpids', en: 'Quick highlights' })}
@@ -342,7 +343,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               onPointerEnter={() => onPreloadWorld?.('cine')}
             >
               <span className="rtv-home-world-icon">
-                {(cover?.backdrop || cover?.poster) && <img className="rtv-shortcut-art" src={cover.backdrop || cover.poster} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+                {(cover?.backdrop || cover?.poster) && <img className="rtv-shortcut-art" src={cover.backdrop || cover.poster} alt={cover.title} loading="lazy" referrerPolicy="no-referrer" />}
                 <Clock size={20} aria-hidden="true" />
               </span>
               <span className="rtv-home-world-copy">
@@ -368,7 +369,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             >
               <span className="rtv-home-world-icon">
                 <span className="rtv-shortcut-teams" aria-hidden="true">
-                  {[fixture?.homeLogo,fixture?.awayLogo].map((src,i) => src ? <img key={i} alt="" loading="lazy" referrerPolicy="no-referrer" src={src} /> : null)}
+                  {[fixture?.homeLogo,fixture?.awayLogo].map((src,i) => src ? <img key={i} alt={i===0?fixture?.homeTeam||'':fixture?.awayTeam||''} loading="lazy" referrerPolicy="no-referrer" src={src} /> : null)}
                 </span>
                 <Trophy size={20} aria-hidden="true" />
               </span>
