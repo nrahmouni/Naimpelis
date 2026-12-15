@@ -779,12 +779,15 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
             <div className="grid grid-cols-1 gap-2 max-h-[60dvh] overflow-y-auto">
               {moreDestinations.map(({ id, label, subtitle, Icon }) => {
                 const selected = id !== 'ajustes' && activeTab === id;
+                const Destination=id==='ajustes'?'button':'a';
                 return (
-                  <button
+                  <Destination
                     key={id}
-                    type="button"
+                    type={id==='ajustes'?'button':undefined}
+                    href={id==='ajustes'?undefined:tabHref(id)}
                     aria-current={selected ? 'page' : undefined}
-                    onClick={() => {
+                    onClick={(event:React.MouseEvent<HTMLElement>) => {
+                      if(id!=='ajustes'){if(!shouldHandleNavigation(event))return;event.preventDefault();}
                       triggerHaptic('light');
                       setMoreOpen(false);
                       if (id === 'ajustes') {
@@ -804,7 +807,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                       <span className="block text-sm font-semibold text-white leading-tight">{label}</span>
                       <span className="block text-[13px] text-[#C2C6D4] truncate">{subtitle}</span>
                     </span>
-                  </button>
+                  </Destination>
                 );
               })}
             </div>

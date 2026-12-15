@@ -71,6 +71,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
     kindLabel,
     normalized.year ? String(normalized.year) : '',
     ratingFormatted ? `nota ${ratingFormatted}` : '',
+    theatrical?.isTheatricalOnly ? theatrical.badgeText : '',
   ]
     .filter(Boolean)
     .join(', ');
@@ -146,9 +147,9 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               {theatrical?.isTheatricalOnly ? (
                 <span
                   title={theatrical.noticeText}
-                  className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3.25rem)] z-10 px-2 py-0.5 rounded-md bg-black/90 border border-amber-400/50 text-[10px] sm:text-[11px] font-bold text-amber-300 truncate leading-tight"
+                  className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3.25rem)] z-10 px-2 py-0.5 rounded-md bg-black/90 border border-amber-400/50 text-[10px] sm:text-[11px] font-bold text-amber-100 leading-tight"
                 >
-                  {theatrical.badgeText}
+                  <span aria-hidden="true">◈ </span>{theatrical.badgeText}
                 </span>
               ) : is4kCard ? (
                 <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/85 text-[11px] font-semibold text-white">

@@ -123,6 +123,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         srcSet={heroHasTrueBackdrop ? buildTmdbBackdropSrcSet(activeHeroSlide.backdrop) : undefined}
         sizes="(max-width: 768px) 100vw, 1280px"
         alt=""
+        aria-hidden="true"
         fetchPriority="high"
         decoding="async"
         referrerPolicy="no-referrer"
@@ -282,9 +283,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 onClick={() => onChangeHeroSlideIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)}
                 className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
               >
-                <ChevronLeft size={18} aria-hidden="true" />
+                <ChevronLeft size={24} aria-hidden="true" />
               </button>
-              <div className="flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
+              <span className="rtv-hero-position tabular-nums" aria-label={pickLang(lang,{es:'Destacado actual',ca:'Destacat actual',en:'Current highlight'})}>{activeHeroIdx+1}/{heroSlides.length}</span><div className="rtv-hero-dots flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
                 {heroSlides.map((slide, idx) => (
                   <button
                     key={slide.id}
@@ -309,7 +310,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 onClick={() => onChangeHeroSlideIndex((prev) => (prev + 1) % heroSlides.length)}
                 className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
               >
-                <ChevronRight size={18} aria-hidden="true" />
+                <ChevronRight size={24} aria-hidden="true" />
               </button>
             </div>
           )}

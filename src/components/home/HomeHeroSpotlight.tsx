@@ -466,19 +466,19 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           {slide.kind === 'match' ? (
             <span className="w-full h-full px-1.5 flex items-center justify-center gap-1.5 bg-gradient-to-br from-[#1A1529] via-[#0F131D] to-[#090B10]">
               {slide.homeLogo ? (
-                <img src={slide.homeLogo} alt="" loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
+                <img src={slide.homeLogo} alt={slide.homeTeam} loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
               ) : (
                 <span className="text-[11px] font-bold text-white/90">{slide.homeTeam.slice(0, 3).toUpperCase()}</span>
               )}
               <span className="text-[11px] font-semibold text-zinc-300">vs</span>
               {slide.awayLogo ? (
-                <img src={slide.awayLogo} alt="" loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
+                <img src={slide.awayLogo} alt={slide.awayTeam} loading="lazy" referrerPolicy="no-referrer" className="!w-5 !h-5 !object-contain shrink-0" />
               ) : (
                 <span className="text-[11px] font-bold text-white/90">{slide.awayTeam.slice(0, 3).toUpperCase()}</span>
               )}
             </span>
           ) : (
-            <img src={slide.backdrop} alt="" loading="lazy" referrerPolicy="no-referrer" />
+            <img src={slide.backdrop} alt={slide.title} loading="lazy" referrerPolicy="no-referrer" />
           )}
         </button>)}
       </div>}
@@ -719,9 +719,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
                   className="w-11 h-11 rounded-full bg-black/60 hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
                 >
-                  <ChevronLeft size={18} aria-hidden="true"/>
+                  <ChevronLeft size={24} aria-hidden="true"/>
                 </button>
-                <div className="flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
+                <span className="rtv-hero-position tabular-nums" aria-label={pickLang(lang,{es:'Destacado actual',ca:'Destacat actual',en:'Current highlight'})}>{activeIdx+1}/{slides.length}</span><div className="rtv-hero-dots flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
                   {slides.map((slide, idx) => (
                     <button
                       key={slide.id}
@@ -746,13 +746,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
                   className="w-11 h-11 rounded-full bg-black/60 hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
                 >
-                  <ChevronRight size={18} aria-hidden="true"/>
+                  <ChevronRight size={24} aria-hidden="true"/>
                 </button>
                 {!reduceMotion && (
                   <button type="button" aria-pressed={autoRotate}
-                    aria-label={pickLang(lang,{es:'Rotación automática',ca:'Rotació automàtica',en:'Automatic rotation'})}
+                    aria-label={autoRotate?pickLang(lang,{es:'Pausar carrusel',ca:'Pausar carrusel',en:'Pause carousel'}):pickLang(lang,{es:'Activar carrusel',ca:'Activar carrusel',en:'Start carousel'})}
                     onClick={() => setAutoRotate(value => !value)} className="w-11 h-11 rounded-full bg-black/60 grid place-items-center text-white">
-                    {autoRotate ? <Pause size={14} aria-hidden="true"/> : <Play size={14} aria-hidden="true"/>}
+                    {autoRotate ? <Pause size={20} aria-hidden="true"/> : <Play size={20} aria-hidden="true"/>}
                   </button>
                 )}
               </div>

@@ -76,14 +76,14 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
     <>
       <footer
         aria-label="Pie de página de RiffanTV"
-        className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 mt-4 border-t border-white/[0.14] text-sm text-[#D0D3DF]"
+        className="rtv-readable-footer w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-6 border-t border-white/20 text-sm text-white"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <nav aria-label={pickLang(lang,{es:'Ayuda y privacidad',ca:'Ajuda i privacitat',en:'Help and privacy'})} className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <button
               type="button"
               onClick={() => setActiveDoc('help')}
-              className="min-h-10 inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              className="min-h-11 inline-flex items-center gap-1.5 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
             >
               <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Ayuda', ca: 'Ajuda', en: 'Help' })}</span>
@@ -91,40 +91,40 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
             <button
               type="button"
               onClick={() => setActiveDoc('terms')}
-              className="min-h-10 hover:text-white transition-colors cursor-pointer"
+              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Términos', ca: 'Termes', en: 'Terms' })}
             </button>
             <button
               type="button"
               onClick={() => setActiveDoc('privacy')}
-              className="min-h-10 hover:text-white transition-colors cursor-pointer"
+              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Privacidad', ca: 'Privacitat', en: 'Privacy' })}
             </button>
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('rtv:open-cookie-banner'))}
-              className="min-h-10 hover:text-white transition-colors cursor-pointer"
+              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Cookies', ca: 'Cookies', en: 'Cookies' })}
             </button>
             <button
               type="button"
               onClick={() => setActiveDoc('contact')}
-              className="min-h-10 hover:text-white transition-colors cursor-pointer"
+              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Contacto', ca: 'Contacte', en: 'Contact' })}
             </button>
             <button
               type="button"
               onClick={() => openKeyboardShortcutsModal()}
-              className="min-h-10 inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              className="min-h-11 inline-flex items-center gap-1.5 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
             >
               <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Atajos', ca: 'Dreceres', en: 'Shortcuts' })}</span>
             </button>
-          </div>
+          </nav>
 
           <div className="flex items-center gap-2 text-xs text-[#B5BACB] shrink-0">
             <ShieldCheck className="w-3.5 h-3.5 text-[#A78BFA]" aria-hidden="true" />

@@ -33,6 +33,8 @@ describe('content-first navigation',()=>{
     expect(buttons.some(b=>b.textContent==='Buscar')).toBe(false);
     expect(host.querySelector('a[href="/musica"]')).not.toBeNull();
     expect(host.querySelector('a[href="/juegos"]')).not.toBeNull();
+    const toggle=host.querySelector<HTMLButtonElement>('.rtv-rail-toggle')!;
+    const before=toggle.getAttribute('aria-expanded');act(()=>toggle.click());expect(toggle.getAttribute('aria-expanded')).not.toBe(before);
     act(()=>buttons.find(b=>b.textContent==='Música')!.click());
     expect(select).toHaveBeenCalledWith('music');
   });
