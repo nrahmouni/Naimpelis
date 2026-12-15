@@ -33,7 +33,7 @@ import {
 import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
-import { getSanitizedGeminiApiKey, isGeminiKeyCircuitOpen } from './geminiKeyState.ts';
+import { studioOllamaConfig } from './studioOllama.ts';
 import { probeClipDurationSec, runFfmpegClipRender, sanitizeClipText } from './clipFfmpegRenderer.ts';
 import {
   analyzeMovieWithGeminiVisionAndScript,
@@ -440,7 +440,7 @@ function normalizeMusicMood(raw: unknown): CineStudioMusicMood {
 }
 
 function normalizeVoiceProvider(raw: unknown): CineStudioVoiceProvider {
-  if (raw === 'edge' || raw === 'gemini') return raw;
+  if (raw === 'edge' || raw === 'gemini') return 'edge';
   return 'auto';
 }
 
@@ -1035,9 +1035,9 @@ async function executeAnalyzePipeline(
 
     project.progressPct = 66;
     project.statusMessage =
-      !getSanitizedGeminiApiKey() || isGeminiKeyCircuitOpen()
+      !studioOllamaConfig()
         ? 'Construyendo guión cronológico con análisis local y sinopsis...'
-        : 'Construyendo guión cronológico con Gemini Vision...';
+        : 'Construyendo guión cronológico con Ollama Vision...';
     await persistProjectToDisk(project);
     broadcastProjectUpdate(project);
 
@@ -1589,7 +1589,7 @@ export async function regenerateSceneSpeech(
   const tts = await synthesizeNarrationWithTimestamps({
     text: scene.narrationText,
     voiceId,
-    voiceProvider: voiceId.startsWith('gemini:') ? 'gemini' : project.voiceProvider,
+    voiceProvider: 'edge',
     voiceRate,
     preferLang: project.preferLang,
     outputDir: dir,
