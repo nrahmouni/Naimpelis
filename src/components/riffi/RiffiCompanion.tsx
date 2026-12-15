@@ -38,8 +38,9 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const [effect,setEffect]=useState<Effect|null>(null);
   const [happy,setHappy]=useState(false);
   const [avatarReady,setAvatarReady]=useState(false);
-  const [walking,setWalking]=useState(false),[direction,setDirection]=useState(1),[walkDuration,setWalkDuration]=useState(1800);
+  const [walking,setWalking]=useState(false),[jumping,setJumping]=useState(false),[bait,setBait]=useState<Position|null>(null),[direction,setDirection]=useState(1),[walkDuration,setWalkDuration]=useState(1800);
   const [broom,setBroom]=useState(false),[away,setAway]=useState(false),[fleeing,setFleeing]=useState(false),[mess,setMess]=useState<Mess[]>([]),[sweep,setSweep]=useState<Position|null>(null);
+  const dodgeCount=useRef(0);
   const walkingRef=useRef(false),awayRef=useRef(false),broomRef=useRef(false),mascot=useRef<HTMLDivElement>(null);
   const [duel,setDuel]=useState(false),[armed,setArmed]=useState(false),[dead,setDead]=useState(false),[speaking,setSpeaking]=useState(false);
   const voiceUnlocked=useRef(false),utterance=useRef<SpeechSynthesisUtterance|null>(null);
@@ -54,7 +55,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const lastMovie=useRef('');
   const drag=useRef<{id:number;x:number;y:number;origin:Position;moved:boolean}|null>(null);
   const dragged=useRef(false);
-  const timers=useRef<{bubble?:number;effect?:number;happy?:number;respawn?:number;walk?:number;broom?:number;sweep?:number;flee?:number;scene?:number}>({});
+  const timers=useRef<{bubble?:number;effect?:number;happy?:number;respawn?:number;walk?:number;broom?:number;sweep?:number;flee?:number;scene?:number;bait?:number}>({});
   const sequence=useRef(0);
   const setPreference=(p:typeof prefs)=>{setPrefs(p);try{localStorage.setItem(PREF,JSON.stringify(p));}catch{}};
   const stopVoice=()=>{if(utterance.current&&'speechSynthesis' in window){utterance.current.onend=null;utterance.current.onerror=null;window.speechSynthesis.cancel();utterance.current=null;}setSpeaking(false);};
@@ -72,8 +73,8 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     utterance.current=u;try{window.speechSynthesis.speak(u);}catch{finish();}
   };
   const speak=(b:Bubble)=>{setBubble(b);window.clearTimeout(timers.current.bubble);timers.current.bubble=window.setTimeout(()=>setBubble(null),12000);say(b.text+(b.movie?' '+b.movie.title:''));};
-  const haltWalk=()=>{window.clearTimeout(timers.current.walk);if(walkingRef.current){const rect=mascot.current?.getBoundingClientRect();walkingRef.current=false;setWalking(false);if(rect)setPos(clamp({x:rect.left,y:rect.top}));}};
-  const clearRoutine=()=>{haltWalk();window.clearTimeout(timers.current.scene);sceneRef.current=false;setScene(null);toolRef.current=null;setTool(null);window.clearTimeout(routineTimer.current);routineRef.current=null;setRoutine(null);setEffect(null);setBubble(null);setMenu(false);};
+  const haltWalk=()=>{window.clearTimeout(timers.current.walk);if(walkingRef.current){const rect=mascot.current?.getBoundingClientRect();walkingRef.current=false;setWalking(false);setJumping(false);if(rect)setPos(clamp({x:rect.left,y:rect.top}));}};
+  const clearRoutine=()=>{haltWalk();window.clearTimeout(timers.current.scene);sceneRef.current=false;setScene(null);window.clearTimeout(timers.current.bait);setBait(null);toolRef.current=null;setTool(null);window.clearTimeout(routineTimer.current);routineRef.current=null;setRoutine(null);setEffect(null);setBubble(null);setMenu(false);};
   const strike=()=>{
     if(!armed||deadRef.current)return;
     setArmed(false);deadRef.current=true;setDead(true);clearRoutine();
@@ -84,7 +85,9 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const startDuel=()=>{setChatOpen(false);clearRoutine();stopVoice();setArmed(false);broomRef.current=false;setBroom(false);setDuel(true);};
   const dropMess=(p:Position,kind?:'puddle')=>{setMess(old=>[...old.slice(-11),{id:++sequence.current,x:Math.max(14,Math.min(window.innerWidth-14,p.x+38)),y:Math.max(78,Math.min(window.innerHeight-88,p.y+87)),angle:Math.random()*30-15,kind}]);};
   const sweepAt=(p:Position)=>{setSweep(p);window.clearTimeout(timers.current.sweep);timers.current.sweep=window.setTimeout(()=>setSweep(null),480);triggerHaptic('light');};
-  const chaseAway=()=>{if(awayRef.current||!broomRef.current)return;record('broom');const rect=mascot.current?.getBoundingClientRect();sweepAt({x:(rect?.left??posRef.current.x)+44,y:(rect?.top??posRef.current.y)+48});clearRoutine();stopVoice();broomRef.current=false;setBroom(false);awayRef.current=true;setFleeing(true);window.clearTimeout(timers.current.flee);timers.current.flee=window.setTimeout(()=>{setFleeing(false);setAway(true);setAvatarReady(false);},420);say(t('¡Eh, la escoba no! Ya volveré.','Ei, l’escombra no! Tornaré.','Not the broom! I will be back.'));window.clearTimeout(timers.current.broom);timers.current.broom=window.setTimeout(()=>{if(!awayRef.current)return;awayRef.current=false;setAway(false);setPos(initialPosition());speak({text:t('¿Me echabas de menos? He vuelto.','Em trobaves a faltar? He tornat.','Miss me? I am back.')});},25000+Math.random()*20000);};
+  const chaseAway=()=>{if(awayRef.current||!broomRef.current)return;
+    if(dodgeCount.current++%2===0){const p=mascot.current?.getBoundingClientRect();sweepAt({x:(p?.left??posRef.current.x)+44,y:(p?.top??posRef.current.y)+48});haltWalk();move(false,true,undefined,true);speak({text:t('¡Fallaste! Soy demasiado rápido.','Has fallat! Soc massa ràpid.','Missed! Too fast for you.')});return;}
+    record('broom');const rect=mascot.current?.getBoundingClientRect();sweepAt({x:(rect?.left??posRef.current.x)+44,y:(rect?.top??posRef.current.y)+48});clearRoutine();stopVoice();broomRef.current=false;setBroom(false);awayRef.current=true;setFleeing(true);window.clearTimeout(timers.current.flee);timers.current.flee=window.setTimeout(()=>{setFleeing(false);setAway(true);setAvatarReady(false);},420);say(t('¡Eh, la escoba no! Ya volveré.','Ei, l’escombra no! Tornaré.','Not the broom! I will be back.'));window.clearTimeout(timers.current.broom);timers.current.broom=window.setTimeout(()=>{if(!awayRef.current)return;awayRef.current=false;setAway(false);setPos(initialPosition());speak({text:t('¿Me echabas de menos? He vuelto.','Em trobaves a faltar? He tornat.','Miss me? I am back.')});},25000+Math.random()*20000);};
 
   const doRoutine=(chosen?:Routine)=>{
     const choices:Routine[]=['eat','sleep','bathroom','date','dance'];
@@ -96,19 +99,21 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     window.clearTimeout(routineTimer.current);
     routineTimer.current=window.setTimeout(()=>{routineRef.current=null;setRoutine(null);finish(r);if(r==='bathroom')dropMess(posRef.current,Math.random()>.5?'puddle':undefined);if(r==='date')speak({text:t('Chuku chuku… ¡se acabó la cita!','Xucu xucu… s’ha acabat la cita!','Mwah! Date night is over!')});else if(r==='bathroom')speak({text:t('¡Uf! Mucho mejor.','Uf! Molt millor.','Phew! Much better.')});},r==='sleep'?16000:r==='date'?11000:6500);
   };
-  const move=(dirty=false,parkour=false)=>{
-    if(drag.current||document.hidden||routineRef.current||walkingRef.current||awayRef.current||deadRef.current||broomRef.current||toolRef.current)return;
+  const move=(dirty=false,parkour=false,goal?:Position,force=false,onArrive?:()=>void)=>{
+    if(drag.current||document.hidden||routineRef.current||walkingRef.current||awayRef.current||deadRef.current||(!force&&(broomRef.current||toolRef.current)))return;
     const origin=posRef.current;
-    const destination=clamp({x:8+Math.random()*Math.max(0,window.innerWidth-104),y:76+Math.random()*Math.max(0,window.innerHeight-245)});
+    const surfaces=parkour?Array.from(document.querySelectorAll<HTMLElement>('[data-workspace-scroll] .rtv-poster-art,[data-workspace-scroll] article')).map(e=>e.getBoundingClientRect()).filter(r=>r.width>50&&r.top>145&&r.top<window.innerHeight-100):[];
+    const ledge=surfaces[Math.floor(Math.random()*surfaces.length)];
+    const destination=clamp(goal||(ledge?{x:ledge.left+ledge.width/2-44,y:ledge.top-88}:{x:8+Math.random()*Math.max(0,window.innerWidth-104),y:76+Math.random()*Math.max(0,window.innerHeight-245)}));
     const distance=Math.hypot(destination.x-origin.x,destination.y-origin.y);
-    if(distance<35)return;
-    const duration=Math.max(850,Math.min(4500,distance*6));
-    if(parkour){setScene({id:++sequence.current,kind:'cursor',x:destination.x+44,y:destination.y+48,width:42,height:42,label:'PARKOUR'});window.clearTimeout(timers.current.scene);timers.current.scene=window.setTimeout(()=>setScene(null),duration+600);}
+    if(distance<35){onArrive?.();return;}
+    const duration=parkour?Math.max(480,Math.min(1500,distance*3)):Math.max(850,Math.min(4500,distance*6));
+    setJumping(parkour);
 
     setDirection(destination.x>=origin.x?1:-1);setWalkDuration(duration);walkingRef.current=true;setWalking(true);
     setPos(destination);
     window.clearTimeout(timers.current.walk);
-    timers.current.walk=window.setTimeout(()=>{walkingRef.current=false;setWalking(false);finish(parkour?'parkour':'walk');if(dirty){dropMess(destination);speak({text:t('Ups. Eso lo limpias tú.','Ups. Això ho neteges tu.','Oops. You clean that up.')});}},duration);
+    timers.current.walk=window.setTimeout(()=>{walkingRef.current=false;setWalking(false);setJumping(false);finish(parkour?'parkour':'walk');onArrive?.();if(dirty){dropMess(destination);speak({text:t('Ups. Eso lo limpias tú.','Ups. Això ho neteges tu.','Oops. You clean that up.')});}},duration);
   };
   const mischief=(forced?:Effect['kind'])=>{
     if(document.hidden)return;
@@ -139,6 +144,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     const lines:Record<string,string>={graffiti:'Firma del jefe. No la borres.',steal:'Me llevo ese botón. Es mío.',slash:'Un retoquito a tu pantalla.',smoke:'¿Huele a quemado o soy yo?',bomb:'¡PUM! Tranquilo, era de mentira.',crack:'Uy. Se me ha escapado.',vortex:'Todo para mí.',cursor:'Hasta el cursor es mío.'};
     speak({text:lang==='es'?lines[k]:t('¡Otra travesura!','Una altra entremaliadura!','Another prank!')});
   };
+  const placeBait=()=>{clearRoutine();setArmed(false);broomRef.current=false;setBroom(false);const p=clamp({x:posRef.current.x>window.innerWidth/2?24:window.innerWidth-108,y:Math.max(100,window.innerHeight-220)});setBait(p);toolRef.current='trap';setTool('trap');speak({text:t('Huele a queso…','Fa olor de formatge…','Smells like cheese…')});timers.current.bait=window.setTimeout(()=>{if(toolRef.current==='trap')move(false,false,p,true,()=>{if(toolRef.current==='trap')useTool();});},1600);};
   const useTool=()=>{
     const active=toolRef.current;if(!active)return;
     clearRoutine();record(active);stage(active,true);
@@ -181,7 +187,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
         case 'prank':if(Math.random()<.45){mischief();finish('prank');}else advancedPrank();break;
         case 'sick':mischief('vomit');finish(action);break;
         case 'recommend':recommend();finish(action);break;
-        case 'cat':stage('cat',true);speak({text:t('¡El gato! No le digas dónde estoy.','El gat! No li diguis on soc.','The cat! Do not tell it where I am.')});finish(action);break;
+        case 'cat':stage('cat',true);move(false,true,undefined,true);speak({text:t('¡El gato! No le digas dónde estoy.','El gat! No li diguis on soc.','The cat! Do not tell it where I am.')});finish(action);break;
         case 'family':stage('family',true);speak({text:t('Te presento a mi familia. Ahora somos más.','Et presento la família.','Meet my family. There are more of us now.')});finish(action);break;
         case 'party':stage('party',true);doRoutine('dance');finish(action);break;
         case 'argument':stage('argument',true);speak({text:t('Riffina dice que deje de quemar tus películas. Ya veremos.','La Riffina diu que pari.','Riffina says I should stop burning your movies. We will see.')});finish(action);break;
@@ -215,18 +221,19 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   if(duel)return <RiffiDuel lang={lang} signedIn={signedIn} onCancel={()=>setDuel(false)} onWin={()=>{record('duelWin');setPreference({...prefs,hidden:true});setDuel(false);}} onLose={async()=>{record('duelLoss');if(signedIn)await onSignOut();setDuel(false);}}/>;
   return createPortal(<div className={"riffi-companion-layer"+(chatOpen?" is-chatting":"")} aria-label="Riffi">
     {prefs.hidden?<button type="button" className="riffi-wake" aria-label={t('Mostrar a Riffi','Mostrar Riffi','Show Riffi')} onClick={()=>setPreference({...prefs,hidden:false})}>R</button>:<>
-      <button type="button" className={'riffi-broom '+(broom?'is-active':'')} aria-pressed={broom} aria-label={t('Escoba: echar a Riffi y limpiar','Escombra: fer fora Riffi i netejar','Broom: chase Riffi and clean')} title={t('Escoba','Escombra','Broom')} onClick={()=>{const next=!broomRef.current;broomRef.current=next;setBroom(next);setArmed(false);toolRef.current=null;setTool(null);setMenu(false);setBubble(null);}}><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M25 3 12 20" stroke="#c8a479" strokeWidth="3" strokeLinecap="round"/><path d="m9 17 8 6-7 7-8-6Z" fill="#d5b87b" stroke="#77522d" strokeWidth="1.5"/><path d="m6 22 7 5m-4-7 7 5" stroke="#8e6637" strokeWidth="1.2"/></svg>{broom&&<span>{t('Escoba lista','Escombra a punt','Broom ready')}</span>}</button>
+      <button type="button" className={'riffi-broom '+(broom?'is-active':'')} aria-pressed={broom} aria-label={t('Escoba: echar a Riffi y limpiar','Escombra: fer fora Riffi i netejar','Broom: chase Riffi and clean')} title={t('Escoba','Escombra','Broom')} onClick={()=>{const next=!broomRef.current;broomRef.current=next;setBroom(next);setArmed(false);toolRef.current=null;setTool(null);window.clearTimeout(timers.current.bait);setBait(null);setMenu(false);setBubble(null);}}><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M25 3 12 20" stroke="#c8a479" strokeWidth="3" strokeLinecap="round"/><path d="m9 17 8 6-7 7-8-6Z" fill="#d5b87b" stroke="#77522d" strokeWidth="1.5"/><path d="m6 22 7 5m-4-7 7 5" stroke="#8e6637" strokeWidth="1.2"/></svg>{broom&&<span>{t('Escoba lista','Escombra a punt','Broom ready')}</span>}</button>
       {scene&&<RiffiLifeScene scene={scene}/>}
+      {bait&&<span className="riffi-bait" style={{left:bait.x+44,top:bait.y+90}} aria-hidden="true">🧀</span>}
       {mess.map(m=><button type="button" key={m.id} tabIndex={broom?0:-1} className={'riffi-mess '+(broom?'is-cleanable':'')+(m.kind==='puddle'?' riffi-puddle':'')} aria-label={t('Limpiar suciedad de Riffi','Netejar brutícia de Riffi','Clean Riffi’s mess')} style={{left:m.x,top:m.y,rotate:m.angle+'deg'}} onClick={()=>{if(broomRef.current){record('clean');sweepAt(m);setMess(old=>old.filter(x=>x.id!==m.id));}}}><svg viewBox="0 0 36 30" aria-hidden="true"><ellipse cx="18" cy="26" rx="15" ry="3" fill="#0005"/><path d="M9 24Q1 23 5 17Q7 14 12 14Q6 10 12 7Q15 6 18 7Q17 2 22 2Q27 3 24 8Q31 9 28 15Q35 17 32 23Q30 27 9 24Z" fill="#704723" stroke="#362516" strokeWidth="1.3"/><path d="M8 18q10 3 20 0M14 10q5 2 10 0" fill="none" stroke="#b58751" strokeWidth="1.8" strokeLinecap="round"/></svg></button>)}
       {sweep&&<span className="riffi-sweep" style={{left:sweep.x,top:sweep.y}} aria-hidden="true"><svg viewBox="0 0 80 80"><path d="M69 4 25 55" stroke="#c4a277" strokeWidth="6" strokeLinecap="round"/><path d="m18 46 20 15-16 17-20-15Z" fill="#d5b87b" stroke="#77522d" strokeWidth="2"/><path d="m9 60 17 13m-11-19 17 13" stroke="#8e6637" strokeWidth="2"/></svg></span>}
-      <button type="button" className={'riffi-secret-sword '+(armed?'is-armed':'')} aria-label={t('Espada secreta','Espasa secreta','Secret sword')} aria-pressed={armed} onClick={()=>{setArmed(v=>!v);toolRef.current=null;setTool(null);broomRef.current=false;setBroom(false);setMenu(false);}}><Sword size={22}/></button>
+      <button type="button" className={'riffi-secret-sword '+(armed?'is-armed':'')} aria-label={t('Espada secreta','Espasa secreta','Secret sword')} aria-pressed={armed} onClick={()=>{setArmed(v=>!v);toolRef.current=null;setTool(null);window.clearTimeout(timers.current.bait);setBait(null);broomRef.current=false;setBroom(false);setMenu(false);}}><Sword size={22}/></button>
       {effect&&<svg key={effect.id} className={'riffi-prank riffi-prank-'+effect.kind} viewBox={'0 0 '+window.innerWidth+' '+window.innerHeight} aria-hidden="true">
         {effect.kind==='lightning'?<><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-glow"/><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-core"/></>:<path d={'M '+effect.from.x+' '+effect.from.y+' Q '+((effect.from.x+effect.to.x)/2)+' '+(Math.min(effect.from.y,effect.to.y)-45)+' '+effect.to.x+' '+effect.to.y} className={effect.kind==='fire'?'riffi-fire-stream':'riffi-fluid-stream'}/>}
         <g transform={'translate('+effect.to.x+' '+effect.to.y+')'}>{effect.kind==='spit'||effect.kind==='vomit'?<g className="riffi-splat"><path d="M -40 -8 Q -28 -22 -12 -15 Q -14 -40 3 -32 L 13 -15 Q 45 -33 42 -8 L 25 2 Q 49 15 24 22 L 9 14 Q 7 42 -9 34 L -15 12 Q -46 30 -38 8 Z"/>{Array.from({length:7},(_,i)=><ellipse key={i} cx={Math.cos(i*2.4)*54} cy={Math.sin(i*2.4)*38} rx={4+i%3} ry={3+i%2}/>)}</g>:<circle r="26" className="riffi-prank-ring"/>}{Array.from({length:10},(_,i)=><path key={i} d="M 0 0 L 12 -22 L 5 -33 L -4 -16 Z" transform={'rotate('+(i*36)+')'} className="riffi-prank-spark"/>)}</g>
       </svg>}
-      {!away&&<div ref={mascot} className={'riffi-companion '+(happy?'is-happy':'')+(routine?' riffi-routine-'+routine:'')+(dead?' riffi-defeated':'')+(armed?' riffi-armed':'')+(walking?' riffi-walking':'')+(broom?' riffi-broom-target':'')+(fleeing?' riffi-fleeing':'')+(tool?' riffi-tool-target':'')} style={{left:pos.x,top:pos.y,'--riffi-walk-ms':walkDuration+'ms','--riffi-facing':direction} as React.CSSProperties} data-dragging={!!drag.current}>
+      {!away&&<div ref={mascot} className={'riffi-companion '+(happy?'is-happy':'')+(routine?' riffi-routine-'+routine:'')+(dead?' riffi-defeated':'')+(armed?' riffi-armed':'')+(walking?' riffi-walking':'')+(broom?' riffi-broom-target':'')+(fleeing?' riffi-fleeing':'')+(tool?' riffi-tool-target':'')+(jumping?' riffi-jumping':'')} style={{left:pos.x,top:pos.y,'--riffi-walk-ms':walkDuration+'ms','--riffi-facing':direction} as React.CSSProperties} data-dragging={!!drag.current}>
         <button type="button" className="riffi-avatar" aria-label={t('Riffi, abrir opciones o arrastrar','Riffi, obrir opcions o arrossegar','Riffi, open options or drag')} aria-expanded={menu}
-          onPointerDown={e=>{touchAt.current=performance.now();haltWalk();drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,origin:posRef.current,moved:false};dragged.current=false;e.currentTarget.setPointerCapture?.(e.pointerId);}}
+          onPointerDown={e=>{touchAt.current=performance.now();const r=mascot.current?.getBoundingClientRect();haltWalk();drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,origin:r?{x:r.left,y:r.top}:posRef.current,moved:false};dragged.current=false;e.currentTarget.setPointerCapture?.(e.pointerId);}}
           onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>7){d.moved=true;dragged.current=true;setPos(clamp({x:d.origin.x+dx,y:d.origin.y+dy}));}}}
           onPointerUp={()=>{if(drag.current&&!drag.current.moved&&performance.now()-touchAt.current>600&&!broomRef.current&&!toolRef.current&&!armed){record('tickle');setHappy(true);window.clearTimeout(timers.current.happy);timers.current.happy=window.setTimeout(()=>setHappy(false),1200);dragged.current=true;}drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
           onClick={()=>{if(dragged.current){dragged.current=false;return;}if(awayRef.current)return;if(toolRef.current){useTool();return;}if(broomRef.current){chaseAway();return;}if(armed){strike();return;}if(dead)return;if(chatOpen){setChatOpen(false);stopVoice();return;}setMenu(v=>!v);setBubble(null);}}>
@@ -255,8 +262,8 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           {menu?<div className="riffi-companion-menu">
             <RiffiLifeStatus life={life} lang={lang}/>
             <button type="button" onClick={()=>{clearRoutine();record('feed');doRoutine('eat');}}>🧀 {t('Dar comida','Donar menjar','Feed')}</button>
-            <button type="button" onClick={()=>{setMenu(false);toolRef.current='water';setTool('water');setArmed(false);broomRef.current=false;setBroom(false);speak({text:t('¿Agua? No te atrevas.','Aigua? No t’atreveixis.','Water? Do not dare.')});}}>💧 {t('Pistola de agua','Pistola d’aigua','Water gun')}</button>
-            <button type="button" onClick={()=>{setMenu(false);toolRef.current='trap';setTool('trap');setArmed(false);broomRef.current=false;setBroom(false);speak({text:t('¿Eso es queso?','Això és formatge?','Is that cheese?')});}}>🧀 {t('Trampa de queso','Trampa de formatge','Cheese trap')}</button>
+            <button type="button" onClick={()=>{clearRoutine();toolRef.current='water';setTool('water');setArmed(false);broomRef.current=false;setBroom(false);speak({text:t('¿Agua? No te atrevas.','Aigua? No t’atreveixis.','Water? Do not dare.')});}}>💧 {t('Pistola de agua','Pistola d’aigua','Water gun')}</button>
+            <button type="button" onClick={placeBait}>🧀 {t('Trampa de queso','Trampa de formatge','Cheese trap')}</button>
             <button type="button" onClick={()=>{setMenu(false);advancedPrank();}}>✦ {t('Travesura sorpresa','Entremaliadura sorpresa','Surprise prank')}</button>
             <button type="button" className="riffi-chat-entry" onClick={()=>{clearRoutine();stopVoice();record('chat');setChatOpen(true);}}><MessageCircle size={16}/>{t('Hablar con Riffi','Parlar amb Riffi','Chat with Riffi')}</button>
             <button type="button" onClick={()=>{setMenu(false);doRoutine();}}><Heart size={16}/>{t('¿Qué haces, Riffi?','Què fas, Riffi?','What are you up to?')}</button>
