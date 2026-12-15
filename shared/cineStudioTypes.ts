@@ -305,6 +305,9 @@ export interface CineStudioProject {
 
 export interface AnalyzeCineStudioInput {
   title: string;
+  /** Optional user-authorized text; timestamps must match the selected edition. */
+  screenplayText?: string;
+  timedSubtitlesText?: string;
   origTitle?: string;
   year?: string;
   tmdbId?: number;

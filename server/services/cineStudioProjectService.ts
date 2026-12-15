@@ -34,6 +34,7 @@ import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { studioOllamaConfig } from './studioOllama.ts';
+import {fetchMoviePlotContext,boundedImportedText} from './studioMovieContext.ts';
 import { probeClipDurationSec, runFfmpegClipRender, sanitizeClipText } from './clipFfmpegRenderer.ts';
 import {
   analyzeMovieWithGeminiVisionAndScript,
@@ -54,6 +55,7 @@ import {
   generateThumbnailFromMp4,
   inspectMediaSourceWithFfprobe,
   type ParsedSubtitleLine,
+  parseSrtOrVttText,
   renderCineStudioSceneClip,
   renderIntroCardMp4,
   synthesizeNarrationWithTimestamps,
@@ -946,6 +948,9 @@ async function executeAnalyzePipeline(
       project.tmdbId = tmdbMeta.tmdbId;
     }
 
+    const plotPromise=project.editorialEvidence&&project.narrationEnabled&&!internalOpts?.internalLocalFilePath?fetchMoviePlotContext(project.tmdbId,project.preferLang==='EN'?'en':'es'):Promise.resolve(null);
+    const screenplayText=boundedImportedText(input.screenplayText,100000);
+    const timedSubtitlesText=boundedImportedText(input.timedSubtitlesText,250000);
     let sourceDurationSec = Math.max(
       90,
       Math.round((Number(input.runtimeMin) || tmdbMeta.runtimeMin || 95) * 60)
@@ -989,12 +994,16 @@ async function executeAnalyzePipeline(
         }
       }
 
-      if (detectedSubtitleTracks.length > 0 && isLocal) {
+      if(timedSubtitlesText&&durationVerified){
+        dialogueCues=parseSrtOrVttText(timedSubtitlesText).filter(c=>Number.isFinite(c.startSec)&&Number.isFinite(c.endSec)&&c.startSec>=0&&c.endSec<=sourceDurationSec+.1).slice(0,12000);
+      }
+      if (dialogueCues.length===0 && detectedSubtitleTracks.length > 0 && (isLocal||!hasFastHlsDuration)) {
         const bestSub =
           detectedSubtitleTracks.find((t) => /^(es|spa)/i.test(t.lang)) || detectedSubtitleTracks[0];
         dialogueCues = await extractEmbeddedSubtitlesFromSource({
           inputPathOrUrl: resolved.candidate.streamUrl,
           subtitleStreamIndex: bestSub.index,
+          headersArgs: resolved.candidate.headersArgs,
           isLocal,
           workDir: projectDir,
         }).catch(() => []);
@@ -1044,11 +1053,15 @@ async function executeAnalyzePipeline(
     await persistProjectToDisk(project);
     broadcastProjectUpdate(project);
 
+    const plotContext=await plotPromise;
+    if(plotContext)logger.info({projectId:id,source:plotContext.sourceUrl,dialogueCues:dialogueCues.length},'cinestudio_narrative_context');
     const plan = await analyzeMovieWithGeminiVisionAndScript({
       title: project.title,
       origTitle: project.origTitle,
       year: project.year,
       tmdbOverview: tmdbMeta.overview,
+      plotContext: plotContext||undefined,
+      screenplayText,
       tmdbTagline: tmdbMeta.tagline,
       genres: tmdbMeta.genres,
       partCount: project.partCount,

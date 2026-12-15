@@ -271,6 +271,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [newViralAudioMode, setNewViralAudioMode] = useState<CineStudioViralAudioMode>('guided_narration');
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [storyFiles,setStoryFiles]=useState<{movieKey:string;script?:string;subtitles?:string;scriptName?:string;subtitlesName?:string}>({movieKey:''});
+  const storyMovieKey=chosenMovie?String(chosenMovie.tmdbId||chosenMovie.id):'';
+  const currentStoryFiles=storyFiles.movieKey===storyMovieKey?storyFiles:{movieKey:storyMovieKey};
+  const loadStoryFile=async(file:File|undefined,kind:'script'|'subtitles')=>{
+    if(!file||!storyMovieKey)return;
+    const max=kind==='script'?100000:250000;
+    if(file.size>max){notify('Archivo demasiado grande. Máximo '+Math.round(max/1000)+' KB.');return;}
+    try{const value=await file.text();if(value.length>max){notify('Archivo demasiado grande.');return;}setStoryFiles(prev=>({...prev.movieKey===storyMovieKey?prev:{movieKey:storyMovieKey},[kind]:value,[kind+'Name']:file.name}));}catch{notify('No se pudo leer el archivo.');}
+  };
 
   const [playheadSec, setPlayheadSec] = useState(0);
   const [monitorMode, setMonitorMode] = useState<'storyboard' | 'clip_preview' | 'rendered'>('storyboard');
@@ -432,6 +441,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       preferLang: newPreferLang,
       partCount: newPartCount,
       targetDurationMin: newDurationMin,
+      screenplayText:currentStoryFiles.script,
+      timedSubtitlesText:currentStoryFiles.subtitles,
       aspectRatio: '9:16',
       reframeMode: newViralAudioMode==='guided_narration'?'letterbox_blur':'smart_pan',
       narrativeStyle: newViralAudioMode === 'original_only' ? 'no_narrator' : 'viral_fast',
@@ -1106,6 +1117,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
           </div>
 
+          {chosenMovie&&newViralAudioMode!=='original_only'&&<details className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-3">
+            <summary className="text-sm font-semibold text-white cursor-pointer">Contexto de la película · automático</summary>
+            <p className="text-xs text-zinc-400">Se consulta el argumento de la película por ID exacto. Opcionalmente añade tu guion autorizado en TXT o subtítulos SRT/VTT de la misma edición del vídeo. Los tiempos se toman de los subtítulos y del vídeo, no de la sinopsis.</p>
+            <label className="block text-xs text-zinc-300">Guion TXT (opcional)<input type="file" accept=".txt,text/plain" className="block w-full mt-1 text-xs" onChange={e=>{void loadStoryFile(e.target.files?.[0],'script');e.target.value='';}}/>{currentStoryFiles.scriptName&&<span className="block text-emerald-300 mt-1">{currentStoryFiles.scriptName}</span>}</label>
+            <label className="block text-xs text-zinc-300">Subtítulos SRT/VTT sincronizados (opcional)<input type="file" accept=".srt,.vtt" className="block w-full mt-1 text-xs" onChange={e=>{void loadStoryFile(e.target.files?.[0],'subtitles');e.target.value='';}}/>{currentStoryFiles.subtitlesName&&<span className="block text-emerald-300 mt-1">{currentStoryFiles.subtitlesName}</span>}</label>
+            {(currentStoryFiles.script||currentStoryFiles.subtitles)&&<button type="button" className="text-xs text-zinc-300 underline" onClick={()=>setStoryFiles({movieKey:storyMovieKey})}>Quitar archivos</button>}
+          </details>}
           <label className="flex items-start gap-3 p-4 rounded-xl border border-white/10 bg-black/30 text-sm text-zinc-300"><input type="checkbox" checked={rightsConfirmed} onChange={e=>setRightsConfirmed(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-violet-500" /><span>Tengo autorización para editar y publicar el material seleccionado. Revisaré el montaje y sus derechos antes de compartirlo.</span></label>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
             <button
