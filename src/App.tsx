@@ -422,6 +422,7 @@ export function App() {
             ? { height: `${visualViewportHeight}px` }
             : undefined
         }
+        data-cinema-immersive={showCinemaOverlay ? 'true' : undefined}
         data-desktop-rail={isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame ? 'true' : undefined}
         className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)] text-[var(--text-primary)] ${
           isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
