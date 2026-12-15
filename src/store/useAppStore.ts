@@ -41,6 +41,7 @@ export type PrimaryWorldId =
   | 'atresplayer'
   | 'movistardazn'
   | 'music'
+  | 'trailers'
   | 'server'
   | 'mas'
   | 'drive'
@@ -116,6 +117,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'atresplayer',
   'movistardazn',
   'music',
+  'trailers',
   'server',
   'mas',
   'drive',
