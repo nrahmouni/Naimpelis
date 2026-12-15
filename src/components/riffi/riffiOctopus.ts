@@ -68,14 +68,15 @@ export function createRiffiOctopus(){
   }
   const radius=(t:number)=>.22*Math.pow(1-t,.80)+.018;
   function animate(time:number,mood='idle',happy=false,talking=false,look=0){
-    const sleep=mood==='sleep',dead=mood==='dead',dance=mood==='dance',eat=mood==='eat',energy=dead?.07:sleep?.16:dance?1.9:happy?1.45:1;
+    const sleep=mood==='sleep',dead=mood==='dead',dance=mood==='dance',eat=mood==='eat',boss=mood==='boss',energy=dead?.07:sleep?.16:boss?2.1:dance?1.9:happy?1.45:1;
     root.rotation.z=dead?1.16:sleep?-.16:dance?Math.sin(time*8)*.13:Math.sin(time*2)*.027;
     root.rotation.y=Math.sin(time*1.1)*.075+look*.16;
     head.position.y=Math.sin(time*3)*.035*energy;head.scale.set(1+.024*Math.sin(time*3)*energy,1-.022*Math.sin(time*3)*energy,1);
-    const blink=sleep||dead?.055:time%4.6>4.42?.09:happy?.76:1;eyes.forEach(e=>e.scale.y=blink);
-    brows.forEach((b,i)=>b.rotation.z=(i?1:-1)*(happy?-.25:dead?.22:.1+Math.sin(time*1.6)*.035));
+    const blink=sleep||dead?.055:time%4.6>4.42?.09:boss?.65:happy?.76:1;eyes.forEach(e=>e.scale.y=blink);
+    brows.forEach((b,i)=>b.rotation.z=(i?1:-1)*(boss?.44:happy?-.25:dead?.22:.1+Math.sin(time*1.6)*.035));
     mouth.scale.y=eat||talking?.055+Math.abs(Math.sin(time*12))*.07:.072;
     tail.rotation.z=.42+Math.sin(time*3)*.08*energy;
+    skin.color.setHex(boss?0x8c315d:0x9256bd);iris.color.setHex(boss?0xff9635:0x36a1aa);
     for(const arm of tentacles){
       const attr=arm.geometry.getAttribute('position') as THREE.BufferAttribute;
       for(let i=0;i<=steps;i++){
