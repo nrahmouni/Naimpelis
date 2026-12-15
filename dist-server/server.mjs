@@ -19095,11 +19095,92 @@ function purgeProviderFromCache(providerId) {
   providerCooldownMap.delete(cleanId);
   notifyWarmCatalogUpdated();
 }
+function scheduleWarmCatalogTitleIndex(cat) {
+  let idx = warmCatalogTitleIndexMap.get(cat);
+  if (idx) return idx;
+  idx = {
+    movieReady: false,
+    seriesReady: false,
+    building: true,
+    movieByVariant: /* @__PURE__ */ new Map(),
+    seriesByVariant: /* @__PURE__ */ new Map()
+  };
+  warmCatalogTitleIndexMap.set(cat, idx);
+  const targetIdx = idx;
+  const isTest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  if (isTest || cat.vodStreams.length + cat.seriesList.length <= 2500) {
+    for (const s of cat.seriesList) {
+      for (const v of extractStrictNormalizedVariants(s.name).variants) {
+        if (!v) continue;
+        const arr = targetIdx.seriesByVariant.get(v);
+        if (arr) arr.push(s);
+        else targetIdx.seriesByVariant.set(v, [s]);
+      }
+    }
+    targetIdx.seriesReady = true;
+    for (const m of cat.vodStreams) {
+      for (const v of extractStrictNormalizedVariants(m.name).variants) {
+        if (!v) continue;
+        const arr = targetIdx.movieByVariant.get(v);
+        if (arr) arr.push(m);
+        else targetIdx.movieByVariant.set(v, [m]);
+      }
+    }
+    targetIdx.movieReady = true;
+    targetIdx.building = false;
+    return targetIdx;
+  }
+  let sCursor = 0;
+  let mCursor = 0;
+  const CHUNK_SIZE = 1500;
+  const step = () => {
+    if (!targetIdx.seriesReady) {
+      const end = Math.min(cat.seriesList.length, sCursor + CHUNK_SIZE);
+      for (; sCursor < end; sCursor += 1) {
+        const s = cat.seriesList[sCursor];
+        for (const v of extractStrictNormalizedVariants(s.name).variants) {
+          if (!v) continue;
+          const arr = targetIdx.seriesByVariant.get(v);
+          if (arr) arr.push(s);
+          else targetIdx.seriesByVariant.set(v, [s]);
+        }
+      }
+      if (sCursor >= cat.seriesList.length) {
+        targetIdx.seriesReady = true;
+      }
+      setImmediate(step);
+      return;
+    }
+    if (!targetIdx.movieReady) {
+      const end = Math.min(cat.vodStreams.length, mCursor + CHUNK_SIZE);
+      for (; mCursor < end; mCursor += 1) {
+        const m = cat.vodStreams[mCursor];
+        for (const v of extractStrictNormalizedVariants(m.name).variants) {
+          if (!v) continue;
+          const arr = targetIdx.movieByVariant.get(v);
+          if (arr) arr.push(m);
+          else targetIdx.movieByVariant.set(v, [m]);
+        }
+      }
+      if (mCursor >= cat.vodStreams.length) {
+        targetIdx.movieReady = true;
+        targetIdx.building = false;
+        return;
+      }
+      setImmediate(step);
+      return;
+    }
+    targetIdx.building = false;
+  };
+  setImmediate(step);
+  return targetIdx;
+}
 function getAllWarmProviderCatalogs() {
   const ready3 = [];
   for (const p of getAllActiveProviders({ includeBelix: true })) {
     const cached = serverCatalogCache.get(p.id);
     if (cached && cached.data.status === "ready") {
+      scheduleWarmCatalogTitleIndex(cached.data);
       ready3.push(cached.data);
     }
   }
@@ -20219,16 +20300,42 @@ async function findBestWarmProviderStreams(opts) {
   if (opts.mediaType === "movie") {
     const candidates = [];
     for (const cat of catalogs) {
-      for (const item of cat.vodStreams) {
-        const strict = doesStrictTitleMatch(item.name, item.year ?? "", targetHintSet, targetYear);
-        if (!strict.matched) continue;
-        const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
-        candidates.push({
-          item,
-          score: strict.score + meta.bonus,
-          lang: meta.lang,
-          quality: meta.quality
-        });
+      const titleIdx = scheduleWarmCatalogTitleIndex(cat);
+      if (titleIdx.movieReady) {
+        const seenMovieItems = /* @__PURE__ */ new Set();
+        for (const hint of targetHintSet) {
+          const bucket = titleIdx.movieByVariant.get(hint);
+          if (!bucket) continue;
+          for (const item of bucket) {
+            if (seenMovieItems.has(item)) continue;
+            seenMovieItems.add(item);
+            const strict = doesStrictTitleMatch(item.name, item.year ?? "", targetHintSet, targetYear);
+            if (!strict.matched) continue;
+            const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
+            candidates.push({
+              item,
+              score: strict.score + meta.bonus,
+              lang: meta.lang,
+              quality: meta.quality
+            });
+          }
+        }
+      } else {
+        for (let i = 0; i < cat.vodStreams.length; i += 1) {
+          if (i > 0 && (i & 2047) === 0) {
+            await new Promise((r) => setImmediate(r));
+          }
+          const item = cat.vodStreams[i];
+          const strict = doesStrictTitleMatch(item.name, item.year ?? "", targetHintSet, targetYear);
+          if (!strict.matched) continue;
+          const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
+          candidates.push({
+            item,
+            score: strict.score + meta.bonus,
+            lang: meta.lang,
+            quality: meta.quality
+          });
+        }
       }
     }
     candidates.sort((a, b) => b.score - a.score);
@@ -20253,16 +20360,42 @@ async function findBestWarmProviderStreams(opts) {
   const episode = Number(opts.episode || 1);
   const seriesCandidates = [];
   for (const cat of catalogs) {
-    for (const item of cat.seriesList) {
-      const strict = doesStrictTitleMatch(item.name, item.year ?? "", targetHintSet, targetYear);
-      if (!strict.matched) continue;
-      const meta = scoreLangAndQuality(item.name, item.categoryName, "mp4");
-      seriesCandidates.push({
-        item,
-        score: strict.score + meta.bonus,
-        lang: meta.lang,
-        quality: meta.quality
-      });
+    const titleIdx = scheduleWarmCatalogTitleIndex(cat);
+    if (titleIdx.seriesReady) {
+      const seenSeriesItems = /* @__PURE__ */ new Set();
+      for (const hint of targetHintSet) {
+        const bucket = titleIdx.seriesByVariant.get(hint);
+        if (!bucket) continue;
+        for (const item of bucket) {
+          if (seenSeriesItems.has(item)) continue;
+          seenSeriesItems.add(item);
+          const strict = doesStrictTitleMatch(item.name, item.year ?? "", targetHintSet, targetYear);
+          if (!strict.matched) continue;
+          const meta = scoreLangAndQuality(item.name, item.categoryName, "mp4");
+          seriesCandidates.push({
+            item,
+            score: strict.score + meta.bonus,
+            lang: meta.lang,
+            quality: meta.quality
+          });
+        }
+      }
+    } else {
+      for (let i = 0; i < cat.seriesList.length; i += 1) {
+        if (i > 0 && (i & 2047) === 0) {
+          await new Promise((r) => setImmediate(r));
+        }
+        const item = cat.seriesList[i];
+        const strict = doesStrictTitleMatch(item.name, item.year ?? "", targetHintSet, targetYear);
+        if (!strict.matched) continue;
+        const meta = scoreLangAndQuality(item.name, item.categoryName, "mp4");
+        seriesCandidates.push({
+          item,
+          score: strict.score + meta.bonus,
+          lang: meta.lang,
+          quality: meta.quality
+        });
+      }
     }
   }
   seriesCandidates.sort((a, b) => b.score - a.score);
@@ -23106,7 +23239,7 @@ async function probeProviderLiveHealth(providerId, streamId) {
     };
   }
 }
-var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache, opaqueSegmentCache, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, activeSegmentFetchLocks;
+var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache, opaqueSegmentCache, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, warmCatalogTitleIndexMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, activeSegmentFetchLocks;
 var init_xtreamMultiProviderService = __esm({
   "server/services/providers/xtreamMultiProviderService.ts"() {
     init_defaultProviders();
@@ -23279,6 +23412,7 @@ var init_xtreamMultiProviderService = __esm({
     inFlightProviderSegmentPrefetch = /* @__PURE__ */ new Map();
     warmCatalogUpdateListeners = /* @__PURE__ */ new Set();
     inFlightLiveSyncMap = /* @__PURE__ */ new Map();
+    warmCatalogTitleIndexMap = /* @__PURE__ */ new WeakMap();
     prewarmLiveRunningPromise = null;
     prewarmRunningPromise = null;
     itemSearchMetaWeakCache = /* @__PURE__ */ new WeakMap();

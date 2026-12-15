@@ -1090,11 +1090,107 @@ export function purgeProviderFromCache(providerId: string): void {
   notifyWarmCatalogUpdated();
 }
 
+interface WarmCatalogTitleIndex {
+  movieReady: boolean;
+  seriesReady: boolean;
+  building: boolean;
+  movieByVariant: Map<string, ProviderMovieItem[]>;
+  seriesByVariant: Map<string, ProviderSeriesItem[]>;
+}
+
+const warmCatalogTitleIndexMap = new WeakMap<ProviderCatalogData, WarmCatalogTitleIndex>();
+
+function scheduleWarmCatalogTitleIndex(cat: ProviderCatalogData): WarmCatalogTitleIndex {
+  let idx = warmCatalogTitleIndexMap.get(cat);
+  if (idx) return idx;
+  idx = {
+    movieReady: false,
+    seriesReady: false,
+    building: true,
+    movieByVariant: new Map<string, ProviderMovieItem[]>(),
+    seriesByVariant: new Map<string, ProviderSeriesItem[]>(),
+  };
+  warmCatalogTitleIndexMap.set(cat, idx);
+  const targetIdx = idx;
+
+  // Build series index first (smaller, ~9k items), then movies (~33-92k items),
+  // yielding to the event loop every 1,500 items so HTTP requests never stall.
+  const isTest = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  if (isTest || (cat.vodStreams.length + cat.seriesList.length) <= 2_500) {
+    for (const s of cat.seriesList) {
+      for (const v of extractStrictNormalizedVariants(s.name).variants) {
+        if (!v) continue;
+        const arr = targetIdx.seriesByVariant.get(v);
+        if (arr) arr.push(s);
+        else targetIdx.seriesByVariant.set(v, [s]);
+      }
+    }
+    targetIdx.seriesReady = true;
+    for (const m of cat.vodStreams) {
+      for (const v of extractStrictNormalizedVariants(m.name).variants) {
+        if (!v) continue;
+        const arr = targetIdx.movieByVariant.get(v);
+        if (arr) arr.push(m);
+        else targetIdx.movieByVariant.set(v, [m]);
+      }
+    }
+    targetIdx.movieReady = true;
+    targetIdx.building = false;
+    return targetIdx;
+  }
+
+  let sCursor = 0;
+  let mCursor = 0;
+  const CHUNK_SIZE = 1_500;
+  const step = () => {
+    if (!targetIdx.seriesReady) {
+      const end = Math.min(cat.seriesList.length, sCursor + CHUNK_SIZE);
+      for (; sCursor < end; sCursor += 1) {
+        const s = cat.seriesList[sCursor];
+        for (const v of extractStrictNormalizedVariants(s.name).variants) {
+          if (!v) continue;
+          const arr = targetIdx.seriesByVariant.get(v);
+          if (arr) arr.push(s);
+          else targetIdx.seriesByVariant.set(v, [s]);
+        }
+      }
+      if (sCursor >= cat.seriesList.length) {
+        targetIdx.seriesReady = true;
+      }
+      setImmediate(step);
+      return;
+    }
+    if (!targetIdx.movieReady) {
+      const end = Math.min(cat.vodStreams.length, mCursor + CHUNK_SIZE);
+      for (; mCursor < end; mCursor += 1) {
+        const m = cat.vodStreams[mCursor];
+        for (const v of extractStrictNormalizedVariants(m.name).variants) {
+          if (!v) continue;
+          const arr = targetIdx.movieByVariant.get(v);
+          if (arr) arr.push(m);
+          else targetIdx.movieByVariant.set(v, [m]);
+        }
+      }
+      if (mCursor >= cat.vodStreams.length) {
+        targetIdx.movieReady = true;
+        targetIdx.building = false;
+        return;
+      }
+      setImmediate(step);
+      return;
+    }
+    targetIdx.building = false;
+  };
+  setImmediate(step);
+  return targetIdx;
+}
+
 export function getAllWarmProviderCatalogs(): ProviderCatalogData[] {
   const ready: ProviderCatalogData[] = [];
   for (const p of getAllActiveProviders({ includeBelix: true })) {
     const cached = serverCatalogCache.get(p.id);
     if (cached && cached.data.status === 'ready') {
+      scheduleWarmCatalogTitleIndex(cached.data);
       ready.push(cached.data);
     }
   }
@@ -2673,16 +2769,42 @@ export async function findBestWarmProviderStreams(opts: {
     }> = [];
 
     for (const cat of catalogs) {
-      for (const item of cat.vodStreams) {
-        const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
-        if (!strict.matched) continue;
-        const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
-        candidates.push({
-          item,
-          score: strict.score + meta.bonus,
-          lang: meta.lang,
-          quality: meta.quality,
-        });
+      const titleIdx = scheduleWarmCatalogTitleIndex(cat);
+      if (titleIdx.movieReady) {
+        const seenMovieItems = new Set<ProviderMovieItem>();
+        for (const hint of targetHintSet) {
+          const bucket = titleIdx.movieByVariant.get(hint);
+          if (!bucket) continue;
+          for (const item of bucket) {
+            if (seenMovieItems.has(item)) continue;
+            seenMovieItems.add(item);
+            const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
+            if (!strict.matched) continue;
+            const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
+            candidates.push({
+              item,
+              score: strict.score + meta.bonus,
+              lang: meta.lang,
+              quality: meta.quality,
+            });
+          }
+        }
+      } else {
+        for (let i = 0; i < cat.vodStreams.length; i += 1) {
+          if (i > 0 && (i & 2047) === 0) {
+            await new Promise<void>((r) => setImmediate(r));
+          }
+          const item = cat.vodStreams[i];
+          const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
+          if (!strict.matched) continue;
+          const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
+          candidates.push({
+            item,
+            score: strict.score + meta.bonus,
+            lang: meta.lang,
+            quality: meta.quality,
+          });
+        }
       }
     }
 
@@ -2715,16 +2837,42 @@ export async function findBestWarmProviderStreams(opts: {
   }> = [];
 
   for (const cat of catalogs) {
-    for (const item of cat.seriesList) {
-      const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
-      if (!strict.matched) continue;
-      const meta = scoreLangAndQuality(item.name, item.categoryName, 'mp4');
-      seriesCandidates.push({
-        item,
-        score: strict.score + meta.bonus,
-        lang: meta.lang,
-        quality: meta.quality,
-      });
+    const titleIdx = scheduleWarmCatalogTitleIndex(cat);
+    if (titleIdx.seriesReady) {
+      const seenSeriesItems = new Set<ProviderSeriesItem>();
+      for (const hint of targetHintSet) {
+        const bucket = titleIdx.seriesByVariant.get(hint);
+        if (!bucket) continue;
+        for (const item of bucket) {
+          if (seenSeriesItems.has(item)) continue;
+          seenSeriesItems.add(item);
+          const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
+          if (!strict.matched) continue;
+          const meta = scoreLangAndQuality(item.name, item.categoryName, 'mp4');
+          seriesCandidates.push({
+            item,
+            score: strict.score + meta.bonus,
+            lang: meta.lang,
+            quality: meta.quality,
+          });
+        }
+      }
+    } else {
+      for (let i = 0; i < cat.seriesList.length; i += 1) {
+        if (i > 0 && (i & 2047) === 0) {
+          await new Promise<void>((r) => setImmediate(r));
+        }
+        const item = cat.seriesList[i];
+        const strict = doesStrictTitleMatch(item.name, item.year ?? '', targetHintSet, targetYear);
+        if (!strict.matched) continue;
+        const meta = scoreLangAndQuality(item.name, item.categoryName, 'mp4');
+        seriesCandidates.push({
+          item,
+          score: strict.score + meta.bonus,
+          lang: meta.lang,
+          quality: meta.quality,
+        });
+      }
     }
   }
 
