@@ -24,14 +24,19 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
           : { start, end, page, totalPages }
       );
     }
+    let frame = 0;
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure(); });
+    }
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(node);
-    node.addEventListener('scroll', measure, { passive: true });
+    node.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', measure);
     return () => {
+      cancelAnimationFrame(frame);
       observer?.disconnect();
-      node.removeEventListener('scroll', measure);
+      node.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', measure);
     };
   }, [React.Children.count(children)]);
@@ -39,8 +44,16 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
   function move(direction: number) {
     const node = rail.current;
     if (!node) return;
-    node.scrollBy({
-      left: direction * node.clientWidth * 0.86,
+    // Advance whole cards and leave a familiar title at the edge for orientation.
+    const first = node.children[0] as HTMLElement | undefined;
+    const second = node.children[1] as HTMLElement | undefined;
+    const step = first && second ? second.offsetLeft - first.offsetLeft : 0;
+    const page = step > 0 ? Math.max(1, Math.floor(node.clientWidth / step) - 1) : 1;
+    const left = step > 0
+      ? (Math.round(node.scrollLeft / step) + direction * page) * step
+      : node.scrollLeft + direction * node.clientWidth;
+    node.scrollTo({
+      left,
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
   }

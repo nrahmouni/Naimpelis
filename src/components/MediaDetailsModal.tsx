@@ -554,11 +554,16 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               <div>
                 <img
                   src={details.logoUrl}
+                  key={details.logoUrl}
+                  onError={event => {
+                    event.currentTarget.hidden = true;
+                    event.currentTarget.nextElementSibling?.classList.remove('sr-only');
+                  }}
                   alt={title}
-                  className="max-h-12 sm:max-h-16 w-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
+                  className="rtv-title-art max-h-12 sm:max-h-16 w-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
                   referrerPolicy="no-referrer"
                 />
-                <h2 className="sr-only">{title}</h2>
+                <h2 className="sr-only font-display text-2xl font-bold">{title}</h2>
               </div>
             ) : (
               <h2 className="font-display font-extrabold text-2xl sm:text-4xl tracking-tight text-white leading-tight">

@@ -435,3 +435,74 @@ header.rtv-premium-header { background: #000; border-color: #ffffff10; }
 @media (prefers-reduced-motion:reduce) {
   :is([data-player-top-hud],.rtv-center-transport,.rtv-tab-indicator) { transition: none !important; }
 }
+
+/* Extend the existing artwork light into the masthead with one painted pixel. */
+.rtv-header-light {
+  position:absolute; inset:0; width:100%; height:100%; z-index:-1;
+  pointer-events:none; opacity:0;
+  mask-image:linear-gradient(transparent,#000);
+}
+.rtv-app-main:has(.rtv-art-frame) header:not([data-compact]) .rtv-header-light { opacity:.32; }
+.rtv-app-main:has(.rtv-art-frame) header.rtv-premium-header:not([data-compact]) { border-color:transparent; }
+.rtv-title-art { height:clamp(44px,6vw,64px); max-width:90%; object-position:left; }
+.rtv-title-art[hidden] { display:none; }
+.rtv-series-sheet .rtv-episode-search { background:#080808; }
+.rtv-episode-search button[aria-pressed] { border-radius:24px; min-height:44px; }
+.rtv-series-sheet .rtv-episode-card { border-radius:16px; padding:12px; }
+.rtv-series-sheet .rtv-episode-thumbnail { border-radius:10px; }
+.rtv-series-sheet .rtv-episode-card h4 { line-height:1.32; text-wrap:pretty; }
+.rtv-series-sheet .rtv-episode-play { background:#0009; border:1px solid #ffffff50; color:white; }
+.rtv-broadcast-timeline .rtv-timeline-row { min-height:64px; }
+.rtv-broadcast-timeline .rtv-timeline-channel { background:#080808; padding-block:6px; gap:7px; }
+.rtv-broadcast-timeline .rtv-timeline-channel-label { background:#080808; }
+.rtv-broadcast-timeline .rtv-timeline-program { padding:4px 8px; top:3px; bottom:3px; background:#141416; border:1px solid #ffffff0f; }
+.rtv-broadcast-timeline .rtv-timeline-program.is-live {
+  background:linear-gradient(110deg,#35284f,#161927); border-color:#bca2ff70;
+  box-shadow:inset 3px 0 #c6adff;
+}
+.rtv-timeline-program > * { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rtv-broadcast-timeline .rtv-timeline-now { background:#ff475c; box-shadow:0 0 7px #ff475c66; }
+.rtv-match-card .rtv-crest-light img:first-child { left:0; right:auto; }
+.rtv-match-card .rtv-crest-light img:nth-child(2) { right:0; top:0; }
+.rtv-match-card .rtv-match-scoreboard { background:linear-gradient(90deg,#ffffff06,transparent,#ffffff06); }
+.rtv-source-sheet .rtv-source-list { overscroll-behavior:contain; scroll-padding:12px; }
+.rtv-source-sheet .rtv-source-list button[aria-pressed=true] {
+  background:linear-gradient(110deg,#302546,#17161f); border-color:#c9b5ff69;
+  box-shadow:inset 3px 0 #c5acff;
+}
+:is(.rtv-source-sheet,.rtv-broadcast-timeline,.rtv-series-sheet,.rtv-recovery) button:focus-visible {
+  outline:2px solid white; outline-offset:-2px;
+}
+.rtv-recovery { background:radial-gradient(ellipse at top,#20162e,#000 76%); }
+.rtv-recovery [role=alert] { margin:auto; background:transparent; border:none; width:min(100%,520px); }
+.rtv-recovery [role=alert] p { text-wrap:balance; }
+.rtv-recovery [role=alert] button { border-radius:24px; }
+.rtv-buffer-note { max-width:calc(100% - 24px); border:1px solid #ffffff20; }
+@media (max-width:560px),(max-height:480px) {
+  .rtv-recovery [role=alert] { gap:6px; padding:4px; }
+  .rtv-recovery [role=alert] > div:first-child { display:none; }
+  .rtv-recovery [role=alert] p { line-height:1.32; }
+  .rtv-recovery [role=alert] button { font-size:12px; padding-inline:11px; }
+  .rtv-series-sheet .rtv-episode-card { padding:8px; gap:10px; }
+  .rtv-series-sheet .rtv-episode-thumbnail { width:clamp(88px,28vw,126px); }
+}
+@media (orientation:landscape) and (max-height:480px) {
+  .rtv-art-frame .rtv-cine-feature-content { margin-top:0; padding:16px 22px; max-width:78%; }
+  .rtv-home-content .rtv-art-frame .rtv-home-hero:not([data-hero-kind=match]) .rtv-hero-content { padding:16px 22px; }
+  .rtv-art-frame :is(.rtv-cine-feature,.rtv-home-hero) { min-height:240px; max-height:none; }
+  .rtv-art-frame :is(.rtv-hero-synopsis,.rtv-cine-hero-description) { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .rtv-source-sheet { max-height:90dvh; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rtv-header-light { transition:opacity .32s ease; }
+  .rtv-buffer-note,.rtv-recovery [role=alert] { animation:rtv-lift .22s ease-out; }
+}
+:root[data-lite=true] .rtv-crest-light { display:none; }
+:root[data-lite=true] :is(.rtv-art-frame img,.rtv-art-frame canvas,.rtv-score-value,.rtv-tab-indicator) { animation:none; transition:none; }
+:root[data-lite=true] :is(.rtv-floating-tabs,.rtv-buffer-note,.rtv-recovery) { backdrop-filter:none !important; background:#101012f7; }
+/* Keep the colour wash below the toolbar, including on short screens. */
+.rtv-cine-world .rtv-art-frame > canvas {
+  top:0; height:100%; border-radius:24px;
+  mask-image:radial-gradient(ellipse 52% 58% at 50% 50%,black,transparent);
+}
+.rtv-cine-world .rtv-cine-toolbar { position:relative; z-index:1; }

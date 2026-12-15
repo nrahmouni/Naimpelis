@@ -416,7 +416,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
                   <span className="font-display text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse">· – ·</span>
                 ) : showNumericScore ? (
-                  <span className="font-display text-xl lg:text-2xl font-extrabold tabular-nums text-white tracking-tight">
+                  <span key={item.homeScore + ":" + item.awayScore} className="rtv-score-value font-display text-xl lg:text-2xl font-extrabold tabular-nums text-white tracking-tight">
                     {item.homeScore} – {item.awayScore}
                   </span>
                 ) : (

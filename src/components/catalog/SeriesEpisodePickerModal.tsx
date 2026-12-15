@@ -381,11 +381,12 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                   return (
                     <button
                       key={startIdx}
+                      aria-pressed={isCurrentChunk}
                       type="button"
                       onClick={() => {
                         triggerHaptic('light');
                         setEpisodeRangeStart(startIdx);
-                        episodeListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                        episodeListScrollRef.current?.scrollTo({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
                       }}
                       className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
                         isCurrentChunk
@@ -725,7 +726,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                     onClick={() => {
                       triggerHaptic('light');
                       setEpisodeRangeStart(Math.max(0, safeRangeStart - EPISODE_CHUNK_SIZE));
-                      episodeListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      episodeListScrollRef.current?.scrollTo({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
                     }}
                     className="min-h-[44px] px-3.5 rounded-xl bg-[#14141C] hover:bg-[#1C1C26] disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
@@ -751,7 +752,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                     onClick={() => {
                       triggerHaptic('light');
                       setEpisodeRangeStart(safeRangeStart + EPISODE_CHUNK_SIZE);
-                      episodeListScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      episodeListScrollRef.current?.scrollTo({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
                     }}
                     className="min-h-[44px] px-3.5 rounded-xl bg-[#14141C] hover:bg-[#1C1C26] disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >

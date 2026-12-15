@@ -46,6 +46,36 @@ export function SheetGrip({ dismiss, fromPoster = false }: { dismiss: () => void
     return () => animation.cancel();
   }, [fromPoster]);
 
+  // Reserve the inner edge for a horizontal back gesture. Leave the outer
+  // edge to the OS and ignore controls, horizontal rails and vertical scroll.
+  useLayoutEffect(() => {
+    const panel = grip.current?.parentElement;
+    if (!panel) return;
+    let start: Touch | undefined;
+    function begin(event: TouchEvent) {
+      start = undefined;
+      if (!panel || event.touches.length !== 1 || !(event.target instanceof Element)) return;
+      if (event.target.closest('button,a,input,video,iframe,select,[role=slider],.overflow-x-auto')) return;
+      const touch = event.touches[0];
+      const x = touch.clientX - panel.getBoundingClientRect().left;
+      if (x >= 20 && x <= 52) start = touch;
+    }
+    function end(event: TouchEvent) {
+      const first = start;
+      start = undefined;
+      const last = event.changedTouches[0];
+      if (!first || !last || first.identifier !== last.identifier || event.touches.length) return;
+      const dx = last.clientX - first.clientX;
+      if (panel && dx > 96 && Math.abs(last.clientY - first.clientY) < 36) dismissDetails(panel, dismiss);
+    }
+    panel.addEventListener('touchstart', begin, { passive: true });
+    panel.addEventListener('touchend', end, { passive: true });
+    return () => {
+      panel.removeEventListener('touchstart', begin);
+      panel.removeEventListener('touchend', end);
+    };
+  }, [dismiss]);
+
   function finish(event: React.PointerEvent<HTMLDivElement>) {
     if (drag.current?.id !== event.pointerId) return;
     const distance = event.clientY - drag.current.y;

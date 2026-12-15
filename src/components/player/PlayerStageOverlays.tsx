@@ -621,7 +621,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {streamError && !isExtracting && !isMinimized && (
-        <div className="absolute inset-0 z-40 bg-[#07070B]/[0.97] sm:backdrop-blur-md flex flex-col items-center justify-start sm:justify-center p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
+        <div className="rtv-recovery absolute inset-0 z-40 bg-[#07070B]/[0.97] sm:backdrop-blur-md flex flex-col items-center justify-start sm:justify-center p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
           <ErrorState
             lang={lang}
             compact

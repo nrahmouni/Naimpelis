@@ -24,6 +24,7 @@ export function dominantTint(pixels: Uint8ClampedArray) {
 export function paintAmbient(image: HTMLImageElement) {
   const output = image.closest('.rtv-art-frame')?.querySelector('canvas');
   if (!output || !image.naturalWidth) return;
+  const header = image.closest('.rtv-app-main')?.querySelector<HTMLCanvasElement>('.rtv-header-light');
   const sample = document.createElement('canvas');
   sample.width = sample.height = 16;
   const ctx = sample.getContext('2d');
@@ -35,10 +36,12 @@ export function paintAmbient(image: HTMLImageElement) {
     if (rgb) {
       paint.fillStyle = 'rgb(' + rgb.join(',') + ')';
       paint.fillRect(0,0,1,1);
+      header?.getContext('2d')?.drawImage(output,0,0);
       return;
     }
   } catch {
     // No second request or change to the original image's CORS settings.
   }
   paint.drawImage(sample,0,0,1,1);
+  header?.getContext('2d')?.drawImage(output,0,0);
 }

@@ -162,6 +162,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
         hiddenOnMobile ? 'hidden md:block' : ''
       }`}
     >
+      <canvas className="rtv-header-light" width="1" height="1" aria-hidden="true" />
       <div className="max-w-[1600px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
         {/* Zone 1: Fixed-position navigation trigger + Brand (T-18: zero logo shift) */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
